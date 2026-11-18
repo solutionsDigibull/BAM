@@ -47,6 +47,8 @@ from sbam_contracts.okf import (
     SourceRef,
 )
 
+from sbam_workers.ingest.loaders.base import table_cell
+
 STRUCTURAL_EDGES = frozenset(
     {"is_part_of", "contains", "made_from", "is_a", "exists_in", "has_summary"}
 )
@@ -127,6 +129,23 @@ def _groups(blocks: list[dict[str, Any]], bounds: list[int]) -> list[tuple[int, 
     return groups
 
 
+def _find(text: str, block: Mapping[str, Any], pos: int) -> tuple[int, int] | None:
+    """(start, length) of the block's text in doc.md from `pos`, or None. A spreadsheet or Word
+    table cell is written into a Markdown table row, where a line break becomes a space and `|`
+    and `\\` are escaped: a multi-line cell is searched in that form too, or one such cell made the
+    whole document fall back to a single chunk (too big to embed for the SOW)."""
+    value: str = block["text"]
+    at = text.find(value, pos)
+    if at >= 0:
+        return at, len(value)
+    if block.get("type") == "cell":
+        shown = table_cell(value)
+        at = text.find(shown, pos)
+        if at >= 0:
+            return at, len(shown)
+    return None
+
+
 def build_chunks(doc: Doc) -> tuple[list[OkfChunk], list[str]]:
     """One chunk per doc.json block (spreadsheet cells are grouped: `_groups`), tiled so the chunks
     cover doc.md exactly: a chunk runs from its first block's start to the next chunk's (the first
@@ -143,11 +162,12 @@ def build_chunks(doc: Doc) -> tuple[list[OkfChunk], list[str]]:
         if isinstance(b, dict) and b.get("text") and isinstance(b["text"], str)
     ]
     for block in usable:
-        at = doc.text.find(block["text"], pos)
-        if at < 0:
+        found = _find(doc.text, block, pos)
+        if found is None:
             break
+        at, length = found
         starts.append(at)
-        pos = at + len(block["text"])
+        pos = at + length
     warnings: list[str] = []
     if not usable or len(starts) != len(usable):
         if usable:

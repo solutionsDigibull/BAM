@@ -90,7 +90,7 @@ def gfm_table(header: list[str], rows: Iterable[list[str]]) -> Iterable[str]:
     """A table as GitHub-flavoured Markdown, one line at a time."""
 
     def line(cells: list[str]) -> str:
-        return "| " + " | ".join(_cell(c) for c in cells) + " |\n"
+        return "| " + " | ".join(table_cell(c) for c in cells) + " |\n"
 
     yield line(header)
     yield "| " + " | ".join("---" for _ in header) + " |\n"
@@ -98,5 +98,7 @@ def gfm_table(header: list[str], rows: Iterable[list[str]]) -> Iterable[str]:
         yield line(row)
 
 
-def _cell(value: str) -> str:
+def table_cell(value: str) -> str:
+    """A cell as it appears inside a Markdown table row. The OKF chunker (`knowledge/okf.py`)
+    uses it to find a cell block whose text has a line break, `|` or `\\` in the rendered doc.md."""
     return value.replace("\\", "\\\\").replace("|", r"\|").replace("\n", " ")

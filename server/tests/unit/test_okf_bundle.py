@@ -336,6 +336,27 @@ def test_e5_3_spreadsheet_cells_are_grouped_into_chunks_not_one_per_cell() -> No
     assert chunks[1].location.cell is not None and chunks[1].location.sheet == "S"
 
 
+def test_e5_3_multiline_and_escaped_cells_keep_the_spreadsheet_chunked() -> None:
+    """A PFMEA cell like "a. wrong part\\nb. wrong qty" is one line in the doc.md table; it must
+    not make the whole workbook one chunk (that chunk was too big to embed for the SOW)."""
+    from sbam_contracts.documents import Table
+    from sbam_workers.ingest.loaders import xlsx
+
+    rows = [
+        [f"OPN {n}0", f"a. failure {n}\nb. cause {n} | note", f"path\\{n}"] for n in range(1, 200)
+    ]
+    table = Table(header=["Op", "Failure", "Ref"], rows=rows, sheet="PFMEA", range="A1:C200")
+    text = "".join(xlsx._markdown([table]))
+    blocks = [b.model_dump(mode="json") for b in xlsx._blocks([table])]
+    doc = okf.Doc(uuid.uuid4(), text, hashlib.sha256(text.encode()).hexdigest(), blocks)
+    chunks, warnings = okf.build_chunks(doc)
+    assert warnings == []
+    assert len(chunks) > 10
+    assert "".join(c.text for c in chunks) == text
+    assert max(len(c.text) for c in chunks) < 2 * okf.CELL_CHUNK_CHARS
+    assert chunks[1].location.sheet == "PFMEA" and chunks[1].location.cell is not None
+
+
 def test_e5_3_anchor_check_names_the_identifiers_the_graph_missed() -> None:
     text = "RFQ NSA-RFQ-2026-0418 asks for UBR11758 ten times: UBR11758 UBR11758. Also UBR99999."
     doc = okf.Doc(uuid.uuid4(), text, hashlib.sha256(text.encode()).hexdigest())

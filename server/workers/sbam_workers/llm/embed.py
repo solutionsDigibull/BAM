@@ -4,6 +4,10 @@ The same route Cognee uses (#259), so the mock provider answers it in CI with de
 vectors. Vectors are only used to order chunks inside one activity, never stored, and the texts
 are already the project's own bundle; no `llm_calls` row is written (nothing is generated).
 Failures are `LlmTransportError` (retryable), like the chat route's.
+
+The embedding model refuses an input over 8,192 tokens (HTTP 400, every retry the same), so each
+text is cut to MAX_INPUT_CHARS first. The vector only ranks the chunk; the full text still goes to
+the prompt.
 """
 
 from collections.abc import Sequence
@@ -16,6 +20,9 @@ from sbam_workers.settings import WorkerSettings
 
 EMBED_ALIAS = "sbam-embed"
 BATCH = 64
+# Well under 8,192 tokens even for dense text (numbers, part codes, non-Latin scripts: about one
+# token per character at worst), and still the first several table rows or paragraphs of a chunk.
+MAX_INPUT_CHARS = 6_000
 
 
 async def embed(
@@ -26,7 +33,7 @@ async def embed(
     out: list[list[float]] = []
     async with httpx.AsyncClient() if http is None else nullcontext(http) as client:
         for start in range(0, len(texts), BATCH):
-            batch = list(texts[start : start + BATCH])
+            batch = [text[:MAX_INPUT_CHARS] for text in texts[start : start + BATCH]]
             try:
                 response = await client.post(
                     url,
