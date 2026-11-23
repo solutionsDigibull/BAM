@@ -209,6 +209,9 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
       KC_HEALTH_ENABLED: "true"
+      # Prometheus metrics on the management port 9000 (/metrics, #795), next to /health; the port is not
+      # published, so only the internal network can read them. Alerting on them is #1038.
+      KC_METRICS_ENABLED: "true"
       # Browsers use localhost:<port>; containers reach keycloak:8080. Tokens carry the localhost issuer
       # (see ADR 0002); #47/#48 align the API's expected issuer with it.
       KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8080}
