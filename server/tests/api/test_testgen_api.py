@@ -14,6 +14,7 @@ from sbam_api.testgen.models import CaseRow, DatasetRow
 from sbam_api.testgen.service import mocks_hashes
 from sbam_contracts.testgen import CaseBody, CaseKind, ExpectedTerminal, dataset_sha256
 from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 from test_auth import TENANT_A, TENANT_B, problem
 from test_isatvon_validate_api import Harness as ValidateHarness
 from test_isatvon_validate_api import sample
@@ -392,3 +393,41 @@ def test_e13_6_t_rubric_8_a_rubric_needs_text_and_a_case_that_succeeds(
     res = h.write("PUT", f"/cases/{h.case_id(case_name)}", sha, {"assertions": [assertion]})
     problem(res, 422, "VALIDATION_ERROR")
     assert res.json()["errors"][0]["path"] == path
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def unassign_everyone(h: Harness) -> None:
+    for user in list(h.members.assigned):
+        h.members.assigned[user] = set()
+
+
+def test_a12c_t01_the_route_opens_one_session(h: Harness) -> None:
+    h.tests()  # the first request creates the users row
+    count_sessions(h)
+    before = Counting.opened
+    assert h.tests().status_code == 200
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.tests().status_code == 200
+    unassign_everyone(h)
+    problem(h.tests(), 404, "NOT_FOUND")

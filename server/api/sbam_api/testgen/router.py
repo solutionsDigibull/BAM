@@ -12,16 +12,18 @@ field (`/input/amount`); 423 a certified or frozen Sub-Skill; 428 / 412 for `If-
 tenant's, an unassigned project's or another Workflow's Sub-Skill.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from sbam_contracts.testgen import CasePost, CasePut, TestCaseOut, TestsResponse
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
-from sbam_api.temporal.deps import session_factory
 from sbam_api.testgen import service
 
 router = APIRouter(tags=["testgen"])
@@ -30,7 +32,15 @@ W = "/projects/{project_id}/workflows/{workflow_id}"
 S = W + "/sub-skills/{sub_id}/tests"
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 
 
 def _rubric_grading(request: Request) -> bool:
@@ -51,14 +61,13 @@ def get_tests(
     workflow_id: UUID,
     sub_id: UUID,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
 ) -> TestsResponse:
-    with sessions() as session:
-        tests = service.get_tests(session, user.context(project_id), workflow_id, sub_id)
-        if tests.dataset is not None:
-            response.headers["ETag"] = _etag(tests.dataset.sha256)
-        return tests
+    tests = service.get_tests(session, user.context(project_id), workflow_id, sub_id)
+    if tests.dataset is not None:
+        response.headers["ETag"] = _etag(tests.dataset.sha256)
+    return tests
 
 
 @router.put(S + "/cases/{case_id}")
@@ -69,16 +78,15 @@ def put_case(
     case_id: UUID,
     body: CasePut,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
     rubric_grading: RubricGrading,
     if_match: IfMatch = None,
 ) -> TestCaseOut:
-    with sessions() as session:
-        case, sha = service.edit_case(
-            session, user, project_id, workflow_id, sub_id, case_id, body, if_match, rubric_grading
-        )
-        session.commit()
+    case, sha = service.edit_case(
+        session, user, project_id, workflow_id, sub_id, case_id, body, if_match, rubric_grading
+    )
+    session.commit()
     response.headers["ETag"] = _etag(sha)
     return case
 
@@ -90,16 +98,15 @@ def post_case(
     sub_id: UUID,
     body: CasePost,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
     rubric_grading: RubricGrading,
     if_match: IfMatch = None,
 ) -> TestCaseOut:
-    with sessions() as session:
-        case, sha = service.add_case(
-            session, user, project_id, workflow_id, sub_id, body, if_match, rubric_grading
-        )
-        session.commit()
+    case, sha = service.add_case(
+        session, user, project_id, workflow_id, sub_id, body, if_match, rubric_grading
+    )
+    session.commit()
     response.headers["ETag"] = _etag(sha)
     return case
 
@@ -111,10 +118,9 @@ def delete_case(
     sub_id: UUID,
     case_id: UUID,
     user: User,
-    sessions: Sessions,
+    session: Db,
     if_match: IfMatch = None,
 ) -> Response:
-    with sessions() as session:
-        sha = service.delete_case(session, user, project_id, workflow_id, sub_id, case_id, if_match)
-        session.commit()
+    sha = service.delete_case(session, user, project_id, workflow_id, sub_id, case_id, if_match)
+    session.commit()
     return Response(status_code=204, headers={"ETag": _etag(sha)})
