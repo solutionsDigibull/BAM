@@ -23,6 +23,7 @@ from sbam_contracts.build import BuildStage, SubSkillBuildStatus
 from sbam_contracts.repo_choice import QUESTION_ASKED, REPO_ANSWER_SIGNAL
 from sbam_contracts.runs import build_workflow_id
 from sbam_contracts.state_machines import SubSkillState
+from sqlalchemy.orm import Session, sessionmaker
 from temporalio.service import RPCError, RPCStatusCode
 from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
 from test_isatvon_validate_api import Harness as ValidateHarness
@@ -283,3 +284,41 @@ def test_wg8_another_tenant_workflow_or_sub_skill_is_404(h: Harness) -> None:
     problem(h.questions(wf=uuid.uuid4()), 404, "NOT_FOUND")
     problem(h.answer({"action": "NO_REPO"}, wf=other_wf), 404, "NOT_FOUND")  # the sub is not in it
     assert h.fake.signals == []
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def unassign_everyone(h: Harness) -> None:
+    for user in list(h.members.assigned):
+        h.members.assigned[user] = set()
+
+
+def test_a12c_t01_the_route_opens_one_session(h: Harness) -> None:
+    h.questions()  # the first request creates the users row
+    count_sessions(h)
+    before = Counting.opened
+    assert h.questions().status_code == 200
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.questions().status_code == 200
+    unassign_everyone(h)
+    problem(h.questions(), 404, "NOT_FOUND")

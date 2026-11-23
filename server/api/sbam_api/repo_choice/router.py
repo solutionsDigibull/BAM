@@ -10,33 +10,43 @@ A project the FDE is not assigned to, another tenant's, or an unknown Workflow o
 a 404.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request
 from sbam_contracts.repo_choice import RepoAnswered, RepoAnswerRequest, RepoQuestions
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 from sbam_api.repo_choice import service
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["repo-choice"])
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 W = "/projects/{project_id}/workflows/{workflow_id}"
 
 
 @router.get(f"{W}/repo-questions")
 def repo_questions(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, user: User, session: Db
 ) -> RepoQuestions:
-    with sessions() as session:
-        return service.questions(session, user, project_id, workflow_id)
+    return service.questions(session, user, project_id, workflow_id)
 
 
 @router.post(f"{W}/sub-skills/{{sub_id}}/repo-answer", status_code=202)
@@ -47,12 +57,11 @@ async def repo_answer(
     body: RepoAnswerRequest,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RepoAnswered:
     key = validate_idempotency_key(idempotency_key)
     client = await temporal_client(request)
-    with sessions() as session:
-        return await service.answer_question(
-            client, session, user, project_id, workflow_id, sub_id, key, body
-        )
+    return await service.answer_question(
+        client, session, user, project_id, workflow_id, sub_id, key, body
+    )
