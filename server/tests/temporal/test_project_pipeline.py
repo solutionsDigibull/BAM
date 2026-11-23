@@ -594,6 +594,7 @@ def test_wg30_t03_a_patch_run_resumes_at_the_build_and_builds_only_the_noted_sub
             [wf] = workflow_rows(sessions, project)
             with sessions() as s:  # what the route's transitions leave: the Workflow is BUILDING
                 row = s.get(WORKFLOW_ROW, wf.id)
+                assert row is not None
                 row.state = "BUILDING"
                 s.commit()
             patch = await start(

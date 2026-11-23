@@ -74,7 +74,7 @@ class Harness(NoteHarness):
                 (MacroSkill, self.macro),
                 (Workflow, self.wf),
             ):
-                row = s.get(model, ident)
+                row: Any = s.get(model, ident)
                 assert row is not None
                 row.state = "FROZEN"
             s.commit()
@@ -85,11 +85,11 @@ class Harness(NoteHarness):
             "POST", self.url("/new-version", wf=wf), token or self.fde(), headers=headers
         )
 
-    def state(self, model: type, ident: uuid.UUID) -> str:
+    def state_now(self, model: type[Any], ident: uuid.UUID) -> str:
         with self.sessions() as s:
-            row = s.get(model, ident)
-            assert row is not None
-            return str(row.state)
+            found: Any = s.get(model, ident)
+            assert found is not None
+            return str(found.state)
 
     def logged(self, action: str) -> list[AuditLog]:
         with self.sessions() as s:
@@ -106,10 +106,10 @@ def test_wg30_t01_a_queued_note_opens_the_next_patch_version_and_its_build(h: Ha
     assert res.status_code == 202, res.text
     assert res.json()["run"]["type"] == "ProjectPipeline"
     # the noted Sub-Skill is reopened and sent to build; the others stay frozen (certified children)
-    assert h.state(SubSkill, h.sub) == "BUILDING"
-    assert h.state(SubSkill, h.other) == "FROZEN"
-    assert h.state(MacroSkill, h.macro) == "BUILDING"
-    assert h.state(Workflow, h.wf) == "BUILDING"
+    assert h.state_now(SubSkill, h.sub) == "BUILDING"
+    assert h.state_now(SubSkill, h.other) == "FROZEN"
+    assert h.state_now(MacroSkill, h.macro) == "BUILDING"
+    assert h.state_now(Workflow, h.wf) == "BUILDING"
     [(workflow, inp, _)] = h.pipelines.started
     assert workflow == "ProjectPipeline" and isinstance(inp, PipelineInput)
     resume = inp.resume
@@ -155,9 +155,9 @@ def test_wg30_t02_a_workflow_that_is_not_frozen_or_has_no_queued_note_is_refused
     # the note is taken: a second patch has nothing queued, and nothing else moves
     with h.sessions() as s:
         for model, ident in ((SubSkill, h.sub), (MacroSkill, h.macro), (Workflow, h.wf)):
-            row = s.get(model, ident)
-            assert row is not None
-            row.state = "FROZEN"
+            frozen: Any = s.get(model, ident)
+            assert frozen is not None
+            frozen.state = "FROZEN"
         s.commit()
     problem(h.open(key="patch-key-0002"), 409, "CONFLICT")
     assert len(h.pipelines.started) == 1
@@ -177,7 +177,7 @@ def test_wg30_t04_other_tenants_unassigned_fdes_and_foreign_ids_get_404(h: Harne
     for token in (other, unassigned):
         problem(h.open(token=token), 404, "NOT_FOUND")
     problem(h.open(wf=uuid.uuid4()), 404, "NOT_FOUND")
-    assert h.pipelines.started == [] and h.state(Workflow, h.wf) == "FROZEN"
+    assert h.pipelines.started == [] and h.state_now(Workflow, h.wf) == "FROZEN"
     assert h.logged("WORKFLOW_PATCH_STARTED") == []
 
 
