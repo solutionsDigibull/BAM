@@ -76,6 +76,23 @@ describe("certification tree (#134, E14.6)", () => {
   });
 });
 
+describe("a large tree (#134, E14.6)", () => {
+  test("test_e14_6_t08_a_tree_of_500_sub_skills_renders_within_2_s", async () => {
+    const macros = Array.from({ length: 20 }, (_, m) =>
+      node({
+        kind: "MACRO_SKILL",
+        name: `MS${String(m + 1).padStart(2, "0")}_Macro`,
+        children: Array.from({ length: 25 }, (_, s) => node({ name: `MS${String(m + 1).padStart(2, "0")}.${s + 1}_Skill` })),
+      }),
+    );
+    install({ getCertificationTree: async () => tree(node({ kind: "WORKFLOW", name: "Big", children: macros })) });
+    const started = performance.now();
+    wrap(<Tree workflowId="w1" />);
+    await screen.findByText(/20 Macro Skills · 500 Sub-Skills/);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
+
 describe("versions, lineage, diff and export (#134, E14.6)", () => {
   test("test_e14_6_t05_no_frozen_version_offers_no_export", async () => {
     install({ getWorkflowVersions: async () => versions() });

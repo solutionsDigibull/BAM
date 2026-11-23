@@ -32,8 +32,11 @@ function Failed({ error, what, retry }: { error: unknown; what: string; retry: (
 
 // ---- the certification tree -------------------------------------------------------------------------------------
 
-function NodeRow({ node, depth }: { node: CertificationNode; depth: number }) {
-  const [open, setOpen] = useState(depth < 2)
+// A large tree (#134 T08: 500 Sub-Skills) opens with its Macros collapsed: only expanded rows render.
+const OPEN_ALL_UP_TO = 100
+
+function NodeRow({ node, depth, openDepth }: { node: CertificationNode; depth: number; openDepth: number }) {
+  const [open, setOpen] = useState(depth < openDepth)
   const children = node.children ?? []
   const pending = node.pending ?? []
   const has = children.length > 0
@@ -55,7 +58,7 @@ function NodeRow({ node, depth }: { node: CertificationNode; depth: number }) {
         {node.evidence.test_run_id && <>test run <span className="mono">{node.evidence.test_run_id}</span> · </>}
         {node.evidence.sandbox_run_id && <>sandbox run <span className="mono">{node.evidence.sandbox_run_id}</span></>}
       </p>}
-      {has && open && <ul className="cert-tree">{children.map(c => <NodeRow key={c.id} node={c} depth={depth + 1} />)}</ul>}
+      {has && open && <ul className="cert-tree">{children.map(c => <NodeRow key={c.id} node={c} depth={depth + 1} openDepth={openDepth} />)}</ul>}
     </li>
   )
 }
@@ -71,7 +74,7 @@ export function Tree({ workflowId }: { workflowId: string }) {
     {!data.root.certified && <Banner tone="info" icon="refresh"><strong>Not certified yet.</strong> {rootPending.length
       ? `Waiting for ${rootPending.join(', ')}.` : 'Certification runs by itself after the tests.'}</Banner>}
     <p className="muted xs">{macros.length} Macro Skills · {subs} Sub-Skills · version {data.version}</p>
-    <ul className="cert-tree" aria-label="Certification tree"><NodeRow node={data.root} depth={0} /></ul>
+    <ul className="cert-tree" aria-label="Certification tree"><NodeRow node={data.root} depth={0} openDepth={subs > OPEN_ALL_UP_TO ? 1 : 2} /></ul>
   </>
 }
 
