@@ -6,6 +6,7 @@ Sub-Skill; 400 without a valid Idempotency-Key; 503 when Temporal is down. W is
 `/projects/{project_id}/workflows/{workflow_id}`.
 """
 
+from collections.abc import Iterator
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -22,7 +23,7 @@ from sbam_contracts.code_view import (
 )
 from sbam_contracts.held_patch import HeldPatchResponse, PatchDecided, PatchDecision
 from sbam_contracts.workflow_repos import WorkflowRepositories
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.builds import (
     code_view,
@@ -35,15 +36,25 @@ from sbam_api.builds import (
 from sbam_api.builds.service import ensure_waiting, retry_build
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.router import backend
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["builds"])
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 BuildNo = Annotated[int | None, Query(ge=1)]
 Cycle = Annotated[int | None, Query(ge=0)]
 CodePath = Annotated[str, Query(min_length=1, max_length=256)]
@@ -53,21 +64,17 @@ GateAttempt = Annotated[int | None, Query(ge=0, le=2)]
 
 
 @router.get("/projects/{project_id}/workflows/{workflow_id}/builds")
-def builds(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
-) -> BuildsResponse:
-    with sessions() as session:
-        return dashboard.builds(session, user, project_id, workflow_id)
+def builds(project_id: Project, workflow_id: UUID, user: User, session: Db) -> BuildsResponse:
+    return dashboard.builds(session, user, project_id, workflow_id)
 
 
 @router.get("/projects/{project_id}/workflows/{workflow_id}/timeline")
 def build_timeline(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, user: User, session: Db
 ) -> BuildTimelineResponse:
     """#926: every Sub-Skill's newest build as ordered steps: transitions, model calls (tokens and
     cost), code attempts and failing gates, with the failure reason of a parked build."""
-    with sessions() as session:
-        return timeline.timeline(session, user, project_id, workflow_id)
+    return timeline.timeline(session, user, project_id, workflow_id)
 
 
 @router.get("/projects/{project_id}/workflows/{workflow_id}/sub-skills/{sub_id}/gates")
@@ -76,20 +83,18 @@ def gates(
     workflow_id: UUID,
     sub_id: UUID,
     user: User,
-    sessions: Sessions,
+    session: Db,
     attempt: GateAttempt = None,
 ) -> GatesResponse:
-    with sessions() as session:
-        return dashboard.gates(session, user, project_id, workflow_id, sub_id, attempt)
+    return dashboard.gates(session, user, project_id, workflow_id, sub_id, attempt)
 
 
 @router.get("/projects/{project_id}/workflows/{workflow_id}/code")
 def workflow_code_tree(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, user: User, session: Db
 ) -> WorkflowCodeTree:
     """The whole Workflow's code as stored, a tag per file (read only, WG-15)."""
-    with sessions() as session:
-        return workflow_code.tree(session, user, project_id, workflow_id)
+    return workflow_code.tree(session, user, project_id, workflow_id)
 
 
 @router.get("/projects/{project_id}/workflows/{workflow_id}/code/files")
@@ -100,22 +105,20 @@ def workflow_code_file(
     path: CodePath,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> WorkflowFileView:
     """One file of the Workflow's code: `group` is a Sub-Skill id or `workflow` (read only)."""
-    with sessions() as session:
-        return workflow_code.file_view(
-            session, backend(request), user, project_id, workflow_id, group, path
-        )
+    return workflow_code.file_view(
+        session, backend(request), user, project_id, workflow_id, group, path
+    )
 
 
 @router.get("/projects/{project_id}/workflows/{workflow_id}/repositories")
 def workflow_repositories(
-    project_id: Project, workflow_id: UUID, request: Request, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, request: Request, user: User, session: Db
 ) -> WorkflowRepositories:
     """The repositories the Workflow starts from: patches, scan report, components (read only)."""
-    with sessions() as session:
-        return workflow_repos.repositories(session, backend(request), user, project_id, workflow_id)
+    return workflow_repos.repositories(session, backend(request), user, project_id, workflow_id)
 
 
 @router.get(f"{CODE}/attempts")
@@ -124,12 +127,11 @@ def code_attempts(
     workflow_id: UUID,
     sub_id: UUID,
     user: User,
-    sessions: Sessions,
+    session: Db,
     build_no: BuildNo = None,
     cycle: Cycle = None,
 ) -> CodeAttemptList:
-    with sessions() as session:
-        return code_view.attempts(session, user, project_id, workflow_id, sub_id, build_no, cycle)
+    return code_view.attempts(session, user, project_id, workflow_id, sub_id, build_no, cycle)
 
 
 @router.get(f"{CODE}/attempts/{{n}}/files")
@@ -141,23 +143,22 @@ def code_file(
     path: CodePath,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
     build_no: BuildNo = None,
     cycle: Cycle = None,
 ) -> CodeFileView:
-    with sessions() as session:
-        return code_view.file_view(
-            session,
-            backend(request),
-            user,
-            project_id,
-            workflow_id,
-            sub_id,
-            n,
-            path,
-            build_no,
-            cycle,
-        )
+    return code_view.file_view(
+        session,
+        backend(request),
+        user,
+        project_id,
+        workflow_id,
+        sub_id,
+        n,
+        path,
+        build_no,
+        cycle,
+    )
 
 
 @router.get(f"{CODE}/attempts/{{n}}/diff/{{m}}")
@@ -170,24 +171,23 @@ def code_diff(
     path: CodePath,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
     build_no: BuildNo = None,
     cycle: Cycle = None,
 ) -> CodeDiff:
-    with sessions() as session:
-        return code_view.diff(
-            session,
-            backend(request),
-            user,
-            project_id,
-            workflow_id,
-            sub_id,
-            n,
-            m,
-            path,
-            build_no,
-            cycle,
-        )
+    return code_view.diff(
+        session,
+        backend(request),
+        user,
+        project_id,
+        workflow_id,
+        sub_id,
+        n,
+        m,
+        path,
+        build_no,
+        cycle,
+    )
 
 
 @router.post(
@@ -223,16 +223,14 @@ IdemKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 @router.get(HELD)
 def held_patch(
-    project_id: Project, workflow_id: UUID, sub_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, sub_id: UUID, user: User, session: Db
 ) -> HeldPatchResponse:
-    with sessions() as session:
-        held = patch_decision.get_held(session, user.context(project_id), workflow_id, sub_id)
-        return HeldPatchResponse(held=held)
+    held = patch_decision.get_held(session, user.context(project_id), workflow_id, sub_id)
+    return HeldPatchResponse(held=held)
 
 
 async def _decide(
     request: Request,
-    sessions: sessionmaker[Session],
     user: CurrentUser,
     project_id: UUID,
     workflow_id: UUID,
@@ -247,7 +245,8 @@ async def _decide(
     still start from the decided ISATVON."""
     client = await temporal_client(request)
     tenant_id = user.context(project_id).tenant_id
-    with sessions() as session:
+    sessions = app_sessions(request.app.state)
+    with request_scoped(sessions) as session:  # the request's session; ends before the signal
         seen = patch_decision.decided(session, user, project_id, workflow_id, sub_id, key)
     if not seen:
         await ensure_waiting(
@@ -257,7 +256,7 @@ async def _decide(
             workflow_id=workflow_id,
             sub_skill_id=sub_id,
         )
-        with sessions() as session:
+        with request_scoped(sessions) as session:
             if decision == "ACCEPTED":
                 patch_decision.accept(
                     session, user, project_id, workflow_id, sub_id, if_match, key, body.reason
@@ -289,7 +288,6 @@ async def accept_held_patch(
     sub_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
     if_match: IfMatch = None,
     idempotency_key: IdemKey = None,
     body: PatchDecision | None = None,
@@ -297,7 +295,6 @@ async def accept_held_patch(
     key = validate_idempotency_key(idempotency_key)
     return await _decide(
         request,
-        sessions,
         user,
         project_id,
         workflow_id,
@@ -316,14 +313,12 @@ async def reject_held_patch(
     sub_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
     idempotency_key: IdemKey = None,
     body: PatchDecision | None = None,
 ) -> PatchDecided:
     key = validate_idempotency_key(idempotency_key)
     return await _decide(
         request,
-        sessions,
         user,
         project_id,
         workflow_id,

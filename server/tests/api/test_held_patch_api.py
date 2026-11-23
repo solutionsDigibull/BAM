@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from sbam_api.audit.models import AuditLog
 from sbam_api.audit.repository import record
 from sbam_api.isatvon.models import SubSkill, SubSkillEdit
@@ -23,7 +24,7 @@ from sbam_contracts.state_machines import SubSkillState
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError  # noqa: F401 - kept with the edit tests' imports
 from temporalio.service import RPCError, RPCStatusCode
-from test_auth import TENANT_A, TENANT_B, problem
+from test_auth import FDE_A1, TENANT_A, TENANT_B, problem
 from test_isatvon_validate_api import IDEF, sample
 from test_isatvon_validate_api import Harness as ValidateHarness
 
@@ -339,3 +340,29 @@ def test_a20b_the_hash_the_patch_reports_is_the_if_match_that_accepts_it(h: Harn
     sha = h.held().json()["held"]["content_sha256"]
     res = h.decide("accept", if_match=f'"{sha}"')
     assert res.status_code == 202, res.text
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_the_build_routes_open_one_session_each(h: Harness) -> None:
+    h.correct()
+    assert h.held().status_code == 200  # the first request creates the users row
+    etag = h.etag()
+    count_sessions(h)
+    opened, res = opened_by(h.held)
+    assert res.status_code == 200 and opened == 1
+    opened, res = opened_by(lambda: h.decide("accept", if_match=etag))
+    assert res.status_code == 202, res.text
+    assert opened == 1  # auth, guard, the check and the decision share one session
+    assert budget(h.sub_row()) == PATCHED_BUDGET  # and it committed
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    h.correct()
+    etag = h.etag()
+    assert h.held().status_code == 200
+    h.members.assigned[FDE_A1] = set()
+    problem(h.held(), 404, "NOT_FOUND")
+    problem(h.decide("accept", if_match=etag), 404, "NOT_FOUND")
+    assert h.fake.signals == [] and budget(h.sub_row()) == APPROVED_BUDGET
