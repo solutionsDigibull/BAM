@@ -183,6 +183,17 @@ def test_e14_2_t06_schema_missing_table() -> None:
     )
 
 
+def test_e14_2_two_skills_declare_one_table_with_conflicting_columns() -> None:
+    """Edge case: the stored schema.sql defines a table twice with different columns."""
+    sql = SCHEMA + "CREATE TABLE app.orders (id uuid PRIMARY KEY, total text, note text);"
+    [finding] = schema_findings(sql, DECLARED)
+    assert (finding.check, finding.subject) == (Check.SCHEMA_INVALID, "schema.sql#3")
+    assert finding.message.startswith("CONFLICT: table orders")
+    # the same columns in another order, and an identical repeat, are not a conflict
+    same = SCHEMA + "CREATE TABLE orders (total numeric, id uuid PRIMARY KEY);"
+    assert schema_findings(same, DECLARED) == ()
+
+
 def test_e14_2_invalid_schema_sql() -> None:
     sql = SCHEMA + "DROP TABLE orders;\nCREATE TABLE broken (id uuid;"
     findings = schema_findings(sql, DECLARED)
