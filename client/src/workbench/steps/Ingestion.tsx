@@ -1,7 +1,6 @@
 // Ingestion screens besides Upload and Standardize: Parse, Review and the pinned footers, plus Connectors (opened from
 // Review) and the internal diagnostics File detail and Quarantine (no FDE route). Built from the real service model
-// only: stored upload records, the RAG run's extraction steps, and files refused at intake. Per-file parsing has no
-// backend contract in this build, so Parse shows the run's extraction state, never invented per-file results.
+// only: stored upload records, the RAG run's extraction steps, and files refused at intake.
 import { useEffect, useRef, useState } from 'react'
 import type { Snapshot } from '../api/types'
 import { setUi, useUi } from '../lib/store'
@@ -69,33 +68,40 @@ export function FileDetail({ snap }: { snap: Snapshot }) {
 }
 
 // ---- Parse ---------------------------------------------------------------------------------------------------
-/** Extraction of the current run (the existing pipeline steps: chunk + embed, entity extraction). Per-file parsing has
- *  no backend contract, so every input file shows the run's extraction state; the documents of the version are in the details. */
+/** Parse reads each file's own u.parse (ParseInfo); the knowledge build (RAG run) is shown separately and never decides a file's row. */
 export function ParseView({ snap }: { snap: Snapshot }) {
   const rag = useRag(s => s)
   const files = snap.uploads.filter(u => snap.ingestion?.fileIds.includes(u.id))
   const step = (k: string) => rag.steps.find(x => x.key === k)
-  const ex = step('extract'), ch = step('chunk')
-  const failed = [ch, ex].find(x => x?.status === 'failed')
-  const state = !snap.ingestion ? 'waiting' : failed ? 'failed' : ex?.status === 'done' ? 'parsed' : 'parsing'
-  const PILLS = { waiting: ['Waiting', ''], parsing: ['Parsing', 'tone-info'], parsed: ['Parsed', 'tone-ok'], failed: ['Failed', 'tone-err'] } as const
+  const failed = [step('chunk'), step('extract')].find(x => x?.status === 'failed')
+  const count = (st: NonNullable<Snapshot['uploads'][number]['parse']>['state']) => files.filter(u => u.parse?.state === st).length
+  const nParsed = count('PARSED'), nParsing = count('PARSING'), nErrors = count('PARSE_FAILED')
   return (
     <main className="ing dc" aria-labelledby="center-title">
       <ScreenTitle title="Extract text & structure" help="Uses the original, or its approved analysis copy from Standardize." />
       <Kpis label="Parse summary" items={[
         { value: files.length, label: 'Ready files' },
-        { value: state === 'parsed' ? files.length : 0, label: 'Parsed', tone: state === 'parsed' ? 'ok' : undefined },
-        { value: state === 'parsing' ? files.length : state === 'failed' ? `${files.length} failed` : 0, label: state === 'failed' ? 'Errors' : 'Parsing', tone: state === 'failed' ? 'err' : undefined },
+        { value: nParsed, label: 'Parsed', tone: nParsed > 0 ? 'ok' : undefined },
+        { value: nParsing, label: 'Parsing' },
+        { value: nErrors, label: 'Errors', tone: nErrors > 0 ? 'err' : undefined },
       ]} />
       {!snap.ingestion ? <p className="dc-none"><Icon name="tb-transform" size={16} />Nothing to parse yet. Start ingestion in Standardize.</p> : (
         <ul className="dc-list" aria-label="Files">
-          {files.map(u => <li key={u.id}><Icon name="tb-file-code" size={15} /><div><strong className="dc-name">{u.name}</strong>
-            <span className="muted xs">{state === 'parsed' ? 'Text, tables and structure extracted' : state === 'failed' ? failed?.error ?? 'Extraction failed' : 'Extracting text, tables and structure'}</span></div>
-            <span className={`dc-pill ${PILLS[state][1]}`}>{state === 'parsing' && <Icon name="spinner" size={11} spin />}{PILLS[state][0]}</span></li>)}
+          {files.map(u => {
+            const p = u.parse
+            // parse is undefined until the document is in a released parse state: that is "Pending", never "Parsing".
+            const [pill, tone, sub] = !p ? ['Pending', '', 'Waiting to be read']
+              : p.state === 'PARSED' ? ['Parsed', 'tone-ok', p.sheets || p.tables ? `${p.sheets} sheets · ${p.tables} tables` : 'Text, tables and structure extracted']
+              : p.state === 'PARSE_FAILED' ? ['Failed', 'tone-err', p.reason || 'Could not be read']
+              : ['Parsing', 'tone-info', 'Extracting text, tables and structure']
+            return <li key={u.id}><Icon name="tb-file-code" size={15} /><div><strong className="dc-name">{u.name}</strong>
+              <span className="muted xs">{sub}</span></div>
+              <span className={`dc-pill ${tone}`}>{p?.state === 'PARSING' && <Icon name="spinner" size={11} spin label="Parsing" />}{pill}</span></li>
+          })}
         </ul>
       )}
-      {failed && <div className="rr-warn tone-err" role="alert"><Icon name="alert" size={15} /><div><strong className="sm">{failed.label} failed</strong><span className="xs">{failed.error ?? 'No reason reported'}</span></div>
-        <button className="btn btn-secondary sm" onClick={() => ragPipeline.retry(failed.key)}><Icon name="refresh" />Retry</button></div>}
+      {failed && <div className="rr-warn tone-err" role="alert"><Icon name="alert" size={15} /><div><strong className="sm">Knowledge build failed</strong><span className="xs">{failed.error ?? 'No reason reported'} · Rebuild from Index.</span></div>
+        <button className="btn btn-secondary sm" onClick={() => goScreen('2.1')}>Go to Index</button></div>}
       <div className="dc-rows">
         <details><summary><strong>Extraction details</strong><span className="dc-count">{rag.docs.length}</span><Icon name="down" size={13} /></summary>
           <p className="muted sm">Extracted text and tables stay linked to their source documents.</p>
