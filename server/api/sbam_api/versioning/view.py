@@ -171,9 +171,8 @@ def certification_tree(
         children = sorted(subs_by_macro.get(macro.id, []), key=lambda n: n.name)
         pending = [c.name for c in children if not c.certified]
         cert = certs.latest(CertificationLevel.MACRO_SKILL.value, macro.id)
-        certified = (
-            cert is not None and macro.state in CERTIFIED_MACRO and not pending and bool(children)
-        )
+        # CERTIFIED (or FROZEN after it) per the state machine; the certificate shows when stored.
+        certified = macro.state in CERTIFIED_MACRO and not pending and bool(children)
         macros.append(
             CertificationNode(
                 kind="MACRO_SKILL",
@@ -190,7 +189,7 @@ def certification_tree(
         )
     pending = [m.name for m in macros if not m.certified]
     cert = certs.latest(CertificationLevel.WORKFLOW.value, workflow_id)
-    certified = cert is not None and workflow.state in CERTIFIED_WORKFLOW and not pending
+    certified = workflow.state in CERTIFIED_WORKFLOW and not pending and bool(macros)
     root = CertificationNode(
         kind="WORKFLOW",
         id=workflow_id,

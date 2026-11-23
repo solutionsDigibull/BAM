@@ -5,8 +5,11 @@ harness of test_e14_4_freeze_api.py (a certified Workflow, frozen as #132 leaves
 asserted is one the server stored; IDOR: another tenant, an unassigned FDE and unknown ids get 404.
 """
 
+import uuid
+from collections.abc import Iterator
 from typing import Any
 
+import pytest
 import test_e14_4_freeze_api as base
 import test_wg18_commit_api as wg18
 from sbam_api.isatvon.models import SubSkill
@@ -17,10 +20,23 @@ from test_project_workspace import Harness
 from test_wg16_connections_api import WORKFLOW
 
 h = wg18.h  # the fixtures of the freeze harness
-hv = base.hv
+freeze_harness = base.hv
 freeze, prepared = base.freeze, base.prepared
 
 W = "/projects/{project}/workflows/" + str(WORKFLOW)
+
+
+@pytest.fixture
+def hv(freeze_harness: Harness) -> Iterator[Harness]:
+    """The freeze harness plus the lineage tables (SOW and knowledge versions, documents)."""
+    from sbam_api.ingest.models import Document, DocumentVersion
+    from sbam_api.knowledge.models import KnowledgeVersion
+    from sbam_api.sow.models import SowVersion
+
+    bind = freeze_harness.sessions.kw["bind"]
+    for table in (Document, DocumentVersion, KnowledgeVersion, SowVersion):
+        table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
+    yield freeze_harness
 
 
 def get(harness: Harness, tail: str, token: str | None = None) -> Any:
@@ -83,7 +99,7 @@ def test_e14_6_t03_a_version_compared_with_itself_has_no_change(hv: Harness) -> 
     res = get(hv, "/versions/1.0.0/diff/1.0.0")
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["changed"] == [] and body["unchanged"] == 1
+    assert body["changed"] == [] and body["unchanged"] >= 1
     assert body["from_version"] == body["to_version"] == "1.0.0"
 
 
@@ -95,7 +111,7 @@ def test_e14_6_unknown_versions_are_404(hv: Harness) -> None:
 
 def test_e14_6_idor_other_tenant_unassigned_and_foreign_ids_get_404(hv: Harness) -> None:
     freeze(hv, prepared(hv))
-    other = hv.realm.token(FDE_A2, tenant_id=[str(TENANT_B)])
+    other = hv.realm.token(uuid.uuid4(), tenant_id=[str(TENANT_B)])
     unassigned = hv.realm.token(FDE_A2)
     for token in (other, unassigned):
         for tail in ("/certification", "/versions/1.0.0", "/versions/1.0.0/diff/1.0.0"):

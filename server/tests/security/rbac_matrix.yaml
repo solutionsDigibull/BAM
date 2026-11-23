@@ -1477,8 +1477,8 @@ routes:
   version_detail_api_v1_projects__project_id__workflows__workflow_id__versions__version__get:
     request:
       method: GET
-      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/versions/1.0.0
-      params: {project_id: "@project_a", workflow_id: "@workflow_a"}
+      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/versions/{version}
+      params: {project_id: "@project_a", workflow_id: "@workflow_a", version: "1.0.0"}
     expect:
       <<: *fde_project_resource
       fde_a_assigned: "404 NOT_FOUND"
@@ -1486,8 +1486,8 @@ routes:
   version_diff_api_v1_projects__project_id__workflows__workflow_id__versions__version__diff__other__get:
     request:
       method: GET
-      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/versions/1.0.0/diff/1.0.1
-      params: {project_id: "@project_a", workflow_id: "@workflow_a"}
+      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/versions/{version}/diff/{other}
+      params: {project_id: "@project_a", workflow_id: "@workflow_a", version: "1.0.0", other: "1.0.1"}
     expect:
       <<: *fde_project_resource
       fde_a_assigned: "404 NOT_FOUND"
