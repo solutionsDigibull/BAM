@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { goScreen } from '../lib/route'
 import { Copy, GateButton, Icon, Time } from '../components/ui'
 import { tips } from '../lib/actionTips'
+import { KnowledgeDiffPanel } from './KnowledgeDiffPanel'
 import { ragPipeline, stepStatus, useRag } from './ragPipeline'
 
 const Foot = ({ title, line, children }: { title: string; line?: ReactNode; children?: ReactNode }) => (
@@ -55,6 +56,7 @@ export function SyncView() {
         )}
         {s.lastSyncAt && <p className="muted xs">Last build finished <Time iso={s.lastSyncAt} />{s.runId && <> · version id <Copy value={s.runId} label="version id" /></>}</p>}
       </section>
+      <KnowledgeDiffPanel versionId={s.runId} version={s.version} />
     </section>
   )
 }

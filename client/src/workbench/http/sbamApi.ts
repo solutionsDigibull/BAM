@@ -26,6 +26,7 @@ import type {
   ManifestView,
   HeldPatchResponse,
   PatchDecided,
+  KnowledgeDiff,
   KnowledgeNodeDetail,
   ConnectionTestResult,
   ConnectionValueResult,
@@ -128,6 +129,8 @@ export function createSbamApi(projectId: string): BamApi {
     // One graph entity with the passages it was read from (#712): the node id is opaque, so it is encoded.
     getKnowledgeNode: async (versionId, nodeId) =>
       (await getJson<KnowledgeNodeDetail>(`projects/${projectId}/knowledge/${versionId}/nodes/${encodeURIComponent(nodeId)}`)).body,
+    getKnowledgeDiff: async (versionId) =>
+      (await getJson<KnowledgeDiff>(`projects/${projectId}/knowledge/${versionId}/diff`)).body,
     // Staging (#861): the deployment's state and history, and Request change from Staging (#767).
     getCertificationTree: async (workflowId) =>
       (await getJson<CertificationTree>(`projects/${projectId}/workflows/${workflowId}/certification`)).body,

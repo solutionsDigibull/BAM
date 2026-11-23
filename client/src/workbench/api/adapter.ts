@@ -1,6 +1,6 @@
 import type { DataProvider } from '@refinedev/core'
 import type {
-  BuildsResponse, BuildTimelineResponse, ChangeNoteList, CommitAccepted, CommitStatus, Connection, KnowledgeNodeDetail, ConnectionList, ConnectionTestResult, ConnectionUpdate, ConnectionValueResult,
+  BuildsResponse, BuildTimelineResponse, ChangeNoteList, CommitAccepted, CommitStatus, Connection, KnowledgeDiff, KnowledgeNodeDetail, ConnectionList, ConnectionTestResult, ConnectionUpdate, ConnectionValueResult,
   CodeAttemptList, CodeDiff, CodeFileView, GatesResponse, HeldPatchResponse, TestRunTraces, TestRunsResponse, TestsResponse, ManifestVersionList, ManifestView, PatchDecided, RegisteredWorkflow, RepoAnswered, RepoAnswerRequest, RepoQuestions, RequestChangeAccepted, RequestChangeCreate, StagingStatus, CertificationTree, VersionDiff, WorkflowVersionDetail, ExportAccepted, WorkflowCodeTree, WorkflowVersionList, WorkflowFileView, WorkflowRepositories, KnowledgeVersionList, LlmUsage, Preflight,
   BudgetState, RaiseCap, TokenMeter,
 } from '@/contracts'
@@ -30,6 +30,8 @@ export interface BamApi {
   commitWorkflow(workflowId: string, manifestHash: string, key: string): Promise<CommitAccepted>
   /** One entity of a knowledge version with its neighbours and the passages of the documents it came from (read only, #712). */
   getKnowledgeNode(versionId: string, nodeId: string): Promise<KnowledgeNodeDetail>
+  /** What a knowledge version gained and lost against the one before it, by entity name (read only). 404 for the first version. */
+  getKnowledgeDiff(versionId: string): Promise<KnowledgeDiff>
   /** The frozen versions of the workflow, newest first (MAJOR.0.PATCH; read only, #132). */
   getWorkflowVersions(workflowId: string): Promise<WorkflowVersionList>
   /** The Workflow -> Macro -> Sub-Skill certification tree with server hashes, reuse markers and pending children (#134). */
@@ -189,6 +191,7 @@ const reads: Record<string, (q: Query) => Promise<unknown>> = {
   'held-patch': q => api.getHeldPatch(q.workflowId ?? '', q.subId ?? ''),
   'sub-skill-gates': q => api.getSubSkillGates(q.workflowId ?? '', q.subId ?? '', q.attempt === undefined ? undefined : Number(q.attempt)),
   connections: () => api.getConnections(),
+  'knowledge-diff': q => api.getKnowledgeDiff(q.versionId ?? ''),
   'knowledge-node': q => api.getKnowledgeNode(q.versionId ?? '', q.nodeId ?? ''),
 }
 
