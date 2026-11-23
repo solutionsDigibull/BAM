@@ -249,9 +249,6 @@ export function createSbamApi(projectId: string): BamApi {
     saveManifest: notWired("Saving the manifest"),
     approveManifest: notWired("Approving the manifest"),
     runTests: notWired("Running the tests"),
-    markTestsReviewed: notWired("Marking the tests reviewed"),
-    commitToPostgres: notWired("Committing"),
-    deployToStaging: notWired("A separate deploy (Commit starts Staging)"),
   };
 }
 

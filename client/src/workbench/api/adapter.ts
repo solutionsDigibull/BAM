@@ -120,10 +120,6 @@ export interface BamApi {
   /** Human approval of the current manifest and code; completes 4.1 and unlocks 4.4. */
   approveManifest(): Promise<void>
   runTests(): Promise<void>
-  markTestsReviewed(): Promise<void>
-  commitToPostgres(): Promise<void>
-  /** Staging is started by Commit (#766) and read with `getStagingStatus`; there is no separate deploy action. Kept for the old store API. */
-  deployToStaging(): Promise<void>
 }
 
 export class NotConnectedError extends Error {

@@ -1,13 +1,12 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { api } from '../api/adapter'
 import type { Assertion, Snapshot, Tests } from '../api/types'
 import type { StepProps } from '../Workbench'
 import { useAction, useSkills } from '../lib/data'
-import { setUi } from '../lib/store'
 import { goScreen } from '../lib/route'
 import { currentTests } from '../lib/certification'
-import { CertChecklist, DemoTag } from '../components/release'
-import { Banner, Confirm, Copy, Dialog, Empty, GateButton, Icon, Kpis, Pane, Section, Skeleton, StageList, StatusPill, Time, fmtTime, shortHash } from '../components/ui'
+import { DemoTag } from '../components/release'
+import { Banner, Copy, Empty, GateButton, Icon, Kpis, Pane, Section, Skeleton, StageList, StatusPill, Time, shortHash } from '../components/ui'
 import { tips } from '../lib/actionTips'
 import { approve, useApprovals } from '../lib/approvals'
 
@@ -17,22 +16,16 @@ const running = (s?: { status: string }) => s?.status === 'running' || s?.status
 // and gates. Fully human-gated (18 Oct 2026, per user): every step ends with the FDE's Start / Approve / Retry and
 // nothing advances by itself. The backend runs the sandbox and then the checks as ONE run (runTests), so Sandbox shows
 // the environment stage and Check the assertion stage of that run; Sandbox and Check approvals are client-side
-// (lib/approvals.ts) until the backend records them. Sandbox runs the isolated environment (runTests), Check shows the results and evidence, Certify records the
-// FDE's review of the checked artifact for this exact hash (markTestsReviewed), Commit freezes it in BAM_db and then
-// deploys it to Staging (the existing sequence). One primary action per step, in the pinned footer.
-type Part = 'sandbox' | 'check' | 'certify' | 'commit' | 'staging'
+// (lib/approvals.ts) until the backend records them. Sandbox runs the isolated environment (runTests), Check shows the
+// results and evidence. Certify, Commit and Staging complete are steps/Release.tsx on the real backend (#824, #994).
+// One primary action per step, in the pinned footer.
+type Part = 'sandbox' | 'check'
 const PART: Record<Part, { kicker: string; title: string }> = {
   sandbox: { kicker: 'Create the isolated validation environment', title: 'Sandbox' },
   check: { kicker: 'Validation evidence', title: 'Check' },
-  certify: { kicker: 'Approve before Commit', title: 'Certify' },
-  commit: { kicker: 'Save to BAM_db', title: 'Commit' },
-  staging: { kicker: 'Commit · Staging status', title: 'Staging complete' },
 }
 export const SandboxCenter = (p: StepProps) => <Center {...p} part="sandbox" />
 export const TestCenter = (p: StepProps) => <Center {...p} part="check" />
-export const CertificationCenter = (p: StepProps) => <Center {...p} part="certify" />
-export const HandoverCenter = (p: StepProps) => <Center {...p} part="commit" />
-export const StagingCenter = (p: StepProps) => <Center {...p} part="staging" />
 
 function useValidation(snap: Snapshot) {
   const m = snap.workflow?.manifest
@@ -54,7 +47,6 @@ function Center({ snap, part }: StepProps & { part: Part }) {
   const shown = t ?? staleRun
   const name = (id: string) => rows?.find(r => r.id === id)?.name ?? id
   const passed = shown?.assertions.filter(a => a.status === 'pass').length ?? 0
-  const cert = m ? [...snap.versions].reverse().find(x => x.kind === 'certified' && x.hash === m.hash) : undefined
   const P = PART[part]
   const row = (icon: string, label: string, detail: string, pill: string, tone?: string) =>
     <li key={label}><Icon name={icon} size={15} /><div><strong>{label}</strong><span className="muted xs">{detail}</span></div><span className={`dc-pill ${tone ?? ''}`}>{pill}</span></li>
@@ -103,24 +95,6 @@ function Center({ snap, part }: StepProps & { part: Part }) {
           </details>}
         </div>
       </>}
-      {part === 'certify' && <>
-        <Section title="Certification checklist" aside={<DemoTag />}><CertChecklist snap={snap} /></Section>
-        <Section title="Certification record">
-          {cert ? <dl className="kv">
-            <div><dt>Certified version</dt><dd className="mono">{cert.version}</dd></div>
-            <div><dt>Manifest hash</dt><dd><Copy value={cert.hash} display={shortHash(cert.hash)} label="certified hash" /></dd></div>
-            {t && <div><dt>Checked by run</dt><dd><Copy value={t.runId} label="test run ID" /> · {passed} of {t.assertions.length} assertions passed</dd></div>}
-            {t && <div><dt>SOW</dt><dd className="mono">v{t.sowVersion} (approved by the FDE)</dd></div>}
-            <div><dt>Certified at</dt><dd><Time iso={cert.at} /> <DemoTag /></dd></div>
-          </dl> : <Empty icon="tb-certificate" title="Not certified yet">{v.testsPassed ? 'The artifact and its evidence are ready. Certification is recorded against this exact artifact version.' : 'Certification needs a clean Check for this exact manifest hash.'}</Empty>}
-        </Section>
-      </>}
-      {part === 'commit' && <>
-        <HandoverPackage snap={snap} />
-        <Section title="Commit summary"><p className="muted sm">Destination: BAM_db. The certified JSON contract and translated code are saved together as the frozen version. Approve saves it, then goes live on Staging; the FDE / Staging selector never deploys.</p></Section>
-        <details className="accordion"><summary><Icon name="rocket" size={12} />Staging status<span className="muted xs">{v.isDeployed ? 'Live' : snap.persist.deployed ? 'Older version live' : 'Nothing deployed'}</span></summary><StagingSummary snap={snap} /></details>
-      </>}
-      {part === 'staging' && <StagingSummary snap={snap} />}
     </Pane>
   )
 }
@@ -169,59 +143,6 @@ export function CheckFooter({ snap, info }: StepProps) {
     <GateButton icon="tb-list-check" {...tips('4.4', 'Approve')} reason={ro ?? (pf?.status === 'succeeded' ? undefined : 'Available once all checks pass.')}
       onClick={() => { approve({ check: t!.runId }); goScreen('4.5') }}>Approve</GateButton></FootIn>
 }
-export function CertifyFooter({ snap, info }: StepProps) {
-  const v = useValidation(snap)
-  const a = useApprovals()
-  const { busy, run } = useAction()
-  const ro = info.editable ? undefined : 'This screen is read-only'
-  if (v.reviewed) return <FootIn title="Certified" line={`Recorded ${fmtTime(v.t!.reviewedAt!)} for ${v.m?.version}`}>{null}</FootIn>
-  const reason = ro ?? (!v.t ? 'Run the sandbox for this artifact first' : v.testing ? 'The run is still in progress' : !v.testsPassed ? 'All checks must pass first'
-    : a.check !== v.t.runId ? 'Approve the check results in Check first' : undefined)
-  const t = tips('4.5', 'Approve')
-  return <FootIn title="Approval applies to this artifact version" line={v.m ? `${v.m.version} · ${shortHash(v.m.hash)}` : undefined}>
-    <GateButton action="review" {...t} tipReason={ro ?? t.tipReason} reason={reason} busy={busy === 'Certify'}
-      onClick={() => void run('Certify', () => api.markTestsReviewed().then(() => true), { step: 4 }).then(ok => { if (ok) goScreen('4.6') })}>Approve</GateButton></FootIn>
-}
-/** Commit: Approve is the final go-live. It asks first ("Go live?"), then saves the certified version to BAM_db (the
- *  frozen version) and deploys it to Staging as soon as the save is confirmed. A failed save or deploy shows Retry. */
-export function CommitFooter({ snap, info }: StepProps) {
-  const v = useValidation(snap)
-  const { busy, run } = useAction()
-  const [ask, setAsk] = useState(false)
-  const [failed, setFailed] = useState<'commit' | 'deploy' | null>(null)
-  const { m, p } = v
-  const ro = info.editable ? undefined : 'This screen is read-only'
-  const goLive = useRef(false)
-  const deploy = () => {
-    goLive.current = false; setFailed(null)
-    void run('Deploy', () => api.deployToStaging().then(() => true), { step: 4 }).then(ok => { if (!ok) setFailed('deploy') })
-  }
-  const commit = () => {
-    goLive.current = true; setFailed(null)
-    void run('Commit', () => api.commitToPostgres().then(() => true), { step: 4 }).then(ok => { if (!ok) { goLive.current = false; setFailed('commit') } })
-  }
-  // The save is confirmed: go live now (the user already confirmed). When the deploy lands, show the Staging view.
-  useEffect(() => { if (goLive.current && v.isCommitted) deploy() }, [v.isCommitted]) // eslint-disable-line react-hooks/exhaustive-deps
-  const prevDeployed = useRef(v.isDeployed)
-  useEffect(() => { if (v.isDeployed && !prevDeployed.current) setUi({ env: 'Staging' }); prevDeployed.current = v.isDeployed }, [v.isDeployed, m])
-  const confirm = () => { setAsk(false); if (v.isCommitted) deploy(); else commit() }
-  const dialog = <Dialog open={ask} title="Go live?" onClose={() => setAsk(false)} footer={<>
-      <button className="btn btn-secondary" onClick={() => setAsk(false)}>Cancel</button>
-      <button className="btn btn-primary" onClick={confirm} autoFocus>Approve</button></>}>
-    <p>This saves the certified skills and makes them available on Staging.</p>
-  </Dialog>
-  if (v.isDeployed) return <FootIn title={`Live on Staging · ${m?.version}`} line="Staging is not production">{null}</FootIn>
-  const t = tips('4.6', 'Approve')
-  const working = v.committing || v.deploying || busy === 'Commit' || busy === 'Deploy'
-  const reason = ro ?? (!v.reviewed && !v.isCommitted ? 'Certify the checked artifact first' : undefined)
-  return <FootIn title={failed ? `The ${failed === 'commit' ? 'save' : 'deploy'} did not finish` : v.isCommitted ? 'Certified artifact · saved to BAM_db' : 'Certified artifact · save pending'}
-    line={v.isCommitted ? `Committed ${fmtTime(p.committed!.at)}` : 'Destination: BAM_db, then Staging'}>
-    {failed && !working
-      ? <GateButton icon="refresh" {...tips('4.6', 'Retry')} reason={ro} onClick={failed === 'deploy' || v.isCommitted ? deploy : commit}>Retry</GateButton>
-      : <GateButton action="commit" {...t} tipReason={ro ?? t.tipReason} reason={reason} busy={working} successKey={p.committed?.at} onClick={() => setAsk(true)}>Approve</GateButton>}
-    {dialog}</FootIn>
-}
-
 
 // Assertions grouped by skill. The skill label is sticky while its rows scroll; every row expands into its evidence.
 function Assertions({ t, name, testing }: { t: Tests; name: (id: string) => string; testing: boolean }) {
@@ -272,60 +193,4 @@ function AssertionEvidence({ a }: { a: Assertion }) {
       <div><dt>Evidence</dt><dd><Copy value={a.evidence} display={`${a.evidence.slice(0, 34)}…`} label="evidence reference" /> <DemoTag /></dd></div>
     </dl>
   )
-}
-
-
-
-/** What is handed over: the frozen version and its evidence, all from the backend snapshot. Export is a local
- *  download of that same record (no backend call, nothing is published). */
-function HandoverPackage({ snap }: { snap: Snapshot }) {
-  const m = snap.workflow?.manifest, p = snap.persist, t = currentTests(snap)
-  const frozen = !!m && p.committed?.hash === m.hash
-  const items = [
-    { label: `SOW v${snap.sow?.approval?.version ?? '—'}`, ok: !!snap.sow?.approval, detail: snap.sow?.approval ? `Approved by ${snap.sow.approval.by}` : 'Not approved' },
-    { label: 'Skills and manifest', ok: !!m && snap.workflow?.approval?.hash === m.hash, detail: m ? `${m.version} · ${shortHash(m.hash)}` : 'No manifest' },
-    { label: 'Test evidence', ok: !!t?.reviewedAt, detail: t ? `${t.assertions.filter(a => a.status === 'pass').length}/${t.assertions.length} assertions, run ${t.runId}` : 'No run for this manifest' },
-    { label: 'Frozen in BAM_db', ok: frozen, detail: frozen ? `Committed ${fmtTime(p.committed!.at)}` : 'Pending: Approve in Commit' },
-  ]
-  const exportRecord = () => {
-    const blob = new Blob([JSON.stringify({ sow: snap.sow?.approval, manifest: m, tests: t && { runId: t.runId, manifestHash: t.manifestHash, reviewedAt: t.reviewedAt, assertions: t.assertions.map(a => ({ id: a.id, status: a.status })) }, committed: p.committed, versions: snap.versions.map(v => ({ kind: v.kind, version: v.version, hash: v.hash, at: v.at })) }, null, 2)], { type: 'application/json' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `bam-handover-${m?.version ?? 'draft'}.json`; a.click(); URL.revokeObjectURL(a.href)
-  }
-  return (
-    <Section title="Commit package" aside={<button className="btn btn-secondary sm" disabled={!m} onClick={exportRecord}><Icon name="download" />Export record</button>}>
-      <ol className="cert-list">{items.map(i => (
-        <li key={i.label} className="cert-item">
-          <StatusPill status={i.ok ? 'pass' : 'pending'} text={i.ok ? 'Included' : 'Missing'} />
-          <div className="cert-main"><span className="cert-label">{i.label}</span><span className="cert-detail">{i.detail}</span></div>
-        </li>))}</ol>
-    </Section>
-  )
-}
-
-/** Staging complete: what is live on Staging, from the backend. Staging is not production. */
-function StagingSummary({ snap }: { snap: Snapshot }) {
-  const p = snap.persist, m = snap.workflow?.manifest
-  const live = !!m && p.deployed?.hash === m.hash
-  if (!p.deployed) return <Empty icon="rocket" title="Nothing on Staging yet">The frozen version is deployed from Commit. Until then, Staging has nothing from this workflow.</Empty>
-  return <>
-    {!live && <Banner tone="warn" icon="refresh">Staging runs {p.deployed.version}, an older manifest than the current {m?.version}. Deploy the current version from Commit.</Banner>}
-    <Kpis label="Staging summary" items={[
-      { value: p.deployed.version, label: 'Live on Staging', tone: live ? 'ok' : 'warn' },
-      { value: p.deployedSkills.reduce((n, g) => n + g.skills.length, 0), label: 'Skills deployed' },
-      { value: <Time iso={p.deployed.at} />, label: 'Deployed' },
-      { value: 'Staging', label: 'Environment (not production)' },
-    ]} />
-    <dl className="kv">
-      <div><dt>Manifest hash</dt><dd><Copy value={p.deployed.hash} display={shortHash(p.deployed.hash)} label="deployed hash" /></dd></div>
-      {p.deployed.runId && <div><dt>Run ID</dt><dd><Copy value={p.deployed.runId} label="run ID" /></dd></div>}
-    </dl>
-    <Section title="Deployed skills">
-      {p.deployedSkills.map(g => (
-        <details key={g.agent} className="accordion" open>
-          <summary><Icon name="palette" size={12} />{g.agent}<span className="muted xs">{g.skills.length}</span></summary>
-          <ul>{g.skills.map(x => <li key={x}>{x}</li>)}</ul>
-        </details>
-      ))}
-    </Section>
-  </>
 }
