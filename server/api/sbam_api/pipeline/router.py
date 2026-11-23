@@ -7,6 +7,7 @@
 * `GET P/pipeline`: the dashboard's state, step timeline and document counts.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -14,24 +15,34 @@ from fastapi import APIRouter, Depends, Header, Request
 from sbam_contracts.projects import PipelineTimeline
 from sbam_contracts.runs import RunAccepted
 from sbam_contracts.state_machines import ProjectPipelineState
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import entity_history
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import not_found
+from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
+from sbam_api.db.session import app_sessions
 from sbam_api.ingest.repository import DocumentVersionRepository
 from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY, start_project_pipeline
 from sbam_api.pipeline.timeline import build_counts, build_steps
 from sbam_api.projects.guard import active_project
 from sbam_api.projects.repository import ProjectRepository
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["pipeline"])
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=MAX_IDEMPOTENCY_KEY)]
 
 
@@ -40,12 +51,11 @@ async def start(
     project_id: Project,
     request: Request,
     user: User,
-    sessions: Sessions,
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
     settings: Settings = request.app.state.settings
     run = await start_project_pipeline(
-        sessions,
+        app_sessions(request.app.state),
         lambda: temporal_client(request),
         user,
         project_id,
@@ -56,15 +66,14 @@ async def start(
 
 
 @router.get("/projects/{project_id}/pipeline")
-def pipeline(project_id: Project, user: User, sessions: Sessions) -> PipelineTimeline:
+def pipeline(project_id: Project, user: User, session: Db) -> PipelineTimeline:
     ctx = user.context(project_id)
-    with sessions() as session:
-        project = ProjectRepository(session, ctx).get(project_id)
-        if project is None:
-            raise not_found()
-        state = ProjectPipelineState(project.state)
-        history = entity_history(session, ctx.tenant_id, "project_pipeline", str(project_id))
-        counts = DocumentVersionRepository(session, ctx).count_by_state()
+    project = ProjectRepository(session, ctx).get(project_id)
+    if project is None:
+        raise not_found()
+    state = ProjectPipelineState(project.state)
+    history = entity_history(session, ctx.tenant_id, "project_pipeline", str(project_id))
+    counts = DocumentVersionRepository(session, ctx).count_by_state()
     return PipelineTimeline(
         state=state, steps=build_steps(state, history), counts=build_counts(counts)
     )
