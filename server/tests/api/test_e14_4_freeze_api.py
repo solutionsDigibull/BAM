@@ -15,6 +15,8 @@ import pytest
 from sbam_api.artifacts.models import Artifact
 from sbam_api.audit.models import AuditLog
 from sbam_api.builds.models import CodeAttempt
+from sbam_api.certifications.models import CertificationLevel, CertificationRow
+from sbam_api.certifications.repository import CertificationRepository
 from sbam_api.core.conventions import ApiError
 from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.manifests.models import SubSkillManifest, WorkflowManifestRow
@@ -174,6 +176,40 @@ def test_e14_4_a_workflow_that_is_not_certified_is_refused_and_nothing_is_writte
             OrderedFreezer().freeze(s, ctx(hv), WORKFLOW, sha, CID, storage(hv))
         s.rollback()
     assert error.value.status == 409 and versions(hv) == []
+
+
+def test_e14_2_the_freeze_never_writes_a_workflow_certificate_it_cannot_derive(
+    hv: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#130: WORKFLOW certificates come from `certify_workflow` (certificates are immutable, so
+    one cannot be removed from the rows): with none found on the approved manifest the freeze is
+    refused and writes no certificate."""
+    sha = prepared(hv)
+    monkeypatch.setattr(CertificationRepository, "find", lambda *args, **kwargs: None)
+    with hv.sessions() as s:
+        with pytest.raises(ApiError) as error:
+            OrderedFreezer().freeze(s, ctx(hv), WORKFLOW, sha, CID, storage(hv))
+        s.rollback()
+    assert error.value.status == 409 and "no WORKFLOW certificate" in str(error.value.detail)
+    monkeypatch.undo()
+    assert versions(hv) == []
+    with hv.sessions() as s:
+        levels = [c.level for c in s.scalars(select(CertificationRow))]
+    assert levels.count(CertificationLevel.WORKFLOW.value) == 1  # only the one certification wrote
+
+
+def test_e14_2_a_derived_workflow_certificate_names_the_one_it_came_from(hv: Harness) -> None:
+    sha = prepared(hv)
+    freeze(hv, sha)
+    with hv.sessions() as s:
+        rows = s.scalars(
+            select(CertificationRow).where(
+                CertificationRow.level == CertificationLevel.WORKFLOW.value
+            )
+        ).all()
+    derived = [r for r in rows if r.content_sha256 != sha]
+    assert len(rows) in (1, 2)
+    assert all(r.evidence.get("derived_from") == sha for r in derived)
 
 
 def test_e14_4_t09_every_frozen_manifest_hashes_to_its_recorded_hash(hv: Harness) -> None:
