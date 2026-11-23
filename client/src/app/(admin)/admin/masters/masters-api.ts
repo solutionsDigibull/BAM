@@ -7,6 +7,9 @@ import type {
   MasterFileParseResult,
   MasterStatus,
   MasterType,
+  MastersImportAccepted,
+  MastersScanState,
+  MastersScanStatus,
 } from "@/contracts";
 import { API_BASE, toApiError, type ApiError } from "@/providers/data-provider";
 
@@ -119,24 +122,111 @@ export function workbookProblem(file: { name: string; size: number }): string | 
   return null;
 }
 
-/** POST /admin/masters/import as multipart (Refine's custom() only sends JSON). */
+// --- scan runs (#609, ADR 0042) --------------------------------------------------------------
+
+export const SCAN_POLL_MS = 1_500; // the status route is cheap: 1-2 s keeps the wait short
+export const SCAN_FIRST_POLL_MS = 300; // most scans are done by then; later polls wait SCAN_POLL_MS
+export const SCAN_MAX_WAIT_MS = 5 * 60_000; // clamd retries are over well before this
+export type ScanProgress = { state: MastersScanState; elapsedMs: number };
+export type ScanOptions = {
+  signal?: AbortSignal;
+  onProgress?: (progress: ScanProgress) => void;
+  pollMs?: number;
+  maxWaitMs?: number;
+};
+
+/** What a progress line says: the file is accepted, then scanned and written by a worker. */
+export const scanProgressText = (p: ScanProgress) =>
+  `${p.state === "QUEUED" ? "Waiting for a worker" : "Scanning and importing"}… ${Math.floor(p.elapsedMs / 1000)} s`;
+
+/** A FAILED scan as the error the synchronous route used to answer: the problem+json, verbatim. */
+function scanFailure(status: MastersScanStatus): ApiError {
+  const problem = status.error ?? undefined;
+  return {
+    message: problem?.detail ?? problem?.title ?? "The scan failed",
+    statusCode: problem?.status ?? 500,
+    problem,
+  };
+}
+
+/** Resolves after `ms`, or rejects with an AbortError as soon as the signal aborts. */
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
+    const done = () => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    const stop = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+
+/**
+ * The one way the Admin sends a file to the masters scan: POST with `Prefer: respond-async` and a
+ * fresh `Idempotency-Key`, then GET /admin/masters/scans/{scan_id} every `pollMs` until DONE (the
+ * status is returned) or FAILED (throws the problem). A 403 or 404 from either call, the wait
+ * running out and an abort (unmount, Cancel) end the poll too; nothing keeps polling afterwards.
+ */
+export async function runScan(
+  path: string,
+  form: FormData,
+  { signal, onProgress, pollMs = SCAN_POLL_MS, maxWaitMs = SCAN_MAX_WAIT_MS }: ScanOptions = {},
+): Promise<MastersScanStatus> {
+  const started = Date.now();
+  const report = (state: MastersScanState) =>
+    onProgress?.({ state, elapsedMs: Date.now() - started });
+  const res = await fetch(`${API_BASE}/${path}`, {
+    method: "POST",
+    body: form,
+    signal,
+    headers: {
+      accept: "application/json",
+      prefer: "respond-async",
+      "idempotency-key": crypto.randomUUID(),
+    },
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await toApiError(res);
+  const accepted = (await res.json()) as MastersImportAccepted;
+  report(accepted.state);
+  for (let polls = 0; ; polls++) {
+    await pause(polls === 0 ? Math.min(SCAN_FIRST_POLL_MS, pollMs) : pollMs, signal);
+    const poll = await fetch(`${API_BASE}/admin/masters/scans/${accepted.scan_id}`, {
+      signal,
+      headers: { accept: "application/json" },
+      credentials: "same-origin",
+    });
+    if (!poll.ok) throw await toApiError(poll);
+    const status = (await poll.json()) as MastersScanStatus;
+    if (status.state === "DONE") return status;
+    if (status.state === "FAILED") throw scanFailure(status);
+    report(status.state);
+    if (Date.now() - started >= maxWaitMs)
+      throw {
+        message: `Still scanning after ${Math.round(maxWaitMs / 60_000)} minutes. The file was accepted: check back in a moment.`,
+        statusCode: 408,
+      } satisfies ApiError;
+  }
+}
+
+/** POST /admin/masters/import as multipart (Refine's custom() only sends JSON); polls the scan. */
 export async function importWorkbook(
   file: File,
   mode: ImportMode,
   projectId?: string,
+  options?: ScanOptions,
 ): Promise<ImportReport> {
   const form = new FormData();
   form.append("file", file);
   form.append("mode", mode);
   if (projectId) form.append("project_id", projectId);
-  const res = await fetch(`${API_BASE}/admin/masters/import`, {
-    method: "POST",
-    body: form,
-    headers: { accept: "application/json" },
-    credentials: "same-origin",
-  });
-  if (!res.ok) throw await toApiError(res);
-  return (await res.json()) as ImportReport;
+  const done = await runScan("admin/masters/import", form, options);
+  if (!done.import_report) throw { message: "The scan finished without a report", statusCode: 500 };
+  return done.import_report;
 }
 
 // --- master documents (E3.11) ----------------------------------------------------------------
@@ -161,23 +251,23 @@ export const isActive = (d: MasterDocumentOut, now = Date.now()) =>
 export function uploadMessage(error: ApiError): string {
   if (error.statusCode === 413) return "Larger than 15 MB";
   if (error.statusCode === 415) return "File type not supported yet";
+  if (error.statusCode === 403) return "Forbidden: only an Admin can upload master documents";
+  if (error.statusCode === 404) return "The scan was not found (it may have expired)";
   if (error.problem?.code === "MALWARE") return "Quarantined: the file contains malware";
   return error.problem?.detail ?? error.problem?.title ?? error.message ?? "Upload failed";
 }
 
-/** POST /admin/master-documents (multipart; the server scans, routes and stores it). */
-export async function uploadDocument(file: File, signal?: AbortSignal): Promise<MasterDocumentOut> {
+/** POST /admin/master-documents (multipart; the server scans, routes and stores it); polls the scan. */
+export async function uploadDocument(
+  file: File,
+  signal?: AbortSignal,
+  options: Omit<ScanOptions, "signal"> = {},
+): Promise<MasterDocumentOut> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${API_BASE}/${DOCUMENTS}`, {
-    method: "POST",
-    body: form,
-    signal,
-    headers: { accept: "application/json" },
-    credentials: "same-origin",
-  });
-  if (!res.ok) throw await toApiError(res);
-  return (await res.json()) as MasterDocumentOut;
+  const done = await runScan(DOCUMENTS, form, { ...options, signal });
+  if (!done.document) throw { message: "The scan finished without a document", statusCode: 500 };
+  return done.document;
 }
 
 // --- Admin Masters navigation (#972 PR 2) ----------------------------------------------------

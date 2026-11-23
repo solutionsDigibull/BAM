@@ -15,6 +15,7 @@ N02B-T08 Temporal down is a clean 503 with no half state, and the key can be use
 N02B-T09 clamd down is retried, then FAILED with SCAN_UNAVAILABLE and nothing imported
 N02B-T10 a master document goes through the same run
 N02B-T11 the cheap checks still answer at once; no Idempotency-Key is 400
+N02B-T12 the synchronous 200/201 answer is removed: the routes answer 202 only
 """
 
 import hashlib
@@ -239,17 +240,33 @@ def test_n02b_t03_a_structure_mismatch_keeps_its_diff(h: ScanHarness) -> None:
 # --- T04: the same result -----------------------------------------------------------------------
 
 
-def test_n02b_t04_the_result_equals_the_synchronous_report(h: ScanHarness) -> None:
-    sync = h.upload(workbook(), mode="validate-only")
-    assert sync.status_code == 200, sync.text
-    scan_id = h.go(workbook(), mode="validate-only").json()["scan_id"]
+def test_n02b_t04_the_same_workbook_gives_the_same_report_every_time(h: ScanHarness) -> None:
+    first = h.go(workbook(), key="key-0000-0041", mode="validate-only").json()["scan_id"]
     h.work()
-    assert h.status(scan_id).json()["import_report"] == sync.json()
+    second = h.go(workbook(), key="key-0000-0042", mode="validate-only").json()["scan_id"]
+    h.work()
+    report = h.status(first).json()["import_report"]
+    assert report is not None and h.status(second).json()["import_report"] == report
 
 
-def test_n02b_t04_without_prefer_the_route_still_answers_the_report(h: ScanHarness) -> None:
-    assert h.upload(workbook(), mode="validate-only").status_code == 200
-    assert h.temporal.calls == []  # nothing was started
+def test_n02b_t12_the_synchronous_answer_is_gone_202_is_the_only_answer(h: ScanHarness) -> None:
+    """#609: no `Prefer` is still 202 (and not `Preference-Applied`); the key stays required."""
+    for path, files in (
+        ("/admin/masters/import", {"file": ("m.xlsx", workbook(), XLSX_MIME)}),
+        ("/admin/master-documents", {"file": ("policy.yaml", POLICY, "text/plain")}),
+    ):
+        res = h.call(
+            "POST",
+            path,
+            h.admin_a(),
+            files=files,
+            headers={"Idempotency-Key": f"key-0000-{len(h.temporal.calls)}120"},
+        )
+        assert res.status_code == 202, res.text
+        assert "preference-applied" not in res.headers and h.clamd.scans == 0
+        problem(h.call("POST", path, h.admin_a(), files=files), 400, "VALIDATION_ERROR")
+    assert len(h.temporal.calls) == 2  # one run each; the request path never scanned or wrote
+    assert h.entries() == 0
 
 
 # --- T05: idempotent replay ---------------------------------------------------------------------
@@ -308,7 +325,6 @@ def test_n02b_t07_a_full_clamd_bulkhead_does_not_stop_the_202(
         slot.__enter__()
     try:
         assert CLAMD.saturated
-        problem(h.upload(workbook()), 503, "SCAN_UNAVAILABLE")  # the synchronous path is stuck
         assert h.go(workbook()).status_code == 202  # the run path never asks for a slot
         assert clamd.scans == 0
     finally:
@@ -404,18 +420,13 @@ def test_n02b_t10_an_infected_document_ends_failed_with_malware(h: ScanHarness) 
         assert s.scalar(select(func.count()).select_from(MasterDocument)) == 0
 
 
-def test_n02b_t10_the_document_result_equals_the_synchronous_answer(h: ScanHarness) -> None:
-    scan_id = h.go_document("policy.yaml", POLICY).json()["scan_id"]
+def test_n02b_t10_the_same_file_again_returns_the_same_document(h: ScanHarness) -> None:
+    first = h.go_document("policy.yaml", POLICY, key="doc-0000-0101").json()["scan_id"]
     h.work()
-    got = h.status(scan_id).json()["document"]
-    sync = h.call(
-        "POST",
-        "/admin/master-documents",
-        h.admin_a(),
-        files={"file": ("policy.yaml", POLICY, "application/octet-stream")},
-    )
-    assert sync.status_code == 200  # the same file is already there
-    assert sync.json() == got
+    again = h.go_document("policy.yaml", POLICY, key="doc-0000-0102").json()["scan_id"]
+    h.work()
+    got = h.status(first).json()["document"]
+    assert h.status(again).json()["document"] == got  # the file is already there
 
 
 # --- T11: the cheap checks ----------------------------------------------------------------------

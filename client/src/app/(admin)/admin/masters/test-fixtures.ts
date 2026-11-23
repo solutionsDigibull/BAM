@@ -76,3 +76,44 @@ export const filetype = (n: number, tier: number, mvp: boolean): FiletypeInfo =>
   intent_class: "code",
   default_route: "knowledge",
 });
+
+// --- masters scans (#609): the upload routes answer 202 and the result is polled ------------------
+
+export const SCAN_ID = "0190f3a2-7b1c-7d4e-8f00-0000000005c1";
+type Reply = { status?: number; body?: unknown; etag?: string };
+type Legacy = Reply | ((init: RequestInit) => Reply);
+
+/**
+ * fakeApi routes for one upload route: `POST <path>` answers 202 `MastersImportAccepted`, and
+ * `GET /admin/masters/scans/{id}` then answers what the old synchronous route would have: a 2xx
+ * body is DONE with that result (`import_report` or `document`), a 4xx/5xx is FAILED with the problem.
+ */
+export function scanRoutes(path: string, kind: "IMPORT" | "DOCUMENT", legacy: Legacy | Legacy[]) {
+  const replies = [legacy].flat();
+  let sent = 0;
+  let last: Reply = {};
+  const now = "2026-11-23T10:00:00Z";
+  return {
+    [`POST ${path}`]: (init: RequestInit) => {
+      const next = replies[Math.min(sent++, replies.length - 1)]!;
+      last = typeof next === "function" ? next(init) : next;
+      return { status: 202, body: { scan_id: SCAN_ID, kind, state: "QUEUED", run: {} } };
+    },
+    [`GET /admin/masters/scans/${SCAN_ID}`]: () => {
+      const failed = (last.status ?? 200) >= 400;
+      return {
+        body: {
+          scan_id: SCAN_ID,
+          kind,
+          state: failed ? "FAILED" : "DONE",
+          error: failed ? last.body : null,
+          import_report: !failed && kind === "IMPORT" ? last.body : null,
+          document: !failed && kind === "DOCUMENT" ? last.body : null,
+          created: !failed && kind === "DOCUMENT" ? (last.status ?? 200) === 201 : null,
+          created_at: now,
+          updated_at: now,
+        },
+      };
+    },
+  };
+}

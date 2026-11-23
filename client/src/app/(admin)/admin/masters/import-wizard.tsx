@@ -2,13 +2,18 @@
 
 import { InboxOutlined } from "@ant-design/icons";
 import { Alert, Button, Flex, Modal, Steps, Table, Tag, Typography, Upload } from "antd";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiErrorState, head, Meta } from "@/components/ui-kit";
 import type { ImportReport, ImportRowError, StructureDiff } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
-import { importWorkbook, workbookProblem } from "./masters-api";
+import {
+  importWorkbook,
+  scanProgressText,
+  workbookProblem,
+  type ScanProgress,
+} from "./masters-api";
 
 const DIFF_COLOR: Record<StructureDiff["kind"], string> = {
   renamed: "orange",
@@ -145,20 +150,33 @@ export function ImportWizard({
   const [report, setReport] = useState<ImportReport | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<ScanProgress | null>(null);
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => () => stop.current?.abort(), []); // closing the wizard ends the poll
 
   const run = async (mode: "validate-only" | "upsert") => {
     if (!file) return;
+    const controller = new AbortController();
+    stop.current = controller;
     setBusy(true);
     setError(null);
+    setProgress(null);
     try {
-      const result = await importWorkbook(file, mode, projectId);
+      const result = await importWorkbook(file, mode, projectId, {
+        signal: controller.signal,
+        onProgress: setProgress,
+      });
       if (mode === "upsert" && result.applied) return onApplied(result);
       setReport(result); // a validation, or an upsert that met row errors after all
     } catch (e) {
+      if (controller.signal.aborted) return; // the wizard was closed: nothing to show
       setReport(null);
       setError(e as ApiError);
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        setProgress(null);
+      }
     }
   };
 
@@ -213,6 +231,15 @@ export function ImportWizard({
         style={{ margin: "8px 0 20px" }}
         items={[{ title: "Choose file" }, { title: "Validate and preview" }, { title: "Apply" }]}
       />
+      {busy && (
+        <Alert
+          type="info"
+          showIcon
+          role="status"
+          style={{ marginBottom: 12 }}
+          message={progress ? scanProgressText(progress) : "Sending the workbook…"}
+        />
+      )}
       {step === 0 && (
         <>
           <Upload.Dragger

@@ -108,6 +108,36 @@ const PROJECT = {
   updated_at: "2026-10-14T10:00:00Z",
 };
 
+const SCAN_ID = "0190f3a2-7b1c-7d4e-8f00-0000000005c1";
+type ScanReply = { status?: number; body: unknown };
+
+/**
+ * The two upload routes answer 202 (#609): the reply the old synchronous route gave is kept and
+ * served by GET /admin/masters/scans/{id}, RUNNING on the first poll, then DONE or FAILED.
+ */
+function scanned(route: Route, kind: "IMPORT" | "DOCUMENT", reply: ScanReply, polls: ScanPolls) {
+  polls.reply = reply;
+  polls.kind = kind;
+  polls.count = 0;
+  return json(route, { scan_id: SCAN_ID, kind, state: "QUEUED", run: {} }, 202);
+}
+type ScanPolls = { reply?: ScanReply; kind?: string; count: number };
+function scanStatus(route: Route, polls: ScanPolls) {
+  const reply = polls.reply ?? { body: {} };
+  const failed = (reply.status ?? 200) >= 400;
+  const at = "2026-11-23T10:00:00Z";
+  const base = { scan_id: SCAN_ID, kind: polls.kind, created_at: at, updated_at: at };
+  if (polls.count++ === 0) return json(route, { ...base, state: "RUNNING" });
+  return json(route, {
+    ...base,
+    state: failed ? "FAILED" : "DONE",
+    error: failed ? reply.body : null,
+    import_report: !failed && polls.kind === "IMPORT" ? reply.body : null,
+    document: !failed && polls.kind === "DOCUMENT" ? reply.body : null,
+    created: polls.kind === "DOCUMENT" ? !failed : null,
+  });
+}
+
 /** The masters API in memory; `onImport` answers POST /admin/masters/import by mode. */
 async function fakeMasters(
   page: Page,
@@ -116,6 +146,7 @@ async function fakeMasters(
   const rules: unknown[] = [];
   const modes: string[] = [];
   const docs: Record<string, unknown>[] = []; // master documents (E3.11)
+  const polls: ScanPolls = { count: 0 };
   await page.route("**/api/proxy/api/v1/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace("/api/proxy/api/v1", "");
@@ -128,9 +159,10 @@ async function fakeMasters(
       modes.push(mode);
       const reply = onImport(mode);
       if (mode === "upsert" && (reply.status ?? 200) === 200) rules.push(RULE_BOM);
-      return json(route, reply.body, reply.status);
+      return scanned(route, "IMPORT", reply, polls);
     }
-    if (path.startsWith("/admin/master-documents")) return masterDocuments(route, docs);
+    if (path === `/admin/masters/scans/${SCAN_ID}`) return scanStatus(route, polls);
+    if (path.startsWith("/admin/master-documents")) return masterDocuments(route, docs, polls);
     if (path === "/admin/masters/RULES") return json(route, { items: rules, next_cursor: null });
     if (/^\/admin\/masters\/\w+$/.test(path)) return json(route, { items: [], next_cursor: null });
     return json(route, { title: "Not found", status: 404 }, 404);
@@ -141,7 +173,7 @@ async function fakeMasters(
 const PARSE_STEPS = ["PENDING", "PARSING", "PARSED"];
 
 /** In-memory master documents: a .png routes to Organization; each list read advances parsing. */
-async function masterDocuments(route: Route, docs: Record<string, unknown>[]) {
+async function masterDocuments(route: Route, docs: Record<string, unknown>[], polls: ScanPolls) {
   const req = route.request();
   const url = new URL(req.url());
   const id = url.pathname.split("/master-documents/")[1];
@@ -163,7 +195,7 @@ async function masterDocuments(route: Route, docs: Record<string, unknown>[]) {
       created_at: new Date().toISOString(),
     };
     docs.push(doc);
-    return json(route, doc, 201);
+    return scanned(route, "DOCUMENT", { status: 201, body: doc }, polls);
   }
   const doc = docs.find((d) => d.id === id);
   if (req.method() === "PATCH" && doc) {

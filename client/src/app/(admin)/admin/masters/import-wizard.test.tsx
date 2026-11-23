@@ -5,8 +5,9 @@ import type { ImportReport } from "@/contracts";
 
 import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
 import { ImportWizard } from "./import-wizard";
+import { SCAN_ID, scanRoutes } from "./test-fixtures";
 
-const IMPORT = "POST /admin/masters/import";
+const IMPORT_PATH = "/admin/masters/import";
 const SLOW = 15_000; // multi-step flows; see entry-drawer.test.tsx
 
 const report = (over: Partial<ImportReport> = {}): ImportReport => ({
@@ -44,12 +45,13 @@ describe("Masters import wizard (E3.10)", () => {
     "e3_10_t01 validate -> preview -> apply",
     async () => {
       const onApplied = vi.fn();
-      const { calls } = fakeApi({
-        [IMPORT]: (init) =>
+      const { calls } = fakeApi(
+        scanRoutes(IMPORT_PATH, "IMPORT", (init) =>
           modeOf(init) === "upsert"
             ? { body: report({ mode: "upsert", applied: true }) }
             : { body: report() },
-      });
+        ),
+      );
       renderWithRefine(<ImportWizard onClose={() => {}} onApplied={onApplied} />);
       expect(button("Validate")).toHaveProperty("disabled", true);
       pick();
@@ -60,7 +62,10 @@ describe("Masters import wizard (E3.10)", () => {
       expect(button("Apply")).toHaveProperty("disabled", false);
       fireEvent.click(button("Apply"));
       await waitFor(() => expect(onApplied).toHaveBeenCalled());
-      expect(calls.map((c) => modeOf(c.init))).toEqual(["validate-only", "upsert"]);
+      expect(calls.filter((c) => c.method === "POST").map((c) => modeOf(c.init))).toEqual([
+        "validate-only",
+        "upsert",
+      ]);
       expect(onApplied.mock.calls[0]![0].applied).toBe(true);
     },
     SLOW,
@@ -71,7 +76,7 @@ describe("Masters import wizard (E3.10)", () => {
     bad.tabs[1]!.errors = [
       { tab: "Rules", row: 6, column: "RAG Reference", message: "RAG Reference is not valid JSON" },
     ];
-    fakeApi({ [IMPORT]: { body: bad } });
+    fakeApi(scanRoutes(IMPORT_PATH, "IMPORT", { body: bad }));
     renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
     pick();
     await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
@@ -105,7 +110,7 @@ describe("Masters import wizard (E3.10)", () => {
         },
       },
     ];
-    fakeApi({ [IMPORT]: mismatch });
+    fakeApi(scanRoutes(IMPORT_PATH, "IMPORT", mismatch));
     renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
     pick();
     await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
@@ -138,7 +143,7 @@ describe("Masters import wizard (E3.10)", () => {
       title: "The Filetype master is frozen",
       errors: [{ path: "Filetype!row7:colA", message: "Filetype #4 differs from the frozen row" }],
     });
-    fakeApi({ [IMPORT]: frozen });
+    fakeApi(scanRoutes(IMPORT_PATH, "IMPORT", frozen));
     renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
     pick();
     await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
@@ -148,4 +153,93 @@ describe("Masters import wizard (E3.10)", () => {
     expect(screen.getByText("Filetype #4 differs from the frozen row")).toBeDefined();
     expect(button("Apply")).toHaveProperty("disabled", true);
   });
+
+  // #609 (N02B-T17..T19): the import is a scan run; the wizard shows each state of its poll.
+  const SCAN = `GET /admin/masters/scans/${SCAN_ID}`;
+  const scanning = (state: string, over: Record<string, unknown> = {}) => ({
+    body: {
+      scan_id: SCAN_ID,
+      kind: "IMPORT",
+      state,
+      created_at: "2026-11-23T10:00:00Z",
+      updated_at: "2026-11-23T10:00:00Z",
+      ...over,
+    },
+  });
+  const accepted = {
+    status: 202,
+    body: { scan_id: SCAN_ID, kind: "IMPORT", state: "QUEUED", run: {} },
+  };
+
+  test(
+    "n02b_t17 shows loading, then the scan's progress, then the report",
+    async () => {
+      fakeApi({
+        [`POST ${IMPORT_PATH}`]: accepted,
+        [SCAN]: [
+          scanning("QUEUED"),
+          scanning("RUNNING"),
+          scanning("DONE", { import_report: report() }),
+        ],
+      });
+      renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
+      pick();
+      await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
+      fireEvent.click(button("Validate"));
+      expect(screen.getByText("Sending the workbook…")).toBeDefined(); // loading
+      expect(await screen.findByText(/Waiting for a worker/)).toBeDefined(); // QUEUED
+      expect(
+        await screen.findByText(/Scanning and importing/, {}, { timeout: 4_000 }),
+      ).toBeDefined();
+      expect(
+        await screen.findByText(/The workbook is valid/, {}, { timeout: 5_000 }),
+      ).toBeDefined();
+      expect(screen.queryByText(/Scanning and importing/)).toBeNull();
+    },
+    SLOW,
+  );
+
+  test(
+    "n02b_t18 a FAILED scan shows the problem detail; a 403 shows the server's refusal",
+    async () => {
+      fakeApi(
+        scanRoutes(IMPORT_PATH, "IMPORT", problem(422, "MALWARE", "The file contains malware")),
+      );
+      const first = renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
+      pick();
+      await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
+      fireEvent.click(button("Validate"));
+      expect(await screen.findByText(/The file contains malware/)).toBeDefined();
+      first.unmount();
+      fakeApi({ [`POST ${IMPORT_PATH}`]: problem(403, "FORBIDDEN", "Only an Admin can import") });
+      renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
+      pick();
+      await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
+      fireEvent.click(button("Validate"));
+      expect(await screen.findByText(/Only an Admin can import/)).toBeDefined();
+    },
+    SLOW,
+  );
+
+  test(
+    "n02b_t19 closing the wizard stops the poll",
+    async () => {
+      const { calls } = fakeApi({
+        [`POST ${IMPORT_PATH}`]: accepted,
+        [SCAN]: scanning("RUNNING"),
+      });
+      const view = renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
+      pick();
+      await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
+      fireEvent.click(button("Validate"));
+      await waitFor(() => expect(calls.filter((c) => c.method === "GET")).toHaveLength(1), {
+        timeout: 4_000,
+      });
+      view.unmount();
+      const polls = calls.filter((c) => c.method === "GET").length;
+      await new Promise((r) => setTimeout(r, 2_000));
+      expect(calls.filter((c) => c.method === "GET")).toHaveLength(polls);
+    },
+    SLOW,
+  );
 });

@@ -51,3 +51,15 @@ has merged).
 - A retried activity after the import committed but before the outcome was stored reruns an idempotent upsert; its
   report then counts those rows as `unchanged`. The window is one database round trip.
 - Report files stay in storage under the scan's scope (a few KB each); a retention sweep is a follow-up.
+
+## Update (#609 client step): the synchronous answer is removed
+
+The Admin masters client (import wizard, Documents panel, Add files) now sends `Prefer: respond-async` with a fresh
+`Idempotency-Key` through one polling helper (`runScan` in `masters-api.ts`) and polls
+`GET /admin/masters/scans/{scan_id}` every 1.5 s (first poll after 0.3 s, at most 5 minutes, stopped on unmount). So
+the deprecated branch is gone: `POST /admin/masters/import` and `POST /admin/master-documents` answer **202
+`MastersImportAccepted` only**, `Idempotency-Key` is required (400 without it), and `Prefer: respond-async` is still
+answered with `Preference-Applied` but no longer changes the answer. Nothing in the request path calls clamd.
+`POST /admin/masters/parse` is read-only and was never changed. Callers that scripted the old 200/201 answer must poll
+the status route (the e2e stack helper `postFile` and the integration helper `attach_document` do).
+

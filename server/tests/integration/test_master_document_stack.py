@@ -15,7 +15,7 @@ from fixtures import fixture_path
 from .conftest import Compose
 from .test_identity import admin_secret, sql
 from .test_keycloak_realm import login
-from .test_master_documents_stack import call
+from .test_master_documents_stack import attach_document, call
 
 pytestmark = pytest.mark.integration
 
@@ -46,7 +46,7 @@ def unique(data: bytes) -> bytes:
 
 
 def attach(admin: str, name: str, data: bytes, cleanup: list[str]) -> dict[str, object]:
-    res = call("POST", "/admin/master-documents", admin, files={"file": (name, data, "text/plain")})
+    res = attach_document(admin, name, data)
     assert res.status_code == 201, res.text
     body: dict[str, object] = res.json()
     cleanup.append(str(body["id"]))

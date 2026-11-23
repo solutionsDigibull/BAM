@@ -17,6 +17,7 @@ import pytest
 import test_projects
 from clamd_fake import FakeClamd
 from fixtures import eicar_bytes, fixture_path
+from masters_sync import answer_like_before
 from openpyxl.workbook.workbook import Workbook
 from sbam_api.audit.models import AuditLog
 from sbam_api.db.repository import StaleRowVersion
@@ -38,12 +39,12 @@ class ImportHarness(MastersHarness):
         token: str | None = None,
         **form: str,
     ) -> Any:
-        return self.call(
-            "POST",
+        return answer_like_before(
+            self,
             "/admin/masters/import",
             token or self.admin_a(),
-            files={"file": (filename, data, XLSX)},
-            data={"mode": mode, **form},
+            {"file": (filename, data, XLSX)},
+            {"mode": mode, **form},
         )
 
     def counts(self) -> tuple[int, int]:

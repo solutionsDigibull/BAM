@@ -19,7 +19,7 @@ import {
   Typography,
   Upload,
 } from "antd";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ApiErrorState,
@@ -42,6 +42,7 @@ import {
   isActive,
   MAX_DOCUMENT_BYTES,
   ROUTED_TYPES,
+  scanProgressText,
   uploadDocument,
   uploadMessage,
 } from "./masters-api";
@@ -196,6 +197,11 @@ export function DocumentsPanel() {
   const docs = list.result.data?.items ?? [];
 
   const track = (u: Upload) => setUploads((all) => [u, ...all.filter((x) => x.uid !== u.uid)]);
+  const live = useRef(new Set<AbortController>());
+  useEffect(() => {
+    const controllers = live.current;
+    return () => controllers.forEach((c) => c.abort()); // leaving the page ends every poll
+  }, []);
 
   const send = async (file: File & { uid: string }) => {
     const base = { uid: file.uid, name: file.name };
@@ -204,9 +210,13 @@ export function DocumentsPanel() {
       return track({ ...base, state: "error", message: "Larger than 15 MB" });
     if (allowed.size && !covers(allowed, file.name))
       return track({ ...base, state: "error", message: "File type not supported yet" });
-    track({ ...base, state: "uploading", message: "Scanning…" });
+    track({ ...base, state: "uploading", message: "Sending…" });
+    const controller = new AbortController();
+    live.current.add(controller);
     try {
-      const doc = await uploadDocument(file);
+      const doc = await uploadDocument(file, controller.signal, {
+        onProgress: (p) => track({ ...base, state: "uploading", message: scanProgressText(p) }),
+      });
       track({
         ...base,
         state: "done",
@@ -214,7 +224,10 @@ export function DocumentsPanel() {
       });
       void list.query.refetch();
     } catch (e) {
+      if (controller.signal.aborted) return; // the page was left
       track({ ...base, state: "error", message: uploadMessage(e as ApiError) });
+    } finally {
+      live.current.delete(controller);
     }
   };
 

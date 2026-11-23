@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,7 +110,14 @@ export async function uploadDocuments(page: Page, projectId: string, files: File
     await expect(documentRow(page, f.name).first()).toBeVisible({ timeout: 60_000 });
 }
 
-/** A multipart POST through the proxy (the masters workbook import). */
+const SCANNED = ["/admin/masters/import", "/admin/master-documents"];
+
+/**
+ * A multipart POST through the proxy (the masters workbook import). The two masters upload routes
+ * answer 202 and a scan run (#609, ADR 0042): this follows `GET /admin/masters/scans/{id}` to its
+ * end and returns what the route answered before: status 200 and the report or document, or the
+ * problem with its own status.
+ */
 export async function postFile(
   page: Page,
   path: string,
@@ -118,13 +125,35 @@ export async function postFile(
   fields: Record<string, string> = {},
 ): Promise<{ status: number; body: unknown }> {
   const origin = new URL(page.url()).origin;
-  const res = await page.request.fetch(`${origin}/api/proxy/api/v1${path}`, {
+  const base = `${origin}/api/proxy/api/v1`;
+  const scanned = SCANNED.includes(path);
+  const res = await page.request.fetch(`${base}${path}`, {
     method: "POST",
-    headers: { origin },
+    headers: {
+      origin,
+      ...(scanned ? { prefer: "respond-async", "idempotency-key": randomUUID() } : {}),
+    },
     multipart: { ...fields, file },
   });
   const text = await res.text();
-  return { status: res.status(), body: text ? JSON.parse(text) : undefined };
+  const first = { status: res.status(), body: text ? JSON.parse(text) : undefined };
+  if (!scanned || first.status !== 202) return first;
+  const scan = (first.body as { scan_id: string }).scan_id;
+  for (let i = 0; i < 120; i++) {
+    const poll = await page.request.get(`${base}/admin/masters/scans/${scan}`);
+    const status = (await poll.json()) as {
+      state: string;
+      import_report?: unknown;
+      document?: unknown;
+      error?: { status: number };
+    };
+    if (status.state === "FAILED")
+      return { status: status.error?.status ?? 500, body: status.error };
+    if (status.state === "DONE")
+      return { status: 200, body: status.import_report ?? status.document };
+    await page.waitForTimeout(1_000);
+  }
+  throw new Error(`masters scan ${scan} did not finish in 120 s`);
 }
 
 const FIXTURES = path.resolve(

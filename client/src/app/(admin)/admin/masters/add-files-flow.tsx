@@ -12,7 +12,7 @@ import {
 } from "@tabler/icons-react";
 import { useCustom, useInvalidate } from "@refinedev/core";
 import { Alert, Button, Checkbox, Modal, Progress, Select, Steps } from "antd";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
 import { ApiErrorState, LoadingState, StatusPill, useReturnFocus } from "@/components/ui-kit";
 import type {
@@ -43,8 +43,10 @@ import {
   entriesResource,
   LAYOUT_URL,
   parseFile,
+  scanProgressText,
   uploadDocument,
   uploadMessage,
+  type ScanProgress,
 } from "./masters-api";
 
 type Picked = { key: string; file: File; path: string; allowed: boolean };
@@ -85,6 +87,8 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [phase, setPhase] = useState<"map" | "validated" | "imported">("map");
   const stop = useRef<AbortController | null>(null);
+  const [scan, setScan] = useState<ScanProgress | null>(null); // the upload being scanned, if any
+  useEffect(() => () => stop.current?.abort(), []); // leaving the flow ends the poll
   const allowed = picked.filter((p) => p.allowed);
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
@@ -130,7 +134,7 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
           );
           setFetched((f) => [...f, { key: p.key, path: p.path, ok: true, note }]);
         } else {
-          const doc = await uploadDocument(p.file, controller.signal);
+          const doc = await uploadDocument(p.file, controller.signal, { onProgress: setScan });
           const note = `Uploaded · routed to ${doc.master_type ?? "a master"} after the scan`;
           setFetched((f) => [...f, { key: p.key, path: p.path, ok: true, note }]);
         }
@@ -142,6 +146,7 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
             : uploadMessage(e as ApiError);
         setFetched((f) => [...f, { key: p.key, path: p.path, ok: false, note }]);
       }
+      setScan(null);
     }
     setSheets(found);
     setBusy(false);
@@ -272,7 +277,7 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
           }
         />
       )}
-      {step === 2 && <Fetch total={allowed.length} fetched={fetched} busy={busy} />}
+      {step === 2 && <Fetch total={allowed.length} fetched={fetched} busy={busy} scan={scan} />}
       {step === 3 &&
         (layout.query.isLoading ? (
           <LoadingState />
@@ -378,7 +383,17 @@ function Permission({
   );
 }
 
-function Fetch({ total, fetched, busy }: { total: number; fetched: Fetched[]; busy: boolean }) {
+function Fetch({
+  total,
+  fetched,
+  busy,
+  scan,
+}: {
+  total: number;
+  fetched: Fetched[];
+  busy: boolean;
+  scan: ScanProgress | null;
+}) {
   return (
     <div className="af-step">
       <Progress
@@ -388,7 +403,7 @@ function Fetch({ total, fetched, busy }: { total: number; fetched: Fetched[]; bu
       />
       <p role="status">
         {busy
-          ? `Fetching ${fetched.length + 1} of ${total}…`
+          ? `Fetching ${fetched.length + 1} of ${total}…${scan ? ` ${scanProgressText(scan)}` : ""}`
           : `${fetched.length} of ${total} done`}
       </p>
       <ul className="af-files" aria-label="Fetched files">

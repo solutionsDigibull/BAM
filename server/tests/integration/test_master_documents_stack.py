@@ -36,6 +36,48 @@ def call(method: str, path: str, token: str, **kwargs: object) -> httpx.Response
     return httpx.request(method, f"{API}{path}", headers=headers, timeout=60, **kwargs)  # type: ignore[arg-type]
 
 
+class Attached:
+    """What `POST /admin/master-documents` used to answer: the route answers 202 now (#609), so this
+    follows the scan to its end and reads the document back (status 201, or 200 if it was there)."""
+
+    def __init__(self, status_code: int, body: dict[str, object], etag: str | None = None) -> None:
+        self.status_code = status_code
+        self._body = body
+        self.text = str(body)
+        self.headers = {"etag": etag} if etag else {}
+
+    def json(self) -> dict[str, object]:
+        return self._body
+
+
+def attach_document(
+    token: str, name: str, data: bytes, mime: str = "text/plain", wait: float = 120
+) -> Attached:
+    res = call(
+        "POST",
+        "/admin/master-documents",
+        token,
+        files={"file": (name, data, mime)},
+        headers={"Prefer": "respond-async", "Idempotency-Key": uuid.uuid4().hex},
+    )
+    if res.status_code != 202:
+        return Attached(res.status_code, res.json())
+    scan_id = res.json()["scan_id"]
+    deadline = time.monotonic() + wait
+    while True:
+        got = call("GET", f"/admin/masters/scans/{scan_id}", token)
+        assert got.status_code == 200, got.text
+        status = got.json()
+        if status["state"] == "FAILED":
+            return Attached(int(status["error"]["status"]), status["error"])
+        if status["state"] == "DONE":
+            doc = status["document"]
+            etag = call("GET", f"/admin/master-documents/{doc['id']}", token).headers["etag"]
+            return Attached(201 if status["created"] else 200, doc, etag)
+        assert time.monotonic() < deadline, f"scan {scan_id} still {status['state']}"
+        time.sleep(1)
+
+
 def clamav_health(compose: Compose) -> str:
     return compose("ps", "clamav", "--format", "{{.Health}}").stdout.strip()
 
@@ -61,12 +103,7 @@ def test_e3_8_t07_no_verdict_is_scan_failed_and_never_routable(
     assert compose("stop", "clamav").returncode == 0
     try:
         name = f"t07-{uuid.uuid4().hex}.txt"
-        res = call(
-            "POST",
-            "/admin/master-documents",
-            admin,
-            files={"file": (name, data, "text/plain")},
-        )
+        res = attach_document(admin, name, data)
         assert res.status_code == 201, res.text  # stored, not an error: the FDE can retry the scan
         body = res.json()
         cleanup.append(body["id"])

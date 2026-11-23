@@ -6,9 +6,10 @@ import type { FiletypeInfo, MasterDocumentOut } from "@/contracts";
 import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
 import { DocumentsPanel } from "./documents-panel";
 import { DOCUMENT_POLL_MS, isActive, PENDING_WINDOW_MS } from "./masters-api";
-import { entry } from "./test-fixtures";
+import { entry, SCAN_ID, scanRoutes } from "./test-fixtures";
 
 const LIST = "GET /admin/master-documents";
+const DOC_POST = "/admin/master-documents";
 const FILETYPES = "GET /admin/filetypes";
 const SLOW = 15_000; // multi-step flows; see entry-drawer.test.tsx
 
@@ -67,7 +68,11 @@ describe("Master documents panel (E3.11)", () => {
     fakeApi({
       [LIST]: { body: { items: [] } },
       [FILETYPES]: { body: [] }, // no client allowlist yet: the server decides
-      "POST /admin/master-documents": problem(415, "UNSUPPORTED_TYPE", ".step is a Future type"),
+      ...scanRoutes(
+        DOC_POST,
+        "DOCUMENT",
+        problem(415, "UNSUPPORTED_TYPE", ".step is a Future type"),
+      ),
     });
     renderWithRefine(<DocumentsPanel />);
     await screen.findByText(/No master documents yet/);
@@ -92,7 +97,7 @@ describe("Master documents panel (E3.11)", () => {
     const { calls } = fakeApi({
       [LIST]: { body: { items: [] } },
       [FILETYPES]: { body: [pdf, more, future] },
-      "POST /admin/master-documents": { status: 201, body: doc() },
+      ...scanRoutes(DOC_POST, "DOCUMENT", { status: 201, body: doc() }),
     });
     renderWithRefine(<DocumentsPanel />);
     await screen.findByText(/No master documents yet/);
@@ -132,7 +137,7 @@ describe("Master documents panel (E3.11)", () => {
     const { calls } = fakeApi({
       [LIST]: [{ body: { items: [] } }, { body: { items: [doc()] } }],
       [FILETYPES]: { body: [pdf] },
-      "POST /admin/master-documents": { status: 201, body: doc() },
+      ...scanRoutes(DOC_POST, "DOCUMENT", { status: 201, body: doc() }),
     });
     renderWithRefine(<DocumentsPanel />);
     await screen.findByText(/No master documents yet/);
@@ -144,11 +149,37 @@ describe("Master documents panel (E3.11)", () => {
     expect(await screen.findByText("By filetype")).toBeDefined();
   });
 
+  test("n02b_t20 the file's row shows the scan's progress, then where it was routed", async () => {
+    const at = "2026-11-23T10:00:00Z";
+    const scan = (state: string, over: Record<string, unknown> = {}) => ({
+      body: { scan_id: SCAN_ID, kind: "DOCUMENT", state, created_at: at, updated_at: at, ...over },
+    });
+    fakeApi({
+      [LIST]: { body: { items: [] } },
+      [FILETYPES]: { body: [] },
+      [`POST ${DOC_POST}`]: {
+        status: 202,
+        body: { scan_id: SCAN_ID, kind: "DOCUMENT", state: "QUEUED", run: {} },
+      },
+      [`GET /admin/masters/scans/${SCAN_ID}`]: [
+        scan("QUEUED"),
+        scan("DONE", { document: doc(), created: true }),
+      ],
+    });
+    renderWithRefine(<DocumentsPanel />);
+    await screen.findByText(/No master documents yet/);
+    drop("certification.png");
+    expect(await screen.findByText(/Waiting for a worker/)).toBeDefined();
+    expect(
+      await screen.findByText("Routed to Organization (Evidence / media)", {}, { timeout: 5_000 }),
+    ).toBeDefined();
+  });
+
   test("a 422 MALWARE upload is reported as quarantined", async () => {
     fakeApi({
       [LIST]: { body: { items: [] } },
       [FILETYPES]: { body: [] },
-      "POST /admin/master-documents": problem(422, "MALWARE", "The file contains malware"),
+      ...scanRoutes(DOC_POST, "DOCUMENT", problem(422, "MALWARE", "The file contains malware")),
     });
     renderWithRefine(<DocumentsPanel />);
     await screen.findByText(/No master documents yet/);

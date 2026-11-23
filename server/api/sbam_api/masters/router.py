@@ -16,7 +16,6 @@ from sbam_contracts.documents import MAX_FILE_BYTES
 from sbam_contracts.masters import MasterStatus, MasterType, SourceKind
 from sbam_contracts.masters_api import (
     ImportMode,
-    ImportReport,
     MasterDocumentList,
     MasterDocumentOut,
     MasterDocumentPatch,
@@ -44,21 +43,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.core.auth import CurrentUser, admin
 from sbam_api.core.conventions import (
-    ApiError,
     content_disposition,
     etag,
     validate_idempotency_key,
 )
-from sbam_api.core.ids import uuid7
-from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.masters import (
     bulk,
     documents,
     exporter,
-    importer,
-    ingestion,
     lists,
     models,
     parse,
@@ -138,8 +132,9 @@ def get_scan(scan_id: uuid.UUID, request: Request, user: Admin, session: Db) -> 
 
 @router.post(
     "/admin/masters/import",
-    response_model=ImportReport | MastersImportAccepted,
-    responses={202: {"model": MastersImportAccepted, "description": "Scan and import run started"}},
+    status_code=202,
+    response_model=MastersImportAccepted,
+    responses={202: {"description": "Scan and import run started"}},
 )
 async def import_workbook(
     request: Request,
@@ -152,37 +147,23 @@ async def import_workbook(
     idempotency_key: IdempotencyKey = None,
     mode: Annotated[ImportMode, Form()] = ImportMode.VALIDATE_ONLY,
     project_id: Annotated[uuid.UUID | None, Form()] = None,
-) -> ImportReport | MastersImportAccepted:
+) -> MastersImportAccepted:
     """Validate or upsert the BAM 0.2 masters workbook (E3.3); see `importer`.
 
-    With `Prefer: respond-async` and an `Idempotency-Key` the scan and the import run in Temporal
-    and the answer is 202 `MastersImportAccepted` (#609); read the result at
-    `GET /admin/masters/scans/{scan_id}`. Without `Prefer` the report is the answer, as before.
+    The answer is always 202 `MastersImportAccepted` (#609, ADR 0042): the scan and the import run
+    in Temporal, read the result at `GET /admin/masters/scans/{scan_id}`. An `Idempotency-Key` is
+    required (400 without); `Prefer: respond-async` is answered with `Preference-Applied`.
     """
     data = await file.read(MAX_WORKBOOK_BYTES + 1)  # one byte over is enough to answer 413
-    if scans.wants_async(prefer):
-        key = validate_idempotency_key(idempotency_key)
-        upload = scans.Upload(
-            MastersScanKind.IMPORT, file.filename or "", data, project_id, mode=mode
-        )
-        accepted = await scans.accept(
-            sessions, lambda: temporal_client(request), user, backend(request), upload, key
-        )
-        response.status_code = 202
-        response.headers.update(PREFERENCE_APPLIED)
-        return accepted
-    settings = request.app.state.settings
-    return await asyncio.to_thread(
-        importer.import_workbook,
-        session,
-        user,
-        settings,
-        backend(request),
-        file.filename or "",
-        data,
-        mode,
-        project_id,
+    key = validate_idempotency_key(idempotency_key)
+    upload = scans.Upload(MastersScanKind.IMPORT, file.filename or "", data, project_id, mode=mode)
+    accepted = await scans.accept(
+        sessions, lambda: temporal_client(request), user, backend(request), upload, key
     )
+    response.status_code = 202
+    if scans.wants_async(prefer):
+        response.headers.update(PREFERENCE_APPLIED)
+    return accepted
 
 
 @router.post("/admin/masters/parse")
@@ -369,9 +350,9 @@ def _document(row: models.MasterDocument, response: Response | None = None) -> M
 
 @router.post(
     "/admin/master-documents",
-    status_code=201,
-    response_model=MasterDocumentOut | MastersImportAccepted,
-    responses={202: {"model": MastersImportAccepted, "description": "Scan run started"}},
+    status_code=202,
+    response_model=MastersImportAccepted,
+    responses={202: {"description": "Scan run started"}},
 )
 async def attach_document(
     request: Request,
@@ -384,55 +365,26 @@ async def attach_document(
     idempotency_key: IdempotencyKey = None,
     project_id: Annotated[uuid.UUID | None, Form()] = None,
     master_type: Annotated[RoutedMasterType | None, Form()] = None,
-) -> MasterDocumentOut | MastersImportAccepted:
-    """Attach a context file: scan, route by its Filetype, 201 (or 200 for a file already there).
+) -> MastersImportAccepted:
+    """Attach a context file: scan, route by its Filetype (E3.8).
 
-    With `Prefer: respond-async` and an `Idempotency-Key` the scan runs in Temporal and the answer
-    is 202 `MastersImportAccepted` (#609); the document is in the result of
-    `GET /admin/masters/scans/{scan_id}`. Without `Prefer` the document is the answer, as before.
+    The answer is always 202 `MastersImportAccepted` (#609, ADR 0042): the scan runs in Temporal and
+    the document is in the result of `GET /admin/masters/scans/{scan_id}`. An `Idempotency-Key` is
+    required (400 without); `Prefer: respond-async` is answered with `Preference-Applied`.
     """
     data = await file.read(MAX_FILE_BYTES + 1)  # one byte over is enough to answer 413
     chosen = MasterType(master_type) if master_type else None
-    if scans.wants_async(prefer):
-        key = validate_idempotency_key(idempotency_key)
-        upload = scans.Upload(
-            MastersScanKind.DOCUMENT, file.filename or "", data, project_id, master_type=chosen
-        )
-        accepted = await scans.accept(
-            sessions, lambda: temporal_client(request), user, backend(request), upload, key
-        )
-        response.status_code = 202
-        response.headers.update(PREFERENCE_APPLIED)
-        return accepted
-    done = await asyncio.to_thread(
-        documents.attach,
-        session,
-        user,
-        request.app.state.settings,
-        backend(request),
-        file.filename or "",
-        data,
-        project_id,
-        chosen,
+    key = validate_idempotency_key(idempotency_key)
+    upload = scans.Upload(
+        MastersScanKind.DOCUMENT, file.filename or "", data, project_id, master_type=chosen
     )
-    if not done.created:
-        response.status_code = 200
-    out = _document(done.document, response)
-    await _start_parsing(request, session, user)
-    return out
-
-
-async def _start_parsing(request: Request, session: Session, user: CurrentUser) -> None:
-    """Hand the tenant's scanned, unparsed master documents to Temporal. Best effort, like an
-    upload: if Temporal is down they stay PENDING and the next attach starts them."""
-    pending = await asyncio.to_thread(documents.pending_parse, session, user)
-    if not pending:
-        return
-    try:
-        client = await temporal_client(request)
-    except ApiError:
-        return
-    await ingestion.start_all(client, pending, correlation_id_var.get() or str(uuid7()))
+    accepted = await scans.accept(
+        sessions, lambda: temporal_client(request), user, backend(request), upload, key
+    )
+    response.status_code = 202
+    if scans.wants_async(prefer):
+        response.headers.update(PREFERENCE_APPLIED)
+    return accepted
 
 
 @router.get("/admin/master-documents")
