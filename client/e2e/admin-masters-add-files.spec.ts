@@ -57,29 +57,39 @@ async function fakeAddFiles(page: Page, opts: { parse422?: boolean } = {}) {
       errors: [],
     });
   });
+  // The upload answers 202 and the result is polled (#609): the scan is DONE on the first poll.
+  const doc = {
+    id: "0190f3a2-7b1c-7d4e-8f00-00000000d001",
+    project_id: null,
+    title: "spec.pdf",
+    filetype_row_label: "Filetype #2",
+    intent_class: "Specification",
+    master_type: "RULES",
+    master_entry_id: null,
+    route_source: "DEFAULT_BY_FILETYPE",
+    sha256: `sha256:${"a".repeat(64)}`,
+    size: 4,
+    scan_status: null,
+    parse_status: "PENDING",
+    created_at: new Date().toISOString(),
+  };
+  const scan = "0190f3a2-7b1c-7d4e-8f00-0000000005c1";
   await page.route("**/api/proxy/api/v1/admin/master-documents", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     log.push({ path: "/admin/master-documents" });
-    return json(
-      route,
-      {
-        id: "0190f3a2-7b1c-7d4e-8f00-00000000d001",
-        project_id: null,
-        title: "spec.pdf",
-        filetype_row_label: "Filetype #2",
-        intent_class: "Specification",
-        master_type: "RULES",
-        master_entry_id: null,
-        route_source: "DEFAULT_BY_FILETYPE",
-        sha256: `sha256:${"a".repeat(64)}`,
-        size: 4,
-        scan_status: null,
-        parse_status: "PENDING",
-        created_at: new Date().toISOString(),
-      },
-      201,
-    );
+    return json(route, { scan_id: scan, kind: "DOCUMENT", state: "QUEUED", run: {} }, 202);
   });
+  await page.route(`**/api/proxy/api/v1/admin/masters/scans/${scan}`, (route) =>
+    json(route, {
+      scan_id: scan,
+      kind: "DOCUMENT",
+      state: "DONE",
+      document: doc,
+      created: true,
+      created_at: doc.created_at,
+      updated_at: doc.created_at,
+    }),
+  );
   return log;
 }
 
