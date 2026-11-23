@@ -6,11 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from sbam_api.core.ids import uuid7
 from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
 from sbam_api.projects.models import Project
 from sqlalchemy import select, update
-from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
+from test_auth import FDE_A1, FDE_A2, TENANT_A, TENANT_B, problem
 from test_project_workspace import Harness as WorkspaceHarness
 
 
@@ -114,3 +115,30 @@ def test_e5_2_temporal_down_is_503_and_no_version(h: Harness) -> None:
     h.temporal.down = True
     problem(h.rebuild(), 503, "TEMPORAL_UNAVAILABLE")
     assert h.knowledge_versions() == []
+
+
+# --- #670 (A-12c): the route uses the request's session, and A-04 still holds --------------------
+
+
+def test_a12c_t01_a_rebuild_uses_the_request_session_and_the_project_lock_session(
+    h: Harness,
+) -> None:
+    h.add_version(1, "READY")
+    assert h.rebuild(**{"Idempotency-Key": "k0"}).status_code == 202  # creates the users row
+    h.set_pipeline_state("IDLE")  # the rebuild above left a BUILDING version: end it
+    h.temporal.executions.clear()  # and its workflow
+    with h.sessions() as s:
+        s.execute(update(KnowledgeVersion).values(state="READY"))
+        s.commit()
+    count_sessions(h)
+    opened, res = opened_by(lambda: h.rebuild(**{"Idempotency-Key": "k1"}))
+    assert res.status_code == 202, res.text
+    # The request's session (auth, guard, the run mirror) and the session that holds the project
+    # row lock from the checks to the commit; that one stays separate on purpose (as in pipeline).
+    assert opened == 2
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.rebuild().status_code == 202
+    h.members.assigned[FDE_A1] = set()
+    problem(h.rebuild(), 404, "NOT_FOUND")

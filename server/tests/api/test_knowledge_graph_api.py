@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from pydantic import SecretStr
 from sbam_api.core.conventions import content_disposition
 from sbam_api.core.ids import uuid7
@@ -24,7 +25,7 @@ from sbam_api.storage.local import LocalDiskBackend
 from sbam_contracts.knowledge import CoverageEntry, GraphEdge, GraphNode, SourceStatus
 from sbam_contracts.okf import PARTS, PartRef
 from sbam_workers.knowledge import okf
-from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
+from test_auth import FDE_A1, FDE_A2, TENANT_A, TENANT_B, problem
 from test_knowledge_api import Harness as KnowledgeHarness
 
 SIGNING_KEY = "k" * 40
@@ -464,3 +465,25 @@ def test_diff_lists_are_capped_but_the_counts_are_complete(h: Harness) -> None:
     big_kv = h.ready([doc], *graph_of(dvid, [("s", "Seed", "Concept"), *many]), number=2)
     body = h.get(f"/{big_kv}/diff", against=str(small)).json()
     assert body["added"] == 250 and len(body["added_entities"]) == 100
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_the_graph_routes_open_one_session_each(h: Harness) -> None:
+    kv = big(h, 3)
+    assert h.get("").status_code == 200  # the first request creates the users row
+    count_sessions(h)
+    for path in ("", f"/{kv}/graph", f"/{kv}/nodes/e00000", f"/{kv}/okf-bundle"):
+        opened, res = opened_by(lambda p=path: h.get(p))
+        assert res.status_code in (200, 302), (path, res.text)
+        assert opened == 1, path  # auth, guard and the handler share one session
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    kv = big(h, 3)
+    paths = ("", f"/{kv}/graph", f"/{kv}/nodes/e00000", f"/{kv}/okf-bundle")
+    assert h.get(paths[1]).status_code == 200
+    h.members.assigned[FDE_A1] = set()
+    for path in paths:
+        problem(h.get(path), 404, "NOT_FOUND")

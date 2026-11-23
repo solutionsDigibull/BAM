@@ -14,6 +14,7 @@
   zip. Read-only: no route changes a node or an edge. 20 requests/s per user, then 429.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -28,11 +29,13 @@ from sbam_contracts.knowledge import (
     KnowledgeVersionList,
 )
 from sbam_contracts.runs import RunAccepted
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
+from sbam_api.db.session import app_sessions
 from sbam_api.knowledge import graph
 from sbam_api.knowledge.repository import KnowledgeVersionRepository
 from sbam_api.knowledge.service import start_rebuild
@@ -40,13 +43,21 @@ from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.router import backend
 from sbam_api.storage.signing import signed_url
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["knowledge"])
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=MAX_IDEMPOTENCY_KEY)]
 
 
@@ -57,12 +68,11 @@ async def rebuild(
     project_id: Project,
     request: Request,
     user: User,
-    sessions: Sessions,
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
     settings: Settings = request.app.state.settings
     run = await start_rebuild(
-        sessions,
+        app_sessions(request.app.state),
         lambda: temporal_client(request),
         user,
         project_id,
@@ -95,9 +105,8 @@ def _cursor_secret(request: Request) -> bytes:
 
 
 @router.get("/projects/{project_id}/knowledge")
-def versions(project_id: Project, user: Reader, sessions: Sessions) -> KnowledgeVersionList:
-    with sessions() as session:
-        return graph.list_versions(session, user.context(project_id))
+def versions(project_id: Project, user: Reader, session: Db) -> KnowledgeVersionList:
+    return graph.list_versions(session, user.context(project_id))
 
 
 @router.get("/projects/{project_id}/knowledge/{kv_id}/graph")
@@ -106,15 +115,14 @@ def graph_page(
     kv_id: UUID,
     request: Request,
     user: Reader,
-    sessions: Sessions,
+    session: Db,
     cursor: Annotated[str | None, Query(max_length=512)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_GRAPH_LIMIT)] = 100,
     type: Annotated[str | None, Query(max_length=1000)] = None,  # the API's name for it
     q: Annotated[str | None, Query(max_length=1000)] = None,
 ) -> KnowledgeGraphPage:
     types, query = graph.clean_types(type), graph.clean_query(q)
-    with sessions() as session:
-        row = graph.readable_version(session, user.context(project_id), kv_id)
+    row = graph.readable_version(session, user.context(project_id), kv_id)
     loaded = graph.load(backend(request), row)
     return graph.graph_page(
         loaded,
@@ -133,26 +141,23 @@ def diff(
     kv_id: UUID,
     request: Request,
     user: Reader,
-    sessions: Sessions,
+    session: Db,
     against: Annotated[UUID | None, Query()] = None,
 ) -> KnowledgeDiff:
     """What this version gained and lost against an older one (default: the one before it)."""
     ctx = user.context(project_id)
-    with sessions() as session:
-        row = graph.readable_version(session, ctx, kv_id)
-        if against is None:
-            older = KnowledgeVersionRepository(session, ctx).latest_before(row.version)
-            while older is not None and (
-                older.state not in graph.READABLE or not older.okf_bundle_key
-            ):
-                older = KnowledgeVersionRepository(session, ctx).latest_before(older.version)
-            if older is None:
-                raise not_found()  # the first version has nothing to compare with
-        else:
-            older = graph.readable_version(session, ctx, against)
-        if older.id == row.id:
-            raise ApiError(400, ErrorCode.VALIDATION_ERROR, "Same version", "Pick another version.")
-        return graph.diff(session, ctx, backend(request), row, older)
+    row = graph.readable_version(session, ctx, kv_id)
+    if against is None:
+        older = KnowledgeVersionRepository(session, ctx).latest_before(row.version)
+        while older is not None and (older.state not in graph.READABLE or not older.okf_bundle_key):
+            older = KnowledgeVersionRepository(session, ctx).latest_before(older.version)
+        if older is None:
+            raise not_found()  # the first version has nothing to compare with
+    else:
+        older = graph.readable_version(session, ctx, against)
+    if older.id == row.id:
+        raise ApiError(400, ErrorCode.VALIDATION_ERROR, "Same version", "Pick another version.")
+    return graph.diff(session, ctx, backend(request), row, older)
 
 
 @router.get("/projects/{project_id}/knowledge/{kv_id}/nodes/{node_id}")
@@ -162,13 +167,12 @@ def node(
     node_id: NodeId,
     request: Request,
     user: Reader,
-    sessions: Sessions,
+    session: Db,
 ) -> KnowledgeNodeDetail:
     ctx = user.context(project_id)
-    with sessions() as session:
-        row = graph.readable_version(session, ctx, kv_id)
-        loaded = graph.load(backend(request), row)
-        return graph.node_detail(session, ctx, loaded, row, node_id)
+    row = graph.readable_version(session, ctx, kv_id)
+    loaded = graph.load(backend(request), row)
+    return graph.node_detail(session, ctx, loaded, row, node_id)
 
 
 @router.get(
@@ -177,11 +181,10 @@ def node(
     response_class=RedirectResponse,
 )
 def okf_bundle(
-    project_id: Project, kv_id: UUID, request: Request, user: Reader, sessions: Sessions
+    project_id: Project, kv_id: UUID, request: Request, user: Reader, session: Db
 ) -> RedirectResponse:
     ctx = user.context(project_id)
-    with sessions() as session:
-        row = graph.readable_version(session, ctx, kv_id)
+    row = graph.readable_version(session, ctx, kv_id)
     storage = backend(request)
     key = graph.store_zip(storage, ctx, graph.bundle_zip(storage, graph.load(storage, row)))
     url = signed_url(
