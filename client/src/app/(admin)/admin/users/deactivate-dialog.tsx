@@ -3,6 +3,7 @@
 import { Input, Modal, Typography } from "antd";
 import { useState } from "react";
 
+import { useReturnFocus } from "@/components/ui-kit";
 import type { TenantUser } from "@/contracts";
 
 import { PatchError, usePatchUser } from "./roles-dialog";
@@ -21,6 +22,7 @@ export function DeactivateDialog({
   onSaved: (user: TenantUser) => void;
   onReload: () => void;
 }) {
+  useReturnFocus();
   const reactivate = user.status === "DEACTIVATED";
   const [typed, setTyped] = useState("");
   const { patch, error, pending } = usePatchUser(user);

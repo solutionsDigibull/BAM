@@ -22,7 +22,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.storage.base import Kind, StorageBackend
@@ -97,6 +97,14 @@ class Principal:
     password: str = field(repr=False)
 
 
+class ItemCounts(NamedTuple):
+    """What one cognify did per data item (#979): `processed` ran the pipeline (LLM calls),
+    `skipped` were already cognified in this dataset (Cognee's incremental loading)."""
+
+    processed: int
+    skipped: int
+
+
 class ScopeGuard(Protocol):
     """Database checks; the real one is `knowledge.scope.SqlScopeGuard`."""
 
@@ -125,7 +133,7 @@ class CogneeBackend(Protocol):
         """Delete the items with these names, with the graph nodes and edges only they sourced."""
         ...
 
-    async def cognify(self, who: Principal, dataset: str) -> None: ...
+    async def cognify(self, who: Principal, dataset: str) -> ItemCounts: ...
 
     async def search(
         self, who: Principal, dataset: str, query: str, top_k: int
@@ -279,7 +287,9 @@ class CogneeAdapter:
         with metered(scope.tenant_id, scope.project_id, "cognify") as stop:  # calls are counted
             async with _classified():
                 # A credit refusal or the token cap, seen by the meter's callbacks, ends it at once
-                await stop.run(self._backend.cognify(who, dataset))
+                counts = await stop.run(self._backend.cognify(who, dataset))
+        # A regression to full rebuilds shows here as `skipped` 0 on an unchanged rebuild (#979)
+        self._log("cognify items", scope, processed=counts.processed, skipped=counts.skipped)
         self._log("cognify done", scope)
 
     async def search(self, scope: ProjectScope, query: str, top_k: int = 10) -> list[SearchHit]:

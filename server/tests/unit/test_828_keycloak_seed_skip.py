@@ -3,22 +3,34 @@
 import hashlib
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
 SEED = REPO / "compose/keycloak/seed.sh"
+# On a Windows host `bash` is WSL bash, which cannot run these Windows paths: Linux CI runs them.
 needs_bash = pytest.mark.skipif(
-    shutil.which("bash") is None or shutil.which("sha256sum") is None,
-    reason="needs bash and sha256sum",
+    sys.platform == "win32" or shutil.which("bash") is None or shutil.which("sha256sum") is None,
+    reason="needs bash and sha256sum on a Linux host",
 )
-INPUTS = {"SEED_USER_PASSWORD": "pw", "KEYCLOAK_ADMIN_CLIENT_SECRET": "sec", "API_PORT": "8000"}
+INPUTS = {
+    "SEED_USER_PASSWORD": "pw",
+    "KEYCLOAK_ADMIN_CLIENT_SECRET": "sec",
+    "API_PORT": "8000",
+    "WEB_PORT": "3000",
+}
 
 
 def fingerprint(**over: str) -> str:
     env = {**INPUTS, **over}
-    values = (env["SEED_USER_PASSWORD"], env["KEYCLOAK_ADMIN_CLIENT_SECRET"], env["API_PORT"])
+    values = (
+        env["SEED_USER_PASSWORD"],
+        env["KEYCLOAK_ADMIN_CLIENT_SECRET"],
+        env["API_PORT"],
+        env["WEB_PORT"],
+    )
     tail = "".join(f"{value}\n" for value in values)  # what seed.sh pipes in with printf
     return hashlib.sha256(SEED.read_bytes() + tail.encode()).hexdigest()
 
@@ -62,7 +74,12 @@ def test_828_the_same_script_and_inputs_skip_the_whole_seed(tmp_path: Path) -> N
 @needs_bash
 @pytest.mark.parametrize(
     "changed",
-    [{"SEED_USER_PASSWORD": "other"}, {"KEYCLOAK_ADMIN_CLIENT_SECRET": "x"}, {"API_PORT": "9000"}],
+    [
+        {"SEED_USER_PASSWORD": "other"},
+        {"KEYCLOAK_ADMIN_CLIENT_SECRET": "x"},
+        {"API_PORT": "9000"},
+        {"WEB_PORT": "3100"},
+    ],
 )
 def test_828_a_changed_input_runs_the_full_seed(tmp_path: Path, changed: dict[str, str]) -> None:
     out, calls = run_seed(tmp_path, stored=fingerprint(), **changed)

@@ -42,6 +42,16 @@ describe("Token caps screen (#776)", { timeout: 20_000 }, () => {
     expect((await field(/Workflow build/)).value).toBe("2000000");
   });
 
+  test("mui_9_t24 the defaults banner is a Workbench .banner.tone-info", async () => {
+    fakeApi({
+      [LIST]: { body: { items: [P1], next_cursor: null } },
+      [`GET ${caps(P1)}`]: { body: view(DEFAULT, 0), etag: '"0"' },
+    });
+    renderWithRefine(<TokenCapsScreen />);
+    const text = await screen.findByText(DEFAULTS_MESSAGE, {}, { timeout: 5_000 });
+    expect(text.closest(".banner.tone-info")).not.toBeNull();
+  });
+
   test("test_wg23_ui_t01_save_sends_the_five_numbers_with_if_match_from_the_read", async () => {
     const saved = { ...DEFAULT, workflow_tokens: 3_000_000 };
     const api = fakeApi({

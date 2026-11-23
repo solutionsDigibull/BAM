@@ -17,7 +17,15 @@ from sbam_contracts.api import API_BASE
 import sbam_api
 from sbam_api.audit.security import AuditLogSecurityAudit
 from sbam_api.core.api_docs import docs_options, install_docs_security
-from sbam_api.core.auth import POLICIES, Auth, Jwks, NoOrgs, NoUserAdmin, TokenVerifier
+from sbam_api.core.auth import (
+    DOCS_CLIENT,
+    POLICIES,
+    Auth,
+    Jwks,
+    NoOrgs,
+    NoUserAdmin,
+    TokenVerifier,
+)
 from sbam_api.core.auth_cache import AuthStateCache
 from sbam_api.core.bulkhead import configure as configure_bulkheads
 from sbam_api.core.errors import install_error_handlers
@@ -34,6 +42,7 @@ from sbam_api.core.ratelimit import AuditThrottle, RateLimiter, SharedBudget
 from sbam_api.core.request_session import RequestSessionMiddleware
 from sbam_api.core.settings import (
     Settings,
+    deployed_env,
     jwks_url,
     keycloak_realm_url,
     load_settings,
@@ -79,6 +88,12 @@ def unguarded_routes(routers: list[APIRouter]) -> list[str]:
     ]
 
 
+def api_clients(settings: Settings) -> frozenset[str]:
+    """The Keycloak clients (`azp`) the API accepts tokens from (#795); docs client in dev only."""
+    clients = frozenset(settings.keycloak_clients)
+    return clients if deployed_env(settings.sbam_env) else clients | {DOCS_CLIENT}
+
+
 def default_auth(app: FastAPI, settings: Settings) -> Auth:
     """Production wiring: Keycloak JWKS, the users mirror (#49), Keycloak organizations and
     users, and project memberships (#50)."""
@@ -94,7 +109,10 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     )
     return Auth(
         TokenVerifier(
-            str(settings.keycloak_issuer), settings.keycloak_audience, Jwks(jwks_url(settings))
+            str(settings.keycloak_issuer),
+            settings.keycloak_audience,
+            Jwks(jwks_url(settings)),
+            api_clients(settings),
         ),
         audit=audit,
         directory=SqlUserDirectory(lambda: app_sessions(app.state), audit),
@@ -161,6 +179,7 @@ def create_app(
         # multipart framing.
         per_path={
             f"{API_BASE}/admin/masters/import": 16 * 1024 * 1024,
+            f"{API_BASE}/admin/masters/parse": 16 * 1024 * 1024,  # the parse preview (#784)
             f"{API_BASE}/admin/master-documents": 16 * 1024 * 1024,
         },
     )

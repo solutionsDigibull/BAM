@@ -183,9 +183,24 @@ def harden(realm: dict, mfa: str = "admins") -> dict:
     return realm
 
 
-def render(realm_text: str, origin: str, mfa: str = "admins") -> str:
-    """Return the realm JSON text with the local origin replaced by `origin`, and the sign-in of a
-    deployed environment hardened (`harden`)."""
+def web_client_uris(origin: str, realm_text: str | None = None) -> dict[str, dict]:
+    """The exact sign-in URIs of each portal client at `origin` (#795), read from the realm file so
+    there is no second copy: {clientId: {redirectUris, webOrigins, postLogout}}. The realm is
+    imported once, so harden_realm.py (deployed) and seed.sh (local) set these on every run."""
+    text = realm_text if realm_text is not None else REALM.read_text(encoding="utf-8")
+    clients = json.loads(text.replace(LOCAL_ORIGIN, origin.rstrip("/")))["clients"]
+    return {
+        c["clientId"]: {
+            "redirectUris": c["redirectUris"],
+            "webOrigins": c["webOrigins"],
+            "postLogout": c["attributes"]["post.logout.redirect.uris"],
+        }
+        for c in clients
+    }
+
+
+def public_origin(origin: str) -> str:
+    """`https://<host>[:port]`, or ValueError for anything else (a path, localhost, http)."""
     parts = urlsplit(origin)
     if (
         parts.scheme != "https"
@@ -199,7 +214,13 @@ def render(realm_text: str, origin: str, mfa: str = "admins") -> str:
         r"[A-Za-z0-9.-]+(:\d+)?", parts.netloc
     ):
         raise ValueError(f"origin must be a public hostname, got {origin!r}")
-    rendered = realm_text.replace(LOCAL_ORIGIN, f"https://{parts.netloc}")
+    return f"https://{parts.netloc}"
+
+
+def render(realm_text: str, origin: str, mfa: str = "admins") -> str:
+    """Return the realm JSON text with the local origin replaced by `origin`, and the sign-in of a
+    deployed environment hardened (`harden`)."""
+    rendered = realm_text.replace(LOCAL_ORIGIN, public_origin(origin))
     if "localhost" in rendered:
         raise ValueError(
             "the realm still references localhost after rendering; update LOCAL_ORIGIN handling"

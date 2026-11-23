@@ -54,6 +54,13 @@ describe("SRIM runtime defaults screen (E9.1b)", { timeout: 20_000 }, () => {
     ).toBe(true);
   });
 
+  test("mui_9_t24 the defaults banner is a Workbench .banner.tone-info", async () => {
+    fakeApi({ [GET]: { body: view(ISA14, true), etag: '"0"' } });
+    renderWithRefine(<SrimDefaultsScreen />);
+    const text = await screen.findByText(DEFAULTS_MESSAGE, {}, { timeout: 5_000 });
+    expect(text.closest(".banner.tone-info")).not.toBeNull();
+  });
+
   test("e9_1b_ui_t02 save sends all six blocks with If-Match from the read, then shows the saved values", async () => {
     const api = fakeApi({
       [GET]: [

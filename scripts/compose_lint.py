@@ -16,6 +16,8 @@ nothing) for dev, staging and prod, then checks the resolved result:
   R8 secrets    Docker secrets are `file:` secrets under SBAM_SECRETS_DIR with mode 0400, every `*_FILE`
                 points at a secret granted to that service
   R9 env flags  SBAM_ENV, real LLM provider and no dev auth / seed password / dev tools outside dev
+  R10 sign-in   AUTH_URL is https://<proxy SBAM_PORTAL_HOST>; a readable mounted realm file gives the
+                portal clients exactly that origin's URIs (#795, else `Invalid parameter: redirect_uri`)
 
 It also prints the digest manifest (`--manifest`) and fails when the environments disagree on an image.
 Services that only exist through the obs/analytics profiles carry known debt owned by #140/#141 (inline
@@ -30,6 +32,7 @@ secrets, a :latest minio tag); those findings are warnings, never errors, and ar
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import shutil
@@ -328,6 +331,7 @@ def _env_rules(services: dict[str, Any], env: str, core: set[str]) -> list[Findi
     kc = _env_pairs(services.get("keycloak", {}))
     if not str(kc.get("KC_HOSTNAME", "")).startswith("https://"):
         err("keycloak", "KC_HOSTNAME must be the public https URL")
+    out += _sign_in_rules(services)
     if env != "dev":
         for name in sorted(n for n in services if n.startswith("worker-")):
             worker_env = _env_pairs(services[name]).get("SBAM_ENV")
@@ -344,6 +348,55 @@ def _env_rules(services: dict[str, Any], env: str, core: set[str]) -> list[Findi
             str(m).endswith("config.bifrost.json") for m in mounts
         ):
             err("bifrost", "must mount config.bifrost.json (real OpenRouter models)")
+    return out
+
+
+def _realm_web_client_uris(origin: str) -> dict[str, dict[str, Any]]:
+    """render_realm.web_client_uris: the realm file is the one source of the portal URIs."""
+    spec = importlib.util.spec_from_file_location(
+        "render_realm", COMPOSE_DIR / "keycloak" / "render_realm.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    uris: dict[str, dict[str, Any]] = module.web_client_uris(origin)
+    return uris
+
+
+def _sign_in_rules(services: dict[str, Any]) -> list[Finding]:
+    """R10 (#795): the portal origin Auth.js uses is the one the realm's clients allow."""
+    out: list[Finding] = []
+    auth_url = str(_env_pairs(services.get("sbam-web", {})).get("AUTH_URL") or "").rstrip("/")
+    host = _env_pairs(services.get(PROXY, {})).get("SBAM_PORTAL_HOST")  # the host the proxy serves
+    if host and auth_url != f"https://{host}":
+        out.append(
+            Finding("error", "R10", "sbam-web", f"AUTH_URL {auth_url} is not https://{host}")
+        )
+    realm_file = next(
+        (
+            Path(str(v.get("source")))
+            for v in services.get("keycloak", {}).get("volumes") or []
+            if str(v.get("target", "")).endswith("/import/realm-bullm.json")
+        ),
+        None,
+    )
+    if not (auth_url and realm_file and realm_file.is_file()):  # lint's own run: not rendered yet
+        return out
+    realm = json.loads(realm_file.read_text(encoding="utf-8"))
+    clients = {c["clientId"]: c for c in realm["clients"]}
+    for client_id, want in _realm_web_client_uris(auth_url).items():
+        got = clients.get(client_id, {})
+        have = {
+            "redirectUris": got.get("redirectUris"),
+            "webOrigins": got.get("webOrigins"),
+            "postLogout": (got.get("attributes") or {}).get("post.logout.redirect.uris"),
+        }
+        if have != want:
+            message = (
+                f"{realm_file.name}: {client_id} URIs {have} are not those of {auth_url}; "
+                "re-render the realm (render_realm.py) and run harden_realm.py --origin"
+            )
+            out.append(Finding("error", "R10", "keycloak", message))
     return out
 
 

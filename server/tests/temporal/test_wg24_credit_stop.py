@@ -7,6 +7,7 @@ from typing import Any
 from knowledge_db import World, versions
 from litellm.exceptions import BadGatewayError
 from pipeline_db import PROJECT_ROW, new_project, state_of
+from sbam_workers.knowledge.cognee_adapter import ItemCounts, Principal
 from sbam_workers.llm.meter import StopCause
 from test_knowledge_stage import docs, knowledge_world, real
 from test_project_pipeline import TENANT, environment, finish, run, start
@@ -15,7 +16,7 @@ REFUSAL = '{"error": {"code": "upstream_credentials_exhausted"}}'
 
 
 def refuse_cognify(world: World) -> None:
-    async def cognify(who: Any, dataset: str) -> None:
+    async def cognify(who: Principal, dataset: str) -> ItemCounts:
         world.cognee._call("cognify")
         raise BadGatewayError(message=REFUSAL, model="sbam-knowledge", llm_provider="openai")
 

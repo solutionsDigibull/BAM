@@ -206,6 +206,16 @@ def _unsupported(errors: list[FieldError]) -> ApiError:
 
 
 def _read(filename: str, data: bytes) -> dict[str, Grid]:
+    book = open_workbook(filename, data)
+    try:
+        return _stream_sheets(book)
+    finally:
+        book.close()
+
+
+def open_workbook(filename: str, data: bytes) -> Any:
+    """The container checks (415/422 like the import), then openpyxl in read-only, values-only
+    mode. The caller closes the book."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
@@ -233,10 +243,7 @@ def _read(filename: str, data: bytes) -> dict[str, Grid]:
         raise _unsupported(
             [FieldError(path="file", message="the workbook can't be read")]
         ) from None
-    try:
-        return _stream_sheets(book)
-    finally:
-        book.close()
+    return book
 
 
 def _too_many_rows(tab: str) -> ApiError:

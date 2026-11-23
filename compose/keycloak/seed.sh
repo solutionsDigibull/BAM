@@ -20,8 +20,8 @@ TENANT_B=8d2b9c4e-5f60-4a18-b3c7-2e9d4f1a6c22
 # sbamSeedFingerprint; a changed script or input, or a fresh realm, runs the full seed. SEED_FORCE=1 forces it (for
 # example after a user was changed by hand). Dev only: staging and prod never run this script.
 # Read the whole realm: `--fields attributes` lists no custom attributes (it shows an empty map).
-fingerprint=$({ cat "$0"; printf '%s\n%s\n%s\n' "$SEED_USER_PASSWORD" "${KEYCLOAK_ADMIN_CLIENT_SECRET:-}" \
-  "${API_PORT:-8000}"; } | sha256sum | cut -d' ' -f1)
+fingerprint=$({ cat "$0"; printf '%s\n%s\n%s\n%s\n' "$SEED_USER_PASSWORD" "${KEYCLOAK_ADMIN_CLIENT_SECRET:-}" \
+  "${API_PORT:-8000}" "${WEB_PORT:-3000}"; } | sha256sum | cut -d' ' -f1)
 if [ -z "${SEED_FORCE:-}" ] && "$kc" get "realms/$realm" 2>/dev/null \
   | grep -q "\"sbamSeedFingerprint\" *: *\"$fingerprint\""; then
   echo "seed up to date (set SEED_FORCE=1 to run it anyway)"
@@ -124,6 +124,18 @@ JSON
   fi
 }
 
+ensure_web_clients() { # the portals' sign-in URIs follow WEB_PORT (#795); the realm file sets them on first import only
+  local origin="http://localhost:${WEB_PORT:-3000}" portal cid
+  for portal in admin fde; do # the same URIs as realm-bullm.json (test_795_keycloak_clients.py checks)
+    cid=$(csv clients -q clientId="sbam-$portal" --fields id)
+    if [ -n "$cid" ]; then
+      "$kc" update "clients/$cid" -r "$realm" \
+        -s "redirectUris=[\"$origin/api/auth/callback/keycloak-$portal\"]" -s "webOrigins=[\"$origin\"]" \
+        -s "attributes.\"post.logout.redirect.uris\"=$origin/login-$portal"
+    fi
+  done
+}
+
 ensure_smtp() { # invite emails (#50) go to Mailpit locally; staging/prod configure a real server
   "$kc" update "realms/$realm" -s smtpServer.host=mailpit -s smtpServer.port=1025 \
     -s smtpServer.from=no-reply@sbam.test -s smtpServer.fromDisplayName=SBAM
@@ -149,6 +161,7 @@ use_login_theme
 single_form_login
 ensure_api_admin_client
 ensure_swagger_client
+ensure_web_clients
 ensure_smtp
 ensure_org "$TENANT_A" "Tenant A" tenant-a.test
 ensure_org "$TENANT_B" "Tenant B" tenant-b.test

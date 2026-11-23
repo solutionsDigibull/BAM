@@ -119,6 +119,7 @@ from sbam_contracts.masters_api import (
     MasterTypes,
     MasterVersionCreate,
 )
+from sbam_contracts.masters_parse import MasterFileParseResult
 from sbam_contracts.masters_scan import MastersImportAccepted, MastersScanStatus
 from sbam_contracts.masters_v03 import (
     AgentsPayloadV03,
@@ -312,6 +313,7 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("masters/master_document_patch", MasterDocumentPatch),
     ("masters/master_document", MasterDocumentOut),
     ("masters/master_document_list", MasterDocumentList),
+    ("masters_parse/result", MasterFileParseResult),
     ("masters_scan/accepted", MastersImportAccepted),
     ("masters_scan/status", MastersScanStatus),
     ("masters_v03/organization", OrganizationPayloadV03),

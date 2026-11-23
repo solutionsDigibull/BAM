@@ -1,8 +1,9 @@
 "use client";
 
-import { Alert, Button, Modal, Result } from "antd";
+import { Button, Modal, Result } from "antd";
 import { useSyncExternalStore } from "react";
 
+import { Banner } from "./banner";
 import { ErrorPanel } from "./error-panel";
 
 /** The part of a data-provider error this needs (see ApiError in providers/data-provider.ts). */
@@ -53,7 +54,7 @@ export function ApiErrorState({
       return <Result status="404" title="Not found" subTitle={detail} />;
     case 409:
       return (
-        <Alert
+        <Banner
           type="warning"
           showIcon
           message="Conflict"
@@ -81,7 +82,7 @@ export function ApiErrorState({
     }
     case 422:
       return (
-        <Alert
+        <Banner
           type="error"
           showIcon
           message={problem?.title ?? "Check the highlighted fields"}
@@ -98,7 +99,7 @@ export function ApiErrorState({
       );
     case 503:
       return (
-        <Alert
+        <Banner
           type="warning"
           showIcon
           message="Service temporarily unavailable"

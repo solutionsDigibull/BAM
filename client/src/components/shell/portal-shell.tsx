@@ -37,6 +37,7 @@ import { ModeToggle } from "./mode-toggle";
 import { activeHref, adminMode, MASTERS_NAV, type NavItem } from "./nav";
 import "./bullm-tokens.css";
 import "./portal-shell.css";
+import "./admin-antd.css";
 
 // The switch signs in again through the other portal's Keycloak client (#927): its token is the only one that portal's API accepts.
 const PORTAL = {
@@ -122,6 +123,15 @@ function readPane(): number {
   return PANE.initial;
 }
 const noSubscribe = () => () => {};
+
+// Phone widths (portal-shell.css 640px): the Admin | Admin Masters switch moves from the top bar into NAVIGATE.
+const PHONE = "(max-width: 640px)";
+const onPhoneChange = (cb: () => void) => {
+  const m = window.matchMedia(PHONE);
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+};
+const isPhone = () => window.matchMedia(PHONE).matches;
 
 type ShellProps = {
   portal: keyof typeof PORTAL;
@@ -224,6 +234,7 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
   const stored = useSyncExternalStore(noSubscribe, readPane, () => PANE.initial);
   const [dragged, setDragged] = useState<number | null>(null);
   const pane = dragged ?? stored;
+  const phone = useSyncExternalStore(onPhoneChange, isPhone, () => false);
   const body = useRef<HTMLDivElement>(null);
   const needle = query.trim().toLowerCase();
   const items = nav.filter((i) => i.label.toLowerCase().includes(needle));
@@ -291,7 +302,7 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
             )}
           </nav>
           <div className="af-right">
-            <ModeToggle />
+            {!phone && <ModeToggle />}
             <button
               type="button"
               className="icon-btn"
@@ -317,6 +328,7 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
             <div className="shell-head">
               <h2>Navigate</h2>
             </div>
+            {phone && <ModeToggle />}
             <div className="nv-body">
               <div className="nv-card">
                 <span className="nv-card-title">{root} workspace</span>

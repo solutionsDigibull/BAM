@@ -4,11 +4,11 @@
 // with If-Match (the ETag of the read; "0" while the project has no limits of its own).
 
 import { useCustomMutation, useList, useOne } from "@refinedev/core";
-import { Alert, Button, Card, Flex, Form, InputNumber, Select, Typography, message } from "antd";
+import { Button, Card, Flex, Form, InputNumber, Select, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 
 import { PageHead } from "@/components/shell/page-head";
-import { ApiErrorState, EmptyState, LoadingState } from "@/components/ui-kit";
+import { ApiErrorState, Banner, EmptyState, LoadingState } from "@/components/ui-kit";
 import type { BudgetCaps, Project, ProjectTokenCaps } from "@/contracts";
 import { ifMatch, type ApiError } from "@/providers/data-provider";
 
@@ -77,10 +77,10 @@ function CapsForm({
     <Flex vertical gap={16}>
       {holder}
       {view.is_default && (
-        <Alert type="info" showIcon message={DEFAULTS_MESSAGE} description={DEFAULTS_HELP} />
+        <Banner type="info" showIcon message={DEFAULTS_MESSAGE} description={DEFAULTS_HELP} />
       )}
       {saveError?.statusCode === 412 && (
-        <Alert
+        <Banner
           type="info"
           showIcon
           message={STALE_MESSAGE}

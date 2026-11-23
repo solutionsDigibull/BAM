@@ -2,10 +2,16 @@
 
 import { UserAddOutlined } from "@ant-design/icons";
 import { useCustom, useCustomMutation } from "@refinedev/core";
-import { Alert, Avatar, Button, Drawer, Flex, Select, Space, Typography } from "antd";
+import { Avatar, Button, Drawer, Flex, Select, Space, Typography } from "antd";
 import { useMemo, useState } from "react";
 
-import { ApiErrorState, EmptyState, LoadingState } from "@/components/ui-kit";
+import {
+  ApiErrorState,
+  Banner,
+  EmptyState,
+  LoadingState,
+  useReturnFocus,
+} from "@/components/ui-kit";
 import type { Project, ProjectMembers, TenantUser } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
@@ -37,6 +43,7 @@ export function MembersDrawer({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useReturnFocus();
   const users = useCustom<{ items: TenantUser[] }, ApiError>({
     url: USERS_PATH,
     method: "get",
@@ -163,7 +170,7 @@ export function MembersDrawer({
       }
     >
       {archived && (
-        <Alert type="info" showIcon message={ARCHIVED_MESSAGE} style={{ marginBottom: 16 }} />
+        <Banner type="info" showIcon message={ARCHIVED_MESSAGE} style={{ marginBottom: 16 }} />
       )}
       {error && (
         <div style={{ marginBottom: 16 }}>

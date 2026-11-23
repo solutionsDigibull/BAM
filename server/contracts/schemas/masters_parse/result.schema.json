@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:masters_parse/result:0.1.0",
+  "$defs": {
+    "ParsedSheet": {
+      "additionalProperties": false,
+      "description": "One sheet (an .xlsx tab, the CSV, or one JSON array): the first non-empty row is the\nheader; `rows` maps each header to the cell text.",
+      "properties": {
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "headers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "maxItems": 5000,
+          "title": "Rows",
+          "type": "array"
+        },
+        "row_count": {
+          "description": "Data rows in the sheet, not only `rows`",
+          "minimum": 0,
+          "title": "Row Count",
+          "type": "integer"
+        },
+        "truncated": {
+          "default": false,
+          "description": "`row_count` is more than `rows`: the sheet was not sent in full",
+          "title": "Truncated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "headers",
+        "rows",
+        "row_count"
+      ],
+      "title": "ParsedSheet",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`200` body of `POST /admin/masters/parse`.",
+  "properties": {
+    "file_name": {
+      "maxLength": 255,
+      "title": "File Name",
+      "type": "string"
+    },
+    "file_format": {
+      "enum": [
+        "xlsx",
+        "csv",
+        "json"
+      ],
+      "title": "File Format",
+      "type": "string"
+    },
+    "sheets": {
+      "items": {
+        "$ref": "#/$defs/ParsedSheet"
+      },
+      "title": "Sheets",
+      "type": "array"
+    },
+    "warnings": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "file_name",
+    "file_format",
+    "sheets"
+  ],
+  "title": "MasterFileParseResult",
+  "type": "object"
+}

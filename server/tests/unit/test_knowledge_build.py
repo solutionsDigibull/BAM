@@ -22,7 +22,7 @@ from sbam_workers.knowledge.build import (
     EMPTY_CORPUS,
     NOT_PARSED,
 )
-from sbam_workers.knowledge.cognee_adapter import Principal
+from sbam_workers.knowledge.cognee_adapter import ItemCounts, Principal
 from sbam_workers.pipeline.project_pipeline import PLAN
 from temporalio.exceptions import ApplicationError
 
@@ -140,11 +140,11 @@ def test_e5_2_t08_retry_mid_build_reuses_the_version_and_skips_added_items(w: Wo
     original = w.cognee.cognify
     crashed = {"done": False}
 
-    async def crash_once(who: Principal, dataset: str) -> None:
+    async def crash_once(who: Principal, dataset: str) -> ItemCounts:
         if not crashed["done"]:
             crashed["done"] = True
             raise ConnectionError("worker lost Cognee")  # -> CogneeUnavailable, retryable
-        await original(who, dataset)
+        return await original(who, dataset)
 
     w.cognee.cognify = crash_once  # type: ignore[method-assign]
     with pytest.raises(ApplicationError):

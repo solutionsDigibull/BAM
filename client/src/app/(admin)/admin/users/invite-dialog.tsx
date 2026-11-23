@@ -4,7 +4,7 @@ import { useCustomMutation } from "@refinedev/core";
 import { Checkbox, Form, Input, Modal } from "antd";
 import { useState } from "react";
 
-import { ApiErrorState } from "@/components/ui-kit";
+import { ApiErrorState, useReturnFocus } from "@/components/ui-kit";
 import type { TenantUser, UserInvite } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
@@ -18,6 +18,7 @@ export function InviteDialog({
   onClose: () => void;
   onInvited: (user: TenantUser) => void;
 }) {
+  useReturnFocus();
   const [form] = Form.useForm<UserInvite>();
   const email = Form.useWatch("email", form) ?? "";
   const roles = Form.useWatch("roles", form) ?? [];

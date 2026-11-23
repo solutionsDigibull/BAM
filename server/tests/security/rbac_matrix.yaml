@@ -294,6 +294,13 @@ routes:
       admin_a: "422 VALIDATION_ERROR"
       admin_b: "422 VALIDATION_ERROR"
 
+  parse_file_api_v1_admin_masters_parse_post:  # #784; read-only preview, no file = 422 once the role passes
+    request: {method: POST, path: /api/v1/admin/masters/parse}
+    expect:
+      <<: *tenant_admin_list
+      admin_a: "422 VALIDATION_ERROR"
+      admin_b: "422 VALIDATION_ERROR"
+
   attach_document_api_v1_admin_master_documents_post:  # E3.8; no file = 422 once the role passes
     request: {method: POST, path: /api/v1/admin/master-documents}
     expect:

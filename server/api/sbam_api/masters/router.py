@@ -27,12 +27,18 @@ from sbam_contracts.masters_api import (
     MasterVersionCreate,
     RoutedMasterType,
 )
+from sbam_contracts.masters_parse import MAX_PREVIEW_ROWS, MasterFileParseResult
 from sbam_contracts.masters_scan import (
     MastersImportAccepted,
     MastersScanKind,
     MastersScanStatus,
 )
-from sbam_contracts.masters_v03 import MasterBulkReport, MasterBulkRequest, MasterList
+from sbam_contracts.masters_v03 import (
+    MAX_BULK_ROWS,
+    MasterBulkReport,
+    MasterBulkRequest,
+    MasterList,
+)
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -55,6 +61,7 @@ from sbam_api.masters import (
     ingestion,
     lists,
     models,
+    parse,
     scans,
     service,
 )
@@ -175,6 +182,31 @@ async def import_workbook(
         data,
         mode,
         project_id,
+    )
+
+
+@router.post("/admin/masters/parse")
+async def parse_file(
+    request: Request,
+    file: UploadFile,
+    user: Admin,
+    session: Db,
+    rows: Literal["preview", "all"] = "preview",
+) -> MasterFileParseResult:
+    """Headers, rows and the row count of each sheet of an .xlsx, .csv or .json file, for Add
+    files / Import agents (#784); see `parse`. Read-only. `preview` (the mapping step) carries up
+    to 50 rows, `all` (the import) up to the 5,000-row bulk limit; `truncated` marks a sheet with
+    more."""
+    data = await file.read(MAX_WORKBOOK_BYTES + 1)  # one byte over is enough to answer 413
+    return await asyncio.to_thread(
+        parse.parse_file,
+        session,
+        user,
+        request.app.state.settings,
+        backend(request),
+        file.filename or "",
+        data,
+        MAX_BULK_ROWS if rows == "all" else MAX_PREVIEW_ROWS,
     )
 
 

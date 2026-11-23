@@ -73,8 +73,8 @@ class Cognify(FakeCognee):
         self.n_calls, self.refuse_at, self.made = calls, refuse_at, 0
         self.finished = False
 
-    async def cognify(self, who: Any, dataset: str) -> None:
-        await super().cognify(who, dataset)
+    async def cognify(self, who: Any, dataset: str) -> Any:
+        counts = await super().cognify(who, dataset)
         for i in range(self.n_calls):
             if i == self.refuse_at:
                 # LiteLLM would retry this for about an hour (num_retries, backoff)
@@ -83,6 +83,7 @@ class Cognify(FakeCognee):
                 await one_call(mock_response="ok")
             self.made += 1
         self.finished = True
+        return counts
 
 
 def adapter_for(backend: FakeCognee, tmp_path: Path) -> tuple[CogneeAdapter, ProjectScope]:

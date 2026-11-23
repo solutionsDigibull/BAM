@@ -4,7 +4,7 @@ like Cognee with access control on. No Cognee import, no Docker."""
 import itertools
 
 from sbam_contracts.knowledge import GraphEdge, GraphNode, SearchHit
-from sbam_workers.knowledge.cognee_adapter import Principal
+from sbam_workers.knowledge.cognee_adapter import ItemCounts, Principal
 
 
 class EmbeddingException(Exception):  # noqa: N818 - same name as Cognee's
@@ -21,6 +21,7 @@ class FakeCognee:
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.data: dict[tuple[str, str], dict[str, bytes]] = {}
+        self.cognified: dict[tuple[str, str], set[str]] = {}  # names cognify already processed
         self.fail: Exception | None = None
 
     def _call(self, name: str) -> None:
@@ -51,9 +52,13 @@ class FakeCognee:
         for name in names:
             items.pop(name, None)
 
-    async def cognify(self, who: Principal, dataset: str) -> None:
+    async def cognify(self, who: Principal, dataset: str) -> ItemCounts:
+        """Incremental, like Cognee's default: an item cognified before is skipped (#979)."""
         self._call("cognify")
-        self._ds(who, dataset)
+        present = set(self._ds(who, dataset))
+        done = self.cognified.get((who.email, dataset), set())
+        self.cognified[(who.email, dataset)] = present
+        return ItemCounts(processed=len(present - done), skipped=len(present & done))
 
     async def search(self, who: Principal, dataset: str, query: str, top_k: int) -> list[SearchHit]:
         self._call("search")
@@ -72,3 +77,4 @@ class FakeCognee:
         self._call("delete_dataset")
         self._ds(who, dataset)
         del self.data[(who.email, dataset)]
+        self.cognified.pop((who.email, dataset), None)

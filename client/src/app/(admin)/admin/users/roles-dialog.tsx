@@ -1,10 +1,10 @@
 "use client";
 
 import { useCustomMutation } from "@refinedev/core";
-import { Alert, Button, Checkbox, Modal, Typography } from "antd";
+import { Button, Checkbox, Modal, Typography } from "antd";
 import { useState } from "react";
 
-import { ApiErrorState } from "@/components/ui-kit";
+import { ApiErrorState, Banner, useReturnFocus } from "@/components/ui-kit";
 import type { TenantUser, UserPatch } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
@@ -47,7 +47,7 @@ export function PatchError({ error, onReload }: { error: ApiError | null; onRelo
   if (!error) return null;
   if (problemCode(error) === "LAST_ADMIN")
     return (
-      <Alert
+      <Banner
         type="warning"
         showIcon
         message={LAST_ADMIN_MESSAGE}
@@ -57,7 +57,7 @@ export function PatchError({ error, onReload }: { error: ApiError | null; onRelo
     );
   if (statusOf(error) === 412)
     return (
-      <Alert
+      <Banner
         type="info"
         showIcon
         message={STALE_USER_MESSAGE}
@@ -91,6 +91,7 @@ export function RolesDialog({
   onSaved: (user: TenantUser) => void;
   onReload: () => void;
 }) {
+  useReturnFocus();
   const [roles, setRoles] = useState<string[]>(
     user.portal_roles.filter((r) => r !== "super-admin"),
   );

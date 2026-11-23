@@ -532,26 +532,26 @@ html.bam-admin,
   }
 }
 @media (max-width: 640px) {
-  /* Phone widths: the switch and the icons take a second row instead of widening the page. */
+  /* Phone widths: one 56px row. The Admin | Admin Masters switch moves into the NAVIGATE drawer (the shell
+     renders it there) and the breadcrumb, which the page title repeats, is hidden. */
   .af-top {
-    flex-wrap: wrap;
-    row-gap: 8px;
-    padding: 8px 12px;
+    gap: 8px;
+    padding: 0 12px;
   }
-  .af-brand img {
-    height: 32px;
-  }
-  .af-right {
-    flex: 1 1 100%;
-    gap: 6px;
-  }
-  .af-right .env-glass {
+  .af-brand {
     margin-right: auto;
   }
-  .env-glass .eg-opt {
-    padding: 0 10px;
+  .af-brand img {
+    height: 28px;
   }
-  .af-body[data-drawer] .af-nav {
-    top: 8px;
+  .af-crumbs {
+    display: none;
+  }
+  .af-right {
+    gap: 6px;
+  }
+  .af-nav .env-glass {
+    align-self: flex-start;
+    margin: 0 12px 4px;
   }
 }

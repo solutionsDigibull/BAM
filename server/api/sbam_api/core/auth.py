@@ -42,6 +42,8 @@ PORTAL_ROLE_SET = frozenset({ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_FDE})
 # The admin portal's Keycloak client (compose/keycloak/realm-bullm.json). Both portal clients put
 # `sbam-api` in `aud`; `azp` names the client, and its tokens are refused on the FDE API (E15.3).
 ADMIN_PORTAL_CLIENT = "sbam-admin"
+# The dev-only API docs client (compose/keycloak/seed.sh): allowed outside deployed envs (#795).
+DOCS_CLIENT = "sbam-swagger"
 log = logging.getLogger("sbam_api.security")
 
 
@@ -146,10 +148,13 @@ def _text(value: Any, limit: int = 254) -> str | None:
 
 
 class TokenVerifier:
-    def __init__(self, issuer: str, audience: str, jwks: Jwks) -> None:
+    def __init__(
+        self, issuer: str, audience: str, jwks: Jwks, clients: frozenset[str] | None = None
+    ) -> None:
         self.issuer = issuer
         self.audience = audience
         self.jwks = jwks
+        self.clients = clients  # allowed `azp` values (#795); None: any client
 
     def verify(self, token: str) -> CurrentUser:
         """A user from a valid access token; raises 401/503 ApiErrors. Never logs the token."""
@@ -175,6 +180,11 @@ class TokenVerifier:
             user_id = uuid.UUID(claims["sub"])  # Keycloak subjects are UUIDs
         except (jwt.PyJWTError, ValueError):
             raise unauthenticated() from None
+        azp = claims.get("azp")
+        # ponytail: a token with no `azp` passes, as before (Keycloak always sets it; test tokens
+        # don't). A named client outside the allowlist is refused.
+        if self.clients is not None and azp is not None and azp not in self.clients:
+            raise unauthenticated()
         roles = claims.get("realm_access", {}).get("roles", [])
         return CurrentUser(
             user_id=user_id,

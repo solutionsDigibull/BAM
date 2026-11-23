@@ -1,10 +1,10 @@
 "use client";
 
 import { useCustomMutation } from "@refinedev/core";
-import { Alert, Input, Modal, Typography } from "antd";
+import { Input, Modal, Typography } from "antd";
 import { useState } from "react";
 
-import { ApiErrorState } from "@/components/ui-kit";
+import { ApiErrorState, Banner, useReturnFocus } from "@/components/ui-kit";
 import type { Project } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
@@ -20,6 +20,7 @@ export function ArchiveDialog({
   onClose: () => void;
   onArchived: (project: Project) => void;
 }) {
+  useReturnFocus();
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<ApiError | null>(null);
   const { mutateAsync, mutation } = useCustomMutation<Project, ApiError>();
@@ -52,7 +53,7 @@ export function ArchiveDialog({
     >
       {error &&
         (problemCode(error) === "PIPELINE_RUNNING" ? (
-          <Alert
+          <Banner
             type="warning"
             showIcon
             message={PIPELINE_RUNNING_MESSAGE}

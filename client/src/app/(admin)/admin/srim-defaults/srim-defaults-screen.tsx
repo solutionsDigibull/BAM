@@ -4,11 +4,11 @@
 // only. Save sends the whole set with If-Match; "Reset" returns the tenant to the SBAM defaults.
 
 import { useCustomMutation, useOne } from "@refinedev/core";
-import { Alert, Button, Card, Flex, Form, Input, Popconfirm, Typography, message } from "antd";
+import { Button, Card, Flex, Form, Input, Popconfirm, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 
 import { PageHead } from "@/components/shell/page-head";
-import { ApiErrorState, LoadingState } from "@/components/ui-kit";
+import { ApiErrorState, Banner, LoadingState } from "@/components/ui-kit";
 import type { SrimDefaultsView, SrimRuntimeDefaults } from "@/contracts";
 import { ifMatch, type ApiError } from "@/providers/data-provider";
 
@@ -111,10 +111,10 @@ export function SrimDefaultsScreen() {
           {NOTE}
         </Typography.Paragraph>
         {view.is_default && (
-          <Alert type="info" showIcon message={DEFAULTS_MESSAGE} description={DEFAULTS_HELP} />
+          <Banner type="info" showIcon message={DEFAULTS_MESSAGE} description={DEFAULTS_HELP} />
         )}
         {saveError?.statusCode === 412 && (
-          <Alert
+          <Banner
             type="info"
             showIcon
             message={STALE_MESSAGE}

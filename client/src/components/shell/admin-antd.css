@@ -1,0 +1,204 @@
+/* The Workbench look for the antd components inside the admin pages (#972 PR 1b), after
+   client/src/workbench/styles.css. Only under .bam-admin, which the shell also puts on <html> so drawers and modals
+   (rendered under <body>) match; the FDE portal never has it. */
+
+/* Banners (styles.css:337-345): ui-kit <Banner> = antd Alert + .banner.tone-* */
+.bam-admin .ant-alert.banner {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid;
+  font-size: 14px;
+}
+.bam-admin .ant-alert.banner .ant-alert-icon {
+  margin: 2px 0 0;
+  font-size: 16px;
+}
+.bam-admin .banner .ant-alert-message {
+  color: var(--text);
+  font-weight: 600;
+}
+.bam-admin .banner .ant-alert-description {
+  color: var(--muted);
+  font-size: 14px;
+}
+.bam-admin .banner.tone-ok {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+}
+.bam-admin .banner.tone-warn {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.bam-admin .banner.tone-err {
+  background: var(--err-soft);
+  border-color: color-mix(in srgb, var(--err) 35%, transparent);
+}
+/* --info is the pale accent in light mode, so the tint and the icon use the readable accent text colour. */
+.bam-admin .banner.tone-info {
+  background: color-mix(in srgb, var(--accent-txt) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent-txt) 30%, transparent);
+}
+.bam-admin .banner.tone-ok .ant-alert-icon {
+  color: var(--ok);
+}
+.bam-admin .banner.tone-warn .ant-alert-icon {
+  color: var(--warn);
+}
+.bam-admin .banner.tone-err .ant-alert-icon {
+  color: var(--err);
+}
+.bam-admin .banner.tone-info .ant-alert-icon {
+  color: var(--accent-txt);
+}
+
+/* Tabs (styles.css:555-557): a 2px accent underline; the count is a pill (CountBadge). */
+.bam-admin .ant-tabs-top > .ant-tabs-nav::before {
+  border-bottom-color: var(--border);
+}
+.bam-admin .ant-tabs .ant-tabs-tab {
+  padding: 8px 12px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--muted);
+}
+.bam-admin .ant-tabs .ant-tabs-tab + .ant-tabs-tab {
+  margin-left: 4px;
+}
+.bam-admin .ant-tabs .ant-tabs-tab:hover,
+.bam-admin .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--text);
+}
+.bam-admin .ant-tabs .ant-tabs-ink-bar {
+  height: 2px;
+  background: var(--accent-txt);
+}
+
+/* Tables (styles.css:585-587, v3 .v3-table): a radius-12 card, small uppercase header, --border rows, --hover. */
+.bam-admin .ant-table-wrapper .ant-table {
+  background: var(--surface);
+}
+.bam-admin .ant-table-wrapper .ant-table-thead > tr > th {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.bam-admin .ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom: 1px solid var(--border);
+}
+.bam-admin .ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td {
+  background: var(--hover);
+}
+
+/* Dialogs (styles.css:633-655): modals and drawers, radius 14, the blurred backdrop, a right-aligned footer. */
+.bam-admin .ant-modal-mask,
+.bam-admin .ant-drawer-mask {
+  background: rgba(5, 10, 20, 0.55);
+  backdrop-filter: blur(2px);
+}
+.bam-admin .ant-modal .ant-modal-content {
+  padding: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.bam-admin .ant-modal .ant-modal-header {
+  background: transparent;
+  margin-bottom: 10px;
+}
+.bam-admin .ant-modal .ant-modal-title {
+  font-size: 16px;
+  color: var(--text);
+}
+.bam-admin .ant-modal .ant-modal-footer,
+.bam-admin .ant-drawer .ant-drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.bam-admin .ant-modal .ant-modal-footer > .ant-btn + .ant-btn {
+  margin-inline-start: 0;
+}
+.bam-admin .ant-drawer .ant-drawer-content {
+  background: var(--surface);
+  color: var(--text);
+}
+.bam-admin .ant-drawer-right > .ant-drawer-content-wrapper,
+.bam-admin .ant-drawer-right .ant-drawer-content {
+  border-radius: 14px 0 0 14px;
+}
+.bam-admin .ant-drawer-right > .ant-drawer-content-wrapper {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-right: 0;
+}
+.bam-admin .ant-drawer .ant-drawer-header,
+.bam-admin .ant-drawer .ant-drawer-footer {
+  border-color: var(--border);
+}
+.bam-admin .ant-drawer .ant-drawer-footer {
+  margin-top: 0;
+}
+.bam-admin .ant-drawer .ant-drawer-title {
+  font-size: 16px;
+}
+
+/* Inputs, selects, number fields (styles.css .field / .nv-search): radius 8, --border-strong, the --focus ring. */
+.bam-admin .ant-input,
+.bam-admin .ant-input-affix-wrapper,
+.bam-admin .ant-input-number,
+.bam-admin .ant-select:not(.ant-select-customize-input) .ant-select-selector {
+  border-radius: 8px;
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+.bam-admin .ant-input-affix-wrapper > .ant-input {
+  background: transparent;
+}
+.bam-admin .ant-input:focus,
+.bam-admin .ant-input-affix-wrapper-focused,
+.bam-admin .ant-input-number-focused,
+.bam-admin .ant-select-focused:not(.ant-select-disabled) .ant-select-selector {
+  border-color: var(--accent-txt);
+  box-shadow: var(--focus);
+}
+.bam-admin .ant-input-affix-wrapper > .ant-input:focus {
+  box-shadow: none;
+}
+.bam-admin .ant-input-affix-wrapper:has(> input[aria-label^="Search"]) {
+  height: 36px;
+}
+
+/* Buttons (styles.css:316-321): default = secondary, text = ghost, dangerous = --err text. */
+.bam-admin .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.bam-admin .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover {
+  border-color: var(--accent-txt);
+  color: var(--text);
+}
+.bam-admin .ant-btn.ant-btn-text:not(:disabled) {
+  color: var(--muted);
+}
+.bam-admin .ant-btn.ant-btn-text:not(:disabled):hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.bam-admin .ant-btn.ant-btn-dangerous.ant-btn-text:not(:disabled),
+.bam-admin .ant-btn.ant-btn-dangerous.ant-btn-text:not(:disabled):hover {
+  color: var(--err);
+}
+.bam-admin .ant-btn.ant-btn-dangerous.ant-btn-text:not(:disabled):hover {
+  background: var(--err-soft);
+}

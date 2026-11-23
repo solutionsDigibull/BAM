@@ -204,7 +204,8 @@ for (const width of [320, 390]) {
       ["/admin/masters/tenant", "tenant-masters"],
     ] as const) {
       await page.goto(path);
-      await slow(page.getByRole("navigation", { name: "Admin mode" })).toBeVisible();
+      // on phones the Admin mode switch lives in the NAVIGATE drawer (#972 1b)
+      await slow(page.getByRole("button", { name: "Open navigation" })).toBeVisible();
       // the sider's collapse animates on first load: wait for it to settle, then it must stay within the viewport
       await slow
         .poll(

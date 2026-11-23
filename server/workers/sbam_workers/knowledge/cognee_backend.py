@@ -19,7 +19,12 @@ from sbam_api.storage.factory import make_backend
 from sbam_contracts.knowledge import GraphEdge, GraphNode, SearchHit
 
 from sbam_workers import mirror
-from sbam_workers.knowledge.cognee_adapter import CogneeAdapter, DatasetNotFound, Principal
+from sbam_workers.knowledge.cognee_adapter import (
+    CogneeAdapter,
+    DatasetNotFound,
+    ItemCounts,
+    Principal,
+)
 from sbam_workers.knowledge.scope import SqlScopeGuard
 from sbam_workers.llm import meter
 from sbam_workers.llm.store import SqlCallStore
@@ -123,11 +128,16 @@ class CogneeLibrary:
             if str(row.name) in names:
                 await cognee.datasets.delete_data(found.id, row.id, user)
 
-    async def cognify(self, who: Principal, dataset: str) -> None:
+    async def cognify(self, who: Principal, dataset: str) -> ItemCounts:
+        """Cognify only what is new or changed: explicit, so a Cognee upgrade that changes the
+        default cannot silently turn every rebuild into a full one (#885, #979)."""
         import cognee
 
         await self._dataset(who, dataset, "write")
-        await cognee.cognify(datasets=[dataset], user=await self._user(who))
+        result = await cognee.cognify(
+            datasets=[dataset], user=await self._user(who), incremental_loading=True
+        )
+        return item_counts(result)
 
     async def search(self, who: Principal, dataset: str, query: str, top_k: int) -> list[SearchHit]:
         import cognee
@@ -174,6 +184,23 @@ def default_adapter() -> CogneeAdapter:
         SqlScopeGuard(mirror.sessions()),
         make_backend(settings),
         os.environ["COGNEE_USER_SECRET"],  # checked by the preflight before anything runs
+    )
+
+
+def item_counts(result: Any) -> ItemCounts:
+    """Per-item outcomes of a blocking `cognee.cognify`: `{dataset_id: run_info}`, each run's
+    `data_ingestion_info` holding one `{"run_info": ...}` per data item. `PipelineRunCompleted`
+    is an item processed, `PipelineRunAlreadyCompleted` one skipped (cognee 1.6.5)."""
+    runs = result.values() if isinstance(result, dict) else [result]
+    statuses = [
+        getattr(item.get("run_info"), "status", None)
+        for run in runs
+        for item in getattr(run, "data_ingestion_info", None) or []
+        if isinstance(item, dict)
+    ]
+    return ItemCounts(
+        processed=statuses.count("PipelineRunCompleted"),
+        skipped=statuses.count("PipelineRunAlreadyCompleted"),
     )
 
 

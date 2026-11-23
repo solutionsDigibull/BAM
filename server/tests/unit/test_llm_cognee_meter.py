@@ -215,9 +215,9 @@ class Spy(FakeCognee):
         s = meter._scope.get()
         self.seen[name] = None if s is None else (s.tenant_id, s.project_id)
 
-    async def cognify(self, who: Any, dataset: str) -> None:
+    async def cognify(self, who: Any, dataset: str) -> Any:
         self._watch("cognify")
-        await super().cognify(who, dataset)
+        return await super().cognify(who, dataset)
 
     async def search(self, who: Any, dataset: str, query: str, top_k: int) -> Any:
         self._watch("search")

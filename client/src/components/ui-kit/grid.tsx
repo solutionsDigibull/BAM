@@ -20,10 +20,10 @@ export const GRID_THEME = {
   },
 };
 
-export const GRID_STYLE = { border: `1px solid ${LINE}`, borderRadius: 10, overflow: "hidden" };
+export const GRID_STYLE = { border: `1px solid ${LINE}`, borderRadius: 12, overflow: "hidden" };
 
 export const head = (label: string) => (
-  <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: 0.3, color: MUTED }}>
+  <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.06em", color: MUTED }}>
     {label.toUpperCase()}
   </span>
 );
@@ -35,7 +35,8 @@ export function CountBadge({ n, active }: { n: number; active: boolean }) {
       style={{
         marginLeft: 6,
         padding: "0 7px",
-        borderRadius: 10,
+        borderRadius: 99,
+        fontWeight: 600,
         fontSize: 11,
         lineHeight: "18px",
         display: "inline-block",

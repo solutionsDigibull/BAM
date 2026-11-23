@@ -8,7 +8,8 @@ It uses the same definitions (`render_realm.harden`'s pieces: `PASSWORD_POLICY`,
 `MFA_ROLE`), so there is no second copy to drift, and it only talks to the Keycloak admin REST API.
 
     KEYCLOAK_ADMIN_PASSWORD=... python compose/keycloak/harden_realm.py \\
-        --url http://localhost:8080 --blacklist-mounted [--mfa admins|all|off] [--dry-run]
+        --url http://localhost:8080 --blacklist-mounted [--mfa admins|all|off] [--dry-run] \\
+        [--origin https://portal.example.com]
     ... --rollback          # back to Keycloak's own browser flow, no policy, no marker role
 
 * Idempotent: a second run finds the realm as wanted and changes nothing. A different `--mfa`
@@ -19,6 +20,8 @@ It uses the same definitions (`render_realm.harden`'s pieces: `PASSWORD_POLICY`,
   is there (`--blacklist-mounted`).
 * Order matters: the `browser-mfa` flows are built and checked first and only then bound as the
   realm's browser flow, so a failure half way never leaves the realm on a half-built flow.
+* `--origin` (default `https://$SBAM_PORTAL_HOST`) also sets the portal clients' redirect URIs,
+  web origins and post-logout URIs to that origin (#795), so a changed host keeps sign-in working.
 * Users who hold `sbam-admin` or `super-admin` enrol TOTP at their next sign-in (see the runbook).
 """
 
@@ -274,6 +277,33 @@ def apply(kc: Admin, mode: str, plan: Plan) -> None:
         kc.api("PUT", "", {**kc.api("GET", ""), "browserFlow": top})
 
 
+def sync_web_clients(kc: Admin, origin: str, plan: Plan) -> None:
+    """Set each portal client's redirect URIs, web origins and post-logout URI to exactly the ones
+    for `origin` (#795): the realm is imported once, so a changed SBAM_PORTAL_HOST reaches the
+    clients only here, else sign-in fails with `Invalid parameter: redirect_uri`."""
+    for client_id, want in render_realm.web_client_uris(origin).items():
+        found = kc.api("GET", f"/clients?clientId={quoted(client_id)}") or []
+        if not found:
+            raise KeycloakError(f"client {client_id!r} is missing from the realm")
+        client = found[0]
+        attributes = client.get("attributes") or {}
+        if (
+            client.get("redirectUris") == want["redirectUris"]
+            and client.get("webOrigins") == want["webOrigins"]
+            and attributes.get("post.logout.redirect.uris") == want["postLogout"]
+        ):
+            continue
+        if plan.do(f"set {client_id!r} sign-in URIs for {origin}"):
+            attributes["post.logout.redirect.uris"] = want["postLogout"]
+            body = {
+                **client,
+                "redirectUris": want["redirectUris"],
+                "webOrigins": want["webOrigins"],
+                "attributes": attributes,
+            }
+            kc.api("PUT", f"/clients/{client['id']}", body)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -289,7 +319,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=f"confirm {render_realm.BLACKLIST} is in Keycloak's data/password-blacklists/",
     )
+    host = os.environ.get("SBAM_PORTAL_HOST")
+    parser.add_argument(
+        "--origin",
+        default=f"https://{host}" if host else None,
+        help="public portal origin whose sign-in URIs the portal clients get "
+        "(default: https://$SBAM_PORTAL_HOST)",
+    )
     args = parser.parse_args(argv)
+    if args.origin:
+        try:
+            args.origin = render_realm.public_origin(args.origin)
+        except ValueError as exc:
+            print(f"harden_realm: {exc}", file=sys.stderr)
+            return 2
     mode = "rollback" if args.rollback else args.mfa
     if mode != "rollback" and not args.blacklist_mounted:
         print(
@@ -306,6 +349,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         kc = Admin(args.url, args.realm, args.admin_user, password)
         apply(kc, mode, plan)
+        if args.origin:
+            sync_web_clients(kc, args.origin, plan)
     except KeycloakError as exc:
         print(f"harden_realm: {exc}", file=sys.stderr)
         return 1
@@ -313,6 +358,8 @@ def main(argv: list[str] | None = None) -> int:
         print(("would " if args.dry_run else "") + step)
     if not plan.steps:
         print("nothing to change: the realm is already as wanted")
+    if not args.origin:
+        print("portal client URIs not checked: pass --origin or set SBAM_PORTAL_HOST")
     return 0
 
 

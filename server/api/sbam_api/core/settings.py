@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # The issuer above must equal the tokens' `iss` (the browser-facing URL). The API fetches keys
     # from inside the network, so the JWKS URL can differ; default: <issuer>/protocol/.../certs.
     keycloak_jwks_url: AnyHttpUrl | None = None
+    # The Keycloak clients (`azp`) whose tokens the API accepts (#795); JSON list in the env.
+    keycloak_clients: list[str] = Field(default_factory=lambda: ["sbam-admin", "sbam-fde"])
     # Tenant creation (#49) manages Keycloak organizations as a service account. The realm URL as
     # seen from inside the network (default: the issuer). No secret = tenant creation answers 503.
     keycloak_internal_url: AnyHttpUrl | None = None

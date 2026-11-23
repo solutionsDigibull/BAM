@@ -194,3 +194,142 @@ test("mui_9_t08 dark mode: no white or #e5e7eb background on the admin pages", a
     expect(light, path).toEqual([]);
   }
 });
+
+// MUI-9 (#972) PR 1b: the Workbench look inside the admin pages.
+const PROJECT = {
+  id: "0190f3a2-7b1c-7d4e-8f00-000000000001",
+  tenant_id: "0190f3a2-7b1c-7d4e-8f00-0000000000aa",
+  name: "EMS RFQ costing",
+  client_name: null,
+  description: null,
+  context_notes: null,
+  status: "ACTIVE",
+  pipeline_state: "IDLE",
+  row_version: 1,
+  created_at: "2026-10-14T10:00:00Z",
+  updated_at: "2026-10-14T10:00:00Z",
+};
+const user = (id: string, name: string, roles: string[]) => ({
+  id: `0190f3a2-7b1c-7d4e-8f00-0000000000${id}`,
+  email: `${name}@acme.example`,
+  display_name: name,
+  portal_roles: roles,
+  status: "ACTIVE",
+  last_login_at: null,
+  created_at: "2026-10-14T09:00:00Z",
+  row_version: 1,
+});
+const USERS = [user("a1", "admin-A", ["sbam-admin"]), user("f1", "fde-A1", ["sbam-fde"])];
+
+const asAdminWithData = async (page: Page, baseURL: string) => {
+  await asAdmin(page, baseURL);
+  await page.route(/\/api\/proxy\/api\/v1\/admin\/(projects|users)(\/[^/?]+)?(\?.*)?$/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const body = path.endsWith("/admin/projects")
+      ? { items: [PROJECT] }
+      : path.endsWith("/admin/users")
+        ? { items: USERS }
+        : PROJECT;
+    return route.fulfill({
+      contentType: "application/json",
+      headers: { etag: '"1"' },
+      body: JSON.stringify(body),
+    });
+  });
+};
+
+// The admin dialogs and the button that opens each one.
+const DIALOGS = [
+  ["/admin/projects", "Projects", { name: "New project" }],
+  ["/admin/projects", "Projects", { name: `Edit ${PROJECT.name}` }],
+  ["/admin/projects", "Projects", { name: `FDEs of ${PROJECT.name}` }],
+  ["/admin/projects", "Projects", { name: `Archive ${PROJECT.name}` }],
+  ["/admin/users", "Users & Roles", { name: "Invite user" }],
+  ["/admin/users", "Users & Roles", { name: "Change roles of fde-A1" }],
+  ["/admin/users", "Users & Roles", { name: "Deactivate fde-A1" }],
+] as const;
+
+// Every open admin dialog: the Workbench surface (radius 14 or the drawer's 14px left edge, a blurred backdrop)
+// and, in dark mode, no antd white panel anywhere inside it.
+const dialogStyle = (page: Page) =>
+  page.evaluate(() => {
+    const box = document.querySelector(".ant-modal-content, .ant-drawer-content-wrapper")!;
+    const mask = document.querySelector(".ant-modal-mask, .ant-drawer-mask")!;
+    const root = box.closest(".ant-modal-root, .ant-drawer")!;
+    const white = [...root.querySelectorAll("*")]
+      .filter((el) => el.getClientRects().length > 0)
+      .filter((el) => getComputedStyle(el).backgroundColor === "rgb(255, 255, 255)")
+      .map((el) => `${el.tagName}.${el.className}`);
+    return {
+      radius: getComputedStyle(box).borderTopLeftRadius,
+      blur: getComputedStyle(mask).backdropFilter,
+      white,
+    };
+  });
+
+const openEach = async (page: Page, theme: "light" | "dark") => {
+  await page.addInitScript((t) => window.localStorage.setItem("sbam-admin-theme", t), theme);
+  for (const [path, title, trigger] of DIALOGS) {
+    if (!page.url().endsWith(path)) await page.goto(path);
+    await slow(page.locator(".ph-name")).toHaveText(title);
+    const button = page.getByRole("button", trigger).first();
+    await slow(button).toBeEnabled();
+    await button.click();
+    const dialog = page.getByRole("dialog");
+    await slow(dialog).toBeVisible();
+    await expect.poll(() => dialogStyle(page).then((s) => s.radius)).toBe("14px");
+    const style = await dialogStyle(page);
+    expect(style.blur, trigger.name).toBe("blur(2px)");
+    if (theme === "dark") expect(style.white, trigger.name).toEqual([]);
+    // Esc reaches the dialog once its open animation has moved the focus inside it.
+    await expect
+      .poll(() =>
+        page.evaluate(() => !!document.activeElement?.closest(".ant-modal-wrap, .ant-drawer")),
+      )
+      .toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(button, trigger.name).toBeFocused();
+  }
+};
+
+test("mui_9_t25 each admin dialog opens in the Workbench style, closes on Esc and returns focus", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(240_000);
+  await asAdminWithData(page, baseURL!);
+  await openEach(page, "light");
+});
+
+for (const width of [390, 320]) {
+  test(`mui_9_t26 ${width}px: the top bar is one 56px row and the page doesn't scroll sideways`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await asAdminWithData(page, baseURL!);
+    for (const path of ["/admin/projects", "/admin/users"]) {
+      await page.goto(path);
+      await slow(page.locator(".ph-name")).toBeVisible();
+      const bar = await page.locator(".af-top").boundingBox();
+      expect(bar!.height).toBeLessThanOrEqual(57); // 56 + the env-marker border
+      await expect.poll(() => noOverflow(page)).toBe(true);
+    }
+    // The Admin | Admin Masters switch lives in the NAVIGATE drawer on phones.
+    await expect(page.getByRole("navigation", { name: "Admin mode" })).toBeHidden();
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    const toggle = page.getByRole("navigation", { name: "Admin mode" });
+    await expect(toggle.getByRole("link", { name: "Admin Masters" })).toBeVisible();
+    await expect.poll(() => noOverflow(page)).toBe(true);
+  });
+}
+
+test("mui_9_t27 dark mode: no antd white modal or drawer background on any admin dialog", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(240_000);
+  await asAdminWithData(page, baseURL!);
+  await openEach(page, "dark");
+});
