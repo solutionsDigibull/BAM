@@ -1,0 +1,18 @@
+{
+  "certification_id": "e2d6f299-237c-7f2a-8b7e-69d51de84722",
+  "level": "SUB_SKILL",
+  "subject": "MS01.1_Invoice_Field_Validator",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "789cb74cc03ec021ad8ce54a1f7d878e126b282e47712bf1c92d17204766e6d4",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-12T17:20:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

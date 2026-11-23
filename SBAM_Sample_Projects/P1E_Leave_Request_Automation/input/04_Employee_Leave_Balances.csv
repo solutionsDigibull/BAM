@@ -1,0 +1,7 @@
+employee_id,name,clinic,role,entitlement_days,taken_days,available_days
+E-005,Priya Nair,Kingsway,Dentist,25,17,8
+E-014,Tom Hale,Riverside,Hygienist,25,13,12
+E-022,Ana Costa,Old Town,Nurse,20,16,4
+E-031,Liam Byrne,Meadowbank,Receptionist,25,5,20
+E-036,Grace Okafor,Kingsway,Hygienist,25,25,0
+E-038,Jonas Weber,Riverside,Dentist,25,9,16

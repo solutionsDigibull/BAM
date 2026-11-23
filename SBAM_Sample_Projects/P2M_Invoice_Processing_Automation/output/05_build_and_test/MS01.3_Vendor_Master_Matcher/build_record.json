@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-8407ab9c-4b28-738f-80cf-52efd75220fb-1",
+  "sub_skill": "MS01.3_Vendor_Master_Matcher",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "53ddda98fce43ee65f0a25e9ae88eb3ed0aba6e6729f74a224f40d191275502e",
+  "manifest_hash": "sha256:6c0961e36656aa25b246ac01819e87f85e514743450067b108a5946aec9ae247"
+}

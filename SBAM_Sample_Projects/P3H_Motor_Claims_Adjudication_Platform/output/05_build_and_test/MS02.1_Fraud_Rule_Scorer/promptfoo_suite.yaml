@@ -1,0 +1,65 @@
+description: SBAM loop scenarios for MS02.1_Fraud_Rule_Scorer
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: low_risk_claim
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      policy_age_days: 840
+      claimed_amount: 3200.0
+    seed_state:
+      triggered_weight: 10
+      rules_pending: 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: new_policy_plus_hits_referred
+  vars:
+    inputs:
+      claim_id: CLM-240123
+      policy_age_days: 12
+      claimed_amount: 14500.0
+    seed_state:
+      triggered_weight: 40
+      rules_pending: 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: bureau_rules_complete_on_pass_2
+  vars:
+    inputs:
+      claim_id: CLM-240124
+      policy_age_days: 400
+      claimed_amount: 2100.0
+    seed_state:
+      triggered_weight: 15
+      rules_pending:
+      - 2
+      - 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+  - type: javascript
+    value: output.passes === 2
+- description: zero_amount_noop
+  vars:
+    inputs:
+      claim_id: CLM-240125
+      policy_age_days: 400
+      claimed_amount: 0.0
+    seed_state:
+      triggered_weight: 0
+      rules_pending: 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

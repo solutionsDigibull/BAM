@@ -1,0 +1,50 @@
+description: SBAM loop scenarios for MS01.3_Vendor_Master_Matcher
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: active_verified_vendor
+  vars:
+    inputs:
+      invoice_id: INV-50211
+      vendor_tax_id: GB123456789
+      vendor_name: Northgate Tyres Ltd
+    seed_state:
+      master_vendor_id: V-1001
+      master_status: ACTIVE
+      bank_verified_days: 120
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: stale_bank_details_escalate
+  vars:
+    inputs:
+      invoice_id: INV-50215
+      vendor_tax_id: GB987654321
+      vendor_name: Harbour Diesel Supplies
+    seed_state:
+      master_vendor_id: V-1009
+      master_status: ACTIVE
+      bank_verified_days: 512
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: unknown_vendor_noop
+  vars:
+    inputs:
+      invoice_id: INV-50216
+      vendor_tax_id: GB000000000
+      vendor_name: Unknown Co
+    seed_state:
+      master_vendor_id: null
+      master_status: null
+      bank_verified_days: null
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

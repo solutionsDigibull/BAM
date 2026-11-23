@@ -1,0 +1,202 @@
+{
+  "sandbox_run_id": "11179755-8663-75ff-8054-b07519056067",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "dc22b2c80a12482f3beea9b644d3700d84af1a4a139abdbe4fcf5f442418c79c",
+  "cases": [
+    {
+      "case": "standard_payout_minus_excess",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.2_Payout_Calculator",
+          "claim_id": "CLM-240117",
+          "decision": "CALCULATED",
+          "iteration_pass": 1,
+          "payout_amount": 2850.0
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "total_excess": 350.0,
+            "policy_limit": 14800.0,
+            "handler_authority": 5000.0
+          },
+          "action_output": {
+            "payout_status": "CALCULATED",
+            "payout_amount": 2850.0,
+            "payout_valid": true,
+            "within_authority": true,
+            "state_handoff_id": "CLM-240117:1"
+          },
+          "check_output": {
+            "payout_valid": true,
+            "within_authority": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "above_handler_authority_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.2_Payout_Calculator",
+          "claim_id": "CLM-240131",
+          "decision": "REFER",
+          "iteration_pass": 1,
+          "payout_amount": 8550.0
+        },
+        {
+          "skill_id": "MS03.2_Payout_Calculator",
+          "claim_id": "CLM-240131",
+          "decision": "REFER",
+          "iteration_pass": 2,
+          "payout_amount": 8550.0
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "total_excess": 250.0,
+            "policy_limit": 20000.0,
+            "handler_authority": 5000.0
+          },
+          "action_output": {
+            "payout_status": "REFER",
+            "payout_amount": 8550.0,
+            "payout_valid": true,
+            "within_authority": false,
+            "state_handoff_id": "CLM-240131:1"
+          },
+          "check_output": {
+            "payout_valid": true,
+            "within_authority": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "total_excess": 250.0,
+            "policy_limit": 20000.0,
+            "handler_authority": 5000.0
+          },
+          "action_output": {
+            "payout_status": "REFER",
+            "payout_amount": 8550.0,
+            "payout_valid": true,
+            "within_authority": false,
+            "state_handoff_id": "CLM-240131:2"
+          },
+          "check_output": {
+            "payout_valid": true,
+            "within_authority": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "capped_at_policy_limit",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.2_Payout_Calculator",
+          "claim_id": "CLM-240132",
+          "decision": "CALCULATED",
+          "iteration_pass": 1,
+          "payout_amount": 4500.0
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "total_excess": 0.0,
+            "policy_limit": 4500.0,
+            "handler_authority": 10000.0
+          },
+          "action_output": {
+            "payout_status": "CALCULATED",
+            "payout_amount": 4500.0,
+            "payout_valid": true,
+            "within_authority": true,
+            "state_handoff_id": "CLM-240132:1"
+          },
+          "check_output": {
+            "payout_valid": true,
+            "within_authority": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "nothing_approved_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "total_excess": 350.0,
+            "policy_limit": 9000.0,
+            "handler_authority": 5000.0
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  }
+}

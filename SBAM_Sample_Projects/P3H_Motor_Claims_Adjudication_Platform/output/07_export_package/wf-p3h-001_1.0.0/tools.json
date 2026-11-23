@@ -1,0 +1,934 @@
+[
+  {
+    "name": "MS01_1__action",
+    "skill_id": "MS01.1_FNOL_Intake_Validator",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "policy_number": {
+          "type": "string"
+        },
+        "loss_type": {
+          "type": "string",
+          "enum": [
+            "COLLISION",
+            "THEFT",
+            "FIRE",
+            "WINDSCREEN",
+            "VANDALISM"
+          ]
+        },
+        "reporting_delay_days": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "claim_id",
+        "policy_number",
+        "loss_type",
+        "reporting_delay_days"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "intake_status": {
+          "type": "string",
+          "enum": [
+            "ACCEPTED",
+            "INCOMPLETE"
+          ]
+        },
+        "fields_complete": {
+          "type": "boolean"
+        },
+        "reported_in_time": {
+          "type": "boolean"
+        },
+        "missing_count": {
+          "type": "integer"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS01_1__check",
+    "skill_id": "MS01.1_FNOL_Intake_Validator",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "policy_number": {
+          "type": "string"
+        },
+        "loss_type": {
+          "type": "string",
+          "enum": [
+            "COLLISION",
+            "THEFT",
+            "FIRE",
+            "WINDSCREEN",
+            "VANDALISM"
+          ]
+        },
+        "reporting_delay_days": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "claim_id",
+        "policy_number",
+        "loss_type",
+        "reporting_delay_days"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "intake_status": {
+          "type": "string",
+          "enum": [
+            "ACCEPTED",
+            "INCOMPLETE"
+          ]
+        },
+        "fields_complete": {
+          "type": "boolean"
+        },
+        "reported_in_time": {
+          "type": "boolean"
+        },
+        "missing_count": {
+          "type": "integer"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS01_2__action",
+    "skill_id": "MS01.2_Policy_Coverage_Verifier",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "policy_number": {
+          "type": "string"
+        },
+        "loss_type": {
+          "type": "string",
+          "enum": [
+            "COLLISION",
+            "THEFT",
+            "FIRE",
+            "WINDSCREEN",
+            "VANDALISM"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "policy_number",
+        "loss_type"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "coverage_status": {
+          "type": "string",
+          "enum": [
+            "COVERED",
+            "NOT_COVERED"
+          ]
+        },
+        "policy_in_force": {
+          "type": "boolean"
+        },
+        "peril_covered": {
+          "type": "boolean"
+        },
+        "cover_level": {
+          "type": "string"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS01_2__check",
+    "skill_id": "MS01.2_Policy_Coverage_Verifier",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "policy_number": {
+          "type": "string"
+        },
+        "loss_type": {
+          "type": "string",
+          "enum": [
+            "COLLISION",
+            "THEFT",
+            "FIRE",
+            "WINDSCREEN",
+            "VANDALISM"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "policy_number",
+        "loss_type"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "coverage_status": {
+          "type": "string",
+          "enum": [
+            "COVERED",
+            "NOT_COVERED"
+          ]
+        },
+        "policy_in_force": {
+          "type": "boolean"
+        },
+        "peril_covered": {
+          "type": "boolean"
+        },
+        "cover_level": {
+          "type": "string"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS02_1__action",
+    "skill_id": "MS02.1_Fraud_Rule_Scorer",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "policy_age_days": {
+          "type": "integer"
+        },
+        "claimed_amount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "claim_id",
+        "policy_age_days",
+        "claimed_amount"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "fraud_band": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ]
+        },
+        "fraud_score": {
+          "type": "integer"
+        },
+        "rules_evaluated": {
+          "type": "boolean"
+        },
+        "below_threshold": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS02_1__check",
+    "skill_id": "MS02.1_Fraud_Rule_Scorer",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "policy_age_days": {
+          "type": "integer"
+        },
+        "claimed_amount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "claim_id",
+        "policy_age_days",
+        "claimed_amount"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "fraud_band": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ]
+        },
+        "fraud_score": {
+          "type": "integer"
+        },
+        "rules_evaluated": {
+          "type": "boolean"
+        },
+        "below_threshold": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS02_2__action",
+    "skill_id": "MS02.2_Duplicate_Claim_Detector",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "vehicle_registration": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim_id",
+        "vehicle_registration"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "duplicate_status": {
+          "type": "string",
+          "enum": [
+            "CLEAR",
+            "LINKED"
+          ]
+        },
+        "duplicate_found": {
+          "type": "boolean"
+        },
+        "search_completed": {
+          "type": "boolean"
+        },
+        "linked_count": {
+          "type": "integer"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS02_2__check",
+    "skill_id": "MS02.2_Duplicate_Claim_Detector",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "vehicle_registration": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim_id",
+        "vehicle_registration"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "duplicate_status": {
+          "type": "string",
+          "enum": [
+            "CLEAR",
+            "LINKED"
+          ]
+        },
+        "duplicate_found": {
+          "type": "boolean"
+        },
+        "search_completed": {
+          "type": "boolean"
+        },
+        "linked_count": {
+          "type": "integer"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS03_1__action",
+    "skill_id": "MS03.1_Damage_Estimate_Validator",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "estimate_amount": {
+          "type": "number"
+        },
+        "labour_rate": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "claim_id",
+        "estimate_amount",
+        "labour_rate"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "estimate_status": {
+          "type": "string",
+          "enum": [
+            "REPAIR",
+            "TOTAL_LOSS_REVIEW",
+            "RATE_DISPUTE"
+          ]
+        },
+        "within_total_loss_ratio": {
+          "type": "boolean"
+        },
+        "labour_rate_ok": {
+          "type": "boolean"
+        },
+        "damage_ratio": {
+          "type": "number"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS03_1__check",
+    "skill_id": "MS03.1_Damage_Estimate_Validator",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "estimate_amount": {
+          "type": "number"
+        },
+        "labour_rate": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "claim_id",
+        "estimate_amount",
+        "labour_rate"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "estimate_status": {
+          "type": "string",
+          "enum": [
+            "REPAIR",
+            "TOTAL_LOSS_REVIEW",
+            "RATE_DISPUTE"
+          ]
+        },
+        "within_total_loss_ratio": {
+          "type": "boolean"
+        },
+        "labour_rate_ok": {
+          "type": "boolean"
+        },
+        "damage_ratio": {
+          "type": "number"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS03_2__action",
+    "skill_id": "MS03.2_Payout_Calculator",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "approved_amount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "claim_id",
+        "approved_amount"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "payout_status": {
+          "type": "string",
+          "enum": [
+            "CALCULATED",
+            "REFER"
+          ]
+        },
+        "payout_amount": {
+          "type": "number"
+        },
+        "payout_valid": {
+          "type": "boolean"
+        },
+        "within_authority": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS03_2__check",
+    "skill_id": "MS03.2_Payout_Calculator",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "approved_amount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "claim_id",
+        "approved_amount"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "payout_status": {
+          "type": "string",
+          "enum": [
+            "CALCULATED",
+            "REFER"
+          ]
+        },
+        "payout_amount": {
+          "type": "number"
+        },
+        "payout_valid": {
+          "type": "boolean"
+        },
+        "within_authority": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS03_3__action",
+    "skill_id": "MS03.3_Adjuster_Assignment_Router",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "complexity": {
+          "type": "string",
+          "enum": [
+            "STANDARD",
+            "TOTAL_LOSS",
+            "INJURY",
+            "SIU"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "complexity"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "assignment_status": {
+          "type": "string",
+          "enum": [
+            "ASSIGNED",
+            "UNASSIGNED"
+          ]
+        },
+        "adjuster_id": {
+          "type": "string"
+        },
+        "has_capacity": {
+          "type": "boolean"
+        },
+        "skill_match": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS03_3__check",
+    "skill_id": "MS03.3_Adjuster_Assignment_Router",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "complexity": {
+          "type": "string",
+          "enum": [
+            "STANDARD",
+            "TOTAL_LOSS",
+            "INJURY",
+            "SIU"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "complexity"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "assignment_status": {
+          "type": "string",
+          "enum": [
+            "ASSIGNED",
+            "UNASSIGNED"
+          ]
+        },
+        "adjuster_id": {
+          "type": "string"
+        },
+        "has_capacity": {
+          "type": "boolean"
+        },
+        "skill_match": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS04_1__action",
+    "skill_id": "MS04.1_Settlement_Payment_Instructor",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "payout_amount": {
+          "type": "number"
+        },
+        "payee_type": {
+          "type": "string",
+          "enum": [
+            "CLAIMANT",
+            "REPAIRER"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "payout_amount",
+        "payee_type"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "instruction_status": {
+          "type": "string",
+          "enum": [
+            "ISSUED",
+            "HELD"
+          ]
+        },
+        "payee_ok": {
+          "type": "boolean"
+        },
+        "amount_matches": {
+          "type": "boolean"
+        },
+        "instruction_ref": {
+          "type": "string"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS04_1__check",
+    "skill_id": "MS04.1_Settlement_Payment_Instructor",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "payout_amount": {
+          "type": "number"
+        },
+        "payee_type": {
+          "type": "string",
+          "enum": [
+            "CLAIMANT",
+            "REPAIRER"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "payout_amount",
+        "payee_type"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "instruction_status": {
+          "type": "string",
+          "enum": [
+            "ISSUED",
+            "HELD"
+          ]
+        },
+        "payee_ok": {
+          "type": "boolean"
+        },
+        "amount_matches": {
+          "type": "boolean"
+        },
+        "instruction_ref": {
+          "type": "string"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS04_2__action",
+    "skill_id": "MS04.2_Claimant_Notification_Dispatcher",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "claim_status": {
+          "type": "string",
+          "enum": [
+            "ACCEPTED",
+            "REFERRED",
+            "SETTLED",
+            "DECLINED"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "claim_status"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "dispatch_status": {
+          "type": "string",
+          "enum": [
+            "SENT",
+            "NOT_SENT"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "EMAIL",
+            "SMS",
+            "POST"
+          ]
+        },
+        "consent_ok": {
+          "type": "boolean"
+        },
+        "template_ok": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS04_2__check",
+    "skill_id": "MS04.2_Claimant_Notification_Dispatcher",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "claim_status": {
+          "type": "string",
+          "enum": [
+            "ACCEPTED",
+            "REFERRED",
+            "SETTLED",
+            "DECLINED"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "claim_status"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "dispatch_status": {
+          "type": "string",
+          "enum": [
+            "SENT",
+            "NOT_SENT"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "EMAIL",
+            "SMS",
+            "POST"
+          ]
+        },
+        "consent_ok": {
+          "type": "boolean"
+        },
+        "template_ok": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  }
+]

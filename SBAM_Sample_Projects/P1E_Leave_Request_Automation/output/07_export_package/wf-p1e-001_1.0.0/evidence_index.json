@@ -1,0 +1,20 @@
+[
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS01.1_Leave_Request_Validator",
+    "certification_id": "3283845d-0c78-7734-8af6-a4b5106bec97",
+    "sha256": "15992d345eb603c13fcfcd69cecf224f2187ee3a7854ec2b97088b521feeb334"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS01.2_Leave_Approval_Notifier",
+    "certification_id": "09c4a6d9-f63f-7364-80ef-11c7e969555a",
+    "sha256": "532a2fd85573cf79de54b53942884dc57bedcabd82515055619d6aeddcc612ed"
+  },
+  {
+    "level": "MACRO_SKILL",
+    "subject": "MS01_Leave_Request_Management",
+    "certification_id": "0a5f5bc5-d960-7007-8a8b-bc31b7823496",
+    "sha256": "441b08be18eeb1a8b59b66812452fc879101f1e186283f2ce52206ec6d4d54fd"
+  }
+]

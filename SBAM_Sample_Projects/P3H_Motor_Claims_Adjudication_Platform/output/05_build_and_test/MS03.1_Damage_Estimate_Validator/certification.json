@@ -1,0 +1,18 @@
+{
+  "certification_id": "3951a277-d623-7764-800d-998f51272c0c",
+  "level": "SUB_SKILL",
+  "subject": "MS03.1_Damage_Estimate_Validator",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "90778c8af7b6e8abed48d338fef57a155d1fc6346b62f66dc25de426ac1e6f2d",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

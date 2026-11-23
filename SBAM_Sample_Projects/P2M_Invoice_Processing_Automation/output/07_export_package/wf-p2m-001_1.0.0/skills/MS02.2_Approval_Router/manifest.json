@@ -1,0 +1,382 @@
+{
+  "skill_metadata": {
+    "macro_category": "MS02_Payment_Approval",
+    "skill_id": "MS02.2_Approval_Router",
+    "skill_name": "Approval Router",
+    "skill_type": "Deterministic_Loopy_MCP",
+    "reusable": true,
+    "version": "1.0.0",
+    "status": "APPROVED",
+    "owner": "Meridian Freight Ltd - Accounts payable and procure-to-pay",
+    "created_at": "2026-11-12T14:05:00Z",
+    "updated_at": "2026-11-12T17:20:00Z"
+  },
+  "isatvon_definition": {
+    "i_instructions": "Triggered by an invoice is three-way matched. Action: Pick the approver role from the delegation-of-authority matrix and assign the task. Check: Verify the assigned approver's limit covers the invoice and the approver is not the requester. Bound: Allow up to 2 routing passes, then route to the Finance Director.",
+    "s_source": {
+      "required_inputs": [
+        "invoice_id",
+        "invoice_total",
+        "cost_center"
+      ],
+      "fresh_state_parameters": [
+        "prior_passes",
+        "match_status",
+        "requester_id",
+        "approver_id"
+      ]
+    },
+    "a_automation": {
+      "orchestration_layer": "BuLLM_DMR",
+      "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+      "action_step": "Choose the approver role by amount band and record the assignment.",
+      "acceptance_check": "Programmatically evaluate limit_ok == True AND segregation_ok == True.",
+      "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices, purchase_orders, approvers"
+    },
+    "t_tech_stack": {
+      "execution_layer": "FastMCP",
+      "action_tool": "route_invoice_approval",
+      "fixed_check_tool": "verify_approval_authority"
+    },
+    "v_variables": {
+      "max_iterations": 2,
+      "success_gate": "limit_ok == True AND segregation_ok == True",
+      "no_op_condition": "match_status == 'APPROVED'",
+      "escalation_condition": "prior_passes >= max_iterations",
+      "budget_limit": "2000ms timeout per routing cycle",
+      "tables": [
+        "invoices",
+        "purchase_orders",
+        "approvers",
+        "approval_routing_handoff"
+      ]
+    },
+    "o_outcome": {
+      "json_schema": {
+        "routing_status": [
+          "ROUTED",
+          "BLOCKED"
+        ],
+        "approver_role": [
+          "BUDGET_MANAGER",
+          "FINANCE_DIRECTOR",
+          "CFO"
+        ],
+        "limit_ok": "boolean",
+        "segregation_ok": "boolean"
+      },
+      "state_handoff_file": {
+        "table": "approval_routing_handoff",
+        "mode": "append_only",
+        "required_fields": [
+          "iteration_pass",
+          "invoice_id",
+          "approver_role",
+          "decision"
+        ],
+        "description": "Append one row per pass: iteration_pass, invoice_id, approver_role, decision."
+      },
+      "success_criteria": "Verify the assigned approver's limit covers the invoice and the approver is not the requester within 2 passes"
+    },
+    "n_notification": {
+      "ui_updates": [
+        "Status: Routing for approval -> Looping [Pass 1/2]",
+        "Status: Routed to approver",
+        "Status: Escalated - Finance Director assignment"
+      ],
+      "database_updates": [
+        "Insert an approval task for the chosen approver"
+      ],
+      "alerts": [
+        "Alert Finance Director on segregation-of-duties conflict"
+      ],
+      "next": null
+    }
+  },
+  "srim_runtime_definition": {
+    "orchestration": {
+      "router": "Dify_Dynamic_Master_Router",
+      "trigger": "HTTP_POST_Payload_plus_Variables"
+    },
+    "execution": {
+      "engine": "FastMCP_Execution_Engine"
+    },
+    "gateway": {
+      "route_via": "MCP_Jungle_Gateway_Reverse_Proxy"
+    },
+    "persistence": {
+      "database": "PostgreSQL_Database_State_Config",
+      "table": "invoices, purchase_orders, approvers, approval_routing_handoff",
+      "action": "Execute_SQL_Queries_via_Postgres_MCP"
+    },
+    "audit": {
+      "telemetry": "PostgreSQL_Audit_Logs"
+    },
+    "ui": {
+      "target": "SRIM_UI_Canvas",
+      "method": "Embedded_iFrames_Widgets"
+    }
+  },
+  "contracts": {
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "invoice_total": {
+          "type": "number"
+        },
+        "cost_center": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "invoice_total",
+        "cost_center"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "routing_status": {
+          "type": "string",
+          "enum": [
+            "ROUTED",
+            "BLOCKED"
+          ]
+        },
+        "approver_role": {
+          "type": "string",
+          "enum": [
+            "BUDGET_MANAGER",
+            "FINANCE_DIRECTOR",
+            "CFO"
+          ]
+        },
+        "limit_ok": {
+          "type": "boolean"
+        },
+        "segregation_ok": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "governance": {
+    "deterministic_hash": "sha256:1c2231b1d4cd0c1edc17f369b52bcafdb8e99ea6a7d74a1136db726cb7cc2cc0",
+    "lifecycle": {
+      "state": "APPROVED",
+      "approval_required_for_change": true,
+      "immutable_after_approval": true
+    },
+    "versioning": {
+      "major": 1,
+      "minor": 0,
+      "patch": 0
+    }
+  },
+  "sbam_build_record": {
+    "isatvon_framework_version": "1.4",
+    "isatvon_detail": {
+      "i_instructions": {
+        "statement": "Triggered by an invoice is three-way matched. Action: Pick the approver role from the delegation-of-authority matrix and assign the task. Check: Verify the assigned approver's limit covers the invoice and the approver is not the requester. Bound: Allow up to 2 routing passes, then route to the Finance Director.",
+        "trigger": "An invoice is three-way matched",
+        "action": "Pick the approver role from the delegation-of-authority matrix and assign the task",
+        "check": "Verify the assigned approver's limit covers the invoice and the approver is not the requester",
+        "bound": "Allow up to 2 routing passes, then route to the Finance Director",
+        "user_role": {
+          "level": "AP clerk / finance approver",
+          "persona": "Accounts payable team member or budget holder",
+          "authority": "May approve invoices up to their delegated limit"
+        },
+        "task": {
+          "goal": "Every matched invoice is assigned to exactly one approver with sufficient authority",
+          "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+          "steps": [
+            "Trigger: An invoice is three-way matched",
+            "Action Step: Choose the approver role by amount band and record the assignment.",
+            "Fixed Check: Programmatically evaluate limit_ok == True AND segregation_ok == True.",
+            "Loop or Resolve: up to 2 passes, then success or escalation"
+          ]
+        },
+        "context": {
+          "background": "Meridian's AP team of 6 processes about 4,200 supplier invoices a month across 3 entities. 11% are paid late, and two duplicate payments (GBP 38k) were found in the last audit.",
+          "topic": "Accounts payable and procure-to-pay",
+          "history": "The 2025 external audit flagged weak duplicate controls and approvals done by email."
+        }
+      },
+      "s_source": {
+        "required_inputs": [
+          "invoice_id",
+          "invoice_total",
+          "cost_center"
+        ],
+        "fresh_state_parameters": [
+          "prior_passes",
+          "match_status",
+          "requester_id",
+          "approver_id"
+        ]
+      },
+      "a_automation": {
+        "orchestration_layer": "BuLLM_DMR",
+        "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+        "action_step": "Choose the approver role by amount band and record the assignment.",
+        "acceptance_check": "Programmatically evaluate limit_ok == True AND segregation_ok == True.",
+        "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices, purchase_orders, approvers"
+      },
+      "t_tech_stack": {
+        "execution_layer": "FastMCP",
+        "action_tool": "route_invoice_approval",
+        "fixed_check_tool": "verify_approval_authority",
+        "gateway_routing": "MCP_Jungle_Gateway",
+        "libraries": [
+          {
+            "package": "fastmcp",
+            "version_constraint": ">=2.0"
+          },
+          {
+            "package": "psycopg",
+            "version_constraint": ">=3.2"
+          }
+        ]
+      },
+      "v_variables": {
+        "max_iterations": 2,
+        "success_gate": "limit_ok == True AND segregation_ok == True",
+        "no_op_condition": "match_status == 'APPROVED'",
+        "escalation_condition": "prior_passes >= max_iterations",
+        "budget_limit": "2000ms timeout per routing cycle",
+        "tables": [
+          "invoices",
+          "purchase_orders",
+          "approvers",
+          "approval_routing_handoff"
+        ],
+        "parameters": [
+          {
+            "name": "manager_limit",
+            "type": "number",
+            "value": 5000.0
+          },
+          {
+            "name": "director_limit",
+            "type": "number",
+            "value": 50000.0
+          }
+        ],
+        "secrets": [
+          "ERP_API_TOKEN",
+          "BANK_VERIFY_API_KEY"
+        ]
+      },
+      "o_outcome": {
+        "json_schema": {
+          "routing_status": [
+            "ROUTED",
+            "BLOCKED"
+          ],
+          "approver_role": [
+            "BUDGET_MANAGER",
+            "FINANCE_DIRECTOR",
+            "CFO"
+          ],
+          "limit_ok": "boolean",
+          "segregation_ok": "boolean"
+        },
+        "state_handoff_file": {
+          "table": "approval_routing_handoff",
+          "mode": "append_only",
+          "required_fields": [
+            "iteration_pass",
+            "invoice_id",
+            "approver_role",
+            "decision"
+          ],
+          "description": "Append one row per pass: iteration_pass, invoice_id, approver_role, decision."
+        },
+        "success_criteria": "Verify the assigned approver's limit covers the invoice and the approver is not the requester within 2 passes"
+      },
+      "n_notification": {
+        "ui_updates": [
+          "Status: Routing for approval -> Looping [Pass 1/2]",
+          "Status: Routed to approver",
+          "Status: Escalated - Finance Director assignment"
+        ],
+        "database_updates": [
+          "Insert an approval task for the chosen approver"
+        ],
+        "alerts": [
+          "Alert Finance Director on segregation-of-duties conflict"
+        ],
+        "next": null
+      }
+    },
+    "ids": {
+      "tenant_id": "tnt-meridian",
+      "project_id": "prj-p2m-ap",
+      "workflow_id": "wf-p2m-001",
+      "sub_skill_id": "a796885d-738d-7a00-8643-9eff55c793e0"
+    },
+    "provenance": {
+      "sow_version_id": "72f09fb6-289d-71e4-8668-0460b58c0c6f",
+      "sow_sha256": "26dded012184be9f1c1a5936d2ecbedc67a3e74b74ac659092bf066fbbcb2751",
+      "approved_at": "2026-11-12T14:05:00Z",
+      "approved_by": "fde.finance@sbam.example",
+      "knowledge_version_id": "070f3593-1491-7c35-84ce-085eeb7e943f",
+      "okf_sha256": "23b96f7c3ce22d98d576aff3de2eee45e06f7029965bec53b0d9835e20f2526b",
+      "master_snapshot_sha256": "e76b854dc33e97c92e99f6a90e68dcc304a8c6750824ca54ca96df4863520abc",
+      "sow_refs": [
+        "SOW-4.2",
+        "SOW-5.2.2"
+      ]
+    },
+    "build": {
+      "template": {
+        "name": "fastmcp-loopy",
+        "version": "1.0.1",
+        "sha256": "8be343759f19c941ab5043419e489e9d0dc854ac47fc65d8363b547ce85076af"
+      },
+      "runtime_image_digest": "sha256:6b85d13618a2308ec179aeb31be7465f3e75c24271a879ae156b1d92d387b3b0",
+      "libraries": [
+        {
+          "package": "fastmcp",
+          "version_constraint": ">=2.0"
+        },
+        {
+          "package": "psycopg",
+          "version_constraint": ">=3.2"
+        }
+      ],
+      "schema_sql_sha256": "4412fe18fcc228ac0830bda0223781095eb6ac3257ac69e90e5d0e1a83ae1b10"
+    },
+    "evidence": {
+      "code_attempt_id": "d8611a99-e276-7c6f-8080-85051b1ea759",
+      "bundle_sha256": "5c2d611a76f9908b7140d4dc77f66d83d369e9be53b98b2b1d0bb0a6faf14803",
+      "gates": [
+        "AST",
+        "RUFF",
+        "BLACK",
+        "MYPY",
+        "BANDIT",
+        "IMPORT_RESOLUTION",
+        "CLAMAV",
+        "LOOP_SCENARIOS"
+      ],
+      "test_run_id": "a4c99893-3d54-7053-884f-a031e4a9bb3e",
+      "sandbox_run_id": "83d82dce-bd12-7471-8707-1b6ca137d1ae",
+      "passed_cases": 3
+    },
+    "certification": {
+      "state": "CERTIFIED",
+      "certified_at": "2026-11-12T17:20:00Z",
+      "reused_from": null
+    }
+  }
+}

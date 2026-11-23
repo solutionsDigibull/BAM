@@ -1,0 +1,85 @@
+{
+  "id": "2f4ffeec-67e5-756a-8005-4ec86ad39d64",
+  "project_id": "prj-p3h-claims",
+  "knowledge_version": 1,
+  "knowledge_version_id": "5c16663d-427f-7849-8781-400ab59ef3de",
+  "okf_version": "0.1-sbam",
+  "created_at": "2026-11-18T08:15:00Z",
+  "sources": [
+    {
+      "document_version_id": "9333e324-e830-7bc5-884f-72acbe4057ed",
+      "sha256": "0af29725b99e32a3bd7b5594eca4d77a7acd4b83004ce6b0267cba4efffc763e",
+      "title": "01_RFP_Claims_Transformation.docx",
+      "type": "docx"
+    },
+    {
+      "document_version_id": "df6c324c-7475-7266-84f8-2641dfa66df2",
+      "sha256": "c6cc6041a5212cac5c73fd811ce0b07d57b38711d97863a8f7e1cb9d1128966f",
+      "title": "02_Master_Services_SOW_Draft.pdf",
+      "type": "pdf"
+    },
+    {
+      "document_version_id": "ba6812a6-e36d-752c-8c45-ae8c521996bb",
+      "sha256": "c519042472d3fc1f43285cc330c14f78fa91d7f2468af9fec129f37364edd219",
+      "title": "03_Claims_Handling_Procedure.md",
+      "type": "md"
+    },
+    {
+      "document_version_id": "13edbd7f-3a1f-7ef3-8a16-9bac3b422580",
+      "sha256": "1720129b7f057e01a5b1b7a3be2f4cc0b4f756def8432fee14f5173d9c707f27",
+      "title": "04_Fraud_Rules_Catalogue.xlsx",
+      "type": "xlsx"
+    },
+    {
+      "document_version_id": "ccd66213-b58b-79c5-80b6-77e934c94629",
+      "sha256": "8639a8f3e941fc547b4289ba6d808931ed3862dc4a67a8c43941d91ccb5d0aba",
+      "title": "05_Policy_and_Claims_Schema.sql",
+      "type": "sql"
+    },
+    {
+      "document_version_id": "92ed662b-e737-7a88-825a-2aa5ba29a28d",
+      "sha256": "e036c0a3810de306d0a14b0b292a42d61b5059f88656670e5e85c7ce89a52bf9",
+      "title": "06_Claims_Core_API_OpenAPI.yaml",
+      "type": "yaml"
+    },
+    {
+      "document_version_id": "531a47aa-dd35-7af0-8c81-241e7f8f4299",
+      "sha256": "43dcdaa24d1528a77e951813f7c7aca058e64f1b6ac0d716ff3eccb442515f14",
+      "title": "07_Sample_FNOL_Claims.json",
+      "type": "json"
+    },
+    {
+      "document_version_id": "d59a2b99-dc55-7a44-8f0a-0e2b11a84a89",
+      "sha256": "a358150c1dbdbb2fd6331a2dbdcdc194c5b4b231c0b47ec47a7ecf1b5a9d2d47",
+      "title": "08_Payout_and_Authority_Matrix.csv",
+      "type": "csv"
+    },
+    {
+      "document_version_id": "ed9c00cf-7ac0-7c8f-8131-8080dd04251a",
+      "sha256": "fdb594d26fc48624b101a5ec40b96d385c8a8e9a5ae44019eb3b78c227ff688e",
+      "title": "09_Regulatory_Constraints_FCA_GDPR.txt",
+      "type": "txt"
+    },
+    {
+      "document_version_id": "e49b729b-295c-7820-8253-9813786c6da8",
+      "sha256": "043e4c9baddcbba3cf07797d4d420552d403179125861684089a77ac8f47b8dd",
+      "title": "10_Stakeholder_Email_Thread.eml",
+      "type": "eml"
+    }
+  ],
+  "master_snapshot_ref": {
+    "sha256": "408daa27032b683c49871771b687fa6fb00e64c81e0050ab4735e3491d389f7d"
+  },
+  "parts": {
+    "entities.jsonl": "64b1339087d59ebb3ee477d9cad064dbb35533a6d72f291520188f3e87dbb602",
+    "relations.jsonl": "adf244320140426d7e40fef032c5f9906631db1d3cc3ed59bbe5a46254c636d6",
+    "chunks.jsonl": "00639d5e7119d0ae15b7b7b215610071567af8a65af6e68f06f5f303be819e89",
+    "masters.jsonl": "408daa27032b683c49871771b687fa6fb00e64c81e0050ab4735e3491d389f7d",
+    "coverage.json": "b911d619b18aa3a52e19d1f21b260281b5ea9b3a749db46c31c39956a10fed02"
+  },
+  "graph": {
+    "engine": "cognee 1.6.5 (dataset sbam_<tenant>_<project>)",
+    "entities": 51,
+    "relations": 50
+  }
+}

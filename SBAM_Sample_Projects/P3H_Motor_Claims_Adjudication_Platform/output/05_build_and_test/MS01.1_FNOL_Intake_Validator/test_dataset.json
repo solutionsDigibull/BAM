@@ -1,0 +1,67 @@
+{
+  "sub_skill": "MS01.1_FNOL_Intake_Validator",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "complete_collision_fnol",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "policy_number": "AUR-MTR-118802",
+        "loss_type": "COLLISION",
+        "reporting_delay_days": 2
+      },
+      "seed_state": {
+        "missing_fields": 0,
+        "claim_status": "NEW"
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "missing_fields_collected_on_pass_2",
+      "inputs": {
+        "claim_id": "CLM-240118",
+        "policy_number": "AUR-MTR-120441",
+        "loss_type": "THEFT",
+        "reporting_delay_days": 1
+      },
+      "seed_state": {
+        "missing_fields": [
+          2,
+          0
+        ],
+        "claim_status": "NEW"
+      },
+      "expected_outcome": "SUCCESS",
+      "expected_passes": 2
+    },
+    {
+      "name": "late_report_escalates",
+      "inputs": {
+        "claim_id": "CLM-240119",
+        "policy_number": "AUR-MTR-099120",
+        "loss_type": "VANDALISM",
+        "reporting_delay_days": 47
+      },
+      "seed_state": {
+        "missing_fields": 0,
+        "claim_status": "NEW"
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "closed_claim_noop",
+      "inputs": {
+        "claim_id": "CLM-230002",
+        "policy_number": "AUR-MTR-099120",
+        "loss_type": "FIRE",
+        "reporting_delay_days": 3
+      },
+      "seed_state": {
+        "missing_fields": 0,
+        "claim_status": "CLOSED"
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

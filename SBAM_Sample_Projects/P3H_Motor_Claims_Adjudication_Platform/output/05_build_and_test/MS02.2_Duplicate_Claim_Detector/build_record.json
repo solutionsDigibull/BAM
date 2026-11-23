@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-d125235b-456a-7049-8598-e8c696b35b1e-1",
+  "sub_skill": "MS02.2_Duplicate_Claim_Detector",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "3e55f979688b43018af61f866c18579352d8c02db8e0a0eb859b0b4c682a44e4",
+  "manifest_hash": "sha256:3ecf358876d6a47585408ef9ee48b2cdab6cd61df59fd0bf64d96f14758ede75"
+}

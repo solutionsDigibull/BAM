@@ -1,0 +1,18 @@
+REGULATORY AND DATA CONSTRAINTS - Aurelia motor claims automation (compliance team, v2)
+
+FCA Consumer Duty (PRIN 2A)
+- Outcomes must be consistent: the same facts produce the same payout decision. Keep the inputs and rule version for every decision.
+- Customers must receive timely, understandable updates at each key stage (accepted, settled, declined).
+- Do not cause foreseeable harm: escalations must reach a human; no silent failures.
+
+FCA ICOBS 8.1
+- Claims handled promptly and fairly; do not unreasonably reject a claim.
+- Late notification alone is not grounds to decline: route to a handler.
+
+GDPR / UK GDPR
+- Contact claimants only on channels with recorded consent (post is the lawful fallback).
+- Do not reveal fraud investigation status to the data subject while the investigation is active (Schedule 2 crime exemption).
+- Store personal data in the UK region. Retain claim decision records for 7 years, then delete.
+
+Payments (internal FIN-POL-03)
+- Payment instruction only to a verified payee. One instruction per claim settlement; use an idempotency key.

@@ -1,0 +1,18 @@
+{
+  "certification_id": "1fb994f3-2d6a-7b94-88ea-3e6ebff1cdb7",
+  "level": "SUB_SKILL",
+  "subject": "MS01.2_Policy_Coverage_Verifier",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "b1aa91690a3cc1205c6c8f525f7995c95300ba73ddb9355aee07fc40c34ac521",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

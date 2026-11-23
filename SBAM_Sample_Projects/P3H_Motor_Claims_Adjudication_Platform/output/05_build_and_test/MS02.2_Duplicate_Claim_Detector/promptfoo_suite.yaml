@@ -1,0 +1,41 @@
+description: SBAM loop scenarios for MS02.2_Duplicate_Claim_Detector
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: no_linked_claims
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      vehicle_registration: AB21 XYZ
+    seed_state:
+      linked_claims: 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: same_vehicle_within_window
+  vars:
+    inputs:
+      claim_id: CLM-240126
+      vehicle_registration: KD19 PLM
+    seed_state:
+      linked_claims: 1
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: missing_registration_noop
+  vars:
+    inputs:
+      claim_id: CLM-240127
+      vehicle_registration: ''
+    seed_state:
+      linked_claims: 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

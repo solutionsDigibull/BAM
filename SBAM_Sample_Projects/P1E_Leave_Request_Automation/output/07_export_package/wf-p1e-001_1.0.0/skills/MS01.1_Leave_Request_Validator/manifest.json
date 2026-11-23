@@ -1,0 +1,374 @@
+{
+  "skill_metadata": {
+    "macro_category": "MS01_Leave_Request_Management",
+    "skill_id": "MS01.1_Leave_Request_Validator",
+    "skill_name": "Leave Request Validator",
+    "skill_type": "Deterministic_Loopy_MCP",
+    "reusable": true,
+    "version": "1.0.0",
+    "status": "APPROVED",
+    "owner": "Brightleaf Dental Group - HR leave management",
+    "created_at": "2026-11-10T09:30:00Z",
+    "updated_at": "2026-11-10T11:42:00Z"
+  },
+  "isatvon_definition": {
+    "i_instructions": "Triggered by a staff member submits a leave request in the HR portal. Action: Compute requested days and compare them with the leave balance and the policy limits. Check: Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps. Bound: Allow up to 3 validation passes, then escalate to the HR manager.",
+    "s_source": {
+      "required_inputs": [
+        "request_id",
+        "employee_id",
+        "leave_type",
+        "requested_days"
+      ],
+      "fresh_state_parameters": [
+        "prior_passes",
+        "available_days",
+        "request_status",
+        "blackout_overlap"
+      ]
+    },
+    "a_automation": {
+      "orchestration_layer": "BuLLM_DMR",
+      "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+      "action_step": "Calculate requested_days from the request and evaluate balance, consecutive-day limit and blackout overlap.",
+      "acceptance_check": "Programmatically evaluate balance_ok == True AND policy_ok == True from freshly read balance and blackout data.",
+      "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in leave_requests, leave_balances, blackout_periods"
+    },
+    "t_tech_stack": {
+      "execution_layer": "FastMCP",
+      "action_tool": "validate_leave_request",
+      "fixed_check_tool": "verify_leave_policy"
+    },
+    "v_variables": {
+      "max_iterations": 3,
+      "success_gate": "balance_ok == True AND policy_ok == True",
+      "no_op_condition": "request_status == 'APPROVED'",
+      "escalation_condition": "prior_passes >= max_iterations",
+      "budget_limit": "3000ms timeout per validation cycle",
+      "tables": [
+        "leave_requests",
+        "leave_balances",
+        "blackout_periods",
+        "leave_validation_handoff"
+      ]
+    },
+    "o_outcome": {
+      "json_schema": {
+        "validation_status": [
+          "VALID",
+          "REJECTED"
+        ],
+        "balance_ok": "boolean",
+        "policy_ok": "boolean",
+        "reason": "string"
+      },
+      "state_handoff_file": {
+        "table": "leave_validation_handoff",
+        "mode": "append_only",
+        "required_fields": [
+          "iteration_pass",
+          "request_id",
+          "requested_days",
+          "decision"
+        ],
+        "description": "Append one row per pass: iteration_pass, request_id, requested_days, decision."
+      },
+      "success_criteria": "Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps within 3 passes"
+    },
+    "n_notification": {
+      "ui_updates": [
+        "Status: Validating leave request -> Looping [Pass 1/3]",
+        "Status: Leave request VALID -> forwarded to approver",
+        "Status: Escalated - HR manager review required"
+      ],
+      "database_updates": [
+        "Set leave_requests.status to VALIDATED or REJECTED"
+      ],
+      "alerts": [
+        "Email HR manager when validation escalates"
+      ],
+      "next": "MS01.2_Leave_Approval_Notifier"
+    }
+  },
+  "srim_runtime_definition": {
+    "orchestration": {
+      "router": "Dify_Dynamic_Master_Router",
+      "trigger": "HTTP_POST_Payload_plus_Variables"
+    },
+    "execution": {
+      "engine": "FastMCP_Execution_Engine"
+    },
+    "gateway": {
+      "route_via": "MCP_Jungle_Gateway_Reverse_Proxy"
+    },
+    "persistence": {
+      "database": "PostgreSQL_Database_State_Config",
+      "table": "leave_requests, leave_balances, blackout_periods, leave_validation_handoff",
+      "action": "Execute_SQL_Queries_via_Postgres_MCP"
+    },
+    "audit": {
+      "telemetry": "PostgreSQL_Audit_Logs"
+    },
+    "ui": {
+      "target": "SRIM_UI_Canvas",
+      "method": "Embedded_iFrames_Widgets"
+    }
+  },
+  "contracts": {
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string"
+        },
+        "employee_id": {
+          "type": "string"
+        },
+        "leave_type": {
+          "type": "string",
+          "enum": [
+            "ANNUAL",
+            "SICK",
+            "UNPAID"
+          ]
+        },
+        "requested_days": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "request_id",
+        "employee_id",
+        "leave_type",
+        "requested_days"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "validation_status": {
+          "type": "string",
+          "enum": [
+            "VALID",
+            "REJECTED"
+          ]
+        },
+        "balance_ok": {
+          "type": "boolean"
+        },
+        "policy_ok": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "governance": {
+    "deterministic_hash": "sha256:4b315f04d5ad821af64a81a848dc928d1cecaf96a3aae7c8ce9a266495241247",
+    "lifecycle": {
+      "state": "APPROVED",
+      "approval_required_for_change": true,
+      "immutable_after_approval": true
+    },
+    "versioning": {
+      "major": 1,
+      "minor": 0,
+      "patch": 0
+    }
+  },
+  "sbam_build_record": {
+    "isatvon_framework_version": "1.4",
+    "isatvon_detail": {
+      "i_instructions": {
+        "statement": "Triggered by a staff member submits a leave request in the HR portal. Action: Compute requested days and compare them with the leave balance and the policy limits. Check: Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps. Bound: Allow up to 3 validation passes, then escalate to the HR manager.",
+        "trigger": "A staff member submits a leave request in the HR portal",
+        "action": "Compute requested days and compare them with the leave balance and the policy limits",
+        "check": "Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps",
+        "bound": "Allow up to 3 validation passes, then escalate to the HR manager",
+        "user_role": {
+          "level": "Clinic staff member",
+          "persona": "Dental hygienist or receptionist requesting time off",
+          "authority": "May request leave for themselves only"
+        },
+        "task": {
+          "goal": "Every leave request gets a policy-checked VALID or REJECTED decision within 3 passes",
+          "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+          "steps": [
+            "Trigger: A staff member submits a leave request in the HR portal",
+            "Action Step: Calculate requested_days from the request and evaluate balance, consecutive-day limit and blackout overlap.",
+            "Fixed Check: Programmatically evaluate balance_ok == True AND policy_ok == True from freshly read balance and blackout data.",
+            "Loop or Resolve: up to 3 passes, then success or escalation"
+          ]
+        },
+        "context": {
+          "background": "Brightleaf runs 4 dental clinics with 38 staff. Leave is requested by email and tracked in a spreadsheet; double-booked chairs and over-drawn balances happen monthly.",
+          "topic": "HR leave management",
+          "history": "A clinic closed for a day in March because three hygienists were on leave at once."
+        }
+      },
+      "s_source": {
+        "required_inputs": [
+          "request_id",
+          "employee_id",
+          "leave_type",
+          "requested_days"
+        ],
+        "fresh_state_parameters": [
+          "prior_passes",
+          "available_days",
+          "request_status",
+          "blackout_overlap"
+        ]
+      },
+      "a_automation": {
+        "orchestration_layer": "BuLLM_DMR",
+        "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+        "action_step": "Calculate requested_days from the request and evaluate balance, consecutive-day limit and blackout overlap.",
+        "acceptance_check": "Programmatically evaluate balance_ok == True AND policy_ok == True from freshly read balance and blackout data.",
+        "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in leave_requests, leave_balances, blackout_periods"
+      },
+      "t_tech_stack": {
+        "execution_layer": "FastMCP",
+        "action_tool": "validate_leave_request",
+        "fixed_check_tool": "verify_leave_policy",
+        "gateway_routing": "MCP_Jungle_Gateway",
+        "libraries": [
+          {
+            "package": "fastmcp",
+            "version_constraint": ">=2.0"
+          },
+          {
+            "package": "psycopg",
+            "version_constraint": ">=3.2"
+          }
+        ]
+      },
+      "v_variables": {
+        "max_iterations": 3,
+        "success_gate": "balance_ok == True AND policy_ok == True",
+        "no_op_condition": "request_status == 'APPROVED'",
+        "escalation_condition": "prior_passes >= max_iterations",
+        "budget_limit": "3000ms timeout per validation cycle",
+        "tables": [
+          "leave_requests",
+          "leave_balances",
+          "blackout_periods",
+          "leave_validation_handoff"
+        ],
+        "parameters": [
+          {
+            "name": "max_consecutive_days",
+            "type": "integer",
+            "value": 15
+          }
+        ],
+        "secrets": [
+          "SMTP_RELAY_PASSWORD"
+        ]
+      },
+      "o_outcome": {
+        "json_schema": {
+          "validation_status": [
+            "VALID",
+            "REJECTED"
+          ],
+          "balance_ok": "boolean",
+          "policy_ok": "boolean",
+          "reason": "string"
+        },
+        "state_handoff_file": {
+          "table": "leave_validation_handoff",
+          "mode": "append_only",
+          "required_fields": [
+            "iteration_pass",
+            "request_id",
+            "requested_days",
+            "decision"
+          ],
+          "description": "Append one row per pass: iteration_pass, request_id, requested_days, decision."
+        },
+        "success_criteria": "Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps within 3 passes"
+      },
+      "n_notification": {
+        "ui_updates": [
+          "Status: Validating leave request -> Looping [Pass 1/3]",
+          "Status: Leave request VALID -> forwarded to approver",
+          "Status: Escalated - HR manager review required"
+        ],
+        "database_updates": [
+          "Set leave_requests.status to VALIDATED or REJECTED"
+        ],
+        "alerts": [
+          "Email HR manager when validation escalates"
+        ],
+        "next": "MS01.2_Leave_Approval_Notifier"
+      }
+    },
+    "ids": {
+      "tenant_id": "tnt-brightleaf",
+      "project_id": "prj-p1e-leave",
+      "workflow_id": "wf-p1e-001",
+      "sub_skill_id": "f5aebffb-7f90-79ae-823b-1a0967353005"
+    },
+    "provenance": {
+      "sow_version_id": "b6ebb302-c627-72bc-8213-3559319b9b73",
+      "sow_sha256": "0dd0898054d561f5b6f2918de5cb434f439666d0e9e454ac7bb6d09953aaf036",
+      "approved_at": "2026-11-10T09:30:00Z",
+      "approved_by": "fde.lead@sbam.example",
+      "knowledge_version_id": "bf85489e-6ae3-7045-8f7e-98fc99e7d6e7",
+      "okf_sha256": "5db81284abb9ff74ec1741a6d800c27dadc3a6344f7cc2e17c2544b36cc2e52f",
+      "master_snapshot_sha256": "21ce42d19b4f211e353d4b04eaad99a1d22e66cd015f2485579530bf89f71869",
+      "sow_refs": [
+        "SOW-4.1",
+        "SOW-5.1.1"
+      ]
+    },
+    "build": {
+      "template": {
+        "name": "fastmcp-loopy",
+        "version": "1.0.1",
+        "sha256": "8be343759f19c941ab5043419e489e9d0dc854ac47fc65d8363b547ce85076af"
+      },
+      "runtime_image_digest": "sha256:6b85d13618a2308ec179aeb31be7465f3e75c24271a879ae156b1d92d387b3b0",
+      "libraries": [
+        {
+          "package": "fastmcp",
+          "version_constraint": ">=2.0"
+        },
+        {
+          "package": "psycopg",
+          "version_constraint": ">=3.2"
+        }
+      ],
+      "schema_sql_sha256": "6925cdaec5470520c847e9290249343cdd1564305f3a3e9071341f20173ef086"
+    },
+    "evidence": {
+      "code_attempt_id": "4047909f-0e4e-7e13-8252-47a70b47cfd4",
+      "bundle_sha256": "15992d345eb603c13fcfcd69cecf224f2187ee3a7854ec2b97088b521feeb334",
+      "gates": [
+        "AST",
+        "RUFF",
+        "BLACK",
+        "MYPY",
+        "BANDIT",
+        "IMPORT_RESOLUTION",
+        "CLAMAV",
+        "LOOP_SCENARIOS"
+      ],
+      "test_run_id": "81b86f09-1563-768a-88ac-e8784f49f614",
+      "sandbox_run_id": "9b1cd983-1e4e-711a-840a-05f7a26fb6cb",
+      "passed_cases": 4
+    },
+    "certification": {
+      "state": "CERTIFIED",
+      "certified_at": "2026-11-10T11:42:00Z",
+      "reused_from": null
+    }
+  }
+}

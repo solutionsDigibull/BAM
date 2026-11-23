@@ -1,0 +1,266 @@
+{
+  "sandbox_run_id": "5162a995-a042-7f81-8965-f2350787eb1d",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "f78f4abea8735bc09318117a9dfe0bb2eb8b8805ad5e11206549e55a0c5c4d18",
+  "cases": [
+    {
+      "case": "exact_three_way_match",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.1_Three_Way_Match_Validator",
+          "decision": "MATCHED",
+          "invoice_id": "INV-50211",
+          "iteration_pass": 1,
+          "variance_pct": 0.0
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "invoice_amount": 1250.0,
+            "po_amount": 1250.0,
+            "received_amount": 1250.0
+          },
+          "action_output": {
+            "match_status": "MATCHED",
+            "po_match": true,
+            "receipt_match": true,
+            "variance_pct": 0.0,
+            "state_handoff_id": "INV-50211:1"
+          },
+          "check_output": {
+            "po_match": true,
+            "receipt_match": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "goods_receipt_arrives_on_pass_2",
+      "expected": "SUCCESS",
+      "expected_passes": 2,
+      "actual": "SUCCESS",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.1_Three_Way_Match_Validator",
+          "decision": "VARIANCE",
+          "invoice_id": "INV-50217",
+          "iteration_pass": 1,
+          "variance_pct": 0.46
+        },
+        {
+          "skill_id": "MS02.1_Three_Way_Match_Validator",
+          "decision": "MATCHED",
+          "invoice_id": "INV-50217",
+          "iteration_pass": 2,
+          "variance_pct": 0.46
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "invoice_amount": 4400.0,
+            "po_amount": 4380.0,
+            "received_amount": 0.0
+          },
+          "action_output": {
+            "match_status": "VARIANCE",
+            "po_match": true,
+            "receipt_match": false,
+            "variance_pct": 0.46,
+            "state_handoff_id": "INV-50217:1"
+          },
+          "check_output": {
+            "po_match": true,
+            "receipt_match": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/3]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "invoice_amount": 4400.0,
+            "po_amount": 4380.0,
+            "received_amount": 4400.0
+          },
+          "action_output": {
+            "match_status": "MATCHED",
+            "po_match": true,
+            "receipt_match": true,
+            "variance_pct": 0.46,
+            "state_handoff_id": "INV-50217:2"
+          },
+          "check_output": {
+            "po_match": true,
+            "receipt_match": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "price_variance_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 3,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.1_Three_Way_Match_Validator",
+          "decision": "VARIANCE",
+          "invoice_id": "INV-50218",
+          "iteration_pass": 1,
+          "variance_pct": 13.04
+        },
+        {
+          "skill_id": "MS02.1_Three_Way_Match_Validator",
+          "decision": "VARIANCE",
+          "invoice_id": "INV-50218",
+          "iteration_pass": 2,
+          "variance_pct": 13.04
+        },
+        {
+          "skill_id": "MS02.1_Three_Way_Match_Validator",
+          "decision": "VARIANCE",
+          "invoice_id": "INV-50218",
+          "iteration_pass": 3,
+          "variance_pct": 13.04
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "invoice_amount": 2600.0,
+            "po_amount": 2300.0,
+            "received_amount": 2300.0
+          },
+          "action_output": {
+            "match_status": "VARIANCE",
+            "po_match": false,
+            "receipt_match": false,
+            "variance_pct": 13.04,
+            "state_handoff_id": "INV-50218:1"
+          },
+          "check_output": {
+            "po_match": false,
+            "receipt_match": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/3]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "invoice_amount": 2600.0,
+            "po_amount": 2300.0,
+            "received_amount": 2300.0
+          },
+          "action_output": {
+            "match_status": "VARIANCE",
+            "po_match": false,
+            "receipt_match": false,
+            "variance_pct": 13.04,
+            "state_handoff_id": "INV-50218:2"
+          },
+          "check_output": {
+            "po_match": false,
+            "receipt_match": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 3,
+          "ui_update": "Looping [Pass 3/3]",
+          "fresh_state": {
+            "prior_passes": 2,
+            "invoice_amount": 2600.0,
+            "po_amount": 2300.0,
+            "received_amount": 2300.0
+          },
+          "action_output": {
+            "match_status": "VARIANCE",
+            "po_match": false,
+            "receipt_match": false,
+            "variance_pct": 13.04,
+            "state_handoff_id": "INV-50218:3"
+          },
+          "check_output": {
+            "po_match": false,
+            "receipt_match": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "no_po_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "invoice_amount": 75.0,
+            "po_amount": null,
+            "received_amount": 0.0
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  }
+}

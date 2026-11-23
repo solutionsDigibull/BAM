@@ -1,0 +1,18 @@
+{
+  "certification_id": "26191be5-8683-71d5-84d9-2588f3d5a330",
+  "level": "SUB_SKILL",
+  "subject": "MS02.1_Fraud_Rule_Scorer",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "07149357413a0038ee0f2702196fae405fd0aba521ac932d5b83dc0cd9c34a36",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

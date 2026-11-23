@@ -1,0 +1,63 @@
+{
+  "sub_skill": "MS04.2_Claimant_Notification_Dispatcher",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "settled_email_with_consent",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "claim_status": "SETTLED"
+      },
+      "seed_state": {
+        "preferred_channel": "EMAIL",
+        "channel_consent": true,
+        "approved_templates": "ACCEPTED,SETTLED,DECLINED"
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "sms_without_consent_escalates",
+      "inputs": {
+        "claim_id": "CLM-240139",
+        "claim_status": "ACCEPTED"
+      },
+      "seed_state": {
+        "preferred_channel": "SMS",
+        "channel_consent": false,
+        "approved_templates": "ACCEPTED,SETTLED,DECLINED"
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "template_approved_by_pass_2",
+      "inputs": {
+        "claim_id": "CLM-240140",
+        "claim_status": "DECLINED"
+      },
+      "seed_state": {
+        "preferred_channel": "EMAIL",
+        "channel_consent": true,
+        "approved_templates": [
+          "ACCEPTED,SETTLED",
+          "ACCEPTED,SETTLED,DECLINED"
+        ]
+      },
+      "expected_outcome": "SUCCESS",
+      "expected_passes": 2
+    },
+    {
+      "name": "siu_referral_not_disclosed_noop",
+      "inputs": {
+        "claim_id": "CLM-240123",
+        "claim_status": "REFERRED"
+      },
+      "seed_state": {
+        "preferred_channel": "EMAIL",
+        "channel_consent": true,
+        "approved_templates": "ACCEPTED"
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

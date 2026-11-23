@@ -1,0 +1,31 @@
+[
+  {
+    "certification_id": "34183ffc-5c38-70ab-89f3-9dd78ef170fd",
+    "level": "MACRO_SKILL",
+    "subject": "MS01_Invoice_Intake",
+    "state": "CERTIFIED",
+    "checks": {
+      "all_sub_skills_certified": true,
+      "intra_macro_links_resolve": true
+    },
+    "sub_skills": [
+      "MS01.1_Invoice_Field_Validator",
+      "MS01.2_Duplicate_Invoice_Detector",
+      "MS01.3_Vendor_Master_Matcher"
+    ]
+  },
+  {
+    "certification_id": "fcb57a5d-555f-7527-8fe6-d5b3726ecd8e",
+    "level": "MACRO_SKILL",
+    "subject": "MS02_Payment_Approval",
+    "state": "CERTIFIED",
+    "checks": {
+      "all_sub_skills_certified": true,
+      "intra_macro_links_resolve": true
+    },
+    "sub_skills": [
+      "MS02.1_Three_Way_Match_Validator",
+      "MS02.2_Approval_Router"
+    ]
+  }
+]

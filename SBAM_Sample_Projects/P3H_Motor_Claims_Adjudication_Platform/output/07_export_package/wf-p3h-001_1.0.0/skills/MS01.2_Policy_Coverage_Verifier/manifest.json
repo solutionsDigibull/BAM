@@ -1,0 +1,363 @@
+{
+  "skill_metadata": {
+    "macro_category": "MS01_Claim_Intake",
+    "skill_id": "MS01.2_Policy_Coverage_Verifier",
+    "skill_name": "Policy Coverage Verifier",
+    "skill_type": "Deterministic_Loopy_MCP",
+    "reusable": true,
+    "version": "1.0.0",
+    "status": "APPROVED",
+    "owner": "Aurelia Mutual Insurance - Motor claims lifecycle and fraud control",
+    "created_at": "2026-11-18T10:15:00Z",
+    "updated_at": "2026-11-19T16:02:00Z"
+  },
+  "isatvon_definition": {
+    "i_instructions": "Triggered by an FNOL is accepted. Action: Look up the policy and check it was in force on the loss date and covers the loss type. Check: Verify policy in force, premium paid and the loss type is a covered peril. Bound: Allow up to 2 passes (policy admin sync delay), then refer to underwriting.",
+    "s_source": {
+      "required_inputs": [
+        "claim_id",
+        "policy_number",
+        "loss_type"
+      ],
+      "fresh_state_parameters": [
+        "prior_passes",
+        "policy_status",
+        "covered_perils",
+        "premium_paid"
+      ]
+    },
+    "a_automation": {
+      "orchestration_layer": "BuLLM_DMR",
+      "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+      "action_step": "Read policy status, premium status and covered perils for the claim's policy.",
+      "acceptance_check": "Programmatically evaluate policy_in_force == True AND peril_covered == True.",
+      "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in policies, claims"
+    },
+    "t_tech_stack": {
+      "execution_layer": "FastMCP",
+      "action_tool": "verify_policy_coverage",
+      "fixed_check_tool": "verify_coverage_terms"
+    },
+    "v_variables": {
+      "max_iterations": 2,
+      "success_gate": "policy_in_force == True AND peril_covered == True",
+      "no_op_condition": "policy_status is None",
+      "escalation_condition": "prior_passes >= max_iterations",
+      "budget_limit": "4000ms timeout per coverage cycle",
+      "tables": [
+        "policies",
+        "claims",
+        "coverage_check_handoff"
+      ]
+    },
+    "o_outcome": {
+      "json_schema": {
+        "coverage_status": [
+          "COVERED",
+          "NOT_COVERED"
+        ],
+        "policy_in_force": "boolean",
+        "peril_covered": "boolean",
+        "cover_level": "string"
+      },
+      "state_handoff_file": {
+        "table": "coverage_check_handoff",
+        "mode": "append_only",
+        "required_fields": [
+          "iteration_pass",
+          "claim_id",
+          "policy_number",
+          "decision"
+        ],
+        "description": "Append one row per pass: iteration_pass, claim_id, policy_number, decision."
+      },
+      "success_criteria": "Verify policy in force, premium paid and the loss type is a covered peril within 2 passes"
+    },
+    "n_notification": {
+      "ui_updates": [
+        "Status: Checking cover -> Looping [Pass 1/2]",
+        "Status: Loss is covered",
+        "Status: Escalated - underwriting referral"
+      ],
+      "database_updates": [
+        "Set claims.coverage_status"
+      ],
+      "alerts": [
+        "Notify underwriting on a coverage referral"
+      ],
+      "next": "MS02.1_Fraud_Rule_Scorer"
+    }
+  },
+  "srim_runtime_definition": {
+    "orchestration": {
+      "router": "Dify_Dynamic_Master_Router",
+      "trigger": "HTTP_POST_Payload_plus_Variables"
+    },
+    "execution": {
+      "engine": "FastMCP_Execution_Engine"
+    },
+    "gateway": {
+      "route_via": "MCP_Jungle_Gateway_Reverse_Proxy"
+    },
+    "persistence": {
+      "database": "PostgreSQL_Database_State_Config",
+      "table": "policies, claims, coverage_check_handoff",
+      "action": "Execute_SQL_Queries_via_Postgres_MCP"
+    },
+    "audit": {
+      "telemetry": "PostgreSQL_Audit_Logs"
+    },
+    "ui": {
+      "target": "SRIM_UI_Canvas",
+      "method": "Embedded_iFrames_Widgets"
+    }
+  },
+  "contracts": {
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "policy_number": {
+          "type": "string"
+        },
+        "loss_type": {
+          "type": "string",
+          "enum": [
+            "COLLISION",
+            "THEFT",
+            "FIRE",
+            "WINDSCREEN",
+            "VANDALISM"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "policy_number",
+        "loss_type"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "coverage_status": {
+          "type": "string",
+          "enum": [
+            "COVERED",
+            "NOT_COVERED"
+          ]
+        },
+        "policy_in_force": {
+          "type": "boolean"
+        },
+        "peril_covered": {
+          "type": "boolean"
+        },
+        "cover_level": {
+          "type": "string"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "governance": {
+    "deterministic_hash": "sha256:2ef63913510835bbe829933d398c835a8c5e3b4dce212ac7962a504de925aa16",
+    "lifecycle": {
+      "state": "APPROVED",
+      "approval_required_for_change": true,
+      "immutable_after_approval": true
+    },
+    "versioning": {
+      "major": 1,
+      "minor": 0,
+      "patch": 0
+    }
+  },
+  "sbam_build_record": {
+    "isatvon_framework_version": "1.4",
+    "isatvon_detail": {
+      "i_instructions": {
+        "statement": "Triggered by an FNOL is accepted. Action: Look up the policy and check it was in force on the loss date and covers the loss type. Check: Verify policy in force, premium paid and the loss type is a covered peril. Bound: Allow up to 2 passes (policy admin sync delay), then refer to underwriting.",
+        "trigger": "An FNOL is accepted",
+        "action": "Look up the policy and check it was in force on the loss date and covers the loss type",
+        "check": "Verify policy in force, premium paid and the loss type is a covered peril",
+        "bound": "Allow up to 2 passes (policy admin sync delay), then refer to underwriting",
+        "user_role": {
+          "level": "Claims handler / senior adjuster",
+          "persona": "Motor claims team member working the claim queue",
+          "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+        },
+        "task": {
+          "goal": "Only covered losses proceed to fraud screening and adjudication",
+          "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+          "steps": [
+            "Trigger: An FNOL is accepted",
+            "Action Step: Read policy status, premium status and covered perils for the claim's policy.",
+            "Fixed Check: Programmatically evaluate policy_in_force == True AND peril_covered == True.",
+            "Loop or Resolve: up to 2 passes, then success or escalation"
+          ]
+        },
+        "context": {
+          "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+          "topic": "Motor claims lifecycle and fraud control",
+          "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+        }
+      },
+      "s_source": {
+        "required_inputs": [
+          "claim_id",
+          "policy_number",
+          "loss_type"
+        ],
+        "fresh_state_parameters": [
+          "prior_passes",
+          "policy_status",
+          "covered_perils",
+          "premium_paid"
+        ]
+      },
+      "a_automation": {
+        "orchestration_layer": "BuLLM_DMR",
+        "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+        "action_step": "Read policy status, premium status and covered perils for the claim's policy.",
+        "acceptance_check": "Programmatically evaluate policy_in_force == True AND peril_covered == True.",
+        "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in policies, claims"
+      },
+      "t_tech_stack": {
+        "execution_layer": "FastMCP",
+        "action_tool": "verify_policy_coverage",
+        "fixed_check_tool": "verify_coverage_terms",
+        "gateway_routing": "MCP_Jungle_Gateway",
+        "libraries": [
+          {
+            "package": "fastmcp",
+            "version_constraint": ">=2.0"
+          },
+          {
+            "package": "psycopg",
+            "version_constraint": ">=3.2"
+          }
+        ]
+      },
+      "v_variables": {
+        "max_iterations": 2,
+        "success_gate": "policy_in_force == True AND peril_covered == True",
+        "no_op_condition": "policy_status is None",
+        "escalation_condition": "prior_passes >= max_iterations",
+        "budget_limit": "4000ms timeout per coverage cycle",
+        "tables": [
+          "policies",
+          "claims",
+          "coverage_check_handoff"
+        ],
+        "parameters": [],
+        "secrets": [
+          "CLAIMS_CORE_API_TOKEN",
+          "FRAUD_BUREAU_API_KEY"
+        ]
+      },
+      "o_outcome": {
+        "json_schema": {
+          "coverage_status": [
+            "COVERED",
+            "NOT_COVERED"
+          ],
+          "policy_in_force": "boolean",
+          "peril_covered": "boolean",
+          "cover_level": "string"
+        },
+        "state_handoff_file": {
+          "table": "coverage_check_handoff",
+          "mode": "append_only",
+          "required_fields": [
+            "iteration_pass",
+            "claim_id",
+            "policy_number",
+            "decision"
+          ],
+          "description": "Append one row per pass: iteration_pass, claim_id, policy_number, decision."
+        },
+        "success_criteria": "Verify policy in force, premium paid and the loss type is a covered peril within 2 passes"
+      },
+      "n_notification": {
+        "ui_updates": [
+          "Status: Checking cover -> Looping [Pass 1/2]",
+          "Status: Loss is covered",
+          "Status: Escalated - underwriting referral"
+        ],
+        "database_updates": [
+          "Set claims.coverage_status"
+        ],
+        "alerts": [
+          "Notify underwriting on a coverage referral"
+        ],
+        "next": "MS02.1_Fraud_Rule_Scorer"
+      }
+    },
+    "ids": {
+      "tenant_id": "tnt-aurelia",
+      "project_id": "prj-p3h-claims",
+      "workflow_id": "wf-p3h-001",
+      "sub_skill_id": "f514a3ea-1ffb-7ce3-8981-5233499b8370"
+    },
+    "provenance": {
+      "sow_version_id": "cdacfe1c-a1b2-7f93-8707-d7232a332742",
+      "sow_sha256": "6e63ad132cadd4d15b4cdeb9d8c2304b9bb93d4ed8144b7d0991b30438e3ee75",
+      "approved_at": "2026-11-18T10:15:00Z",
+      "approved_by": "fde.insurance@sbam.example",
+      "knowledge_version_id": "5c16663d-427f-7849-8781-400ab59ef3de",
+      "okf_sha256": "3ddc735d9362382759bc15df1cf7f090ce8f0e872de4d99d56f851247f3667b6",
+      "master_snapshot_sha256": "408daa27032b683c49871771b687fa6fb00e64c81e0050ab4735e3491d389f7d",
+      "sow_refs": [
+        "SOW-4.1",
+        "SOW-5.1.2"
+      ]
+    },
+    "build": {
+      "template": {
+        "name": "fastmcp-loopy",
+        "version": "1.0.1",
+        "sha256": "8be343759f19c941ab5043419e489e9d0dc854ac47fc65d8363b547ce85076af"
+      },
+      "runtime_image_digest": "sha256:6b85d13618a2308ec179aeb31be7465f3e75c24271a879ae156b1d92d387b3b0",
+      "libraries": [
+        {
+          "package": "fastmcp",
+          "version_constraint": ">=2.0"
+        },
+        {
+          "package": "psycopg",
+          "version_constraint": ">=3.2"
+        }
+      ],
+      "schema_sql_sha256": "27ac564cd3ee1d3e99849999226080a2549968c5095e2d045d677d8a21d6363e"
+    },
+    "evidence": {
+      "code_attempt_id": "0d94ff07-6794-74b8-8eee-6efffb9b8193",
+      "bundle_sha256": "b1aa91690a3cc1205c6c8f525f7995c95300ba73ddb9355aee07fc40c34ac521",
+      "gates": [
+        "AST",
+        "RUFF",
+        "BLACK",
+        "MYPY",
+        "BANDIT",
+        "IMPORT_RESOLUTION",
+        "CLAMAV",
+        "LOOP_SCENARIOS"
+      ],
+      "test_run_id": "38f1e56d-5e94-785b-8663-0d6eafab987a",
+      "sandbox_run_id": "969840a6-d069-7b2e-849e-6f80e268efb5",
+      "passed_cases": 4
+    },
+    "certification": {
+      "state": "CERTIFIED",
+      "certified_at": "2026-11-19T16:02:00Z",
+      "reused_from": null
+    }
+  }
+}

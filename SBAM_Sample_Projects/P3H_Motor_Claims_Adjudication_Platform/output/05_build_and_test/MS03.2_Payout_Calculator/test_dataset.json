@@ -1,0 +1,59 @@
+{
+  "sub_skill": "MS03.2_Payout_Calculator",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "standard_payout_minus_excess",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "approved_amount": 3200.0
+      },
+      "seed_state": {
+        "total_excess": 350.0,
+        "policy_limit": 14800.0,
+        "handler_authority": 5000.0
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "above_handler_authority_escalates",
+      "inputs": {
+        "claim_id": "CLM-240131",
+        "approved_amount": 8800.0
+      },
+      "seed_state": {
+        "total_excess": 250.0,
+        "policy_limit": 20000.0,
+        "handler_authority": 5000.0
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "capped_at_policy_limit",
+      "inputs": {
+        "claim_id": "CLM-240132",
+        "approved_amount": 6900.0
+      },
+      "seed_state": {
+        "total_excess": 0.0,
+        "policy_limit": 4500.0,
+        "handler_authority": 10000.0
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "nothing_approved_noop",
+      "inputs": {
+        "claim_id": "CLM-240133",
+        "approved_amount": 0.0
+      },
+      "seed_state": {
+        "total_excess": 350.0,
+        "policy_limit": 9000.0,
+        "handler_authority": 5000.0
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

@@ -1,0 +1,157 @@
+{
+  "sandbox_run_id": "83d82dce-bd12-7471-8707-1b6ca137d1ae",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "8282813b8b5a22a3d5de6b07a56cc3543d0abc2fafc10d97c44c20eb6bc47e97",
+  "cases": [
+    {
+      "case": "small_invoice_to_budget_manager",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.2_Approval_Router",
+          "approver_role": "BUDGET_MANAGER",
+          "decision": "ROUTED",
+          "invoice_id": "INV-50211",
+          "iteration_pass": 1
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "match_status": "MATCHED",
+            "requester_id": "U-201",
+            "approver_id": "U-310"
+          },
+          "action_output": {
+            "routing_status": "ROUTED",
+            "approver_role": "BUDGET_MANAGER",
+            "limit_ok": true,
+            "segregation_ok": true,
+            "state_handoff_id": "INV-50211:1"
+          },
+          "check_output": {
+            "limit_ok": true,
+            "segregation_ok": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "requester_is_approver_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.2_Approval_Router",
+          "approver_role": "FINANCE_DIRECTOR",
+          "decision": "BLOCKED",
+          "invoice_id": "INV-50220",
+          "iteration_pass": 1
+        },
+        {
+          "skill_id": "MS02.2_Approval_Router",
+          "approver_role": "FINANCE_DIRECTOR",
+          "decision": "BLOCKED",
+          "invoice_id": "INV-50220",
+          "iteration_pass": 2
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "match_status": "MATCHED",
+            "requester_id": "U-402",
+            "approver_id": "U-402"
+          },
+          "action_output": {
+            "routing_status": "BLOCKED",
+            "approver_role": "FINANCE_DIRECTOR",
+            "limit_ok": true,
+            "segregation_ok": false,
+            "state_handoff_id": "INV-50220:1"
+          },
+          "check_output": {
+            "limit_ok": true,
+            "segregation_ok": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "match_status": "MATCHED",
+            "requester_id": "U-402",
+            "approver_id": "U-402"
+          },
+          "action_output": {
+            "routing_status": "BLOCKED",
+            "approver_role": "FINANCE_DIRECTOR",
+            "limit_ok": true,
+            "segregation_ok": false,
+            "state_handoff_id": "INV-50220:2"
+          },
+          "check_output": {
+            "limit_ok": true,
+            "segregation_ok": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "already_approved_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "match_status": "APPROVED",
+            "requester_id": "U-201",
+            "approver_id": "U-310"
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "failed": 0
+  }
+}

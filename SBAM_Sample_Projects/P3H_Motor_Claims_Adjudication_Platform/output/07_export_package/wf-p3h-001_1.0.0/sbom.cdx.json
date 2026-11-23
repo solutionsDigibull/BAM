@@ -1,0 +1,32 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "wf_motor_claims_adjudication_platform",
+      "version": "1.0.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "fastmcp",
+      "version": ">=2.0",
+      "purl": "pkg:pypi/fastmcp"
+    },
+    {
+      "type": "library",
+      "name": "psycopg",
+      "version": ">=3.2",
+      "purl": "pkg:pypi/psycopg"
+    },
+    {
+      "type": "library",
+      "name": "pydantic",
+      "version": ">=2",
+      "purl": "pkg:pypi/pydantic"
+    }
+  ]
+}

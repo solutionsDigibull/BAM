@@ -1,0 +1,80 @@
+[
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS01.1_FNOL_Intake_Validator",
+    "certification_id": "ffaca027-5f9b-7404-89de-6feb13489f2b",
+    "sha256": "20f0134a68a089875d7b71031b2f37558ac0276ae2535f6e391618553c4521de"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS01.2_Policy_Coverage_Verifier",
+    "certification_id": "1fb994f3-2d6a-7b94-88ea-3e6ebff1cdb7",
+    "sha256": "b1aa91690a3cc1205c6c8f525f7995c95300ba73ddb9355aee07fc40c34ac521"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS02.1_Fraud_Rule_Scorer",
+    "certification_id": "26191be5-8683-71d5-84d9-2588f3d5a330",
+    "sha256": "07149357413a0038ee0f2702196fae405fd0aba521ac932d5b83dc0cd9c34a36"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS02.2_Duplicate_Claim_Detector",
+    "certification_id": "b101f9a3-f181-7724-8157-65b40fa75aa0",
+    "sha256": "3e55f979688b43018af61f866c18579352d8c02db8e0a0eb859b0b4c682a44e4"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS03.1_Damage_Estimate_Validator",
+    "certification_id": "3951a277-d623-7764-800d-998f51272c0c",
+    "sha256": "90778c8af7b6e8abed48d338fef57a155d1fc6346b62f66dc25de426ac1e6f2d"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS03.2_Payout_Calculator",
+    "certification_id": "fbd050af-b4dc-7bdf-85e7-d73d39e21e41",
+    "sha256": "ad1de5548615abdc2380a6268e4292f4a86493895734b65bffc04d8e68c678b0"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS03.3_Adjuster_Assignment_Router",
+    "certification_id": "68612af6-a71c-771c-847c-8039b453bbb1",
+    "sha256": "3437787f3767d196eb9d1faf399fc7f47cfb865932ab6aee20ef3938c4d239fa"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS04.1_Settlement_Payment_Instructor",
+    "certification_id": "93004ab6-9eab-723c-847f-d72e1021b423",
+    "sha256": "3cb509166921795ba7e592d55fc066455d891a103d7d2f17be9b6eb69473f717"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS04.2_Claimant_Notification_Dispatcher",
+    "certification_id": "0986f515-1f6b-76da-86a9-cd7954eb9266",
+    "sha256": "8db7f47817a024b3fa4f734b0e9b372a3f9134761a3ba3975fe5b1dd5899ec3f"
+  },
+  {
+    "level": "MACRO_SKILL",
+    "subject": "MS01_Claim_Intake",
+    "certification_id": "084c2fb9-b45a-7139-8ad5-a9f33462a950",
+    "sha256": "852d3d11a497f4c7a4df05ea9ec11dfade4f5fc6f9714a361c1ad66a7da8ac84"
+  },
+  {
+    "level": "MACRO_SKILL",
+    "subject": "MS02_Fraud_Screening",
+    "certification_id": "696ab0c3-f56d-7c1e-8c73-ea932657512f",
+    "sha256": "309895c7194abd106f2398fa1547c210888bdcd6f4f2964fde05a5eae4b4dffe"
+  },
+  {
+    "level": "MACRO_SKILL",
+    "subject": "MS03_Claim_Adjudication",
+    "certification_id": "a8efcdd5-fd44-77b0-8dde-050cb461f2bf",
+    "sha256": "f549b3413470dfd0b8803e414b106911c20bcd8cc1ee7986bb79d26baf822366"
+  },
+  {
+    "level": "MACRO_SKILL",
+    "subject": "MS04_Settlement_and_Communication",
+    "certification_id": "d3b4f215-2bf5-7336-867a-9703e195d3b8",
+    "sha256": "69fefc75cd0563d571f04d00498e23f6b70b2dc7468be57d7e753c326e8c2286"
+  }
+]

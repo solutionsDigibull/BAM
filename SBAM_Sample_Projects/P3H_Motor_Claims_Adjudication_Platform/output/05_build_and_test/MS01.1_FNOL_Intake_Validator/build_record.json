@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-59d414f7-6e57-771a-865c-509c10fa4dba-1",
+  "sub_skill": "MS01.1_FNOL_Intake_Validator",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "20f0134a68a089875d7b71031b2f37558ac0276ae2535f6e391618553c4521de",
+  "manifest_hash": "sha256:ac8a3f8de2cd0412efb65de494457573c92a8bf31215faa0d734da9c62593105"
+}

@@ -1,0 +1,10 @@
+{"id": "rel-org-MS01_Leave_Request_Management", "type": "REQUIRES", "from": "ent-org", "to": "ent-MS01_Leave_Request_Management", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "rel-MS01_Leave_Request_Management-MS01.1_Leave_Request_Validator", "type": "HAS_FEATURE", "from": "ent-MS01_Leave_Request_Management", "to": "ent-MS01.1_Leave_Request_Validator", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "rel-MS01.1_Leave_Request_Validator-leave_requests", "type": "USES_TABLE", "from": "ent-MS01.1_Leave_Request_Validator", "to": "ent-tbl-leave_requests", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.1_Leave_Request_Validator-leave_balances", "type": "USES_TABLE", "from": "ent-MS01.1_Leave_Request_Validator", "to": "ent-tbl-leave_balances", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.1_Leave_Request_Validator-blackout_periods", "type": "USES_TABLE", "from": "ent-MS01.1_Leave_Request_Validator", "to": "ent-tbl-blackout_periods", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.1_Leave_Request_Validator-RULE-HR-001", "type": "GOVERNED_BY", "from": "ent-MS01.1_Leave_Request_Validator", "to": "ent-RULE-HR-001", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.1_Leave_Request_Validator-RULE-HR-002", "type": "GOVERNED_BY", "from": "ent-MS01.1_Leave_Request_Validator", "to": "ent-RULE-HR-002", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01_Leave_Request_Management-MS01.2_Leave_Approval_Notifier", "type": "HAS_FEATURE", "from": "ent-MS01_Leave_Request_Management", "to": "ent-MS01.2_Leave_Approval_Notifier", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-02-000"}]}
+{"id": "rel-MS01.2_Leave_Approval_Notifier-leave_requests", "type": "USES_TABLE", "from": "ent-MS01.2_Leave_Approval_Notifier", "to": "ent-tbl-leave_requests", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.2_Leave_Approval_Notifier-RULE-HR-003", "type": "GOVERNED_BY", "from": "ent-MS01.2_Leave_Approval_Notifier", "to": "ent-RULE-HR-003", "attributes": {}, "source_refs": []}

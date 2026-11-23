@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-f514a3ea-1ffb-7ce3-8981-5233499b8370-1",
+  "sub_skill": "MS01.2_Policy_Coverage_Verifier",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "b1aa91690a3cc1205c6c8f525f7995c95300ba73ddb9355aee07fc40c34ac521",
+  "manifest_hash": "sha256:2ef63913510835bbe829933d398c835a8c5e3b4dce212ac7962a504de925aa16"
+}

@@ -1,0 +1,1315 @@
+{
+  "workflow_id": "wf-p3h-001",
+  "isatvon_framework_version": "1.4",
+  "macro_skills": [
+    {
+      "macro_category": "MS01_Claim_Intake",
+      "name": "Claim Intake",
+      "description": "Validates first notice of loss (FNOL) data and confirms the policy covers the loss.",
+      "order": 1,
+      "sow_refs": [
+        "SOW-4.1"
+      ],
+      "agent_ref": "AG-CLM-01",
+      "sub_skills": [
+        {
+          "skill_id": "MS01.1_FNOL_Intake_Validator",
+          "skill_name": "FNOL Intake Validator",
+          "skill_ref": "SK-CLM-FNOL-01",
+          "rule_refs": [
+            "RULE-CLM-001",
+            "RULE-GDPR-002"
+          ],
+          "sow_refs": [
+            "SOW-5.1.1"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a claimant or broker submits a first notice of loss. Action: Check mandatory FNOL fields, loss date and reporting delay. Check: Verify all mandatory fields are present and the loss was reported within the policy reporting window. Bound: Allow up to 3 passes to collect missing fields, then escalate to a claims handler.",
+              "trigger": "A claimant or broker submits a first notice of loss",
+              "action": "Check mandatory FNOL fields, loss date and reporting delay",
+              "check": "Verify all mandatory fields are present and the loss was reported within the policy reporting window",
+              "bound": "Allow up to 3 passes to collect missing fields, then escalate to a claims handler",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "Every FNOL entering the flow is complete and reported on time",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A claimant or broker submits a first notice of loss",
+                  "Action Step: Count missing mandatory fields and compute the reporting delay in days.",
+                  "Fixed Check: Programmatically evaluate fields_complete == True AND reported_in_time == True.",
+                  "Loop or Resolve: up to 3 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "policy_number",
+                "loss_type",
+                "reporting_delay_days"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "missing_fields",
+                "claim_status"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Count missing mandatory fields and compute the reporting delay in days.",
+              "acceptance_check": "Programmatically evaluate fields_complete == True AND reported_in_time == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in claims, claim_fields, fnol_required_fields"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "validate_fnol_intake",
+              "fixed_check_tool": "verify_fnol_completeness",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 3,
+              "success_gate": "fields_complete == True AND reported_in_time == True",
+              "no_op_condition": "claim_status == 'CLOSED'",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "3000ms timeout per intake cycle",
+              "tables": [
+                "claims",
+                "claim_fields",
+                "fnol_required_fields",
+                "fnol_intake_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "max_reporting_delay_days",
+                  "type": "integer",
+                  "value": 30
+                }
+              ],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "intake_status": [
+                  "ACCEPTED",
+                  "INCOMPLETE"
+                ],
+                "fields_complete": "boolean",
+                "reported_in_time": "boolean",
+                "missing_count": "integer"
+              },
+              "state_handoff_file": {
+                "table": "fnol_intake_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "missing_count",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, missing_count, decision."
+              },
+              "success_criteria": "Verify all mandatory fields are present and the loss was reported within the policy reporting window within 3 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Validating FNOL -> Looping [Pass 1/3]",
+                "Status: FNOL accepted",
+                "Status: Escalated - handler to contact claimant"
+              ],
+              "database_updates": [
+                "Set claims.status to INTAKE_ACCEPTED or INCOMPLETE"
+              ],
+              "alerts": [
+                "Notify the intake team lead on escalation"
+              ],
+              "next": "MS01.2_Policy_Coverage_Verifier"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS01.2_Policy_Coverage_Verifier",
+          "skill_name": "Policy Coverage Verifier",
+          "skill_ref": "SK-CLM-COVER-01",
+          "rule_refs": [
+            "RULE-CLM-002"
+          ],
+          "sow_refs": [
+            "SOW-5.1.2"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by an FNOL is accepted. Action: Look up the policy and check it was in force on the loss date and covers the loss type. Check: Verify policy in force, premium paid and the loss type is a covered peril. Bound: Allow up to 2 passes (policy admin sync delay), then refer to underwriting.",
+              "trigger": "An FNOL is accepted",
+              "action": "Look up the policy and check it was in force on the loss date and covers the loss type",
+              "check": "Verify policy in force, premium paid and the loss type is a covered peril",
+              "bound": "Allow up to 2 passes (policy admin sync delay), then refer to underwriting",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "Only covered losses proceed to fraud screening and adjudication",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: An FNOL is accepted",
+                  "Action Step: Read policy status, premium status and covered perils for the claim's policy.",
+                  "Fixed Check: Programmatically evaluate policy_in_force == True AND peril_covered == True.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "policy_number",
+                "loss_type"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "policy_status",
+                "covered_perils",
+                "premium_paid"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Read policy status, premium status and covered perils for the claim's policy.",
+              "acceptance_check": "Programmatically evaluate policy_in_force == True AND peril_covered == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in policies, claims"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "verify_policy_coverage",
+              "fixed_check_tool": "verify_coverage_terms",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "policy_in_force == True AND peril_covered == True",
+              "no_op_condition": "policy_status is None",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "4000ms timeout per coverage cycle",
+              "tables": [
+                "policies",
+                "claims",
+                "coverage_check_handoff"
+              ],
+              "parameters": [],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "coverage_status": [
+                  "COVERED",
+                  "NOT_COVERED"
+                ],
+                "policy_in_force": "boolean",
+                "peril_covered": "boolean",
+                "cover_level": "string"
+              },
+              "state_handoff_file": {
+                "table": "coverage_check_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "policy_number",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, policy_number, decision."
+              },
+              "success_criteria": "Verify policy in force, premium paid and the loss type is a covered peril within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Checking cover -> Looping [Pass 1/2]",
+                "Status: Loss is covered",
+                "Status: Escalated - underwriting referral"
+              ],
+              "database_updates": [
+                "Set claims.coverage_status"
+              ],
+              "alerts": [
+                "Notify underwriting on a coverage referral"
+              ],
+              "next": "MS02.1_Fraud_Rule_Scorer"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        }
+      ]
+    },
+    {
+      "macro_category": "MS02_Fraud_Screening",
+      "name": "Fraud Screening",
+      "description": "Scores each claim against the fraud rules catalogue and checks for duplicate or linked claims.",
+      "order": 2,
+      "sow_refs": [
+        "SOW-4.2"
+      ],
+      "agent_ref": "AG-SIU-01",
+      "sub_skills": [
+        {
+          "skill_id": "MS02.1_Fraud_Rule_Scorer",
+          "skill_name": "Fraud Rule Scorer",
+          "skill_ref": "SK-SIU-SCORE-01",
+          "rule_refs": [
+            "RULE-SIU-001",
+            "RULE-SIU-002"
+          ],
+          "sow_refs": [
+            "SOW-5.2.1"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a claim is confirmed as covered. Action: Apply the weighted fraud rules and compute a fraud score. Check: Verify every active rule was evaluated and the score is below the SIU referral threshold. Bound: Allow up to 2 scoring passes (bureau data refresh), then refer to SIU.",
+              "trigger": "A claim is confirmed as covered",
+              "action": "Apply the weighted fraud rules and compute a fraud score",
+              "check": "Verify every active rule was evaluated and the score is below the SIU referral threshold",
+              "bound": "Allow up to 2 scoring passes (bureau data refresh), then refer to SIU",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "High-risk claims are referred to SIU before any payment",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A claim is confirmed as covered",
+                  "Action Step: Sum the weights of triggered fraud rules for the claim and compare with the referral threshold.",
+                  "Fixed Check: Programmatically evaluate rules_evaluated == True AND below_threshold == True.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "policy_age_days",
+                "claimed_amount"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "triggered_weight",
+                "rules_pending"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Sum the weights of triggered fraud rules for the claim and compare with the referral threshold.",
+              "acceptance_check": "Programmatically evaluate rules_evaluated == True AND below_threshold == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in fraud_rules, fraud_rule_hits, fraud_rule_runs"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "score_fraud_rules",
+              "fixed_check_tool": "verify_fraud_score",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "rules_evaluated == True AND below_threshold == True",
+              "no_op_condition": "claimed_amount <= 0",
+              "escalation_condition": "below_threshold == False OR prior_passes >= max_iterations",
+              "budget_limit": "6000ms timeout per scoring cycle",
+              "tables": [
+                "fraud_rules",
+                "fraud_rule_hits",
+                "fraud_rule_runs",
+                "fraud_score_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "referral_threshold",
+                  "type": "integer",
+                  "value": 60
+                },
+                {
+                  "name": "new_policy_days",
+                  "type": "integer",
+                  "value": 30
+                },
+                {
+                  "name": "new_policy_weight",
+                  "type": "integer",
+                  "value": 25
+                }
+              ],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "fraud_band": [
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH"
+                ],
+                "fraud_score": "integer",
+                "rules_evaluated": "boolean",
+                "below_threshold": "boolean"
+              },
+              "state_handoff_file": {
+                "table": "fraud_score_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "fraud_score",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, fraud_score, decision."
+              },
+              "success_criteria": "Verify every active rule was evaluated and the score is below the SIU referral threshold within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Fraud scoring -> Looping [Pass 1/2]",
+                "Status: Fraud score below threshold",
+                "Status: Escalated - referred to SIU"
+              ],
+              "database_updates": [
+                "Set claims.fraud_score and claims.fraud_band"
+              ],
+              "alerts": [
+                "Create an SIU referral for HIGH band claims"
+              ],
+              "next": "MS02.2_Duplicate_Claim_Detector"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS02.2_Duplicate_Claim_Detector",
+          "skill_name": "Duplicate Claim Detector",
+          "skill_ref": "SK-SIU-DUP-01",
+          "rule_refs": [
+            "RULE-SIU-003"
+          ],
+          "sow_refs": [
+            "SOW-5.2.2"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a claim has been fraud scored. Action: Search for claims on the same vehicle registration within 14 days of the loss date. Check: Verify the search ran and no open claim matches the vehicle and loss window. Bound: Allow up to 2 search passes, then hold the claim for SIU.",
+              "trigger": "A claim has been fraud scored",
+              "action": "Search for claims on the same vehicle registration within 14 days of the loss date",
+              "check": "Verify the search ran and no open claim matches the vehicle and loss window",
+              "bound": "Allow up to 2 search passes, then hold the claim for SIU",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "The same loss is never paid twice across policies or channels",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A claim has been fraud scored",
+                  "Action Step: Count other claims on the same vehicle registration with a loss date within the duplicate window.",
+                  "Fixed Check: Programmatically evaluate search_completed == True AND duplicate_found == False.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "vehicle_registration"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "linked_claims"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Count other claims on the same vehicle registration with a loss date within the duplicate window.",
+              "acceptance_check": "Programmatically evaluate search_completed == True AND duplicate_found == False.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in claims"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "detect_duplicate_claim",
+              "fixed_check_tool": "verify_duplicate_claim_search",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "search_completed == True AND duplicate_found == False",
+              "no_op_condition": "vehicle_registration == ''",
+              "escalation_condition": "duplicate_found == True OR prior_passes >= max_iterations",
+              "budget_limit": "3000ms timeout per search cycle",
+              "tables": [
+                "claims",
+                "duplicate_claim_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "duplicate_window_days",
+                  "type": "integer",
+                  "value": 14
+                }
+              ],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "duplicate_status": [
+                  "CLEAR",
+                  "LINKED"
+                ],
+                "duplicate_found": "boolean",
+                "search_completed": "boolean",
+                "linked_count": "integer"
+              },
+              "state_handoff_file": {
+                "table": "duplicate_claim_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "linked_count",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, linked_count, decision."
+              },
+              "success_criteria": "Verify the search ran and no open claim matches the vehicle and loss window within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Searching linked claims -> Looping [Pass 1/2]",
+                "Status: No duplicate claim",
+                "Status: Escalated - linked claim held for SIU"
+              ],
+              "database_updates": [
+                "Link matched claims in claim_links"
+              ],
+              "alerts": [
+                "Alert SIU on a linked claim"
+              ],
+              "next": "MS03.1_Damage_Estimate_Validator"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        }
+      ]
+    },
+    {
+      "macro_category": "MS03_Claim_Adjudication",
+      "name": "Claim Adjudication",
+      "description": "Validates repairer estimates, calculates the payout and routes complex claims to the right adjuster.",
+      "order": 3,
+      "sow_refs": [
+        "SOW-4.3"
+      ],
+      "agent_ref": "AG-CLM-02",
+      "sub_skills": [
+        {
+          "skill_id": "MS03.1_Damage_Estimate_Validator",
+          "skill_name": "Damage Estimate Validator",
+          "skill_ref": "SK-CLM-EST-01",
+          "rule_refs": [
+            "RULE-CLM-004"
+          ],
+          "sow_refs": [
+            "SOW-5.3.1"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by an approved repairer uploads a damage estimate. Action: Compare the estimate with the vehicle's market value and the labour-rate card. Check: Verify the estimate is below the total-loss ratio and labour rates are within the agreed card. Bound: Allow up to 3 passes for repairer revisions, then send to an engineer.",
+              "trigger": "An approved repairer uploads a damage estimate",
+              "action": "Compare the estimate with the vehicle's market value and the labour-rate card",
+              "check": "Verify the estimate is below the total-loss ratio and labour rates are within the agreed card",
+              "bound": "Allow up to 3 passes for repairer revisions, then send to an engineer",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "Repair estimates are fair and total losses are identified early",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: An approved repairer uploads a damage estimate",
+                  "Action Step: Compute the estimate-to-market-value ratio and the labour-rate variance.",
+                  "Fixed Check: Programmatically evaluate within_total_loss_ratio == True AND labour_rate_ok == True.",
+                  "Loop or Resolve: up to 3 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "estimate_amount",
+                "labour_rate"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "market_value",
+                "agreed_labour_rate"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Compute the estimate-to-market-value ratio and the labour-rate variance.",
+              "acceptance_check": "Programmatically evaluate within_total_loss_ratio == True AND labour_rate_ok == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in vehicles, repairer_rates, claims"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "validate_damage_estimate",
+              "fixed_check_tool": "verify_estimate_limits",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 3,
+              "success_gate": "within_total_loss_ratio == True AND labour_rate_ok == True",
+              "no_op_condition": "market_value is None",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "4000ms timeout per estimate cycle",
+              "tables": [
+                "vehicles",
+                "repairer_rates",
+                "claims",
+                "estimate_check_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "total_loss_ratio",
+                  "type": "number",
+                  "value": 0.6
+                },
+                {
+                  "name": "labour_tolerance",
+                  "type": "number",
+                  "value": 0.05
+                }
+              ],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "estimate_status": [
+                  "REPAIR",
+                  "TOTAL_LOSS_REVIEW",
+                  "RATE_DISPUTE"
+                ],
+                "within_total_loss_ratio": "boolean",
+                "labour_rate_ok": "boolean",
+                "damage_ratio": "number"
+              },
+              "state_handoff_file": {
+                "table": "estimate_check_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "damage_ratio",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, damage_ratio, decision."
+              },
+              "success_criteria": "Verify the estimate is below the total-loss ratio and labour rates are within the agreed card within 3 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Checking estimate -> Looping [Pass 1/3]",
+                "Status: Estimate approved for repair",
+                "Status: Escalated - engineer inspection"
+              ],
+              "database_updates": [
+                "Set claims.estimate_status"
+              ],
+              "alerts": [
+                "Notify the engineer pool on total-loss review"
+              ],
+              "next": "MS03.2_Payout_Calculator"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS03.2_Payout_Calculator",
+          "skill_name": "Payout Calculator",
+          "skill_ref": "SK-CLM-PAY-01",
+          "rule_refs": [
+            "RULE-CLM-005",
+            "RULE-FCA-001"
+          ],
+          "sow_refs": [
+            "SOW-5.3.2"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a damage estimate is approved. Action: Calculate the settlement payout: approved amount minus excess, capped at the policy limit. Check: Verify the payout is non-negative, within the policy limit and within the handler's authority. Bound: Allow up to 2 calculation passes, then refer to a senior adjuster.",
+              "trigger": "A damage estimate is approved",
+              "action": "Calculate the settlement payout: approved amount minus excess, capped at the policy limit",
+              "check": "Verify the payout is non-negative, within the policy limit and within the handler's authority",
+              "bound": "Allow up to 2 calculation passes, then refer to a senior adjuster",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "Consistent, explainable payouts that meet Consumer Duty fair-value expectations",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A damage estimate is approved",
+                  "Action Step: Apply the compulsory and voluntary excess and the policy limit to the approved amount.",
+                  "Fixed Check: Programmatically evaluate payout_valid == True AND within_authority == True.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "approved_amount"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "total_excess",
+                "policy_limit",
+                "handler_authority"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Apply the compulsory and voluntary excess and the policy limit to the approved amount.",
+              "acceptance_check": "Programmatically evaluate payout_valid == True AND within_authority == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in policies, handlers, claims"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "calculate_payout",
+              "fixed_check_tool": "verify_payout_limits",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "payout_valid == True AND within_authority == True",
+              "no_op_condition": "approved_amount <= 0",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "2000ms timeout per calculation cycle",
+              "tables": [
+                "policies",
+                "handlers",
+                "claims",
+                "payout_calc_handoff"
+              ],
+              "parameters": [],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "payout_status": [
+                  "CALCULATED",
+                  "REFER"
+                ],
+                "payout_amount": "number",
+                "payout_valid": "boolean",
+                "within_authority": "boolean"
+              },
+              "state_handoff_file": {
+                "table": "payout_calc_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "payout_amount",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, payout_amount, decision."
+              },
+              "success_criteria": "Verify the payout is non-negative, within the policy limit and within the handler's authority within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Calculating payout -> Looping [Pass 1/2]",
+                "Status: Payout calculated",
+                "Status: Escalated - senior adjuster authority needed"
+              ],
+              "database_updates": [
+                "Set claims.payout_amount"
+              ],
+              "alerts": [
+                "Notify the senior adjuster queue when authority is exceeded"
+              ],
+              "next": "MS03.3_Adjuster_Assignment_Router"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS03.3_Adjuster_Assignment_Router",
+          "skill_name": "Adjuster Assignment Router",
+          "skill_ref": "SK-CLM-ROUTE-01",
+          "rule_refs": [
+            "RULE-CLM-006"
+          ],
+          "sow_refs": [
+            "SOW-5.3.3"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a claim needs human adjudication (referral, total loss or injury). Action: Pick the least-loaded adjuster with the required skill and authority. Check: Verify the adjuster has capacity and the skill for the claim's complexity. Bound: Allow up to 3 assignment passes, then escalate to the claims team manager.",
+              "trigger": "A claim needs human adjudication (referral, total loss or injury)",
+              "action": "Pick the least-loaded adjuster with the required skill and authority",
+              "check": "Verify the adjuster has capacity and the skill for the claim's complexity",
+              "bound": "Allow up to 3 assignment passes, then escalate to the claims team manager",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "Complex claims reach a qualified adjuster with capacity on the same day",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A claim needs human adjudication (referral, total loss or injury)",
+                  "Action Step: Read the best adjuster candidate and their open-case load and assign the claim.",
+                  "Fixed Check: Programmatically evaluate has_capacity == True AND skill_match == True.",
+                  "Loop or Resolve: up to 3 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "complexity"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "candidate_id",
+                "candidate_load",
+                "candidate_skills"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Read the best adjuster candidate and their open-case load and assign the claim.",
+              "acceptance_check": "Programmatically evaluate has_capacity == True AND skill_match == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in adjusters, claims"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "assign_adjuster",
+              "fixed_check_tool": "verify_adjuster_fit",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 3,
+              "success_gate": "has_capacity == True AND skill_match == True",
+              "no_op_condition": "complexity == 'STANDARD'",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "3000ms timeout per assignment cycle",
+              "tables": [
+                "adjusters",
+                "claims",
+                "adjuster_assignment_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "max_open_cases",
+                  "type": "integer",
+                  "value": 35
+                }
+              ],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "assignment_status": [
+                  "ASSIGNED",
+                  "UNASSIGNED"
+                ],
+                "adjuster_id": "string",
+                "has_capacity": "boolean",
+                "skill_match": "boolean"
+              },
+              "state_handoff_file": {
+                "table": "adjuster_assignment_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "adjuster_id",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, adjuster_id, decision."
+              },
+              "success_criteria": "Verify the adjuster has capacity and the skill for the claim's complexity within 3 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Assigning adjuster -> Looping [Pass 1/3]",
+                "Status: Adjuster assigned",
+                "Status: Escalated - team manager to assign"
+              ],
+              "database_updates": [
+                "Set claims.adjuster_id",
+                "Increment adjusters.open_cases"
+              ],
+              "alerts": [
+                "Notify the claims team manager when no adjuster fits"
+              ],
+              "next": "MS04.1_Settlement_Payment_Instructor"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        }
+      ]
+    },
+    {
+      "macro_category": "MS04_Settlement_and_Communication",
+      "name": "Settlement and Communication",
+      "description": "Issues payment instructions for settled claims and keeps the claimant informed.",
+      "order": 4,
+      "sow_refs": [
+        "SOW-4.4"
+      ],
+      "agent_ref": "AG-CLM-03",
+      "sub_skills": [
+        {
+          "skill_id": "MS04.1_Settlement_Payment_Instructor",
+          "skill_name": "Settlement Payment Instructor",
+          "skill_ref": "SK-CLM-SETTLE-01",
+          "rule_refs": [
+            "RULE-CLM-007",
+            "RULE-FIN-001"
+          ],
+          "sow_refs": [
+            "SOW-5.4.1"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a payout is calculated and approved. Action: Create a payment instruction to the claimant's or repairer's verified account. Check: Verify the payee account is verified, the amount matches the approved payout and no instruction already exists. Bound: Allow up to 2 instruction passes, then escalate to claims finance.",
+              "trigger": "A payout is calculated and approved",
+              "action": "Create a payment instruction to the claimant's or repairer's verified account",
+              "check": "Verify the payee account is verified, the amount matches the approved payout and no instruction already exists",
+              "bound": "Allow up to 2 instruction passes, then escalate to claims finance",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "Each settlement is paid once, to a verified account, for the approved amount",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A payout is calculated and approved",
+                  "Action Step: Build the payment instruction for the approved payout and the verified payee.",
+                  "Fixed Check: Programmatically evaluate payee_verified == True AND amount_matches == True.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "payout_amount",
+                "payee_type"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "approved_payout",
+                "payee_verified",
+                "existing_instructions"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Build the payment instruction for the approved payout and the verified payee.",
+              "acceptance_check": "Programmatically evaluate payee_verified == True AND amount_matches == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in claims, payees, payment_instructions"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "issue_payment_instruction",
+              "fixed_check_tool": "verify_payment_instruction",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "payee_ok == True AND amount_matches == True",
+              "no_op_condition": "existing_instructions > 0",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "5000ms timeout per instruction cycle",
+              "tables": [
+                "claims",
+                "payees",
+                "payment_instructions",
+                "payment_instruction_handoff"
+              ],
+              "parameters": [],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "instruction_status": [
+                  "ISSUED",
+                  "HELD"
+                ],
+                "payee_ok": "boolean",
+                "amount_matches": "boolean",
+                "instruction_ref": "string"
+              },
+              "state_handoff_file": {
+                "table": "payment_instruction_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "instruction_ref",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, instruction_ref, decision."
+              },
+              "success_criteria": "Verify the payee account is verified, the amount matches the approved payout and no instruction already exists within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Issuing payment -> Looping [Pass 1/2]",
+                "Status: Payment instruction issued",
+                "Status: Escalated - claims finance review"
+              ],
+              "database_updates": [
+                "Insert payment_instructions row",
+                "Set claims.status to SETTLED"
+              ],
+              "alerts": [
+                "Alert claims finance when a payment is held"
+              ],
+              "next": "MS04.2_Claimant_Notification_Dispatcher"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS04.2_Claimant_Notification_Dispatcher",
+          "skill_name": "Claimant Notification Dispatcher",
+          "skill_ref": "SK-CLM-NOTIFY-01",
+          "rule_refs": [
+            "RULE-GDPR-001",
+            "RULE-FCA-002"
+          ],
+          "sow_refs": [
+            "SOW-5.4.2"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a claim changes to a customer-facing status. Action: Send the status update by the claimant's consented channel with plain-language content. Check: Verify consent exists for the channel and the template is approved for the status. Bound: Allow up to 3 dispatch passes, then fall back to a handler call task.",
+              "trigger": "A claim changes to a customer-facing status",
+              "action": "Send the status update by the claimant's consented channel with plain-language content",
+              "check": "Verify consent exists for the channel and the template is approved for the status",
+              "bound": "Allow up to 3 dispatch passes, then fall back to a handler call task",
+              "user_role": {
+                "level": "Claims handler / senior adjuster",
+                "persona": "Motor claims team member working the claim queue",
+                "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+              },
+              "task": {
+                "goal": "Claimants are kept informed through consented channels at every key step",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A claim changes to a customer-facing status",
+                  "Action Step: Pick the consented channel and render the approved template for the claim status.",
+                  "Fixed Check: Programmatically evaluate consent_ok == True AND template_ok == True.",
+                  "Loop or Resolve: up to 3 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+                "topic": "Motor claims lifecycle and fraud control",
+                "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "claim_id",
+                "claim_status"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "preferred_channel",
+                "channel_consent",
+                "approved_templates"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Pick the consented channel and render the approved template for the claim status.",
+              "acceptance_check": "Programmatically evaluate consent_ok == True AND template_ok == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in claimants, message_templates, claims"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "dispatch_claimant_update",
+              "fixed_check_tool": "verify_notification_compliance",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 3,
+              "success_gate": "consent_ok == True AND template_ok == True",
+              "no_op_condition": "claim_status == 'REFERRED'",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "2000ms timeout per dispatch cycle",
+              "tables": [
+                "claimants",
+                "message_templates",
+                "claims",
+                "claimant_notification_handoff"
+              ],
+              "parameters": [],
+              "secrets": [
+                "CLAIMS_CORE_API_TOKEN",
+                "FRAUD_BUREAU_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "dispatch_status": [
+                  "SENT",
+                  "NOT_SENT"
+                ],
+                "channel": [
+                  "EMAIL",
+                  "SMS",
+                  "POST"
+                ],
+                "consent_ok": "boolean",
+                "template_ok": "boolean"
+              },
+              "state_handoff_file": {
+                "table": "claimant_notification_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "claim_id",
+                  "channel",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, claim_id, channel, decision."
+              },
+              "success_criteria": "Verify consent exists for the channel and the template is approved for the status within 3 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Notifying claimant -> Looping [Pass 1/3]",
+                "Status: Claimant notified",
+                "Status: Escalated - handler call task created"
+              ],
+              "database_updates": [
+                "Insert claimant_messages row"
+              ],
+              "alerts": [
+                "Create a handler call task when no compliant channel exists"
+              ],
+              "next": null
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        }
+      ]
+    }
+  ]
+}

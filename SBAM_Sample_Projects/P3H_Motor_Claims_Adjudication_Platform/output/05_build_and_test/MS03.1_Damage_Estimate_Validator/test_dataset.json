@@ -1,0 +1,63 @@
+{
+  "sub_skill": "MS03.1_Damage_Estimate_Validator",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "repairable_within_rates",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "estimate_amount": 3200.0,
+        "labour_rate": 52.0
+      },
+      "seed_state": {
+        "market_value": 14800.0,
+        "agreed_labour_rate": 52.0
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "total_loss_escalates",
+      "inputs": {
+        "claim_id": "CLM-240128",
+        "estimate_amount": 9100.0,
+        "labour_rate": 50.0
+      },
+      "seed_state": {
+        "market_value": 11000.0,
+        "agreed_labour_rate": 52.0
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "repairer_revises_rate_on_pass_2",
+      "inputs": {
+        "claim_id": "CLM-240129",
+        "estimate_amount": 2400.0,
+        "labour_rate": 54.0
+      },
+      "seed_state": {
+        "market_value": 9800.0,
+        "agreed_labour_rate": [
+          48.0,
+          52.0
+        ]
+      },
+      "expected_outcome": "SUCCESS",
+      "expected_passes": 2
+    },
+    {
+      "name": "no_valuation_noop",
+      "inputs": {
+        "claim_id": "CLM-240130",
+        "estimate_amount": 1500.0,
+        "labour_rate": 50.0
+      },
+      "seed_state": {
+        "market_value": null,
+        "agreed_labour_rate": 52.0
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+openapi: 3.0.3
+info:
+  title: Aurelia Claims Core API
+  version: 5.1.0
+servers:
+  - url: https://claims-core-uat.aurelia-mutual.example/v5
+security:
+  - bearerAuth: []
+paths:
+  /claims:
+    post:
+      summary: Register FNOL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Fnol"}
+      responses:
+        "201": {description: Claim created}
+        "422": {description: Validation error}
+  /claims/{claimId}:
+    get:
+      summary: Get claim
+      parameters:
+        - {name: claimId, in: path, required: true, schema: {type: string, pattern: "^CLM-[0-9]{6}$"}}
+      responses:
+        "200": {description: Claim}
+  /claims/{claimId}/payments:
+    post:
+      summary: Create payment instruction
+      parameters:
+        - {name: claimId, in: path, required: true, schema: {type: string}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "201": {description: Instruction created}
+        "409": {description: Instruction already exists}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  schemas:
+    Fnol:
+      type: object
+      required: [policyNumber, lossDate, lossType, vehicleRegistration, claimantContact, description]
+      properties:
+        policyNumber: {type: string}
+        lossDate: {type: string, format: date}
+        lossType: {type: string, enum: [COLLISION, THEFT, FIRE, WINDSCREEN, VANDALISM]}
+        vehicleRegistration: {type: string}
+        claimantContact: {type: string}
+        description: {type: string, maxLength: 4000}
+        thirdPartyInvolved: {type: boolean}

@@ -1,0 +1,18 @@
+{
+  "certification_id": "0986f515-1f6b-76da-86a9-cd7954eb9266",
+  "level": "SUB_SKILL",
+  "subject": "MS04.2_Claimant_Notification_Dispatcher",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "8db7f47817a024b3fa4f734b0e9b372a3f9134761a3ba3975fe5b1dd5899ec3f",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

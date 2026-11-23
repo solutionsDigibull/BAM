@@ -1,0 +1,18 @@
+{
+  "certification_id": "fbd050af-b4dc-7bdf-85e7-d73d39e21e41",
+  "level": "SUB_SKILL",
+  "subject": "MS03.2_Payout_Calculator",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "ad1de5548615abdc2380a6268e4292f4a86493895734b65bffc04d8e68c678b0",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

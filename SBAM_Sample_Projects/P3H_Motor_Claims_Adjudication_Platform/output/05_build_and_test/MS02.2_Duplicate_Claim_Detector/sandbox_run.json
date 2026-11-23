@@ -1,0 +1,119 @@
+{
+  "sandbox_run_id": "c62db2a4-a7c9-7fb5-8ab9-0eed61cf966e",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "16fa6830f5c0b7d492dc31b203ddfa6a7195bc3e3decc9b8279ca2aa3eb940a4",
+  "cases": [
+    {
+      "case": "no_linked_claims",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.2_Duplicate_Claim_Detector",
+          "claim_id": "CLM-240117",
+          "decision": "CLEAR",
+          "iteration_pass": 1,
+          "linked_count": 0
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "linked_claims": 0
+          },
+          "action_output": {
+            "duplicate_status": "CLEAR",
+            "duplicate_found": false,
+            "search_completed": true,
+            "linked_count": 0,
+            "state_handoff_id": "CLM-240117:1"
+          },
+          "check_output": {
+            "search_completed": true,
+            "duplicate_found": false
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "same_vehicle_within_window",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.2_Duplicate_Claim_Detector",
+          "claim_id": "CLM-240126",
+          "decision": "LINKED",
+          "iteration_pass": 1,
+          "linked_count": 1
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "linked_claims": 1
+          },
+          "action_output": {
+            "duplicate_status": "LINKED",
+            "duplicate_found": true,
+            "search_completed": true,
+            "linked_count": 1,
+            "state_handoff_id": "CLM-240126:1"
+          },
+          "check_output": {
+            "search_completed": true,
+            "duplicate_found": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "missing_registration_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "linked_claims": 0
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "failed": 0
+  }
+}

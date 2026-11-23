@@ -1,0 +1,371 @@
+{
+  "skill_metadata": {
+    "macro_category": "MS04_Settlement_and_Communication",
+    "skill_id": "MS04.2_Claimant_Notification_Dispatcher",
+    "skill_name": "Claimant Notification Dispatcher",
+    "skill_type": "Deterministic_Loopy_MCP",
+    "reusable": true,
+    "version": "1.0.0",
+    "status": "APPROVED",
+    "owner": "Aurelia Mutual Insurance - Motor claims lifecycle and fraud control",
+    "created_at": "2026-11-18T10:15:00Z",
+    "updated_at": "2026-11-19T16:02:00Z"
+  },
+  "isatvon_definition": {
+    "i_instructions": "Triggered by a claim changes to a customer-facing status. Action: Send the status update by the claimant's consented channel with plain-language content. Check: Verify consent exists for the channel and the template is approved for the status. Bound: Allow up to 3 dispatch passes, then fall back to a handler call task.",
+    "s_source": {
+      "required_inputs": [
+        "claim_id",
+        "claim_status"
+      ],
+      "fresh_state_parameters": [
+        "prior_passes",
+        "preferred_channel",
+        "channel_consent",
+        "approved_templates"
+      ]
+    },
+    "a_automation": {
+      "orchestration_layer": "BuLLM_DMR",
+      "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+      "action_step": "Pick the consented channel and render the approved template for the claim status.",
+      "acceptance_check": "Programmatically evaluate consent_ok == True AND template_ok == True.",
+      "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in claimants, message_templates, claims"
+    },
+    "t_tech_stack": {
+      "execution_layer": "FastMCP",
+      "action_tool": "dispatch_claimant_update",
+      "fixed_check_tool": "verify_notification_compliance"
+    },
+    "v_variables": {
+      "max_iterations": 3,
+      "success_gate": "consent_ok == True AND template_ok == True",
+      "no_op_condition": "claim_status == 'REFERRED'",
+      "escalation_condition": "prior_passes >= max_iterations",
+      "budget_limit": "2000ms timeout per dispatch cycle",
+      "tables": [
+        "claimants",
+        "message_templates",
+        "claims",
+        "claimant_notification_handoff"
+      ]
+    },
+    "o_outcome": {
+      "json_schema": {
+        "dispatch_status": [
+          "SENT",
+          "NOT_SENT"
+        ],
+        "channel": [
+          "EMAIL",
+          "SMS",
+          "POST"
+        ],
+        "consent_ok": "boolean",
+        "template_ok": "boolean"
+      },
+      "state_handoff_file": {
+        "table": "claimant_notification_handoff",
+        "mode": "append_only",
+        "required_fields": [
+          "iteration_pass",
+          "claim_id",
+          "channel",
+          "decision"
+        ],
+        "description": "Append one row per pass: iteration_pass, claim_id, channel, decision."
+      },
+      "success_criteria": "Verify consent exists for the channel and the template is approved for the status within 3 passes"
+    },
+    "n_notification": {
+      "ui_updates": [
+        "Status: Notifying claimant -> Looping [Pass 1/3]",
+        "Status: Claimant notified",
+        "Status: Escalated - handler call task created"
+      ],
+      "database_updates": [
+        "Insert claimant_messages row"
+      ],
+      "alerts": [
+        "Create a handler call task when no compliant channel exists"
+      ],
+      "next": null
+    }
+  },
+  "srim_runtime_definition": {
+    "orchestration": {
+      "router": "Dify_Dynamic_Master_Router",
+      "trigger": "HTTP_POST_Payload_plus_Variables"
+    },
+    "execution": {
+      "engine": "FastMCP_Execution_Engine"
+    },
+    "gateway": {
+      "route_via": "MCP_Jungle_Gateway_Reverse_Proxy"
+    },
+    "persistence": {
+      "database": "PostgreSQL_Database_State_Config",
+      "table": "claimants, message_templates, claims, claimant_notification_handoff",
+      "action": "Execute_SQL_Queries_via_Postgres_MCP"
+    },
+    "audit": {
+      "telemetry": "PostgreSQL_Audit_Logs"
+    },
+    "ui": {
+      "target": "SRIM_UI_Canvas",
+      "method": "Embedded_iFrames_Widgets"
+    }
+  },
+  "contracts": {
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "claim_status": {
+          "type": "string",
+          "enum": [
+            "ACCEPTED",
+            "REFERRED",
+            "SETTLED",
+            "DECLINED"
+          ]
+        }
+      },
+      "required": [
+        "claim_id",
+        "claim_status"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "dispatch_status": {
+          "type": "string",
+          "enum": [
+            "SENT",
+            "NOT_SENT"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "EMAIL",
+            "SMS",
+            "POST"
+          ]
+        },
+        "consent_ok": {
+          "type": "boolean"
+        },
+        "template_ok": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "governance": {
+    "deterministic_hash": "sha256:5d02e55be5d7cb709495107e5b2f78c82bb04b3138a8deb2a144e8c059921e5c",
+    "lifecycle": {
+      "state": "APPROVED",
+      "approval_required_for_change": true,
+      "immutable_after_approval": true
+    },
+    "versioning": {
+      "major": 1,
+      "minor": 0,
+      "patch": 0
+    }
+  },
+  "sbam_build_record": {
+    "isatvon_framework_version": "1.4",
+    "isatvon_detail": {
+      "i_instructions": {
+        "statement": "Triggered by a claim changes to a customer-facing status. Action: Send the status update by the claimant's consented channel with plain-language content. Check: Verify consent exists for the channel and the template is approved for the status. Bound: Allow up to 3 dispatch passes, then fall back to a handler call task.",
+        "trigger": "A claim changes to a customer-facing status",
+        "action": "Send the status update by the claimant's consented channel with plain-language content",
+        "check": "Verify consent exists for the channel and the template is approved for the status",
+        "bound": "Allow up to 3 dispatch passes, then fall back to a handler call task",
+        "user_role": {
+          "level": "Claims handler / senior adjuster",
+          "persona": "Motor claims team member working the claim queue",
+          "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+        },
+        "task": {
+          "goal": "Claimants are kept informed through consented channels at every key step",
+          "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+          "steps": [
+            "Trigger: A claim changes to a customer-facing status",
+            "Action Step: Pick the consented channel and render the approved template for the claim status.",
+            "Fixed Check: Programmatically evaluate consent_ok == True AND template_ok == True.",
+            "Loop or Resolve: up to 3 passes, then success or escalation"
+          ]
+        },
+        "context": {
+          "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+          "topic": "Motor claims lifecycle and fraud control",
+          "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+        }
+      },
+      "s_source": {
+        "required_inputs": [
+          "claim_id",
+          "claim_status"
+        ],
+        "fresh_state_parameters": [
+          "prior_passes",
+          "preferred_channel",
+          "channel_consent",
+          "approved_templates"
+        ]
+      },
+      "a_automation": {
+        "orchestration_layer": "BuLLM_DMR",
+        "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+        "action_step": "Pick the consented channel and render the approved template for the claim status.",
+        "acceptance_check": "Programmatically evaluate consent_ok == True AND template_ok == True.",
+        "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in claimants, message_templates, claims"
+      },
+      "t_tech_stack": {
+        "execution_layer": "FastMCP",
+        "action_tool": "dispatch_claimant_update",
+        "fixed_check_tool": "verify_notification_compliance",
+        "gateway_routing": "MCP_Jungle_Gateway",
+        "libraries": [
+          {
+            "package": "fastmcp",
+            "version_constraint": ">=2.0"
+          },
+          {
+            "package": "psycopg",
+            "version_constraint": ">=3.2"
+          }
+        ]
+      },
+      "v_variables": {
+        "max_iterations": 3,
+        "success_gate": "consent_ok == True AND template_ok == True",
+        "no_op_condition": "claim_status == 'REFERRED'",
+        "escalation_condition": "prior_passes >= max_iterations",
+        "budget_limit": "2000ms timeout per dispatch cycle",
+        "tables": [
+          "claimants",
+          "message_templates",
+          "claims",
+          "claimant_notification_handoff"
+        ],
+        "parameters": [],
+        "secrets": [
+          "CLAIMS_CORE_API_TOKEN",
+          "FRAUD_BUREAU_API_KEY"
+        ]
+      },
+      "o_outcome": {
+        "json_schema": {
+          "dispatch_status": [
+            "SENT",
+            "NOT_SENT"
+          ],
+          "channel": [
+            "EMAIL",
+            "SMS",
+            "POST"
+          ],
+          "consent_ok": "boolean",
+          "template_ok": "boolean"
+        },
+        "state_handoff_file": {
+          "table": "claimant_notification_handoff",
+          "mode": "append_only",
+          "required_fields": [
+            "iteration_pass",
+            "claim_id",
+            "channel",
+            "decision"
+          ],
+          "description": "Append one row per pass: iteration_pass, claim_id, channel, decision."
+        },
+        "success_criteria": "Verify consent exists for the channel and the template is approved for the status within 3 passes"
+      },
+      "n_notification": {
+        "ui_updates": [
+          "Status: Notifying claimant -> Looping [Pass 1/3]",
+          "Status: Claimant notified",
+          "Status: Escalated - handler call task created"
+        ],
+        "database_updates": [
+          "Insert claimant_messages row"
+        ],
+        "alerts": [
+          "Create a handler call task when no compliant channel exists"
+        ],
+        "next": null
+      }
+    },
+    "ids": {
+      "tenant_id": "tnt-aurelia",
+      "project_id": "prj-p3h-claims",
+      "workflow_id": "wf-p3h-001",
+      "sub_skill_id": "911b31c6-f651-7574-80a8-2e2f2a51a2d6"
+    },
+    "provenance": {
+      "sow_version_id": "cdacfe1c-a1b2-7f93-8707-d7232a332742",
+      "sow_sha256": "6e63ad132cadd4d15b4cdeb9d8c2304b9bb93d4ed8144b7d0991b30438e3ee75",
+      "approved_at": "2026-11-18T10:15:00Z",
+      "approved_by": "fde.insurance@sbam.example",
+      "knowledge_version_id": "5c16663d-427f-7849-8781-400ab59ef3de",
+      "okf_sha256": "3ddc735d9362382759bc15df1cf7f090ce8f0e872de4d99d56f851247f3667b6",
+      "master_snapshot_sha256": "408daa27032b683c49871771b687fa6fb00e64c81e0050ab4735e3491d389f7d",
+      "sow_refs": [
+        "SOW-4.4",
+        "SOW-5.4.2"
+      ]
+    },
+    "build": {
+      "template": {
+        "name": "fastmcp-loopy",
+        "version": "1.0.1",
+        "sha256": "8be343759f19c941ab5043419e489e9d0dc854ac47fc65d8363b547ce85076af"
+      },
+      "runtime_image_digest": "sha256:6b85d13618a2308ec179aeb31be7465f3e75c24271a879ae156b1d92d387b3b0",
+      "libraries": [
+        {
+          "package": "fastmcp",
+          "version_constraint": ">=2.0"
+        },
+        {
+          "package": "psycopg",
+          "version_constraint": ">=3.2"
+        }
+      ],
+      "schema_sql_sha256": "27ac564cd3ee1d3e99849999226080a2549968c5095e2d045d677d8a21d6363e"
+    },
+    "evidence": {
+      "code_attempt_id": "0ebe4225-b302-7114-8b84-ea98b2f11cb9",
+      "bundle_sha256": "8db7f47817a024b3fa4f734b0e9b372a3f9134761a3ba3975fe5b1dd5899ec3f",
+      "gates": [
+        "AST",
+        "RUFF",
+        "BLACK",
+        "MYPY",
+        "BANDIT",
+        "IMPORT_RESOLUTION",
+        "CLAMAV",
+        "LOOP_SCENARIOS"
+      ],
+      "test_run_id": "82f6c20a-24ca-7998-81d9-a5e02fbade58",
+      "sandbox_run_id": "36ca510e-63df-7261-80b3-728bfc4e8396",
+      "passed_cases": 4
+    },
+    "certification": {
+      "state": "CERTIFIED",
+      "certified_at": "2026-11-19T16:02:00Z",
+      "reused_from": null
+    }
+  }
+}

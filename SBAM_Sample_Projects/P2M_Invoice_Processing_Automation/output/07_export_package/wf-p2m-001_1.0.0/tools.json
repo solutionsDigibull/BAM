@@ -1,0 +1,512 @@
+[
+  {
+    "name": "MS01_1__action",
+    "skill_id": "MS01.1_Invoice_Field_Validator",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "vendor_id": {
+          "type": "string"
+        },
+        "invoice_total": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "GBP",
+            "EUR",
+            "USD"
+          ]
+        }
+      },
+      "required": [
+        "invoice_id",
+        "vendor_id",
+        "invoice_total",
+        "currency"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "intake_status": {
+          "type": "string",
+          "enum": [
+            "VALID",
+            "EXCEPTION"
+          ]
+        },
+        "totals_match": {
+          "type": "boolean"
+        },
+        "currency_ok": {
+          "type": "boolean"
+        },
+        "difference": {
+          "type": "number"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS01_1__check",
+    "skill_id": "MS01.1_Invoice_Field_Validator",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "vendor_id": {
+          "type": "string"
+        },
+        "invoice_total": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "GBP",
+            "EUR",
+            "USD"
+          ]
+        }
+      },
+      "required": [
+        "invoice_id",
+        "vendor_id",
+        "invoice_total",
+        "currency"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "intake_status": {
+          "type": "string",
+          "enum": [
+            "VALID",
+            "EXCEPTION"
+          ]
+        },
+        "totals_match": {
+          "type": "boolean"
+        },
+        "currency_ok": {
+          "type": "boolean"
+        },
+        "difference": {
+          "type": "number"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS01_2__action",
+    "skill_id": "MS01.2_Duplicate_Invoice_Detector",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "vendor_id": {
+          "type": "string"
+        },
+        "invoice_number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "vendor_id",
+        "invoice_number"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "duplicate_status": {
+          "type": "string",
+          "enum": [
+            "UNIQUE",
+            "DUPLICATE"
+          ]
+        },
+        "is_duplicate": {
+          "type": "boolean"
+        },
+        "search_completed": {
+          "type": "boolean"
+        },
+        "matches": {
+          "type": "integer"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS01_2__check",
+    "skill_id": "MS01.2_Duplicate_Invoice_Detector",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "vendor_id": {
+          "type": "string"
+        },
+        "invoice_number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "vendor_id",
+        "invoice_number"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "duplicate_status": {
+          "type": "string",
+          "enum": [
+            "UNIQUE",
+            "DUPLICATE"
+          ]
+        },
+        "is_duplicate": {
+          "type": "boolean"
+        },
+        "search_completed": {
+          "type": "boolean"
+        },
+        "matches": {
+          "type": "integer"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS01_3__action",
+    "skill_id": "MS01.3_Vendor_Master_Matcher",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "vendor_tax_id": {
+          "type": "string"
+        },
+        "vendor_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "vendor_tax_id",
+        "vendor_name"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "match_status": {
+          "type": "string",
+          "enum": [
+            "MATCHED",
+            "UNMATCHED"
+          ]
+        },
+        "vendor_active": {
+          "type": "boolean"
+        },
+        "bank_verified": {
+          "type": "boolean"
+        },
+        "matched_vendor_id": {
+          "type": "string"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS01_3__check",
+    "skill_id": "MS01.3_Vendor_Master_Matcher",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "vendor_tax_id": {
+          "type": "string"
+        },
+        "vendor_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "vendor_tax_id",
+        "vendor_name"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "match_status": {
+          "type": "string",
+          "enum": [
+            "MATCHED",
+            "UNMATCHED"
+          ]
+        },
+        "vendor_active": {
+          "type": "boolean"
+        },
+        "bank_verified": {
+          "type": "boolean"
+        },
+        "matched_vendor_id": {
+          "type": "string"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS02_1__action",
+    "skill_id": "MS02.1_Three_Way_Match_Validator",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "po_number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "po_number"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "match_status": {
+          "type": "string",
+          "enum": [
+            "MATCHED",
+            "VARIANCE"
+          ]
+        },
+        "po_match": {
+          "type": "boolean"
+        },
+        "receipt_match": {
+          "type": "boolean"
+        },
+        "variance_pct": {
+          "type": "number"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS02_1__check",
+    "skill_id": "MS02.1_Three_Way_Match_Validator",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "po_number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "po_number"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "match_status": {
+          "type": "string",
+          "enum": [
+            "MATCHED",
+            "VARIANCE"
+          ]
+        },
+        "po_match": {
+          "type": "boolean"
+        },
+        "receipt_match": {
+          "type": "boolean"
+        },
+        "variance_pct": {
+          "type": "number"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS02_2__action",
+    "skill_id": "MS02.2_Approval_Router",
+    "role": "action",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "invoice_total": {
+          "type": "number"
+        },
+        "cost_center": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "invoice_total",
+        "cost_center"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "routing_status": {
+          "type": "string",
+          "enum": [
+            "ROUTED",
+            "BLOCKED"
+          ]
+        },
+        "approver_role": {
+          "type": "string",
+          "enum": [
+            "BUDGET_MANAGER",
+            "FINANCE_DIRECTOR",
+            "CFO"
+          ]
+        },
+        "limit_ok": {
+          "type": "boolean"
+        },
+        "segregation_ok": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "MS02_2__check",
+    "skill_id": "MS02.2_Approval_Router",
+    "role": "check",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "invoice_total": {
+          "type": "number"
+        },
+        "cost_center": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "invoice_total",
+        "cost_center"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "routing_status": {
+          "type": "string",
+          "enum": [
+            "ROUTED",
+            "BLOCKED"
+          ]
+        },
+        "approver_role": {
+          "type": "string",
+          "enum": [
+            "BUDGET_MANAGER",
+            "FINANCE_DIRECTOR",
+            "CFO"
+          ]
+        },
+        "limit_ok": {
+          "type": "boolean"
+        },
+        "segregation_ok": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  }
+]

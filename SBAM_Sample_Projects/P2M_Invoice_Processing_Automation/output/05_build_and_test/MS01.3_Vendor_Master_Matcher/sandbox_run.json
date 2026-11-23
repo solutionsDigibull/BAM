@@ -1,0 +1,157 @@
+{
+  "sandbox_run_id": "eab5f0df-f4d3-795c-83b8-0c9d3c3fd752",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "2022282b3030718e6571f7b0c80ce7e0c2219dadb1da13fc4600a49b7b32a7b8",
+  "cases": [
+    {
+      "case": "active_verified_vendor",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS01.3_Vendor_Master_Matcher",
+          "decision": "MATCHED",
+          "invoice_id": "INV-50211",
+          "iteration_pass": 1,
+          "matched_vendor_id": "V-1001"
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "master_vendor_id": "V-1001",
+            "master_status": "ACTIVE",
+            "bank_verified_days": 120
+          },
+          "action_output": {
+            "match_status": "MATCHED",
+            "vendor_active": true,
+            "bank_verified": true,
+            "matched_vendor_id": "V-1001",
+            "state_handoff_id": "INV-50211:1"
+          },
+          "check_output": {
+            "vendor_active": true,
+            "bank_verified": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "stale_bank_details_escalate",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS01.3_Vendor_Master_Matcher",
+          "decision": "UNMATCHED",
+          "invoice_id": "INV-50215",
+          "iteration_pass": 1,
+          "matched_vendor_id": "V-1009"
+        },
+        {
+          "skill_id": "MS01.3_Vendor_Master_Matcher",
+          "decision": "UNMATCHED",
+          "invoice_id": "INV-50215",
+          "iteration_pass": 2,
+          "matched_vendor_id": "V-1009"
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "master_vendor_id": "V-1009",
+            "master_status": "ACTIVE",
+            "bank_verified_days": 512
+          },
+          "action_output": {
+            "match_status": "UNMATCHED",
+            "vendor_active": true,
+            "bank_verified": false,
+            "matched_vendor_id": "V-1009",
+            "state_handoff_id": "INV-50215:1"
+          },
+          "check_output": {
+            "vendor_active": true,
+            "bank_verified": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "master_vendor_id": "V-1009",
+            "master_status": "ACTIVE",
+            "bank_verified_days": 512
+          },
+          "action_output": {
+            "match_status": "UNMATCHED",
+            "vendor_active": true,
+            "bank_verified": false,
+            "matched_vendor_id": "V-1009",
+            "state_handoff_id": "INV-50215:2"
+          },
+          "check_output": {
+            "vendor_active": true,
+            "bank_verified": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "unknown_vendor_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "master_vendor_id": null,
+            "master_status": null,
+            "bank_verified_days": null
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "failed": 0
+  }
+}

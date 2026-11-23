@@ -1,0 +1,67 @@
+{
+  "id": "7c845c44-9e07-7431-85ff-40f228410a2b",
+  "project_id": "prj-p2m-ap",
+  "knowledge_version": 1,
+  "knowledge_version_id": "070f3593-1491-7c35-84ce-085eeb7e943f",
+  "okf_version": "0.1-sbam",
+  "created_at": "2026-11-12T12:05:00Z",
+  "sources": [
+    {
+      "document_version_id": "64dd0fed-62f1-7d77-87ba-3010debc4c12",
+      "sha256": "800d60b2b6869b98b41cb388ef4220882878ebddc93367605eab55ca6a50e365",
+      "title": "01_Client_Requirements_Brief.docx",
+      "type": "docx"
+    },
+    {
+      "document_version_id": "aaa82768-47ab-7fb7-8d62-08749f44331f",
+      "sha256": "7077902f65d6adfccd0d9262fef942df5c0370320394d3880eeea19d37308ac2",
+      "title": "02_Draft_Statement_of_Work.md",
+      "type": "md"
+    },
+    {
+      "document_version_id": "a5a10aae-41ad-7f87-8177-2c0a73f153e1",
+      "sha256": "4adb5c5a2c7e5478320b7bbc0c4a21756d095a7b2ae08b0dcca41e0e456be833",
+      "title": "03_AP_Policy_and_Delegation_of_Authority.pdf",
+      "type": "pdf"
+    },
+    {
+      "document_version_id": "d507395e-4268-734b-80b5-a68deb847be1",
+      "sha256": "ae6b9d9c25412ed32c552a5f430c6ac7e050cc91653e628b398eea5495679141",
+      "title": "04_Vendor_Master_Extract.xlsx",
+      "type": "xlsx"
+    },
+    {
+      "document_version_id": "cdf14f72-c009-7168-8514-c862cd1f13a1",
+      "sha256": "bccd99e0a6135f9257bba5d86a7231559fe44099e31b9d860e8be37ed8f967e5",
+      "title": "05_Sample_Invoices_October.csv",
+      "type": "csv"
+    },
+    {
+      "document_version_id": "c78e6973-e095-7330-89d5-a3613796d102",
+      "sha256": "406d9859c3c95ddc1da56a12b185d1cbefda60ff1581c1bcbfa2fd7b7fa73d77",
+      "title": "06_ERP_Purchase_Order_API.yaml",
+      "type": "yaml"
+    },
+    {
+      "document_version_id": "d476245c-2f48-7717-87c3-f777b67efbf6",
+      "sha256": "230f37e7b14bd9af0991d71fce76703082ceb846c1c7c033984d614e223b93fa",
+      "title": "07_CFO_Email_Thread.eml",
+      "type": "eml"
+    }
+  ],
+  "master_snapshot_ref": {
+    "sha256": "e76b854dc33e97c92e99f6a90e68dcc304a8c6750824ca54ca96df4863520abc"
+  },
+  "parts": {
+    "entities.jsonl": "96d8d045ae50b358b3422b63e309a9794282074e846b9e3859aeb6eb6014a50d",
+    "relations.jsonl": "b64c0a296019d4cdabd27bf22ad29c9fba5f7c7cef68defc99b620caa6fd0a48",
+    "chunks.jsonl": "d17a0c6bbdc5e77a59381f48459908b624533d9c2679650d397ad8da1ea9c481",
+    "masters.jsonl": "e76b854dc33e97c92e99f6a90e68dcc304a8c6750824ca54ca96df4863520abc",
+    "coverage.json": "5af8c7ec3f5e37c21a69739fa79cd922df385e4a116e2d2ab9f34acf8b6bc4b9"
+  },
+  "graph": {
+    "engine": "cognee 1.6.5 (dataset sbam_<tenant>_<project>)",
+    "entities": 25,
+    "relations": 24
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "certification_id": "93004ab6-9eab-723c-847f-d72e1021b423",
+  "level": "SUB_SKILL",
+  "subject": "MS04.1_Settlement_Payment_Instructor",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "3cb509166921795ba7e592d55fc066455d891a103d7d2f17be9b6eb69473f717",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

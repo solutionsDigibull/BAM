@@ -1,0 +1,18 @@
+{
+  "certification_id": "35aa3e75-42f1-7f2e-8cd2-e9f89f33ee5b",
+  "level": "SUB_SKILL",
+  "subject": "MS02.1_Three_Way_Match_Validator",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "79fa7a3135187b2e0d0ac8eebbf304008dbc72837b23a4199592fd41a4f60904",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-12T17:20:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

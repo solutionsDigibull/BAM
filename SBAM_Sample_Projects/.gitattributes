@@ -1,0 +1,2 @@
+# Sample packs are byte-exact (CHECKSUMS.sha256 and manifest hashes): never convert line endings.
+* -text

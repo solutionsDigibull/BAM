@@ -1,0 +1,69 @@
+description: SBAM loop scenarios for MS01.1_FNOL_Intake_Validator
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: complete_collision_fnol
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      policy_number: AUR-MTR-118802
+      loss_type: COLLISION
+      reporting_delay_days: 2
+    seed_state:
+      missing_fields: 0
+      claim_status: NEW
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: missing_fields_collected_on_pass_2
+  vars:
+    inputs:
+      claim_id: CLM-240118
+      policy_number: AUR-MTR-120441
+      loss_type: THEFT
+      reporting_delay_days: 1
+    seed_state:
+      missing_fields:
+      - 2
+      - 0
+      claim_status: NEW
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+  - type: javascript
+    value: output.passes === 2
+- description: late_report_escalates
+  vars:
+    inputs:
+      claim_id: CLM-240119
+      policy_number: AUR-MTR-099120
+      loss_type: VANDALISM
+      reporting_delay_days: 47
+    seed_state:
+      missing_fields: 0
+      claim_status: NEW
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: closed_claim_noop
+  vars:
+    inputs:
+      claim_id: CLM-230002
+      policy_number: AUR-MTR-099120
+      loss_type: FIRE
+      reporting_delay_days: 3
+    seed_state:
+      missing_fields: 0
+      claim_status: CLOSED
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

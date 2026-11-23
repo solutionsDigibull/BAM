@@ -1,0 +1,40 @@
+{
+  "sub_skill": "MS02.2_Duplicate_Claim_Detector",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "no_linked_claims",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "vehicle_registration": "AB21 XYZ"
+      },
+      "seed_state": {
+        "linked_claims": 0
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "same_vehicle_within_window",
+      "inputs": {
+        "claim_id": "CLM-240126",
+        "vehicle_registration": "KD19 PLM"
+      },
+      "seed_state": {
+        "linked_claims": 1
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "missing_registration_noop",
+      "inputs": {
+        "claim_id": "CLM-240127",
+        "vehicle_registration": ""
+      },
+      "seed_state": {
+        "linked_claims": 0
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

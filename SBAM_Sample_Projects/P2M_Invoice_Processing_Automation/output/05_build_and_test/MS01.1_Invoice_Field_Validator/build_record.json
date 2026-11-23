@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-6d24fd3d-09b1-7975-8331-3585ddc138bd-1",
+  "sub_skill": "MS01.1_Invoice_Field_Validator",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "789cb74cc03ec021ad8ce54a1f7d878e126b282e47712bf1c92d17204766e6d4",
+  "manifest_hash": "sha256:03bbe5a211e499c088ee7fe44a978669c540d93386261c7f92e0fa165597abde"
+}

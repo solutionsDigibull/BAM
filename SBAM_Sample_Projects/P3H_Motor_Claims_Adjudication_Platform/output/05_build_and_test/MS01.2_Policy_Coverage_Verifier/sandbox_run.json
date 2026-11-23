@@ -1,0 +1,234 @@
+{
+  "sandbox_run_id": "969840a6-d069-7b2e-849e-6f80e268efb5",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "63cd922fb2d76dfabb68527bab7b7516a610665bce9b38599798c5236e4d947e",
+  "cases": [
+    {
+      "case": "comprehensive_collision_covered",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS01.2_Policy_Coverage_Verifier",
+          "claim_id": "CLM-240117",
+          "decision": "COVERED",
+          "iteration_pass": 1,
+          "policy_number": "AUR-MTR-118802"
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "policy_status": "IN_FORCE",
+            "covered_perils": "COLLISION,THEFT,FIRE,WINDSCREEN,VANDALISM",
+            "premium_paid": true
+          },
+          "action_output": {
+            "coverage_status": "COVERED",
+            "policy_in_force": true,
+            "peril_covered": true,
+            "cover_level": "COMPREHENSIVE",
+            "state_handoff_id": "CLM-240117:1"
+          },
+          "check_output": {
+            "policy_in_force": true,
+            "peril_covered": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "tpft_collision_not_covered",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS01.2_Policy_Coverage_Verifier",
+          "claim_id": "CLM-240120",
+          "decision": "NOT_COVERED",
+          "iteration_pass": 1,
+          "policy_number": "AUR-MTR-130007"
+        },
+        {
+          "skill_id": "MS01.2_Policy_Coverage_Verifier",
+          "claim_id": "CLM-240120",
+          "decision": "NOT_COVERED",
+          "iteration_pass": 2,
+          "policy_number": "AUR-MTR-130007"
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "policy_status": "IN_FORCE",
+            "covered_perils": "THEFT,FIRE",
+            "premium_paid": true
+          },
+          "action_output": {
+            "coverage_status": "NOT_COVERED",
+            "policy_in_force": true,
+            "peril_covered": false,
+            "cover_level": "THIRD_PARTY_FIRE_THEFT",
+            "state_handoff_id": "CLM-240120:1"
+          },
+          "check_output": {
+            "policy_in_force": true,
+            "peril_covered": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "policy_status": "IN_FORCE",
+            "covered_perils": "THEFT,FIRE",
+            "premium_paid": true
+          },
+          "action_output": {
+            "coverage_status": "NOT_COVERED",
+            "policy_in_force": true,
+            "peril_covered": false,
+            "cover_level": "THIRD_PARTY_FIRE_THEFT",
+            "state_handoff_id": "CLM-240120:2"
+          },
+          "check_output": {
+            "policy_in_force": true,
+            "peril_covered": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "lapsed_premium_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS01.2_Policy_Coverage_Verifier",
+          "claim_id": "CLM-240121",
+          "decision": "NOT_COVERED",
+          "iteration_pass": 1,
+          "policy_number": "AUR-MTR-101552"
+        },
+        {
+          "skill_id": "MS01.2_Policy_Coverage_Verifier",
+          "claim_id": "CLM-240121",
+          "decision": "NOT_COVERED",
+          "iteration_pass": 2,
+          "policy_number": "AUR-MTR-101552"
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "policy_status": "IN_FORCE",
+            "covered_perils": "COLLISION,THEFT,FIRE,WINDSCREEN",
+            "premium_paid": false
+          },
+          "action_output": {
+            "coverage_status": "NOT_COVERED",
+            "policy_in_force": false,
+            "peril_covered": true,
+            "cover_level": "COMPREHENSIVE",
+            "state_handoff_id": "CLM-240121:1"
+          },
+          "check_output": {
+            "policy_in_force": false,
+            "peril_covered": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "policy_status": "IN_FORCE",
+            "covered_perils": "COLLISION,THEFT,FIRE,WINDSCREEN",
+            "premium_paid": false
+          },
+          "action_output": {
+            "coverage_status": "NOT_COVERED",
+            "policy_in_force": false,
+            "peril_covered": true,
+            "cover_level": "COMPREHENSIVE",
+            "state_handoff_id": "CLM-240121:2"
+          },
+          "check_output": {
+            "policy_in_force": false,
+            "peril_covered": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "unknown_policy_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "policy_status": null,
+            "covered_perils": null,
+            "premium_paid": null
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-a796885d-738d-7a00-8643-9eff55c793e0-1",
+  "sub_skill": "MS02.2_Approval_Router",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "5c2d611a76f9908b7140d4dc77f66d83d369e9be53b98b2b1d0bb0a6faf14803",
+  "manifest_hash": "sha256:1c2231b1d4cd0c1edc17f369b52bcafdb8e99ea6a7d74a1136db726cb7cc2cc0"
+}

@@ -1,0 +1,63 @@
+{
+  "sub_skill": "MS02.1_Fraud_Rule_Scorer",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "low_risk_claim",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "policy_age_days": 840,
+        "claimed_amount": 3200.0
+      },
+      "seed_state": {
+        "triggered_weight": 10,
+        "rules_pending": 0
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "new_policy_plus_hits_referred",
+      "inputs": {
+        "claim_id": "CLM-240123",
+        "policy_age_days": 12,
+        "claimed_amount": 14500.0
+      },
+      "seed_state": {
+        "triggered_weight": 40,
+        "rules_pending": 0
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "bureau_rules_complete_on_pass_2",
+      "inputs": {
+        "claim_id": "CLM-240124",
+        "policy_age_days": 400,
+        "claimed_amount": 2100.0
+      },
+      "seed_state": {
+        "triggered_weight": 15,
+        "rules_pending": [
+          2,
+          0
+        ]
+      },
+      "expected_outcome": "SUCCESS",
+      "expected_passes": 2
+    },
+    {
+      "name": "zero_amount_noop",
+      "inputs": {
+        "claim_id": "CLM-240125",
+        "policy_age_days": 400,
+        "claimed_amount": 0.0
+      },
+      "seed_state": {
+        "triggered_weight": 0,
+        "rules_pending": 0
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

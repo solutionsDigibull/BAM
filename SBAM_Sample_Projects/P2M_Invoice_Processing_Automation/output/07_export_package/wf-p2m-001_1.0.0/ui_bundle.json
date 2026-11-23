@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "digest": "sha256:0053e2f47538d520bf8f097dd7e7121923d45c21a9530ced046605fe416e5806",
+  "entry_file": "index.html",
+  "allowed_hosts": [],
+  "workflow_server": "wf_invoice_processing_automation"
+}

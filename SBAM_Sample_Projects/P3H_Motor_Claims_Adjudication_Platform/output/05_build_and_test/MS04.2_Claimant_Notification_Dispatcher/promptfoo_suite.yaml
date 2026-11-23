@@ -1,0 +1,65 @@
+description: SBAM loop scenarios for MS04.2_Claimant_Notification_Dispatcher
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: settled_email_with_consent
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      claim_status: SETTLED
+    seed_state:
+      preferred_channel: EMAIL
+      channel_consent: true
+      approved_templates: ACCEPTED,SETTLED,DECLINED
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: sms_without_consent_escalates
+  vars:
+    inputs:
+      claim_id: CLM-240139
+      claim_status: ACCEPTED
+    seed_state:
+      preferred_channel: SMS
+      channel_consent: false
+      approved_templates: ACCEPTED,SETTLED,DECLINED
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: template_approved_by_pass_2
+  vars:
+    inputs:
+      claim_id: CLM-240140
+      claim_status: DECLINED
+    seed_state:
+      preferred_channel: EMAIL
+      channel_consent: true
+      approved_templates:
+      - ACCEPTED,SETTLED
+      - ACCEPTED,SETTLED,DECLINED
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+  - type: javascript
+    value: output.passes === 2
+- description: siu_referral_not_disclosed_noop
+  vars:
+    inputs:
+      claim_id: CLM-240123
+      claim_status: REFERRED
+    seed_state:
+      preferred_channel: EMAIL
+      channel_consent: true
+      approved_templates: ACCEPTED
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

@@ -1,0 +1,153 @@
+{
+  "sandbox_run_id": "1406cee7-6503-76ee-84d9-3a22d6e2388d",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "9a01cbccc907dec44ccd027368ea65cd82c1bdacbc3c1e7cdd0eb014067435c0",
+  "cases": [
+    {
+      "case": "valid_manager_email_queued",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS01.2_Leave_Approval_Notifier",
+          "iteration_pass": 1,
+          "recipient": "clinic.manager@brightleaf-dental.example",
+          "request_id": "LR-1001",
+          "subject": "Leave request LR-1001: VALID"
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "request_status": "VALIDATED",
+            "already_notified": false
+          },
+          "action_output": {
+            "notification_status": "QUEUED",
+            "recipient_ok": true,
+            "message_queued": true,
+            "subject": "Leave request LR-1001: VALID",
+            "state_handoff_id": "LR-1001:1"
+          },
+          "check_output": {
+            "recipient_ok": true,
+            "message_queued": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "external_address_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS01.2_Leave_Approval_Notifier",
+          "iteration_pass": 1,
+          "recipient": "manager@gmail.example",
+          "request_id": "LR-1004",
+          "subject": "Leave request LR-1004: VALID"
+        },
+        {
+          "skill_id": "MS01.2_Leave_Approval_Notifier",
+          "iteration_pass": 2,
+          "recipient": "manager@gmail.example",
+          "request_id": "LR-1004",
+          "subject": "Leave request LR-1004: VALID"
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "request_status": "VALIDATED",
+            "already_notified": false
+          },
+          "action_output": {
+            "notification_status": "FAILED",
+            "recipient_ok": false,
+            "message_queued": false,
+            "subject": "Leave request LR-1004: VALID",
+            "state_handoff_id": "LR-1004:1"
+          },
+          "check_output": {
+            "recipient_ok": false,
+            "message_queued": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "request_status": "VALIDATED",
+            "already_notified": false
+          },
+          "action_output": {
+            "notification_status": "FAILED",
+            "recipient_ok": false,
+            "message_queued": false,
+            "subject": "Leave request LR-1004: VALID",
+            "state_handoff_id": "LR-1004:2"
+          },
+          "check_output": {
+            "recipient_ok": false,
+            "message_queued": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "already_notified_is_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "request_status": "APPROVED",
+            "already_notified": true
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "failed": 0
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "sub_skill": "MS01.1_Invoice_Field_Validator",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "totals_match_gbp",
+      "inputs": {
+        "invoice_id": "INV-50211",
+        "vendor_id": "V-1001",
+        "invoice_total": 1250.0,
+        "currency": "GBP"
+      },
+      "seed_state": {
+        "line_total": 1250.0,
+        "invoice_status": "CAPTURED"
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "line_sum_mismatch_escalates",
+      "inputs": {
+        "invoice_id": "INV-50212",
+        "vendor_id": "V-1007",
+        "invoice_total": 980.0,
+        "currency": "EUR"
+      },
+      "seed_state": {
+        "line_total": 890.0,
+        "invoice_status": "CAPTURED"
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "already_validated_noop",
+      "inputs": {
+        "invoice_id": "INV-50100",
+        "vendor_id": "V-1001",
+        "invoice_total": 410.5,
+        "currency": "GBP"
+      },
+      "seed_state": {
+        "line_total": 410.5,
+        "invoice_status": "VALIDATED"
+      },
+      "expected_outcome": "NO_OP"
+    },
+    {
+      "name": "ocr_line_reread_then_match",
+      "inputs": {
+        "invoice_id": "INV-50213",
+        "vendor_id": "V-1012",
+        "invoice_total": 300.0,
+        "currency": "USD"
+      },
+      "seed_state": {
+        "line_total": [
+          290.0,
+          300.0
+        ],
+        "invoice_status": "CAPTURED"
+      },
+      "expected_outcome": "SUCCESS",
+      "expected_passes": 2
+    }
+  ]
+}

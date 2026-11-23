@@ -1,0 +1,44 @@
+[
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS01.1_Invoice_Field_Validator",
+    "certification_id": "e2d6f299-237c-7f2a-8b7e-69d51de84722",
+    "sha256": "789cb74cc03ec021ad8ce54a1f7d878e126b282e47712bf1c92d17204766e6d4"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS01.2_Duplicate_Invoice_Detector",
+    "certification_id": "f8b47cd5-e591-7687-8690-587f3fe8c661",
+    "sha256": "2bd72f6feb4e294722edf44488125b395cad8b47ba02d691de127af03b8ec85a"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS01.3_Vendor_Master_Matcher",
+    "certification_id": "a26f744a-542c-7c28-8e08-dab1cf03191c",
+    "sha256": "53ddda98fce43ee65f0a25e9ae88eb3ed0aba6e6729f74a224f40d191275502e"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS02.1_Three_Way_Match_Validator",
+    "certification_id": "35aa3e75-42f1-7f2e-8cd2-e9f89f33ee5b",
+    "sha256": "79fa7a3135187b2e0d0ac8eebbf304008dbc72837b23a4199592fd41a4f60904"
+  },
+  {
+    "level": "SUB_SKILL",
+    "subject": "MS02.2_Approval_Router",
+    "certification_id": "62fad9c3-ce49-7de9-8def-1976f967ba24",
+    "sha256": "5c2d611a76f9908b7140d4dc77f66d83d369e9be53b98b2b1d0bb0a6faf14803"
+  },
+  {
+    "level": "MACRO_SKILL",
+    "subject": "MS01_Invoice_Intake",
+    "certification_id": "34183ffc-5c38-70ab-89f3-9dd78ef170fd",
+    "sha256": "6bc34673a07d8ceaf5612e53cb59cee362e31a86f9386ab65522c46a7b234788"
+  },
+  {
+    "level": "MACRO_SKILL",
+    "subject": "MS02_Payment_Approval",
+    "certification_id": "fcb57a5d-555f-7527-8fe6-d5b3726ecd8e",
+    "sha256": "a9e09c0eb484cf6dae37ca6acd0248993a5694ceace11e33285559352a6e1e7c"
+  }
+]

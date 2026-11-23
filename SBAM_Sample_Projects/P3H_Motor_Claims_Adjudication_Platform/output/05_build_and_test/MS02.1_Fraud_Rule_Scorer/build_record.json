@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-1fb0aaad-1cf3-764d-8eb0-947c4091ecf7-1",
+  "sub_skill": "MS02.1_Fraud_Rule_Scorer",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "07149357413a0038ee0f2702196fae405fd0aba521ac932d5b83dc0cd9c34a36",
+  "manifest_hash": "sha256:fb097a4e30f1a62b6ff0900f3bc272d4a32456322a80813b0929b717518bded6"
+}

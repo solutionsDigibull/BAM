@@ -1,0 +1,234 @@
+{
+  "sandbox_run_id": "a7773764-082b-71e5-8b0d-a59fda93301a",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "f3747193059224d478fbd2f26fffc882d68c5ad324f6cc8151793d8c90ac6620",
+  "cases": [
+    {
+      "case": "verified_repairer_payment",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS04.1_Settlement_Payment_Instructor",
+          "claim_id": "CLM-240117",
+          "decision": "ISSUED",
+          "instruction_ref": "PAY-CLM-240117-REP",
+          "iteration_pass": 1
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "approved_payout": 2850.0,
+            "payee_verified": true,
+            "existing_instructions": 0
+          },
+          "action_output": {
+            "instruction_status": "ISSUED",
+            "payee_ok": true,
+            "amount_matches": true,
+            "instruction_ref": "PAY-CLM-240117-REP",
+            "state_handoff_id": "CLM-240117:1"
+          },
+          "check_output": {
+            "payee_ok": true,
+            "amount_matches": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "unverified_payee_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS04.1_Settlement_Payment_Instructor",
+          "claim_id": "CLM-240137",
+          "decision": "HELD",
+          "instruction_ref": "PAY-CLM-240137-CLA",
+          "iteration_pass": 1
+        },
+        {
+          "skill_id": "MS04.1_Settlement_Payment_Instructor",
+          "claim_id": "CLM-240137",
+          "decision": "HELD",
+          "instruction_ref": "PAY-CLM-240137-CLA",
+          "iteration_pass": 2
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "approved_payout": 1200.0,
+            "payee_verified": false,
+            "existing_instructions": 0
+          },
+          "action_output": {
+            "instruction_status": "HELD",
+            "payee_ok": false,
+            "amount_matches": true,
+            "instruction_ref": "PAY-CLM-240137-CLA",
+            "state_handoff_id": "CLM-240137:1"
+          },
+          "check_output": {
+            "payee_ok": false,
+            "amount_matches": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "approved_payout": 1200.0,
+            "payee_verified": false,
+            "existing_instructions": 0
+          },
+          "action_output": {
+            "instruction_status": "HELD",
+            "payee_ok": false,
+            "amount_matches": true,
+            "instruction_ref": "PAY-CLM-240137-CLA",
+            "state_handoff_id": "CLM-240137:2"
+          },
+          "check_output": {
+            "payee_ok": false,
+            "amount_matches": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "amount_mismatch_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS04.1_Settlement_Payment_Instructor",
+          "claim_id": "CLM-240138",
+          "decision": "HELD",
+          "instruction_ref": "PAY-CLM-240138-CLA",
+          "iteration_pass": 1
+        },
+        {
+          "skill_id": "MS04.1_Settlement_Payment_Instructor",
+          "claim_id": "CLM-240138",
+          "decision": "HELD",
+          "instruction_ref": "PAY-CLM-240138-CLA",
+          "iteration_pass": 2
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "approved_payout": 1650.0,
+            "payee_verified": true,
+            "existing_instructions": 0
+          },
+          "action_output": {
+            "instruction_status": "HELD",
+            "payee_ok": true,
+            "amount_matches": false,
+            "instruction_ref": "PAY-CLM-240138-CLA",
+            "state_handoff_id": "CLM-240138:1"
+          },
+          "check_output": {
+            "payee_ok": true,
+            "amount_matches": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "approved_payout": 1650.0,
+            "payee_verified": true,
+            "existing_instructions": 0
+          },
+          "action_output": {
+            "instruction_status": "HELD",
+            "payee_ok": true,
+            "amount_matches": false,
+            "instruction_ref": "PAY-CLM-240138-CLA",
+            "state_handoff_id": "CLM-240138:2"
+          },
+          "check_output": {
+            "payee_ok": true,
+            "amount_matches": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "already_instructed_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "approved_payout": 800.0,
+            "payee_verified": true,
+            "existing_instructions": 1
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  }
+}

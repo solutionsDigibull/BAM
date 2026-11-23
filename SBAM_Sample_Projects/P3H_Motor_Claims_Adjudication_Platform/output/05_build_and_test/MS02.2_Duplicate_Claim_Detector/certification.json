@@ -1,0 +1,18 @@
+{
+  "certification_id": "b101f9a3-f181-7724-8157-65b40fa75aa0",
+  "level": "SUB_SKILL",
+  "subject": "MS02.2_Duplicate_Claim_Detector",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "3e55f979688b43018af61f866c18579352d8c02db8e0a0eb859b0b4c682a44e4",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

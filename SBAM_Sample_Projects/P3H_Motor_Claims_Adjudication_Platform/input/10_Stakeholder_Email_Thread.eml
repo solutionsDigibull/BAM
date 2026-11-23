@@ -1,0 +1,39 @@
+From: Claims Finance <claims.finance@aurelia-mutual.example>
+To: FDE <fde.insurance@sbam.example>
+Subject: RE: Claims workflow - scope decisions
+Date: Fri, 13 Nov 2026 08:45:00 +0000
+Message-ID: <e3fba85a782044f7@mail.example>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+From finance: payment instructions only to verified payees and exactly once p=
+er claim - the Claims Core payments API rejects repeats with 409, so treat an=
+ existing instruction as done.
+
+-----Original Message-----
+From: SIU Lead <siu.lead@aurelia-mutual.example>
+To: Head of Claims <claims.head@aurelia-mutual.example>; FDE <fde.insurance@s=
+bam.example>
+Sent: 2026-11-12T13:30:00+00:00
+Subject: RE: Claims workflow - scope decisions
+
+Agree. Linked claims on the same vehicle within 14 days must be held for SIU,=
+ never auto-paid. And please make sure the claimant never receives a 'referre=
+d' status message.
+
+-----Original Message-----
+From: Head of Claims <claims.head@aurelia-mutual.example>
+To: FDE <fde.insurance@sbam.example>
+Sent: 2026-11-12T09:05:00+00:00
+Subject: Claims workflow - scope decisions
+
+Hi,
+
+After the workshop:
+- Keep bodily injury reserving out of scope.
+- Adjusters: max 35 open cases; if nobody fits after a few tries, the team ma=
+nager assigns.
+- Fraud: SIU threshold 60, new policies (<30 days) +25.
+
+Thanks

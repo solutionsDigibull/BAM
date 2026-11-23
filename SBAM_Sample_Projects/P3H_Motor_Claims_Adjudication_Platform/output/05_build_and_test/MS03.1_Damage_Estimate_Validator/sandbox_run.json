@@ -1,0 +1,259 @@
+{
+  "sandbox_run_id": "6cced71b-d401-79f2-884b-c944c89e490b",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "d165888d9093f530b68b42857f4788c66b63d9c638e762635a70395548fa471d",
+  "cases": [
+    {
+      "case": "repairable_within_rates",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.1_Damage_Estimate_Validator",
+          "claim_id": "CLM-240117",
+          "damage_ratio": 0.216,
+          "decision": "REPAIR",
+          "iteration_pass": 1
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "market_value": 14800.0,
+            "agreed_labour_rate": 52.0
+          },
+          "action_output": {
+            "estimate_status": "REPAIR",
+            "within_total_loss_ratio": true,
+            "labour_rate_ok": true,
+            "damage_ratio": 0.216,
+            "state_handoff_id": "CLM-240117:1"
+          },
+          "check_output": {
+            "within_total_loss_ratio": true,
+            "labour_rate_ok": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "total_loss_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 3,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.1_Damage_Estimate_Validator",
+          "claim_id": "CLM-240128",
+          "damage_ratio": 0.827,
+          "decision": "TOTAL_LOSS_REVIEW",
+          "iteration_pass": 1
+        },
+        {
+          "skill_id": "MS03.1_Damage_Estimate_Validator",
+          "claim_id": "CLM-240128",
+          "damage_ratio": 0.827,
+          "decision": "TOTAL_LOSS_REVIEW",
+          "iteration_pass": 2
+        },
+        {
+          "skill_id": "MS03.1_Damage_Estimate_Validator",
+          "claim_id": "CLM-240128",
+          "damage_ratio": 0.827,
+          "decision": "TOTAL_LOSS_REVIEW",
+          "iteration_pass": 3
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "market_value": 11000.0,
+            "agreed_labour_rate": 52.0
+          },
+          "action_output": {
+            "estimate_status": "TOTAL_LOSS_REVIEW",
+            "within_total_loss_ratio": false,
+            "labour_rate_ok": true,
+            "damage_ratio": 0.827,
+            "state_handoff_id": "CLM-240128:1"
+          },
+          "check_output": {
+            "within_total_loss_ratio": false,
+            "labour_rate_ok": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/3]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "market_value": 11000.0,
+            "agreed_labour_rate": 52.0
+          },
+          "action_output": {
+            "estimate_status": "TOTAL_LOSS_REVIEW",
+            "within_total_loss_ratio": false,
+            "labour_rate_ok": true,
+            "damage_ratio": 0.827,
+            "state_handoff_id": "CLM-240128:2"
+          },
+          "check_output": {
+            "within_total_loss_ratio": false,
+            "labour_rate_ok": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 3,
+          "ui_update": "Looping [Pass 3/3]",
+          "fresh_state": {
+            "prior_passes": 2,
+            "market_value": 11000.0,
+            "agreed_labour_rate": 52.0
+          },
+          "action_output": {
+            "estimate_status": "TOTAL_LOSS_REVIEW",
+            "within_total_loss_ratio": false,
+            "labour_rate_ok": true,
+            "damage_ratio": 0.827,
+            "state_handoff_id": "CLM-240128:3"
+          },
+          "check_output": {
+            "within_total_loss_ratio": false,
+            "labour_rate_ok": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "repairer_revises_rate_on_pass_2",
+      "expected": "SUCCESS",
+      "expected_passes": 2,
+      "actual": "SUCCESS",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.1_Damage_Estimate_Validator",
+          "claim_id": "CLM-240129",
+          "damage_ratio": 0.245,
+          "decision": "RATE_DISPUTE",
+          "iteration_pass": 1
+        },
+        {
+          "skill_id": "MS03.1_Damage_Estimate_Validator",
+          "claim_id": "CLM-240129",
+          "damage_ratio": 0.245,
+          "decision": "REPAIR",
+          "iteration_pass": 2
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "market_value": 9800.0,
+            "agreed_labour_rate": 48.0
+          },
+          "action_output": {
+            "estimate_status": "RATE_DISPUTE",
+            "within_total_loss_ratio": true,
+            "labour_rate_ok": false,
+            "damage_ratio": 0.245,
+            "state_handoff_id": "CLM-240129:1"
+          },
+          "check_output": {
+            "within_total_loss_ratio": true,
+            "labour_rate_ok": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/3]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "market_value": 9800.0,
+            "agreed_labour_rate": 52.0
+          },
+          "action_output": {
+            "estimate_status": "REPAIR",
+            "within_total_loss_ratio": true,
+            "labour_rate_ok": true,
+            "damage_ratio": 0.245,
+            "state_handoff_id": "CLM-240129:2"
+          },
+          "check_output": {
+            "within_total_loss_ratio": true,
+            "labour_rate_ok": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "no_valuation_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "market_value": null,
+            "agreed_labour_rate": 52.0
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  }
+}

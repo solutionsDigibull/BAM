@@ -1,0 +1,352 @@
+{
+  "skill_metadata": {
+    "macro_category": "MS01_Invoice_Intake",
+    "skill_id": "MS01.2_Duplicate_Invoice_Detector",
+    "skill_name": "Duplicate Invoice Detector",
+    "skill_type": "Deterministic_Loopy_MCP",
+    "reusable": true,
+    "version": "1.0.0",
+    "status": "APPROVED",
+    "owner": "Meridian Freight Ltd - Accounts payable and procure-to-pay",
+    "created_at": "2026-11-12T14:05:00Z",
+    "updated_at": "2026-11-12T17:20:00Z"
+  },
+  "isatvon_definition": {
+    "i_instructions": "Triggered by an invoice passes field validation. Action: Search posted and pending invoices for the same supplier, invoice number and amount. Check: Verify the duplicate search completed and no matching invoice exists. Bound: Allow up to 2 search passes, then block the invoice for manual review.",
+    "s_source": {
+      "required_inputs": [
+        "invoice_id",
+        "vendor_id",
+        "invoice_number"
+      ],
+      "fresh_state_parameters": [
+        "prior_passes",
+        "duplicate_count",
+        "invoice_status"
+      ]
+    },
+    "a_automation": {
+      "orchestration_layer": "BuLLM_DMR",
+      "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+      "action_step": "Count invoices with the same vendor and normalised invoice number, excluding this invoice.",
+      "acceptance_check": "Programmatically evaluate search_completed == True AND is_duplicate == False.",
+      "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices"
+    },
+    "t_tech_stack": {
+      "execution_layer": "FastMCP",
+      "action_tool": "detect_duplicate_invoice",
+      "fixed_check_tool": "verify_duplicate_search"
+    },
+    "v_variables": {
+      "max_iterations": 2,
+      "success_gate": "search_completed == True AND is_duplicate == False",
+      "no_op_condition": "invoice_status == 'PAID'",
+      "escalation_condition": "is_duplicate == True OR prior_passes >= max_iterations",
+      "budget_limit": "3000ms timeout per search cycle",
+      "tables": [
+        "invoices",
+        "duplicate_check_handoff"
+      ]
+    },
+    "o_outcome": {
+      "json_schema": {
+        "duplicate_status": [
+          "UNIQUE",
+          "DUPLICATE"
+        ],
+        "is_duplicate": "boolean",
+        "search_completed": "boolean",
+        "matches": "integer"
+      },
+      "state_handoff_file": {
+        "table": "duplicate_check_handoff",
+        "mode": "append_only",
+        "required_fields": [
+          "iteration_pass",
+          "invoice_id",
+          "matches",
+          "decision"
+        ],
+        "description": "Append one row per pass: iteration_pass, invoice_id, matches, decision."
+      },
+      "success_criteria": "Verify the duplicate search completed and no matching invoice exists within 2 passes"
+    },
+    "n_notification": {
+      "ui_updates": [
+        "Status: Checking for duplicates -> Looping [Pass 1/2]",
+        "Status: Invoice is unique",
+        "Status: Escalated - possible duplicate blocked"
+      ],
+      "database_updates": [
+        "Set invoices.status to DUPLICATE_HOLD when a match is found"
+      ],
+      "alerts": [
+        "Alert AP team lead and internal audit on a suspected duplicate"
+      ],
+      "next": "MS01.3_Vendor_Master_Matcher"
+    }
+  },
+  "srim_runtime_definition": {
+    "orchestration": {
+      "router": "Dify_Dynamic_Master_Router",
+      "trigger": "HTTP_POST_Payload_plus_Variables"
+    },
+    "execution": {
+      "engine": "FastMCP_Execution_Engine"
+    },
+    "gateway": {
+      "route_via": "MCP_Jungle_Gateway_Reverse_Proxy"
+    },
+    "persistence": {
+      "database": "PostgreSQL_Database_State_Config",
+      "table": "invoices, duplicate_check_handoff",
+      "action": "Execute_SQL_Queries_via_Postgres_MCP"
+    },
+    "audit": {
+      "telemetry": "PostgreSQL_Audit_Logs"
+    },
+    "ui": {
+      "target": "SRIM_UI_Canvas",
+      "method": "Embedded_iFrames_Widgets"
+    }
+  },
+  "contracts": {
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "vendor_id": {
+          "type": "string"
+        },
+        "invoice_number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "vendor_id",
+        "invoice_number"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "duplicate_status": {
+          "type": "string",
+          "enum": [
+            "UNIQUE",
+            "DUPLICATE"
+          ]
+        },
+        "is_duplicate": {
+          "type": "boolean"
+        },
+        "search_completed": {
+          "type": "boolean"
+        },
+        "matches": {
+          "type": "integer"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "governance": {
+    "deterministic_hash": "sha256:05776734a8e462bd01ac11edd77fe9e83ab2101d2042d8f4f1a7389c5e480919",
+    "lifecycle": {
+      "state": "APPROVED",
+      "approval_required_for_change": true,
+      "immutable_after_approval": true
+    },
+    "versioning": {
+      "major": 1,
+      "minor": 0,
+      "patch": 0
+    }
+  },
+  "sbam_build_record": {
+    "isatvon_framework_version": "1.4",
+    "isatvon_detail": {
+      "i_instructions": {
+        "statement": "Triggered by an invoice passes field validation. Action: Search posted and pending invoices for the same supplier, invoice number and amount. Check: Verify the duplicate search completed and no matching invoice exists. Bound: Allow up to 2 search passes, then block the invoice for manual review.",
+        "trigger": "An invoice passes field validation",
+        "action": "Search posted and pending invoices for the same supplier, invoice number and amount",
+        "check": "Verify the duplicate search completed and no matching invoice exists",
+        "bound": "Allow up to 2 search passes, then block the invoice for manual review",
+        "user_role": {
+          "level": "AP clerk / finance approver",
+          "persona": "Accounts payable team member or budget holder",
+          "authority": "May approve invoices up to their delegated limit"
+        },
+        "task": {
+          "goal": "No invoice is paid twice",
+          "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+          "steps": [
+            "Trigger: An invoice passes field validation",
+            "Action Step: Count invoices with the same vendor and normalised invoice number, excluding this invoice.",
+            "Fixed Check: Programmatically evaluate search_completed == True AND is_duplicate == False.",
+            "Loop or Resolve: up to 2 passes, then success or escalation"
+          ]
+        },
+        "context": {
+          "background": "Meridian's AP team of 6 processes about 4,200 supplier invoices a month across 3 entities. 11% are paid late, and two duplicate payments (GBP 38k) were found in the last audit.",
+          "topic": "Accounts payable and procure-to-pay",
+          "history": "The 2025 external audit flagged weak duplicate controls and approvals done by email."
+        }
+      },
+      "s_source": {
+        "required_inputs": [
+          "invoice_id",
+          "vendor_id",
+          "invoice_number"
+        ],
+        "fresh_state_parameters": [
+          "prior_passes",
+          "duplicate_count",
+          "invoice_status"
+        ]
+      },
+      "a_automation": {
+        "orchestration_layer": "BuLLM_DMR",
+        "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+        "action_step": "Count invoices with the same vendor and normalised invoice number, excluding this invoice.",
+        "acceptance_check": "Programmatically evaluate search_completed == True AND is_duplicate == False.",
+        "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices"
+      },
+      "t_tech_stack": {
+        "execution_layer": "FastMCP",
+        "action_tool": "detect_duplicate_invoice",
+        "fixed_check_tool": "verify_duplicate_search",
+        "gateway_routing": "MCP_Jungle_Gateway",
+        "libraries": [
+          {
+            "package": "fastmcp",
+            "version_constraint": ">=2.0"
+          },
+          {
+            "package": "psycopg",
+            "version_constraint": ">=3.2"
+          }
+        ]
+      },
+      "v_variables": {
+        "max_iterations": 2,
+        "success_gate": "search_completed == True AND is_duplicate == False",
+        "no_op_condition": "invoice_status == 'PAID'",
+        "escalation_condition": "is_duplicate == True OR prior_passes >= max_iterations",
+        "budget_limit": "3000ms timeout per search cycle",
+        "tables": [
+          "invoices",
+          "duplicate_check_handoff"
+        ],
+        "parameters": [],
+        "secrets": [
+          "ERP_API_TOKEN",
+          "BANK_VERIFY_API_KEY"
+        ]
+      },
+      "o_outcome": {
+        "json_schema": {
+          "duplicate_status": [
+            "UNIQUE",
+            "DUPLICATE"
+          ],
+          "is_duplicate": "boolean",
+          "search_completed": "boolean",
+          "matches": "integer"
+        },
+        "state_handoff_file": {
+          "table": "duplicate_check_handoff",
+          "mode": "append_only",
+          "required_fields": [
+            "iteration_pass",
+            "invoice_id",
+            "matches",
+            "decision"
+          ],
+          "description": "Append one row per pass: iteration_pass, invoice_id, matches, decision."
+        },
+        "success_criteria": "Verify the duplicate search completed and no matching invoice exists within 2 passes"
+      },
+      "n_notification": {
+        "ui_updates": [
+          "Status: Checking for duplicates -> Looping [Pass 1/2]",
+          "Status: Invoice is unique",
+          "Status: Escalated - possible duplicate blocked"
+        ],
+        "database_updates": [
+          "Set invoices.status to DUPLICATE_HOLD when a match is found"
+        ],
+        "alerts": [
+          "Alert AP team lead and internal audit on a suspected duplicate"
+        ],
+        "next": "MS01.3_Vendor_Master_Matcher"
+      }
+    },
+    "ids": {
+      "tenant_id": "tnt-meridian",
+      "project_id": "prj-p2m-ap",
+      "workflow_id": "wf-p2m-001",
+      "sub_skill_id": "efc906b3-4026-7789-8f08-1b283801c0eb"
+    },
+    "provenance": {
+      "sow_version_id": "72f09fb6-289d-71e4-8668-0460b58c0c6f",
+      "sow_sha256": "26dded012184be9f1c1a5936d2ecbedc67a3e74b74ac659092bf066fbbcb2751",
+      "approved_at": "2026-11-12T14:05:00Z",
+      "approved_by": "fde.finance@sbam.example",
+      "knowledge_version_id": "070f3593-1491-7c35-84ce-085eeb7e943f",
+      "okf_sha256": "23b96f7c3ce22d98d576aff3de2eee45e06f7029965bec53b0d9835e20f2526b",
+      "master_snapshot_sha256": "e76b854dc33e97c92e99f6a90e68dcc304a8c6750824ca54ca96df4863520abc",
+      "sow_refs": [
+        "SOW-4.1",
+        "SOW-5.1.2"
+      ]
+    },
+    "build": {
+      "template": {
+        "name": "fastmcp-loopy",
+        "version": "1.0.1",
+        "sha256": "8be343759f19c941ab5043419e489e9d0dc854ac47fc65d8363b547ce85076af"
+      },
+      "runtime_image_digest": "sha256:6b85d13618a2308ec179aeb31be7465f3e75c24271a879ae156b1d92d387b3b0",
+      "libraries": [
+        {
+          "package": "fastmcp",
+          "version_constraint": ">=2.0"
+        },
+        {
+          "package": "psycopg",
+          "version_constraint": ">=3.2"
+        }
+      ],
+      "schema_sql_sha256": "4412fe18fcc228ac0830bda0223781095eb6ac3257ac69e90e5d0e1a83ae1b10"
+    },
+    "evidence": {
+      "code_attempt_id": "7db44f1d-d32a-7aeb-807a-2d7636b26013",
+      "bundle_sha256": "2bd72f6feb4e294722edf44488125b395cad8b47ba02d691de127af03b8ec85a",
+      "gates": [
+        "AST",
+        "RUFF",
+        "BLACK",
+        "MYPY",
+        "BANDIT",
+        "IMPORT_RESOLUTION",
+        "CLAMAV",
+        "LOOP_SCENARIOS"
+      ],
+      "test_run_id": "f39b47bc-2be2-7b5a-8a58-414d832bcfaf",
+      "sandbox_run_id": "f2d10393-7861-7bd4-8d8b-eac5a8b598fc",
+      "passed_cases": 3
+    },
+    "certification": {
+      "state": "CERTIFIED",
+      "certified_at": "2026-11-12T17:20:00Z",
+      "reused_from": null
+    }
+  }
+}

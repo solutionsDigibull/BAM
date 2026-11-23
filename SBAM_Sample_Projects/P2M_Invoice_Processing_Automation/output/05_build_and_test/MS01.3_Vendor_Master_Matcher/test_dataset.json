@@ -1,0 +1,49 @@
+{
+  "sub_skill": "MS01.3_Vendor_Master_Matcher",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "active_verified_vendor",
+      "inputs": {
+        "invoice_id": "INV-50211",
+        "vendor_tax_id": "GB123456789",
+        "vendor_name": "Northgate Tyres Ltd"
+      },
+      "seed_state": {
+        "master_vendor_id": "V-1001",
+        "master_status": "ACTIVE",
+        "bank_verified_days": 120
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "stale_bank_details_escalate",
+      "inputs": {
+        "invoice_id": "INV-50215",
+        "vendor_tax_id": "GB987654321",
+        "vendor_name": "Harbour Diesel Supplies"
+      },
+      "seed_state": {
+        "master_vendor_id": "V-1009",
+        "master_status": "ACTIVE",
+        "bank_verified_days": 512
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "unknown_vendor_noop",
+      "inputs": {
+        "invoice_id": "INV-50216",
+        "vendor_tax_id": "GB000000000",
+        "vendor_name": "Unknown Co"
+      },
+      "seed_state": {
+        "master_vendor_id": null,
+        "master_status": null,
+        "bank_verified_days": null
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

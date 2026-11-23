@@ -1,0 +1,197 @@
+{
+  "sandbox_run_id": "2d675dec-dbfb-7217-810a-17c014b6b12c",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "63c3dbc920e146e779590b7f3ae61d3149b2d3c0c40d12ad44dd79b35e60a85b",
+  "cases": [
+    {
+      "case": "low_risk_claim",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.1_Fraud_Rule_Scorer",
+          "claim_id": "CLM-240117",
+          "decision": "LOW",
+          "fraud_score": 10,
+          "iteration_pass": 1
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "triggered_weight": 10,
+            "rules_pending": 0
+          },
+          "action_output": {
+            "fraud_band": "LOW",
+            "fraud_score": 10,
+            "rules_evaluated": true,
+            "below_threshold": true,
+            "state_handoff_id": "CLM-240117:1"
+          },
+          "check_output": {
+            "rules_evaluated": true,
+            "below_threshold": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "new_policy_plus_hits_referred",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.1_Fraud_Rule_Scorer",
+          "claim_id": "CLM-240123",
+          "decision": "HIGH",
+          "fraud_score": 65,
+          "iteration_pass": 1
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "triggered_weight": 40,
+            "rules_pending": 0
+          },
+          "action_output": {
+            "fraud_band": "HIGH",
+            "fraud_score": 65,
+            "rules_evaluated": true,
+            "below_threshold": false,
+            "state_handoff_id": "CLM-240123:1"
+          },
+          "check_output": {
+            "rules_evaluated": true,
+            "below_threshold": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "bureau_rules_complete_on_pass_2",
+      "expected": "SUCCESS",
+      "expected_passes": 2,
+      "actual": "SUCCESS",
+      "passes": 2,
+      "handoff_rows": [
+        {
+          "skill_id": "MS02.1_Fraud_Rule_Scorer",
+          "claim_id": "CLM-240124",
+          "decision": "LOW",
+          "fraud_score": 15,
+          "iteration_pass": 1
+        },
+        {
+          "skill_id": "MS02.1_Fraud_Rule_Scorer",
+          "claim_id": "CLM-240124",
+          "decision": "LOW",
+          "fraud_score": 15,
+          "iteration_pass": 2
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/2]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "triggered_weight": 15,
+            "rules_pending": 2
+          },
+          "action_output": {
+            "fraud_band": "LOW",
+            "fraud_score": 15,
+            "rules_evaluated": false,
+            "below_threshold": true,
+            "state_handoff_id": "CLM-240124:1"
+          },
+          "check_output": {
+            "rules_evaluated": false,
+            "below_threshold": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/2]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "triggered_weight": 15,
+            "rules_pending": 0
+          },
+          "action_output": {
+            "fraud_band": "LOW",
+            "fraud_score": 15,
+            "rules_evaluated": true,
+            "below_threshold": true,
+            "state_handoff_id": "CLM-240124:2"
+          },
+          "check_output": {
+            "rules_evaluated": true,
+            "below_threshold": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "zero_amount_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "triggered_weight": 0,
+            "rules_pending": 0
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  }
+}

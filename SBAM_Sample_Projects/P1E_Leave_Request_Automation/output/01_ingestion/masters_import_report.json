@@ -1,0 +1,23 @@
+{
+  "endpoint": "POST /api/v1/admin/masters/import (Admin portal, before the FDE starts)",
+  "file": "Admin_Masters_Brightleaf_Masters_0.3.xlsx",
+  "sha256": "4e744396780e2cb01a32c2bbe6c1b66ea0282d02ffef8b9ef7b0a8f422ea44c3",
+  "structure": "Masters 0.3 (ADR 0029) - same columns as 'BuLLMind - BAM - Admin Master Tabs 0.2'",
+  "checks": {
+    "structure": "PASS (sbam_contracts.masters_workbook.validate_structure, run locally)",
+    "rows": "PASS (sbam_contracts.masters_workbook.parse_workbook, run locally)",
+    "filetype_frozen_43": "PASS",
+    "clamav": "simulated"
+  },
+  "rows_per_master": {
+    "ORGANIZATION": 3,
+    "RULES": 4,
+    "AGENTS": 2,
+    "SKILLS": 2,
+    "TOOLING": 4,
+    "FILETYPE": 43
+  },
+  "mode": "upsert",
+  "applied": "would apply in SBAM (DB write not run here)",
+  "snapshot": "knowledge build reads these entries as masters.jsonl (master_snapshot_sha256)"
+}

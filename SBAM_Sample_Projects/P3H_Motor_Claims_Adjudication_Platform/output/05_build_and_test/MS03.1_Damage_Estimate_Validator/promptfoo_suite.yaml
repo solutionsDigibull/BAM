@@ -1,0 +1,65 @@
+description: SBAM loop scenarios for MS03.1_Damage_Estimate_Validator
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: repairable_within_rates
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      estimate_amount: 3200.0
+      labour_rate: 52.0
+    seed_state:
+      market_value: 14800.0
+      agreed_labour_rate: 52.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: total_loss_escalates
+  vars:
+    inputs:
+      claim_id: CLM-240128
+      estimate_amount: 9100.0
+      labour_rate: 50.0
+    seed_state:
+      market_value: 11000.0
+      agreed_labour_rate: 52.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: repairer_revises_rate_on_pass_2
+  vars:
+    inputs:
+      claim_id: CLM-240129
+      estimate_amount: 2400.0
+      labour_rate: 54.0
+    seed_state:
+      market_value: 9800.0
+      agreed_labour_rate:
+      - 48.0
+      - 52.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+  - type: javascript
+    value: output.passes === 2
+- description: no_valuation_noop
+  vars:
+    inputs:
+      claim_id: CLM-240130
+      estimate_amount: 1500.0
+      labour_rate: 50.0
+    seed_state:
+      market_value: null
+      agreed_labour_rate: 52.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

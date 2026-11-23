@@ -1,0 +1,733 @@
+{
+  "workflow_id": "wf-p2m-001",
+  "isatvon_framework_version": "1.4",
+  "macro_skills": [
+    {
+      "macro_category": "MS01_Invoice_Intake",
+      "name": "Invoice Intake",
+      "description": "Validates captured invoice data, blocks duplicates and matches the supplier to the vendor master.",
+      "order": 1,
+      "sow_refs": [
+        "SOW-4.1"
+      ],
+      "agent_ref": "AG-FIN-01",
+      "sub_skills": [
+        {
+          "skill_id": "MS01.1_Invoice_Field_Validator",
+          "skill_name": "Invoice Field Validator",
+          "skill_ref": "SK-AP-VALIDATE-01",
+          "rule_refs": [
+            "RULE-AP-001"
+          ],
+          "sow_refs": [
+            "SOW-5.1.1"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by an invoice is captured from the AP mailbox or EDI feed. Action: Recalculate the invoice total from its lines and check the mandatory fields. Check: Verify the header total equals the line sum within tolerance and the currency is allowed. Bound: Allow up to 3 validation passes, then route to the AP exceptions queue.",
+              "trigger": "An invoice is captured from the AP mailbox or EDI feed",
+              "action": "Recalculate the invoice total from its lines and check the mandatory fields",
+              "check": "Verify the header total equals the line sum within tolerance and the currency is allowed",
+              "bound": "Allow up to 3 validation passes, then route to the AP exceptions queue",
+              "user_role": {
+                "level": "AP clerk / finance approver",
+                "persona": "Accounts payable team member or budget holder",
+                "authority": "May approve invoices up to their delegated limit"
+              },
+              "task": {
+                "goal": "Only arithmetically correct, complete invoices enter the approval flow",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: An invoice is captured from the AP mailbox or EDI feed",
+                  "Action Step: Sum the stored invoice lines, compare with the header total and check currency and mandatory fields.",
+                  "Fixed Check: Programmatically evaluate totals_match == True AND currency_ok == True.",
+                  "Loop or Resolve: up to 3 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Meridian's AP team of 6 processes about 4,200 supplier invoices a month across 3 entities. 11% are paid late, and two duplicate payments (GBP 38k) were found in the last audit.",
+                "topic": "Accounts payable and procure-to-pay",
+                "history": "The 2025 external audit flagged weak duplicate controls and approvals done by email."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "invoice_id",
+                "vendor_id",
+                "invoice_total",
+                "currency"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "line_total",
+                "invoice_status"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Sum the stored invoice lines, compare with the header total and check currency and mandatory fields.",
+              "acceptance_check": "Programmatically evaluate totals_match == True AND currency_ok == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices, invoice_lines"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "validate_invoice_fields",
+              "fixed_check_tool": "verify_invoice_totals",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 3,
+              "success_gate": "totals_match == True AND currency_ok == True",
+              "no_op_condition": "invoice_status == 'VALIDATED'",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "4000ms timeout per validation cycle",
+              "tables": [
+                "invoices",
+                "invoice_lines",
+                "invoice_intake_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "total_tolerance",
+                  "type": "number",
+                  "value": 0.01
+                }
+              ],
+              "secrets": [
+                "ERP_API_TOKEN",
+                "BANK_VERIFY_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "intake_status": [
+                  "VALID",
+                  "EXCEPTION"
+                ],
+                "totals_match": "boolean",
+                "currency_ok": "boolean",
+                "difference": "number"
+              },
+              "state_handoff_file": {
+                "table": "invoice_intake_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "invoice_id",
+                  "difference",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, invoice_id, difference, decision."
+              },
+              "success_criteria": "Verify the header total equals the line sum within tolerance and the currency is allowed within 3 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Validating invoice -> Looping [Pass 1/3]",
+                "Status: Invoice fields VALID",
+                "Status: Escalated - AP exceptions queue"
+              ],
+              "database_updates": [
+                "Set invoices.status to VALIDATED or EXCEPTION"
+              ],
+              "alerts": [
+                "Notify AP team lead when an invoice is escalated to exceptions"
+              ],
+              "next": "MS01.2_Duplicate_Invoice_Detector"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS01.2_Duplicate_Invoice_Detector",
+          "skill_name": "Duplicate Invoice Detector",
+          "skill_ref": "SK-AP-DUP-01",
+          "rule_refs": [
+            "RULE-AP-002"
+          ],
+          "sow_refs": [
+            "SOW-5.1.2"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by an invoice passes field validation. Action: Search posted and pending invoices for the same supplier, invoice number and amount. Check: Verify the duplicate search completed and no matching invoice exists. Bound: Allow up to 2 search passes, then block the invoice for manual review.",
+              "trigger": "An invoice passes field validation",
+              "action": "Search posted and pending invoices for the same supplier, invoice number and amount",
+              "check": "Verify the duplicate search completed and no matching invoice exists",
+              "bound": "Allow up to 2 search passes, then block the invoice for manual review",
+              "user_role": {
+                "level": "AP clerk / finance approver",
+                "persona": "Accounts payable team member or budget holder",
+                "authority": "May approve invoices up to their delegated limit"
+              },
+              "task": {
+                "goal": "No invoice is paid twice",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: An invoice passes field validation",
+                  "Action Step: Count invoices with the same vendor and normalised invoice number, excluding this invoice.",
+                  "Fixed Check: Programmatically evaluate search_completed == True AND is_duplicate == False.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Meridian's AP team of 6 processes about 4,200 supplier invoices a month across 3 entities. 11% are paid late, and two duplicate payments (GBP 38k) were found in the last audit.",
+                "topic": "Accounts payable and procure-to-pay",
+                "history": "The 2025 external audit flagged weak duplicate controls and approvals done by email."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "invoice_id",
+                "vendor_id",
+                "invoice_number"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "duplicate_count",
+                "invoice_status"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Count invoices with the same vendor and normalised invoice number, excluding this invoice.",
+              "acceptance_check": "Programmatically evaluate search_completed == True AND is_duplicate == False.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "detect_duplicate_invoice",
+              "fixed_check_tool": "verify_duplicate_search",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "search_completed == True AND is_duplicate == False",
+              "no_op_condition": "invoice_status == 'PAID'",
+              "escalation_condition": "is_duplicate == True OR prior_passes >= max_iterations",
+              "budget_limit": "3000ms timeout per search cycle",
+              "tables": [
+                "invoices",
+                "duplicate_check_handoff"
+              ],
+              "parameters": [],
+              "secrets": [
+                "ERP_API_TOKEN",
+                "BANK_VERIFY_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "duplicate_status": [
+                  "UNIQUE",
+                  "DUPLICATE"
+                ],
+                "is_duplicate": "boolean",
+                "search_completed": "boolean",
+                "matches": "integer"
+              },
+              "state_handoff_file": {
+                "table": "duplicate_check_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "invoice_id",
+                  "matches",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, invoice_id, matches, decision."
+              },
+              "success_criteria": "Verify the duplicate search completed and no matching invoice exists within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Checking for duplicates -> Looping [Pass 1/2]",
+                "Status: Invoice is unique",
+                "Status: Escalated - possible duplicate blocked"
+              ],
+              "database_updates": [
+                "Set invoices.status to DUPLICATE_HOLD when a match is found"
+              ],
+              "alerts": [
+                "Alert AP team lead and internal audit on a suspected duplicate"
+              ],
+              "next": "MS01.3_Vendor_Master_Matcher"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS01.3_Vendor_Master_Matcher",
+          "skill_name": "Vendor Master Matcher",
+          "skill_ref": "SK-AP-VENDOR-01",
+          "rule_refs": [
+            "RULE-AP-003"
+          ],
+          "sow_refs": [
+            "SOW-5.1.3"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a unique invoice is ready for supplier matching. Action: Match the supplier tax id on the invoice to an active vendor master record. Check: Verify the vendor is active and its bank details were verified in the last 365 days. Bound: Allow up to 2 matching passes, then send to vendor-master maintenance.",
+              "trigger": "A unique invoice is ready for supplier matching",
+              "action": "Match the supplier tax id on the invoice to an active vendor master record",
+              "check": "Verify the vendor is active and its bank details were verified in the last 365 days",
+              "bound": "Allow up to 2 matching passes, then send to vendor-master maintenance",
+              "user_role": {
+                "level": "AP clerk / finance approver",
+                "persona": "Accounts payable team member or budget holder",
+                "authority": "May approve invoices up to their delegated limit"
+              },
+              "task": {
+                "goal": "Payments only go to active vendors with verified bank details",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A unique invoice is ready for supplier matching",
+                  "Action Step: Look up the vendor master by tax id and read status and bank verification date.",
+                  "Fixed Check: Programmatically evaluate vendor_active == True AND bank_verified == True.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Meridian's AP team of 6 processes about 4,200 supplier invoices a month across 3 entities. 11% are paid late, and two duplicate payments (GBP 38k) were found in the last audit.",
+                "topic": "Accounts payable and procure-to-pay",
+                "history": "The 2025 external audit flagged weak duplicate controls and approvals done by email."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "invoice_id",
+                "vendor_tax_id",
+                "vendor_name"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "master_vendor_id",
+                "master_status",
+                "bank_verified_days"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Look up the vendor master by tax id and read status and bank verification date.",
+              "acceptance_check": "Programmatically evaluate vendor_active == True AND bank_verified == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in vendors, invoices"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "match_vendor_master",
+              "fixed_check_tool": "verify_vendor_status",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "vendor_active == True AND bank_verified == True",
+              "no_op_condition": "master_vendor_id is None",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "3000ms timeout per matching cycle",
+              "tables": [
+                "vendors",
+                "invoices",
+                "vendor_match_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "bank_verification_max_days",
+                  "type": "integer",
+                  "value": 365
+                }
+              ],
+              "secrets": [
+                "ERP_API_TOKEN",
+                "BANK_VERIFY_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "match_status": [
+                  "MATCHED",
+                  "UNMATCHED"
+                ],
+                "vendor_active": "boolean",
+                "bank_verified": "boolean",
+                "matched_vendor_id": "string"
+              },
+              "state_handoff_file": {
+                "table": "vendor_match_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "invoice_id",
+                  "matched_vendor_id",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, invoice_id, matched_vendor_id, decision."
+              },
+              "success_criteria": "Verify the vendor is active and its bank details were verified in the last 365 days within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Matching vendor -> Looping [Pass 1/2]",
+                "Status: Vendor matched and verified",
+                "Status: Escalated - vendor master maintenance"
+              ],
+              "database_updates": [
+                "Set invoices.vendor_id to the matched master vendor"
+              ],
+              "alerts": [
+                "Notify vendor-master team when bank details are stale"
+              ],
+              "next": "MS02.1_Three_Way_Match_Validator"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        }
+      ]
+    },
+    {
+      "macro_category": "MS02_Payment_Approval",
+      "name": "Payment Approval",
+      "description": "Three-way matches invoices to purchase orders and goods receipts, then routes them to the right approver.",
+      "order": 2,
+      "sow_refs": [
+        "SOW-4.2"
+      ],
+      "agent_ref": "AG-FIN-02",
+      "sub_skills": [
+        {
+          "skill_id": "MS02.1_Three_Way_Match_Validator",
+          "skill_name": "Three-Way Match Validator",
+          "skill_ref": "SK-AP-3WAY-01",
+          "rule_refs": [
+            "RULE-AP-004"
+          ],
+          "sow_refs": [
+            "SOW-5.2.1"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a matched invoice references a purchase order. Action: Compare invoice amount with PO amount and goods-received amount. Check: Verify both variances are within the price tolerance. Bound: Allow up to 3 match passes (late goods receipts), then escalate to procurement.",
+              "trigger": "A matched invoice references a purchase order",
+              "action": "Compare invoice amount with PO amount and goods-received amount",
+              "check": "Verify both variances are within the price tolerance",
+              "bound": "Allow up to 3 match passes (late goods receipts), then escalate to procurement",
+              "user_role": {
+                "level": "AP clerk / finance approver",
+                "persona": "Accounts payable team member or budget holder",
+                "authority": "May approve invoices up to their delegated limit"
+              },
+              "task": {
+                "goal": "Only invoices backed by a PO and a goods receipt are approved",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A matched invoice references a purchase order",
+                  "Action Step: Read PO and goods-received totals and compute percentage variance against the invoice.",
+                  "Fixed Check: Programmatically evaluate po_match == True AND receipt_match == True.",
+                  "Loop or Resolve: up to 3 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Meridian's AP team of 6 processes about 4,200 supplier invoices a month across 3 entities. 11% are paid late, and two duplicate payments (GBP 38k) were found in the last audit.",
+                "topic": "Accounts payable and procure-to-pay",
+                "history": "The 2025 external audit flagged weak duplicate controls and approvals done by email."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "invoice_id",
+                "po_number"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "invoice_amount",
+                "po_amount",
+                "received_amount"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Read PO and goods-received totals and compute percentage variance against the invoice.",
+              "acceptance_check": "Programmatically evaluate po_match == True AND receipt_match == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices, purchase_orders, goods_receipts"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "validate_three_way_match",
+              "fixed_check_tool": "verify_match_tolerance",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 3,
+              "success_gate": "po_match == True AND receipt_match == True",
+              "no_op_condition": "po_amount is None",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "5000ms timeout per match cycle",
+              "tables": [
+                "invoices",
+                "purchase_orders",
+                "goods_receipts",
+                "three_way_match_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "price_tolerance_pct",
+                  "type": "number",
+                  "value": 2.0
+                }
+              ],
+              "secrets": [
+                "ERP_API_TOKEN",
+                "BANK_VERIFY_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "match_status": [
+                  "MATCHED",
+                  "VARIANCE"
+                ],
+                "po_match": "boolean",
+                "receipt_match": "boolean",
+                "variance_pct": "number"
+              },
+              "state_handoff_file": {
+                "table": "three_way_match_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "invoice_id",
+                  "variance_pct",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, invoice_id, variance_pct, decision."
+              },
+              "success_criteria": "Verify both variances are within the price tolerance within 3 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Three-way matching -> Looping [Pass 1/3]",
+                "Status: Invoice matched to PO and receipt",
+                "Status: Escalated - procurement variance review"
+              ],
+              "database_updates": [
+                "Set invoices.status to MATCHED or VARIANCE"
+              ],
+              "alerts": [
+                "Notify procurement when variance exceeds tolerance"
+              ],
+              "next": "MS02.2_Approval_Router"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS02.2_Approval_Router",
+          "skill_name": "Approval Router",
+          "skill_ref": "SK-AP-ROUTE-01",
+          "rule_refs": [
+            "RULE-AP-005",
+            "RULE-AP-006"
+          ],
+          "sow_refs": [
+            "SOW-5.2.2"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by an invoice is three-way matched. Action: Pick the approver role from the delegation-of-authority matrix and assign the task. Check: Verify the assigned approver's limit covers the invoice and the approver is not the requester. Bound: Allow up to 2 routing passes, then route to the Finance Director.",
+              "trigger": "An invoice is three-way matched",
+              "action": "Pick the approver role from the delegation-of-authority matrix and assign the task",
+              "check": "Verify the assigned approver's limit covers the invoice and the approver is not the requester",
+              "bound": "Allow up to 2 routing passes, then route to the Finance Director",
+              "user_role": {
+                "level": "AP clerk / finance approver",
+                "persona": "Accounts payable team member or budget holder",
+                "authority": "May approve invoices up to their delegated limit"
+              },
+              "task": {
+                "goal": "Every matched invoice is assigned to exactly one approver with sufficient authority",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: An invoice is three-way matched",
+                  "Action Step: Choose the approver role by amount band and record the assignment.",
+                  "Fixed Check: Programmatically evaluate limit_ok == True AND segregation_ok == True.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Meridian's AP team of 6 processes about 4,200 supplier invoices a month across 3 entities. 11% are paid late, and two duplicate payments (GBP 38k) were found in the last audit.",
+                "topic": "Accounts payable and procure-to-pay",
+                "history": "The 2025 external audit flagged weak duplicate controls and approvals done by email."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "invoice_id",
+                "invoice_total",
+                "cost_center"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "match_status",
+                "requester_id",
+                "approver_id"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Choose the approver role by amount band and record the assignment.",
+              "acceptance_check": "Programmatically evaluate limit_ok == True AND segregation_ok == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices, purchase_orders, approvers"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "route_invoice_approval",
+              "fixed_check_tool": "verify_approval_authority",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "limit_ok == True AND segregation_ok == True",
+              "no_op_condition": "match_status == 'APPROVED'",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "2000ms timeout per routing cycle",
+              "tables": [
+                "invoices",
+                "purchase_orders",
+                "approvers",
+                "approval_routing_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "manager_limit",
+                  "type": "number",
+                  "value": 5000.0
+                },
+                {
+                  "name": "director_limit",
+                  "type": "number",
+                  "value": 50000.0
+                }
+              ],
+              "secrets": [
+                "ERP_API_TOKEN",
+                "BANK_VERIFY_API_KEY"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "routing_status": [
+                  "ROUTED",
+                  "BLOCKED"
+                ],
+                "approver_role": [
+                  "BUDGET_MANAGER",
+                  "FINANCE_DIRECTOR",
+                  "CFO"
+                ],
+                "limit_ok": "boolean",
+                "segregation_ok": "boolean"
+              },
+              "state_handoff_file": {
+                "table": "approval_routing_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "invoice_id",
+                  "approver_role",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, invoice_id, approver_role, decision."
+              },
+              "success_criteria": "Verify the assigned approver's limit covers the invoice and the approver is not the requester within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Routing for approval -> Looping [Pass 1/2]",
+                "Status: Routed to approver",
+                "Status: Escalated - Finance Director assignment"
+              ],
+              "database_updates": [
+                "Insert an approval task for the chosen approver"
+              ],
+              "alerts": [
+                "Alert Finance Director on segregation-of-duties conflict"
+              ],
+              "next": null
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        }
+      ]
+    }
+  ]
+}

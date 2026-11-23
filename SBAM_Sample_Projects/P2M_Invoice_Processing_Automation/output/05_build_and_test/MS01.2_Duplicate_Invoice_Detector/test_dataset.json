@@ -1,0 +1,46 @@
+{
+  "sub_skill": "MS01.2_Duplicate_Invoice_Detector",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "unique_invoice",
+      "inputs": {
+        "invoice_id": "INV-50211",
+        "vendor_id": "V-1001",
+        "invoice_number": "SO-88412"
+      },
+      "seed_state": {
+        "duplicate_count": 0,
+        "invoice_status": "VALIDATED"
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "same_number_with_dash_is_duplicate",
+      "inputs": {
+        "invoice_id": "INV-50214",
+        "vendor_id": "V-1003",
+        "invoice_number": "77-1209"
+      },
+      "seed_state": {
+        "duplicate_count": 1,
+        "invoice_status": "VALIDATED"
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "paid_invoice_noop",
+      "inputs": {
+        "invoice_id": "INV-49001",
+        "vendor_id": "V-1001",
+        "invoice_number": "SO-80001"
+      },
+      "seed_state": {
+        "duplicate_count": 0,
+        "invoice_status": "PAID"
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

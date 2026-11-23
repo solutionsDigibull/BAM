@@ -1,0 +1,358 @@
+{
+  "skill_metadata": {
+    "macro_category": "MS02_Payment_Approval",
+    "skill_id": "MS02.1_Three_Way_Match_Validator",
+    "skill_name": "Three-Way Match Validator",
+    "skill_type": "Deterministic_Loopy_MCP",
+    "reusable": true,
+    "version": "1.0.0",
+    "status": "APPROVED",
+    "owner": "Meridian Freight Ltd - Accounts payable and procure-to-pay",
+    "created_at": "2026-11-12T14:05:00Z",
+    "updated_at": "2026-11-12T17:20:00Z"
+  },
+  "isatvon_definition": {
+    "i_instructions": "Triggered by a matched invoice references a purchase order. Action: Compare invoice amount with PO amount and goods-received amount. Check: Verify both variances are within the price tolerance. Bound: Allow up to 3 match passes (late goods receipts), then escalate to procurement.",
+    "s_source": {
+      "required_inputs": [
+        "invoice_id",
+        "po_number"
+      ],
+      "fresh_state_parameters": [
+        "prior_passes",
+        "invoice_amount",
+        "po_amount",
+        "received_amount"
+      ]
+    },
+    "a_automation": {
+      "orchestration_layer": "BuLLM_DMR",
+      "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+      "action_step": "Read PO and goods-received totals and compute percentage variance against the invoice.",
+      "acceptance_check": "Programmatically evaluate po_match == True AND receipt_match == True.",
+      "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices, purchase_orders, goods_receipts"
+    },
+    "t_tech_stack": {
+      "execution_layer": "FastMCP",
+      "action_tool": "validate_three_way_match",
+      "fixed_check_tool": "verify_match_tolerance"
+    },
+    "v_variables": {
+      "max_iterations": 3,
+      "success_gate": "po_match == True AND receipt_match == True",
+      "no_op_condition": "po_amount is None",
+      "escalation_condition": "prior_passes >= max_iterations",
+      "budget_limit": "5000ms timeout per match cycle",
+      "tables": [
+        "invoices",
+        "purchase_orders",
+        "goods_receipts",
+        "three_way_match_handoff"
+      ]
+    },
+    "o_outcome": {
+      "json_schema": {
+        "match_status": [
+          "MATCHED",
+          "VARIANCE"
+        ],
+        "po_match": "boolean",
+        "receipt_match": "boolean",
+        "variance_pct": "number"
+      },
+      "state_handoff_file": {
+        "table": "three_way_match_handoff",
+        "mode": "append_only",
+        "required_fields": [
+          "iteration_pass",
+          "invoice_id",
+          "variance_pct",
+          "decision"
+        ],
+        "description": "Append one row per pass: iteration_pass, invoice_id, variance_pct, decision."
+      },
+      "success_criteria": "Verify both variances are within the price tolerance within 3 passes"
+    },
+    "n_notification": {
+      "ui_updates": [
+        "Status: Three-way matching -> Looping [Pass 1/3]",
+        "Status: Invoice matched to PO and receipt",
+        "Status: Escalated - procurement variance review"
+      ],
+      "database_updates": [
+        "Set invoices.status to MATCHED or VARIANCE"
+      ],
+      "alerts": [
+        "Notify procurement when variance exceeds tolerance"
+      ],
+      "next": "MS02.2_Approval_Router"
+    }
+  },
+  "srim_runtime_definition": {
+    "orchestration": {
+      "router": "Dify_Dynamic_Master_Router",
+      "trigger": "HTTP_POST_Payload_plus_Variables"
+    },
+    "execution": {
+      "engine": "FastMCP_Execution_Engine"
+    },
+    "gateway": {
+      "route_via": "MCP_Jungle_Gateway_Reverse_Proxy"
+    },
+    "persistence": {
+      "database": "PostgreSQL_Database_State_Config",
+      "table": "invoices, purchase_orders, goods_receipts, three_way_match_handoff",
+      "action": "Execute_SQL_Queries_via_Postgres_MCP"
+    },
+    "audit": {
+      "telemetry": "PostgreSQL_Audit_Logs"
+    },
+    "ui": {
+      "target": "SRIM_UI_Canvas",
+      "method": "Embedded_iFrames_Widgets"
+    }
+  },
+  "contracts": {
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_id": {
+          "type": "string"
+        },
+        "po_number": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "po_number"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "match_status": {
+          "type": "string",
+          "enum": [
+            "MATCHED",
+            "VARIANCE"
+          ]
+        },
+        "po_match": {
+          "type": "boolean"
+        },
+        "receipt_match": {
+          "type": "boolean"
+        },
+        "variance_pct": {
+          "type": "number"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "governance": {
+    "deterministic_hash": "sha256:b730dbd03a9b669e68b0aa863626e19696bd7d5f4a627b4e84780e7b5458f531",
+    "lifecycle": {
+      "state": "APPROVED",
+      "approval_required_for_change": true,
+      "immutable_after_approval": true
+    },
+    "versioning": {
+      "major": 1,
+      "minor": 0,
+      "patch": 0
+    }
+  },
+  "sbam_build_record": {
+    "isatvon_framework_version": "1.4",
+    "isatvon_detail": {
+      "i_instructions": {
+        "statement": "Triggered by a matched invoice references a purchase order. Action: Compare invoice amount with PO amount and goods-received amount. Check: Verify both variances are within the price tolerance. Bound: Allow up to 3 match passes (late goods receipts), then escalate to procurement.",
+        "trigger": "A matched invoice references a purchase order",
+        "action": "Compare invoice amount with PO amount and goods-received amount",
+        "check": "Verify both variances are within the price tolerance",
+        "bound": "Allow up to 3 match passes (late goods receipts), then escalate to procurement",
+        "user_role": {
+          "level": "AP clerk / finance approver",
+          "persona": "Accounts payable team member or budget holder",
+          "authority": "May approve invoices up to their delegated limit"
+        },
+        "task": {
+          "goal": "Only invoices backed by a PO and a goods receipt are approved",
+          "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+          "steps": [
+            "Trigger: A matched invoice references a purchase order",
+            "Action Step: Read PO and goods-received totals and compute percentage variance against the invoice.",
+            "Fixed Check: Programmatically evaluate po_match == True AND receipt_match == True.",
+            "Loop or Resolve: up to 3 passes, then success or escalation"
+          ]
+        },
+        "context": {
+          "background": "Meridian's AP team of 6 processes about 4,200 supplier invoices a month across 3 entities. 11% are paid late, and two duplicate payments (GBP 38k) were found in the last audit.",
+          "topic": "Accounts payable and procure-to-pay",
+          "history": "The 2025 external audit flagged weak duplicate controls and approvals done by email."
+        }
+      },
+      "s_source": {
+        "required_inputs": [
+          "invoice_id",
+          "po_number"
+        ],
+        "fresh_state_parameters": [
+          "prior_passes",
+          "invoice_amount",
+          "po_amount",
+          "received_amount"
+        ]
+      },
+      "a_automation": {
+        "orchestration_layer": "BuLLM_DMR",
+        "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+        "action_step": "Read PO and goods-received totals and compute percentage variance against the invoice.",
+        "acceptance_check": "Programmatically evaluate po_match == True AND receipt_match == True.",
+        "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in invoices, purchase_orders, goods_receipts"
+      },
+      "t_tech_stack": {
+        "execution_layer": "FastMCP",
+        "action_tool": "validate_three_way_match",
+        "fixed_check_tool": "verify_match_tolerance",
+        "gateway_routing": "MCP_Jungle_Gateway",
+        "libraries": [
+          {
+            "package": "fastmcp",
+            "version_constraint": ">=2.0"
+          },
+          {
+            "package": "psycopg",
+            "version_constraint": ">=3.2"
+          }
+        ]
+      },
+      "v_variables": {
+        "max_iterations": 3,
+        "success_gate": "po_match == True AND receipt_match == True",
+        "no_op_condition": "po_amount is None",
+        "escalation_condition": "prior_passes >= max_iterations",
+        "budget_limit": "5000ms timeout per match cycle",
+        "tables": [
+          "invoices",
+          "purchase_orders",
+          "goods_receipts",
+          "three_way_match_handoff"
+        ],
+        "parameters": [
+          {
+            "name": "price_tolerance_pct",
+            "type": "number",
+            "value": 2.0
+          }
+        ],
+        "secrets": [
+          "ERP_API_TOKEN",
+          "BANK_VERIFY_API_KEY"
+        ]
+      },
+      "o_outcome": {
+        "json_schema": {
+          "match_status": [
+            "MATCHED",
+            "VARIANCE"
+          ],
+          "po_match": "boolean",
+          "receipt_match": "boolean",
+          "variance_pct": "number"
+        },
+        "state_handoff_file": {
+          "table": "three_way_match_handoff",
+          "mode": "append_only",
+          "required_fields": [
+            "iteration_pass",
+            "invoice_id",
+            "variance_pct",
+            "decision"
+          ],
+          "description": "Append one row per pass: iteration_pass, invoice_id, variance_pct, decision."
+        },
+        "success_criteria": "Verify both variances are within the price tolerance within 3 passes"
+      },
+      "n_notification": {
+        "ui_updates": [
+          "Status: Three-way matching -> Looping [Pass 1/3]",
+          "Status: Invoice matched to PO and receipt",
+          "Status: Escalated - procurement variance review"
+        ],
+        "database_updates": [
+          "Set invoices.status to MATCHED or VARIANCE"
+        ],
+        "alerts": [
+          "Notify procurement when variance exceeds tolerance"
+        ],
+        "next": "MS02.2_Approval_Router"
+      }
+    },
+    "ids": {
+      "tenant_id": "tnt-meridian",
+      "project_id": "prj-p2m-ap",
+      "workflow_id": "wf-p2m-001",
+      "sub_skill_id": "37750958-fddc-7094-8738-e4e24368bf5a"
+    },
+    "provenance": {
+      "sow_version_id": "72f09fb6-289d-71e4-8668-0460b58c0c6f",
+      "sow_sha256": "26dded012184be9f1c1a5936d2ecbedc67a3e74b74ac659092bf066fbbcb2751",
+      "approved_at": "2026-11-12T14:05:00Z",
+      "approved_by": "fde.finance@sbam.example",
+      "knowledge_version_id": "070f3593-1491-7c35-84ce-085eeb7e943f",
+      "okf_sha256": "23b96f7c3ce22d98d576aff3de2eee45e06f7029965bec53b0d9835e20f2526b",
+      "master_snapshot_sha256": "e76b854dc33e97c92e99f6a90e68dcc304a8c6750824ca54ca96df4863520abc",
+      "sow_refs": [
+        "SOW-4.2",
+        "SOW-5.2.1"
+      ]
+    },
+    "build": {
+      "template": {
+        "name": "fastmcp-loopy",
+        "version": "1.0.1",
+        "sha256": "8be343759f19c941ab5043419e489e9d0dc854ac47fc65d8363b547ce85076af"
+      },
+      "runtime_image_digest": "sha256:6b85d13618a2308ec179aeb31be7465f3e75c24271a879ae156b1d92d387b3b0",
+      "libraries": [
+        {
+          "package": "fastmcp",
+          "version_constraint": ">=2.0"
+        },
+        {
+          "package": "psycopg",
+          "version_constraint": ">=3.2"
+        }
+      ],
+      "schema_sql_sha256": "4412fe18fcc228ac0830bda0223781095eb6ac3257ac69e90e5d0e1a83ae1b10"
+    },
+    "evidence": {
+      "code_attempt_id": "86fbe28e-8d8a-7cc9-8d2a-21d82d378d80",
+      "bundle_sha256": "79fa7a3135187b2e0d0ac8eebbf304008dbc72837b23a4199592fd41a4f60904",
+      "gates": [
+        "AST",
+        "RUFF",
+        "BLACK",
+        "MYPY",
+        "BANDIT",
+        "IMPORT_RESOLUTION",
+        "CLAMAV",
+        "LOOP_SCENARIOS"
+      ],
+      "test_run_id": "3c0be49b-6ab1-7a30-825a-acfe57e6ec84",
+      "sandbox_run_id": "5162a995-a042-7f81-8965-f2350787eb1d",
+      "passed_cases": 4
+    },
+    "certification": {
+      "state": "CERTIFIED",
+      "certified_at": "2026-11-12T17:20:00Z",
+      "reused_from": null
+    }
+  }
+}

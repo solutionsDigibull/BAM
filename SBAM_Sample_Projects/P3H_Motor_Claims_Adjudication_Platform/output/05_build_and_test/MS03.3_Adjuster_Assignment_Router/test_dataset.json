@@ -1,0 +1,64 @@
+{
+  "sub_skill": "MS03.3_Adjuster_Assignment_Router",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "injury_claim_to_injury_adjuster",
+      "inputs": {
+        "claim_id": "CLM-240134",
+        "complexity": "INJURY"
+      },
+      "seed_state": {
+        "candidate_id": "ADJ-017",
+        "candidate_load": 21,
+        "candidate_skills": "STANDARD,INJURY"
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "capacity_frees_on_pass_3",
+      "inputs": {
+        "claim_id": "CLM-240135",
+        "complexity": "TOTAL_LOSS"
+      },
+      "seed_state": {
+        "candidate_id": "ADJ-004",
+        "candidate_load": [
+          36,
+          36,
+          30
+        ],
+        "candidate_skills": "TOTAL_LOSS"
+      },
+      "expected_outcome": "SUCCESS",
+      "expected_passes": 3
+    },
+    {
+      "name": "no_siu_skill_escalates",
+      "inputs": {
+        "claim_id": "CLM-240136",
+        "complexity": "SIU"
+      },
+      "seed_state": {
+        "candidate_id": "ADJ-009",
+        "candidate_load": 10,
+        "candidate_skills": "STANDARD"
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "standard_claim_noop",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "complexity": "STANDARD"
+      },
+      "seed_state": {
+        "candidate_id": "ADJ-001",
+        "candidate_load": 12,
+        "candidate_skills": "STANDARD"
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

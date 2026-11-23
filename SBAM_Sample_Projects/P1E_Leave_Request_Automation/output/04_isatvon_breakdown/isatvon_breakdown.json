@@ -1,0 +1,297 @@
+{
+  "workflow_id": "wf-p1e-001",
+  "isatvon_framework_version": "1.4",
+  "macro_skills": [
+    {
+      "macro_category": "MS01_Leave_Request_Management",
+      "name": "Leave Request Management",
+      "description": "Checks each leave request against the leave policy and the employee's balance, then informs the approving manager.",
+      "order": 1,
+      "sow_refs": [
+        "SOW-4.1"
+      ],
+      "agent_ref": "AG-HR-01",
+      "sub_skills": [
+        {
+          "skill_id": "MS01.1_Leave_Request_Validator",
+          "skill_name": "Leave Request Validator",
+          "skill_ref": "SK-HR-LEAVE-01",
+          "rule_refs": [
+            "RULE-HR-001",
+            "RULE-HR-002"
+          ],
+          "sow_refs": [
+            "SOW-5.1.1"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a staff member submits a leave request in the HR portal. Action: Compute requested days and compare them with the leave balance and the policy limits. Check: Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps. Bound: Allow up to 3 validation passes, then escalate to the HR manager.",
+              "trigger": "A staff member submits a leave request in the HR portal",
+              "action": "Compute requested days and compare them with the leave balance and the policy limits",
+              "check": "Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps",
+              "bound": "Allow up to 3 validation passes, then escalate to the HR manager",
+              "user_role": {
+                "level": "Clinic staff member",
+                "persona": "Dental hygienist or receptionist requesting time off",
+                "authority": "May request leave for themselves only"
+              },
+              "task": {
+                "goal": "Every leave request gets a policy-checked VALID or REJECTED decision within 3 passes",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A staff member submits a leave request in the HR portal",
+                  "Action Step: Calculate requested_days from the request and evaluate balance, consecutive-day limit and blackout overlap.",
+                  "Fixed Check: Programmatically evaluate balance_ok == True AND policy_ok == True from freshly read balance and blackout data.",
+                  "Loop or Resolve: up to 3 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Brightleaf runs 4 dental clinics with 38 staff. Leave is requested by email and tracked in a spreadsheet; double-booked chairs and over-drawn balances happen monthly.",
+                "topic": "HR leave management",
+                "history": "A clinic closed for a day in March because three hygienists were on leave at once."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "request_id",
+                "employee_id",
+                "leave_type",
+                "requested_days"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "available_days",
+                "request_status",
+                "blackout_overlap"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Calculate requested_days from the request and evaluate balance, consecutive-day limit and blackout overlap.",
+              "acceptance_check": "Programmatically evaluate balance_ok == True AND policy_ok == True from freshly read balance and blackout data.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in leave_requests, leave_balances, blackout_periods"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "validate_leave_request",
+              "fixed_check_tool": "verify_leave_policy",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 3,
+              "success_gate": "balance_ok == True AND policy_ok == True",
+              "no_op_condition": "request_status == 'APPROVED'",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "3000ms timeout per validation cycle",
+              "tables": [
+                "leave_requests",
+                "leave_balances",
+                "blackout_periods",
+                "leave_validation_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "max_consecutive_days",
+                  "type": "integer",
+                  "value": 15
+                }
+              ],
+              "secrets": [
+                "SMTP_RELAY_PASSWORD"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "validation_status": [
+                  "VALID",
+                  "REJECTED"
+                ],
+                "balance_ok": "boolean",
+                "policy_ok": "boolean",
+                "reason": "string"
+              },
+              "state_handoff_file": {
+                "table": "leave_validation_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "request_id",
+                  "requested_days",
+                  "decision"
+                ],
+                "description": "Append one row per pass: iteration_pass, request_id, requested_days, decision."
+              },
+              "success_criteria": "Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps within 3 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Validating leave request -> Looping [Pass 1/3]",
+                "Status: Leave request VALID -> forwarded to approver",
+                "Status: Escalated - HR manager review required"
+              ],
+              "database_updates": [
+                "Set leave_requests.status to VALIDATED or REJECTED"
+              ],
+              "alerts": [
+                "Email HR manager when validation escalates"
+              ],
+              "next": "MS01.2_Leave_Approval_Notifier"
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        },
+        {
+          "skill_id": "MS01.2_Leave_Approval_Notifier",
+          "skill_name": "Leave Approval Notifier",
+          "skill_ref": "SK-HR-NOTIFY-01",
+          "rule_refs": [
+            "RULE-HR-003"
+          ],
+          "sow_refs": [
+            "SOW-5.1.2"
+          ],
+          "isatvon": {
+            "i_instructions": {
+              "statement": "Triggered by a leave request reaches VALIDATED status. Action: Compose and queue the approval email to the clinic manager. Check: Verify the recipient address is valid and the message is queued exactly once. Bound: Allow up to 2 queueing passes, then alert IT support.",
+              "trigger": "A leave request reaches VALIDATED status",
+              "action": "Compose and queue the approval email to the clinic manager",
+              "check": "Verify the recipient address is valid and the message is queued exactly once",
+              "bound": "Allow up to 2 queueing passes, then alert IT support",
+              "user_role": {
+                "level": "Clinic staff member",
+                "persona": "Dental hygienist or receptionist requesting time off",
+                "authority": "May request leave for themselves only"
+              },
+              "task": {
+                "goal": "Every validated request produces exactly one approval email to the right manager",
+                "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+                "steps": [
+                  "Trigger: A leave request reaches VALIDATED status",
+                  "Action Step: Render the approval message for the request and queue it for the manager's address.",
+                  "Fixed Check: Programmatically evaluate recipient_ok == True AND message_queued == True.",
+                  "Loop or Resolve: up to 2 passes, then success or escalation"
+                ]
+              },
+              "context": {
+                "background": "Brightleaf runs 4 dental clinics with 38 staff. Leave is requested by email and tracked in a spreadsheet; double-booked chairs and over-drawn balances happen monthly.",
+                "topic": "HR leave management",
+                "history": "A clinic closed for a day in March because three hygienists were on leave at once."
+              }
+            },
+            "s_source": {
+              "required_inputs": [
+                "request_id",
+                "approver_email",
+                "decision"
+              ],
+              "fresh_state_parameters": [
+                "prior_passes",
+                "request_status",
+                "already_notified"
+              ]
+            },
+            "a_automation": {
+              "orchestration_layer": "BuLLM_DMR",
+              "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+              "action_step": "Render the approval message for the request and queue it for the manager's address.",
+              "acceptance_check": "Programmatically evaluate recipient_ok == True AND message_queued == True.",
+              "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in leave_requests"
+            },
+            "t_tech_stack": {
+              "execution_layer": "FastMCP",
+              "action_tool": "queue_approval_email",
+              "fixed_check_tool": "verify_email_queued",
+              "gateway_routing": "MCP_Jungle_Gateway",
+              "libraries": [
+                {
+                  "package": "fastmcp",
+                  "version_constraint": ">=2.0"
+                },
+                {
+                  "package": "psycopg",
+                  "version_constraint": ">=3.2"
+                }
+              ]
+            },
+            "v_variables": {
+              "max_iterations": 2,
+              "success_gate": "recipient_ok == True AND message_queued == True",
+              "no_op_condition": "already_notified == True",
+              "escalation_condition": "prior_passes >= max_iterations",
+              "budget_limit": "2000ms timeout per notification cycle",
+              "tables": [
+                "leave_requests",
+                "leave_notification_handoff"
+              ],
+              "parameters": [
+                {
+                  "name": "allowed_domain",
+                  "type": "string",
+                  "value": "brightleaf-dental.example"
+                }
+              ],
+              "secrets": [
+                "SMTP_RELAY_PASSWORD"
+              ]
+            },
+            "o_outcome": {
+              "json_schema": {
+                "notification_status": [
+                  "QUEUED",
+                  "FAILED"
+                ],
+                "recipient_ok": "boolean",
+                "message_queued": "boolean",
+                "subject": "string"
+              },
+              "state_handoff_file": {
+                "table": "leave_notification_handoff",
+                "mode": "append_only",
+                "required_fields": [
+                  "iteration_pass",
+                  "request_id",
+                  "recipient",
+                  "subject"
+                ],
+                "description": "Append one row per pass: iteration_pass, request_id, recipient, subject."
+              },
+              "success_criteria": "Verify the recipient address is valid and the message is queued exactly once within 2 passes"
+            },
+            "n_notification": {
+              "ui_updates": [
+                "Status: Notifying approver -> Looping [Pass 1/2]",
+                "Status: Approval email queued",
+                "Status: Escalated - notification failed, IT alerted"
+              ],
+              "database_updates": [
+                "Set leave_requests.notified_at when the email is queued"
+              ],
+              "alerts": [
+                "Alert IT support when the approval email cannot be queued"
+              ],
+              "next": null
+            }
+          },
+          "validation": {
+            "state": "VALID",
+            "violations": []
+          }
+        }
+      ]
+    }
+  ]
+}

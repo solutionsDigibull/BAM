@@ -1,0 +1,10 @@
+role,authority_limit_gbp,can_settle_total_loss,can_override_fraud_hold
+CLAIMS_HANDLER,5000,N,N
+SENIOR_ADJUSTER,25000,Y,N
+CLAIMS_MANAGER,100000,Y,N
+SIU_LEAD,0,N,Y
+
+excess_type,default_gbp,,
+COMPULSORY,250,,
+COMPULSORY_UNDER_25,500,,
+VOLUNTARY,0-500 (policy),,

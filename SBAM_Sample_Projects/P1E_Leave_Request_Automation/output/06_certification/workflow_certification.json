@@ -1,0 +1,23 @@
+{
+  "certification_id": "726cf6b0-f009-74f6-8c50-2547a3681c0c",
+  "level": "WORKFLOW",
+  "subject": "wf-p1e-001",
+  "state": "CERTIFIED -> FROZEN",
+  "version": "1.0.0",
+  "checks": {
+    "every_macro_certified": true,
+    "dag_complete_no_cycles": true,
+    "interface_compatibility": true,
+    "schema_sql_applies_and_has_all_tables": "parsed by generator; apply on ephemeral PostgreSQL happens in SBAM",
+    "workflow_manifest_hashed": "sha256:6077d33568709637dbe2720b2c5db70df213309ab973a74e3fae7fba75809b20"
+  },
+  "freeze": {
+    "order": [
+      "files",
+      "read-only",
+      "DB transaction (certification + version + is_frozen + lifecycle APPROVED)",
+      "read-back hash verification"
+    ],
+    "frozen_at": "2026-11-10T11:45:00Z"
+  }
+}

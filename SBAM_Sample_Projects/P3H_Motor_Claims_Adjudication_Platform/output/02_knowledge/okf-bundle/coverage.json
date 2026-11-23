@@ -1,0 +1,74 @@
+{
+  "documents": [
+    {
+      "document_version_id": "9333e324-e830-7bc5-884f-72acbe4057ed",
+      "file": "01_RFP_Claims_Transformation.docx",
+      "chunks": 3,
+      "entities": 36,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "df6c324c-7475-7266-84f8-2641dfa66df2",
+      "file": "02_Master_Services_SOW_Draft.pdf",
+      "chunks": 2,
+      "entities": 8,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "ba6812a6-e36d-752c-8c45-ae8c521996bb",
+      "file": "03_Claims_Handling_Procedure.md",
+      "chunks": 2,
+      "entities": 5,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "13edbd7f-3a1f-7ef3-8a16-9bac3b422580",
+      "file": "04_Fraud_Rules_Catalogue.xlsx",
+      "chunks": 1,
+      "entities": 1,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "ccd66213-b58b-79c5-80b6-77e934c94629",
+      "file": "05_Policy_and_Claims_Schema.sql",
+      "chunks": 2,
+      "entities": 4,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "92ed662b-e737-7a88-825a-2aa5ba29a28d",
+      "file": "06_Claims_Core_API_OpenAPI.yaml",
+      "chunks": 1,
+      "entities": 3,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "531a47aa-dd35-7af0-8c81-241e7f8f4299",
+      "file": "07_Sample_FNOL_Claims.json",
+      "chunks": 1,
+      "entities": 1,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "d59a2b99-dc55-7a44-8f0a-0e2b11a84a89",
+      "file": "08_Payout_and_Authority_Matrix.csv",
+      "chunks": 1,
+      "entities": 0,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "ed9c00cf-7ac0-7c8f-8131-8080dd04251a",
+      "file": "09_Regulatory_Constraints_FCA_GDPR.txt",
+      "chunks": 2,
+      "entities": 2,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "e49b729b-295c-7820-8253-9813786c6da8",
+      "file": "10_Stakeholder_Email_Thread.eml",
+      "chunks": 2,
+      "entities": 5,
+      "status": "COVERED"
+    }
+  ]
+}

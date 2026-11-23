@@ -1,0 +1,5 @@
+{
+  "runtime_image_digest": "sha256:6b85d13618a2308ec179aeb31be7465f3e75c24271a879ae156b1d92d387b3b0",
+  "workflow_server_image_digest": "sha256:18c6bdf4ee1e45b307553ee7e05d2942fcee0ef21f65692e5d1e0ae36b79ff8d",
+  "ui_bundle_digest": "sha256:0053e2f47538d520bf8f097dd7e7121923d45c21a9530ced046605fe416e5806"
+}

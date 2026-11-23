@@ -1,0 +1,207 @@
+{
+  "schema": "SowDocument",
+  "project_id": "prj-p1e-leave",
+  "title": "Statement of Work - Staff Leave Request Automation",
+  "client": "Brightleaf Dental Group",
+  "version": 2,
+  "generated_by": "sbam-sow (v1), edited by FDE (v2)",
+  "knowledge_version_id": "bf85489e-6ae3-7045-8f7e-98fc99e7d6e7",
+  "sections": [
+    {
+      "id": "SOW-1",
+      "title": "Overview",
+      "body": "Brightleaf Dental Group (Healthcare (dental clinics)). Objective: Validate staff leave requests against policy and balances, then notify the approver, with a full audit trail. Background: Brightleaf runs 4 dental clinics with 38 staff. Leave is requested by email and tracked in a spreadsheet; double-booked chairs and over-drawn balances happen monthly. History: A clinic closed for a day in March because three hygienists were on leave at once.",
+      "citations": [
+        "chk-01-000",
+        "chk-02-000"
+      ]
+    },
+    {
+      "id": "SOW-2",
+      "title": "Users and authority",
+      "body": "Dental hygienist or receptionist requesting time off. Authority: May request leave for themselves only.",
+      "citations": [
+        "chk-03-000"
+      ]
+    },
+    {
+      "id": "SOW-3",
+      "title": "Scope",
+      "body": "In scope: Leave Request Management. Out of scope: items listed as exclusions or out of scope in the client documents.",
+      "citations": [
+        "chk-01-001"
+      ]
+    },
+    {
+      "id": "SOW-4",
+      "title": "Modules",
+      "modules": [
+        {
+          "id": "SOW-4.1",
+          "name": "Leave Request Management",
+          "purpose": "Checks each leave request against the leave policy and the employee's balance, then informs the approving manager.",
+          "agent_role": "AG-HR-01"
+        }
+      ],
+      "citations": [
+        "chk-01-000"
+      ]
+    },
+    {
+      "id": "SOW-5",
+      "title": "Features",
+      "citations": [
+        "chk-01-000",
+        "chk-01-001"
+      ],
+      "features": [
+        {
+          "id": "SOW-5.1.1",
+          "module": "SOW-4.1",
+          "name": "Leave Request Validator",
+          "trigger": "A staff member submits a leave request in the HR portal",
+          "action": "Compute requested days and compare them with the leave balance and the policy limits",
+          "check": "Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps",
+          "bound_retry_policy": "Allow up to 3 validation passes, then escalate to the HR manager",
+          "inputs": [
+            "request_id",
+            "employee_id",
+            "leave_type",
+            "requested_days"
+          ],
+          "state_to_reread": [
+            "available_days",
+            "request_status",
+            "blackout_overlap"
+          ],
+          "external_data": [],
+          "tools": {
+            "action": "validate_leave_request",
+            "check": "verify_leave_policy"
+          },
+          "tables": [
+            "leave_requests",
+            "leave_balances",
+            "blackout_periods"
+          ],
+          "success_criteria": "Verify the balance covers the request, the request is within the consecutive-day limit and no blackout period overlaps within 3 passes",
+          "output": [
+            "validation_status",
+            "balance_ok",
+            "policy_ok",
+            "reason"
+          ],
+          "audit_handoff_record": "leave_validation_handoff",
+          "status_messages": [
+            "Status: Validating leave request -> Looping [Pass 1/3]",
+            "Status: Leave request VALID -> forwarded to approver",
+            "Status: Escalated - HR manager review required"
+          ],
+          "db_updates": [
+            "Set leave_requests.status to VALIDATED or REJECTED"
+          ],
+          "alerts": [
+            "Email HR manager when validation escalates"
+          ],
+          "citations": [
+            "chk-01-000",
+            "chk-01-001"
+          ]
+        },
+        {
+          "id": "SOW-5.1.2",
+          "module": "SOW-4.1",
+          "name": "Leave Approval Notifier",
+          "trigger": "A leave request reaches VALIDATED status",
+          "action": "Compose and queue the approval email to the clinic manager",
+          "check": "Verify the recipient address is valid and the message is queued exactly once",
+          "bound_retry_policy": "Allow up to 2 queueing passes, then alert IT support",
+          "inputs": [
+            "request_id",
+            "approver_email",
+            "decision"
+          ],
+          "state_to_reread": [
+            "request_status",
+            "already_notified"
+          ],
+          "external_data": [],
+          "tools": {
+            "action": "queue_approval_email",
+            "check": "verify_email_queued"
+          },
+          "tables": [
+            "leave_requests"
+          ],
+          "success_criteria": "Verify the recipient address is valid and the message is queued exactly once within 2 passes",
+          "output": [
+            "notification_status",
+            "recipient_ok",
+            "message_queued",
+            "subject"
+          ],
+          "audit_handoff_record": "leave_notification_handoff",
+          "status_messages": [
+            "Status: Notifying approver -> Looping [Pass 1/2]",
+            "Status: Approval email queued",
+            "Status: Escalated - notification failed, IT alerted"
+          ],
+          "db_updates": [
+            "Set leave_requests.notified_at when the email is queued"
+          ],
+          "alerts": [
+            "Alert IT support when the approval email cannot be queued"
+          ],
+          "citations": [
+            "chk-01-001"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SOW-6",
+      "title": "Data and integrations",
+      "tables": [
+        "blackout_periods",
+        "leave_balances",
+        "leave_requests"
+      ],
+      "secrets": [
+        "SMTP_RELAY_PASSWORD"
+      ],
+      "citations": [
+        "chk-02-000"
+      ]
+    },
+    {
+      "id": "SOW-7",
+      "title": "Rules and constraints",
+      "rules": [
+        "RULE-HR-001",
+        "RULE-HR-002",
+        "RULE-HR-003"
+      ],
+      "citations": [
+        "chk-01-000",
+        "chk-01-001"
+      ]
+    },
+    {
+      "id": "SOW-8",
+      "title": "Deliverables and acceptance",
+      "body": "One certified, frozen Workflow (version 1.0.0): every Sub-Skill passes AST and static gates and at least 3 loop scenarios; export package with manifests, code, schema.sql and evidence.",
+      "citations": [
+        "chk-02-000"
+      ]
+    },
+    {
+      "id": "SOW-9",
+      "title": "Assumptions and open points",
+      "body": "Secrets are supplied by the client as project connections (never in code). Runtime deployment to SRIM is out of SBAM scope.",
+      "citations": [
+        "chk-02-001",
+        "chk-05-000"
+      ]
+    }
+  ]
+}

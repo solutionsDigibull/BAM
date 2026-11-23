@@ -1,0 +1,59 @@
+[
+  {
+    "certification_id": "084c2fb9-b45a-7139-8ad5-a9f33462a950",
+    "level": "MACRO_SKILL",
+    "subject": "MS01_Claim_Intake",
+    "state": "CERTIFIED",
+    "checks": {
+      "all_sub_skills_certified": true,
+      "intra_macro_links_resolve": true
+    },
+    "sub_skills": [
+      "MS01.1_FNOL_Intake_Validator",
+      "MS01.2_Policy_Coverage_Verifier"
+    ]
+  },
+  {
+    "certification_id": "696ab0c3-f56d-7c1e-8c73-ea932657512f",
+    "level": "MACRO_SKILL",
+    "subject": "MS02_Fraud_Screening",
+    "state": "CERTIFIED",
+    "checks": {
+      "all_sub_skills_certified": true,
+      "intra_macro_links_resolve": true
+    },
+    "sub_skills": [
+      "MS02.1_Fraud_Rule_Scorer",
+      "MS02.2_Duplicate_Claim_Detector"
+    ]
+  },
+  {
+    "certification_id": "a8efcdd5-fd44-77b0-8dde-050cb461f2bf",
+    "level": "MACRO_SKILL",
+    "subject": "MS03_Claim_Adjudication",
+    "state": "CERTIFIED",
+    "checks": {
+      "all_sub_skills_certified": true,
+      "intra_macro_links_resolve": true
+    },
+    "sub_skills": [
+      "MS03.1_Damage_Estimate_Validator",
+      "MS03.2_Payout_Calculator",
+      "MS03.3_Adjuster_Assignment_Router"
+    ]
+  },
+  {
+    "certification_id": "d3b4f215-2bf5-7336-867a-9703e195d3b8",
+    "level": "MACRO_SKILL",
+    "subject": "MS04_Settlement_and_Communication",
+    "state": "CERTIFIED",
+    "checks": {
+      "all_sub_skills_certified": true,
+      "intra_macro_links_resolve": true
+    },
+    "sub_skills": [
+      "MS04.1_Settlement_Payment_Instructor",
+      "MS04.2_Claimant_Notification_Dispatcher"
+    ]
+  }
+]

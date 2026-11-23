@@ -1,0 +1,25 @@
+{"id": "ent-org", "type": "Organization", "name": "Meridian Freight Ltd", "attributes": {"industry": "Logistics and freight forwarding"}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS01_Invoice_Intake", "type": "Module", "name": "Invoice Intake", "attributes": {"description": "Validates captured invoice data, blocks duplicates and matches the supplier to the vendor master."}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS01.1_Invoice_Field_Validator", "type": "Feature", "name": "Invoice Field Validator", "attributes": {"trigger": "An invoice is captured from the AP mailbox or EDI feed"}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-001"}]}
+{"id": "ent-tbl-invoices", "type": "DataTable", "name": "invoices", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-001"}]}
+{"id": "ent-tbl-invoice_lines", "type": "DataTable", "name": "invoice_lines", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-RULE-AP-001", "type": "BusinessRule", "name": "RULE-AP-001", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-param-MS01.1_Invoice_Field_Validator-total_tolerance", "type": "Threshold", "name": "total tolerance", "attributes": {"value": 0.01}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-MS01.2_Duplicate_Invoice_Detector", "type": "Feature", "name": "Duplicate Invoice Detector", "attributes": {"trigger": "An invoice passes field validation"}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "ent-RULE-AP-002", "type": "BusinessRule", "name": "RULE-AP-002", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS01.3_Vendor_Master_Matcher", "type": "Feature", "name": "Vendor Master Matcher", "attributes": {"trigger": "A unique invoice is ready for supplier matching"}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-03-000"}, {"chunk_id": "chk-01-002"}]}
+{"id": "ent-tbl-vendors", "type": "DataTable", "name": "vendors", "attributes": {}, "source_refs": [{"chunk_id": "chk-03-000"}, {"chunk_id": "chk-04-000"}]}
+{"id": "ent-RULE-AP-003", "type": "BusinessRule", "name": "RULE-AP-003", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-param-MS01.3_Vendor_Master_Matcher-bank_verification_max_days", "type": "Threshold", "name": "bank verification max days", "attributes": {"value": 365}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-MS02_Payment_Approval", "type": "Module", "name": "Payment Approval", "attributes": {"description": "Three-way matches invoices to purchase orders and goods receipts, then routes them to the right approver."}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS02.1_Three_Way_Match_Validator", "type": "Feature", "name": "Three-Way Match Validator", "attributes": {"trigger": "A matched invoice references a purchase order"}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "ent-tbl-purchase_orders", "type": "DataTable", "name": "purchase_orders", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-002"}]}
+{"id": "ent-tbl-goods_receipts", "type": "DataTable", "name": "goods_receipts", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-RULE-AP-004", "type": "BusinessRule", "name": "RULE-AP-004", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-param-MS02.1_Three_Way_Match_Validator-price_tolerance_pct", "type": "Threshold", "name": "price tolerance pct", "attributes": {"value": 2.0}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS02.2_Approval_Router", "type": "Feature", "name": "Approval Router", "attributes": {"trigger": "An invoice is three-way matched"}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-tbl-approvers", "type": "DataTable", "name": "approvers", "attributes": {}, "source_refs": [{"chunk_id": "chk-04-000"}]}
+{"id": "ent-RULE-AP-005", "type": "BusinessRule", "name": "RULE-AP-005", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-RULE-AP-006", "type": "BusinessRule", "name": "RULE-AP-006", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-param-MS02.2_Approval_Router-manager_limit", "type": "Threshold", "name": "manager limit", "attributes": {"value": 5000.0}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-param-MS02.2_Approval_Router-director_limit", "type": "Threshold", "name": "director limit", "attributes": {"value": 50000.0}, "source_refs": [{"chunk_id": "chk-01-000"}]}

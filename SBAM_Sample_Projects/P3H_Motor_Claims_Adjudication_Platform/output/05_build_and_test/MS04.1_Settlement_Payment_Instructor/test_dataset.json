@@ -1,0 +1,63 @@
+{
+  "sub_skill": "MS04.1_Settlement_Payment_Instructor",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "verified_repairer_payment",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "payout_amount": 2850.0,
+        "payee_type": "REPAIRER"
+      },
+      "seed_state": {
+        "approved_payout": 2850.0,
+        "payee_verified": true,
+        "existing_instructions": 0
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "unverified_payee_escalates",
+      "inputs": {
+        "claim_id": "CLM-240137",
+        "payout_amount": 1200.0,
+        "payee_type": "CLAIMANT"
+      },
+      "seed_state": {
+        "approved_payout": 1200.0,
+        "payee_verified": false,
+        "existing_instructions": 0
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "amount_mismatch_escalates",
+      "inputs": {
+        "claim_id": "CLM-240138",
+        "payout_amount": 1900.0,
+        "payee_type": "CLAIMANT"
+      },
+      "seed_state": {
+        "approved_payout": 1650.0,
+        "payee_verified": true,
+        "existing_instructions": 0
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "already_instructed_noop",
+      "inputs": {
+        "claim_id": "CLM-240100",
+        "payout_amount": 800.0,
+        "payee_type": "CLAIMANT"
+      },
+      "seed_state": {
+        "approved_payout": 800.0,
+        "payee_verified": true,
+        "existing_instructions": 1
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

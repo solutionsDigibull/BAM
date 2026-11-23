@@ -1,0 +1,18 @@
+{
+  "certification_id": "09c4a6d9-f63f-7364-80ef-11c7e969555a",
+  "level": "SUB_SKILL",
+  "subject": "MS01.2_Leave_Approval_Notifier",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "532a2fd85573cf79de54b53942884dc57bedcabd82515055619d6aeddcc612ed",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-10T11:42:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

@@ -1,0 +1,8 @@
+{
+  "workflow_id": "wf-p1e-001",
+  "version": "1.0.0",
+  "scheme": "MAJOR.0.PATCH (C-32)",
+  "next_on_new_approved_sow": "2.0.0",
+  "next_on_same_sow_rebuild": "1.0.1",
+  "state": "FROZEN"
+}

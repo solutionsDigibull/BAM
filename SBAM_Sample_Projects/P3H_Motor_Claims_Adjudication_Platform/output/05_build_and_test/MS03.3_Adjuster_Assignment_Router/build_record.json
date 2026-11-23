@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-5ad00e93-5b8d-7194-8cba-5b2a7221b73f-1",
+  "sub_skill": "MS03.3_Adjuster_Assignment_Router",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "3437787f3767d196eb9d1faf399fc7f47cfb865932ab6aee20ef3938c4d239fa",
+  "manifest_hash": "sha256:34732706098540ece8021c684a3a82ce0df240d45a852cb2c7c2d3c2a0fa7d9e"
+}

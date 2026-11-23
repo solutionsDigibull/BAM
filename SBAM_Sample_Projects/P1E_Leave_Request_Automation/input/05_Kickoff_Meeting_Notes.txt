@@ -1,0 +1,9 @@
+KICK-OFF MEETING NOTES - Brightleaf leave automation
+Date: 3 Nov 2026   Attendees: HR manager (Brightleaf), Operations director (Brightleaf), FDE (BuLLM)
+
+1. HR confirmed the 15-consecutive-day limit; longer leave needs a director, so it should escalate, not auto-reject.
+2. Blackout periods for 2026: 16-20 Nov (CQC inspection, all clinics), 28-31 Dec (stock take, Kingsway only).
+3. Approval emails must only go to @brightleaf-dental.example addresses (one manager used a personal Gmail last year).
+4. If a request fails three checks, HR wants an escalation email, not silence.
+5. IT will provide SMTP relay credentials as a secret; nothing in code.
+6. Action: FDE to upload the leave policy PDF, balance extract and the draft SOW to SBAM.

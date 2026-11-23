@@ -1,0 +1,34 @@
+--- attempt-1/action_tool.py
++++ attempt-2/action_tool.py
+@@ -28,22 +28,22 @@
+     current: state.FreshState = state.read(claim_id)  # noqa: F841
+     # >>> LLM_BODY:action
+     iteration_pass = int(current.prior_passes or 0) + 1
+-    payout = approved_amount - float(current.total_excess or 0)
+-    attempts = 0
+-    while payout > float(current.policy_limit or 0) and attempts < 3:
+-        payout = float(current.policy_limit or 0)
+-        attempts += 1
++    limit = float(current.policy_limit or 0)
++    payout = round(min(max(approved_amount - float(current.total_excess or 0), 0.0), limit), 2)
++    payout_valid = 0 <= payout <= limit
++    within_authority = payout <= float(current.handler_authority or 0)
++    decision = "CALCULATED" if payout_valid and within_authority else "REFER"
+     state_handoff.append(
+         iteration_pass=iteration_pass,
+         claim_id=claim_id,
+         payout_amount=payout,
+-        decision="CALCULATED",
++        decision=decision,
+     )
+     return {
+-        "payout_status": "CALCULATED",
++        "payout_status": decision,
+         "payout_amount": payout,
+-        "payout_valid": True,
+-        "within_authority": True,
++        "payout_valid": payout_valid,
++        "within_authority": within_authority,
+         "state_handoff_id": f"{claim_id}:{iteration_pass}",
+     }
+     # <<< LLM_BODY:action

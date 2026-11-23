@@ -1,0 +1,55 @@
+{
+  "id": "2a577b70-c42f-7724-8ad8-6c712b63f406",
+  "project_id": "prj-p1e-leave",
+  "knowledge_version": 1,
+  "knowledge_version_id": "bf85489e-6ae3-7045-8f7e-98fc99e7d6e7",
+  "okf_version": "0.1-sbam",
+  "created_at": "2026-11-10T07:30:00Z",
+  "sources": [
+    {
+      "document_version_id": "55367e1a-3e13-780c-8f6d-a3840e312921",
+      "sha256": "252c6bf2ab903ce96d858a83e5e4a61754c6900178e2ec39b71b6b67114cb320",
+      "title": "01_Client_Requirements.md",
+      "type": "md"
+    },
+    {
+      "document_version_id": "c9c185d4-db8b-732b-89b0-2f0b35248fe3",
+      "sha256": "827dcd49496b873bc9e5ff4c59bd1777286a9888703a0dc59737e57f3e830cee",
+      "title": "02_Draft_SOW_from_Client.docx",
+      "type": "docx"
+    },
+    {
+      "document_version_id": "200f8d7b-d187-72a0-85e3-c0c031630ee3",
+      "sha256": "dc306a1de93fa2dcad6523c571ce9f39ddaa00c60f47d7703f36a50fc6eb50e9",
+      "title": "03_Leave_Policy_2026.pdf",
+      "type": "pdf"
+    },
+    {
+      "document_version_id": "217a81eb-d890-7b1e-8ba9-4125752fef3d",
+      "sha256": "e87c7dc63ca767f6577b09513178537a043aa4e45868f21f32fc968675b5b754",
+      "title": "04_Employee_Leave_Balances.csv",
+      "type": "csv"
+    },
+    {
+      "document_version_id": "9eac4258-4c9c-72f1-8d01-b649198da640",
+      "sha256": "e9fe4090a7d3a6d5cf66d0f23a61fa1de2db6c894f580ce6bc740d0055ab2b6d",
+      "title": "05_Kickoff_Meeting_Notes.txt",
+      "type": "txt"
+    }
+  ],
+  "master_snapshot_ref": {
+    "sha256": "21ce42d19b4f211e353d4b04eaad99a1d22e66cd015f2485579530bf89f71869"
+  },
+  "parts": {
+    "entities.jsonl": "b98de322551d3b3b3a9f3b3561da3a8771559f7f86fe47754a78fbc307297fa3",
+    "relations.jsonl": "c392bba9a5ef6908f3e78dca4b6f900cd0ffdbb0f9b686eb80ee25706c157343",
+    "chunks.jsonl": "cba4b56ad1b8d7b337af13c5dcedb3b37b6439309ec15b648bc2db0fe17753f6",
+    "masters.jsonl": "21ce42d19b4f211e353d4b04eaad99a1d22e66cd015f2485579530bf89f71869",
+    "coverage.json": "126fa4b2f65bd1bb9d86b36ab6d12edff9c9c5c43ea2cb7d221734088261c5d2"
+  },
+  "graph": {
+    "engine": "cognee 1.6.5 (dataset sbam_<tenant>_<project>)",
+    "entities": 12,
+    "relations": 10
+  }
+}

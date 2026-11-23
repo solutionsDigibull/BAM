@@ -1,0 +1,46 @@
+{
+  "sub_skill": "MS01.2_Leave_Approval_Notifier",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "valid_manager_email_queued",
+      "inputs": {
+        "request_id": "LR-1001",
+        "approver_email": "clinic.manager@brightleaf-dental.example",
+        "decision": "VALID"
+      },
+      "seed_state": {
+        "request_status": "VALIDATED",
+        "already_notified": false
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "external_address_escalates",
+      "inputs": {
+        "request_id": "LR-1004",
+        "approver_email": "manager@gmail.example",
+        "decision": "VALID"
+      },
+      "seed_state": {
+        "request_status": "VALIDATED",
+        "already_notified": false
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "already_notified_is_noop",
+      "inputs": {
+        "request_id": "LR-0990",
+        "approver_email": "clinic.manager@brightleaf-dental.example",
+        "decision": "VALID"
+      },
+      "seed_state": {
+        "request_status": "APPROVED",
+        "already_notified": true
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

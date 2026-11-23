@@ -1,0 +1,375 @@
+{
+  "skill_metadata": {
+    "macro_category": "MS02_Fraud_Screening",
+    "skill_id": "MS02.1_Fraud_Rule_Scorer",
+    "skill_name": "Fraud Rule Scorer",
+    "skill_type": "Deterministic_Loopy_MCP",
+    "reusable": true,
+    "version": "1.0.0",
+    "status": "APPROVED",
+    "owner": "Aurelia Mutual Insurance - Motor claims lifecycle and fraud control",
+    "created_at": "2026-11-18T10:15:00Z",
+    "updated_at": "2026-11-19T16:02:00Z"
+  },
+  "isatvon_definition": {
+    "i_instructions": "Triggered by a claim is confirmed as covered. Action: Apply the weighted fraud rules and compute a fraud score. Check: Verify every active rule was evaluated and the score is below the SIU referral threshold. Bound: Allow up to 2 scoring passes (bureau data refresh), then refer to SIU.",
+    "s_source": {
+      "required_inputs": [
+        "claim_id",
+        "policy_age_days",
+        "claimed_amount"
+      ],
+      "fresh_state_parameters": [
+        "prior_passes",
+        "triggered_weight",
+        "rules_pending"
+      ]
+    },
+    "a_automation": {
+      "orchestration_layer": "BuLLM_DMR",
+      "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+      "action_step": "Sum the weights of triggered fraud rules for the claim and compare with the referral threshold.",
+      "acceptance_check": "Programmatically evaluate rules_evaluated == True AND below_threshold == True.",
+      "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in fraud_rules, fraud_rule_hits, fraud_rule_runs"
+    },
+    "t_tech_stack": {
+      "execution_layer": "FastMCP",
+      "action_tool": "score_fraud_rules",
+      "fixed_check_tool": "verify_fraud_score"
+    },
+    "v_variables": {
+      "max_iterations": 2,
+      "success_gate": "rules_evaluated == True AND below_threshold == True",
+      "no_op_condition": "claimed_amount <= 0",
+      "escalation_condition": "below_threshold == False OR prior_passes >= max_iterations",
+      "budget_limit": "6000ms timeout per scoring cycle",
+      "tables": [
+        "fraud_rules",
+        "fraud_rule_hits",
+        "fraud_rule_runs",
+        "fraud_score_handoff"
+      ]
+    },
+    "o_outcome": {
+      "json_schema": {
+        "fraud_band": [
+          "LOW",
+          "MEDIUM",
+          "HIGH"
+        ],
+        "fraud_score": "integer",
+        "rules_evaluated": "boolean",
+        "below_threshold": "boolean"
+      },
+      "state_handoff_file": {
+        "table": "fraud_score_handoff",
+        "mode": "append_only",
+        "required_fields": [
+          "iteration_pass",
+          "claim_id",
+          "fraud_score",
+          "decision"
+        ],
+        "description": "Append one row per pass: iteration_pass, claim_id, fraud_score, decision."
+      },
+      "success_criteria": "Verify every active rule was evaluated and the score is below the SIU referral threshold within 2 passes"
+    },
+    "n_notification": {
+      "ui_updates": [
+        "Status: Fraud scoring -> Looping [Pass 1/2]",
+        "Status: Fraud score below threshold",
+        "Status: Escalated - referred to SIU"
+      ],
+      "database_updates": [
+        "Set claims.fraud_score and claims.fraud_band"
+      ],
+      "alerts": [
+        "Create an SIU referral for HIGH band claims"
+      ],
+      "next": "MS02.2_Duplicate_Claim_Detector"
+    }
+  },
+  "srim_runtime_definition": {
+    "orchestration": {
+      "router": "Dify_Dynamic_Master_Router",
+      "trigger": "HTTP_POST_Payload_plus_Variables"
+    },
+    "execution": {
+      "engine": "FastMCP_Execution_Engine"
+    },
+    "gateway": {
+      "route_via": "MCP_Jungle_Gateway_Reverse_Proxy"
+    },
+    "persistence": {
+      "database": "PostgreSQL_Database_State_Config",
+      "table": "fraud_rules, fraud_rule_hits, fraud_rule_runs, fraud_score_handoff",
+      "action": "Execute_SQL_Queries_via_Postgres_MCP"
+    },
+    "audit": {
+      "telemetry": "PostgreSQL_Audit_Logs"
+    },
+    "ui": {
+      "target": "SRIM_UI_Canvas",
+      "method": "Embedded_iFrames_Widgets"
+    }
+  },
+  "contracts": {
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string"
+        },
+        "policy_age_days": {
+          "type": "integer"
+        },
+        "claimed_amount": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "claim_id",
+        "policy_age_days",
+        "claimed_amount"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "fraud_band": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ]
+        },
+        "fraud_score": {
+          "type": "integer"
+        },
+        "rules_evaluated": {
+          "type": "boolean"
+        },
+        "below_threshold": {
+          "type": "boolean"
+        },
+        "state_handoff_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "governance": {
+    "deterministic_hash": "sha256:fb097a4e30f1a62b6ff0900f3bc272d4a32456322a80813b0929b717518bded6",
+    "lifecycle": {
+      "state": "APPROVED",
+      "approval_required_for_change": true,
+      "immutable_after_approval": true
+    },
+    "versioning": {
+      "major": 1,
+      "minor": 0,
+      "patch": 0
+    }
+  },
+  "sbam_build_record": {
+    "isatvon_framework_version": "1.4",
+    "isatvon_detail": {
+      "i_instructions": {
+        "statement": "Triggered by a claim is confirmed as covered. Action: Apply the weighted fraud rules and compute a fraud score. Check: Verify every active rule was evaluated and the score is below the SIU referral threshold. Bound: Allow up to 2 scoring passes (bureau data refresh), then refer to SIU.",
+        "trigger": "A claim is confirmed as covered",
+        "action": "Apply the weighted fraud rules and compute a fraud score",
+        "check": "Verify every active rule was evaluated and the score is below the SIU referral threshold",
+        "bound": "Allow up to 2 scoring passes (bureau data refresh), then refer to SIU",
+        "user_role": {
+          "level": "Claims handler / senior adjuster",
+          "persona": "Motor claims team member working the claim queue",
+          "authority": "May settle claims up to their delegated authority; fraud referrals go to SIU"
+        },
+        "task": {
+          "goal": "High-risk claims are referred to SIU before any payment",
+          "method": "Bounded action with an independent fixed check (ISATVON 1.4 declarative loop)",
+          "steps": [
+            "Trigger: A claim is confirmed as covered",
+            "Action Step: Sum the weights of triggered fraud rules for the claim and compare with the referral threshold.",
+            "Fixed Check: Programmatically evaluate rules_evaluated == True AND below_threshold == True.",
+            "Loop or Resolve: up to 2 passes, then success or escalation"
+          ]
+        },
+        "context": {
+          "background": "Aurelia handles 61,000 motor claims a year with 140 handlers. Average cycle time is 19 days against a 10-day target; 3.4% of paid claims are later found fraudulent; complaint volumes about slow settlement rose 22% last year.",
+          "topic": "Motor claims lifecycle and fraud control",
+          "history": "A 2025 FCA thematic review asked Aurelia to evidence fair-value outcomes and consistent settlement decisions."
+        }
+      },
+      "s_source": {
+        "required_inputs": [
+          "claim_id",
+          "policy_age_days",
+          "claimed_amount"
+        ],
+        "fresh_state_parameters": [
+          "prior_passes",
+          "triggered_weight",
+          "rules_pending"
+        ]
+      },
+      "a_automation": {
+        "orchestration_layer": "BuLLM_DMR",
+        "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+        "action_step": "Sum the weights of triggered fraud rules for the claim and compare with the referral threshold.",
+        "acceptance_check": "Programmatically evaluate rules_evaluated == True AND below_threshold == True.",
+        "srim_metadata": "FastMCP_Execution_Engine with PostgreSQL state in fraud_rules, fraud_rule_hits, fraud_rule_runs"
+      },
+      "t_tech_stack": {
+        "execution_layer": "FastMCP",
+        "action_tool": "score_fraud_rules",
+        "fixed_check_tool": "verify_fraud_score",
+        "gateway_routing": "MCP_Jungle_Gateway",
+        "libraries": [
+          {
+            "package": "fastmcp",
+            "version_constraint": ">=2.0"
+          },
+          {
+            "package": "psycopg",
+            "version_constraint": ">=3.2"
+          }
+        ]
+      },
+      "v_variables": {
+        "max_iterations": 2,
+        "success_gate": "rules_evaluated == True AND below_threshold == True",
+        "no_op_condition": "claimed_amount <= 0",
+        "escalation_condition": "below_threshold == False OR prior_passes >= max_iterations",
+        "budget_limit": "6000ms timeout per scoring cycle",
+        "tables": [
+          "fraud_rules",
+          "fraud_rule_hits",
+          "fraud_rule_runs",
+          "fraud_score_handoff"
+        ],
+        "parameters": [
+          {
+            "name": "referral_threshold",
+            "type": "integer",
+            "value": 60
+          },
+          {
+            "name": "new_policy_days",
+            "type": "integer",
+            "value": 30
+          },
+          {
+            "name": "new_policy_weight",
+            "type": "integer",
+            "value": 25
+          }
+        ],
+        "secrets": [
+          "CLAIMS_CORE_API_TOKEN",
+          "FRAUD_BUREAU_API_KEY"
+        ]
+      },
+      "o_outcome": {
+        "json_schema": {
+          "fraud_band": [
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ],
+          "fraud_score": "integer",
+          "rules_evaluated": "boolean",
+          "below_threshold": "boolean"
+        },
+        "state_handoff_file": {
+          "table": "fraud_score_handoff",
+          "mode": "append_only",
+          "required_fields": [
+            "iteration_pass",
+            "claim_id",
+            "fraud_score",
+            "decision"
+          ],
+          "description": "Append one row per pass: iteration_pass, claim_id, fraud_score, decision."
+        },
+        "success_criteria": "Verify every active rule was evaluated and the score is below the SIU referral threshold within 2 passes"
+      },
+      "n_notification": {
+        "ui_updates": [
+          "Status: Fraud scoring -> Looping [Pass 1/2]",
+          "Status: Fraud score below threshold",
+          "Status: Escalated - referred to SIU"
+        ],
+        "database_updates": [
+          "Set claims.fraud_score and claims.fraud_band"
+        ],
+        "alerts": [
+          "Create an SIU referral for HIGH band claims"
+        ],
+        "next": "MS02.2_Duplicate_Claim_Detector"
+      }
+    },
+    "ids": {
+      "tenant_id": "tnt-aurelia",
+      "project_id": "prj-p3h-claims",
+      "workflow_id": "wf-p3h-001",
+      "sub_skill_id": "1fb0aaad-1cf3-764d-8eb0-947c4091ecf7"
+    },
+    "provenance": {
+      "sow_version_id": "cdacfe1c-a1b2-7f93-8707-d7232a332742",
+      "sow_sha256": "6e63ad132cadd4d15b4cdeb9d8c2304b9bb93d4ed8144b7d0991b30438e3ee75",
+      "approved_at": "2026-11-18T10:15:00Z",
+      "approved_by": "fde.insurance@sbam.example",
+      "knowledge_version_id": "5c16663d-427f-7849-8781-400ab59ef3de",
+      "okf_sha256": "3ddc735d9362382759bc15df1cf7f090ce8f0e872de4d99d56f851247f3667b6",
+      "master_snapshot_sha256": "408daa27032b683c49871771b687fa6fb00e64c81e0050ab4735e3491d389f7d",
+      "sow_refs": [
+        "SOW-4.2",
+        "SOW-5.2.1"
+      ]
+    },
+    "build": {
+      "template": {
+        "name": "fastmcp-loopy",
+        "version": "1.0.1",
+        "sha256": "8be343759f19c941ab5043419e489e9d0dc854ac47fc65d8363b547ce85076af"
+      },
+      "runtime_image_digest": "sha256:6b85d13618a2308ec179aeb31be7465f3e75c24271a879ae156b1d92d387b3b0",
+      "libraries": [
+        {
+          "package": "fastmcp",
+          "version_constraint": ">=2.0"
+        },
+        {
+          "package": "psycopg",
+          "version_constraint": ">=3.2"
+        }
+      ],
+      "schema_sql_sha256": "27ac564cd3ee1d3e99849999226080a2549968c5095e2d045d677d8a21d6363e"
+    },
+    "evidence": {
+      "code_attempt_id": "da7ac1b7-a27e-7efc-893a-4ea50b401271",
+      "bundle_sha256": "07149357413a0038ee0f2702196fae405fd0aba521ac932d5b83dc0cd9c34a36",
+      "gates": [
+        "AST",
+        "RUFF",
+        "BLACK",
+        "MYPY",
+        "BANDIT",
+        "IMPORT_RESOLUTION",
+        "CLAMAV",
+        "LOOP_SCENARIOS"
+      ],
+      "test_run_id": "608eb9ad-5ad5-7d0b-8228-8392a48f5d8a",
+      "sandbox_run_id": "2d675dec-dbfb-7217-810a-17c014b6b12c",
+      "passed_cases": 4
+    },
+    "certification": {
+      "state": "CERTIFIED",
+      "certified_at": "2026-11-19T16:02:00Z",
+      "reused_from": null
+    }
+  }
+}

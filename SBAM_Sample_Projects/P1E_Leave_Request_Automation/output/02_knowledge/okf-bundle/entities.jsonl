@@ -1,0 +1,12 @@
+{"id": "ent-org", "type": "Organization", "name": "Brightleaf Dental Group", "attributes": {"industry": "Healthcare (dental clinics)"}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS01_Leave_Request_Management", "type": "Module", "name": "Leave Request Management", "attributes": {"description": "Checks each leave request against the leave policy and the employee's balance, then informs the approving manager."}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS01.1_Leave_Request_Validator", "type": "Feature", "name": "Leave Request Validator", "attributes": {"trigger": "A staff member submits a leave request in the HR portal"}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "ent-tbl-leave_requests", "type": "DataTable", "name": "leave_requests", "attributes": {}, "source_refs": [{"chunk_id": "chk-02-000"}, {"chunk_id": "chk-01-000"}]}
+{"id": "ent-tbl-leave_balances", "type": "DataTable", "name": "leave_balances", "attributes": {}, "source_refs": [{"chunk_id": "chk-02-000"}, {"chunk_id": "chk-01-000"}]}
+{"id": "ent-tbl-blackout_periods", "type": "DataTable", "name": "blackout_periods", "attributes": {}, "source_refs": [{"chunk_id": "chk-02-000"}, {"chunk_id": "chk-01-001"}]}
+{"id": "ent-RULE-HR-001", "type": "BusinessRule", "name": "RULE-HR-001", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-RULE-HR-002", "type": "BusinessRule", "name": "RULE-HR-002", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-param-MS01.1_Leave_Request_Validator-max_consecutive_days", "type": "Threshold", "name": "max consecutive days", "attributes": {"value": 15}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-MS01.2_Leave_Approval_Notifier", "type": "Feature", "name": "Leave Approval Notifier", "attributes": {"trigger": "A leave request reaches VALIDATED status"}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-02-000"}]}
+{"id": "ent-RULE-HR-003", "type": "BusinessRule", "name": "RULE-HR-003", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-param-MS01.2_Leave_Approval_Notifier-allowed_domain", "type": "Threshold", "name": "allowed domain", "attributes": {"value": "brightleaf-dental.example"}, "source_refs": [{"chunk_id": "chk-01-001"}]}

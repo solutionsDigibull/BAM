@@ -1,0 +1,22 @@
+{
+  "sow_version_id": "b6ebb302-c627-72bc-8213-3559319b9b73",
+  "version": 2,
+  "state": "APPROVED (locked)",
+  "sha256": "0dd0898054d561f5b6f2918de5cb434f439666d0e9e454ac7bb6d09953aaf036",
+  "approved_by": "fde.lead@sbam.example",
+  "approved_at": "2026-11-10T09:30:00Z",
+  "history": [
+    {
+      "version": 1,
+      "state": "GENERATED",
+      "by": "sbam-sow"
+    },
+    {
+      "version": 2,
+      "state": "IN_REVIEW -> APPROVED",
+      "by": "fde.lead@sbam.example",
+      "edits": "Clarified bounds and escalation targets; confirmed thresholds from client decisions"
+    }
+  ],
+  "signal": "sow_approved -> ProjectPipeline: create_workflow -> extract_macro_skills -> extract_sub_skills"
+}

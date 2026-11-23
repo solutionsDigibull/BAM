@@ -1,0 +1,205 @@
+{
+  "project": "prj-p3h-claims",
+  "stage": "DocumentIngestion (per file): scan_clamav -> detect_type -> parse_document -> ocr_document -> score_relevance",
+  "limits": {
+    "max_files": 20,
+    "max_file_mb": 15
+  },
+  "documents": [
+    {
+      "document_version_id": "9333e324-e830-7bc5-884f-72acbe4057ed",
+      "file": "01_RFP_Claims_Transformation.docx",
+      "description": "Client RFP with capability requirements",
+      "size_bytes": 37753,
+      "sha256": "0af29725b99e32a3bd7b5594eca4d77a7acd4b83004ce6b0267cba4efffc763e",
+      "detected_type": "docx",
+      "filetype_rag_tier": 2,
+      "loader": "word",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 3,
+      "characters": 1651
+    },
+    {
+      "document_version_id": "df6c324c-7475-7266-84f8-2641dfa66df2",
+      "file": "02_Master_Services_SOW_Draft.pdf",
+      "description": "MSA schedule 2 draft SOW",
+      "size_bytes": 2848,
+      "sha256": "c6cc6041a5212cac5c73fd811ce0b07d57b38711d97863a8f7e1cb9d1128966f",
+      "detected_type": "pdf",
+      "filetype_rag_tier": 2,
+      "loader": "pdf (isolated subprocess)",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 2,
+      "characters": 1074
+    },
+    {
+      "document_version_id": "ba6812a6-e36d-752c-8c45-ae8c521996bb",
+      "file": "03_Claims_Handling_Procedure.md",
+      "description": "Operational claims procedure CHP-07",
+      "size_bytes": 1208,
+      "sha256": "c519042472d3fc1f43285cc330c14f78fa91d7f2468af9fec129f37364edd219",
+      "detected_type": "md",
+      "filetype_rag_tier": 1,
+      "loader": "text",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 2,
+      "characters": 1208
+    },
+    {
+      "document_version_id": "13edbd7f-3a1f-7ef3-8a16-9bac3b422580",
+      "file": "04_Fraud_Rules_Catalogue.xlsx",
+      "description": "Weighted fraud rules and bands",
+      "size_bytes": 6053,
+      "sha256": "1720129b7f057e01a5b1b7a3be2f4cc0b4f756def8432fee14f5173d9c707f27",
+      "detected_type": "xlsx",
+      "filetype_rag_tier": 2,
+      "loader": "xlsx",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 1,
+      "characters": 703
+    },
+    {
+      "document_version_id": "ccd66213-b58b-79c5-80b6-77e934c94629",
+      "file": "05_Policy_and_Claims_Schema.sql",
+      "description": "Client base schema (becomes the workflow base schema)",
+      "size_bytes": 1063,
+      "sha256": "8639a8f3e941fc547b4289ba6d808931ed3862dc4a67a8c43941d91ccb5d0aba",
+      "detected_type": "sql",
+      "filetype_rag_tier": 1,
+      "loader": "code",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 2,
+      "characters": 1063
+    },
+    {
+      "document_version_id": "92ed662b-e737-7a88-825a-2aa5ba29a28d",
+      "file": "06_Claims_Core_API_OpenAPI.yaml",
+      "description": "Claims Core API (OpenAPI 3)",
+      "size_bytes": 1694,
+      "sha256": "e036c0a3810de306d0a14b0b292a42d61b5059f88656670e5e85c7ce89a52bf9",
+      "detected_type": "yaml",
+      "filetype_rag_tier": 1,
+      "loader": "structured",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 1,
+      "characters": 1694
+    },
+    {
+      "document_version_id": "531a47aa-dd35-7af0-8c81-241e7f8f4299",
+      "file": "07_Sample_FNOL_Claims.json",
+      "description": "Anonymised sample claims",
+      "size_bytes": 2216,
+      "sha256": "43dcdaa24d1528a77e951813f7c7aca058e64f1b6ac0d716ff3eccb442515f14",
+      "detected_type": "json",
+      "filetype_rag_tier": 1,
+      "loader": "structured",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 1,
+      "characters": 2216
+    },
+    {
+      "document_version_id": "d59a2b99-dc55-7a44-8f0a-0e2b11a84a89",
+      "file": "08_Payout_and_Authority_Matrix.csv",
+      "description": "Authority limits and excess defaults",
+      "size_bytes": 259,
+      "sha256": "a358150c1dbdbb2fd6331a2dbdcdc194c5b4b231c0b47ec47a7ecf1b5a9d2d47",
+      "detected_type": "csv",
+      "filetype_rag_tier": 2,
+      "loader": "tabular",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 1,
+      "characters": 259
+    },
+    {
+      "document_version_id": "ed9c00cf-7ac0-7c8f-8131-8080dd04251a",
+      "file": "09_Regulatory_Constraints_FCA_GDPR.txt",
+      "description": "FCA / GDPR / payment constraints",
+      "size_bytes": 1073,
+      "sha256": "fdb594d26fc48624b101a5ec40b96d385c8a8e9a5ae44019eb3b78c227ff688e",
+      "detected_type": "txt",
+      "filetype_rag_tier": 1,
+      "loader": "text",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 2,
+      "characters": 1073
+    },
+    {
+      "document_version_id": "e49b729b-295c-7820-8253-9813786c6da8",
+      "file": "10_Stakeholder_Email_Thread.eml",
+      "description": "Stakeholder decisions thread",
+      "size_bytes": 1374,
+      "sha256": "043e4c9baddcbba3cf07797d4d420552d403179125861684089a77ac8f47b8dd",
+      "detected_type": "eml",
+      "filetype_rag_tier": 1,
+      "loader": "email",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 2,
+      "characters": 1374
+    }
+  ],
+  "result": {
+    "parsed": 10,
+    "rejected": 0,
+    "pipeline_state": "INGESTING -> KNOWLEDGE_BUILDING"
+  }
+}

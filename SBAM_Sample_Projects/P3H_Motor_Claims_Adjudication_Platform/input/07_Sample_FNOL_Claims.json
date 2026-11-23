@@ -1,0 +1,86 @@
+{
+  "source": "Claims Core UAT export, anonymised",
+  "claims": [
+    {
+      "claim_id": "CLM-240117",
+      "policy_number": "AUR-MTR-118802",
+      "loss_date": "2026-10-28",
+      "reported_date": "2026-10-30",
+      "loss_type": "COLLISION",
+      "vehicle_registration": "AB21 XYZ",
+      "region": "North",
+      "estimate": 3200.0,
+      "labour_rate": 52.0,
+      "fraud_rules_hit": [
+        "FR-006"
+      ]
+    },
+    {
+      "claim_id": "CLM-240119",
+      "policy_number": "AUR-MTR-099120",
+      "loss_date": "2026-09-14",
+      "reported_date": "2026-10-31",
+      "loss_type": "VANDALISM",
+      "vehicle_registration": "LM70 QRS",
+      "region": "South",
+      "estimate": 850.0,
+      "labour_rate": 49.0,
+      "fraud_rules_hit": [
+        "FR-003"
+      ]
+    },
+    {
+      "claim_id": "CLM-240123",
+      "policy_number": "AUR-MTR-140010",
+      "loss_date": "2026-10-25",
+      "reported_date": "2026-10-26",
+      "loss_type": "THEFT",
+      "vehicle_registration": "YT22 BNM",
+      "region": "Midlands",
+      "estimate": 14500.0,
+      "labour_rate": 0,
+      "fraud_rules_hit": [
+        "FR-001",
+        "FR-002",
+        "FR-006"
+      ]
+    },
+    {
+      "claim_id": "CLM-240126",
+      "policy_number": "AUR-MTR-111734",
+      "loss_date": "2026-10-20",
+      "reported_date": "2026-10-21",
+      "loss_type": "COLLISION",
+      "vehicle_registration": "KD19 PLM",
+      "region": "North",
+      "estimate": 2750.0,
+      "labour_rate": 51.0,
+      "fraud_rules_hit": []
+    },
+    {
+      "claim_id": "CLM-240128",
+      "policy_number": "AUR-MTR-125550",
+      "loss_date": "2026-10-29",
+      "reported_date": "2026-10-29",
+      "loss_type": "COLLISION",
+      "vehicle_registration": "GF18 WER",
+      "region": "South",
+      "estimate": 9100.0,
+      "labour_rate": 50.0,
+      "fraud_rules_hit": []
+    },
+    {
+      "claim_id": "CLM-240134",
+      "policy_number": "AUR-MTR-118020",
+      "loss_date": "2026-10-27",
+      "reported_date": "2026-10-27",
+      "loss_type": "COLLISION",
+      "vehicle_registration": "PX20 KLO",
+      "region": "Midlands",
+      "estimate": 6100.0,
+      "labour_rate": 52.0,
+      "injury": true,
+      "fraud_rules_hit": []
+    }
+  ]
+}

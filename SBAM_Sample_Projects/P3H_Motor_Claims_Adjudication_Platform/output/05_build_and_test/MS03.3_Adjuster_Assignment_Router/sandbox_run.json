@@ -1,0 +1,298 @@
+{
+  "sandbox_run_id": "16f63e23-859e-79b3-805d-7b93fdf65b0f",
+  "mode": "LOCAL_HARNESS_SAMPLE",
+  "note": "Executed by the sample generator's local loop harness (in-process, fake DB connection). Not CubeSandbox: a real SBAM run would execute these cases in a CubeSandbox MicroVM with an ephemeral PostgreSQL.",
+  "loop_spec_sha256": "1238698f0d219b4d53191c320c8c6574c6eda5976e30e04eb3a99b71e21cbea0",
+  "cases": [
+    {
+      "case": "injury_claim_to_injury_adjuster",
+      "expected": "SUCCESS",
+      "expected_passes": null,
+      "actual": "SUCCESS",
+      "passes": 1,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.3_Adjuster_Assignment_Router",
+          "adjuster_id": "ADJ-017",
+          "claim_id": "CLM-240134",
+          "decision": "ASSIGNED",
+          "iteration_pass": 1
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "candidate_id": "ADJ-017",
+            "candidate_load": 21,
+            "candidate_skills": "STANDARD,INJURY"
+          },
+          "action_output": {
+            "assignment_status": "ASSIGNED",
+            "adjuster_id": "ADJ-017",
+            "has_capacity": true,
+            "skill_match": true,
+            "state_handoff_id": "CLM-240134:1"
+          },
+          "check_output": {
+            "has_capacity": true,
+            "skill_match": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": false
+          }
+        }
+      ]
+    },
+    {
+      "case": "capacity_frees_on_pass_3",
+      "expected": "SUCCESS",
+      "expected_passes": 3,
+      "actual": "SUCCESS",
+      "passes": 3,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.3_Adjuster_Assignment_Router",
+          "adjuster_id": "ADJ-004",
+          "claim_id": "CLM-240135",
+          "decision": "UNASSIGNED",
+          "iteration_pass": 1
+        },
+        {
+          "skill_id": "MS03.3_Adjuster_Assignment_Router",
+          "adjuster_id": "ADJ-004",
+          "claim_id": "CLM-240135",
+          "decision": "UNASSIGNED",
+          "iteration_pass": 2
+        },
+        {
+          "skill_id": "MS03.3_Adjuster_Assignment_Router",
+          "adjuster_id": "ADJ-004",
+          "claim_id": "CLM-240135",
+          "decision": "ASSIGNED",
+          "iteration_pass": 3
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "candidate_id": "ADJ-004",
+            "candidate_load": 36,
+            "candidate_skills": "TOTAL_LOSS"
+          },
+          "action_output": {
+            "assignment_status": "UNASSIGNED",
+            "adjuster_id": "ADJ-004",
+            "has_capacity": false,
+            "skill_match": true,
+            "state_handoff_id": "CLM-240135:1"
+          },
+          "check_output": {
+            "has_capacity": false,
+            "skill_match": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/3]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "candidate_id": "ADJ-004",
+            "candidate_load": 36,
+            "candidate_skills": "TOTAL_LOSS"
+          },
+          "action_output": {
+            "assignment_status": "UNASSIGNED",
+            "adjuster_id": "ADJ-004",
+            "has_capacity": false,
+            "skill_match": true,
+            "state_handoff_id": "CLM-240135:2"
+          },
+          "check_output": {
+            "has_capacity": false,
+            "skill_match": true
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 3,
+          "ui_update": "Looping [Pass 3/3]",
+          "fresh_state": {
+            "prior_passes": 2,
+            "candidate_id": "ADJ-004",
+            "candidate_load": 30,
+            "candidate_skills": "TOTAL_LOSS"
+          },
+          "action_output": {
+            "assignment_status": "ASSIGNED",
+            "adjuster_id": "ADJ-004",
+            "has_capacity": true,
+            "skill_match": true,
+            "state_handoff_id": "CLM-240135:3"
+          },
+          "check_output": {
+            "has_capacity": true,
+            "skill_match": true
+          },
+          "gates": {
+            "success_gate": true,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "no_siu_skill_escalates",
+      "expected": "ESCALATED",
+      "expected_passes": null,
+      "actual": "ESCALATED",
+      "passes": 3,
+      "handoff_rows": [
+        {
+          "skill_id": "MS03.3_Adjuster_Assignment_Router",
+          "adjuster_id": "ADJ-009",
+          "claim_id": "CLM-240136",
+          "decision": "UNASSIGNED",
+          "iteration_pass": 1
+        },
+        {
+          "skill_id": "MS03.3_Adjuster_Assignment_Router",
+          "adjuster_id": "ADJ-009",
+          "claim_id": "CLM-240136",
+          "decision": "UNASSIGNED",
+          "iteration_pass": 2
+        },
+        {
+          "skill_id": "MS03.3_Adjuster_Assignment_Router",
+          "adjuster_id": "ADJ-009",
+          "claim_id": "CLM-240136",
+          "decision": "UNASSIGNED",
+          "iteration_pass": 3
+        }
+      ],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "ui_update": "Looping [Pass 1/3]",
+          "fresh_state": {
+            "prior_passes": 0,
+            "candidate_id": "ADJ-009",
+            "candidate_load": 10,
+            "candidate_skills": "STANDARD"
+          },
+          "action_output": {
+            "assignment_status": "UNASSIGNED",
+            "adjuster_id": "ADJ-009",
+            "has_capacity": true,
+            "skill_match": false,
+            "state_handoff_id": "CLM-240136:1"
+          },
+          "check_output": {
+            "has_capacity": true,
+            "skill_match": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 2,
+          "ui_update": "Looping [Pass 2/3]",
+          "fresh_state": {
+            "prior_passes": 1,
+            "candidate_id": "ADJ-009",
+            "candidate_load": 10,
+            "candidate_skills": "STANDARD"
+          },
+          "action_output": {
+            "assignment_status": "UNASSIGNED",
+            "adjuster_id": "ADJ-009",
+            "has_capacity": true,
+            "skill_match": false,
+            "state_handoff_id": "CLM-240136:2"
+          },
+          "check_output": {
+            "has_capacity": true,
+            "skill_match": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": false
+          }
+        },
+        {
+          "pass": 3,
+          "ui_update": "Looping [Pass 3/3]",
+          "fresh_state": {
+            "prior_passes": 2,
+            "candidate_id": "ADJ-009",
+            "candidate_load": 10,
+            "candidate_skills": "STANDARD"
+          },
+          "action_output": {
+            "assignment_status": "UNASSIGNED",
+            "adjuster_id": "ADJ-009",
+            "has_capacity": true,
+            "skill_match": false,
+            "state_handoff_id": "CLM-240136:3"
+          },
+          "check_output": {
+            "has_capacity": true,
+            "skill_match": false
+          },
+          "gates": {
+            "success_gate": false,
+            "escalation_condition": true
+          }
+        }
+      ]
+    },
+    {
+      "case": "standard_claim_noop",
+      "expected": "NO_OP",
+      "expected_passes": null,
+      "actual": "NO_OP",
+      "passes": 1,
+      "handoff_rows": [],
+      "handoff_complete": true,
+      "result": "PASS",
+      "trace": [
+        {
+          "pass": 1,
+          "fresh_state": {
+            "prior_passes": 0,
+            "candidate_id": "ADJ-001",
+            "candidate_load": 12,
+            "candidate_skills": "STANDARD"
+          },
+          "no_op": true
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  }
+}

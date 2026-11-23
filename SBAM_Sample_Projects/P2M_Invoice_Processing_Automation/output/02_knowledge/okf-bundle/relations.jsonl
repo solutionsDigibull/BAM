@@ -1,0 +1,24 @@
+{"id": "rel-org-MS01_Invoice_Intake", "type": "REQUIRES", "from": "ent-org", "to": "ent-MS01_Invoice_Intake", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "rel-MS01_Invoice_Intake-MS01.1_Invoice_Field_Validator", "type": "HAS_FEATURE", "from": "ent-MS01_Invoice_Intake", "to": "ent-MS01.1_Invoice_Field_Validator", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-001"}]}
+{"id": "rel-MS01.1_Invoice_Field_Validator-invoices", "type": "USES_TABLE", "from": "ent-MS01.1_Invoice_Field_Validator", "to": "ent-tbl-invoices", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.1_Invoice_Field_Validator-invoice_lines", "type": "USES_TABLE", "from": "ent-MS01.1_Invoice_Field_Validator", "to": "ent-tbl-invoice_lines", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.1_Invoice_Field_Validator-RULE-AP-001", "type": "GOVERNED_BY", "from": "ent-MS01.1_Invoice_Field_Validator", "to": "ent-RULE-AP-001", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01_Invoice_Intake-MS01.2_Duplicate_Invoice_Detector", "type": "HAS_FEATURE", "from": "ent-MS01_Invoice_Intake", "to": "ent-MS01.2_Duplicate_Invoice_Detector", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "rel-MS01.2_Duplicate_Invoice_Detector-invoices", "type": "USES_TABLE", "from": "ent-MS01.2_Duplicate_Invoice_Detector", "to": "ent-tbl-invoices", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.2_Duplicate_Invoice_Detector-RULE-AP-002", "type": "GOVERNED_BY", "from": "ent-MS01.2_Duplicate_Invoice_Detector", "to": "ent-RULE-AP-002", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01_Invoice_Intake-MS01.3_Vendor_Master_Matcher", "type": "HAS_FEATURE", "from": "ent-MS01_Invoice_Intake", "to": "ent-MS01.3_Vendor_Master_Matcher", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-03-000"}, {"chunk_id": "chk-01-002"}]}
+{"id": "rel-MS01.3_Vendor_Master_Matcher-vendors", "type": "USES_TABLE", "from": "ent-MS01.3_Vendor_Master_Matcher", "to": "ent-tbl-vendors", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.3_Vendor_Master_Matcher-invoices", "type": "USES_TABLE", "from": "ent-MS01.3_Vendor_Master_Matcher", "to": "ent-tbl-invoices", "attributes": {}, "source_refs": []}
+{"id": "rel-MS01.3_Vendor_Master_Matcher-RULE-AP-003", "type": "GOVERNED_BY", "from": "ent-MS01.3_Vendor_Master_Matcher", "to": "ent-RULE-AP-003", "attributes": {}, "source_refs": []}
+{"id": "rel-org-MS02_Payment_Approval", "type": "REQUIRES", "from": "ent-org", "to": "ent-MS02_Payment_Approval", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "rel-MS02_Payment_Approval-MS02.1_Three_Way_Match_Validator", "type": "HAS_FEATURE", "from": "ent-MS02_Payment_Approval", "to": "ent-MS02.1_Three_Way_Match_Validator", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "rel-MS02.1_Three_Way_Match_Validator-invoices", "type": "USES_TABLE", "from": "ent-MS02.1_Three_Way_Match_Validator", "to": "ent-tbl-invoices", "attributes": {}, "source_refs": []}
+{"id": "rel-MS02.1_Three_Way_Match_Validator-purchase_orders", "type": "USES_TABLE", "from": "ent-MS02.1_Three_Way_Match_Validator", "to": "ent-tbl-purchase_orders", "attributes": {}, "source_refs": []}
+{"id": "rel-MS02.1_Three_Way_Match_Validator-goods_receipts", "type": "USES_TABLE", "from": "ent-MS02.1_Three_Way_Match_Validator", "to": "ent-tbl-goods_receipts", "attributes": {}, "source_refs": []}
+{"id": "rel-MS02.1_Three_Way_Match_Validator-RULE-AP-004", "type": "GOVERNED_BY", "from": "ent-MS02.1_Three_Way_Match_Validator", "to": "ent-RULE-AP-004", "attributes": {}, "source_refs": []}
+{"id": "rel-MS02_Payment_Approval-MS02.2_Approval_Router", "type": "HAS_FEATURE", "from": "ent-MS02_Payment_Approval", "to": "ent-MS02.2_Approval_Router", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "rel-MS02.2_Approval_Router-invoices", "type": "USES_TABLE", "from": "ent-MS02.2_Approval_Router", "to": "ent-tbl-invoices", "attributes": {}, "source_refs": []}
+{"id": "rel-MS02.2_Approval_Router-purchase_orders", "type": "USES_TABLE", "from": "ent-MS02.2_Approval_Router", "to": "ent-tbl-purchase_orders", "attributes": {}, "source_refs": []}
+{"id": "rel-MS02.2_Approval_Router-approvers", "type": "USES_TABLE", "from": "ent-MS02.2_Approval_Router", "to": "ent-tbl-approvers", "attributes": {}, "source_refs": []}
+{"id": "rel-MS02.2_Approval_Router-RULE-AP-005", "type": "GOVERNED_BY", "from": "ent-MS02.2_Approval_Router", "to": "ent-RULE-AP-005", "attributes": {}, "source_refs": []}
+{"id": "rel-MS02.2_Approval_Router-RULE-AP-006", "type": "GOVERNED_BY", "from": "ent-MS02.2_Approval_Router", "to": "ent-RULE-AP-006", "attributes": {}, "source_refs": []}

@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-37750958-fddc-7094-8738-e4e24368bf5a-1",
+  "sub_skill": "MS02.1_Three_Way_Match_Validator",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "79fa7a3135187b2e0d0ac8eebbf304008dbc72837b23a4199592fd41a4f60904",
+  "manifest_hash": "sha256:b730dbd03a9b669e68b0aa863626e19696bd7d5f4a627b4e84780e7b5458f531"
+}

@@ -1,0 +1,34 @@
+From: CFO <cfo@meridian-freight.example>
+To:
+ Head of AP <ap.lead@meridian-freight.example>; FDE <fde.finance@sbam.example>
+Subject: RE: AP automation - control points
+Date: Wed, 04 Nov 2026 16:40:00 +0000
+Message-ID: <8b64c5a0aa63860c@mail.example>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Confirmed. Bands stay at 5k / 50k / CFO above. Two non-negotiables:
+1) a PO requester can never approve their own invoice - escalate to the FD in=
+stead;
+2) a suspected duplicate is held and internal audit is alerted, no override b=
+y AP.
+
+Also, if a goods receipt is late we should re-check rather than reject straig=
+ht away - give it a couple of passes.
+
+Regards
+
+-----Original Message-----
+From: Head of AP <ap.lead@meridian-freight.example>
+To: CFO <cfo@meridian-freight.example>
+Sent: 2026-11-04T10:12:00+00:00
+Subject: AP automation - control points
+
+Hi,
+
+For the SBAM build I propose: duplicates ignore dashes/case in invoice number=
+s, 2% price tolerance, and bank details re-verified yearly.
+Can you confirm the approval bands?
+
+Thanks

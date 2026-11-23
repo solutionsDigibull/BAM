@@ -1,0 +1,18 @@
+{
+  "certification_id": "68612af6-a71c-771c-847c-8039b453bbb1",
+  "level": "SUB_SKILL",
+  "subject": "MS03.3_Adjuster_Assignment_Router",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "3437787f3767d196eb9d1faf399fc7f47cfb865932ab6aee20ef3938c4d239fa",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

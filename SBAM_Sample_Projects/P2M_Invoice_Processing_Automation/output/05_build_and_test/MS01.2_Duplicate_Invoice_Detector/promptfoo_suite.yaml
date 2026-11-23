@@ -1,0 +1,47 @@
+description: SBAM loop scenarios for MS01.2_Duplicate_Invoice_Detector
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: unique_invoice
+  vars:
+    inputs:
+      invoice_id: INV-50211
+      vendor_id: V-1001
+      invoice_number: SO-88412
+    seed_state:
+      duplicate_count: 0
+      invoice_status: VALIDATED
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: same_number_with_dash_is_duplicate
+  vars:
+    inputs:
+      invoice_id: INV-50214
+      vendor_id: V-1003
+      invoice_number: 77-1209
+    seed_state:
+      duplicate_count: 1
+      invoice_status: VALIDATED
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: paid_invoice_noop
+  vars:
+    inputs:
+      invoice_id: INV-49001
+      vendor_id: V-1001
+      invoice_number: SO-80001
+    seed_state:
+      duplicate_count: 0
+      invoice_status: PAID
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

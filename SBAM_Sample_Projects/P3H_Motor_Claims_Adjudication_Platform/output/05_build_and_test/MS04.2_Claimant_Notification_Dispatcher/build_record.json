@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-911b31c6-f651-7574-80a8-2e2f2a51a2d6-1",
+  "sub_skill": "MS04.2_Claimant_Notification_Dispatcher",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "8db7f47817a024b3fa4f734b0e9b372a3f9134761a3ba3975fe5b1dd5899ec3f",
+  "manifest_hash": "sha256:5d02e55be5d7cb709495107e5b2f78c82bb04b3138a8deb2a144e8c059921e5c"
+}

@@ -1,0 +1,69 @@
+description: SBAM loop scenarios for MS01.1_Leave_Request_Validator
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: annual_leave_within_balance
+  vars:
+    inputs:
+      request_id: LR-1001
+      employee_id: E-014
+      leave_type: ANNUAL
+      requested_days: 5
+    seed_state:
+      available_days: 12
+      request_status: SUBMITTED
+      blackout_overlap: false
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: insufficient_balance_escalates
+  vars:
+    inputs:
+      request_id: LR-1002
+      employee_id: E-022
+      leave_type: ANNUAL
+      requested_days: 9
+    seed_state:
+      available_days: 4
+      request_status: SUBMITTED
+      blackout_overlap: false
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: already_approved_is_noop
+  vars:
+    inputs:
+      request_id: LR-0990
+      employee_id: E-005
+      leave_type: SICK
+      requested_days: 2
+    seed_state:
+      available_days: 8
+      request_status: APPROVED
+      blackout_overlap: false
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: blackout_overlap_escalates
+  vars:
+    inputs:
+      request_id: LR-1003
+      employee_id: E-031
+      leave_type: ANNUAL
+      requested_days: 3
+    seed_state:
+      available_days: 20
+      request_status: SUBMITTED
+      blackout_overlap: true
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true

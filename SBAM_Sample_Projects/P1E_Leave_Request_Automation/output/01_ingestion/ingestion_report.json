@@ -1,0 +1,110 @@
+{
+  "project": "prj-p1e-leave",
+  "stage": "DocumentIngestion (per file): scan_clamav -> detect_type -> parse_document -> ocr_document -> score_relevance",
+  "limits": {
+    "max_files": 20,
+    "max_file_mb": 15
+  },
+  "documents": [
+    {
+      "document_version_id": "55367e1a-3e13-780c-8f6d-a3840e312921",
+      "file": "01_Client_Requirements.md",
+      "description": "Client requirements and functional list",
+      "size_bytes": 1553,
+      "sha256": "252c6bf2ab903ce96d858a83e5e4a61754c6900178e2ec39b71b6b67114cb320",
+      "detected_type": "md",
+      "filetype_rag_tier": 1,
+      "loader": "text",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 2,
+      "characters": 1553
+    },
+    {
+      "document_version_id": "c9c185d4-db8b-732b-89b0-2f0b35248fe3",
+      "file": "02_Draft_SOW_from_Client.docx",
+      "description": "Client's draft statement of work",
+      "size_bytes": 37335,
+      "sha256": "827dcd49496b873bc9e5ff4c59bd1777286a9888703a0dc59737e57f3e830cee",
+      "detected_type": "docx",
+      "filetype_rag_tier": 2,
+      "loader": "word",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 2,
+      "characters": 932
+    },
+    {
+      "document_version_id": "200f8d7b-d187-72a0-85e3-c0c031630ee3",
+      "file": "03_Leave_Policy_2026.pdf",
+      "description": "HR leave policy (rules source)",
+      "size_bytes": 2297,
+      "sha256": "dc306a1de93fa2dcad6523c571ce9f39ddaa00c60f47d7703f36a50fc6eb50e9",
+      "detected_type": "pdf",
+      "filetype_rag_tier": 2,
+      "loader": "pdf (isolated subprocess)",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 1,
+      "characters": 782
+    },
+    {
+      "document_version_id": "217a81eb-d890-7b1e-8ba9-4125752fef3d",
+      "file": "04_Employee_Leave_Balances.csv",
+      "description": "Leave balance extract (sample data)",
+      "size_bytes": 336,
+      "sha256": "e87c7dc63ca767f6577b09513178537a043aa4e45868f21f32fc968675b5b754",
+      "detected_type": "csv",
+      "filetype_rag_tier": 2,
+      "loader": "tabular",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 1,
+      "characters": 336
+    },
+    {
+      "document_version_id": "9eac4258-4c9c-72f1-8d01-b649198da640",
+      "file": "05_Kickoff_Meeting_Notes.txt",
+      "description": "Kick-off meeting notes with decisions",
+      "size_bytes": 742,
+      "sha256": "e9fe4090a7d3a6d5cf66d0f23a61fa1de2db6c894f580ce6bc740d0055ab2b6d",
+      "detected_type": "txt",
+      "filetype_rag_tier": 1,
+      "loader": "text",
+      "scan": {
+        "engine": "clamav",
+        "verdict": "CLEAN",
+        "executed": "simulated"
+      },
+      "ocr": "not needed (text layer present)",
+      "status": "PARSED",
+      "chunks": 1,
+      "characters": 742
+    }
+  ],
+  "result": {
+    "parsed": 5,
+    "rejected": 0,
+    "pipeline_state": "INGESTING -> KNOWLEDGE_BUILDING"
+  }
+}

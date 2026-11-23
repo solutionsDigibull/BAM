@@ -1,0 +1,16 @@
+{
+  "alias": "sbam-corrector",
+  "attempt": 1,
+  "findings": [
+    {
+      "gate": "AST",
+      "code": "AST_NO_MANUAL_LOOP",
+      "file": "action_tool.py",
+      "line": 33,
+      "severity": "ERROR",
+      "message": "while loop in a tool body: iteration is declarative (V bounds), the runtime loops"
+    }
+  ],
+  "allowed_changes": "new bodies and/or ISATVON patch",
+  "result": "new action body without manual loop; payout clamped with min/max"
+}

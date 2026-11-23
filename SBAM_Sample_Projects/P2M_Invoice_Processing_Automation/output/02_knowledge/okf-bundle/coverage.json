@@ -1,0 +1,53 @@
+{
+  "documents": [
+    {
+      "document_version_id": "64dd0fed-62f1-7d77-87ba-3010debc4c12",
+      "file": "01_Client_Requirements_Brief.docx",
+      "chunks": 3,
+      "entities": 23,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "aaa82768-47ab-7fb7-8d62-08749f44331f",
+      "file": "02_Draft_Statement_of_Work.md",
+      "chunks": 2,
+      "entities": 2,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "a5a10aae-41ad-7f87-8177-2c0a73f153e1",
+      "file": "03_AP_Policy_and_Delegation_of_Authority.pdf",
+      "chunks": 2,
+      "entities": 2,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "d507395e-4268-734b-80b5-a68deb847be1",
+      "file": "04_Vendor_Master_Extract.xlsx",
+      "chunks": 1,
+      "entities": 2,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "cdf14f72-c009-7168-8514-c862cd1f13a1",
+      "file": "05_Sample_Invoices_October.csv",
+      "chunks": 1,
+      "entities": 0,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "c78e6973-e095-7330-89d5-a3613796d102",
+      "file": "06_ERP_Purchase_Order_API.yaml",
+      "chunks": 1,
+      "entities": 0,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "d476245c-2f48-7717-87c3-f777b67efbf6",
+      "file": "07_CFO_Email_Thread.eml",
+      "chunks": 2,
+      "entities": 0,
+      "status": "COVERED"
+    }
+  ]
+}

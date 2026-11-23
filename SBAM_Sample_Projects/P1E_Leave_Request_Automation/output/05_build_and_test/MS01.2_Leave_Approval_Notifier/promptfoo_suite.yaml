@@ -1,0 +1,47 @@
+description: SBAM loop scenarios for MS01.2_Leave_Approval_Notifier
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: valid_manager_email_queued
+  vars:
+    inputs:
+      request_id: LR-1001
+      approver_email: clinic.manager@brightleaf-dental.example
+      decision: VALID
+    seed_state:
+      request_status: VALIDATED
+      already_notified: false
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: external_address_escalates
+  vars:
+    inputs:
+      request_id: LR-1004
+      approver_email: manager@gmail.example
+      decision: VALID
+    seed_state:
+      request_status: VALIDATED
+      already_notified: false
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: already_notified_is_noop
+  vars:
+    inputs:
+      request_id: LR-0990
+      approver_email: clinic.manager@brightleaf-dental.example
+      decision: VALID
+    seed_state:
+      request_status: APPROVED
+      already_notified: true
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

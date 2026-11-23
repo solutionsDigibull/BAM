@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-b3c54345-1b82-7052-8353-b81ffa446e8a-1",
+  "sub_skill": "MS03.1_Damage_Estimate_Validator",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "90778c8af7b6e8abed48d338fef57a155d1fc6346b62f66dc25de426ac1e6f2d",
+  "manifest_hash": "sha256:bfd15a6dd2609f0d5a163a8be6a202ad3564357ace0ec4a5e81f389b8bc07726"
+}

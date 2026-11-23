@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "digest": "sha256:ea882ae6b78c98a9dc105f97eeb35081798e59fba612b8ce4bf6581d0de0609b",
+  "entry_file": "index.html",
+  "allowed_hosts": [],
+  "workflow_server": "wf_motor_claims_adjudication_platform"
+}

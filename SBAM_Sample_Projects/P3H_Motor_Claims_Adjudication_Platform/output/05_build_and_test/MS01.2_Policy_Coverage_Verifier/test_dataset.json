@@ -1,0 +1,63 @@
+{
+  "sub_skill": "MS01.2_Policy_Coverage_Verifier",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "comprehensive_collision_covered",
+      "inputs": {
+        "claim_id": "CLM-240117",
+        "policy_number": "AUR-MTR-118802",
+        "loss_type": "COLLISION"
+      },
+      "seed_state": {
+        "policy_status": "IN_FORCE",
+        "covered_perils": "COLLISION,THEFT,FIRE,WINDSCREEN,VANDALISM",
+        "premium_paid": true
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "tpft_collision_not_covered",
+      "inputs": {
+        "claim_id": "CLM-240120",
+        "policy_number": "AUR-MTR-130007",
+        "loss_type": "COLLISION"
+      },
+      "seed_state": {
+        "policy_status": "IN_FORCE",
+        "covered_perils": "THEFT,FIRE",
+        "premium_paid": true
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "lapsed_premium_escalates",
+      "inputs": {
+        "claim_id": "CLM-240121",
+        "policy_number": "AUR-MTR-101552",
+        "loss_type": "THEFT"
+      },
+      "seed_state": {
+        "policy_status": "IN_FORCE",
+        "covered_perils": "COLLISION,THEFT,FIRE,WINDSCREEN",
+        "premium_paid": false
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "unknown_policy_noop",
+      "inputs": {
+        "claim_id": "CLM-240122",
+        "policy_number": "AUR-MTR-000000",
+        "loss_type": "FIRE"
+      },
+      "seed_state": {
+        "policy_status": null,
+        "covered_perils": null,
+        "premium_paid": null
+      },
+      "expected_outcome": "NO_OP"
+    }
+  ]
+}

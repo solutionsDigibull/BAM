@@ -1,0 +1,23 @@
+{
+  "endpoint": "POST /api/v1/admin/masters/import (Admin portal, before the FDE starts)",
+  "file": "Admin_Masters_Aurelia_Masters_0.3.xlsx",
+  "sha256": "3cfd84ff2a531d64470c42c81aa8d02831f9754c73bbcba7d2162daffb8bb368",
+  "structure": "Masters 0.3 (ADR 0029) - same columns as 'BuLLMind - BAM - Admin Master Tabs 0.2'",
+  "checks": {
+    "structure": "PASS (sbam_contracts.masters_workbook.validate_structure, run locally)",
+    "rows": "PASS (sbam_contracts.masters_workbook.parse_workbook, run locally)",
+    "filetype_frozen_43": "PASS",
+    "clamav": "simulated"
+  },
+  "rows_per_master": {
+    "ORGANIZATION": 5,
+    "RULES": 16,
+    "AGENTS": 8,
+    "SKILLS": 9,
+    "TOOLING": 8,
+    "FILETYPE": 43
+  },
+  "mode": "upsert",
+  "applied": "would apply in SBAM (DB write not run here)",
+  "snapshot": "knowledge build reads these entries as masters.jsonl (master_snapshot_sha256)"
+}

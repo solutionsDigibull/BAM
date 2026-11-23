@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "digest": "sha256:e62ed9b4cca160f2e7a37de10267df3b322f9c0694f6a67aac0c96409ff71961",
+  "entry_file": "index.html",
+  "allowed_hosts": [],
+  "workflow_server": "wf_leave_request_automation"
+}

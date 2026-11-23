@@ -1,0 +1,65 @@
+description: SBAM loop scenarios for MS04.1_Settlement_Payment_Instructor
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: verified_repairer_payment
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      payout_amount: 2850.0
+      payee_type: REPAIRER
+    seed_state:
+      approved_payout: 2850.0
+      payee_verified: true
+      existing_instructions: 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: unverified_payee_escalates
+  vars:
+    inputs:
+      claim_id: CLM-240137
+      payout_amount: 1200.0
+      payee_type: CLAIMANT
+    seed_state:
+      approved_payout: 1200.0
+      payee_verified: false
+      existing_instructions: 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: amount_mismatch_escalates
+  vars:
+    inputs:
+      claim_id: CLM-240138
+      payout_amount: 1900.0
+      payee_type: CLAIMANT
+    seed_state:
+      approved_payout: 1650.0
+      payee_verified: true
+      existing_instructions: 0
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: already_instructed_noop
+  vars:
+    inputs:
+      claim_id: CLM-240100
+      payout_amount: 800.0
+      payee_type: CLAIMANT
+    seed_state:
+      approved_payout: 800.0
+      payee_verified: true
+      existing_instructions: 1
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

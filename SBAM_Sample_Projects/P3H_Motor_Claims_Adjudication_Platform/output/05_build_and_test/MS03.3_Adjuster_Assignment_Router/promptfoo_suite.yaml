@@ -1,0 +1,66 @@
+description: SBAM loop scenarios for MS03.3_Adjuster_Assignment_Router
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: injury_claim_to_injury_adjuster
+  vars:
+    inputs:
+      claim_id: CLM-240134
+      complexity: INJURY
+    seed_state:
+      candidate_id: ADJ-017
+      candidate_load: 21
+      candidate_skills: STANDARD,INJURY
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: capacity_frees_on_pass_3
+  vars:
+    inputs:
+      claim_id: CLM-240135
+      complexity: TOTAL_LOSS
+    seed_state:
+      candidate_id: ADJ-004
+      candidate_load:
+      - 36
+      - 36
+      - 30
+      candidate_skills: TOTAL_LOSS
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+  - type: javascript
+    value: output.passes === 3
+- description: no_siu_skill_escalates
+  vars:
+    inputs:
+      claim_id: CLM-240136
+      complexity: SIU
+    seed_state:
+      candidate_id: ADJ-009
+      candidate_load: 10
+      candidate_skills: STANDARD
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: standard_claim_noop
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      complexity: STANDARD
+    seed_state:
+      candidate_id: ADJ-001
+      candidate_load: 12
+      candidate_skills: STANDARD
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

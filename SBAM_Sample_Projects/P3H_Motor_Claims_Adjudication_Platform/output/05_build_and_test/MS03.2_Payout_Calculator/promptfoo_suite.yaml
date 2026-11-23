@@ -1,0 +1,61 @@
+description: SBAM loop scenarios for MS03.2_Payout_Calculator
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: standard_payout_minus_excess
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      approved_amount: 3200.0
+    seed_state:
+      total_excess: 350.0
+      policy_limit: 14800.0
+      handler_authority: 5000.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: above_handler_authority_escalates
+  vars:
+    inputs:
+      claim_id: CLM-240131
+      approved_amount: 8800.0
+    seed_state:
+      total_excess: 250.0
+      policy_limit: 20000.0
+      handler_authority: 5000.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: capped_at_policy_limit
+  vars:
+    inputs:
+      claim_id: CLM-240132
+      approved_amount: 6900.0
+    seed_state:
+      total_excess: 0.0
+      policy_limit: 4500.0
+      handler_authority: 10000.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: nothing_approved_noop
+  vars:
+    inputs:
+      claim_id: CLM-240133
+      approved_amount: 0.0
+    seed_state:
+      total_excess: 350.0
+      policy_limit: 9000.0
+      handler_authority: 5000.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

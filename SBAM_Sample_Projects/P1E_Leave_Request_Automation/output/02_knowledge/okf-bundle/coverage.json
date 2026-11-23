@@ -1,0 +1,39 @@
+{
+  "documents": [
+    {
+      "document_version_id": "55367e1a-3e13-780c-8f6d-a3840e312921",
+      "file": "01_Client_Requirements.md",
+      "chunks": 2,
+      "entities": 12,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "c9c185d4-db8b-732b-89b0-2f0b35248fe3",
+      "file": "02_Draft_SOW_from_Client.docx",
+      "chunks": 2,
+      "entities": 5,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "200f8d7b-d187-72a0-85e3-c0c031630ee3",
+      "file": "03_Leave_Policy_2026.pdf",
+      "chunks": 1,
+      "entities": 0,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "217a81eb-d890-7b1e-8ba9-4125752fef3d",
+      "file": "04_Employee_Leave_Balances.csv",
+      "chunks": 1,
+      "entities": 0,
+      "status": "COVERED"
+    },
+    {
+      "document_version_id": "9eac4258-4c9c-72f1-8d01-b649198da640",
+      "file": "05_Kickoff_Meeting_Notes.txt",
+      "chunks": 1,
+      "entities": 0,
+      "status": "COVERED"
+    }
+  ]
+}

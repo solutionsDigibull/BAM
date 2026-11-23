@@ -1,0 +1,51 @@
+{"id": "ent-org", "type": "Organization", "name": "Aurelia Mutual Insurance", "attributes": {"industry": "Insurance (motor, personal lines)"}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS01_Claim_Intake", "type": "Module", "name": "Claim Intake", "attributes": {"description": "Validates first notice of loss (FNOL) data and confirms the policy covers the loss."}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS01.1_FNOL_Intake_Validator", "type": "Feature", "name": "FNOL Intake Validator", "attributes": {"trigger": "A claimant or broker submits a first notice of loss"}, "source_refs": [{"chunk_id": "chk-02-000"}, {"chunk_id": "chk-03-000"}]}
+{"id": "ent-tbl-claims", "type": "DataTable", "name": "claims", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-002"}]}
+{"id": "ent-tbl-claim_fields", "type": "DataTable", "name": "claim_fields", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-tbl-fnol_required_fields", "type": "DataTable", "name": "fnol_required_fields", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-RULE-CLM-001", "type": "BusinessRule", "name": "RULE-CLM-001", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-RULE-GDPR-002", "type": "BusinessRule", "name": "RULE-GDPR-002", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-param-MS01.1_FNOL_Intake_Validator-max_reporting_delay_days", "type": "Threshold", "name": "max reporting delay days", "attributes": {"value": 30}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-MS01.2_Policy_Coverage_Verifier", "type": "Feature", "name": "Policy Coverage Verifier", "attributes": {"trigger": "An FNOL is accepted"}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}, {"chunk_id": "chk-01-000"}]}
+{"id": "ent-tbl-policies", "type": "DataTable", "name": "policies", "attributes": {}, "source_refs": [{"chunk_id": "chk-03-000"}, {"chunk_id": "chk-05-000"}]}
+{"id": "ent-RULE-CLM-002", "type": "BusinessRule", "name": "RULE-CLM-002", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-MS02_Fraud_Screening", "type": "Module", "name": "Fraud Screening", "attributes": {"description": "Scores each claim against the fraud rules catalogue and checks for duplicate or linked claims."}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS02.1_Fraud_Rule_Scorer", "type": "Feature", "name": "Fraud Rule Scorer", "attributes": {"trigger": "A claim is confirmed as covered"}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-04-000"}]}
+{"id": "ent-tbl-fraud_rules", "type": "DataTable", "name": "fraud_rules", "attributes": {}, "source_refs": [{"chunk_id": "chk-07-000"}, {"chunk_id": "chk-01-000"}]}
+{"id": "ent-tbl-fraud_rule_hits", "type": "DataTable", "name": "fraud_rule_hits", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-tbl-fraud_rule_runs", "type": "DataTable", "name": "fraud_rule_runs", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-RULE-SIU-001", "type": "BusinessRule", "name": "RULE-SIU-001", "attributes": {}, "source_refs": [{"chunk_id": "chk-10-001"}]}
+{"id": "ent-RULE-SIU-002", "type": "BusinessRule", "name": "RULE-SIU-002", "attributes": {}, "source_refs": [{"chunk_id": "chk-10-001"}]}
+{"id": "ent-param-MS02.1_Fraud_Rule_Scorer-referral_threshold", "type": "Threshold", "name": "referral threshold", "attributes": {"value": 60}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-param-MS02.1_Fraud_Rule_Scorer-new_policy_days", "type": "Threshold", "name": "new policy days", "attributes": {"value": 30}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-param-MS02.1_Fraud_Rule_Scorer-new_policy_weight", "type": "Threshold", "name": "new policy weight", "attributes": {"value": 25}, "source_refs": [{"chunk_id": "chk-02-000"}]}
+{"id": "ent-MS02.2_Duplicate_Claim_Detector", "type": "Feature", "name": "Duplicate Claim Detector", "attributes": {"trigger": "A claim has been fraud scored"}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-01-000"}]}
+{"id": "ent-RULE-SIU-003", "type": "BusinessRule", "name": "RULE-SIU-003", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-param-MS02.2_Duplicate_Claim_Detector-duplicate_window_days", "type": "Threshold", "name": "duplicate window days", "attributes": {"value": 14}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS03_Claim_Adjudication", "type": "Module", "name": "Claim Adjudication", "attributes": {"description": "Validates repairer estimates, calculates the payout and routes complex claims to the right adjuster."}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS03.1_Damage_Estimate_Validator", "type": "Feature", "name": "Damage Estimate Validator", "attributes": {"trigger": "An approved repairer uploads a damage estimate"}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "ent-tbl-vehicles", "type": "DataTable", "name": "vehicles", "attributes": {}, "source_refs": [{"chunk_id": "chk-05-001"}]}
+{"id": "ent-tbl-repairer_rates", "type": "DataTable", "name": "repairer_rates", "attributes": {}, "source_refs": [{"chunk_id": "chk-03-000"}]}
+{"id": "ent-RULE-CLM-004", "type": "BusinessRule", "name": "RULE-CLM-004", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-param-MS03.1_Damage_Estimate_Validator-total_loss_ratio", "type": "Threshold", "name": "total loss ratio", "attributes": {"value": 0.6}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-param-MS03.1_Damage_Estimate_Validator-labour_tolerance", "type": "Threshold", "name": "labour tolerance", "attributes": {"value": 0.05}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS03.2_Payout_Calculator", "type": "Feature", "name": "Payout Calculator", "attributes": {"trigger": "A damage estimate is approved"}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "ent-tbl-handlers", "type": "DataTable", "name": "handlers", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-02-000"}]}
+{"id": "ent-RULE-CLM-005", "type": "BusinessRule", "name": "RULE-CLM-005", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-RULE-FCA-001", "type": "BusinessRule", "name": "RULE-FCA-001", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-MS03.3_Adjuster_Assignment_Router", "type": "Feature", "name": "Adjuster Assignment Router", "attributes": {"trigger": "A claim needs human adjudication (referral, total loss or injury)"}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-02-000"}]}
+{"id": "ent-tbl-adjusters", "type": "DataTable", "name": "adjusters", "attributes": {}, "source_refs": [{"chunk_id": "chk-02-000"}, {"chunk_id": "chk-10-001"}]}
+{"id": "ent-RULE-CLM-006", "type": "BusinessRule", "name": "RULE-CLM-006", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-param-MS03.3_Adjuster_Assignment_Router-max_open_cases", "type": "Threshold", "name": "max open cases", "attributes": {"value": 35}, "source_refs": [{"chunk_id": "chk-01-001"}]}
+{"id": "ent-MS04_Settlement_and_Communication", "type": "Module", "name": "Settlement and Communication", "attributes": {"description": "Issues payment instructions for settled claims and keeps the claimant informed."}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-MS04.1_Settlement_Payment_Instructor", "type": "Feature", "name": "Settlement Payment Instructor", "attributes": {"trigger": "A payout is calculated and approved"}, "source_refs": [{"chunk_id": "chk-01-000"}, {"chunk_id": "chk-01-001"}, {"chunk_id": "chk-09-001"}]}
+{"id": "ent-tbl-payees", "type": "DataTable", "name": "payees", "attributes": {}, "source_refs": [{"chunk_id": "chk-10-000"}]}
+{"id": "ent-tbl-payment_instructions", "type": "DataTable", "name": "payment_instructions", "attributes": {}, "source_refs": [{"chunk_id": "chk-01-000"}]}
+{"id": "ent-RULE-CLM-007", "type": "BusinessRule", "name": "RULE-CLM-007", "attributes": {}, "source_refs": [{"chunk_id": "chk-06-000"}]}
+{"id": "ent-RULE-FIN-001", "type": "BusinessRule", "name": "RULE-FIN-001", "attributes": {}, "source_refs": [{"chunk_id": "chk-06-000"}]}
+{"id": "ent-MS04.2_Claimant_Notification_Dispatcher", "type": "Feature", "name": "Claimant Notification Dispatcher", "attributes": {"trigger": "A claim changes to a customer-facing status"}, "source_refs": [{"chunk_id": "chk-01-001"}, {"chunk_id": "chk-03-000"}, {"chunk_id": "chk-06-000"}]}
+{"id": "ent-tbl-claimants", "type": "DataTable", "name": "claimants", "attributes": {}, "source_refs": [{"chunk_id": "chk-03-001"}, {"chunk_id": "chk-09-001"}]}
+{"id": "ent-tbl-message_templates", "type": "DataTable", "name": "message_templates", "attributes": {}, "source_refs": [{"chunk_id": "chk-10-000"}]}
+{"id": "ent-RULE-GDPR-001", "type": "BusinessRule", "name": "RULE-GDPR-001", "attributes": {}, "source_refs": [{"chunk_id": "chk-05-000"}]}
+{"id": "ent-RULE-FCA-002", "type": "BusinessRule", "name": "RULE-FCA-002", "attributes": {}, "source_refs": [{"chunk_id": "chk-05-000"}]}

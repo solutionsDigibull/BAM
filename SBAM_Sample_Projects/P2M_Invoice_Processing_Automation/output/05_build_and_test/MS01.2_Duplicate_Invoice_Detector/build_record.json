@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-efc906b3-4026-7789-8f08-1b283801c0eb-1",
+  "sub_skill": "MS01.2_Duplicate_Invoice_Detector",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "2bd72f6feb4e294722edf44488125b395cad8b47ba02d691de127af03b8ec85a",
+  "manifest_hash": "sha256:05776734a8e462bd01ac11edd77fe9e83ab2101d2042d8f4f1a7389c5e480919"
+}

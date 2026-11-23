@@ -1,0 +1,36 @@
+{
+  "temporal_workflow": "build-8e2240ee-a2b8-7c4d-8061-2094f0dc4c90-1",
+  "sub_skill": "MS03.2_Payout_Calculator",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "FAIL",
+      "failed_gates": [
+        "AST"
+      ]
+    },
+    {
+      "attempt": 2,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 1,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "ad1de5548615abdc2380a6268e4292f4a86493895734b65bffc04d8e68c678b0",
+  "manifest_hash": "sha256:8d28d72b962048d7b32177bdff189da8e3b4f95ae2292c2778cf30effaa8aa66"
+}

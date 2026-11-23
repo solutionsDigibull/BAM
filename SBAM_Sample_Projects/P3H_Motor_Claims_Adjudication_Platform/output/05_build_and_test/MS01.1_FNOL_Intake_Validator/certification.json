@@ -1,0 +1,18 @@
+{
+  "certification_id": "ffaca027-5f9b-7404-89de-6feb13489f2b",
+  "level": "SUB_SKILL",
+  "subject": "MS01.1_FNOL_Intake_Validator",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "20f0134a68a089875d7b71031b2f37558ac0276ae2535f6e391618553c4521de",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-19T16:02:00Z",
+  "manifest_lifecycle": "APPROVED"
+}

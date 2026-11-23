@@ -1,0 +1,67 @@
+{
+  "sub_skill": "MS01.1_Leave_Request_Validator",
+  "generated_by": "sbam-testgen",
+  "min_scenarios": 3,
+  "cases": [
+    {
+      "name": "annual_leave_within_balance",
+      "inputs": {
+        "request_id": "LR-1001",
+        "employee_id": "E-014",
+        "leave_type": "ANNUAL",
+        "requested_days": 5
+      },
+      "seed_state": {
+        "available_days": 12,
+        "request_status": "SUBMITTED",
+        "blackout_overlap": false
+      },
+      "expected_outcome": "SUCCESS"
+    },
+    {
+      "name": "insufficient_balance_escalates",
+      "inputs": {
+        "request_id": "LR-1002",
+        "employee_id": "E-022",
+        "leave_type": "ANNUAL",
+        "requested_days": 9
+      },
+      "seed_state": {
+        "available_days": 4,
+        "request_status": "SUBMITTED",
+        "blackout_overlap": false
+      },
+      "expected_outcome": "ESCALATED"
+    },
+    {
+      "name": "already_approved_is_noop",
+      "inputs": {
+        "request_id": "LR-0990",
+        "employee_id": "E-005",
+        "leave_type": "SICK",
+        "requested_days": 2
+      },
+      "seed_state": {
+        "available_days": 8,
+        "request_status": "APPROVED",
+        "blackout_overlap": false
+      },
+      "expected_outcome": "NO_OP"
+    },
+    {
+      "name": "blackout_overlap_escalates",
+      "inputs": {
+        "request_id": "LR-1003",
+        "employee_id": "E-031",
+        "leave_type": "ANNUAL",
+        "requested_days": 3
+      },
+      "seed_state": {
+        "available_days": 20,
+        "request_status": "SUBMITTED",
+        "blackout_overlap": true
+      },
+      "expected_outcome": "ESCALATED"
+    }
+  ]
+}

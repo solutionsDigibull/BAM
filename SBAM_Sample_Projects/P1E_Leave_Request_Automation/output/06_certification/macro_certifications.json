@@ -1,0 +1,16 @@
+[
+  {
+    "certification_id": "0a5f5bc5-d960-7007-8a8b-bc31b7823496",
+    "level": "MACRO_SKILL",
+    "subject": "MS01_Leave_Request_Management",
+    "state": "CERTIFIED",
+    "checks": {
+      "all_sub_skills_certified": true,
+      "intra_macro_links_resolve": true
+    },
+    "sub_skills": [
+      "MS01.1_Leave_Request_Validator",
+      "MS01.2_Leave_Approval_Notifier"
+    ]
+  }
+]

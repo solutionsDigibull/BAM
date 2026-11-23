@@ -1,0 +1,65 @@
+description: SBAM loop scenarios for MS02.1_Three_Way_Match_Validator
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: exact_three_way_match
+  vars:
+    inputs:
+      invoice_id: INV-50211
+      po_number: PO-7781
+    seed_state:
+      invoice_amount: 1250.0
+      po_amount: 1250.0
+      received_amount: 1250.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: goods_receipt_arrives_on_pass_2
+  vars:
+    inputs:
+      invoice_id: INV-50217
+      po_number: PO-7790
+    seed_state:
+      invoice_amount: 4400.0
+      po_amount: 4380.0
+      received_amount:
+      - 0.0
+      - 4400.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+  - type: javascript
+    value: output.passes === 2
+- description: price_variance_escalates
+  vars:
+    inputs:
+      invoice_id: INV-50218
+      po_number: PO-7795
+    seed_state:
+      invoice_amount: 2600.0
+      po_amount: 2300.0
+      received_amount: 2300.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: no_po_noop
+  vars:
+    inputs:
+      invoice_id: INV-50219
+      po_number: NONE
+    seed_state:
+      invoice_amount: 75.0
+      po_amount: null
+      received_amount: 0.0
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

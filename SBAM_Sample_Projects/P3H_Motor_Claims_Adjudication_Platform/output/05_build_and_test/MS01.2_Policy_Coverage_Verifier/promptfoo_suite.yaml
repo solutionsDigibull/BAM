@@ -1,0 +1,65 @@
+description: SBAM loop scenarios for MS01.2_Policy_Coverage_Verifier
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: comprehensive_collision_covered
+  vars:
+    inputs:
+      claim_id: CLM-240117
+      policy_number: AUR-MTR-118802
+      loss_type: COLLISION
+    seed_state:
+      policy_status: IN_FORCE
+      covered_perils: COLLISION,THEFT,FIRE,WINDSCREEN,VANDALISM
+      premium_paid: true
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: tpft_collision_not_covered
+  vars:
+    inputs:
+      claim_id: CLM-240120
+      policy_number: AUR-MTR-130007
+      loss_type: COLLISION
+    seed_state:
+      policy_status: IN_FORCE
+      covered_perils: THEFT,FIRE
+      premium_paid: true
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: lapsed_premium_escalates
+  vars:
+    inputs:
+      claim_id: CLM-240121
+      policy_number: AUR-MTR-101552
+      loss_type: THEFT
+    seed_state:
+      policy_status: IN_FORCE
+      covered_perils: COLLISION,THEFT,FIRE,WINDSCREEN
+      premium_paid: false
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: unknown_policy_noop
+  vars:
+    inputs:
+      claim_id: CLM-240122
+      policy_number: AUR-MTR-000000
+      loss_type: FIRE
+    seed_state:
+      policy_status: null
+      covered_perils: null
+      premium_paid: null
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

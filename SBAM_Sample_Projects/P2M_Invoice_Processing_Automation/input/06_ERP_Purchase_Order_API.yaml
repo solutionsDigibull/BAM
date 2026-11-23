@@ -1,0 +1,53 @@
+openapi: 3.0.3
+info:
+  title: Meridian ERP Purchasing API
+  version: 2.4.0
+  description: Read-only purchase order and goods receipt endpoints used by AP automation.
+servers:
+  - url: https://erp-test.meridian-freight.example/api/v2
+security:
+  - bearerAuth: []
+paths:
+  /purchase-orders/{poNumber}:
+    get:
+      summary: Get a purchase order
+      parameters:
+        - {name: poNumber, in: path, required: true, schema: {type: string, example: PO-7781}}
+      responses:
+        "200":
+          description: Purchase order
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PurchaseOrder"}
+        "404": {description: Unknown PO}
+  /purchase-orders/{poNumber}/goods-receipts:
+    get:
+      summary: List goods receipts for a PO
+      parameters:
+        - {name: poNumber, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Receipts
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/GoodsReceipt"}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  schemas:
+    PurchaseOrder:
+      type: object
+      required: [poNumber, vendorId, requesterId, total, currency]
+      properties:
+        poNumber: {type: string}
+        vendorId: {type: string}
+        requesterId: {type: string}
+        total: {type: number, format: double}
+        currency: {type: string, enum: [GBP, EUR, USD]}
+    GoodsReceipt:
+      type: object
+      required: [receiptId, amount, receivedOn]
+      properties:
+        receiptId: {type: string}
+        amount: {type: number}
+        receivedOn: {type: string, format: date}

@@ -1,0 +1,29 @@
+{
+  "temporal_workflow": "build-e898c343-a35e-771e-8a3a-d1b80c573c34-1",
+  "sub_skill": "MS01.2_Leave_Approval_Notifier",
+  "stages": [
+    "build_manifest",
+    "check_libraries",
+    "render_skeleton",
+    "generate_bodies (sbam-codegen)",
+    "assemble (black)",
+    "ast_gate",
+    "static_gate",
+    "generate_tests (sbam-testgen)",
+    "build_promptfoo_suite",
+    "run_sandbox_tests (loop harness)",
+    "certify_sub_skill"
+  ],
+  "attempts": [
+    {
+      "attempt": 1,
+      "result": "PASS",
+      "failed_gates": []
+    }
+  ],
+  "corrections_used": 0,
+  "max_corrections": 2,
+  "final_state": "CERTIFIED",
+  "bundle_sha256": "532a2fd85573cf79de54b53942884dc57bedcabd82515055619d6aeddcc612ed",
+  "manifest_hash": "sha256:05913f66a8fb856423aba69f74418fa8374bcdfa2e8fd0c8610851f93f303148"
+}

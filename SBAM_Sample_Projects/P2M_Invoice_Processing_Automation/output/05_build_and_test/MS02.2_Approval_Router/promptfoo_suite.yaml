@@ -1,0 +1,50 @@
+description: SBAM loop scenarios for MS02.2_Approval_Router
+providers:
+- id: file://sbam_loop_harness.py
+  label: loop harness
+tests:
+- description: small_invoice_to_budget_manager
+  vars:
+    inputs:
+      invoice_id: INV-50211
+      invoice_total: 1250.0
+      cost_center: CC-OPS-01
+    seed_state:
+      match_status: MATCHED
+      requester_id: U-201
+      approver_id: U-310
+  assert:
+  - type: javascript
+    value: output.outcome === 'SUCCESS'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: requester_is_approver_escalates
+  vars:
+    inputs:
+      invoice_id: INV-50220
+      invoice_total: 18000.0
+      cost_center: CC-FLEET-02
+    seed_state:
+      match_status: MATCHED
+      requester_id: U-402
+      approver_id: U-402
+  assert:
+  - type: javascript
+    value: output.outcome === 'ESCALATED'
+  - type: javascript
+    value: output.handoff_complete === true
+- description: already_approved_noop
+  vars:
+    inputs:
+      invoice_id: INV-50100
+      invoice_total: 410.5
+      cost_center: CC-OPS-01
+    seed_state:
+      match_status: APPROVED
+      requester_id: U-201
+      approver_id: U-310
+  assert:
+  - type: javascript
+    value: output.outcome === 'NO_OP'
+  - type: javascript
+    value: output.handoff_complete === true

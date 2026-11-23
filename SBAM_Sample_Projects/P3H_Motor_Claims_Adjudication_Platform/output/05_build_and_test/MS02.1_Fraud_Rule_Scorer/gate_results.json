@@ -1,0 +1,72 @@
+{
+  "sub_skill": "MS02.1_Fraud_Rule_Scorer",
+  "attempts": [
+    {
+      "attempt": 1,
+      "gates": [
+        {
+          "gate": "AST",
+          "status": "PASS",
+          "executed": "local",
+          "checks": [
+            "AST_SYNTAX",
+            "AST_SKELETON",
+            "AST_CONFORMANCE",
+            "AST_DECOUPLING",
+            "AST_NO_MANUAL_LOOP",
+            "AST_HANDOFF",
+            "AST_IMPORTS",
+            "AST_SQL_SAFETY"
+          ],
+          "findings": []
+        },
+        {
+          "gate": "RUFF",
+          "status": "PASS",
+          "executed": "local",
+          "tool_version": "ruff 0.17.6",
+          "config_sha256": "fb366560bcd7a7680d7edf9b350eeea6c84822be508fab364436ead981e931e5",
+          "findings": []
+        },
+        {
+          "gate": "BLACK",
+          "status": "PASS",
+          "executed": "local",
+          "tool_version": "black, 26.10.1 (compiled: yes)",
+          "config_sha256": null,
+          "findings": []
+        },
+        {
+          "gate": "MYPY",
+          "status": "PASS",
+          "executed": "local",
+          "tool_version": "mypy 2.4.1 (compiled: yes)",
+          "config_sha256": "aed54061b8f5834026f93dcdf8deaa14b70653e7d22d3cf37681dd77bcec737f",
+          "findings": []
+        },
+        {
+          "gate": "BANDIT",
+          "status": "PASS",
+          "executed": "local",
+          "tool_version": "bandit 1.9.4",
+          "config_sha256": null,
+          "findings": []
+        },
+        {
+          "gate": "IMPORT_RESOLUTION",
+          "status": "PASS",
+          "executed": "local",
+          "tool_version": "python 3.11.9 + fastmcp",
+          "findings": []
+        },
+        {
+          "gate": "CLAMAV",
+          "status": "PASS",
+          "executed": "simulated",
+          "note": "ClamAV (clamd INSTREAM) is not available to the sample generator; a real SBAM build scans the bundle.",
+          "findings": []
+        }
+      ]
+    }
+  ]
+}

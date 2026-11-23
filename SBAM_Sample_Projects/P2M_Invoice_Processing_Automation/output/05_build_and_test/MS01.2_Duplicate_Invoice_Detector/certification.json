@@ -1,0 +1,18 @@
+{
+  "certification_id": "f8b47cd5-e591-7687-8690-587f3fe8c661",
+  "level": "SUB_SKILL",
+  "subject": "MS01.2_Duplicate_Invoice_Detector",
+  "state": "CERTIFIED",
+  "checklist": {
+    "manifest_valid": true,
+    "libraries_in_registry": true,
+    "ast_gate": true,
+    "static_gates": true,
+    "loop_scenarios_min_3": true,
+    "all_scenarios_pass": true,
+    "same_code_hash": "2bd72f6feb4e294722edf44488125b395cad8b47ba02d691de127af03b8ec85a",
+    "certifying_sandbox": "sample: local harness (a real run requires CubeSandbox)"
+  },
+  "certified_at": "2026-11-12T17:20:00Z",
+  "manifest_lifecycle": "APPROVED"
+}
