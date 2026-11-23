@@ -27,6 +27,7 @@ from sbam_api.core.middleware import (
     BodyLimitMiddleware,
     CorrelationIdMiddleware,
     NoStoreMiddleware,
+    SecurityHeadersMiddleware,
 )
 from sbam_api.core.ratelimit import AuditThrottle, RateLimiter, SharedBudget
 from sbam_api.core.request_session import RequestSessionMiddleware
@@ -165,5 +166,6 @@ def create_app(
     app.add_middleware(NoStoreMiddleware)
     app.add_middleware(RequestSessionMiddleware)  # one session per request (A-12)
     app.add_middleware(CorrelationIdMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)  # outermost: 413s and the 500 net carry them too
     configure_telemetry(app, settings)  # wraps the whole stack: one server span per request
     return app

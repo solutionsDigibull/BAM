@@ -1,4 +1,4 @@
-"""Pure-ASGI middleware: correlation id, access log, 500 net, body limit, no-store."""
+"""Pure-ASGI middleware: correlation id, access log, 500 net, body limit, no-store, headers."""
 
 import logging
 import re
@@ -188,3 +188,33 @@ class NoStoreMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_no_store)
+
+
+SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
+    (b"x-content-type-options", b"nosniff"),
+    (b"cross-origin-resource-policy", b"same-origin"),
+)
+
+
+class SecurityHeadersMiddleware:
+    """`X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-origin` on every
+    HTTP answer (#995, ZAP 10021 and 90004; findings register SF-08): a browser never sniffs an API
+    answer into another type, and another site can't embed one. A header a route set is kept."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                present = {bytes(k).lower() for k, _ in headers}
+                headers += [(k, v) for k, v in SECURITY_HEADERS if k not in present]
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)

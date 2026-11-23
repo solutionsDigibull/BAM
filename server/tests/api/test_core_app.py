@@ -20,7 +20,7 @@ from sbam_api.core.conventions import (
     replay_run_id,
 )
 from sbam_api.core.health import Check, default_checks
-from sbam_api.core.middleware import NoStoreMiddleware
+from sbam_api.core.middleware import NoStoreMiddleware, SecurityHeadersMiddleware
 from sbam_api.core.settings import Settings, load_settings
 from sbam_api.main import create_app, discover_routers
 from sbam_contracts.api import PROBLEM_JSON, ProblemDetail
@@ -459,3 +459,41 @@ def test_a15_docs_and_openapi_are_off_when_deployed(app_factory: AppFactory) -> 
     for path in ("/api/v1/openapi.json", "/api/v1/docs"):
         assert dev.get(path).status_code == 200
         assert deployed.get(path).status_code == 404
+
+
+# --- #995: security headers on every answer (ZAP 10021, 90004) ---------------------------------
+
+
+def test_995_every_answer_carries_nosniff_and_same_origin(
+    app_factory: AppFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = TestClient(with_test_routes(app_factory()), raise_server_exceptions=False)
+    answers = {
+        "json": client.get("/health/live"),
+        "problem 422": client.post("/api/v1/_test/items", json={"count": "not-a-number"}),
+        "problem 500": client.get("/api/v1/_test/boom"),
+        "404": client.get("/api/v1/no-such-route"),
+    }
+    for kind, response in answers.items():
+        assert response.headers["x-content-type-options"] == "nosniff", kind
+        assert response.headers["cross-origin-resource-policy"] == "same-origin", kind
+
+
+def test_995_a_header_a_route_set_is_kept_and_a_redirect_gets_them() -> None:
+    app = FastAPI()
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    @app.get("/own")
+    def own() -> Response:
+        return Response("{}", headers={"Cross-Origin-Resource-Policy": "cross-origin"})
+
+    @app.get("/go")
+    def go() -> Response:
+        return Response(status_code=302, headers={"Location": "/own"})
+
+    client = TestClient(app, follow_redirects=False)
+    own_headers = client.get("/own").headers
+    assert own_headers["cross-origin-resource-policy"] == "cross-origin"  # the route's own value
+    assert own_headers["x-content-type-options"] == "nosniff"
+    redirect = client.get("/go")
+    assert redirect.status_code == 302 and redirect.headers["x-content-type-options"] == "nosniff"
