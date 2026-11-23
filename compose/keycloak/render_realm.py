@@ -49,6 +49,12 @@ MFA_ROLE = "mfa-required"
 MFA_ROLES = ("sbam-admin", "super-admin")  # the roles that include MFA_ROLE
 MFA_MODES = ("admins", "all", "off")
 FLOW = "browser-mfa"
+# #795 item 7: set explicitly in the realm file, never left to Keycloak's defaults, and enforced on
+# an existing realm by harden_realm.py. The values live in realm-bullm.json (realm_flags).
+REALM_FLAGS = ("verifyEmail", "resetPasswordAllowed")
+# #795 item 11: the portal clients never get offline tokens (refresh tokens that outlive the SSO
+# session): the scope is in neither of their scope lists, and harden_realm.py removes it.
+OFFLINE_SCOPE = "offline_access"
 
 
 def _step(
@@ -197,6 +203,19 @@ def web_client_uris(origin: str, realm_text: str | None = None) -> dict[str, dic
         }
         for c in clients
     }
+
+
+def realm_flags(realm_text: str | None = None) -> dict[str, bool]:
+    """The REALM_FLAGS values the realm file sets (#795 item 7); KeyError if one is missing."""
+    text = realm_text if realm_text is not None else REALM.read_text(encoding="utf-8")
+    realm = json.loads(text)
+    return {name: bool(realm[name]) for name in REALM_FLAGS}
+
+
+def portal_client_ids(realm_text: str | None = None) -> list[str]:
+    """The portal clients of the realm file (sbam-admin, sbam-fde)."""
+    text = realm_text if realm_text is not None else REALM.read_text(encoding="utf-8")
+    return [c["clientId"] for c in json.loads(text)["clients"]]
 
 
 def public_origin(origin: str) -> str:

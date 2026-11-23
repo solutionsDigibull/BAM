@@ -22,6 +22,9 @@ It uses the same definitions (`render_realm.harden`'s pieces: `PASSWORD_POLICY`,
   realm's browser flow, so a failure half way never leaves the realm on a half-built flow.
 * `--origin` (default `https://$SBAM_PORTAL_HOST`) also sets the portal clients' redirect URIs,
   web origins and post-logout URIs to that origin (#795), so a changed host keeps sign-in working.
+* `verifyEmail` and `resetPasswordAllowed` are set to the realm file's values, and `offline_access`
+  is removed from the portal clients' scopes (#795 items 7 and 11), so an existing realm keeps no
+  Keycloak default that the file overrides. `--rollback` leaves both as they are.
 * Users who hold `sbam-admin` or `super-admin` enrol TOTP at their next sign-in (see the runbook).
 """
 
@@ -277,6 +280,32 @@ def apply(kc: Admin, mode: str, plan: Plan) -> None:
         kc.api("PUT", "", {**kc.api("GET", ""), "browserFlow": top})
 
 
+def enforce_realm_flags(kc: Admin, plan: Plan) -> None:
+    """The realm's verifyEmail and resetPasswordAllowed as the realm file sets them (#795 item 7):
+    a realm imported before the file set them still has Keycloak's defaults."""
+    realm = kc.api("GET", "")
+    diff = {k: v for k, v in render_realm.realm_flags().items() if realm.get(k) is not v}
+    if diff and plan.do("set " + ", ".join(f"{k}={str(v).lower()}" for k, v in diff.items())):
+        kc.api("PUT", "", {**realm, **diff})
+
+
+def strip_offline_access(kc: Admin, plan: Plan) -> None:
+    """No offline tokens for the portal clients (#795 item 11): remove `offline_access` from their
+    default and optional client scopes, where Keycloak's client defaults may have put it."""
+    scope = render_realm.OFFLINE_SCOPE
+    for client_id in render_realm.portal_client_ids():
+        found = kc.api("GET", f"/clients?clientId={quoted(client_id)}") or []
+        if not found:
+            raise KeycloakError(f"client {client_id!r} is missing from the realm")
+        cid = found[0]["id"]
+        for kind in ("default", "optional"):
+            for linked in kc.api("GET", f"/clients/{cid}/{kind}-client-scopes") or []:
+                if linked["name"] == scope and plan.do(
+                    f"remove {scope!r} from {client_id!r} {kind} client scopes"
+                ):
+                    kc.api("DELETE", f"/clients/{cid}/{kind}-client-scopes/{linked['id']}")
+
+
 def sync_web_clients(kc: Admin, origin: str, plan: Plan) -> None:
     """Set each portal client's redirect URIs, web origins and post-logout URI to exactly the ones
     for `origin` (#795): the realm is imported once, so a changed SBAM_PORTAL_HOST reaches the
@@ -349,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         kc = Admin(args.url, args.realm, args.admin_user, password)
         apply(kc, mode, plan)
+        if mode != "rollback":
+            enforce_realm_flags(kc, plan)
+            strip_offline_access(kc, plan)
         if args.origin:
             sync_web_clients(kc, args.origin, plan)
     except KeycloakError as exc:

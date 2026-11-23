@@ -4,6 +4,8 @@
   "organizationsEnabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
+  "verifyEmail": false,
+  "resetPasswordAllowed": false,
   "accessTokenLifespan": 300,
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
