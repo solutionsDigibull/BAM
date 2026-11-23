@@ -106,7 +106,7 @@ def test_e3_8_t07_no_verdict_is_scan_failed_and_never_routable(
         res = attach_document(admin, name, data)
         assert res.status_code == 201, res.text  # stored, not an error: the FDE can retry the scan
         body = res.json()
-        cleanup.append(body["id"])
+        cleanup.append(str(body["id"]))
         assert body["scan_status"] == "SCAN_FAILED"
         assert body["parse_status"] == "PENDING"  # never parsed without a clean verdict
         assert body["sha256"] == sha256
