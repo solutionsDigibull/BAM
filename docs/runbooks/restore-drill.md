@@ -37,6 +37,36 @@ What it does:
    - both verifier reports;
    - `PASS` or `FAIL`. The script exits non-zero on FAIL.
 
+## Check the Keycloak realm (#795)
+
+`keycloak.dump` is one of the 5 restored databases (`DATABASES` in `scripts/backup.sh` and
+`scripts/restore-drill.sh`), so the realm, its signing keys, users, organizations and clients come
+back with it. The script does not log in to Keycloak, so check the realm by hand before you record
+the drill, on the drill VM in the bundle directory:
+
+```bash
+compose="docker compose --env-file drill.env --env-file release-prod.env -f compose/compose.yaml \
+  -f compose/compose.deploy.yaml -f compose/compose.dev.yaml"
+# 1. The realm answers with its keys (the same issuer as production, so restored sessions verify)
+$compose exec -T sbam-api python -c 'import os, httpx
+base = os.environ["KEYCLOAK_INTERNAL_URL"]
+oidc = httpx.get(f"{base}/.well-known/openid-configuration", timeout=10).json()
+keys = httpx.get(oidc["jwks_uri"].replace(oidc["issuer"], base), timeout=10).json()["keys"]
+print(oidc["issuer"], len(keys), "signing keys")'
+# 2. Users, organizations and the clients are there (the admin password stays in the secret file)
+$compose exec -T keycloak sh -c '/opt/keycloak/bin/kcadm.sh config credentials \
+  --server http://localhost:8080 --realm master --user admin \
+  --password "$(cat /run/secrets/keycloak_admin_password)" >/dev/null &&
+  /opt/keycloak/bin/kcadm.sh get users/count -r bullm &&
+  /opt/keycloak/bin/kcadm.sh get organizations -r bullm --fields alias --format csv --noquotes | wc -l &&
+  /opt/keycloak/bin/kcadm.sh get clients -r bullm --fields clientId --format csv --noquotes'
+```
+
+Expected: the production issuer and at least one signing key; a user count and an organization
+count close to production's at backup time; the clients `sbam-admin`, `sbam-fde` and `sbam-api-admin`.
+Record the three numbers with the report. A missing realm, no signing keys or no `sbam-api-admin`
+fails the drill: the restored stack could not sign anyone in or manage tenants.
+
 ## Record it (E16.5-T02)
 
 Paste the report JSON and the `PASS`/`FAIL` line into the month's drill issue or the release PR. Include the date, set id, RPO, RTO and frozen counts.

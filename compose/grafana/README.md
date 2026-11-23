@@ -7,7 +7,7 @@ edited in the Grafana UI: dashboards are read-only there, and alert rules are pr
 |---|---|
 | `dashboards/*.json` | Six dashboards in folder SBAM: API health, Temporal queues, Pipeline/gates/corrections, Sandbox, LLM latency and cost, Platform (ClamAV age, disk, frozen-hash integrity) |
 | `provisioning/dashboards/sbam.yaml` | Dashboard provider |
-| `provisioning/alerting/rules.yaml` | The seven TD §17.3 operator alerts, plus "frozen-hash job stale" and "telemetry missing" |
+| `provisioning/alerting/rules.yaml` | The seven TD §17.3 operator alerts, plus "frozen-hash job stale", "telemetry missing" and the three Keycloak event alerts (#1038, `docs/runbooks/keycloak-events.md`) |
 | `provisioning/alerting/contact-points.yaml` | Operator channel: one webhook, URL from `GRAFANA_ALERT_WEBHOOK_URL` |
 | `provisioning/alerting/policies.yaml` | Routing and flap damping (`critical` repeats hourly, the rest every 4 h) |
 | `metrics-catalog.yaml` | Every metric the dashboards and alerts use, and whether the code emits it yet |

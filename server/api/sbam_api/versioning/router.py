@@ -13,6 +13,7 @@ Only the assigned FDE (`active_project`): another tenant, an unassigned FDE and 
 are 404.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -26,28 +27,37 @@ from sbam_contracts.workflow_versions import (
     WorkflowVersionDetail,
     WorkflowVersionList,
 )
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 from sbam_api.versioning import patch_generate, service, view
 
 router = APIRouter(tags=["workflow-versions"])
 
 Project = Annotated[UUID, Depends(active_project)]
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 W = "/projects/{project_id}/workflows/{workflow_id}"
 
 
 @router.get(W + "/versions")
 def versions(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, user: User, session: Db
 ) -> WorkflowVersionList:
-    with sessions() as session:
-        return service.list_versions(session, user, project_id, workflow_id)
+    return service.list_versions(session, user, project_id, workflow_id)
 
 
 @router.post(W + "/sub-skills/{sub_skill_id}/new-version", status_code=202)
@@ -57,28 +67,25 @@ def new_version(
     sub_skill_id: UUID,
     body: NewVersionRequest,
     user: User,
-    sessions: Sessions,
+    session: Db,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> NewVersionStarted:
     key = validate_idempotency_key(idempotency_key)
-    with sessions() as session:
-        return service.start_patch(session, user, project_id, workflow_id, sub_skill_id, body, key)
+    return service.start_patch(session, user, project_id, workflow_id, sub_skill_id, body, key)
 
 
 @router.get(W + "/certification")
 def certification(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, user: User, session: Db
 ) -> CertificationTree:
-    with sessions() as session:
-        return view.certification_tree(session, user, project_id, workflow_id)
+    return view.certification_tree(session, user, project_id, workflow_id)
 
 
 @router.get(W + "/versions/{version}")
 def version_detail(
-    project_id: Project, workflow_id: UUID, version: str, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, version: str, user: User, session: Db
 ) -> WorkflowVersionDetail:
-    with sessions() as session:
-        return view.version_detail(session, user, project_id, workflow_id, version)
+    return view.version_detail(session, user, project_id, workflow_id, version)
 
 
 @router.get(W + "/versions/{version}/diff/{other}")
@@ -88,10 +95,9 @@ def version_diff(
     version: str,
     other: str,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> VersionDiff:
-    with sessions() as session:
-        return view.version_diff(session, user, project_id, workflow_id, version, other)
+    return view.version_diff(session, user, project_id, workflow_id, version, other)
 
 
 @router.post(W + "/patch/generate", status_code=202, response_model=RunAccepted)
@@ -100,11 +106,15 @@ async def patch_generate_route(
     workflow_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RunAccepted:
     key = validate_idempotency_key(idempotency_key)
     run = await patch_generate.start(
-        sessions, lambda: temporal_client(request), user, project_id, workflow_id, key
+        app_sessions(request.app.state),
+        lambda: temporal_client(request),
+        user,
+        project_id,
+        workflow_id,
+        key,
     )
     return RunAccepted(run=run)

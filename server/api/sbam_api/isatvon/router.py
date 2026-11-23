@@ -25,6 +25,7 @@
   See `isatvon/export.py`.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -43,11 +44,13 @@ from sbam_contracts.isatvon_workbench import (
     WorkbenchTree,
 )
 from sbam_contracts.runs import RunAccepted
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, authenticated, fde, project_access
 from sbam_api.core.conventions import etag, not_found, validate_idempotency_key
+from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
+from sbam_api.db.session import app_sessions
 from sbam_api.isatvon import edits
 from sbam_api.isatvon.export import export_workbook
 from sbam_api.isatvon.generate import start_generate
@@ -61,7 +64,7 @@ from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.router import backend
 from sbam_api.storage.signing import signed_url
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["isatvon"])
 CACHE_CONTROL = "private, max-age=300, must-revalidate"
@@ -94,21 +97,28 @@ def isatvon_schema(version: str, if_none_match: Annotated[str | None, Header()] 
     return Response(content=rendered.body, media_type="application/json", headers=headers)
 
 
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
+
+
 @router.post("/projects/{project_id}/workflows/{workflow_id}/isatvon/validate")
 def validate(
     project_id: Annotated[UUID, Depends(project_access)],
     workflow_id: UUID,
     user: Annotated[CurrentUser, Depends(fde)],
-    sessions: Annotated[sessionmaker[Session], Depends(session_factory)],
+    session: Db,
 ) -> ValidationReport:
-    with sessions() as session:
-        return revalidate(session, user.context(project_id), workflow_id)
+    return revalidate(session, user.context(project_id), workflow_id)
 
 
 W = "/projects/{project_id}/workflows/{workflow_id}"
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
 IfMatch = Annotated[str | None, Header()]
 IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=MAX_IDEMPOTENCY_KEY)]
 
@@ -121,11 +131,10 @@ def macro_skills(
     project_id: Annotated[UUID, Depends(project_access)],
     workflow_id: UUID,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> WorkbenchTree:
     """The workbench's tree (E8.7); readable in every state, so an archived project reads too."""
-    with sessions() as session:
-        return workbench_tree(session, user.context(project_id), workflow_id)
+    return workbench_tree(session, user.context(project_id), workflow_id)
 
 
 @router.patch(W + "/sub-skills/{sub_id}")
@@ -135,11 +144,11 @@ def edit_sub_skill(
     sub_id: UUID,
     body: SubSkillPatch,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
     if_match: IfMatch = None,
 ) -> WorkbenchSubSkill:
-    with sessions() as session, edits.conflicts_are_409():
+    with edits.conflicts_are_409():
         sub = edits.edit_sub_skill(session, user, project_id, workflow_id, sub_id, body, if_match)
         session.commit()
         response.headers["ETag"] = f'"{sub.content_sha256}"'
@@ -152,10 +161,10 @@ def delete_sub_skill(
     workflow_id: UUID,
     sub_id: UUID,
     user: User,
-    sessions: Sessions,
+    session: Db,
     if_match: IfMatch = None,
 ) -> Response:
-    with sessions() as session, edits.conflicts_are_409():
+    with edits.conflicts_are_409():
         edits.delete_sub_skill(session, user, project_id, workflow_id, sub_id, if_match)
         session.commit()
     return Response(status_code=204)
@@ -167,10 +176,9 @@ def sub_skill_edits(
     workflow_id: UUID,
     sub_id: UUID,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> SubSkillEditHistory:
-    with sessions() as session:
-        return edits.edit_history(session, user.context(project_id), workflow_id, sub_id)
+    return edits.edit_history(session, user.context(project_id), workflow_id, sub_id)
 
 
 @router.patch(W + "/macro-skills/{macro_id}")
@@ -180,11 +188,11 @@ def edit_macro_skill(
     macro_id: UUID,
     body: MacroSkillPatch,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
     if_match: IfMatch = None,
 ) -> MacroSkillOut:
-    with sessions() as session, edits.conflicts_are_409():
+    with edits.conflicts_are_409():
         macro: MacroSkill = edits.edit_macro_skill(
             session, user, project_id, workflow_id, macro_id, body, if_match
         )
@@ -200,7 +208,6 @@ async def _regenerate(
     body: RegenerateRequest | None,
     request: Request,
     user: CurrentUser,
-    sessions: sessionmaker[Session],
     idempotency_key: str | None,
     is_sub: bool,
 ) -> RunAccepted:
@@ -208,7 +215,7 @@ async def _regenerate(
         validate_idempotency_key(idempotency_key)
     settings: Settings = request.app.state.settings
     run = await start_regenerate(
-        sessions,
+        app_sessions(request.app.state),
         lambda: temporal_client(request),
         user,
         project_id,
@@ -229,12 +236,11 @@ async def regenerate_macro_skill(
     macro_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
     body: RegenerateRequest | None = None,
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
     return await _regenerate(
-        project_id, workflow_id, macro_id, body, request, user, sessions, idempotency_key, False
+        project_id, workflow_id, macro_id, body, request, user, idempotency_key, False
     )
 
 
@@ -245,12 +251,11 @@ async def regenerate_sub_skill(
     sub_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
     body: RegenerateRequest | None = None,
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
     return await _regenerate(
-        project_id, workflow_id, sub_id, body, request, user, sessions, idempotency_key, True
+        project_id, workflow_id, sub_id, body, request, user, idempotency_key, True
     )
 
 
@@ -260,7 +265,6 @@ async def generate(
     workflow_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
     body: GenerateRequest | None = None,
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
@@ -268,7 +272,7 @@ async def generate(
     if idempotency_key is not None:
         validate_idempotency_key(idempotency_key)
     run = await start_generate(
-        sessions,
+        app_sessions(request.app.state),
         lambda: temporal_client(request),
         user,
         project_id,
@@ -285,7 +289,6 @@ async def rebuild(
     workflow_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
     body: GenerateRequest | None = None,
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
@@ -293,7 +296,7 @@ async def rebuild(
     if idempotency_key is not None:
         validate_idempotency_key(idempotency_key)
     run = await start_rebuild(
-        sessions,
+        app_sessions(request.app.state),
         lambda: temporal_client(request),
         user,
         project_id,
@@ -313,18 +316,17 @@ def export_isatvon(
     workflow_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
     include_invalid: Annotated[bool, Query()] = True,
 ) -> RedirectResponse:
-    with sessions() as session:
-        made = export_workbook(
-            session,
-            backend(request),
-            user,
-            project_id,
-            workflow_id,
-            include_invalid=include_invalid,
-        )
+    made = export_workbook(
+        session,
+        backend(request),
+        user,
+        project_id,
+        workflow_id,
+        include_invalid=include_invalid,
+    )
     settings: Settings = request.app.state.settings
     secret = settings.storage_signing_key
     url = signed_url(

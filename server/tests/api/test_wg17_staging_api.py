@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 import pytest
+from a12c_support import count_sessions, opened_by
 from sbam_api.audit.models import AuditLog
 from sbam_api.builds import workflow_ui
 from sbam_api.connections.crypto import KeyRing
@@ -37,7 +38,7 @@ from sbam_workers.staging.deployer import Deployed, DeployError, DeploySpec
 from sbam_workers.staging.runtime import DeployerStagingRuntime, StagingConfig
 from sqlalchemy import select
 from temporalio.exceptions import ApplicationError
-from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
+from test_auth import FDE_A1, FDE_A2, TENANT_A, TENANT_B, problem
 from test_project_workspace import Harness
 from test_wg16_connections_api import (
     KEYS,
@@ -684,3 +685,35 @@ def test_wg32_a_server_that_never_answers_is_stopped_and_refused(
         s.start_staging(inp)
     assert caught.value.type == "StagingStartFailed" and "SERVER_NOT_READY" in str(caught.value)
     assert deployer.running == set() and len(deployer.stopped) == 1
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_status_bundle_and_mcp_open_one_session_each(
+    h: Harness, client: FakeClient
+) -> None:
+    deployer = FakeDeployer()
+    run_commit(h, commit(h, deployer), deployer)
+    attach(h)
+    assert h.call("GET", staging_url(h), h.fde()).status_code == 200  # creates the users row
+    count_sessions(h)
+    for method, tail in (("GET", ""), ("GET", "/ui/"), ("POST", "/mcp")):
+        body: dict[str, Any] = {"json": {}} if method == "POST" else {}
+        opened, res = opened_by(
+            lambda m=method, t=tail, b=body: h.call(m, staging_url(h, t), h.fde(), **b)
+        )
+        assert res.status_code in (200, 406), (method, tail, res.text)
+        assert opened == 1, (method, tail)  # auth, guard and the handler share one session
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(
+    h: Harness, client: FakeClient
+) -> None:
+    deployer = FakeDeployer()
+    run_commit(h, commit(h, deployer), deployer)
+    attach(h)
+    assert h.call("GET", staging_url(h), h.fde()).status_code == 200
+    h.members.assigned[FDE_A1] = set()
+    for method, tail in (("GET", ""), ("GET", "/ui/"), ("POST", "/mcp"), ("DELETE", "/mcp")):
+        problem(h.call(method, staging_url(h, tail), h.fde()), 404, "NOT_FOUND")

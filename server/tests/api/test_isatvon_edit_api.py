@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from runs_db import FakeClient
 from sbam_api.audit.models import AuditLog
 from sbam_api.core.conventions import ApiError
@@ -17,7 +18,7 @@ from sbam_api.workflows.models import Workflow
 from sbam_contracts.api import API_BASE
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
-from test_auth import TENANT_B, problem
+from test_auth import FDE_A1, TENANT_B, problem
 from test_isatvon_validate_api import IDEF, sample
 from test_isatvon_validate_api import Harness as ValidateHarness
 
@@ -473,3 +474,33 @@ def test_a29_t05_any_other_database_error_is_not_turned_into_a_409() -> None:
     with pytest.raises(ApiError) as err, edits.conflicts_are_409():
         raise OperationalError("SELECT 1", {}, _Orig("40P01"))
     assert err.value.status == 409 and err.value.headers == {"Retry-After": "1"}
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_the_workbench_routes_open_one_session_each(h: Harness) -> None:
+    sub = h.add_sub_skill(sample(), state="VALID")
+    tree = f"/projects/{h.project}/workflows/{h.wf}/macro-skills"
+    assert (
+        h.call("GET", tree, h.fde()).status_code == 200
+    )  # the first request creates the users row
+    etag = h.etag_of(sub)
+    count_sessions(h)
+    opened, res = opened_by(lambda: h.call("GET", tree, h.fde()))
+    assert res.status_code == 200 and opened == 1
+    opened, res = opened_by(lambda: h.patch(sub, {"changes": {BUDGET: B6}}, if_match=etag))
+    assert res.status_code == 200, res.text
+    assert opened == 1  # auth, guard and the edit share one session
+    assert len(h.edit_rows(sub)) == 1  # and it committed
+    opened, res = opened_by(lambda: h.validate())
+    assert res.status_code == 200 and opened == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    sub = h.add_sub_skill(sample(), state="VALID")
+    assert h.patch(sub, {"changes": {BUDGET: B6}}).status_code == 200
+    h.members.assigned[FDE_A1] = set()
+    problem(h.patch(sub, {"changes": {BUDGET: B7}}), 404, "NOT_FOUND")
+    problem(h.call("GET", h.sub_path(sub, "/edits"), h.fde()), 404, "NOT_FOUND")
+    assert len(h.edit_rows(sub)) == 1

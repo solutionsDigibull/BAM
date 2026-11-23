@@ -101,6 +101,21 @@ console.log("init_check: OK t05 starts the knowledge build only with KNOWLEDGE=1
 console.log("init_check: OK t05 names come from setup(); setup refuses a project with knowledge or a workflow");
 
 const t03 = await load("t03-t04-parallel-builds.js", ENV);
+// #1020 fields: gate time per build attempt and each sandbox run, from the timeline's `stages`
+const { readFileSync } = await import("node:fs");
+const recorded = JSON.parse(readFileSync(new URL("t03_builds.json", import.meta.url), "utf-8"));
+const one = recorded.timeline.sub_skills[0].stages;
+assert.deepEqual(t03.stageTimes(one, 0), { gates: [40], sandbox: [120] });
+const t0 = Date.parse(one[0].started_at);
+const retried = [
+  ...one,
+  { stage: "ast_gate", cycle: 0, attempt: 1, started_at: new Date(t0 + 200_000).toISOString(), finished_at: new Date(t0 + 230_000).toISOString(), status: "OK" },
+  { stage: "static_gate", cycle: 0, attempt: 1, started_at: new Date(t0 + 230_000).toISOString(), finished_at: null, status: "RUNNING" },
+];
+assert.deepEqual(t03.stageTimes(retried, t0 + 250_000), { gates: [40, 50], sandbox: [120] }); // open stage counts to now
+assert.deepEqual(t03.stageTimes(undefined, 0), { gates: [], sandbox: [] });
+assert.ok(recorded.polls[0].sub_skills.some((r) => r.stage === "queued"));
+console.log("init_check: OK t03 stageTimes (#1020 stages) and the recorded queued poll");
 assert.deepEqual(t03.options.thresholds.build_gates_s, ["max<300"]);
 assert.deepEqual(t03.options.thresholds.build_sandbox_promptfoo_s, ["max<600"]);
 assert.deepEqual(t03.options.thresholds.builds_running_max, ["value<=4"]);

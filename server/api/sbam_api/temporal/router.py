@@ -9,6 +9,7 @@ The ping command exists to prove the plumbing end to end (API -> Temporal -> wor
 mirror). It is off unless ENABLE_PING=true (local/dev only).
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -21,15 +22,17 @@ from sbam_contracts.runs import (
     TaskQueue,
     ping_workflow_id,
 )
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
 from sbam_api.temporal.service import StartSpec, start_run
 
@@ -37,16 +40,23 @@ router = APIRouter(tags=["runs"])
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 
 
 @router.get("/projects/{project_id}/runs/{run_id}", response_model=Run)
-def get_run(project_id: Project, run_id: UUID, user: User, sessions: Sessions) -> Run:
-    with sessions() as session:
-        row = TemporalRunRepository(session, user.context(project_id)).get(run_id)
-        if row is None:  # missing and other-tenant look the same
-            raise not_found()
-        return to_run(row)
+def get_run(project_id: Project, run_id: UUID, user: User, session: Db) -> Run:
+    row = TemporalRunRepository(session, user.context(project_id)).get(run_id)
+    if row is None:  # missing and other-tenant look the same
+        raise not_found()
+    return to_run(row)
 
 
 @router.post("/projects/{project_id}/runs/ping", status_code=202, response_model=RunAccepted)
@@ -54,7 +64,6 @@ async def start_ping(
     project_id: Project,
     request: Request,
     user: User,
-    sessions: Sessions,
     queue: TaskQueue = TaskQueue.INGEST,
 ) -> RunAccepted:
     settings: Settings = request.app.state.settings
@@ -77,6 +86,9 @@ async def start_ping(
         input=run_input,
     )
     run = await start_run(
-        client, sessions, spec, with_search_attributes=settings.temporal_search_attributes
+        client,
+        app_sessions(request.app.state),
+        spec,
+        with_search_attributes=settings.temporal_search_attributes,
     )
     return RunAccepted(run=run)

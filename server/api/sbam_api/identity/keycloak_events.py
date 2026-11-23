@@ -18,6 +18,10 @@ failed admin sign-ins, or a role granted in the console, is visible next to SBAM
   (user or address) per run are written and one `KEYCLOAK_EVENTS_SUPPRESSED` row counts the rest.
 * The tenant is the user's (the users mirror) or, for an admin event about a user, that user's;
   rows about an unknown user or a super-admin have none.
+* Every new event, before that cap, is also counted for the operator alerts (#1038):
+  `sbam_keycloak_events_total{type, client, error}` and
+  `sbam_keycloak_admin_events_total{operation, resource, client}`, exported over OTLP by the
+  worker's MeterProvider (a no-op without one). No user, tenant or address in the labels.
 """
 
 import ipaddress
@@ -29,6 +33,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol
 
 import httpx
+from opentelemetry import metrics
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import known_entity_ids, last_written, record
@@ -62,6 +67,14 @@ MAX_READ: Final = 5_000  # per source per run; a longer backlog is read by the n
 MAX_PER_SOURCE: Final = 5  # LOGIN_ERROR rows per user-or-address per run
 MAX_ROLES: Final = 20
 log = logging.getLogger("sbam_api.identity.keycloak_events")
+_meter = metrics.get_meter("sbam_api.identity.keycloak_events")  # no-op until a MeterProvider
+EVENTS = _meter.create_counter(
+    "sbam_keycloak_events", description="Keycloak user events imported, before the per-source cap"
+)
+ADMIN_EVENTS = _meter.create_counter(
+    "sbam_keycloak_admin_events", description="Keycloak admin events imported"
+)
+LABEL_MAX = 50
 
 
 class EventSource(Protocol):
@@ -174,6 +187,27 @@ def admin_row(event: dict[str, Any]) -> tuple[str, str, str, dict[str, Any], str
     return action, actor, str(event["id"]), after, target or auth.get("userId")
 
 
+def event_labels(event: dict[str, Any]) -> dict[str, str]:
+    error = str(event.get("error") or "none")[:LABEL_MAX]
+    client = event.get("clientId")
+    # client_not_found carries whatever client_id the caller sent: it must not become a series.
+    known = client and error != "client_not_found"
+    return {
+        "type": str(event["type"])[:LABEL_MAX],
+        "client": str(client)[:LABEL_MAX] if known else "unknown",
+        "error": error,
+    }
+
+
+def admin_labels(event: dict[str, Any]) -> dict[str, str]:
+    client = (event.get("authDetails") or {}).get("clientId")
+    return {
+        "operation": str(event.get("operationType"))[:LABEL_MAX],
+        "resource": str(event.get("resourceType"))[:LABEL_MAX],
+        "client": str(client)[:LABEL_MAX] if client else "unknown",
+    }
+
+
 def import_keycloak_events(
     session: Session, feed: EventSource, now: datetime, correlation_id: str
 ) -> ImportResult:
@@ -216,6 +250,11 @@ def import_keycloak_events(
             if str(event["id"]) in have:
                 result.already += 1
                 continue
+            # ponytail: counted before the commit; a failed commit re-reads and counts twice
+            if kind == "admin":
+                ADMIN_EVENTS.add(1, admin_labels(event))
+            else:
+                EVENTS.add(1, event_labels(event))
             action, actor, entity_id, after, about = (
                 admin_row(event) if kind == "admin" else event_row(event)
             )

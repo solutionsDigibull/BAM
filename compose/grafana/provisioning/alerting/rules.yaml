@@ -694,3 +694,178 @@ groups:
       severity: warning
       team: platform
       environment: ${SBAM_ENV}
+  # Keycloak events (#1038), counted by the worker's ImportKeycloakEvents schedule (every 5 min) before the
+  # audit log's per-source cap. Expect up to ~5.5 min (schedule + export) plus `for` before one fires.
+  # `x - (x offset 5m * 1 or x * 0)` is what the counter gained in 5 min; a series first seen in that window
+  # counts from 0 (increase() drops a new series' first value). A worker restart resets it to 0: clamp_min.
+  - uid: sbam-keycloak-login-errors
+    title: Keycloak failed sign-ins above 20 in 5 minutes for one client
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        datasource:
+          type: prometheus
+          uid: prometheus
+        expr: 'sum by (client) (clamp_min(sbam_keycloak_events_total{type="LOGIN_ERROR"} - (sbam_keycloak_events_total{type="LOGIN_ERROR"} offset 5m * 1 or sbam_keycloak_events_total{type="LOGIN_ERROR"} * 0), 0))'
+        instant: true
+        range: false
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        datasource:
+          type: __expr__
+          uid: __expr__
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        datasource:
+          type: __expr__
+          uid: __expr__
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 20
+    noDataState: OK
+    execErrState: Error
+    for: 1m
+    isPaused: false
+    annotations:
+      summary: Many failed sign-ins on one Keycloak client
+      description: There were {{ printf "%.0f" $$values.B.Value }} failed sign-ins in 5 minutes on client {{ $$labels.client }} (threshold 20). Password guessing or a broken client; see the runbook.
+      runbook: docs/runbooks/keycloak-events.md#failed-sign-ins
+    labels:
+      severity: warning
+      team: platform
+      environment: ${SBAM_ENV}
+  - uid: sbam-keycloak-invalid-redirect
+    title: Keycloak refused a redirect URI
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        datasource:
+          type: prometheus
+          uid: prometheus
+        expr: 'sum by (client) (clamp_min(sbam_keycloak_events_total{error="invalid_redirect_uri"} - (sbam_keycloak_events_total{error="invalid_redirect_uri"} offset 5m * 1 or sbam_keycloak_events_total{error="invalid_redirect_uri"} * 0), 0))'
+        instant: true
+        range: false
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        datasource:
+          type: __expr__
+          uid: __expr__
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        datasource:
+          type: __expr__
+          uid: __expr__
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 1m
+    isPaused: false
+    annotations:
+      summary: Keycloak refused a sign-in's redirect URI
+      description: Keycloak refused {{ printf "%.0f" $$values.B.Value }} sign-in(s) for their redirect URI on client {{ $$labels.client }}, which does not allow the URI asked for. A misconfigured deploy, or someone probing for an open redirect; see the runbook.
+      runbook: docs/runbooks/keycloak-events.md#invalid-redirect-uri
+    labels:
+      severity: warning
+      team: platform
+      environment: ${SBAM_ENV}
+  - uid: sbam-keycloak-config-changed
+    title: Keycloak realm, client or role configuration changed
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        datasource:
+          type: prometheus
+          uid: prometheus
+        expr: 'sum by (operation, resource, client) (clamp_min(sbam_keycloak_admin_events_total{resource=~"REALM|CLIENT|CLIENT_SCOPE|CLIENT_SCOPE_MAPPING|PROTOCOL_MAPPER|REALM_ROLE|CLIENT_ROLE|AUTH_FLOW|AUTH_EXECUTION|AUTH_EXECUTION_FLOW|AUTHENTICATOR_CONFIG|REQUIRED_ACTION|IDENTITY_PROVIDER|IDENTITY_PROVIDER_MAPPER|COMPONENT"} - (sbam_keycloak_admin_events_total{resource=~"REALM|CLIENT|CLIENT_SCOPE|CLIENT_SCOPE_MAPPING|PROTOCOL_MAPPER|REALM_ROLE|CLIENT_ROLE|AUTH_FLOW|AUTH_EXECUTION|AUTH_EXECUTION_FLOW|AUTHENTICATOR_CONFIG|REQUIRED_ACTION|IDENTITY_PROVIDER|IDENTITY_PROVIDER_MAPPER|COMPONENT"} offset 5m * 1 or sbam_keycloak_admin_events_total{resource=~"REALM|CLIENT|CLIENT_SCOPE|CLIENT_SCOPE_MAPPING|PROTOCOL_MAPPER|REALM_ROLE|CLIENT_ROLE|AUTH_FLOW|AUTH_EXECUTION|AUTH_EXECUTION_FLOW|AUTHENTICATOR_CONFIG|REQUIRED_ACTION|IDENTITY_PROVIDER|IDENTITY_PROVIDER_MAPPER|COMPONENT"} * 0), 0)) or sum by (operation, resource, client) (clamp_min(sbam_keycloak_admin_events_total{resource=~"REALM_ROLE_MAPPING|CLIENT_ROLE_MAPPING",client!="sbam-api-admin"} - (sbam_keycloak_admin_events_total{resource=~"REALM_ROLE_MAPPING|CLIENT_ROLE_MAPPING",client!="sbam-api-admin"} offset 5m * 1 or sbam_keycloak_admin_events_total{resource=~"REALM_ROLE_MAPPING|CLIENT_ROLE_MAPPING",client!="sbam-api-admin"} * 0), 0))'
+        instant: true
+        range: false
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      datasourceUid: __expr__
+      model:
+        refId: B
+        datasource:
+          type: __expr__
+          uid: __expr__
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        refId: C
+        datasource:
+          type: __expr__
+          uid: __expr__
+        type: threshold
+        expression: B
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 1m
+    isPaused: false
+    annotations:
+      summary: Someone changed Keycloak configuration
+      description: Keycloak recorded {{ $$labels.operation }} {{ $$labels.resource }} through client {{ $$labels.client }}. Expected right after a deploy (seed and harden_realm); otherwise find who did it; see the runbook.
+      runbook: docs/runbooks/keycloak-events.md#configuration-changed
+    labels:
+      severity: warning
+      team: platform
+      environment: ${SBAM_ENV}

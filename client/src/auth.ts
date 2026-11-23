@@ -7,6 +7,7 @@ import Keycloak from "next-auth/providers/keycloak";
 
 import { landing, type Portal } from "@/lib/landing";
 import { isAdmin, isFde, parseRoles, type Role } from "@/lib/roles";
+import { pastMaxLifespan, SSO_IDLE_SECONDS } from "@/lib/session-lifetime";
 import { needsRefresh, refreshShared, type KeycloakTokens } from "@/lib/token-refresh";
 
 export type { Portal };
@@ -60,6 +61,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ),
   pages: { signIn: "/login-fde", error: "/login-fde" },
+  // #795: idle as long as Keycloak's SSO session (lib/session-lifetime.ts), not Auth.js's 30 days.
+  session: { strategy: "jwt", maxAge: SSO_IDLE_SECONDS },
   callbacks: {
     // Wrong portal and no SBAM role are refused at sign-in: no session is created.
     signIn({ account }) {
@@ -80,10 +83,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           refreshToken: account.refresh_token,
           idToken: account.id_token,
           expiresAt: account.expires_at,
+          signedInAt: Math.floor(Date.now() / 1000),
           error: undefined,
         };
       }
       const now = Math.floor(Date.now() / 1000);
+      if (pastMaxLifespan(token.signedInAt as number | undefined, now)) {
+        // Keycloak's SSO max lifespan is over: end the session as a failed refresh does.
+        return {
+          ...token,
+          accessToken: undefined,
+          refreshToken: undefined,
+          error: "RefreshFailed",
+        };
+      }
       if (!needsRefresh(token as KeycloakTokens, now)) return token;
       const portal = (token.portal as Portal | undefined) ?? "fde";
       const next = await refreshShared(
