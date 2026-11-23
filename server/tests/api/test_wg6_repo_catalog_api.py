@@ -11,6 +11,8 @@ from sbam_api.masters.models import MasterEntry
 from sbam_contracts.masters import MasterType
 from sbam_contracts.masters_v03 import STRUCTURE_VERSION
 from sbam_contracts.masters_workbook import PAYLOAD_MODELS
+from sqlalchemy.orm import Session, sessionmaker
+from test_auth import FDE_A1 as _FDE_A1
 from test_auth import FDE_A2, TENANT_B, problem
 from test_masters_api import engine_with_masters
 from test_project_workspace import Harness
@@ -121,3 +123,36 @@ def test_wg6_t04_the_catalog_reads_the_masters_0_3_columns() -> None:
     assert STRUCTURE_VERSION == "Masters 0.3"  # #781: Agents "Reference", Tooling "Links / Path"
     assert "reference" in PAYLOAD_MODELS[MasterType.AGENTS].model_fields
     assert "links_path" in PAYLOAD_MODELS[MasterType.TOOLING].model_fields
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def test_a12c_t01_the_repo_catalog_opens_one_session(h: Harness) -> None:
+    catalog(h)  # the first request creates the users row
+    count_sessions(h)
+    before = Counting.opened
+    assert catalog(h).status_code == 200
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert catalog(h).status_code == 200
+    h.members.assigned[_FDE_A1] = set()
+    problem(catalog(h), 404, "NOT_FOUND")
