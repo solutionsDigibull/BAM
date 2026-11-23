@@ -10,6 +10,7 @@ and one that was never committed to Staging are 404. A Staging container that is
 """
 
 import asyncio
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -17,21 +18,30 @@ import httpx
 from fastapi import APIRouter, Depends, Request, Response
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.staging import StagingHealth, StagingStatus
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import ApiError
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 from sbam_api.staging import service
 from sbam_api.storage.base import StorageBackend
 from sbam_api.storage.router import backend
-from sbam_api.temporal.deps import session_factory
 
 router = APIRouter(tags=["staging"])
 
 Project = Annotated[UUID, Depends(active_project)]
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 Storage = Annotated[StorageBackend, Depends(backend)]
 W = service.W
 PROBE_TIMEOUT = 2.0
@@ -60,19 +70,20 @@ async def _health(request: Request, endpoint: str) -> StagingHealth:
 
 @router.get(W + "/staging")
 async def staging_status(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions, request: Request
+    project_id: Project, workflow_id: UUID, user: User, request: Request
 ) -> StagingStatus:
     ctx = user.context(project_id)
+    sessions = app_sessions(request.app.state)
 
     def target() -> str | None:
-        with sessions() as session:
+        with request_scoped(sessions) as session:  # ends its transaction before the probe
             return service.health_target(session, ctx, workflow_id)
 
     endpoint = await asyncio.to_thread(target)
     health = None if endpoint is None else await _health(request, endpoint)
 
     def read() -> StagingStatus:
-        with sessions() as session:
+        with request_scoped(sessions) as session:
             return service.status(session, ctx, workflow_id, health)
 
     return await asyncio.to_thread(read)
@@ -84,11 +95,10 @@ def staging_ui(
     workflow_id: UUID,
     path: str,
     user: User,
-    sessions: Sessions,
+    session: Db,
     storage: Storage,
 ) -> Response:
-    with sessions() as session:
-        served = service.ui_file(session, user.context(project_id), workflow_id, storage, path)
+    served = service.ui_file(session, user.context(project_id), workflow_id, storage, path)
     return Response(
         served.data,
         media_type=served.content_type,
@@ -107,12 +117,12 @@ async def _forward(
     project_id: UUID,
     workflow_id: UUID,
     user: CurrentUser,
-    sessions: sessionmaker[Session],
 ) -> Response:
     ctx = user.context(project_id)
+    sessions = app_sessions(request.app.state)
 
     def target() -> str:
-        with sessions() as session:
+        with request_scoped(sessions) as session:  # ends its transaction before the forward
             return service.endpoint_of_running(session, ctx, workflow_id)
 
     endpoint = await asyncio.to_thread(target)
@@ -133,13 +143,13 @@ async def _forward(
 
 @router.post(W + "/staging/mcp")
 async def staging_mcp_post(
-    project_id: Project, workflow_id: UUID, request: Request, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, request: Request, user: User
 ) -> Response:
-    return await _forward(request, "POST", project_id, workflow_id, user, sessions)
+    return await _forward(request, "POST", project_id, workflow_id, user)
 
 
 @router.delete(W + "/staging/mcp")
 async def staging_mcp_delete(
-    project_id: Project, workflow_id: UUID, request: Request, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, request: Request, user: User
 ) -> Response:
-    return await _forward(request, "DELETE", project_id, workflow_id, user, sessions)
+    return await _forward(request, "DELETE", project_id, workflow_id, user)
