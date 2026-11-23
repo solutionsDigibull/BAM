@@ -11,4 +11,31 @@ describe("the dev server configuration (#719)", () => {
     expect(config.output).toBe("standalone");
     expect(config.poweredByHeader).toBe(false);
   });
+
+  test("test_716_old_workflow_pages_redirect_to_the_workbench_and_the_isatvon_page_stays", async () => {
+    const rules = await config.redirects!();
+    const to = (path: string) => {
+      const hit = rules.find((r) => {
+        const re = new RegExp(
+          "^" +
+            r.source
+              .replace(/:page(\([^)]*\))/, "@@$1")
+              .replace(/:\w+/g, "[^/]+")
+              .replace("@@", "") +
+            "$",
+        );
+        return re.test(path);
+      });
+      return hit?.destination;
+    };
+    const p = "/projects/p1/workflows";
+    for (const path of [
+      p,
+      `${p}/w1`,
+      ...["build", "code", "manifests", "certification", "versions"].map((x) => `${p}/w1/${x}`),
+    ])
+      expect(to(path), path).toBe("/projects/:projectId/workbench");
+    expect(to(`${p}/w1/isatvon`)).toBeUndefined();
+    expect(rules.every((r) => !r.permanent)).toBe(true);
+  });
 });

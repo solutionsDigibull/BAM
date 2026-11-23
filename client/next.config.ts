@@ -8,6 +8,22 @@ const SECURITY_HEADERS = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
+// The old FDE workflow pages live in the workbench now (#716). Bookmarks and notification links to them go there.
+// Redirects run before the proxy, which then applies its usual sign-in, role and id checks to the target.
+// The ISATVON page is still a route (the workbench hosts its screen and links to it), so it is not listed.
+export const WORKFLOW_PAGE_REDIRECTS = [
+  { source: "/projects/:projectId/workflows", destination: "/projects/:projectId/workbench" },
+  {
+    source: "/projects/:projectId/workflows/:workflowId",
+    destination: "/projects/:projectId/workbench",
+  },
+  {
+    source:
+      "/projects/:projectId/workflows/:workflowId/:page(build|code|manifests|certification|versions)",
+    destination: "/projects/:projectId/workbench",
+  },
+].map((r) => ({ ...r, permanent: false }));
+
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
@@ -15,6 +31,7 @@ const nextConfig: NextConfig = {
   // mount, and every rebuild reloads the open page, so a form could not be filled in (#719). Dev only: `next build`
   // keeps its own cache setting. Webpack does not loop; this keeps Turbopack and its speed.
   experimental: { turbopackFileSystemCacheForDev: false },
+  redirects: async () => WORKFLOW_PAGE_REDIRECTS,
   headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
 };
 

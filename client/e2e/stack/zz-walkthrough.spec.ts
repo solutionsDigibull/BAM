@@ -131,7 +131,7 @@ test("walkthrough: admin -> FDE pipeline -> negatives", async ({ browser }) => {
     await visit(fde, "fde-a", `/projects/${project}/knowledge`, "fde-knowledge");
     await fde.waitForTimeout(20_000); // give the pipeline a moment past knowledge
     await visit(fde, "fde-a", `/projects/${project}/sow`, "fde-sow");
-    await visit(fde, "fde-a", `/projects/${project}/workflows`, "fde-workflows");
+    await visit(fde, "fde-a", `/projects/${project}/workbench`, "fde-workbench");
     const wf = await api<{ items?: { id: string }[] }>(
       fde,
       "GET",
@@ -141,7 +141,7 @@ test("walkthrough: admin -> FDE pipeline -> negatives", async ({ browser }) => {
     ).catch(() => ({ items: [] }));
     const w = wf?.items?.[0]?.id;
     if (w)
-      for (const sub of ["", "isatvon", "code", "build", "manifests", "versions", "certification"])
+      for (const sub of ["isatvon"])
         await visit(
           fde,
           "fde-a",

@@ -183,7 +183,7 @@ export function OverviewScreen({ projectId }: { projectId: string }) {
           <Flex vertical gap={8}>
             {workflows.result.data!.items.map((w) => (
               <Flex key={w.id} justify="space-between" align="center">
-                <Link href={`/projects/${projectId}/workflows/${w.id}`}>Workflow v{w.version}</Link>
+                <Link href={`/projects/${projectId}/workbench`}>Workflow v{w.version}</Link>
                 <Flex gap={12} align="center">
                   <Typography.Text type="secondary">
                     {dayjs(w.created_at).format("D MMM YYYY")}

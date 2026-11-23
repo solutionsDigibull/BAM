@@ -33,17 +33,11 @@ export const projectNav = (base: string): NavItem[] => [
   { href: `${base}/documents`, label: "Documents" },
   { href: `${base}/knowledge`, label: "Knowledge" },
   { href: `${base}/sow`, label: "SOW" },
-  { href: `${base}/workflows`, label: "Workflows" },
 ];
 
+// The workflow's other pages (build, code, manifests, certification, versions) are in the workbench (#716).
 export const workflowNav = (base: string): NavItem[] => [
-  { href: base, label: "Overview" },
   { href: `${base}/isatvon`, label: "ISATVON" },
-  { href: `${base}/build`, label: "Build & Test" },
-  { href: `${base}/manifests`, label: "Manifests" },
-  { href: `${base}/code`, label: "Code" },
-  { href: `${base}/certification`, label: "Certification" },
-  { href: `${base}/versions`, label: "Versions" },
 ];
 
 /** Longest nav href that prefixes the path, so nested pages keep their parent highlighted. */
