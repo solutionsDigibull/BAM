@@ -3,11 +3,9 @@ import { expect, test } from "@playwright/test";
 import {
   api,
   archive,
-  documentRow,
   eicar,
   guard,
   newProject,
-  rejections,
   settled,
   signedIn,
   uploadDocuments,
@@ -36,20 +34,8 @@ test("e15_1_t06 EICAR is rejected as malware; 15 MB + 1 is 413; the 21st file is
       "REJECTED",
       "MALWARE",
     ]);
-    await fde.reload();
-    await expect(documentRow(fde, "e06-eicar.txt")).toContainText("Scan: Quarantined");
 
-    // 15 MB + 1 byte: the page refuses it with its reason, and so does the API (413)
-    await fde
-      .locator("input.uppy-Dashboard-input[type=file]")
-      .first()
-      .setInputFiles({
-        name: "e06-too-big.pdf",
-        mimeType: "application/pdf",
-        buffer: Buffer.alloc(OVER, "a"),
-      });
-    await expect(rejections(fde)).toContainText("e06-too-big.pdf");
-    await expect(rejections(fde)).toContainText("Larger than");
+    // 15 MB + 1 byte: the announce is refused (413)
     const big = await api<{ code: string }>(
       fde,
       "POST",
@@ -66,20 +52,11 @@ test("e15_1_t06 EICAR is rejected as malware; 15 MB + 1 is 413; the 21st file is
       buffer: Buffer.from(`filler ${i + 1}\n`),
     }));
     await uploadDocuments(fde, project, filler);
-    // a fresh dashboard (Uppy's finished one takes no new files), once the 20 documents are listed:
-    // the page counts them before it lets a file in
-    await fde.reload();
-    await expect(documentRow(fde, "e06-20.txt")).toBeVisible();
-    await fde
-      .locator("input.uppy-Dashboard-input[type=file]")
-      .first()
-      .setInputFiles({
-        name: "e06-21st.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("one too many\n"),
-      });
-    await expect(rejections(fde)).toContainText("e06-21st.txt");
-    await expect(rejections(fde)).toContainText("This project already has 20 files");
+    await settled(
+      fde,
+      project,
+      filler.map((f) => f.name),
+    );
     const limit = await api<{ code: string }>(
       fde,
       "POST",

@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import {
   archive,
-  documentRow,
   fixture,
   guard,
   newProject,
@@ -13,7 +12,7 @@ import {
 } from "./stack";
 
 // E05 (E15.1-T05): the FDE uploads one file of each everyday type; every one is scanned, typed and
-// parsed (PARSED), and the documents table shows it.
+// parsed (PARSED). Checked on the API: the old Documents table goes away with #716.
 const MIX = [
   fixture("documents/text.pdf", "application/pdf"),
   fixture(
@@ -46,8 +45,6 @@ test("e15_1_t05 PDF, DOCX, XLSX, CSV, MD, TXT and EML all end PARSED", async ({ 
     expect(Object.fromEntries(MIX.map((f) => [f.name, docs[f.name]?.state]))).toEqual(
       Object.fromEntries(MIX.map((f) => [f.name, "PARSED"])),
     );
-    await fde.reload();
-    for (const f of MIX) await expect(documentRow(fde, f.name)).toContainText("Parse: Parsed");
   } finally {
     await archive(admin, project);
   }

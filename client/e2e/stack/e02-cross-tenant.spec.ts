@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-import { api, archive, guard, newProject, signedIn, USERS } from "./stack";
+import { api, archive, guard, newProject, openWorkbench, signedIn, USERS } from "./stack";
 
-// E02 (E15.1-T02): an FDE of tenant B opens a tenant A project URL. The page is a 404 (no existence
-// leak) and tenant B's audit log records the refused access.
+// E02 (E15.1-T02): an FDE of tenant B opens a tenant A project. The API answers 404 (no existence
+// leak), the workbench shows nothing of it, and tenant B's audit log records the refused access.
 test.beforeAll(({ baseURL }) => guard(baseURL));
 
 test("e15_1_t02 a tenant B FDE gets 404 for a tenant A project, and it is audited", async ({
@@ -13,13 +13,12 @@ test("e15_1_t02 a tenant B FDE gets 404 for a tenant A project, and it is audite
   const adminA = await signedIn(browser, "admin", USERS.adminA);
   const project = await newProject(adminA, "E02 cross-tenant", USERS.fdeA);
   try {
-    await fdeA.goto(`/projects/${project}`); // the owner sees it
-    await expect(fdeA.getByRole("heading", { level: 4 })).toBeVisible();
+    await api(fdeA, "GET", `/projects/${project}/documents`); // the owner may read it
+    await openWorkbench(fdeA, project);
 
     const fdeB = await signedIn(browser, "fde", USERS.fdeB);
-    await fdeB.goto(`/projects/${project}`);
-    // the overview's queries retry before giving up on a 404, so allow for their backoff
-    await expect(fdeB.getByText("Not found").first()).toBeVisible({ timeout: 60_000 });
+    await api(fdeB, "GET", `/projects/${project}/documents`, undefined, [404]);
+    await openWorkbench(fdeB, project);
     await expect(fdeB.getByText(/E02 cross-tenant/)).toHaveCount(0);
 
     const adminB = await signedIn(browser, "admin", USERS.adminB);

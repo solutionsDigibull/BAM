@@ -5,6 +5,12 @@ import { fileURLToPath } from "node:url";
 
 import { expect, type Browser, type Page } from "@playwright/test";
 
+import type {
+  KnowledgeVersionList,
+  KnowledgeVersionSummary,
+  UploadToken,
+} from "../../src/contracts";
+
 // E15.1: helpers for the real-stack scenarios (TD §19.2, E01-E20). Real Keycloak logins, real API,
 // real workers; nothing is faked. Runs in the "stack" project only (E2E_BASE_URL + E2E_STACK=1).
 //
@@ -83,10 +89,11 @@ export async function api<T = unknown>(
 type User = { id: string; email: string | null };
 
 /** A project of this run (named with PREFIX), with `fde` assigned. The FDE must have signed in once,
- * which creates their user row. Returns its id; `archive` it when done. */
+ * which creates their user row. Returns its id; `archive` it when done. Each call gets its own name,
+ * so a retried test never hits DUPLICATE_NAME on the attempt before it. */
 export async function newProject(admin: Page, title: string, fde: string): Promise<string> {
   const project = await api<{ id: string }>(admin, "POST", "/admin/projects", {
-    name: `${PREFIX} ${title}`.slice(0, 120),
+    name: `${PREFIX} ${title} ${randomBytes(2).toString("hex")}`.slice(0, 120),
   });
   const users = await api<{ items: User[] }>(admin, "GET", "/admin/users?limit=100");
   const member = users.items.find((u) => u.email?.startsWith(`${fde}@`));
@@ -100,14 +107,61 @@ export const archive = (admin: Page, projectId: string) =>
 
 export type FilePayload = { name: string; mimeType: string; buffer: Buffer };
 
-/** Pick files in the Documents page's Uppy dashboard and upload them (tusd, as a user does). */
+/** Uploads files as the workbench does (#716 removes the old Documents page): announce them
+ * (`POST uploads` -> a token), then send each to tusd with the tus protocol, the token as metadata. */
 export async function uploadDocuments(page: Page, projectId: string, files: FilePayload[]) {
-  await page.goto(`/projects/${projectId}/documents`);
-  await page.locator("input.uppy-Dashboard-input[type=file]").first().setInputFiles(files);
-  const n = files.length;
-  await page.getByRole("button", { name: `Upload ${n} file${n === 1 ? "" : "s"}` }).click();
-  for (const f of files)
-    await expect(documentRow(page, f.name).first()).toBeVisible({ timeout: 60_000 });
+  const answer = await api<UploadToken>(page, "POST", `/projects/${projectId}/uploads`, {
+    files: files.map((f) => ({ name: f.name, size: f.buffer.length, mime: f.mimeType })),
+  });
+  expect(answer.rejected, "every file is accepted").toEqual([]);
+  const b64 = (v: string) => Buffer.from(v).toString("base64");
+  for (const f of files) {
+    const meta = {
+      filename: f.name,
+      filetype: f.mimeType,
+      token: answer.token,
+      project_id: projectId,
+    };
+    const created = await page.request.post(answer.tus_endpoint, {
+      headers: {
+        "Tus-Resumable": "1.0.0",
+        "Upload-Length": String(f.buffer.length),
+        "Upload-Metadata": Object.entries(meta)
+          .map(([k, v]) => `${k} ${b64(v)}`)
+          .join(","),
+      },
+    });
+    expect(created.status(), `tus create ${f.name}: ${await created.text()}`).toBe(201);
+    const location = new URL(created.headers()["location"]!, answer.tus_endpoint).toString();
+    const sent = await page.request.patch(location, {
+      headers: {
+        "Tus-Resumable": "1.0.0",
+        "Upload-Offset": "0",
+        "Content-Type": "application/offset+octet-stream",
+      },
+      data: f.buffer,
+    });
+    expect(sent.status(), `tus upload ${f.name}: ${await sent.text()}`).toBe(204);
+  }
+}
+
+/** Starts processing as the workbench does: `POST pipeline/start` with an Idempotency-Key. */
+export async function startProcessing(page: Page, projectId: string) {
+  const origin = new URL(page.url()).origin;
+  const res = await page.request.post(
+    `${origin}/api/proxy/api/v1/projects/${projectId}/pipeline/start`,
+    { headers: { origin, "Idempotency-Key": randomBytes(16).toString("hex") }, data: {} },
+  );
+  expect([200, 202], `pipeline/start -> ${res.status()} ${await res.text()}`).toContain(
+    res.status(),
+  );
+}
+
+/** The project's workbench (#710), the FDE's one screen; the old FDE pages go away with #716. */
+export async function openWorkbench(page: Page, projectId: string) {
+  await page.goto(`/projects/${projectId}/workbench`);
+  await expect(page.getByText("Loading the workbench...")).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.locator("main").first()).toBeVisible({ timeout: 60_000 });
 }
 
 /** A multipart POST through the proxy (the masters workbook import). */
@@ -182,11 +236,32 @@ export async function settled(
   return found;
 }
 
-/** A document's row in the Documents table; its accessible text carries the stage chips (and, for a
- * rejected document, the reason). Scenario file names are distinct, so the title picks one row. */
-export const documentRow = (page: Page, title: string) =>
-  page.getByRole("row").filter({ hasText: title });
+export const KNOWLEDGE_DOCS = [
+  fixture("documents/sample.md", "text/markdown"),
+  fixture("documents/sample.txt", "text/plain"),
+  fixture("documents/sample.csv", "text/csv"),
+];
 
-/** The "Some files were not uploaded" panel, each refused file with its reason. */
-export const rejections = (page: Page) =>
-  page.getByRole("alert").filter({ hasText: "Some files were not uploaded" });
+/** E09: upload KNOWLEDGE_DOCS, start processing, and wait for a READY knowledge version. Returns it
+ * and the project's documents by title. */
+export async function knowledgeReady(fde: Page, projectId: string) {
+  await uploadDocuments(fde, projectId, KNOWLEDGE_DOCS);
+  const docs = await settled(
+    fde,
+    projectId,
+    KNOWLEDGE_DOCS.map((d) => d.name),
+  );
+  await startProcessing(fde, projectId);
+  let latest: KnowledgeVersionSummary | undefined;
+  await expect
+    .poll(
+      async () => {
+        const k = await api<KnowledgeVersionList>(fde, "GET", `/projects/${projectId}/knowledge`);
+        latest = k.versions[0];
+        return latest?.status ?? "NONE";
+      },
+      { timeout: 10 * 60_000, intervals: [5_000, 10_000] },
+    )
+    .toBe("READY");
+  return { version: latest!, docs };
+}
