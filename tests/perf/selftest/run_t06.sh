@@ -7,7 +7,9 @@
 #   1. T01 at 800 ms   -> must exit 99 (k6's "thresholds crossed" code): p95 > 500 ms.
 #   2. T01 at 0 ms     -> must exit 0: the control, so (1) fails for latency, not for a broken setup.
 #   3. T02 at 2500 ms  -> must exit 99: grid p95 > 2000 ms.
-# Exits 0 only when all three behave. Synthetic data; nothing leaves 127.0.0.1.
+#   4. T03/T04 at 0 ms -> must exit 0: the stub plays t03_builds.json (5 builds, the 5th queued, #1020
+#      stage timings), so the script's queued and timing logic is checked end to end.
+# Exits 0 only when all four behave. Synthetic data; nothing leaves 127.0.0.1.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PERF="$(cd "$HERE/.." && pwd)"
@@ -50,4 +52,5 @@ expect() { # $1 = name, $2 = expected exit code, $3 = latency ms, rest = k6 args
 expect "T01 breach at 800 ms" 99 800 -e VUS=2 -e DURATION=10s -e THINK_S=0.1 "$PERF/scenarios/t01-interactive.js"
 expect "T01 control at 0 ms" 0 0 -e VUS=2 -e DURATION=5s -e THINK_S=0.1 "$PERF/scenarios/t01-interactive.js"
 expect "T02 breach at 2500 ms" 99 2500 -e ITERATIONS=3 "$PERF/scenarios/t02-grid.js"
+expect "T03/T04 on recorded builds" 0 0 -e POLL_S=0.1 "$PERF/scenarios/t03-t04-parallel-builds.js"
 exit $FAIL
