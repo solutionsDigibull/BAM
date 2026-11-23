@@ -118,11 +118,12 @@ def test_wg33_t01b_the_answer_of_the_deepest_reask_replaces_the_earlier_one(
 
 def test_wg33_t02_the_mock_still_refuses_an_unknown_prompt(tmp_path: Path) -> None:
     recorder = rec.Recorder(tmp_path, 10.0)
-    body, reply = exchange("sbam-sow", "sow-generate")
+    # sbam-isatvon: sbam-sow answers an unseen prompt with a generated SOW (#135)
+    body, reply = exchange("sbam-isatvon", "isatvon-extract")
     recorder.record(body, reply)
-    other, _ = exchange("sbam-sow", "sow-generate")
+    other, _ = exchange("sbam-isatvon", "isatvon-extract")
     other["messages"][1]["content"] += " changed"
-    other["model"] = "sbam-sow-primary"
+    other["model"] = "sbam-isatvon-primary"
     status, answer = mock_on(tmp_path).chat(other)
     assert status == 422 and answer["error"]["code"] == "MOCK_FIXTURE_MISSING"
 
