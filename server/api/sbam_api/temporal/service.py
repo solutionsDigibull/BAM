@@ -26,6 +26,7 @@ from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError
 
 from sbam_api.core.conventions import ApiError
+from sbam_api.core.request_session import request_scoped
 from sbam_api.db.repository import TenantContext
 from sbam_api.temporal.client import RPC_TIMEOUT, OrchestratorUnavailable
 from sbam_api.temporal.models import TemporalRun
@@ -114,7 +115,7 @@ async def start_run(
 
 def _record(sessions: sessionmaker[Session], spec: StartSpec, temporal_run_id: str) -> Run:
     ctx = TenantContext(spec.input.tenant_id, spec.input.project_id)
-    with sessions() as session:
+    with request_scoped(sessions) as session:  # the request's session; a private one in a worker
         repo = TemporalRunRepository(session, ctx)
         existing = repo.find(spec.workflow_id, temporal_run_id)
         if existing is not None:  # duplicate start: same execution, same run object
