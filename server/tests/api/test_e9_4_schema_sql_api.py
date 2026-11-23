@@ -15,6 +15,7 @@ from sbam_api.schema_sql.models import WorkflowSchema
 from sbam_api.storage.base import Kind, StorageScope
 from sbam_contracts.schema_sql import MAX_SOURCE_BYTES
 from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
 from test_isatvon_validate_api import Harness as WorkflowHarness
 
@@ -186,3 +187,42 @@ def test_e9_4_only_the_fde_portal_sets_the_base(h: Harness) -> None:
     # refused before the handler; tests/security/rbac_matrix.yaml pins every role's answer
     problem(h.put(h.sql_document(BASE), h.admin_a()), 403, "WRONG_PORTAL")
     assert h.schemas() == []
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def unassign_everyone(h: Harness) -> None:
+    for user in list(h.members.assigned):
+        h.members.assigned[user] = set()
+
+
+def test_a12c_t01_the_route_opens_one_session(h: Harness) -> None:
+    assert h.put(h.sql_document(BASE)).status_code == 200  # a base to read; creates the user
+    count_sessions(h)
+    before = Counting.opened
+    assert h.get_schema().status_code == 200
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.put(h.sql_document(BASE)).status_code == 200
+    assert h.get_schema().status_code == 200
+    unassign_everyone(h)
+    problem(h.get_schema(), 404, "NOT_FOUND")
