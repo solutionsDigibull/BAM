@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from pydantic import SecretStr
 from sbam_api.audit import repository as audit
 from sbam_api.audit.models import AuditLog
@@ -53,7 +54,7 @@ from sbam_workers.commit.activities import REFUSED, CommitSteps
 from sbam_workers.repo_fetch.report import bundle_tar
 from sqlalchemy import select
 from temporalio.exceptions import ApplicationError
-from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
+from test_auth import FDE_A1, FDE_A2, TENANT_A, TENANT_B, problem
 from test_project_workspace import Harness
 from test_wg16_connections_api import (
     KEYS,
@@ -744,3 +745,31 @@ def test_wg18_a_failed_image_build_refuses_commit_with_its_reason(
     assert client.started == []
     with h.sessions() as s:
         assert len(s.scalars(select(WorkflowManifestRow)).all()) == 1
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_status_and_commit_open_one_session_each(h: Harness, client: FakeClient) -> None:
+    seed(h)
+    sha = certify(h)
+    assert h.call("GET", commit_url(h), h.fde()).status_code == 200  # creates the users row
+    count_sessions(h)
+    opened, res = opened_by(lambda: h.call("GET", commit_url(h), h.fde()))
+    assert res.status_code == 200 and opened == 1
+    opened, res = opened_by(lambda: post(h, sha))
+    assert res.status_code == 202, res.text
+    assert opened == 1  # auth, guard, the approval and the run mirror share one session
+    assert len(trail(h, service.REQUESTED)) == 1  # and it committed
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(
+    h: Harness, client: FakeClient
+) -> None:
+    seed(h)
+    sha = certify(h)
+    assert h.call("GET", commit_url(h), h.fde()).status_code == 200
+    h.members.assigned[FDE_A1] = set()
+    problem(h.call("GET", commit_url(h), h.fde()), 404, "NOT_FOUND")
+    problem(post(h, sha), 404, "NOT_FOUND")
+    assert client.started == []

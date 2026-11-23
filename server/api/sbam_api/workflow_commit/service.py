@@ -45,6 +45,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_scoped
 from sbam_api.db.repository import TenantContext
 from sbam_api.pipeline.service import TemporalUnavailable
 from sbam_api.storage.base import StorageBackend
@@ -164,7 +165,7 @@ def _approve(
 ) -> uuid.UUID:
     """Checks and the approval row, committed. Returns the tenant id."""
     ctx = user.context(project_id)
-    with sessions() as session:
+    with request_scoped(sessions) as session:  # the request's session; a private one elsewhere
         evaluation = checks.evaluate(session, ctx, workflow_id, storage)
         prior = find_by_key(session, ctx.tenant_id, ENTITY, str(workflow_id), KEY_PREFIX + key)
         if prior is not None:
