@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 const stub = `
 const fn = () => ({});
 export default { get: fn, post: fn, patch: fn, batch: () => [], CookieJar: class {},
-  randomBytes: () => new ArrayBuffer(8), sha256: () => "", hexEncode: () => "", b64encode: () => "",
+  expectedStatuses: (...s) => s, randomBytes: () => new ArrayBuffer(8), sha256: () => "", hexEncode: () => "", b64encode: () => "",
   test: { abort() {} }, vu: {}, scenario: {} };
 export const check = () => true, sleep = () => {};
 export class Counter { add() {} } export class Trend { add() {} } export class Rate { add() {} }
@@ -45,6 +45,8 @@ assert.equal(t01.options.scenarios.interactive.duration, "15m");
 // #138 update 2026-11-18: workbench screen calls, PROVISIONAL 500 ms (TARGETS.workbenchScreenP95Ms)
 assert.deepEqual(t01.options.thresholds["http_req_duration{screen:workbench}"], ["p(95)<500"]);
 assert.ok(t01.ENDPOINTS.some(([path, , , screen]) => screen && path.includes("include_deleted=true")));
+// /registry 404s while no runtime registry is active (registry/router.py): 200 or 404, that route only
+assert.deepEqual(t01.ENDPOINTS.filter((e) => e[4]).map((e) => [e[0], e[4]]), [["/registry", [200, 404]]]);
 console.log("init_check: OK t01-interactive.js", JSON.stringify(t01.options.thresholds));
 
 const t02 = await load("t02-grid.js", ENV);

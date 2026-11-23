@@ -33,13 +33,15 @@ guard(["PROJECT_ID", "WORKFLOW_ID"]);
 const P = `/projects/${PROJECT_ID}`;
 const W = `${P}/workflows/${WORKFLOW_ID}`;
 
-// [path, route template, weight, workbench screen call]. Weights lean on the project screens an
-// FDE keeps open.
+// [path, route template, weight, workbench screen call, expected statuses (default 200)]. Weights
+// lean on the project screens an FDE keeps open.
+// /registry answers 404 while no runtime registry is active (server/api/sbam_api/registry/router.py
+// `_active` -> not_found): no active registry yet on a fresh stack, so 404 is a valid answer there.
 export const ENDPOINTS = [
   ["/me", "/me", 2],
   ["/projects", "/projects", 2],
   ["/notifications", "/notifications", 2],
-  ["/registry", "/registry", 1],
+  ["/registry", "/registry", 1, false, [200, 404]],
   [`${P}/goal`, "/projects/{project_id}/goal", 1],
   [`${P}/documents`, "/projects/{project_id}/documents", 2],
   [`${P}/documents?include_deleted=true`, "/projects/{project_id}/documents", 1, true],
@@ -49,7 +51,9 @@ export const ENDPOINTS = [
   [`${P}/workflows`, "/projects/{project_id}/workflows", 2, true],
   [`${W}/builds`, "/projects/{project_id}/workflows/{workflow_id}/builds", 2],
 ];
-const BAG = ENDPOINTS.flatMap(([path, route, weight, screen]) => Array(weight).fill([path, route, screen]));
+const BAG = ENDPOINTS.flatMap(([path, route, weight, screen, expected]) =>
+  Array(weight).fill([path, route, screen, expected || [200]]),
+);
 
 export const options = {
   scenarios: {
@@ -70,8 +74,8 @@ export const options = {
 };
 
 export default function () {
-  const [path, route, screen] = BAG[Math.floor(Math.random() * BAG.length)];
-  const res = apiGet(path, route, screen ? { screen: "workbench" } : undefined);
-  check(res, { "status is 200": (r) => r.status === 200 });
+  const [path, route, screen, expected] = BAG[Math.floor(Math.random() * BAG.length)];
+  const res = apiGet(path, route, screen ? { screen: "workbench" } : undefined, expected.length > 1 ? expected : undefined);
+  check(res, { "status is expected": (r) => expected.includes(r.status) }); // 5xx stay counted (server_errors)
   sleep(Number(__ENV.THINK_S || 1));
 }

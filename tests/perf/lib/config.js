@@ -126,12 +126,15 @@ export function token() {
   return session.access;
 }
 
-/** GET an API path with the bearer token, tagged with its route template so metrics group by route. */
-export function apiGet(path, route, extraTags) {
-  const res = http.get(API + path, {
+/** GET an API path with the bearer token, tagged with its route template so metrics group by route.
+ * `expected` (statuses) replaces k6's default "2xx/3xx is not failed" for this request only. */
+export function apiGet(path, route, extraTags, expected) {
+  const params = {
     headers: { Authorization: `Bearer ${token()}`, Accept: "application/json" },
     tags: Object.assign({ name: `GET ${route}` }, extraTags || {}),
-  });
+  };
+  if (expected) params.responseCallback = http.expectedStatuses(...expected);
+  const res = http.get(API + path, params);
   if (res.status >= 500) serverErrors.add(1, { name: `GET ${route}` });
   return res;
 }
