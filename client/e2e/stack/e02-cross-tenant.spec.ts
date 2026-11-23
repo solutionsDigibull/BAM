@@ -4,6 +4,7 @@ import { api, archive, guard, newProject, openWorkbench, signedIn, USERS } from 
 
 // E02 (E15.1-T02): an FDE of tenant B opens a tenant A project. The API answers 404 (no existence
 // leak), the workbench shows nothing of it, and tenant B's audit log records the refused access.
+// Pending #716: the workbench route does not check membership yet, so the UI 404 page is not asserted.
 test.beforeAll(({ baseURL }) => guard(baseURL));
 
 test("e15_1_t02 a tenant B FDE gets 404 for a tenant A project, and it is audited", async ({
