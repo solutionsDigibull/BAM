@@ -203,8 +203,11 @@ from sbam_contracts.workflow_commit import (
 from sbam_contracts.workflow_registry import RegisteredWorkflow
 from sbam_contracts.workflow_repos import WorkflowRepositories
 from sbam_contracts.workflow_versions import (
+    CertificationTree,
     NewVersionRequest,
     NewVersionStarted,
+    VersionDiff,
+    WorkflowVersionDetail,
     WorkflowVersionList,
 )
 
@@ -383,6 +386,9 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("workflow_versions/list", WorkflowVersionList),
     ("workflow_versions/new_request", NewVersionRequest),
     ("workflow_versions/new_started", NewVersionStarted),
+    ("workflow_versions/certification_tree", CertificationTree),
+    ("workflow_versions/detail", WorkflowVersionDetail),
+    ("workflow_versions/diff", VersionDiff),
     ("exports/accepted", ExportAccepted),
     ("budget/caps", BudgetCaps),
     ("budget/state", BudgetState),

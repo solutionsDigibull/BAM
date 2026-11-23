@@ -1464,6 +1464,34 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "200"
 
+  # #134: the certification tree of the seeded Workflow (200); a version it never froze is 404.
+  certification_api_v1_projects__project_id__workflows__workflow_id__certification_get:
+    request:
+      method: GET
+      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/certification
+      params: {project_id: "@project_a", workflow_id: "@workflow_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "200"
+
+  version_detail_api_v1_projects__project_id__workflows__workflow_id__versions__version__get:
+    request:
+      method: GET
+      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/versions/1.0.0
+      params: {project_id: "@project_a", workflow_id: "@workflow_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "404 NOT_FOUND"
+
+  version_diff_api_v1_projects__project_id__workflows__workflow_id__versions__version__diff__other__get:
+    request:
+      method: GET
+      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/versions/1.0.0/diff/1.0.1
+      params: {project_id: "@project_a", workflow_id: "@workflow_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "404 NOT_FOUND"
+
   new_version_api_v1_projects__project_id__workflows__workflow_id__sub_skills__sub_skill_id__new_version_post:
     request:
       method: POST

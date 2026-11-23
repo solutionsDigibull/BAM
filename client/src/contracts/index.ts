@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:0a580d0720096aa637be33df39136259beca515eb367017c31eec88cff43f404
+// source-sha256:c7ab091451735fb4e03ddc56e93654a2e6a664bde91e2e1e48a9974a1747616c
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -906,6 +906,9 @@ export interface SbamContracts {
   WorkflowVersionList?: WorkflowVersionList;
   NewVersionRequest?: NewVersionRequest;
   NewVersionStarted?: NewVersionStarted;
+  CertificationTree?: CertificationTree;
+  WorkflowVersionDetail?: WorkflowVersionDetail;
+  VersionDiff?: VersionDiff;
   ExportAccepted?: ExportAccepted;
   BudgetCaps?: BudgetCaps;
   BudgetState?: BudgetState;
@@ -7786,6 +7789,126 @@ export interface NewVersionStarted {
    * Pattern: `^\d+\.0\.\d+$`
    */
   next_version: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "CertificationTree".
+ */
+export interface CertificationTree {
+  workflow_id: string;
+  version: string;
+  root: CertificationNode;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "CertificationNode".
+ */
+export interface CertificationNode {
+  /**
+   * Pattern: `^(WORKFLOW|MACRO_SKILL|SUB_SKILL)$`
+   */
+  kind: string;
+  id: string;
+  name: string;
+  state: string;
+  certified: boolean;
+  certification_id?: string | null;
+  content_sha256?: string | null;
+  certified_at?: string | null;
+  reused_from_version?: string | null;
+  evidence?: NodeEvidence | null;
+  pending?: string[];
+  children?: CertificationNode[];
+}
+/**
+ * Where a Sub-Skill certificate's evidence lives (ids only; the screens link to them).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "NodeEvidence".
+ */
+export interface NodeEvidence {
+  code_attempt_id?: string | null;
+  test_run_id?: string | null;
+  sandbox_run_id?: string | null;
+  bundle_sha256?: string | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "WorkflowVersionDetail".
+ */
+export interface WorkflowVersionDetail {
+  version: WorkflowVersion;
+  skills?: VersionSkill[];
+  lineage: Lineage;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "VersionSkill".
+ */
+export interface VersionSkill {
+  skill_id: string;
+  bundle_sha256?: string | null;
+  certification_id?: string | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Lineage".
+ */
+export interface Lineage {
+  documents?: LineageDocument[];
+  knowledge_version_id?: string | null;
+  knowledge_version?: number | null;
+  sow_version_id: string;
+  sow_version?: number | null;
+  workflow_manifest_id: string;
+  manifest_sha256?: string | null;
+  export?: LineageExport | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LineageDocument".
+ */
+export interface LineageDocument {
+  document_version_id: string;
+  title: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LineageExport".
+ */
+export interface LineageExport {
+  storage_key: string;
+  sha256: string;
+  size: number;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "VersionDiff".
+ */
+export interface VersionDiff {
+  /**
+   * Pattern: `^\d+\.0\.\d+$`
+   */
+  from_version: string;
+  /**
+   * Pattern: `^\d+\.0\.\d+$`
+   */
+  to_version: string;
+  changed?: SkillChange[];
+  unchanged?: number;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SkillChange".
+ */
+export interface SkillChange {
+  skill_id: string;
+  /**
+   * Pattern: `^(ADDED|REMOVED|CHANGED)$`
+   */
+  change: string;
+  from_bundle?: string | null;
+  to_bundle?: string | null;
 }
 /**
  * `202 Accepted` body of `POST W/versions/{version}/export`.

@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:workflow_versions/certification_tree:0.1.0",
+  "$defs": {
+    "CertificationNode": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "pattern": "^(WORKFLOW|MACRO_SKILL|SUB_SKILL)$",
+          "title": "Kind",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "maxLength": 40,
+          "title": "State",
+          "type": "string"
+        },
+        "certified": {
+          "title": "Certified",
+          "type": "boolean"
+        },
+        "certification_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Certification Id"
+        },
+        "content_sha256": {
+          "anyOf": [
+            {
+              "maxLength": 71,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Sha256"
+        },
+        "certified_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Certified At"
+        },
+        "reused_from_version": {
+          "anyOf": [
+            {
+              "pattern": "^\\d+\\.0\\.\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reused From Version"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pending": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Pending",
+          "type": "array"
+        },
+        "children": {
+          "items": {
+            "$ref": "#/$defs/CertificationNode"
+          },
+          "title": "Children",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "name",
+        "state",
+        "certified"
+      ],
+      "title": "CertificationNode",
+      "type": "object"
+    },
+    "NodeEvidence": {
+      "additionalProperties": false,
+      "description": "Where a Sub-Skill certificate's evidence lives (ids only; the screens link to them).",
+      "properties": {
+        "code_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code Attempt Id"
+        },
+        "test_run_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Test Run Id"
+        },
+        "sandbox_run_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sandbox Run Id"
+        },
+        "bundle_sha256": {
+          "anyOf": [
+            {
+              "maxLength": 71,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bundle Sha256"
+        }
+      },
+      "title": "NodeEvidence",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "workflow_id": {
+      "format": "uuid",
+      "title": "Workflow Id",
+      "type": "string"
+    },
+    "version": {
+      "maxLength": 20,
+      "title": "Version",
+      "type": "string"
+    },
+    "root": {
+      "$ref": "#/$defs/CertificationNode"
+    }
+  },
+  "required": [
+    "workflow_id",
+    "version",
+    "root"
+  ],
+  "title": "CertificationTree",
+  "type": "object"
+}

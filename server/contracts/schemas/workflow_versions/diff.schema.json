@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:workflow_versions/diff:0.1.0",
+  "$defs": {
+    "SkillChange": {
+      "additionalProperties": false,
+      "properties": {
+        "skill_id": {
+          "maxLength": 200,
+          "title": "Skill Id",
+          "type": "string"
+        },
+        "change": {
+          "pattern": "^(ADDED|REMOVED|CHANGED)$",
+          "title": "Change",
+          "type": "string"
+        },
+        "from_bundle": {
+          "anyOf": [
+            {
+              "maxLength": 71,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From Bundle"
+        },
+        "to_bundle": {
+          "anyOf": [
+            {
+              "maxLength": 71,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Bundle"
+        }
+      },
+      "required": [
+        "skill_id",
+        "change"
+      ],
+      "title": "SkillChange",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "from_version": {
+      "pattern": "^\\d+\\.0\\.\\d+$",
+      "title": "From Version",
+      "type": "string"
+    },
+    "to_version": {
+      "pattern": "^\\d+\\.0\\.\\d+$",
+      "title": "To Version",
+      "type": "string"
+    },
+    "changed": {
+      "items": {
+        "$ref": "#/$defs/SkillChange"
+      },
+      "title": "Changed",
+      "type": "array"
+    },
+    "unchanged": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Unchanged",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "from_version",
+    "to_version"
+  ],
+  "title": "VersionDiff",
+  "type": "object"
+}

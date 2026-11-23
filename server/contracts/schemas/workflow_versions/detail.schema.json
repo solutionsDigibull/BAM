@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:workflow_versions/detail:0.1.0",
+  "$defs": {
+    "Lineage": {
+      "additionalProperties": false,
+      "properties": {
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/LineageDocument"
+          },
+          "title": "Documents",
+          "type": "array"
+        },
+        "knowledge_version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Knowledge Version Id"
+        },
+        "knowledge_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Knowledge Version"
+        },
+        "sow_version_id": {
+          "format": "uuid",
+          "title": "Sow Version Id",
+          "type": "string"
+        },
+        "sow_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sow Version"
+        },
+        "workflow_manifest_id": {
+          "format": "uuid",
+          "title": "Workflow Manifest Id",
+          "type": "string"
+        },
+        "manifest_sha256": {
+          "anyOf": [
+            {
+              "maxLength": 71,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Manifest Sha256"
+        },
+        "export": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineageExport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "sow_version_id",
+        "workflow_manifest_id"
+      ],
+      "title": "Lineage",
+      "type": "object"
+    },
+    "LineageDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "document_version_id": {
+          "format": "uuid",
+          "title": "Document Version Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 500,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_version_id",
+        "title"
+      ],
+      "title": "LineageDocument",
+      "type": "object"
+    },
+    "LineageExport": {
+      "additionalProperties": false,
+      "properties": {
+        "storage_key": {
+          "maxLength": 1024,
+          "title": "Storage Key",
+          "type": "string"
+        },
+        "sha256": {
+          "maxLength": 71,
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "storage_key",
+        "sha256",
+        "size"
+      ],
+      "title": "LineageExport",
+      "type": "object"
+    },
+    "VersionSkill": {
+      "additionalProperties": false,
+      "properties": {
+        "skill_id": {
+          "maxLength": 200,
+          "title": "Skill Id",
+          "type": "string"
+        },
+        "bundle_sha256": {
+          "anyOf": [
+            {
+              "maxLength": 71,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bundle Sha256"
+        },
+        "certification_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Certification Id"
+        }
+      },
+      "required": [
+        "skill_id"
+      ],
+      "title": "VersionSkill",
+      "type": "object"
+    },
+    "WorkflowVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "workflow_id": {
+          "format": "uuid",
+          "title": "Workflow Id",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^\\d+\\.0\\.\\d+$",
+          "title": "Version",
+          "type": "string"
+        },
+        "sow_version_id": {
+          "format": "uuid",
+          "title": "Sow Version Id",
+          "type": "string"
+        },
+        "workflow_manifest_id": {
+          "format": "uuid",
+          "title": "Workflow Manifest Id",
+          "type": "string"
+        },
+        "change_reason": {
+          "maxLength": 500,
+          "title": "Change Reason",
+          "type": "string"
+        },
+        "frozen_at": {
+          "format": "date-time",
+          "title": "Frozen At",
+          "type": "string"
+        },
+        "superseded": {
+          "title": "Superseded",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "workflow_id",
+        "version",
+        "sow_version_id",
+        "workflow_manifest_id",
+        "change_reason",
+        "frozen_at",
+        "superseded"
+      ],
+      "title": "WorkflowVersion",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "$ref": "#/$defs/WorkflowVersion"
+    },
+    "skills": {
+      "items": {
+        "$ref": "#/$defs/VersionSkill"
+      },
+      "title": "Skills",
+      "type": "array"
+    },
+    "lineage": {
+      "$ref": "#/$defs/Lineage"
+    }
+  },
+  "required": [
+    "version",
+    "lineage"
+  ],
+  "title": "WorkflowVersionDetail",
+  "type": "object"
+}
