@@ -19,7 +19,7 @@ tenant's project, an unassigned project or an unknown name is a 404, never a 403
 import math
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -36,7 +36,7 @@ from sbam_contracts.connections import (
     ConnectionValueResult,
     Readiness,
 )
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.connections import service
 from sbam_api.connections.crypto import KeyRing, SecretsKeyError
@@ -45,8 +45,9 @@ from sbam_api.connections.ssrf import ProbeResult, probe
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import ApiError, etag
 from sbam_api.core.ratelimit import SlidingWindow
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
-from sbam_api.temporal.deps import session_factory
 
 router = APIRouter(tags=["connections"])
 
@@ -54,7 +55,15 @@ TESTS_PER_MINUTE = 10
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; another tenant: 404
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 Name = Annotated[str, Path(pattern=NAME_PATTERN)]
 IfMatch = Annotated[str | None, Header()]
 
@@ -103,17 +112,15 @@ def _etag(response: Response, entry: Connection) -> None:
 
 
 @router.get("/projects/{project_id}/connections")
-def list_connections(project_id: Project, user: User, sessions: Sessions) -> ConnectionList:
-    with sessions() as session:
-        return service.list_connections(session, user.context(project_id))
+def list_connections(project_id: Project, user: User, session: Db) -> ConnectionList:
+    return service.list_connections(session, user.context(project_id))
 
 
 @router.get("/projects/{project_id}/connections/{name}")
 def get_connection(
-    project_id: Project, name: Name, user: User, sessions: Sessions, response: Response
+    project_id: Project, name: Name, user: User, session: Db, response: Response
 ) -> Connection:
-    with sessions() as session:
-        entry = service.get_connection(session, user.context(project_id), name)
+    entry = service.get_connection(session, user.context(project_id), name)
     _etag(response, entry)
     return entry
 
@@ -125,22 +132,21 @@ def set_connection_value(
     body: ConnectionValueIn,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
     if_match: IfMatch = None,
 ) -> ConnectionValueResult:
     """Write-only: the answer has the status, the masked tail and which clean-ups ran."""
     keyring = _keyring(request)
-    with sessions() as session:
-        result = service.set_value(
-            session,
-            user.context(project_id),
-            str(user.user_id),
-            name,
-            body.value,
-            keyring=keyring,
-            if_match=if_match,
-        )
+    result = service.set_value(
+        session,
+        user.context(project_id),
+        str(user.user_id),
+        name,
+        body.value,
+        keyring=keyring,
+        if_match=if_match,
+    )
     _etag(response, result.connection)
     return result
 
@@ -150,14 +156,13 @@ def clear_connection_value(
     project_id: Project,
     name: Name,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
     if_match: IfMatch = None,
 ) -> Connection:
-    with sessions() as session:
-        entry = service.clear_value(
-            session, user.context(project_id), str(user.user_id), name, if_match=if_match
-        )
+    entry = service.clear_value(
+        session, user.context(project_id), str(user.user_id), name, if_match=if_match
+    )
     _etag(response, entry)
     return entry
 
@@ -168,14 +173,13 @@ def update_connection(
     name: Name,
     body: ConnectionUpdate,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
     if_match: IfMatch = None,
 ) -> Connection:
-    with sessions() as session:
-        entry = service.update_entry(
-            session, user.context(project_id), str(user.user_id), name, body, if_match=if_match
-        )
+    entry = service.update_entry(
+        session, user.context(project_id), str(user.user_id), name, body, if_match=if_match
+    )
     _etag(response, entry)
     return entry
 
@@ -186,29 +190,27 @@ def test_connection_route(
     name: Name,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> ConnectionTestResult:
     """A real call to the service the FDE named, behind the SSRF guard. Reports what happened."""
     keyring = _keyring(request)
     _test_budget(request, user)
-    with sessions() as session:
-        return service.test_connection(
-            session,
-            user.context(project_id),
-            str(user.user_id),
-            name,
-            keyring=keyring,
-            probe=_probe(request),
-        )
+    return service.test_connection(
+        session,
+        user.context(project_id),
+        str(user.user_id),
+        name,
+        keyring=keyring,
+        probe=_probe(request),
+    )
 
 
 @router.get("/projects/{project_id}/workflows/{workflow_id}/connections/readiness")
 def connections_readiness(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, user: User, session: Db
 ) -> Readiness:
     """What blocks Commit: a required name with no value, an untested value, a failed test."""
-    with sessions() as session:
-        return service.commit_blockers(session, user.context(project_id), workflow_id)
+    return service.commit_blockers(session, user.context(project_id), workflow_id)
 
 
 @router.get(
@@ -217,11 +219,10 @@ def connections_readiness(
     responses={200: {"content": {"text/plain": {}}}},
 )
 def connections_env_example(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, user: User, session: Db
 ) -> Response:
     """`.env.example`: names, purposes and where to get them. Never a value."""
-    with sessions() as session:
-        text = service.env_example_for(session, user.context(project_id), workflow_id)
+    text = service.env_example_for(session, user.context(project_id), workflow_id)
     return Response(
         text.encode("utf-8"),
         media_type="text/plain; charset=utf-8",

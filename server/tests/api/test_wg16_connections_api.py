@@ -22,6 +22,7 @@ from sbam_api.isatvon.models import SubSkill
 from sbam_api.workflows.models import Workflow
 from sbam_contracts.connections import ConnectionTestConfig, ConnectionTestOutcome
 from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
 from test_project_workspace import Harness
 
@@ -561,3 +562,50 @@ def test_wg16_a_denied_write_stores_and_audits_nothing(h: Harness) -> None:
 def test_wg16_the_expected_outcome_helper_matches_the_contract_enum() -> None:
     check: Callable[[int], ConnectionTestOutcome] = ssrf.outcome_of
     assert check(401) is ConnectionTestOutcome.UNAUTHORIZED
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def unassign_everyone(h: Harness) -> None:
+    for user in list(h.members.assigned):
+        h.members.assigned[user] = set()
+
+
+def test_a12c_t01_the_route_opens_one_session(h: Harness) -> None:
+    h.call("GET", base(h), h.fde())  # the first request creates the users row
+    count_sessions(h)
+    before = Counting.opened
+    assert h.call("GET", base(h), h.fde()).status_code == 200
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.call("GET", base(h), h.fde()).status_code == 200
+    unassign_everyone(h)
+    problem(h.call("GET", base(h), h.fde()), 404, "NOT_FOUND")
+
+
+def test_a12c_t03_a_write_opens_one_session_and_commits(h: Harness) -> None:
+    h.call("GET", base(h), h.fde())
+    count_sessions(h)
+    before = Counting.opened
+    assert put_value(h, "PAGER_KEY", "pager-value-123456").status_code in (200, 201)
+    assert Counting.opened - before == 1
+    assert "PAGER_KEY" in str(h.call("GET", base(h), h.fde()).json())  # committed
