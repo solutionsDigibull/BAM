@@ -14,6 +14,7 @@ from sbam_api.testruns.repository import TestRunRepository
 from sbam_api.testruns.service import loop_tests_badge
 from sbam_contracts.promptfoo import LoopTestsBadge, TestRunState
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
 from test_auth import TENANT_A, TENANT_B, problem
 from test_isatvon_validate_api import Harness as ValidateHarness
 from test_isatvon_validate_api import sample
@@ -232,3 +233,41 @@ def test_e13_7_a_trace_key_with_no_object_answers_an_empty_list(h: Harness) -> N
     key = f"{TENANT_A}/{h.project}/{h.wf}/tests/{'ab' * 32}"
     run = h.record(report_key=key)
     assert traces(h, run).json() == {"run_id": str(run), "traces": []}
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def unassign_everyone(h: Harness) -> None:
+    for user in list(h.members.assigned):
+        h.members.assigned[user] = set()
+
+
+def test_a12c_t01_the_route_opens_one_session(h: Harness) -> None:
+    h.runs()  # the first request creates the users row
+    count_sessions(h)
+    before = Counting.opened
+    assert h.runs().status_code == 200
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.runs().status_code == 200
+    unassign_everyone(h)
+    problem(h.runs(), 404, "NOT_FOUND")
