@@ -9,9 +9,9 @@ makes `k6 run` exit non-zero (99). Nothing here is wired into CI yet.
 |---|---|---|---|
 | T01 | `scenarios/t01-interactive.js` | 10 VUs for 15 min, weighted mix of 12 FDE read endpoints; the workbench screens' calls are tagged `screen:workbench` | `http_req_duration{scenario:interactive}` p95 < 500 ms; `http_req_duration{screen:workbench}` p95 < 500 ms (PROVISIONAL); `http_req_failed` < 1%; 0 × 5xx; checks > 99% |
 | T02 | `scenarios/t02-grid.js` | The workbench's two parallel loads (ISATVON schema + `macro-skills` tree), first iteration tagged `cache:cold`. Seed the workflow with `seed/perf_seed.py` | `grid_load_ms` p95 < 2000 ms; `http_req_duration{scenario:grid}` p95 < 2000 ms; tree has ≥ 500 Sub-Skills; every Sub-Skill within the runner's loop limits |
-| T03/T04 | `scenarios/t03-t04-parallel-builds.js` | One `generate` call with 5 Sub-Skills; polls `builds` every `POLL_S` and reads the `timeline` at the end. Needs a real LLM and a sandbox host (perf VM) | `build_gates_s` max < 300 s; `build_sandbox_promptfoo_s` max < 600 s; `builds_running_max` ≤ 4; `build_queued_then_ran` = 100%; `build_not_failed` = 100%; correction attempts ≤ 2; checks = 100% |
+| T03/T04 | `scenarios/t03-t04-parallel-builds.js` | One `generate` call with 5 Sub-Skills; polls `builds` for the running and `queued` counts and reads the `timeline` stage timings at the end. Needs a real LLM and a sandbox host (perf VM) | `build_gates_s` max < 300 s; `build_sandbox_promptfoo_s` max < 600 s; `builds_running_max` ≤ 4; `build_queued_then_ran` = 100%; `build_not_failed` = 100%; correction attempts ≤ 2; checks = 100% |
 | T05 | `scenarios/t05-ingestion.js` | On a fresh project (`perf_seed.py --stage project`), 20 VUs each announce and tus-upload one unique 15 MB synthetic `.txt`; the run ends once all are PARSED. With `KNOWLEDGE=1` it then starts processing (`POST pipeline/start`) and waits for knowledge READY | every upload accepted; every document PARSED; < 1% failed requests; 0 × 5xx |
-| T06 | `selftest/run_t06.sh` | T01 against a local stub with 800 ms latency | expects exit 99; a 0 ms control run must exit 0 |
+| T06 | `selftest/run_t06.sh` | T01 against a local stub with 800 ms latency, T02 at 2500 ms, and T03/T04 on the stub's recorded builds (`selftest/t03_builds.json`) | T01/T02 breaches exit 99; the 0 ms T01 control and the T03/T04 run exit 0 |
 
 The endpoints and the files they come from are listed at the top of each script.
 
@@ -34,21 +34,19 @@ The endpoints and the files they come from are listed at the top of each script.
   and the runner at most 18 min (ADR 0023 §13). `lib/targets.js` `TARGETS.runner` and
   `caseLimitSeconds`.
 
-## T03/T04: what the API gives, and how accurate it is
+## T03/T04: what the API gives
 
 - **One pipeline, 4 slots.** Builds start with one `POST .../workflows/{w}/generate {sub_skill_ids}`
   call; the ProjectPipeline runs at most `plan.max_parallel` of them at once (`MAX_PARALLEL_BUILDS` = 4,
   env `BUILD_MAX_PARALLEL`, 1-16). The limit is **per pipeline, not global**: two workflows building at
   the same time do not share 4 slots. So T04 sends 5 ids in one call.
-- **"Queued" is inferred.** The API has no QUEUED state: a Sub-Skill waiting for a slot keeps its
-  pre-build state. The script counts a Sub-Skill as queued when it is still `VALID` while 4 others
-  run, then asserts it started only after another build stopped, and did not fail.
-- **Gate time is ± `POLL_S`** (default 5 s). A passed gate leaves no timestamp on the API, so the
-  script sums the polls whose `stage` is `ast_gate`, `static_gate`, `import_gate` or
-  `compliance_gates`. **Sandbox + Promptfoo** comes from the timeline's TRANSITION steps into and out
-  of `TESTING` (server timestamps).
-- **#1012** asks for a QUEUED stage and gate start/finish timestamps. When it lands, switch the script
-  to them and drop the inference and the polling error.
+- **Queued** is the API's own stage (#1020): `generate` moves every chosen Sub-Skill to `BUILDING`,
+  and `GET .../builds` reports `stage: "queued"` for one the scheduler has not started yet. The script
+  asserts one was seen queued, that it started only after another build stopped, and did not fail.
+- **Gate time** comes from the timeline's `stages` (server start and end timestamps): per build
+  attempt, the sum of `finished_at - started_at` over `ast_gate`, `static_gate`, `import_gate` and
+  `compliance_gates`. **Sandbox + Promptfoo** is each `run_sandbox_tests` stage. `POLL_S` only sets how
+  often `builds` is read for the running/queued counts.
 - **Not runnable locally**: under the LLM mock, `sbam-codegen` and `sbam-testgen` only replay recorded
   answers, so builds stop early. It needs the perf VM (real LLM, sandbox host). Locally,
   `init_check.mjs` and `k6 inspect` prove it loads and carries its thresholds.

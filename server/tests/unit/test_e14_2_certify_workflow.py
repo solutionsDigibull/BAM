@@ -409,6 +409,27 @@ def test_e14_2_t02_one_failing_sub_skill_blocks_its_macro_and_the_workflow() -> 
     assert w.certificates(CertificationLevel.WORKFLOW) == []
 
 
+def test_e14_2_rerun_after_invalidation_returns_the_macro_to_building() -> None:
+    w = World()
+    w.certify_macros()
+    assert w.macro_state("MS02_Quotes") == "CERTIFIED"
+    w.set_sub_state("MS02.1_Quote", "NEEDS_FDE_REVIEW")  # invalidated after certification
+    [only] = w.certify_macros()
+    assert w.macro_state("MS02_Quotes") == "BUILDING"
+    assert w.macro_state("MS01_Access") == "CERTIFIED"  # the other Macro is untouched
+    assert only in {c.id for c in w.certificates(CertificationLevel.MACRO_SKILL)}
+    [moved] = w.audit("sub_skill_invalidated")
+    assert (moved.after or {})["state"] == "BUILDING"
+    w.certify_macros()  # a second rerun in the same run: no second transition
+    assert len(w.audit("sub_skill_invalidated")) == 1
+    assert failure(w.validate).type == VALIDATION_FAILED
+    # once fixed, a new run certifies the Macro again from BUILDING
+    w.inp = w.inp.model_copy(update={"run_id": uuid.uuid4()})
+    w.set_sub_state("MS02.1_Quote", "CERTIFIED")
+    w.certify_macros()
+    assert w.macro_state("MS02_Quotes") == "CERTIFIED"
+
+
 def test_e14_2_t03_a_cycle_fails_validation_with_dag_cycle() -> None:
     w = World()
     data = w.manifest().dump()

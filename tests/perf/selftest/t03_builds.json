@@ -1,0 +1,447 @@
+{
+ "_note": "E15.4-T03/T04 (#138) self-test data: 5 builds, the 5th queued until one stops; each has 40 s of gates and a 120 s sandbox run (#1020 fields).",
+ "ids": [
+  "00000000-0000-4000-8000-0000000000a1",
+  "00000000-0000-4000-8000-0000000000a2",
+  "00000000-0000-4000-8000-0000000000a3",
+  "00000000-0000-4000-8000-0000000000a4",
+  "00000000-0000-4000-8000-0000000000a5"
+ ],
+ "polls": [
+  {
+   "workflow_id": "w",
+   "workflow_state": "BUILDING",
+   "active": true,
+   "sub_skills": [
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a1",
+     "skill_id": "MS01.1_Perf",
+     "skill_name": "Perf 1",
+     "state": "BUILDING",
+     "stage": "ast_gate",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a2",
+     "skill_id": "MS01.2_Perf",
+     "skill_name": "Perf 2",
+     "state": "BUILDING",
+     "stage": "static_gate",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a3",
+     "skill_id": "MS01.3_Perf",
+     "skill_name": "Perf 3",
+     "state": "BUILDING",
+     "stage": "import_gate",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a4",
+     "skill_id": "MS01.4_Perf",
+     "skill_name": "Perf 4",
+     "state": "BUILDING",
+     "stage": "compliance_gates",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a5",
+     "skill_id": "MS01.5_Perf",
+     "skill_name": "Perf 5",
+     "state": "BUILDING",
+     "stage": "queued",
+     "attempt": 0
+    }
+   ]
+  },
+  {
+   "workflow_id": "w",
+   "workflow_state": "BUILDING",
+   "active": true,
+   "sub_skills": [
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a1",
+     "skill_id": "MS01.1_Perf",
+     "skill_name": "Perf 1",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a2",
+     "skill_id": "MS01.2_Perf",
+     "skill_name": "Perf 2",
+     "state": "TESTING",
+     "stage": "run_sandbox_tests",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a3",
+     "skill_id": "MS01.3_Perf",
+     "skill_name": "Perf 3",
+     "state": "TESTING",
+     "stage": "run_sandbox_tests",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a4",
+     "skill_id": "MS01.4_Perf",
+     "skill_name": "Perf 4",
+     "state": "TESTING",
+     "stage": "run_sandbox_tests",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a5",
+     "skill_id": "MS01.5_Perf",
+     "skill_name": "Perf 5",
+     "state": "BUILDING",
+     "stage": "queued",
+     "attempt": 0
+    }
+   ]
+  },
+  {
+   "workflow_id": "w",
+   "workflow_state": "BUILDING",
+   "active": true,
+   "sub_skills": [
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a1",
+     "skill_id": "MS01.1_Perf",
+     "skill_name": "Perf 1",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a2",
+     "skill_id": "MS01.2_Perf",
+     "skill_name": "Perf 2",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a3",
+     "skill_id": "MS01.3_Perf",
+     "skill_name": "Perf 3",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a4",
+     "skill_id": "MS01.4_Perf",
+     "skill_name": "Perf 4",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a5",
+     "skill_id": "MS01.5_Perf",
+     "skill_name": "Perf 5",
+     "state": "BUILDING",
+     "stage": "static_gate",
+     "attempt": 0
+    }
+   ]
+  },
+  {
+   "workflow_id": "w",
+   "workflow_state": "BUILDING",
+   "active": true,
+   "sub_skills": [
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a1",
+     "skill_id": "MS01.1_Perf",
+     "skill_name": "Perf 1",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a2",
+     "skill_id": "MS01.2_Perf",
+     "skill_name": "Perf 2",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a3",
+     "skill_id": "MS01.3_Perf",
+     "skill_name": "Perf 3",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a4",
+     "skill_id": "MS01.4_Perf",
+     "skill_name": "Perf 4",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    },
+    {
+     "sub_skill_id": "00000000-0000-4000-8000-0000000000a5",
+     "skill_id": "MS01.5_Perf",
+     "skill_name": "Perf 5",
+     "state": "CERTIFIED",
+     "stage": "done",
+     "attempt": 0
+    }
+   ]
+  }
+ ],
+ "timeline": {
+  "workflow_id": "00000000-0000-4000-8000-000000000002",
+  "workflow_state": "CERTIFIED",
+  "cost_usd": "0.0000",
+  "sub_skills": [
+   {
+    "sub_skill_id": "00000000-0000-4000-8000-0000000000a1",
+    "skill_id": "x",
+    "skill_name": "x",
+    "state": "CERTIFIED",
+    "stages": [
+     {
+      "stage": "ast_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:00Z",
+      "finished_at": "2026-11-23T10:00:10Z",
+      "status": "OK"
+     },
+     {
+      "stage": "static_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:10Z",
+      "finished_at": "2026-11-23T10:00:30Z",
+      "status": "OK"
+     },
+     {
+      "stage": "import_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:30Z",
+      "finished_at": "2026-11-23T10:00:35Z",
+      "status": "OK"
+     },
+     {
+      "stage": "compliance_gates",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:35Z",
+      "finished_at": "2026-11-23T10:00:40Z",
+      "status": "OK"
+     },
+     {
+      "stage": "run_sandbox_tests",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:40Z",
+      "finished_at": "2026-11-23T10:02:40Z",
+      "status": "OK"
+     }
+    ]
+   },
+   {
+    "sub_skill_id": "00000000-0000-4000-8000-0000000000a2",
+    "skill_id": "x",
+    "skill_name": "x",
+    "state": "CERTIFIED",
+    "stages": [
+     {
+      "stage": "ast_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:00Z",
+      "finished_at": "2026-11-23T10:00:10Z",
+      "status": "OK"
+     },
+     {
+      "stage": "static_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:10Z",
+      "finished_at": "2026-11-23T10:00:30Z",
+      "status": "OK"
+     },
+     {
+      "stage": "import_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:30Z",
+      "finished_at": "2026-11-23T10:00:35Z",
+      "status": "OK"
+     },
+     {
+      "stage": "compliance_gates",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:35Z",
+      "finished_at": "2026-11-23T10:00:40Z",
+      "status": "OK"
+     },
+     {
+      "stage": "run_sandbox_tests",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:40Z",
+      "finished_at": "2026-11-23T10:02:40Z",
+      "status": "OK"
+     }
+    ]
+   },
+   {
+    "sub_skill_id": "00000000-0000-4000-8000-0000000000a3",
+    "skill_id": "x",
+    "skill_name": "x",
+    "state": "CERTIFIED",
+    "stages": [
+     {
+      "stage": "ast_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:00Z",
+      "finished_at": "2026-11-23T10:00:10Z",
+      "status": "OK"
+     },
+     {
+      "stage": "static_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:10Z",
+      "finished_at": "2026-11-23T10:00:30Z",
+      "status": "OK"
+     },
+     {
+      "stage": "import_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:30Z",
+      "finished_at": "2026-11-23T10:00:35Z",
+      "status": "OK"
+     },
+     {
+      "stage": "compliance_gates",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:35Z",
+      "finished_at": "2026-11-23T10:00:40Z",
+      "status": "OK"
+     },
+     {
+      "stage": "run_sandbox_tests",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:40Z",
+      "finished_at": "2026-11-23T10:02:40Z",
+      "status": "OK"
+     }
+    ]
+   },
+   {
+    "sub_skill_id": "00000000-0000-4000-8000-0000000000a4",
+    "skill_id": "x",
+    "skill_name": "x",
+    "state": "CERTIFIED",
+    "stages": [
+     {
+      "stage": "ast_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:00Z",
+      "finished_at": "2026-11-23T10:00:10Z",
+      "status": "OK"
+     },
+     {
+      "stage": "static_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:10Z",
+      "finished_at": "2026-11-23T10:00:30Z",
+      "status": "OK"
+     },
+     {
+      "stage": "import_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:30Z",
+      "finished_at": "2026-11-23T10:00:35Z",
+      "status": "OK"
+     },
+     {
+      "stage": "compliance_gates",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:35Z",
+      "finished_at": "2026-11-23T10:00:40Z",
+      "status": "OK"
+     },
+     {
+      "stage": "run_sandbox_tests",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:40Z",
+      "finished_at": "2026-11-23T10:02:40Z",
+      "status": "OK"
+     }
+    ]
+   },
+   {
+    "sub_skill_id": "00000000-0000-4000-8000-0000000000a5",
+    "skill_id": "x",
+    "skill_name": "x",
+    "state": "CERTIFIED",
+    "stages": [
+     {
+      "stage": "ast_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:00Z",
+      "finished_at": "2026-11-23T10:00:10Z",
+      "status": "OK"
+     },
+     {
+      "stage": "static_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:10Z",
+      "finished_at": "2026-11-23T10:00:30Z",
+      "status": "OK"
+     },
+     {
+      "stage": "import_gate",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:30Z",
+      "finished_at": "2026-11-23T10:00:35Z",
+      "status": "OK"
+     },
+     {
+      "stage": "compliance_gates",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:35Z",
+      "finished_at": "2026-11-23T10:00:40Z",
+      "status": "OK"
+     },
+     {
+      "stage": "run_sandbox_tests",
+      "cycle": 0,
+      "attempt": 0,
+      "started_at": "2026-11-23T10:00:40Z",
+      "finished_at": "2026-11-23T10:02:40Z",
+      "status": "OK"
+     }
+    ]
+   }
+  ]
+ }
+}

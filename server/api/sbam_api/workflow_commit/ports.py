@@ -140,6 +140,14 @@ class StateMachineFreezer:
             # The first freeze of this manifest: the version with the bundle entry becomes the
             # frozen row and gets the certificate the build earned, derived from it.
             built = sealed.integrity.content_sha256
+            certificates = CertificationRepository(session, ctx)
+            if (
+                certificates.find(CertificationLevel.WORKFLOW.value, workflow_id, newest.sha256)
+                is None
+            ):
+                # A WORKFLOW certificate is written only by `certify_workflow`; the freeze only
+                # derives the sealed row's from one it finds (#130).
+                raise FreezeRefused("there is no WORKFLOW certificate on the approved manifest")
             repo = WorkflowManifestRepository(session, ctx)
             repo.record(
                 {
@@ -152,7 +160,7 @@ class StateMachineFreezer:
                     "is_frozen": True,
                 }
             )
-            CertificationRepository(session, ctx).record(
+            certificates.record(
                 {
                     "tenant_id": ctx.tenant_id,
                     "project_id": ctx.project_id,

@@ -37,7 +37,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Final, Protocol
 
-from sbam_api.schema_sql.validate import check
+from sbam_api.schema_sql.validate import Script, Statement, check
+from sbam_contracts.schema_sql import SchemaFindingCode
 from sbam_contracts.state_machines import SubSkillState
 
 from sbam_workers.build.dag import find_cycle
@@ -264,6 +265,35 @@ def _table_key(name: str) -> str:
     return name.strip().rsplit(".", 1)[-1].strip().strip('"').lower()
 
 
+def _columns(statement: Statement) -> tuple[str, ...]:
+    """A CREATE TABLE as the sorted set of its column and constraint definitions (the comparison
+    `build.schema_sql.merge` uses to call two definitions of a table a CONFLICT)."""
+    schema = statement.tree.this if statement.tree is not None else None
+    return tuple(sorted(e.sql(dialect="postgres") for e in getattr(schema, "expressions", [])))
+
+
+def _conflicting_tables(script: Script) -> list[Finding]:
+    """Two CREATE TABLEs of one table with different columns (E14.2 edge case): never last-write
+    wins, one finding on the later statement."""
+    first: dict[str, Statement] = {}
+    found: list[Finding] = []
+    for statement in script.statements:
+        if statement.table is None:
+            continue
+        key = _table_key(statement.table)
+        earlier = first.setdefault(key, statement)
+        if earlier is not statement and _columns(earlier) != _columns(statement):
+            found.append(
+                Finding(
+                    Check.SCHEMA_INVALID,
+                    f"{SCHEMA_SUBJECT}#{statement.index}",
+                    f"{SchemaFindingCode.CONFLICT}: table {key} is defined with different "
+                    f"columns than in statement {earlier.index}",
+                )
+            )
+    return found
+
+
 def schema_findings(
     schema_sql: str, declared_tables: Mapping[str, Iterable[str]]
 ) -> tuple[Finding, ...]:
@@ -281,6 +311,7 @@ def schema_findings(
         )
         for problem in script.problems
     ]
+    findings += _conflicting_tables(script)
     created = {_table_key(table) for table in script.tables()}
     for skill_id, tables in declared_tables.items():
         for table in {_table_key(t) for t in tables} - created:
