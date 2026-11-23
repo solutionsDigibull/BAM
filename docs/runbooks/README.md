@@ -10,6 +10,7 @@ Operational procedures, written by issue E16.6. Planned runbooks: stuck Temporal
 - [An API dependency bulkhead is saturated](bulkhead-saturated.md) (N-02b): the alert, what fails fast, how to tell which dependency, why readiness does not change.
 - [The Workflow registry in Bifrost](workflow-registry.md) (WG-12): what is registered and when, supersede, lookup, reconcile, and what production needs (TLS, token, health check).
 - [Project connections: the keyring, rotation and loss](connections-secrets.md) (WG-16): the `sbam_secrets_keys` secret, the `*` active key, rotating with `rekey`, a compromised or lost key.
+- [Keycloak admin service account `sbam-api-admin`](keycloak-admin-service-account.md) (#795): the roles it holds versus the calls SBAM makes, network containment, rotating its secret, watching its use.
 
 Runbook structure: **Symptoms** · **Impact** · **Diagnosis** (commands, dashboards) · **Fix** · **Verification** · **Escalation**.
 - [A Sub-Skill ended in BUILD_ERROR](builds-recovery.md) (WG-38): the registry preflight, the readiness line, recovering without a new project or a second paid run.

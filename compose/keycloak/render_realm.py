@@ -31,8 +31,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -52,6 +54,47 @@ FLOW = "browser-mfa"
 # #795 item 7: set explicitly in the realm file, never left to Keycloak's defaults, and enforced on
 # an existing realm by harden_realm.py. The values live in realm-bullm.json (realm_flags).
 REALM_FLAGS = ("verifyEmail", "resetPasswordAllowed")
+# #795 item 8: a deployed realm's mail server, from the operator's environment (names and defaults
+# in compose/.env.example). Without SBAM_SMTP_HOST there is no mail server, and resetPasswordAllowed
+# is turned off: a "Forgot password?" link that cannot send its email only strands the user.
+# The password's env var name (not a password): harden_realm.py sets it on the live realm only.
+SMTP_PASSWORD_ENV = "SBAM_SMTP_PASSWORD"  # noqa: S105
+NO_SMTP = "SBAM_SMTP_HOST is not set: no mail server, so self-service password reset stays off"
+
+
+def smtp_server(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
+    """Keycloak's `smtpServer` block (string values, as Keycloak stores them) without the password,
+    or None when SBAM_SMTP_HOST is unset. ValueError for a bad port or a missing from address."""
+    env = os.environ if env is None else env
+    host = env.get("SBAM_SMTP_HOST", "").strip()
+    if not host:
+        return None
+    port = env.get("SBAM_SMTP_PORT", "587").strip()
+    if not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(f"SBAM_SMTP_PORT must be a TCP port, got {port!r}")
+    sender = env.get("SBAM_SMTP_FROM", "").strip()
+    if "@" not in sender:
+        raise ValueError("SBAM_SMTP_FROM must be the sender address when SBAM_SMTP_HOST is set")
+    flag = {"true": "true", "false": "false"}
+    starttls = flag.get(env.get("SBAM_SMTP_STARTTLS", "true").strip().lower())
+    ssl = flag.get(env.get("SBAM_SMTP_SSL", "false").strip().lower())
+    if starttls is None or ssl is None:
+        raise ValueError("SBAM_SMTP_STARTTLS and SBAM_SMTP_SSL must be true or false")
+    user = env.get("SBAM_SMTP_USER", "").strip()
+    block = {
+        "host": host,
+        "port": port,
+        "from": sender,
+        "fromDisplayName": env.get("SBAM_SMTP_FROM_NAME", "SBAM").strip() or "SBAM",
+        "starttls": starttls,
+        "ssl": ssl,
+        "auth": "true" if user else "false",
+    }
+    if user:
+        block["user"] = user
+    return block
+
+
 # #795 item 11: the portal clients never get offline tokens (refresh tokens that outlive the SSO
 # session): the scope is in neither of their scope lists, and harden_realm.py removes it.
 OFFLINE_SCOPE = "offline_access"
@@ -236,17 +279,23 @@ def public_origin(origin: str) -> str:
     return f"https://{parts.netloc}"
 
 
-def render(realm_text: str, origin: str, mfa: str = "admins") -> str:
-    """Return the realm JSON text with the local origin replaced by `origin`, and the sign-in of a
-    deployed environment hardened (`harden`)."""
+def render(
+    realm_text: str, origin: str, mfa: str = "admins", smtp: dict[str, str] | None = None
+) -> str:
+    """Return the realm JSON text with the local origin replaced by `origin`, the sign-in of a
+    deployed environment hardened (`harden`), and its mail server (`smtp_server`, #795): with one,
+    the realm file's resetPasswordAllowed stands; without one, reset is off. The password never goes
+    into this world-readable file: harden_realm.py sets it on the running realm."""
     rendered = realm_text.replace(LOCAL_ORIGIN, public_origin(origin))
     if "localhost" in rendered:
         raise ValueError(
             "the realm still references localhost after rendering; update LOCAL_ORIGIN handling"
         )
-    return (
-        json.dumps(harden(json.loads(rendered), mfa), indent=2) + "\n"
-    )  # fail here, not at import
+    realm = harden(json.loads(rendered), mfa)
+    realm["resetPasswordAllowed"] = bool(realm.get("resetPasswordAllowed")) and smtp is not None
+    if smtp is not None:
+        realm["smtpServer"] = dict(smtp)
+    return json.dumps(realm, indent=2) + "\n"  # fail here, not at import
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -270,13 +319,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        text = render(REALM.read_text(encoding="utf-8"), args.origin, args.mfa)
+        smtp = smtp_server()
+        text = render(REALM.read_text(encoding="utf-8"), args.origin, args.mfa, smtp)
     except ValueError as exc:
         print(f"render_realm: {exc}", file=sys.stderr)
         return 2
     args.out.write_text(text, encoding="utf-8")
     args.out.chmod(0o644)
     print(f"wrote {args.out}")
+    if smtp is None:
+        print(f"render_realm: {NO_SMTP}", file=sys.stderr)
     return 0
 
 

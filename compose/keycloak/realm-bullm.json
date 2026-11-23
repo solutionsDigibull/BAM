@@ -5,7 +5,7 @@
   "sslRequired": "external",
   "registrationAllowed": false,
   "verifyEmail": false,
-  "resetPasswordAllowed": false,
+  "resetPasswordAllowed": true,
   "accessTokenLifespan": 300,
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,

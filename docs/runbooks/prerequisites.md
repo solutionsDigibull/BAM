@@ -70,7 +70,8 @@ Production ops access is limited to the platform group. A laptop in `dev-laptops
   1. Confidential client, service account on, every other flow off.
   2. Give its service account the `realm-management` role `manage-realm`. Keycloak 26.8 refuses the organizations API with `manage-users` alone.
   3. Put the secret in the sbam-api environment as `KEYCLOAK_ADMIN_CLIENT_SECRET`, with `KEYCLOAK_INTERNAL_URL` pointing at the realm inside the network.
-- **Rotation.** Regenerate the secret in Keycloak, update sbam-api's environment, then restart sbam-api.
+- **Rotation, least privilege, containment and monitoring:** [keycloak-admin-service-account.md](keycloak-admin-service-account.md) (#795).
+- **Mail server (#795).** Invite and password-reset emails need Keycloak's mail server. Locally `keycloak-seed` points it at Mailpit. In a deployed realm set `SBAM_SMTP_*` (names and defaults in `compose/.env.example`) in the shell that runs `render_realm.py` and `harden_realm.py`: the rendered realm gets the server without its password, and `harden_realm.py` sets it on the running realm with `SBAM_SMTP_PASSWORD` (pass `--smtp-password-changed` after rotating it, since Keycloak never shows the stored one). Without `SBAM_SMTP_HOST` both scripts turn self-service password reset off and say so.
 
 ## Keycloak sign-in hardening (A-18, #438)
 

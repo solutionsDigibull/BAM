@@ -136,9 +136,10 @@ ensure_web_clients() { # the portals' sign-in URIs follow WEB_PORT (#795); the r
   done
 }
 
-ensure_smtp() { # invite emails (#50) go to Mailpit locally; staging/prod configure a real server
+ensure_smtp() { # invite and reset emails (#50, #795) go to Mailpit locally; deployed realms: harden_realm.py
   "$kc" update "realms/$realm" -s smtpServer.host=mailpit -s smtpServer.port=1025 \
-    -s smtpServer.from=no-reply@sbam.test -s smtpServer.fromDisplayName=SBAM
+    -s smtpServer.from=no-reply@sbam.test -s smtpServer.fromDisplayName=SBAM \
+    -s resetPasswordAllowed=true
 }
 
 # Local sign-in (#719): the BuLLM login theme, and email and password on one page. Keycloak's default browser flow

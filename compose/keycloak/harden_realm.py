@@ -22,6 +22,10 @@ It uses the same definitions (`render_realm.harden`'s pieces: `PASSWORD_POLICY`,
   realm's browser flow, so a failure half way never leaves the realm on a half-built flow.
 * `--origin` (default `https://$SBAM_PORTAL_HOST`) also sets the portal clients' redirect URIs,
   web origins and post-logout URIs to that origin (#795), so a changed host keeps sign-in working.
+* The mail server (#795 item 8) comes from SBAM_SMTP_* (compose/.env.example); its password from
+  SBAM_SMTP_PASSWORD, which Keycloak never returns, so a changed password is only sent with
+  `--smtp-password-changed` (or when the realm has none yet). Without SBAM_SMTP_HOST no mail server
+  is set and self-service password reset is turned off (said on stderr).
 * `verifyEmail` and `resetPasswordAllowed` are set to the realm file's values, and `offline_access`
   is removed from the portal clients' scopes (#795 items 7 and 11), so an existing realm keeps no
   Keycloak default that the file overrides. `--rollback` leaves both as they are.
@@ -280,13 +284,45 @@ def apply(kc: Admin, mode: str, plan: Plan) -> None:
         kc.api("PUT", "", {**kc.api("GET", ""), "browserFlow": top})
 
 
-def enforce_realm_flags(kc: Admin, plan: Plan) -> None:
+def enforce_realm_flags(kc: Admin, plan: Plan, smtp_configured: bool = False) -> None:
     """The realm's verifyEmail and resetPasswordAllowed as the realm file sets them (#795 item 7):
-    a realm imported before the file set them still has Keycloak's defaults."""
+    a realm imported before the file set them still has Keycloak's defaults. Reset needs a mail
+    server (#795 item 8): without one it is off whatever the file says."""
     realm = kc.api("GET", "")
-    diff = {k: v for k, v in render_realm.realm_flags().items() if realm.get(k) is not v}
+    wanted = render_realm.realm_flags()
+    wanted["resetPasswordAllowed"] = wanted["resetPasswordAllowed"] and smtp_configured
+    diff = {k: v for k, v in wanted.items() if realm.get(k) is not v}
     if diff and plan.do("set " + ", ".join(f"{k}={str(v).lower()}" for k, v in diff.items())):
         kc.api("PUT", "", {**realm, **diff})
+
+
+def enforce_smtp(
+    kc: Admin,
+    plan: Plan,
+    smtp: dict[str, str] | None,
+    password: str | None,
+    password_changed: bool = False,
+) -> None:
+    """The realm's mail server as SBAM_SMTP_* describe it (#795 item 8). Keycloak masks the stored
+    password, so the password is sent when the realm has none, when `password_changed`, or with any
+    other change (the PUT replaces the whole block). None leaves the realm's mail server alone."""
+    if smtp is None:
+        return
+    realm = kc.api("GET", "")
+    live = dict(realm.get("smtpServer") or {})
+    stored_password = bool(live.pop("password", None))
+    wanted = dict(smtp)
+    if smtp.get("auth") == "true":
+        if not password:
+            missing = render_realm.SMTP_PASSWORD_ENV
+            raise KeycloakError(f"SBAM_SMTP_USER is set but {missing} is not")
+        if live == wanted and stored_password and not password_changed:
+            return
+        wanted["password"] = password
+    elif live == wanted:
+        return
+    if plan.do(f"set the mail server {smtp['host']}:{smtp['port']} (from {smtp['from']})"):
+        kc.api("PUT", "", {**realm, "smtpServer": wanted})
 
 
 def strip_offline_access(kc: Admin, plan: Plan) -> None:
@@ -344,6 +380,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rollback", action="store_true", help="undo this script's changes")
     parser.add_argument("--dry-run", action="store_true", help="print the changes, make none")
     parser.add_argument(
+        "--smtp-password-changed",
+        action="store_true",
+        help=f"send {render_realm.SMTP_PASSWORD_ENV} again (Keycloak never shows the stored one)",
+    )
+    parser.add_argument(
         "--blacklist-mounted",
         action="store_true",
         help=f"confirm {render_realm.BLACKLIST} is in Keycloak's data/password-blacklists/",
@@ -362,6 +403,11 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"harden_realm: {exc}", file=sys.stderr)
             return 2
+    try:
+        smtp = render_realm.smtp_server()
+    except ValueError as exc:
+        print(f"harden_realm: {exc}", file=sys.stderr)
+        return 2
     mode = "rollback" if args.rollback else args.mfa
     if mode != "rollback" and not args.blacklist_mounted:
         print(
@@ -379,8 +425,17 @@ def main(argv: list[str] | None = None) -> int:
         kc = Admin(args.url, args.realm, args.admin_user, password)
         apply(kc, mode, plan)
         if mode != "rollback":
-            enforce_realm_flags(kc, plan)
+            enforce_smtp(
+                kc,
+                plan,
+                smtp,
+                os.environ.get(render_realm.SMTP_PASSWORD_ENV),
+                args.smtp_password_changed,
+            )
+            enforce_realm_flags(kc, plan, smtp_configured=smtp is not None)
             strip_offline_access(kc, plan)
+            if smtp is None:
+                print(f"harden_realm: {render_realm.NO_SMTP}", file=sys.stderr)
         if args.origin:
             sync_web_clients(kc, args.origin, plan)
     except KeycloakError as exc:
