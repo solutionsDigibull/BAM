@@ -396,14 +396,18 @@ def _macro_prefix(macro_category: str) -> str | None:
 # --- Rules ----------------------------------------------------------------------------------------
 
 
-_NOT_A_TABLE_NAME = "is not a SQL table name (lowercase snake_case, up to 63 characters)"
+_NOT_A_TABLE_NAME = (
+    "is not a SQL table name (lowercase snake_case, up to 63 characters, not a PostgreSQL"
+    " reserved word)"
+)
 
 
 def _is_table_name(name: str) -> bool:
-    """The schema step's own rule; imported late because schema_sql reaches this module."""
-    from sbam_contracts.schema_sql import TABLE_NAME
+    """The schema step's own rule, reserved words included (#992); imported late because
+    schema_sql reaches this module."""
+    from sbam_contracts.schema_sql import RESERVED_WORDS, TABLE_NAME
 
-    return re.match(TABLE_NAME, name) is not None
+    return re.match(TABLE_NAME, name) is not None and name not in RESERVED_WORDS
 
 
 def _check_sub_skill(

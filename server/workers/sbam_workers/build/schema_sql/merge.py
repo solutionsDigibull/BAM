@@ -24,24 +24,12 @@ from typing import Any
 
 import sqlglot
 from sbam_api.schema_sql.validate import Problem, Script, Statement
-from sbam_contracts.schema_sql import TABLE_NAME, SchemaFindingCode
+from sbam_contracts.schema_sql import RESERVED_WORDS, TABLE_NAME, SchemaFindingCode
 from sqlglot import exp
 
 from sbam_workers.build.schema_sql.guard import HANDOFF_COLUMNS, guard_sql
 
-# PostgreSQL's reserved key words (Appendix C, "reserved" in the PostgreSQL column): a table
-# named after one only works quoted, and generated code never quotes, so it is refused.
-RESERVED = frozenset(
-    """all analyse analyze and any array as asc asymmetric authorization binary both case cast
-    check collate collation column concurrently constraint create cross current_catalog
-    current_date current_role current_schema current_time current_timestamp current_user default
-    deferrable desc distinct do else end except false fetch for foreign freeze from full grant
-    group having ilike in initially inner intersect into is isnull join lateral leading left like
-    limit localtime localtimestamp natural not notnull null offset on only or order outer
-    overlaps placing primary references returning right select session_user similar some
-    symmetric system_user table tablesample then to trailing true union unique user using
-    variadic verbose when where window with""".split()
-)
+RESERVED = RESERVED_WORDS  # one list for the ISATVON rules and the schema step (#992)
 _NAME = re.compile(TABLE_NAME)
 _KIND_ORDER = {"EXTENSION": 0, "FUNCTION": 1, "INDEX": 2, "TRIGGER": 3}
 

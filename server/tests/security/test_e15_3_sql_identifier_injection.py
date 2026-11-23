@@ -5,8 +5,7 @@ an ISATVON 1.4 Sub-Skill names a table (`v_variables.tables`, `o_outcome.state_h
 Then:
 
 * the ISATVON rules (`validate_sub_skill`, rules 6 and 7) refuse it, so the Sub-Skill never
-  reaches the build. A PostgreSQL reserved word (`user`, `select`) has the shape of a table name
-  and passes them; the schema step below is what refuses it;
+  reaches the build; a PostgreSQL reserved word (`user`, `select`) included (#992);
 * the schema step refuses it too (`merge`: INVALID_TABLE_NAME), and the merged schema.sql and the
   insert-only guard (`guard_sql`, which writes names into SQL text) never contain it.
 
@@ -15,13 +14,11 @@ The payloads are refused by name, never escaped: only `TABLE_NAME` names reach S
 
 import copy
 import json
-import re
 from typing import Any
 
 import pytest
 from fixtures import fixture_path
 from sbam_contracts.isatvon14 import validate_sub_skill
-from sbam_contracts.schema_sql import TABLE_NAME
 from sbam_workers.build.schema_sql.merge import declared, merge, name_problem
 
 CORPUS = fixture_path("security", "sql_identifier_injection.txt")
@@ -57,8 +54,7 @@ REFERENCE = _reference()
 
 @pytest.mark.parametrize(("number", "payload"), PAYLOADS, ids=IDS)
 def test_e15_3_isatvon_rules_refuse_a_payload_as_a_table(number: int, payload: str) -> None:
-    if re.match(TABLE_NAME, payload):
-        pytest.skip("a reserved word: refused by the schema step (next test), not by the shape")
+    """#992: every payload, reserved words included."""
     raw = copy.deepcopy(REFERENCE)
     definition = raw["isatvon_definition"]
     definition["v_variables"]["tables"] = [payload]
