@@ -488,6 +488,7 @@ export function Dialog({ open, title, onClose, children, footer, className = 'di
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const trigger = useRef<Element | null>(null)
+  const titleId = useId() // #991: each dialog's own label, so two dialogs never share a name
   useEffect(() => {
     const d = ref.current!
     if (open && !d.open) { trigger.current = document.activeElement; d.showModal() }
@@ -500,8 +501,8 @@ export function Dialog({ open, title, onClose, children, footer, className = 'di
     }
   }, [open])
   return (
-    <dialog ref={ref} className={className} onClose={onClose} aria-labelledby="dlg-title">
-      <h2 id="dlg-title">{title}</h2>
+    <dialog ref={ref} className={className} onClose={onClose} aria-labelledby={titleId}>
+      <h2 id={titleId}>{title}</h2>
       <div className="dialog-body">{children}</div>
       <div className="dialog-foot">{footer}</div>
     </dialog>
