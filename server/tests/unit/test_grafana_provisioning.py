@@ -94,6 +94,7 @@ def promql_refs(expr: str) -> tuple[set[str], set[str]]:
         labels |= {x.strip() for x in group.split(",") if x.strip()}
     text = re.sub(clause, " ", text)
     text = re.sub(r"\[[^\]]*\]", "", text)
+    text = re.sub(r"\boffset\s+\d+[smhdwy]\b", " ", text)
     names = set(re.findall(r"[A-Za-z_:][A-Za-z0-9_:]*", text)) - PROMQL_WORDS
     return names, labels
 
@@ -379,3 +380,43 @@ def test_e16_1_no_secrets_in_provisioned_files(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert not re.search(r"hooks\.slack\.com|https://[^\s\"']*(token|secret|key)=", text, re.I)
     assert not re.search(r"password\s*:\s*[^\s$]", text, re.I)
+
+
+# --- Keycloak events (#1038) ----------------------------------------------------------------------
+
+KEYCLOAK_RULES = {
+    "sbam-keycloak-login-errors": ("gt", 20),
+    "sbam-keycloak-invalid-redirect": ("gt", 0),
+    "sbam-keycloak-config-changed": ("gt", 0),
+}
+
+
+def test_1038_t01_keycloak_rules_have_their_thresholds_and_a_runbook_section() -> None:
+    runbook = (REPO / "docs/runbooks/keycloak-events.md").read_text(encoding="utf-8")
+    anchors = {
+        re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-")
+        for h in re.findall(r"^## (.+)$", runbook, re.M)
+    }
+    for uid, wanted in KEYCLOAK_RULES.items():
+        r = rule(uid)
+        assert threshold(r) == wanted, uid
+        assert {q["datasourceUid"] for q in r["data"]} == {"prometheus", "__expr__"}, uid
+        assert r["noDataState"] == "OK", uid  # no events is not an incident
+        page, _, anchor = r["annotations"]["runbook"].partition("#")
+        assert page == "docs/runbooks/keycloak-events.md" and anchor in anchors, uid
+        assert "tenant" not in rule_expr(r), uid  # tenant is looked up in audit_log, not a label
+
+
+def test_1038_t02_keycloak_rules_count_a_new_series_from_zero() -> None:
+    """increase() drops a new series' first sample: the first refused redirect would never fire."""
+    for uid in KEYCLOAK_RULES:
+        expr = rule_expr(rule(uid))
+        assert "increase(" not in expr and "offset 5m * 1 or" in expr and "clamp_min(" in expr, uid
+    assert 'type="LOGIN_ERROR"' in rule_expr(rule("sbam-keycloak-login-errors"))
+    assert "by (client)" in rule_expr(rule("sbam-keycloak-login-errors"))
+    assert 'error="invalid_redirect_uri"' in rule_expr(rule("sbam-keycloak-invalid-redirect"))
+    config = rule_expr(rule("sbam-keycloak-config-changed"))
+    for resource in ("REALM", "CLIENT", "REALM_ROLE", "AUTH_FLOW", "REALM_ROLE_MAPPING"):
+        assert re.search(rf'resource=~"[^"]*\b{resource}\b', config), resource
+    # SBAM's own service account grants roles all day (and audits it itself); anyone else alerts.
+    assert 'client!="sbam-api-admin"' in config

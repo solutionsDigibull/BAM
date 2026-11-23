@@ -12,7 +12,7 @@
 # `labels` is every label the dashboards may use. Tenant ids are allowed as labels; personal data, document
 # names/contents and unbounded ids (user, email, file, project, run) are not (the test enforces the allowlist).
 
-label_allowlist: [bulkhead, service, span_name, span_kind, status_code, task_queue, namespace, stage, outcome, gate, attempt, mode, alias, state, mountpoint, tenant_id]
+label_allowlist: [bulkhead, service, span_name, span_kind, status_code, task_queue, namespace, stage, outcome, gate, attempt, mode, alias, state, mountpoint, tenant_id, type, error, client, operation, resource]
 
 metrics:
   # --- Tempo span-metrics: derived by grafana/otel-lgtm from the spans sbam-api already exports (E1.4). ---
@@ -45,6 +45,22 @@ metrics:
     status: emitted
     labels: []
     evidence: {file: server/api/sbam_api/core/build_metrics.py, contains: sbam_build_idle_seconds}
+
+  # --- Keycloak events (#1038): counted by the worker's event import, before the audit log's cap. `client` is a
+  # Keycloak client id (bounded: an unknown client_id is counted as "unknown"); type, error, operation and resource
+  # are Keycloak's own enums. ---
+  - name: sbam_keycloak_events_total
+    type: counter
+    source: sbam-otel-meter
+    status: emitted
+    labels: [type, client, error]
+    evidence: {file: server/api/sbam_api/identity/keycloak_events.py, contains: '"sbam_keycloak_events"'}
+  - name: sbam_keycloak_admin_events_total
+    type: counter
+    source: sbam-otel-meter
+    status: emitted
+    labels: [operation, resource, client]
+    evidence: {file: server/api/sbam_api/identity/keycloak_events.py, contains: '"sbam_keycloak_admin_events"'}
 
   # --- Temporal SDK metrics: need a Temporal Runtime with an OTLP metrics exporter in the workers. ---
   - name: temporal_activity_schedule_to_start_latency_seconds_bucket
