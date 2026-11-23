@@ -8,10 +8,11 @@ from typing import Any
 
 import test_e14_4_freeze_api as base
 import test_wg18_commit_api as wg18
+from a12c_support import count_sessions, opened_by
 from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.workflows.models import Workflow
 from sqlalchemy import select
-from test_auth import FDE_A2, TENANT_B, problem
+from test_auth import FDE_A1, FDE_A2, TENANT_B, problem
 from test_project_workspace import Harness
 from test_wg16_connections_api import WORKFLOW
 
@@ -81,3 +82,31 @@ def test_e14_4_idor_other_tenant_unassigned_and_foreign_ids_get_404(hv: Harness)
     assert [v.version for v in versions(hv)] == ["1.0.0"]
     with hv.sessions() as s:
         assert s.scalars(select(SubSkill)).one().state == "FROZEN"
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_the_version_routes_open_one_session_each(hv: Harness) -> None:
+    freeze(hv, prepared(hv))
+    base_url = f"/projects/{hv.project}/workflows/{WORKFLOW}"
+    assert hv.call("GET", f"{base_url}/versions", hv.fde()).status_code == 200  # users row
+    count_sessions(hv)
+    for tail in ("/versions", "/certification"):
+        opened, res = opened_by(lambda t=tail: hv.call("GET", base_url + t, hv.fde()))
+        assert res.status_code == 200, (tail, res.text)
+        assert opened == 1, tail  # auth, guard and the handler share one session
+    sub = sub_id(hv)  # (a session of the test's own, so before counting)
+    opened, res = opened_by(lambda: new_version(hv, sub))
+    assert res.status_code == 202, res.text
+    assert opened == 1
+    assert [v.version for v in versions(hv)] == ["1.0.0"]  # and the patch committed
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(hv: Harness) -> None:
+    freeze(hv, prepared(hv))
+    url = f"/projects/{hv.project}/workflows/{WORKFLOW}/versions"
+    assert hv.call("GET", url, hv.fde()).status_code == 200
+    hv.members.assigned[FDE_A1] = set()
+    problem(hv.call("GET", url, hv.fde()), 404, "NOT_FOUND")
+    problem(new_version(hv, sub_id(hv)), 404, "NOT_FOUND")
