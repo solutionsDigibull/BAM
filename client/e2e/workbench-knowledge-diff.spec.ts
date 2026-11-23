@@ -13,6 +13,19 @@ const json = (route: Route, body: unknown, status = 200) =>
     contentType: status >= 400 ? "application/problem+json" : "application/json",
     body: JSON.stringify(body),
   });
+const PROJECT_ROW = {
+  id: PROJECT,
+  tenant_id: "0190f3a2-7b1c-7d4e-8f00-0000000000aa",
+  name: "EMS RFQ costing (ORG-EMS)",
+  client_name: "Illustrative EMS manufacturer",
+  description: null,
+  context_notes: null,
+  status: "ACTIVE",
+  pipeline_state: "KNOWLEDGE_READY",
+  row_version: 1,
+  created_at: "2026-10-01T10:00:00Z",
+  updated_at: "2026-10-02T10:00:00Z",
+};
 const version = (n: number) => ({
   id: `kv${n}`,
   version: n,
@@ -42,6 +55,8 @@ async function open(page: Page, baseURL: string, versions: unknown[], diff: (r: 
   await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL }]);
   await page.route("**/api/proxy/api/v1/**", (route) => {
     const p = new URL(route.request().url()).pathname.replace("/api/proxy/api/v1", "");
+    if (p === "/projects") return json(route, { items: [PROJECT_ROW] });
+    if (p === `/projects/${PROJECT}/workflows`) return json(route, { items: [] });
     if (p === `/projects/${PROJECT}/documents`)
       return json(route, { items: [], next_cursor: null });
     if (p === `/projects/${PROJECT}/pipeline`)
@@ -51,11 +66,19 @@ async function open(page: Page, baseURL: string, versions: unknown[], diff: (r: 
         counts: { uploaded: 1, parsed: 1, rejected: 0, failed: 0 },
       });
     if (p === `/projects/${PROJECT}/knowledge`) return json(route, { versions });
+    if (p.endsWith("/graph"))
+      return json(route, {
+        knowledge_version_id: "kv1",
+        status: "READY",
+        nodes: [{ id: "n1", type: "Customer", name: "Acme" }],
+        edges: [],
+        total_estimate: 1,
+      });
     if (p.endsWith("/diff")) return diff(route);
     return json(route, { type: "about:blank", title: "Not found", status: 404 }, 404);
   });
   mkdirSync(SHOTS, { recursive: true });
-  await page.goto(`/projects/${PROJECT}/workbench#/rag/sync`);
+  await page.goto(`/projects/${PROJECT}/workbench#/context/sync`);
 }
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: path.join(SHOTS, `716-knowledge-diff-${name}.png`), fullPage: true });
