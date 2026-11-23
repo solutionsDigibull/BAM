@@ -50,6 +50,7 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0042](0042-masters-scan-as-a-run.md) | The masters scan and import run in Temporal; the request answers 202 when the client asks (`Prefer: respond-async`), the synchronous path is deprecated (#609) | Accepted | refines 0029 |
 | [0043](0043-same-uid-code-under-test-accepted-for-this-release.md) | The code under test keeps the runner's uid for this release; the second uid and a restricted database role wait for the VM template (#625, #967) | Accepted | refines 0027 |
 | [0044](0044-certification-reuse-is-an-activity-after-the-carry-over.md) | Certification reuse is its own activity right after the carry-over, behind a patch marker, not a pipeline stage; the source's evidence is re-verified and a refusal sends the Sub-Skill back to VALID (#131) | Accepted | refines 0035 |
+| [0045](0045-keycloak-single-node-no-acr-no-tenant-idps-for-mvp.md) | Keycloak runs as one node for the MVP, with HA triggers; no `acr` step-up check on `/admin/*`; no per-tenant identity providers (#795) | Accepted | |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 
