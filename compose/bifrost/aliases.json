@@ -8,7 +8,8 @@
   "sbam-sow": {
     "use": "One-shot SOW (SowDocument)",
     "primary": "openai/gpt-4o",
-    "fallback": "openai/gpt-4o-mini"
+    "fallback": "openai/gpt-4o-mini",
+    "mock": "sow"
   },
   "sbam-isatvon": {
     "use": "Macro and Sub-Skill extraction",

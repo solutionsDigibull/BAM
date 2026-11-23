@@ -96,7 +96,7 @@ def test_e4_8_the_failure_scenarios_apply_to_ocr(mock: Any) -> None:
 
 
 def test_e4_8_other_aliases_still_need_a_recorded_fixture(mock: Any) -> None:
-    body = vision_request(1, "sbam-sow-primary")
+    body = vision_request(1, "sbam-isatvon-primary")
     body["metadata"] = {"prompt_id": "never-recorded"}
     status, reply = mock.chat(body)
     assert status == 422 and reply["error"]["code"] == "MOCK_FIXTURE_MISSING"
