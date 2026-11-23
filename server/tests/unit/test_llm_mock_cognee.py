@@ -203,7 +203,7 @@ def test_e5_7_schema_invalid_scenario_still_applies(mock: Any) -> None:
 
 def test_e5_7_recorded_aliases_still_need_fixtures(mock: Any) -> None:
     body = litellm_json_request(KnowledgeGraph)
-    body["model"] = "sbam-sow-primary"
+    body["model"] = "sbam-isatvon-primary"
     status, err = mock.chat(body)
     assert status == 422 and err["error"]["code"] == "MOCK_FIXTURE_MISSING"
 

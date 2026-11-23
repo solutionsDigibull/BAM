@@ -34,6 +34,11 @@ Cognee's aliases (E5.7, #259) are marked in `aliases.json` and need no recorded 
                           page the request names (`<data name="page_number">N</data>`): the mock cannot
                           read an image, so the text is always `Mock OCR text of page N.`, and a
                           request with no image part is answered as an unreadable page.
+    "mock": "sow"         (`sbam-sow`, #135) an unseen input is answered with a SowDocument built from the
+                          prompt: every section cites the `[chunk <ref> doc=<uuid> ...]` headers the prompt
+                          actually holds (in order, round robin), so the SOW passes `check_citations`. A
+                          prompt with no chunk has nothing to cite: its sections cite nothing, which the
+                          schema refuses (the caller's re-ask then fails it cleanly). Recorded fixtures win.
 The scenarios apply to all of them.
 """
 
@@ -153,6 +158,7 @@ class Mock:
         embedding: frozenset[str] = frozenset(),
         ocr: frozenset[str] = frozenset(),
         rubric: frozenset[str] = frozenset(),
+        sow: frozenset[str] = frozenset(),
     ):
         self.fixtures = fixtures
         self.aliases = aliases
@@ -160,6 +166,7 @@ class Mock:
         self.embedding = embedding  # served on /v1/embeddings only
         self.ocr = ocr  # unseen inputs get a page of mock text for the page asked for
         self.rubric = rubric  # unseen inputs get Promptfoo's grading JSON
+        self.sow = sow  # unseen inputs get a SowDocument citing the prompt's chunks
         self.scenarios: dict[str, str] = {}
         self.calls: list[dict[str, str]] = []
         self.timeout_s = float(os.environ.get("LLM_MOCK_TIMEOUT_S", "65"))
@@ -230,6 +237,7 @@ class Mock:
             and alias not in self.generated
             and alias not in self.ocr
             and alias not in self.rubric
+            and alias not in self.sow
         ):
             return error(
                 422,
@@ -246,6 +254,8 @@ class Mock:
                 content = ocr_answer(messages)
             elif alias in self.rubric:
                 content = rubric_answer(messages)
+            elif alias in self.sow:
+                content = sow_answer(messages)
             else:
                 content = generated_answer(body)
         else:
@@ -366,6 +376,90 @@ def rubric_answer(messages: list[Any]) -> str:
     passed = RUBRIC_FAIL_MARKER not in text
     reason = "mock grader: rubric met" if passed else "mock grader: rubric not met"
     return dump({"pass": passed, "score": 1 if passed else 0, "reason": reason})
+
+
+CHUNK_HEADER = re.compile(rf"\[chunk (\S+) doc=({UUID})[ \]]")
+
+
+def sow_answer(messages: list[Any]) -> str:
+    """A SowDocument (TD §10.6, the nine sections in order) citing the chunks the prompt sent.
+    Deterministic: the same prompt gives the same bytes. `location` is a placeholder that is always
+    valid; SBAM replaces it with the chunk's real one (`finalize`)."""
+    text = " ".join(
+        message_text(m)
+        for m in original_prompt(messages)
+        if isinstance(m, dict) and m.get("role") == "user"
+    )
+    chunks = list(dict.fromkeys(CHUNK_HEADER.findall(text)))
+
+    def cited(i: int) -> list[dict[str, Any]]:
+        picked = [chunks[i % len(chunks)]] if chunks else []
+        return [
+            {"okf_ref_id": ref, "document_version_id": doc, "location": {"line": 1}}
+            for ref, doc in picked
+        ]
+
+    return dump(
+        {
+            "overview": {
+                "client": "Mock client",
+                "objective": "Automate the process the documents describe.",
+                "background": "Written by the LLM mock from the cited chunks.",
+                "topic": "Mock SOW",
+                "citations": cited(0),
+            },
+            "users_authority": {
+                "roles": [{"role": "FDE", "decision_rights": "Reviews and approves the SOW"}],
+                "citations": cited(1),
+            },
+            "scope": {
+                "in_scope": ["The process the documents describe"],
+                "out_of_scope": [],
+                "citations": cited(2),
+            },
+            "modules": [
+                {
+                    "id": "M-MOCK",
+                    "name": "Mock module",
+                    "purpose": "Runs the process the documents describe",
+                    "agent_role": "Mock agent",
+                    "citations": cited(3),
+                }
+            ],
+            "features": [
+                {
+                    "id": "F-MOCK-1",
+                    "module_id": "M-MOCK",
+                    "name": "Mock feature",
+                    "trigger": "A new request arrives",
+                    "action": "Process the request",
+                    "check": "The result is complete",
+                    "bound": {"max_attempts": 3, "on_exhaustion": "Escalate to the FDE"},
+                    "inputs_state": ["The request"],
+                    "external_data": [],
+                    "tools": {"action": ["process_request"], "check": ["check_result"]},
+                    "tables": [],
+                    "success_criteria": ["The request is processed"],
+                    "output": "The processed request",
+                    "handoff": "None",
+                    "notifications": [],
+                    "citations": cited(4),
+                }
+            ],
+            "data_integrations": {"sources": [], "apis": [], "tables": [], "citations": cited(5)},
+            "rules_constraints": {"rule_refs": [], "constraints": [], "citations": cited(6)},
+            "deliverables_acceptance": {
+                "deliverables": ["The automated process"],
+                "acceptance_criteria": ["Every feature passes its check"],
+                "citations": cited(7),
+            },
+            "assumptions_open_points": {
+                "assumptions": [],
+                "open_points": [],
+                "citations": cited(8),
+            },
+        }
+    )
 
 
 def generated_answer(body: dict[str, Any]) -> str:
@@ -603,6 +697,7 @@ def build(fixtures_dir: Path, aliases_file: Path) -> Mock:
         embedding=frozenset(a for a, s in specs.items() if s.get("kind") == "embedding"),
         ocr=frozenset(a for a, s in specs.items() if s.get("mock") == "ocr"),
         rubric=frozenset(a for a, s in specs.items() if s.get("mock") == "rubric"),
+        sow=frozenset(a for a, s in specs.items() if s.get("mock") == "sow"),
     )
 
 

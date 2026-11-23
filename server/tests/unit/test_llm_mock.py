@@ -174,10 +174,11 @@ def test_e1_15_timeout_scenario_sleeps_then_504(mock: Any, monkeypatch: pytest.M
 
 def test_e1_15_t08_missing_fixture_fails_loudly_and_names_the_hash(mock: Any) -> None:
     other = [{"role": "user", "content": "never recorded"}]
-    status, body = chat(mock, "sbam-sow-primary", other)
+    # sbam-isatvon only replays (sbam-sow now answers an unseen prompt itself, #135)
+    status, body = chat(mock, "sbam-isatvon-primary", other)
     assert status == 422 and body["error"]["code"] == "MOCK_FIXTURE_MISSING"
     assert srv.input_hash(other) in body["error"]["message"]
-    status, body = chat(mock, "sbam-sow-primary", prompt_id="other_prompt")
+    status, body = chat(mock, "sbam-isatvon-primary", prompt_id="other_prompt")
     assert status == 422 and body["error"]["code"] == "MOCK_FIXTURE_MISSING"
 
 
