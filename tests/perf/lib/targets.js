@@ -30,16 +30,44 @@ export const TARGETS = {
   ingestSettleSeconds: 30 * 60, // how long T05 waits for PARSED before failing (not a target)
   sowAfterReadySeconds: 5 * 60, // NOT encoded yet: see README "Not covered"
   // PLAN §28: "Validation gates: ≤ 5 min per Sub-Skill"; "Sandbox + Promptfoo: ≤ 10 min per
-  // Sub-Skill"; "≥ 4 parallel Sub-Skill builds". #138 T03/T04. Placeholders only (need the sandbox host).
+  // Sub-Skill"; "≥ 4 parallel Sub-Skill builds". #138 T03/T04 (scenarios/t03-t04-parallel-builds.js).
+  // parallelBuilds is MAX_PARALLEL_BUILDS (server/contracts/sbam_contracts/pipeline.py:20), the
+  // per-pipeline default of build.max_parallel (BUILD_MAX_PARALLEL, 1-16).
   gatesSeconds: 5 * 60,
   sandboxPromptfooSeconds: 10 * 60,
   parallelBuilds: 4,
-  // #138 "Update 2026-11-18": add timings for the Temporal runner (loop limits) and the workbench
-  // screens. No numbers are agreed yet; they stay null until the owner sets them, and nothing
-  // encodes them. Do not invent a value here.
-  temporalRunnerLoopSeconds: null,
-  workbenchScreenP95Ms: null,
+  // #138 "Update 2026-11-18": timings for the workbench screens. PROVISIONAL: no agreed number;
+  // asked on #138. Until the owner sets one, the screens' data calls (the workbench snapshot:
+  // client/src/workbench/http/snapshot.ts buildSnapshot) use PLAN §28's interactive API p95.
+  // Encoded in T01 as http_req_duration{screen:workbench}.
+  workbenchScreenP95Ms: 500,
+  // #138 "Update 2026-11-18": the Temporal runner's loop limits. These are bounds the platform
+  // enforces, encoded as checks (T02 on the seeded grid, T03 on every polled build):
+  runner: {
+    // server/contracts/sbam_contracts/build.py:20 MAX_CORRECTIONS = 2 ("TD §13.2: at most 2
+    // correction attempts per build cycle"), then NEEDS_FDE_REVIEW (.claude/rules/temporal.md).
+    maxCorrections: 2,
+    // TD §10 (docs/design/10-isatvon-1-4-contract.md:61) / ADR 0010 O-20: max_iterations is 1-10.
+    maxIterationsMin: 1,
+    maxIterationsMax: 10,
+    // ADR 0023 §13 (docs/adr/0023-sandbox-adapter.md:77-79): a case may run
+    // max_iterations x 2 x budget_ms, never below 60 s; a bound needing more than the policy's
+    // 300 s is refused (INPUT_MISMATCH). The runner gets min(case x cases + 30 s, 18 min).
+    caseFloorSeconds: 60,
+    casePolicySeconds: 300,
+    runnerCapSeconds: 18 * 60,
+  },
 };
+
+/** ADR 0023 §13: the per-case limit (seconds) a Sub-Skill's loop bounds give its sandbox run.
+ * `budget` is v_variables.budget_limit, "<n>ms" or "<n>s" (isatvon14.parse_budget_ms); null when
+ * it does not parse. */
+export function caseLimitSeconds(maxIterations, budget) {
+  const m = /^\s*(\d{1,9})\s*(ms|s)(?:\s+[\s\S]*)?$/.exec(String(budget || ""));  // isatvon14.BUDGET
+  if (!m) return null;
+  const ms = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
+  return Math.max(TARGETS.runner.caseFloorSeconds, (maxIterations * 2 * ms) / 1000);
+}
 
 /** Thresholds shared by every API scenario: <1% failed requests and no 5xx at all. */
 export function commonThresholds() {

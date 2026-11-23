@@ -15,6 +15,11 @@
 //   GET /projects/{p}/workflows/{w}/builds         server/api/sbam_api/builds/router.py:47
 // GET /preflight is left out on purpose: it probes external providers (preflight/router.py:48).
 //
+// Workbench screens (#138 update 2026-11-18): the calls the workbench makes to draw a screen
+// (client/src/workbench/http/snapshot.ts buildSnapshot: documents with the recycle bin, pipeline,
+// knowledge, sow, workflows) are tagged screen:workbench and held to TARGETS.workbenchScreenP95Ms,
+// a PROVISIONAL number (no agreed one yet; asked on #138).
+//
 // Run: k6 run -e BASE_URL=... -e PROJECT_ID=... -e WORKFLOW_ID=... (+ auth, see lib/config.js)
 //      tests/perf/scenarios/t01-interactive.js
 // VUS and DURATION override the spec's 10 VUs / 15 min (the T06 self-test uses a short run).
@@ -28,21 +33,23 @@ guard(["PROJECT_ID", "WORKFLOW_ID"]);
 const P = `/projects/${PROJECT_ID}`;
 const W = `${P}/workflows/${WORKFLOW_ID}`;
 
-// [path, route template, weight]. Weights lean on the project screens an FDE keeps open.
+// [path, route template, weight, workbench screen call]. Weights lean on the project screens an
+// FDE keeps open.
 export const ENDPOINTS = [
   ["/me", "/me", 2],
   ["/projects", "/projects", 2],
   ["/notifications", "/notifications", 2],
   ["/registry", "/registry", 1],
   [`${P}/goal`, "/projects/{project_id}/goal", 1],
-  [`${P}/documents`, "/projects/{project_id}/documents", 3],
-  [`${P}/knowledge`, "/projects/{project_id}/knowledge", 2],
-  [`${P}/pipeline`, "/projects/{project_id}/pipeline", 3],
-  [`${P}/sow`, "/projects/{project_id}/sow", 2],
-  [`${P}/workflows`, "/projects/{project_id}/workflows", 2],
+  [`${P}/documents`, "/projects/{project_id}/documents", 2],
+  [`${P}/documents?include_deleted=true`, "/projects/{project_id}/documents", 1, true],
+  [`${P}/knowledge`, "/projects/{project_id}/knowledge", 2, true],
+  [`${P}/pipeline`, "/projects/{project_id}/pipeline", 3, true],
+  [`${P}/sow`, "/projects/{project_id}/sow", 2, true],
+  [`${P}/workflows`, "/projects/{project_id}/workflows", 2, true],
   [`${W}/builds`, "/projects/{project_id}/workflows/{workflow_id}/builds", 2],
 ];
-const BAG = ENDPOINTS.flatMap(([path, route, weight]) => Array(weight).fill([path, route]));
+const BAG = ENDPOINTS.flatMap(([path, route, weight, screen]) => Array(weight).fill([path, route, screen]));
 
 export const options = {
   scenarios: {
@@ -54,6 +61,7 @@ export const options = {
   },
   thresholds: Object.assign(commonThresholds(), {
     [`http_req_duration{scenario:interactive}`]: [`p(95)<${TARGETS.interactiveP95Ms}`],
+    [`http_req_duration{screen:workbench}`]: [`p(95)<${TARGETS.workbenchScreenP95Ms}`],
     // The project-scoped reads must answer 200 for the assigned FDE; a 404 here would mean the
     // project/workflow ids or the assignment are wrong (or tenant scoping misfired under load).
     checks: ["rate>0.99"],
@@ -62,8 +70,8 @@ export const options = {
 };
 
 export default function () {
-  const [path, route] = BAG[Math.floor(Math.random() * BAG.length)];
-  const res = apiGet(path, route);
+  const [path, route, screen] = BAG[Math.floor(Math.random() * BAG.length)];
+  const res = apiGet(path, route, screen ? { screen: "workbench" } : undefined);
   check(res, { "status is 200": (r) => r.status === 200 });
   sleep(Number(__ENV.THINK_S || 1));
 }

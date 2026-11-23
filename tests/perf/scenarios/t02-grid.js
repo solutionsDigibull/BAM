@@ -22,7 +22,7 @@ import exec from "k6/execution";
 import { Trend } from "k6/metrics";
 
 import { API, PROJECT_ID, WORKFLOW_ID, guard, serverErrors, token } from "../lib/config.js";
-import { TARGETS, commonThresholds } from "../lib/targets.js";
+import { TARGETS, caseLimitSeconds, commonThresholds } from "../lib/targets.js";
 
 guard(["PROJECT_ID", "WORKFLOW_ID"]);
 
@@ -45,6 +45,18 @@ export const options = {
   }),
   summaryTrendStats: ["avg", "min", "med", "p(90)", "p(95)", "p(99)", "max"],
 };
+
+// Runner loop limits (#138 update 2026-11-18, TARGETS.runner): every Sub-Skill in the grid keeps
+// max_iterations within 1-10 (TD §10) and an ADR 0023 case limit within the 300 s policy.
+const r = TARGETS.runner;
+const withinBounds = (tree) =>
+  (tree.macros || []).every((m) =>
+    (m.sub_skills || []).every((s) => {
+      const v = ((s.sub_skill || {}).isatvon_definition || {}).v_variables || {};
+      const limit = caseLimitSeconds(v.max_iterations, v.budget_limit);
+      return v.max_iterations >= r.maxIterationsMin && v.max_iterations <= r.maxIterationsMax && limit !== null && limit <= r.casePolicySeconds;
+    }),
+  );
 
 const countSubSkills = (tree) =>
   (tree.macros || []).reduce((n, m) => n + (m.sub_skills ? m.sub_skills.length : 0), 0);
@@ -69,5 +81,6 @@ export default function () {
   check(tree, {
     "tree 200": (r) => r.status === 200,
     [`tree has ${MIN_SUB_SKILLS} Sub-Skills`]: (r) => r.status === 200 && countSubSkills(r.json()) >= MIN_SUB_SKILLS,
+    "loop bounds within the runner limits": (r) => r.status === 200 && withinBounds(r.json()),
   });
 }

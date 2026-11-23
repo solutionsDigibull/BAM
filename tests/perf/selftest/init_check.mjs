@@ -16,6 +16,7 @@ export default { get: fn, post: fn, patch: fn, batch: () => [], CookieJar: class
   test: { abort() {} }, vu: {}, scenario: {} };
 export const check = () => true, sleep = () => {};
 export class Counter { add() {} } export class Trend { add() {} } export class Rate { add() {} }
+export class Gauge { add() {} }
 `;
 const hooks = `
 export async function resolve(spec, ctx, next) {
@@ -41,6 +42,9 @@ assert.deepEqual(t01.options.thresholds["http_req_duration{scenario:interactive}
 assert.deepEqual(t01.options.thresholds.http_req_failed, ["rate<0.01"]);
 assert.equal(t01.options.scenarios.interactive.vus, 10);
 assert.equal(t01.options.scenarios.interactive.duration, "15m");
+// #138 update 2026-11-18: workbench screen calls, PROVISIONAL 500 ms (TARGETS.workbenchScreenP95Ms)
+assert.deepEqual(t01.options.thresholds["http_req_duration{screen:workbench}"], ["p(95)<500"]);
+assert.ok(t01.ENDPOINTS.some(([path, , , screen]) => screen && path.includes("include_deleted=true")));
 console.log("init_check: OK t01-interactive.js", JSON.stringify(t01.options.thresholds));
 
 const t02 = await load("t02-grid.js", ENV);
@@ -53,8 +57,24 @@ assert.deepEqual(t05.options.thresholds.ingest_documents_parsed, ["rate==1"]);
 assert.equal(t05.options.scenarios.upload.vus, 20);
 console.log("init_check: OK t05-ingestion.js", JSON.stringify(t05.options.thresholds));
 
-await load("t03-t04-parallel-builds.js", ENV);
-console.log("init_check: OK t03-t04-parallel-builds.js (placeholder)");
+const t03 = await load("t03-t04-parallel-builds.js", ENV);
+assert.deepEqual(t03.options.thresholds.build_gates_s, ["max<300"]);
+assert.deepEqual(t03.options.thresholds.build_sandbox_promptfoo_s, ["max<600"]);
+assert.deepEqual(t03.options.thresholds.builds_running_max, ["value<=4"]);
+assert.deepEqual(t03.options.thresholds.build_queued_then_ran, ["rate==1"]);
+assert.deepEqual(t03.options.thresholds.build_not_failed, ["rate==1"]);
+console.log("init_check: OK t03-t04-parallel-builds.js", JSON.stringify(t03.options.thresholds));
+
+// #138 update 2026-11-18: the runner's loop limits and the ADR 0023 case limit
+const { TARGETS, caseLimitSeconds } = await import(new URL("../lib/targets.js", here).href);
+assert.deepEqual(
+  [TARGETS.runner.maxCorrections, TARGETS.runner.maxIterationsMin, TARGETS.runner.maxIterationsMax],
+  [2, 1, 10],
+);
+assert.equal(caseLimitSeconds(3, "5000ms timeout per validation cycle"), 60); // floor 60 s
+assert.equal(caseLimitSeconds(10, "20s"), 400); // over the 300 s policy
+assert.equal(caseLimitSeconds(3, "soon"), null);
+console.log("init_check: OK runner bounds and caseLimitSeconds");
 
 for (const BASE_URL of ["https://bam-prod.example.com", "https://PROD.example.com"]) {
   await assert.rejects(load("t01-interactive.js", { ...ENV, BASE_URL }), /looks like production/);

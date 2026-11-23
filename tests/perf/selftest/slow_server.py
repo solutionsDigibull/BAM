@@ -14,12 +14,18 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# The loop bounds T02 checks against TARGETS.runner (max_iterations 1-10, ADR 0023 case limit).
+SUB_SKILL = {"isatvon_definition": {"v_variables": {"max_iterations": 3, "budget_limit": "5000ms"}}}
+
 
 def tree(sub_skills: int) -> dict[str, object]:
     """A WorkbenchTree-shaped body: `macros[].sub_skills[]`, 50 Sub-Skills per Macro Skill."""
     macros = []
     for m in range(0, sub_skills, 50):
-        subs = [{"id": str(uuid.uuid4())} for _ in range(min(50, sub_skills - m))]
+        subs = [
+            {"id": str(uuid.uuid4()), "state": "VALID", "sub_skill": SUB_SKILL}
+            for _ in range(min(50, sub_skills - m))
+        ]
         macros.append({"id": str(uuid.uuid4()), "sub_skills": subs})
     return {"macros": macros}
 

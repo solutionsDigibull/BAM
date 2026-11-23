@@ -7,9 +7,9 @@ makes `k6 run` exit non-zero (99). Nothing here is wired into CI yet.
 
 | ID | Script | What it does | Threshold (fails the run) |
 |---|---|---|---|
-| T01 | `scenarios/t01-interactive.js` | 10 VUs for 15 min, weighted mix of 11 FDE read endpoints | `http_req_duration{scenario:interactive}` p95 < 500 ms; `http_req_failed` < 1%; 0 × 5xx; checks > 99% |
-| T02 | `scenarios/t02-grid.js` | The workbench's two parallel loads (ISATVON schema + `macro-skills` tree), first iteration tagged `cache:cold` | `grid_load_ms` p95 < 2000 ms; `http_req_duration{scenario:grid}` p95 < 2000 ms; tree has ≥ 500 Sub-Skills |
-| T03/T04 | `scenarios/t03-t04-parallel-builds.js` | Placeholder: refuses to run | none yet |
+| T01 | `scenarios/t01-interactive.js` | 10 VUs for 15 min, weighted mix of 12 FDE read endpoints; the workbench screens' calls are tagged `screen:workbench` | `http_req_duration{scenario:interactive}` p95 < 500 ms; `http_req_duration{screen:workbench}` p95 < 500 ms (PROVISIONAL); `http_req_failed` < 1%; 0 × 5xx; checks > 99% |
+| T02 | `scenarios/t02-grid.js` | The workbench's two parallel loads (ISATVON schema + `macro-skills` tree), first iteration tagged `cache:cold`. Seed the workflow with `seed/perf_seed.py` | `grid_load_ms` p95 < 2000 ms; `http_req_duration{scenario:grid}` p95 < 2000 ms; tree has ≥ 500 Sub-Skills; every Sub-Skill within the runner's loop limits |
+| T03/T04 | `scenarios/t03-t04-parallel-builds.js` | One `generate` call with 5 Sub-Skills; polls `builds` every `POLL_S` and reads the `timeline` at the end. Needs a real LLM and a sandbox host (perf VM) | `build_gates_s` max < 300 s; `build_sandbox_promptfoo_s` max < 600 s; `builds_running_max` ≤ 4; `build_queued_then_ran` = 100%; `build_not_failed` = 100%; correction attempts ≤ 2; checks = 100% |
 | T05 | `scenarios/t05-ingestion.js` | 20 VUs each announce and tus-upload one unique 15 MB synthetic `.txt`, then wait for PARSED and knowledge READY | every upload accepted; every document PARSED; < 1% failed requests; 0 × 5xx |
 | T06 | `selftest/run_t06.sh` | T01 against a local stub with 800 ms latency | expects exit 99; a 0 ms control run must exit 0 |
 
@@ -23,6 +23,54 @@ The endpoints and the files they come from are listed at the top of each script.
 - **Grid ≤ 2 s for 500 Sub-Skills**: PLAN §28 "ISATVON grid load ≤ 2 s for 500 Sub-Skills"; #138 T02.
 - **10 users**: PLAN §28 "≥ 10 concurrent users (MVP)".
 - **20 × 15 MB, all PARSED**: PLAN §28 "(20 files × 15 MB maximum)"; #138 T05.
+- **Gates ≤ 5 min, sandbox + Promptfoo ≤ 10 min, 4 parallel builds**: PLAN §28; #138 T03/T04.
+- **Workbench screens ≤ 500 ms p95: PROVISIONAL.** #138's 2026-11-18 update asks for workbench screen
+  timings, but no number is agreed (asked on #138). Until one is, the screens' data calls (the
+  workbench snapshot) use PLAN §28's interactive API p95.
+- **Runner loop limits** (#138 update 2026-11-18), as checks, not timings: at most 2 correction
+  attempts per build cycle, then NEEDS_FDE_REVIEW (`MAX_CORRECTIONS`,
+  `server/contracts/sbam_contracts/build.py:20`); `max_iterations` within 1-10 (TD §10, ADR 0010 O-20);
+  a sandbox case may run `max_iterations × 2 × budget_ms`, at least 60 s and at most the 300 s policy,
+  and the runner at most 18 min (ADR 0023 §13). `lib/targets.js` `TARGETS.runner` and
+  `caseLimitSeconds`.
+
+## T03/T04: what the API gives, and how accurate it is
+
+- **One pipeline, 4 slots.** Builds start with one `POST .../workflows/{w}/generate {sub_skill_ids}`
+  call; the ProjectPipeline runs at most `plan.max_parallel` of them at once (`MAX_PARALLEL_BUILDS` = 4,
+  env `BUILD_MAX_PARALLEL`, 1-16). The limit is **per pipeline, not global**: two workflows building at
+  the same time do not share 4 slots. So T04 sends 5 ids in one call.
+- **"Queued" is inferred.** The API has no QUEUED state: a Sub-Skill waiting for a slot keeps its
+  pre-build state. The script counts a Sub-Skill as queued when it is still `VALID` while 4 others
+  run, then asserts it started only after another build stopped, and did not fail.
+- **Gate time is ± `POLL_S`** (default 5 s). A passed gate leaves no timestamp on the API, so the
+  script sums the polls whose `stage` is `ast_gate`, `static_gate`, `import_gate` or
+  `compliance_gates`. **Sandbox + Promptfoo** comes from the timeline's TRANSITION steps into and out
+  of `TESTING` (server timestamps).
+- **#1012** asks for a QUEUED stage and gate start/finish timestamps. When it lands, switch the script
+  to them and drop the inference and the polling error.
+- **Not runnable locally**: under the LLM mock, `sbam-codegen` and `sbam-testgen` only replay recorded
+  answers, so builds stop early. It needs the perf VM (real LLM, sandbox host). Locally,
+  `init_check.mjs` and `k6 inspect` prove it loads and carries its thresholds.
+
+## Seeding the 500-Sub-Skill workflow (T02)
+
+The API cannot create Sub-Skills (they come from the LLM breakdown), so `seed/perf_seed.py` writes
+them the way the real code does: through the tenant-scoped repositories and the state-machine
+service, along project → knowledge READY → SOW approved → Workflow (ISATVON_REVIEW) → Macro Skills →
+Sub-Skills (validated). No raw SQL, no product API. Each Sub-Skill is a renamed copy of the ISA14
+MS01.1 sample with no data links, so the DAG is valid. The project is created in the tenant of the
+FDE the run logs in as, and that FDE is assigned to it. It refuses a `DATABASE_URL` or prefix
+containing `prod`, returns the same ids for the same `--prefix`, and `--cleanup` archives the
+project. `server/tests/unit/test_e15_4_perf_seed.py` runs it on SQLite with N = 7.
+
+```bash
+cd server
+DATABASE_URL=postgresql+psycopg://... uv run python ../tests/perf/seed/perf_seed.py \
+  --member-email perf-fde@example.com --prefix perf-t02          # prints PROJECT_ID / WORKFLOW_ID
+DATABASE_URL=... uv run python ../tests/perf/seed/perf_seed.py \
+  --member-email perf-fde@example.com --prefix perf-t02 --cleanup
+```
 
 ## Configuration (env only)
 
@@ -48,6 +96,7 @@ export LOGIN_USER=perf-fde LOGIN_PASSWORD=... KEYCLOAK_URL=https://kc.perf.inter
 k6 run --summary-export=perf-t01.json tests/perf/scenarios/t01-interactive.js
 k6 run --summary-export=perf-t02.json tests/perf/scenarios/t02-grid.js
 k6 run --summary-export=perf-t05.json -e PROJECT_ID=<empty project> tests/perf/scenarios/t05-ingestion.js
+k6 run --summary-export=perf-t03.json -e WORKFLOW_ID=<workflow waiting for Generate> tests/perf/scenarios/t03-t04-parallel-builds.js
 ```
 
 Keep each summary JSON plus a Grafana snapshot of the run window as the release evidence (#138 outputs).
@@ -58,6 +107,7 @@ Keep each summary JSON plus a Grafana snapshot of the run window as the release 
 bash tests/perf/selftest/run_t06.sh        # needs k6 (or K6=/path/to/k6); exits 0 when all 3 runs behave
 node tests/perf/selftest/init_check.mjs    # no k6: stubs k6/*, loads every scenario, asserts thresholds + guard
 for f in tests/perf/lib/*.js tests/perf/scenarios/*.js; do node --check "$f"; done
+for f in tests/perf/scenarios/*.js; do k6 inspect -e BASE_URL=http://127.0.0.1:1 -e TOKEN=x -e PROJECT_ID=p -e WORKFLOW_ID=w "$f" >/dev/null; done
 ```
 
 `selftest/slow_server.py` (Python stdlib, 127.0.0.1 only) answers every `GET /api/v1/...` after
@@ -66,10 +116,8 @@ scripts load and carry the thresholds; only `run_t06.sh` with a real k6 proves t
 
 ## Not covered yet
 
-- **T03/T04 (4 parallel builds, 5th queued)** need Temporal workers and the certifying CubeSandbox
-  host; the placeholder lists the routes and the open questions.
-- **Timings asked for in the 2026-11-18 update** (Temporal runner loop limits, workbench screens) have
-  no agreed numbers. They are `null` in `targets.js` and nothing encodes them.
+- **T03/T04 on a laptop**: they need a real LLM and a sandbox host (the perf VM); see above.
+- **Workbench screen timing** is PROVISIONAL (500 ms, the API target) until the owner sets a number.
 - **"SOW ≤ 5 min after knowledge READY"**: the update says the SOW timing predates the workflow
   pivot. T05 records `knowledge_ready_s` but has no threshold on it.
 - **Grid render time**: T02 measures the data half. "+ render" needs a browser run (k6 browser or
@@ -78,6 +126,6 @@ scripts load and carry the thresholds; only `run_t06.sh` with a real k6 proves t
   the assigned user). A second-tenant VU that expects 404 is not written yet.
 - **Baselines**: the thresholds are release targets, not measured numbers. Measure them on the
   prod-like deploy VM (same image digests as the release, obs profile on) before trusting a breach.
-- **Fixtures**: there is no seed for a 500-Sub-Skill workflow or a perf tenant/user; T02 fails its
-  check on a smaller workflow rather than pass on it.
+- **Fixtures**: the perf user is an existing Keycloak FDE (users belong to one tenant); the seed uses
+  that FDE's tenant. T02 still fails its check on a smaller workflow rather than pass on it.
 - **CI job**: none (`.github/**` was not touched).
