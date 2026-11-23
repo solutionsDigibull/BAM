@@ -41,6 +41,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_scoped
 from sbam_api.isatvon.models import SubSkill
 from sbam_api.isatvon.repository import SubSkillRepository
 from sbam_api.pipeline.service import TemporalUnavailable
@@ -112,7 +113,7 @@ def _store(
     correlation_id: str,
 ) -> tuple[ChangeNote, bool, uuid.UUID]:
     """(the note, whether it is new, the tenant). Commits the note."""
-    with sessions() as session:
+    with request_scoped(sessions) as session:  # the request's session; a private one elsewhere
         workflow, sub = _targets(session, user, project_id, workflow_id, body.sub_skill_id)
         if sub is None:  # a Sub-Skill id was given, so `_targets` found it or raised
             raise not_found()
@@ -165,7 +166,7 @@ def _outcome(
     reason: str,
     correlation_id: str,
 ) -> ChangeNote:
-    with sessions() as session:
+    with request_scoped(sessions) as session:  # the request's session; a private one elsewhere
         notes.record_outcome(
             session,
             tenant_id=tenant_id,
@@ -185,7 +186,7 @@ def _outcome(
 def _sub_state(
     sessions: sessionmaker[Session], user: CurrentUser, project_id: uuid.UUID, sub_id: uuid.UUID
 ) -> str:
-    with sessions() as session:
+    with request_scoped(sessions) as session:  # the request's session; a private one elsewhere
         sub = SubSkillRepository(session, user.context(project_id)).get(sub_id)
         return "" if sub is None else str(sub.state)
 

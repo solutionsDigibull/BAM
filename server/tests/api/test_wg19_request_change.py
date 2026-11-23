@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from sbam_api.audit.models import AuditLog
 from sbam_api.builds.models import CodeAttempt
 from sbam_api.isatvon.models import SubSkill
@@ -36,7 +37,7 @@ from sbam_workers.llm.client import LlmResult
 from sbam_workers.llm.store import LlmScope
 from sqlalchemy import select
 from temporalio.testing import ActivityEnvironment
-from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
+from test_auth import FDE_A1, FDE_A2, TENANT_A, TENANT_B, problem
 from test_held_patch_api import APPROVED_BUDGET, FakeBuilds
 from test_held_patch_api import Harness as HeldHarness
 from test_isatvon_validate_api import sample
@@ -373,3 +374,26 @@ def test_wg19_the_coder_gets_the_text_of_rebuild_and_queued_notes_only(h: Harnes
         assert notes.coder_notes(s, TENANT_A, h.wf, "1.0.0", h.sub) == ["First: use REJECTED."]
         assert notes.coder_notes(s, TENANT_A, h.wf, "1.0.0", uuid.uuid4()) == []
         assert notes.coder_notes(s, TENANT_B, h.wf, "1.0.0", h.sub) == []  # tenant-scoped
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_listing_and_adding_a_note_open_one_session_each(h: Harness) -> None:
+    assert h.notes().status_code == 200  # the first request creates the users row
+    count_sessions(h)
+    opened, res = opened_by(h.notes)
+    assert res.status_code == 200 and opened == 1
+    opened, res = opened_by(h.post)
+    assert res.status_code == 202, res.text
+    assert opened == 1  # auth, guard, the note, its outcome and the run mirror share one session
+    assert len(h.audit_rows("REQUEST_CHANGE_NOTE")) == 1  # and it committed
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.post().status_code == 202
+    assert h.notes().status_code == 200
+    h.members.assigned[FDE_A1] = set()
+    problem(h.notes(), 404, "NOT_FOUND")
+    problem(h.post(key="note-key-0002"), 404, "NOT_FOUND")
+    assert len(h.started()) == 1
