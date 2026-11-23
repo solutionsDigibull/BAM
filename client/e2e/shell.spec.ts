@@ -86,7 +86,7 @@ test("guard_t03 invalid project or workflow id is a 404 status", async ({ page, 
   await signInAs(page, "sbam-fde", baseURL!);
   for (const path of [
     "/projects/not-a-uuid",
-    "/projects/0190f3a2-7b1c-7d4e-8f00-123456789abc/workflows/nope/code",
+    "/projects/0190f3a2-7b1c-7d4e-8f00-123456789abc/workflows/nope/isatvon",
   ]) {
     const r = await page.goto(path);
     expect(r?.status()).toBe(404);
