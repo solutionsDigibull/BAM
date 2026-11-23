@@ -8,26 +8,37 @@ Only the assigned FDE (`active_project`): another tenant, an unassigned FDE and 
 are 404.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import RedirectResponse
 from sbam_contracts.exports import ExportAccepted
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
+from sbam_api.db.session import app_sessions
 from sbam_api.exports import service
 from sbam_api.projects.guard import active_project
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["exports"])
 
 Project = Annotated[UUID, Depends(active_project)]
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 E = "/projects/{project_id}/workflows/{workflow_id}/versions/{version}/export"
 
 
@@ -38,12 +49,17 @@ async def export_version(
     version: str,
     request: Request,
     user: User,
-    sessions: Sessions,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ExportAccepted:
     key = validate_idempotency_key(idempotency_key)
     return await service.request_export(
-        sessions, lambda: temporal_client(request), user, project_id, workflow_id, version, key
+        app_sessions(request.app.state),
+        lambda: temporal_client(request),
+        user,
+        project_id,
+        workflow_id,
+        version,
+        key,
     )
 
 
@@ -54,16 +70,15 @@ def export_download(
     version: str,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> RedirectResponse:
     settings: Settings = request.app.state.settings
     secret = settings.storage_signing_key
-    with sessions() as session:
-        url = service.download_url(
-            session,
-            user.context(project_id),
-            workflow_id,
-            version,
-            secret.get_secret_value() if secret else None,
-        )
+    url = service.download_url(
+        session,
+        user.context(project_id),
+        workflow_id,
+        version,
+        secret.get_secret_value() if secret else None,
+    )
     return RedirectResponse(url, status_code=302)

@@ -30,6 +30,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_scoped
 from sbam_api.db.repository import TenantContext
 from sbam_api.pipeline.service import TemporalUnavailable
 from sbam_api.storage.signing import signed_url
@@ -93,7 +94,7 @@ def _prepare(
     version: str,
     run_id: uuid.UUID,
 ) -> Run | None:
-    with sessions() as session:
+    with request_scoped(sessions) as session:  # the request's session; a private one elsewhere
         frozen_version(session, ctx, workflow_id, version)
         found = TemporalRunRepository(session, ctx).latest_for_workflow_id(
             export_workflow_id(run_id)

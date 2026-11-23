@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from pydantic import SecretStr
 from sbam_api.artifacts.models import Artifact
 from sbam_api.audit.models import AuditLog
@@ -34,7 +35,7 @@ from sbam_workers.exports.package import UnsafePath, write_package
 from sbam_workers.repo_fetch.report import bundle_tar
 from sqlalchemy import select
 from temporalio.exceptions import ApplicationError
-from test_auth import FDE_B1, TENANT_A, TENANT_B
+from test_auth import FDE_A1, FDE_B1, TENANT_A, TENANT_B
 from test_project_workspace import Harness
 from test_wg16_connections_api import LEDGER, SECRET, WORKFLOW, put_value
 
@@ -374,3 +375,33 @@ def test_e14_5_the_package_is_byte_deterministic_for_the_same_entries() -> None:
     one, two = io.BytesIO(), io.BytesIO()
     assert write_package(entries, one).sha256 == write_package(dict(entries), two).sha256
     assert one.getvalue() == two.getvalue()
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_requesting_and_downloading_an_export_open_one_session_each(
+    h: Harness, client: FakeClient  # noqa: F811
+) -> None:
+    frozen(h)
+    assert h.call("GET", url(h), h.fde(), follow_redirects=False).status_code == 404  # users row
+    count_sessions(h)
+    opened, res = opened_by(lambda: post(h))
+    assert res.status_code == 202, res.text
+    assert opened == 1  # auth, guard, the frozen check and the run mirror share one session
+    run(h, client)
+    opened, res = opened_by(lambda: h.call("GET", url(h), h.fde(), follow_redirects=False))
+    assert res.status_code == 302 and opened == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(
+    h: Harness, client: FakeClient  # noqa: F811
+) -> None:
+    frozen(h)
+    assert post(h).status_code == 202
+    run(h, client)
+    assert h.call("GET", url(h), h.fde(), follow_redirects=False).status_code == 302
+    h.members.assigned[FDE_A1] = set()
+    assert h.call("GET", url(h), h.fde(), follow_redirects=False).status_code == 404
+    assert post(h, key=OTHER_KEY).status_code == 404
+    assert len(client.started) == 1
