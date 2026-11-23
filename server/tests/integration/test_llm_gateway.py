@@ -106,7 +106,7 @@ def test_e1_15_t05_schema_invalid_scenario_reaches_the_caller_unparseable() -> N
 
 
 def test_e1_15_t08_unseen_input_fails_with_mock_fixture_missing() -> None:
-    body = fixture_body("sbam-sow")
+    body = fixture_body("sbam-isatvon")  # sbam-sow answers an unseen prompt (#135)
     body["messages"] = [{"role": "user", "content": "never recorded"}]
     status, _, err = call(body)
     assert status == 422
