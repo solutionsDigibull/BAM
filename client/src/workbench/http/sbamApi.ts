@@ -2,7 +2,7 @@
 // project pipeline, the knowledge build and the SOW generation status. A method whose backend or screen is not
 // wired yet rejects with `NotWiredError`, so the screen shows an error state, never an invented result.
 import type { BamApi } from "../api/adapter";
-import type { IngestionRun } from "../api/types";
+import { RetryConflict, type IngestionRun } from "../api/types";
 import type { RetryAccepted } from "../lib/workflowBuilds";
 import { ragPipeline, setRagActions } from "../rag/ragPipeline";
 import { API_BASE } from "@/providers/data-provider";
@@ -226,6 +226,8 @@ export function createSbamApi(projectId: string): BamApi {
       try {
         await postJson(`projects/${projectId}/documents/${id}/retry`);
       } catch (e) {
+        // 409 only: the document is no longer failed. Every other failure keeps its plain message.
+        if (e instanceof ApiFailure && e.statusCode === 409) throw new RetryConflict(problemMessage(e));
         throw new Error(problemMessage(e));
       }
     },

@@ -20,6 +20,8 @@ export interface Ui {
   rejected: { name: string; reason: string; at: string }[]
   /** Files discarded from Upload in this session (Discard / Delete file / Replace), with the reason. Shown collapsed as Archive in 1.1. Discarding never deletes file data. */
   archived: { name: string; reason: string; at: string }[]
+  /** Upload retry notes by file id: set when a retry was refused because the file had already recovered. */
+  retryNotes: Record<string, string>
   /** Set by Review's Add files (5 Nov 2026): Upload opens this picker as soon as its intake handler is registered. */
   armPicker?: 'files' | 'folder' | 'zip'
   /** Upload record selected in 1.3 File detail. */
@@ -75,6 +77,7 @@ let state: Ui = {
   tracker: { statuses: initialStatuses(), basis: {}, evidence: initialStatuses(), previous: [], openTask: null, selected: null, loaded: false },
   rejected: [],
   archived: [],
+  retryNotes: {},
   fdeGoals: savedGoals,
   shell: { nav: savedShell?.nav === true, assistant: savedShell?.assistant === true },
   drawer: null,

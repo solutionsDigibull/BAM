@@ -208,7 +208,7 @@ export function ParseFooter({ snap }: { snap: Snapshot }) {
   const rag = useRag(s => s)
   const ex = rag.steps.find(x => x.key === 'extract')
   const failed = rag.steps.slice(0, 2).find(x => x.status === 'failed')
-  const reason = !snap.ingestion ? 'Starts from Standardize once every file is read' : failed ? `${failed.label} failed` : ex?.status !== 'done' ? 'Parsing the standardized files' : undefined
+  const reason = !snap.ingestion ? 'Starts from Standardize once every file is read' : failed ? `${failed.label} failed` : ex?.status !== 'done' ? 'Waiting for the knowledge build to finish' : undefined
   useAdvanceWhen(!reason, () => goScreen('1.4')) // the extraction is done: Review is the last look before Context
   return <Foot title={reason ?? 'Extraction complete'} line="Extracted text and tables are linked to the source files">
     {failed && <GateButton icon="refresh" {...tips('1.9', 'Retry')} onClick={() => ragPipeline.retry(failed.key)}>Retry</GateButton>}</Foot>

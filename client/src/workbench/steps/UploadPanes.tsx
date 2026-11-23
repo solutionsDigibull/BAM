@@ -8,7 +8,7 @@ import { OpenFileButton } from './OpenFile'
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useUppyState } from '@uppy/react'
 import { api } from '../api/adapter'
-import { ACCEPTED_TYPES, MAX_BATCH_BYTES, type Snapshot, type UploadRecord } from '../api/types'
+import { ACCEPTED_TYPES, MAX_BATCH_BYTES, RetryConflict, type Snapshot, type UploadRecord } from '../api/types'
 import { SYSTEM_FILE_LABEL, isReleased } from '../api/scanGate'
 import { LANES, detectKind, type Kind } from '../api/fileKind'
 import { archive, setUi, uppy, useUi } from '../lib/store'
@@ -75,11 +75,20 @@ export function useUploadRows(snap: Snapshot): UpRow[] {
   const files = useUppyState(uppy, s => s.files)
   const refused = useUi(s => s.rejected)
   const { busy, run } = useAction()
+  // A stale snapshot can offer Retry for a file that already recovered: the backend answers 409. Say so on that file
+  // (not only in the console) and let run() refresh the snapshot so the Retry button goes away. Other errors stay as they were.
+  const retryCheck = (id: string) => run('Retry check', async () => {
+    setUi(s => ({ retryNotes: Object.fromEntries(Object.entries(s.retryNotes).filter(([k]) => k !== id)) }))
+    try { await api.retryScan(id) } catch (e) {
+      if (!(e instanceof RetryConflict)) throw e
+      setUi(s => ({ retryNotes: { ...s.retryNotes, [id]: 'This file already recovered.' } }))
+    }
+  }, { step: 1 })
   const stored = snap.uploads.map<UpRow>(u => {
     const state: UpRow['state'] = isReleased(u) ? 'ready' : fdeView(u).pill === 'running' ? 'checking' : 'failed'
     return { id: u.id, name: u.name, size: u.size, kind: detectKind(u.name), state, parsed: u.parse?.state === 'PARSED', relevance: u.relevance,
       reason: state !== 'failed' ? undefined : u.scanError ? 'Failed - check did not finish' : u.status === 'failed' ? 'Failed - upload error' : 'Failed - cannot be used',
-      retry: u.scanError && snap.steps[0]!.editable && !busy ? () => { void run('Retry check', () => api.retryScan(u.id), { step: 1 }) } : undefined }
+      retry: u.scanError && snap.steps[0]!.editable && !busy ? () => { void retryCheck(u.id) } : undefined }
   })
   for (const u of snap.uploads) seen.add(u.id)
   const transit = Object.values(files).flatMap<UpRow>(f => {
@@ -293,6 +302,7 @@ export function UploadResults({ snap }: { snap: Snapshot }) {
   const reportOpen = (id: string) => (message?: string) => setOpenErrors(e => { const { [id]: _drop, ...rest } = e; return message ? { ...rest, [id]: message } : rest })
   const hasGoal = useGoal(s => !!s.text)
   const archived = useUi(s => s.archived)
+  const notes = useUi(s => s.retryNotes)
   const { busy: acting, run } = useAction()
   const closed = !snap.steps[0]!.editable
   const busy = rows.some(r => r.state === 'uploading' || r.state === 'checking')
@@ -336,7 +346,7 @@ export function UploadResults({ snap }: { snap: Snapshot }) {
         {failed.map(r => { const f = fixOf(r), m = rowMenu(r)
           return <div key={r.id} {...m} className={`up-attn-card${m.className ? ` ${m.className}` : ''}`}>
             <Icon name="tb-alert-triangle" size={16} />
-            <div className="up-attn-body"><strong title={r.name}>{r.name}</strong><p><b>{f.title}</b> {f.line}</p></div>
+            <div className="up-attn-body"><strong title={r.name}>{r.name}</strong><p><b>{f.title}</b> {f.line}</p>{notes[r.id] && <p className="xs" role="status">{notes[r.id]}</p>}</div>
             <div className="up-attn-act">
               {stored(r.id) && <OpenFileButton upload={stored(r.id)!} className="btn btn-ghost sm" />}
               {f.retry ? <button className="btn btn-outline sm" disabled={!!acting} onClick={r.retry}><Icon name="tb-refresh" size={14} />Retry</button>
@@ -358,6 +368,7 @@ export function UploadResults({ snap }: { snap: Snapshot }) {
             return <Fragment key={r.id}><tr {...m} className={[held ? 'up-low' : '', m.className].filter(Boolean).join(' ') || undefined}>
               <td className="up-num">{i + 1}</td>
               <th scope="row" title={r.name}><span className="up-fname"><Icon name="tb-file" size={14} /><span>{r.name}</span></span>
+                {notes[r.id] && <span className="xs muted" role="status"> {notes[r.id]}</span>}
                 {held && <span className="up-review" role="note" aria-label="Needs review before parse" title="Held for review before parse"><Icon name="alert" size={12} /><span aria-hidden>Needs review</span></span>}</th>
               <td><span className={`up-type${GENERIC.has(r.kind.type) ? ' plain' : ''}`}>{r.kind.type}</span></td>
               <td className="up-conf" title={cell ? (cell.kind === 'score' ? cell.reason : cell.title) : undefined}>

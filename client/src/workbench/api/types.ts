@@ -333,6 +333,9 @@ export const AUTOMATIONS = [
 ] as const
 
 // These mirror the backend's rules (sbam_api/ingest/rules.py): the server decides, the UI only avoids a refused pick.
+/** The backend refused a retry with 409: the document is no longer failed (it already recovered). */
+export class RetryConflict extends Error {}
+
 export const ACCEPTED_TYPES = ['.md', '.txt', '.eml', '.msg', '.json', '.xml', '.yaml', '.yml', '.py', '.sql', '.js', '.go', '.cpp', '.csv', '.xlsx', '.docx', '.pdf', '.zip', '.gz', '.png', '.jpg', '.jpeg', '.tiff']
 /** One intake batch is the project's active files: at most 20, 15 MB each. */
 export const MAX_BATCH_FILES = 20
