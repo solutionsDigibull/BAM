@@ -89,6 +89,8 @@ export function evidenceStatuses(snap: Snapshot, rag: RagState, approvals: StepA
     '4.6': v4 === 'done' ? 'done' : v4 === 'needs_review' ? 'needs_review' : 'not_started',
     // Staging complete: reached from Commit (hidden in the rail); the screen reads the Staging state itself.
     '4.7': v4 === 'done' ? 'done' : 'not_started',
+    // Versions (#134): a frozen version exists once step 4 is done.
+    '4.10': v4 === 'done' ? 'done' : 'not_started',
   }
   // Work built on an earlier RAG run is kept but shows as not started (marked "from previous run" by previousRun()).
   for (const id of previousRun(snap, rag)) ev[id] = 'not_started'

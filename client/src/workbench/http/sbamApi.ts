@@ -44,6 +44,10 @@ import type {
   WorkflowFileView,
   WorkflowRepositories,
   WorkflowVersionList,
+  CertificationTree,
+  VersionDiff,
+  WorkflowVersionDetail,
+  ExportAccepted,
 } from "@/contracts";
 import { ApiFailure, deleteJson, getJson, idempotencyKey, postJson, putJson } from "./http";
 import { buildSnapshot, resetSnapshotCache } from "./snapshot";
@@ -125,6 +129,18 @@ export function createSbamApi(projectId: string): BamApi {
     getKnowledgeNode: async (versionId, nodeId) =>
       (await getJson<KnowledgeNodeDetail>(`projects/${projectId}/knowledge/${versionId}/nodes/${encodeURIComponent(nodeId)}`)).body,
     // Staging (#861): the deployment's state and history, and Request change from Staging (#767).
+    getCertificationTree: async (workflowId) =>
+      (await getJson<CertificationTree>(`projects/${projectId}/workflows/${workflowId}/certification`)).body,
+    getVersionDetail: async (workflowId, version) =>
+      (await getJson<WorkflowVersionDetail>(`projects/${projectId}/workflows/${workflowId}/versions/${encodeURIComponent(version)}`)).body,
+    getVersionDiff: async (workflowId, version, other) =>
+      (await getJson<VersionDiff>(
+        `projects/${projectId}/workflows/${workflowId}/versions/${encodeURIComponent(version)}/diff/${encodeURIComponent(other)}`,
+      )).body,
+    exportVersion: async (workflowId, version, key) =>
+      (await postJson<ExportAccepted>(
+        `projects/${projectId}/workflows/${workflowId}/versions/${encodeURIComponent(version)}/export`, undefined, { "Idempotency-Key": key },
+      )).body,
     getWorkflowVersions: async (workflowId) =>
       (await getJson<WorkflowVersionList>(`projects/${projectId}/workflows/${workflowId}/versions`)).body,
     getKnowledgeVersions: async () => (await getJson<KnowledgeVersionList>(`projects/${projectId}/knowledge`)).body,
@@ -251,6 +267,10 @@ export function createSbamApi(projectId: string): BamApi {
     runTests: notWired("Running the tests"),
   };
 }
+
+/** The export download (#133): the proxy follows the API's 302 to the signed file. */
+export const exportDownloadUrl = (projectId: string, workflowId: string, version: string): string =>
+  `${API_BASE}/projects/${projectId}/workflows/${workflowId}/versions/${encodeURIComponent(version)}/export`;
 
 /** The signed URL of a ready knowledge version's bundle; the proxy forwards the API's redirect. */
 export const okfBundleUrl = (projectId: string, versionId: string): string =>

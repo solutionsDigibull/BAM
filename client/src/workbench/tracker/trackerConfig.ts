@@ -84,6 +84,7 @@ export const TRACKER_ITEMS: readonly TrackerItem[] = [
   screen('4.5', '4', 'Certify', 'tb-certificate', '/sandbox/certification', 'Automatic certification of the workflow and every Sub-Skill, with its evidence. Commit comes next.', { step: 4 }),
   screen('4.6', '4', 'Commit', 'tb-database-import', '/sandbox/handover', 'Your approval: freeze this version and start it in Staging.', { step: 4, mode: 'hitl' }),
   screen('4.1', '4', 'Validation activities', 'circle-check', '/workbench/validation', 'Check activities A–D with attempt history and findings.', { step: 3, hidden: true, navAs: '4.4' }),
+  screen('4.10', '4', 'Versions', 'tb-certificate', '/validation/versions', 'The certification tree, the frozen versions with their lineage, the diff and the export.', { step: 4 }),
   screen('4.7', '4', 'Staging complete', 'rocket', '/sandbox/staging', 'What is live on Staging. Staging complete never means production.', { step: 4, hidden: true, navAs: '4.6' }),
 ]
 

@@ -1,7 +1,7 @@
 import type { DataProvider } from '@refinedev/core'
 import type {
   BuildsResponse, BuildTimelineResponse, ChangeNoteList, CommitAccepted, CommitStatus, Connection, KnowledgeNodeDetail, ConnectionList, ConnectionTestResult, ConnectionUpdate, ConnectionValueResult,
-  CodeAttemptList, CodeDiff, CodeFileView, GatesResponse, HeldPatchResponse, TestRunTraces, TestRunsResponse, TestsResponse, ManifestVersionList, ManifestView, PatchDecided, RegisteredWorkflow, RepoAnswered, RepoAnswerRequest, RepoQuestions, RequestChangeAccepted, RequestChangeCreate, StagingStatus, WorkflowCodeTree, WorkflowVersionList, WorkflowFileView, WorkflowRepositories, KnowledgeVersionList, LlmUsage, Preflight,
+  CodeAttemptList, CodeDiff, CodeFileView, GatesResponse, HeldPatchResponse, TestRunTraces, TestRunsResponse, TestsResponse, ManifestVersionList, ManifestView, PatchDecided, RegisteredWorkflow, RepoAnswered, RepoAnswerRequest, RepoQuestions, RequestChangeAccepted, RequestChangeCreate, StagingStatus, CertificationTree, VersionDiff, WorkflowVersionDetail, ExportAccepted, WorkflowCodeTree, WorkflowVersionList, WorkflowFileView, WorkflowRepositories, KnowledgeVersionList, LlmUsage, Preflight,
   BudgetState, RaiseCap, TokenMeter,
 } from '@/contracts'
 import type { RetryAccepted } from '../lib/workflowBuilds'
@@ -32,6 +32,14 @@ export interface BamApi {
   getKnowledgeNode(versionId: string, nodeId: string): Promise<KnowledgeNodeDetail>
   /** The frozen versions of the workflow, newest first (MAJOR.0.PATCH; read only, #132). */
   getWorkflowVersions(workflowId: string): Promise<WorkflowVersionList>
+  /** The Workflow -> Macro -> Sub-Skill certification tree with server hashes, reuse markers and pending children (#134). */
+  getCertificationTree(workflowId: string): Promise<CertificationTree>
+  /** One frozen version with its Sub-Skills and lineage (#134). Rejects with 404 for an unknown version. */
+  getVersionDetail(workflowId: string, version: string): Promise<WorkflowVersionDetail>
+  /** The Sub-Skills two frozen versions differ in, by bundle hash (#134). */
+  getVersionDiff(workflowId: string, version: string, other: string): Promise<VersionDiff>
+  /** Start the export of a frozen version (#133): 202 with the run; 409 NOT_FROZEN otherwise. */
+  exportVersion(workflowId: string, version: string, key: string): Promise<ExportAccepted>
   /** The project's knowledge versions, newest first, with status, counts, coverage and the OKF bundle hash (read only, E5.6). */
   getKnowledgeVersions(): Promise<KnowledgeVersionList>
   /** Is the platform ready: the services and the model providers, OK / mock / degraded / down (read only, cached a minute). */
@@ -160,6 +168,9 @@ const reads: Record<string, (q: Query) => Promise<unknown>> = {
   'commit-status': q => api.getCommitStatus(q.workflowId ?? ''),
   'staging-status': q => api.getStagingStatus(q.workflowId ?? ''),
   'workflow-versions': q => api.getWorkflowVersions(q.workflowId ?? ''),
+  'certification-tree': q => api.getCertificationTree(q.workflowId ?? ''),
+  'version-detail': q => api.getVersionDetail(q.workflowId ?? '', q.version ?? ''),
+  'version-diff': q => api.getVersionDiff(q.workflowId ?? '', q.version ?? '', q.other ?? ''),
   'knowledge-versions': () => api.getKnowledgeVersions(),
   preflight: () => api.getPreflight(),
   'llm-usage': () => api.getLlmUsage(),

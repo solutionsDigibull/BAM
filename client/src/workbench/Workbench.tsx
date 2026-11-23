@@ -18,6 +18,7 @@ import { HostSlot } from './host/slots'
 import * as Step3 from './steps/Step3'
 import * as Step4 from './steps/Step4'
 import * as Release from './steps/Release'
+import { VersionsCenter } from './steps/Versions'
 import { ContextReadiness } from './rag/ContextReadiness'
 import * as Validation from './steps/Validation'
 import { FileDetail, IngestReviewFooter, IngestionReview, ParseFooter, ParseView, Quarantine, UploadFooter } from './steps/Ingestion'
@@ -59,6 +60,7 @@ const PANES: Record<string, { Left?: (p: StepProps) => React.ReactNode; Center: 
   '4.5': { Center: Release.CertifyCenter },
   '4.6': { Center: Release.CommitCenter },
   '4.7': { Center: Release.StagingCompleteCenter },
+  '4.10': { Center: VersionsCenter }, // #134: certification tree, versions, lineage, diff, export
 }
 // Gated single-column screens (Upload and Scan share one intake component, state and run).
 const SINGLE: Record<string, (p: StepProps) => React.ReactNode> = {
