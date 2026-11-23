@@ -14,10 +14,11 @@ import uuid
 from typing import Annotated
 
 from fastapi import Depends, Request
-from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.core.auth import CurrentUser, fde, project_access
 from sbam_api.core.conventions import not_found
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.projects.service import require_active
 
@@ -32,11 +33,8 @@ def active_project(
     """The assigned project's id; for a write, only while the project is not archived."""
     if request.method in READ_METHODS:
         return project_id
-    # Imported here: `sbam_api.temporal` imports its router, which imports this module.
-    from sbam_api.temporal.deps import session_factory
-
-    sessions: sessionmaker[Session] = session_factory(request)
-    with sessions() as session:
+    # The request's own session (#670), settled afterwards so the handler starts clean.
+    with request_scoped(app_sessions(request.app.state)) as session:
         project = ProjectRepository(session, user.context()).get(project_id)
         if project is None:
             raise not_found()

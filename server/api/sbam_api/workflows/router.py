@@ -8,32 +8,41 @@ There is no route to create a Workflow: SBAM creates it when a SOW version is ap
 answers 405.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sbam_contracts.api import Page
 from sbam_contracts.projects import WorkflowRename, WorkflowSummary
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import etag
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
-from sbam_api.temporal.deps import session_factory
 from sbam_api.workflows import service
 
 router = APIRouter(tags=["workflows"])
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 
 
 @router.get("/projects/{project_id}/workflows")
-def workflows(project_id: Project, user: User, sessions: Sessions) -> Page[WorkflowSummary]:
-    with sessions() as session:
-        rows = service.list_workflows(session, user, project_id)
-        return Page[WorkflowSummary](items=[service.summary(r) for r in rows])
+def workflows(project_id: Project, user: User, session: Db) -> Page[WorkflowSummary]:
+    rows = service.list_workflows(session, user, project_id)
+    return Page[WorkflowSummary](items=[service.summary(r) for r in rows])
 
 
 @router.patch("/projects/{project_id}/workflows/{workflow_id}")
@@ -42,11 +51,10 @@ def rename(
     workflow_id: UUID,
     body: WorkflowRename,
     user: User,
-    sessions: Sessions,
+    session: Db,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
 ) -> WorkflowSummary:
-    with sessions() as session:
-        row = service.rename(session, user, project_id, workflow_id, body, if_match)
-        response.headers["ETag"] = etag(row.row_version)
-        return service.summary(row)
+    row = service.rename(session, user, project_id, workflow_id, body, if_match)
+    response.headers["ETag"] = etag(row.row_version)
+    return service.summary(row)
