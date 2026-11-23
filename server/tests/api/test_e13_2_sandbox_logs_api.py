@@ -24,6 +24,8 @@ from sbam_api.storage.local import LocalDiskBackend
 from sbam_contracts.api import API_BASE
 from sbam_contracts.state_machines import SubSkillState
 from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+from test_auth import FDE_A1 as _FDE_A1
 from test_auth import TENANT_A, TENANT_B, problem
 from test_build_retry_api import URL, FakeBuilds, client, fde_user, key, status
 from test_workflows_api import Harness as WorkflowHarness
@@ -163,3 +165,38 @@ def test_e13_2_t09_a_client_cannot_pick_the_sandbox_mode_on_a_retry(tmp_path: Pa
     assert fake.signals == []  # nothing was signalled: the field is refused, not ignored
     ok = c.post(URL, json={"reason": "the host is back"}, headers=key(2))
     assert ok.status_code == 202
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def test_a12c_t01_the_sandbox_logs_route_opens_one_session(h: Harness) -> None:
+    run = h.run()
+    h.logs(run)  # the first request creates the users row
+    count_sessions(h)
+    before = Counting.opened
+    assert h.logs(run).status_code == 302
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    run = h.run()
+    assert h.logs(run).status_code == 302
+    h.members.assigned[_FDE_A1] = set()
+    problem(h.logs(run), 404, "NOT_FOUND")

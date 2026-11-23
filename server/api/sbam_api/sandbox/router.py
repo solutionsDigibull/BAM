@@ -7,19 +7,21 @@
 """
 
 import uuid
+from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import ApiError
+from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
+from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 from sbam_api.sandbox import service
 from sbam_api.storage.signing import signed_url
-from sbam_api.temporal.deps import session_factory
 
 router = APIRouter(tags=["sandbox"])
 
@@ -27,7 +29,15 @@ W = "/projects/{project_id}/workflows/{workflow_id}"
 LOGS_URL_TTL = 300
 Project = Annotated[uuid.UUID, Depends(active_project)]
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 
 
 @router.get(W + "/sandbox-runs/{run_id}/logs", status_code=302, response_class=RedirectResponse)
@@ -37,12 +47,11 @@ def run_logs(
     run_id: uuid.UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> RedirectResponse:
     ctx = user.context(project_id)
     try:
-        with sessions() as session:
-            key = service.logs_key(session, ctx, workflow_id, run_id)
+        key = service.logs_key(session, ctx, workflow_id, run_id)
     except ApiError as error:
         if error.status == 404:  # a caller probing for run ids is worth an audit entry
             request.app.state.auth.audit.denied(
