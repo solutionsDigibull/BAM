@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from sbam_api.audit.models import AuditLog
 from sbam_api.core.ids import uuid7
 from sbam_api.db.repository import TenantContext
@@ -21,7 +22,7 @@ from sbam_api.token_budget.models import ProjectTokenCapsRow
 from sbam_contracts.sow import SowDocument
 from sbam_contracts.sow_api import MAX_TIPTAP_BYTES
 from sqlalchemy import select, update
-from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
+from test_auth import FDE_A1, FDE_A2, TENANT_A, TENANT_B, problem
 from test_knowledge_graph_api import Harness as GraphHarness
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "sow" / "ms01_1_sow.json"
@@ -365,3 +366,33 @@ def test_e6_3_regenerate_hint_over_2000_characters_is_422(h: Harness) -> None:
 def test_e6_3_regenerate_while_one_runs_is_409(h: Harness) -> None:
     assert h.regenerate().status_code == 202
     problem(h.regenerate(), 409, "SOW_GENERATING")  # sow-<project> is still running
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_the_sow_routes_open_one_session_each(h: Harness) -> None:
+    assert h.get("").status_code == 200  # the first request creates the users row
+    count_sessions(h)
+    for path in ("", "/versions", "/versions/1"):
+        opened, res = opened_by(lambda p=path: h.get(p))
+        assert res.status_code == 200, (path, res.text)
+        assert opened == 1, path  # auth, guard and the handler share one session
+    etag = h.etag()  # (a request of its own, so before counting)
+    count_sessions(h)
+    opened, res = opened_by(
+        lambda: h.save(h.edited(scope__out_of_scope=["Invoicing"]), base=1, if_match=etag)
+    )
+    assert res.status_code == 201, res.text
+    assert opened == 1
+    assert len(h.rows()) == 2  # and the save committed
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.get("/versions").status_code == 200
+    h.members.assigned[FDE_A1] = set()
+    for path in ("", "/versions", "/versions/1"):
+        problem(h.get(path), 404, "NOT_FOUND")
+    problem(h.save(h.edited(), base=1, if_match='"1"'), 404, "NOT_FOUND")
+    problem(h.regenerate(), 404, "NOT_FOUND")
+    assert len(h.rows()) == 1

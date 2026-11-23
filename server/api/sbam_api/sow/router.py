@@ -19,6 +19,7 @@
 * `GET P/sow/versions/{v}/export?format=pdf|docx|md`: 302 to a signed URL (300 s); see `exports.py`.
 """
 
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
@@ -40,12 +41,14 @@ from sbam_contracts.sow_api import (
     SowVersionList,
     SowVersionSummary,
 )
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import content_disposition, validate_idempotency_key
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
+from sbam_api.db.session import app_sessions
 from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
 from sbam_api.projects.guard import active_project
 from sbam_api.sow import citations, impact, versions
@@ -55,35 +58,40 @@ from sbam_api.sow.new_version import start_new_version
 from sbam_api.sow.regenerate import start_regenerate
 from sbam_api.storage.router import backend
 from sbam_api.storage.signing import signed_url
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["sow"])
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 Version = Annotated[int, Path(ge=1, le=100_000)]
 IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=MAX_IDEMPOTENCY_KEY)]
 
 
 @router.get("/projects/{project_id}/sow")
-def sow(project_id: Project, user: User, sessions: Sessions) -> SowOverview:
-    with sessions() as session:
-        return versions.overview(session, user, project_id)
+def sow(project_id: Project, user: User, session: Db) -> SowOverview:
+    return versions.overview(session, user, project_id)
 
 
 @router.get("/projects/{project_id}/sow/versions")
-def sow_versions(project_id: Project, user: User, sessions: Sessions) -> SowVersionList:
-    with sessions() as session:
-        return versions.list_versions(session, user, project_id)
+def sow_versions(project_id: Project, user: User, session: Db) -> SowVersionList:
+    return versions.list_versions(session, user, project_id)
 
 
 @router.get("/projects/{project_id}/sow/versions/{version}")
 def sow_version(
-    project_id: Project, version: Version, response: Response, user: User, sessions: Sessions
+    project_id: Project, version: Version, response: Response, user: User, session: Db
 ) -> SowVersionDetail:
-    with sessions() as session:
-        out, tag = versions.detail(session, user, project_id, version)
+    out, tag = versions.detail(session, user, project_id, version)
     response.headers["ETag"] = tag
     return out
 
@@ -95,19 +103,18 @@ def save_sow_version(
     request: Request,
     response: Response,
     user: User,
-    sessions: Sessions,
+    session: Db,
     if_match: Annotated[str | None, Header()] = None,
 ) -> SowVersionSummary:
-    with sessions() as session:
-        saved = versions.save(
-            session,
-            backend(request),
-            user,
-            project_id,
-            body,
-            if_match,
-            correlation_id_var.get() or "sow-save",
-        )
+    saved = versions.save(
+        session,
+        backend(request),
+        user,
+        project_id,
+        body,
+        if_match,
+        correlation_id_var.get() or "sow-save",
+    )
     response.headers["ETag"] = saved.etag
     if not saved.created:
         response.status_code = 200
@@ -120,20 +127,18 @@ def sow_new_version(
     body: SowNewVersionRequest,
     response: Response,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> SowVersionSummary:
-    with sessions() as session:
-        saved = start_new_version(
-            session, user, project_id, body, correlation_id_var.get() or "sow-new-version"
-        )
+    saved = start_new_version(
+        session, user, project_id, body, correlation_id_var.get() or "sow-new-version"
+    )
     response.headers["ETag"] = saved.etag
     return saved.version
 
 
 @router.get("/projects/{project_id}/sow/versions/{version}/impact")
-def sow_impact(project_id: Project, version: Version, user: User, sessions: Sessions) -> SowImpact:
-    with sessions() as session:
-        return impact.preview(session, user, project_id, version)
+def sow_impact(project_id: Project, version: Version, user: User, session: Db) -> SowImpact:
+    return impact.preview(session, user, project_id, version)
 
 
 @router.get("/projects/{project_id}/sow/versions/{version}/diff/{other}")
@@ -142,10 +147,9 @@ def sow_diff(
     version: Version,
     other: Annotated[int, Path(ge=1, le=100_000)],
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> SowDiff:
-    with sessions() as session:
-        return versions.diff(session, user, project_id, version, other)
+    return versions.diff(session, user, project_id, version, other)
 
 
 @router.post("/projects/{project_id}/sow/regenerate", status_code=202, response_model=RunAccepted)
@@ -153,7 +157,6 @@ async def regenerate_sow(
     project_id: Project,
     request: Request,
     user: User,
-    sessions: Sessions,
     body: SowRegenerateRequest | None = None,
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
@@ -161,7 +164,7 @@ async def regenerate_sow(
         validate_idempotency_key(idempotency_key)
     settings: Settings = request.app.state.settings
     run = await start_regenerate(
-        sessions,
+        app_sessions(request.app.state),
         lambda: temporal_client(request),
         user,
         project_id,
@@ -186,10 +189,14 @@ async def export_sow_version(
     format: Annotated[ExportFormat, Query()],  # the API's name for it
     request: Request,
     user: User,
-    sessions: Sessions,
 ) -> RedirectResponse:
     key = await export_key(
-        sessions, lambda: temporal_client(request), user, project_id, version, format
+        app_sessions(request.app.state),
+        lambda: temporal_client(request),
+        user,
+        project_id,
+        version,
+        format,
     )
     settings: Settings = request.app.state.settings
     secret = settings.storage_signing_key
@@ -214,10 +221,9 @@ def sow_citation(
     okf_ref_id: OkfRefId,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> SowCitationDetail:
-    with sessions() as session:
-        return citations.detail(session, backend(request), user, project_id, version, okf_ref_id)
+    return citations.detail(session, backend(request), user, project_id, version, okf_ref_id)
 
 
 @router.get(
@@ -231,10 +237,9 @@ def sow_citation_source(
     okf_ref_id: OkfRefId,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> Response:
-    with sessions() as session:
-        found = citations.source(session, backend(request), user, project_id, version, okf_ref_id)
+    found = citations.source(session, backend(request), user, project_id, version, okf_ref_id)
     return Response(
         found.text.encode("utf-8"),
         media_type="text/markdown; charset=utf-8",
@@ -252,11 +257,10 @@ async def approve_sow_version(
     body: SowApproveRequest,
     request: Request,
     user: User,
-    sessions: Sessions,
 ) -> SowApproval:
     settings: Settings = request.app.state.settings
     return await approve_version(
-        sessions,
+        app_sessions(request.app.state),
         lambda: temporal_client(request),
         user,
         project_id,

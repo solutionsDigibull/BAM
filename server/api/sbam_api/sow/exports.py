@@ -36,6 +36,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_scoped
 from sbam_api.pipeline.service import TemporalUnavailable
 from sbam_api.sow.repository import SowExportRepository
 from sbam_api.sow.service import canonical_sha256
@@ -100,7 +101,7 @@ async def export_key(
     """The storage key of the rendered file (rendering it first if needed)."""
 
     def check() -> tuple[uuid.UUID, str | None]:
-        with sessions() as session:
+        with request_scoped(sessions) as session:  # ends its transaction before the render wait
             return _check(session, user, project_id, number, fmt)
 
     version_id, key = await asyncio.to_thread(check)
