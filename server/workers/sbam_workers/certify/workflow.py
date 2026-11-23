@@ -9,7 +9,8 @@ of `workflow_checks`; this module only loads what they judge and writes what the
   `macro_verdicts` decides; a Macro with no finding gets a MACRO_SKILL certificate whose
   content hash covers its children's certificate hashes, and its Agent machine is advanced through
   the state-machine service (`build_started` from PENDING, then `all_sub_skills_certified`). A
-  blocked Macro stays as it is: the Workflow validation names it next.
+  blocked Macro stays as it is (a CERTIFIED one goes back to BUILDING through
+  `sub_skill_invalidated`): the Workflow validation names it next.
 * `validate_workflow`: the newest Workflow manifest (its DAG and its stored schema.sql), the tables
   every Sub-Skill declares, each Sub-Skill's interface (`build_contracts` on its stored ISATVON)
   and the children, through `workflow_verdict`. A finding is the
@@ -422,6 +423,7 @@ class WorkflowCertification:
                         "macro blocked",
                         extra={"macro_skill_id": str(macro.id), "findings": len(findings or ())},
                     )
+                    self._invalidate(session, ctx, inp, macro)
                     continue
                 row = self._macro_certificate(session, ctx, macro, children)
                 self._advance(session, ctx, inp, macro)
@@ -453,6 +455,26 @@ class WorkflowCertification:
                 "certified_at": self.clock(),
                 "created_by": CREATED_BY,
             }
+        )
+
+    @staticmethod
+    def _invalidate(session: Session, ctx: TenantContext, inp: WorkflowRef, macro: Macro) -> None:
+        """A CERTIFIED Macro that a rerun finds blocked (a Sub-Skill was invalidated since) goes
+        back to BUILDING through the service, audited; any other state is left as it is."""
+        if macro.state != AgentState.CERTIFIED.value:
+            return
+        apply_transition(
+            session,
+            ctx,
+            TransitionCommand(
+                model=MacroSkill,
+                entity_id=macro.id,
+                event="sub_skill_invalidated",
+                actor=Actor.SYSTEM,
+                actor_id=SYSTEM_ACTOR_ID,
+                correlation_id=inp.correlation_id,
+                idempotency_key=f"{inp.run_id}:certify_macros:{macro.id}:sub_skill_invalidated",
+            ),
         )
 
     @staticmethod
