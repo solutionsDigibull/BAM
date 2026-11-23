@@ -27,10 +27,12 @@ from typing import Any
 
 import pytest
 import test_projects
+from a12c_support import count_sessions, opened_by
 from clamd_fake import FakeClamd
 from fixtures import eicar_bytes
 from runs_db import FakeClient
 from sbam_api.core.bulkhead import CLAMD
+from sbam_api.identity.models import User
 from sbam_api.masters import documents, scans
 from sbam_api.masters.models import MasterDocument, MasterEntry
 from sbam_api.storage.factory import make_backend
@@ -48,6 +50,7 @@ from test_auth import TENANT_A, problem
 from test_master_documents import POLICY, XLSX, engine_with_documents
 from test_masters_import import XLSX as XLSX_MIME
 from test_masters_import import ImportHarness, workbook
+from test_projects import ADMIN
 
 PREFER = {"Prefer": "respond-async"}
 
@@ -464,3 +467,38 @@ def test_n02b_wants_async_reads_the_prefer_header() -> None:
     assert scans.wants_async("respond-async")
     assert scans.wants_async("return=minimal, Respond-Async; wait=5")
     assert not scans.wants_async(None) and not scans.wants_async("return=minimal")
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_the_scan_routes_open_one_session_each(h: ScanHarness) -> None:
+    assert h.go(workbook(), key="key-0000-0000").status_code == 202  # creates the users row
+    count_sessions(h)
+    opened, res = opened_by(lambda: h.go(workbook()))
+    assert res.status_code == 202, res.text
+    assert opened == 1  # auth, the precheck and store, and the run mirror share one session
+    scan_id = res.json()["scan_id"]
+    opened, res = opened_by(lambda: h.status(scan_id))
+    assert res.status_code == 200 and opened == 1
+    opened, res = opened_by(lambda: h.go_document("rfq.pdf", b"%PDF-1.7 a", key="doc-0000-0002"))
+    assert res.status_code == 202, res.text
+    assert opened == 1
+
+
+def test_a12c_t02_a_deactivated_admin_is_refused_on_the_very_next_request(h: ScanHarness) -> None:
+    sub = uuid.uuid4()
+    second = h.realm.token(sub, **ADMIN)
+    assert h.go(workbook(), token=second).status_code == 202
+    with h.sessions() as s:
+        user = s.scalars(select(User).where(User.keycloak_sub == str(sub))).one()
+        user_id, version = user.id, user.row_version
+    res = h.call(
+        "PATCH",
+        f"/admin/users/{user_id}",
+        h.admin_a(),
+        json={"active": False},
+        headers={"if-match": f'"{version}"'},
+    )
+    assert res.status_code == 200, res.text
+    problem(h.go(workbook(), key="key-0000-0002", token=second), 401, "UNAUTHENTICATED")

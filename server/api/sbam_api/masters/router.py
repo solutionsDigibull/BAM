@@ -39,7 +39,7 @@ from sbam_contracts.masters_v03 import (
     MasterList,
 )
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, admin
 from sbam_api.core.conventions import (
@@ -60,7 +60,7 @@ from sbam_api.masters import (
     service,
 )
 from sbam_api.storage.router import backend
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["masters"])
 
@@ -73,7 +73,6 @@ def db(request: Request) -> Iterator[Session]:
 
 
 Db = Annotated[Session, Depends(db)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
 Prefer = Annotated[str | None, Header()]
 IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 PREFERENCE_APPLIED = {"Preference-Applied": "respond-async"}
@@ -140,8 +139,6 @@ async def import_workbook(
     request: Request,
     file: UploadFile,
     user: Admin,
-    session: Db,
-    sessions: Sessions,
     response: Response,
     prefer: Prefer = None,
     idempotency_key: IdempotencyKey = None,
@@ -158,7 +155,12 @@ async def import_workbook(
     key = validate_idempotency_key(idempotency_key)
     upload = scans.Upload(MastersScanKind.IMPORT, file.filename or "", data, project_id, mode=mode)
     accepted = await scans.accept(
-        sessions, lambda: temporal_client(request), user, backend(request), upload, key
+        app_sessions(request.app.state),
+        lambda: temporal_client(request),
+        user,
+        backend(request),
+        upload,
+        key,
     )
     response.status_code = 202
     if scans.wants_async(prefer):
@@ -358,8 +360,6 @@ async def attach_document(
     request: Request,
     file: UploadFile,
     user: Admin,
-    session: Db,
-    sessions: Sessions,
     response: Response,
     prefer: Prefer = None,
     idempotency_key: IdempotencyKey = None,
@@ -379,7 +379,12 @@ async def attach_document(
         MastersScanKind.DOCUMENT, file.filename or "", data, project_id, master_type=chosen
     )
     accepted = await scans.accept(
-        sessions, lambda: temporal_client(request), user, backend(request), upload, key
+        app_sessions(request.app.state),
+        lambda: temporal_client(request),
+        user,
+        backend(request),
+        upload,
+        key,
     )
     response.status_code = 202
     if scans.wants_async(prefer):

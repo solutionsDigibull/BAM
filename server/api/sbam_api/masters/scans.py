@@ -50,6 +50,7 @@ from sbam_api.audit.repository import entity_history, record
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
+from sbam_api.core.request_session import request_scoped
 from sbam_api.db.repository import TenantContext
 from sbam_api.masters import documents
 from sbam_api.masters.service import _active_project, _correlation
@@ -197,7 +198,7 @@ async def accept(
         tenant_id = user.context().tenant_id
         scan_id = scan_id_for(tenant_id, key)
         sha256 = f"sha256:{hashlib.sha256(upload.data).hexdigest()}"
-        with sessions() as session:
+        with request_scoped(sessions) as session:  # the request's; a private one elsewhere
             _precheck(session, user, upload)
             live = _live(_history(session, tenant_id, scan_id))
             if live is None:
@@ -212,7 +213,7 @@ async def accept(
             return prior
 
     def abandon(inp: MastersScanInput) -> None:
-        with sessions() as session:
+        with request_scoped(sessions) as session:  # the request's; a private one elsewhere
             _abandon(session, user, storage, inp)
 
     inp = await asyncio.to_thread(prepare)
