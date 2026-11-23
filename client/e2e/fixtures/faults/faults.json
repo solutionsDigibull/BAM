@@ -1,0 +1,37 @@
+[
+  {
+    "id": "syntax",
+    "gate": "AST_SYNTAX",
+    "edit": "a body that does not parse (`def (:`)"
+  },
+  {
+    "id": "skeleton-edit",
+    "gate": "AST_SKELETON",
+    "edit": "a body that rewrites a fixed skeleton line outside the LLM_BODY slots"
+  },
+  {
+    "id": "forbidden-import",
+    "gate": "AST_IMPORTS",
+    "edit": "a helper that imports `subprocess`"
+  },
+  {
+    "id": "mypy",
+    "gate": "MYPY",
+    "edit": "a helper that returns `int` where its signature says `str`"
+  },
+  {
+    "id": "check-imports-action",
+    "gate": "AST_DECOUPLING",
+    "edit": "a check body that calls the action tool"
+  },
+  {
+    "id": "manual-loop",
+    "gate": "AST_NO_MANUAL_LOOP",
+    "edit": "an action body with a manual `while` loop"
+  },
+  {
+    "id": "missing-handoff",
+    "gate": "AST_HANDOFF",
+    "edit": "an action body that never calls `state_handoff.append`"
+  }
+]

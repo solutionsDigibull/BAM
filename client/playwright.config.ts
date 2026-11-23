@@ -19,12 +19,23 @@ export default defineConfig({
   // "keycloak" logs in through the real realm, so it needs a running stack (E2E_BASE_URL) and opts in
   // with E2E_KEYCLOAK=1 (#51). The default project keeps using the dev role cookie.
   projects: [
-    { name: "default", testIgnore: [/keycloak\.spec\.ts/, /stack\//] },
+    { name: "default", testIgnore: [/keycloak\.spec\.ts/, /stack\//, /stack-build\//] },
     ...(process.env.E2E_KEYCLOAK ? [{ name: "keycloak", testMatch: /keycloak\.spec\.ts/ }] : []),
     // E15.1 scenarios E01-E10 against a running stack (E2E_BASE_URL + E2E_STACK=1): real logins,
     // real workers. One retry for a flaky network; a failure on the retry still fails the run.
     ...(stack
       ? [{ name: "stack", testMatch: /stack\/.*\.spec\.ts/, retries: 1, timeout: 10 * 60_000 }]
+      : []),
+    // E15.2 scenarios E11-E20 and ADR 0032 (see e2e/stack-build/build.ts for the prerequisites).
+    ...(stack
+      ? [
+          {
+            name: "stack-build",
+            testMatch: /stack-build\/.*\.spec\.ts/,
+            retries: 0,
+            timeout: 150 * 60_000,
+          },
+        ]
       : []),
   ],
   // Dev server with the dev-only role cookie enabled; set E2E_BASE_URL to test a running stack.
