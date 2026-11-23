@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from sbam_api.workflow_registry.models import RegisteredWorkflowRow
 from sbam_contracts.workflow_registry import RegisteredWorkflow, RegistryKind, RegistryStatus
+from sqlalchemy.orm import Session, sessionmaker
+from test_auth import FDE_A1 as _FDE_A1
 from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
 from test_project_workspace import Harness
 
@@ -149,3 +151,38 @@ def test_wg26_t14_another_tenant_and_an_unassigned_fde_get_404_for_a_staging_ent
     for kind in ("staging", "production", None):
         problem(get(h, other_tenant, kind=kind), 404, "NOT_FOUND")
         problem(get(h, h.realm.token(FDE_A2), kind=kind), 404, "NOT_FOUND")
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def test_a12c_t01_the_registration_lookup_opens_one_session(h: Harness) -> None:
+    add(h, "1.0.0")
+    get(h)  # the first request creates the users row
+    count_sessions(h)
+    before = Counting.opened
+    assert get(h).status_code == 200
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    add(h, "1.0.0")
+    assert get(h).status_code == 200
+    h.members.assigned[_FDE_A1] = set()
+    problem(get(h), 404, "NOT_FOUND")
