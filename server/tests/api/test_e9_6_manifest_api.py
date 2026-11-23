@@ -11,6 +11,7 @@ from sbam_api.isatvon.models import SubSkill
 from sbam_api.manifests.models import SubSkillManifest, WorkflowManifestRow
 from sbam_contracts.canonical import sha256_of
 from sqlalchemy import update
+from sqlalchemy.orm import Session, sessionmaker
 from test_auth import FDE_A2, TENANT_A, TENANT_B, problem
 from test_isatvon_validate_api import Harness as WorkbenchHarness
 from test_isatvon_validate_api import sample
@@ -181,3 +182,41 @@ def test_e9_6_the_manifest_schema_is_served_with_an_etag(h: Harness, name: str) 
     again = h.call("GET", f"/schemas/manifest/{name}", h.fde(), headers={"If-None-Match": etag})
     assert again.status_code == 304 and again.content == b""
     problem(h.call("GET", "/schemas/manifest/loop_spec", h.fde()), 404, "NOT_FOUND")
+
+
+# --- #670 (A-12c): the route uses the request's one session, and A-04 still holds ---------------
+
+
+class Counting(sessionmaker[Session]):
+    """A sessionmaker that counts the sessions it hands out."""
+
+    opened = 0
+
+    def __call__(self, **local_kw: Any) -> Session:
+        type(self).opened += 1
+        return super().__call__(**local_kw)
+
+
+def count_sessions(h: Harness) -> None:
+    counting = Counting(h.sessions.kw["bind"], expire_on_commit=False)
+    h.sessions = counting  # the user directory reads `h.sessions` on every call
+    h.client.app.state.sessions = counting  # type: ignore[attr-defined]
+
+
+def unassign_everyone(h: Harness) -> None:
+    for user in list(h.members.assigned):
+        h.members.assigned[user] = set()
+
+
+def test_a12c_t01_the_route_opens_one_session(h: Harness) -> None:
+    h.read("/manifests")  # the first request creates the users row
+    count_sessions(h)
+    before = Counting.opened
+    assert h.read("/manifests").status_code == 200
+    assert Counting.opened - before == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    assert h.read("/manifests").status_code == 200
+    unassign_everyone(h)
+    problem(h.read("/manifests"), 404, "NOT_FOUND")

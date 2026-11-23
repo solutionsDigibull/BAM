@@ -12,30 +12,40 @@ Another tenant's or an unassigned project, a Workflow or Sub-Skill of another pr
 
 import hashlib
 import json
+from collections.abc import Iterator
 from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel
 from sbam_contracts._jsonschema import contract_schema
 from sbam_contracts.api import ProblemDetail
 from sbam_contracts.canonical import canonical_json
 from sbam_contracts.manifest import SkillManifest, WorkflowManifest
 from sbam_contracts.manifest_api import VERSION_PATTERN, ManifestVersionList, ManifestView
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, authenticated, fde, project_access
 from sbam_api.core.conventions import not_found
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
 from sbam_api.isatvon.router import CACHE_CONTROL, _matches
 from sbam_api.manifests import service
-from sbam_api.temporal.deps import session_factory
 
 router = APIRouter(tags=["manifests"])
 
 W = "/projects/{project_id}/workflows/{workflow_id}"
 Project = Annotated[UUID, Depends(project_access)]
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 BuildNo = Annotated[int | None, Query(ge=1)]
 SCHEMAS: Final[dict[str, type[BaseModel]]] = {
     "skill_manifest": SkillManifest,
@@ -45,12 +55,9 @@ SCHEMAS: Final[dict[str, type[BaseModel]]] = {
 
 @router.get(W + "/sub-skills/{sub_skill_id}/manifests")
 def sub_skill_manifests(
-    project_id: Project, workflow_id: UUID, sub_skill_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, sub_skill_id: UUID, user: User, session: Db
 ) -> ManifestVersionList:
-    with sessions() as session:
-        return service.sub_skill_versions(
-            session, user.context(project_id), workflow_id, sub_skill_id
-        )
+    return service.sub_skill_versions(session, user.context(project_id), workflow_id, sub_skill_id)
 
 
 @router.get(W + "/sub-skills/{sub_skill_id}/manifest")
@@ -59,30 +66,27 @@ def sub_skill_manifest(
     workflow_id: UUID,
     sub_skill_id: UUID,
     user: User,
-    sessions: Sessions,
+    session: Db,
     version: Annotated[str | None, Query(pattern=VERSION_PATTERN)] = None,
     build_no: BuildNo = None,
 ) -> ManifestView:
-    with sessions() as session:
-        return service.sub_skill_manifest(
-            session, user.context(project_id), workflow_id, sub_skill_id, version, build_no
-        )
+    return service.sub_skill_manifest(
+        session, user.context(project_id), workflow_id, sub_skill_id, version, build_no
+    )
 
 
 @router.get(W + "/manifests")
 def workflow_manifests(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions
+    project_id: Project, workflow_id: UUID, user: User, session: Db
 ) -> ManifestVersionList:
-    with sessions() as session:
-        return service.workflow_versions(session, user.context(project_id), workflow_id)
+    return service.workflow_versions(session, user.context(project_id), workflow_id)
 
 
 @router.get(W + "/manifest")
 def workflow_manifest(
-    project_id: Project, workflow_id: UUID, user: User, sessions: Sessions, build_no: BuildNo = None
+    project_id: Project, workflow_id: UUID, user: User, session: Db, build_no: BuildNo = None
 ) -> ManifestView:
-    with sessions() as session:
-        return service.workflow_manifest(session, user.context(project_id), workflow_id, build_no)
+    return service.workflow_manifest(session, user.context(project_id), workflow_id, build_no)
 
 
 @router.get(
