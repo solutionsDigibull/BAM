@@ -45,8 +45,10 @@ from sbam_api.core.auth import CurrentUser, fde, internal
 from sbam_api.core.conventions import ApiError, content_disposition, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.session import app_sessions
 from sbam_api.ingest import access, relevance, retention, service, tusd
 from sbam_api.ingest.ingestion import start_ingestion_run, start_waiting
 from sbam_api.ingest.rules import STAGING
@@ -54,14 +56,22 @@ from sbam_api.projects.guard import active_project
 from sbam_api.storage.base import CHUNK
 from sbam_api.storage.router import backend
 from sbam_api.temporal.client import OrchestratorUnavailable
-from sbam_api.temporal.deps import session_factory, temporal_client
+from sbam_api.temporal.deps import temporal_client
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
 
 router = APIRouter(tags=["ingest"])
 
 Project = Annotated[UUID, Depends(active_project)]  # assigned FDE; archived: writes 409
 User = Annotated[CurrentUser, Depends(fde)]
-Sessions = Annotated[sessionmaker[Session], Depends(session_factory)]
+
+
+def db(request: Request) -> Iterator[Session]:
+    """The request's one session (#670): shared with the auth path, closed when the request ends."""
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
 
 
 def _unavailable() -> ApiError:
@@ -91,14 +101,11 @@ def create_upload_token(
     body: UploadRequest,
     request: Request,
     user: User,
-    sessions: Sessions,
+    session: Db,
 ) -> UploadToken:
     settings: Settings = request.app.state.settings
     key = _token_key(settings)
-    with sessions() as session:
-        return service.request_upload(
-            session, user, project_id, body, key, settings.tusd_public_url
-        )
+    return service.request_upload(session, user, project_id, body, key, settings.tusd_public_url)
 
 
 def _usage(request: Request) -> retention.DocumentUsage:
@@ -114,27 +121,23 @@ def _usage(request: Request) -> retention.DocumentUsage:
 def list_documents(
     project_id: Project,
     user: User,
-    sessions: Sessions,
+    session: Db,
     include_deleted: bool = False,
 ) -> Page[DocumentOut]:
-    with sessions() as session:
-        return Page[DocumentOut](
-            items=retention.list_documents(
-                session, user, project_id, include_deleted=include_deleted
-            )
-        )
+    return Page[DocumentOut](
+        items=retention.list_documents(session, user, project_id, include_deleted=include_deleted)
+    )
 
 
 @router.get("/projects/{project_id}/documents/{document_id}/access", response_model=DocumentAccess)
 def document_access(
-    project_id: Project, document_id: UUID, request: Request, user: User, sessions: Sessions
+    project_id: Project, document_id: UUID, request: Request, user: User, session: Db
 ) -> DocumentAccess:
     """A short-lived signed link to the stored original of one released document (#895)."""
     secret = request.app.state.settings.storage_signing_key
-    with sessions() as session:
-        return access.issue_access(
-            session, user, project_id, document_id, secret.get_secret_value() if secret else None
-        )
+    return access.issue_access(
+        session, user, project_id, document_id, secret.get_secret_value() if secret else None
+    )
 
 
 @router.get(
@@ -143,7 +146,7 @@ def document_access(
     dependencies=[Depends(internal)],  # the signed link is the credential, no user token
 )
 def document_content(
-    document_id: UUID, t: str, p: str, exp: int, sig: str, request: Request, sessions: Sessions
+    document_id: UUID, t: str, p: str, exp: int, sig: str, request: Request, session: Db
 ) -> StreamingResponse:
     """The original, only through a valid link and only while the document is still released.
     Always an attachment: the browser never renders it in the app's origin."""
@@ -159,20 +162,19 @@ def document_content(
         secret.get_secret_value() if secret else None, tenant_id, project_id, document_id, exp, sig
     )
     ctx = TenantContext(tenant_id, project_id)
-    with sessions() as session:
-        document, version = access.released_document(session, ctx, document_id)
-        record(
-            session,
-            tenant_id=tenant_id,
-            actor_id="signed-link",
-            action="DOCUMENT_DOWNLOADED",
-            entity_type="document",
-            entity_id=str(document.id),
-            after={"project_id": str(project_id), "title": document.title},
-            correlation_id=correlation_id_var.get() or "unknown",
-        )
-        session.commit()
-        title, key = document.title, version.storage_key
+    document, version = access.released_document(session, ctx, document_id)
+    record(
+        session,
+        tenant_id=tenant_id,
+        actor_id="signed-link",
+        action="DOCUMENT_DOWNLOADED",
+        entity_type="document",
+        entity_id=str(document.id),
+        after={"project_id": str(project_id), "title": document.title},
+        correlation_id=correlation_id_var.get() or "unknown",
+    )
+    session.commit()
+    title, key = document.title, version.storage_key
     try:
         stream = backend(request).open(key)
     except FileNotFoundError:
@@ -195,17 +197,17 @@ def document_content(
 
 @router.delete("/projects/{project_id}/documents/{document_id}", status_code=204)
 def delete_document(
-    project_id: Project, document_id: UUID, request: Request, user: User, sessions: Sessions
+    project_id: Project, document_id: UUID, request: Request, user: User, session: Db
 ) -> Response:
-    with sessions() as session:
-        retention.delete_document(session, user, project_id, document_id, _usage(request))
+    retention.delete_document(session, user, project_id, document_id, _usage(request))
     return Response(status_code=204)
 
 
 @router.post("/projects/{project_id}/documents/{document_id}/restore", response_model=DocumentOut)
 async def restore_document(
-    project_id: Project, document_id: UUID, request: Request, user: User, sessions: Sessions
+    project_id: Project, document_id: UUID, request: Request, user: User
 ) -> DocumentOut:
+    sessions = app_sessions(request.app.state)
     restored = await asyncio.to_thread(_restore, sessions, user, project_id, document_id)
     # The file is scanned and parsed again. Handing it to Temporal is best effort, like an upload:
     # if Temporal is down the version waits and the restore stands.
@@ -227,7 +229,7 @@ async def restore_document(
 def _restore(
     sessions: sessionmaker[Session], user: CurrentUser, project_id: UUID, document_id: UUID
 ) -> DocumentOut:
-    with sessions() as session:
+    with request_scoped(sessions) as session:
         return retention.restore_document(session, user, project_id, document_id)
 
 
@@ -239,9 +241,8 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=128)]
     status_code=202,
     response_model=RunAccepted,
 )
-async def rescore_relevance(
-    project_id: Project, request: Request, user: User, sessions: Sessions
-) -> RunAccepted:
+async def rescore_relevance(project_id: Project, request: Request, user: User) -> RunAccepted:
+    sessions = app_sessions(request.app.state)
     if not await asyncio.to_thread(relevance.has_goal, sessions, user, project_id):
         raise relevance.no_goal()
     settings: Settings = request.app.state.settings
@@ -265,9 +266,9 @@ async def retry_document(
     document_id: UUID,
     request: Request,
     user: User,
-    sessions: Sessions,
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
+    sessions = app_sessions(request.app.state)
     result = await asyncio.to_thread(
         _retry, sessions, user, project_id, document_id, _usage(request), idempotency_key
     )
@@ -304,19 +305,19 @@ def _retry(
     usage: retention.DocumentUsage,
     key: str | None,
 ) -> retention.RetryResult:
-    with sessions() as session:
+    with request_scoped(sessions) as session:
         return retention.retry_document(session, user, project_id, document_id, usage, key)
 
 
 def _undo(
     sessions: sessionmaker[Session], user: CurrentUser, project_id: UUID, version_ids: list[UUID]
 ) -> None:
-    with sessions() as session:
+    with request_scoped(sessions) as session:
         retention.undo_retry(session, user, project_id, version_ids)
 
 
 def _known_run(sessions: sessionmaker[Session], ctx: TenantContext, version_id: UUID) -> Run | None:
-    with sessions() as session:
+    with request_scoped(sessions) as session:
         row = TemporalRunRepository(session, ctx).latest_for_subject(
             SubjectType.DOCUMENT_VERSION.value, version_id
         )
@@ -336,8 +337,9 @@ def hook_secret(
 
 @router.post("/internal/tusd/hooks", dependencies=[Depends(internal)])
 async def tusd_hook(
-    request: Request, _hook: Annotated[str, Depends(hook_secret)], sessions: Sessions
+    request: Request, _hook: Annotated[str, Depends(hook_secret)]
 ) -> dict[str, object]:
+    sessions = app_sessions(request.app.state)
     secret = _token_key(request.app.state.settings)  # checks upload tokens and proofs, not the hook
     try:
         hook = tusd.HookRequest.model_validate_json(await request.body())
@@ -357,7 +359,7 @@ async def tusd_hook(
 def _pre_create(
     sessions: sessionmaker[Session], secret: str, upload: tusd.HookUpload, correlation: str
 ) -> dict[str, object]:
-    with sessions() as session:
+    with request_scoped(sessions) as session:
         decision = service.pre_create(
             session, secret, upload.meta_data, upload.size, upload.size_is_deferred
         )
@@ -370,7 +372,7 @@ def _register(
     sessions: sessionmaker[Session], request: Request, secret: str, upload: tusd.HookUpload
 ) -> service.Registered | None:
     settings: Settings = request.app.state.settings
-    with sessions() as session:
+    with request_scoped(sessions) as session:
         return service.post_finish(
             session,
             backend(request),

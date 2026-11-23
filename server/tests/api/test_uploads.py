@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a12c_support import count_sessions, opened_by
 from pydantic import SecretStr
 from runs_db import FakeClient
 from sbam_api.audit.models import AuditLog
@@ -754,3 +755,32 @@ def test_a15_announcing_and_starting_an_upload_take_the_project_slot_lock(
     assert taken == [uuid.UUID(h.project)]
     assert h.pre_create(token, "spec.pdf", len(PDF)).status_code == 200
     assert taken == [uuid.UUID(h.project)] * 2
+
+
+# --- #670 (A-12c): the routes use the request's one session, and A-04 still holds ----------------
+
+
+def test_a12c_t01_announce_pre_create_and_list_open_one_session_each(h: Harness) -> None:
+    docs = f"/projects/{h.project}/documents"
+    assert (
+        h.call("GET", docs, h.fde()).status_code == 200
+    )  # the first request creates the users row
+    count_sessions(h)
+    opened, res = opened_by(lambda: h.announce(h.files("a.pdf")))
+    assert res.status_code == 201, res.text
+    assert opened == 1
+    token = res.json()["token"]
+    opened, res = opened_by(lambda: h.pre_create(token, "a.pdf", len(PDF)))
+    assert res.status_code == 200 and opened == 1  # the hook's check and reservation: one session
+    opened, res = opened_by(lambda: h.call("GET", docs, h.fde()))
+    assert res.status_code == 200 and opened == 1
+
+
+def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harness) -> None:
+    docs = f"/projects/{h.project}/documents"
+    assert h.announce(h.files("a.pdf")).status_code == 201
+    assert h.call("GET", docs, h.fde()).status_code == 200
+    h.members.assigned[FDE_A1] = set()
+    problem(h.announce(h.files("b.pdf")), 404, "NOT_FOUND")
+    problem(h.call("GET", docs, h.fde()), 404, "NOT_FOUND")
+    problem(h.call("DELETE", f"{docs}/{uuid7()}", h.fde()), 404, "NOT_FOUND")
