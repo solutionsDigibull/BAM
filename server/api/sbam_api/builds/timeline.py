@@ -12,9 +12,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+from sbam_contracts.build import BuildStage
 from sbam_contracts.build_dashboard import GateName
 from sbam_contracts.build_timeline import (
     BuildTimelineResponse,
+    StageTiming,
     StepKind,
     StepStatus,
     SubSkillTimeline,
@@ -63,6 +65,21 @@ class _Attempts(TenantScopedRepository[CodeAttempt]):
         return list(self.session.scalars(query.order_by(CodeAttempt.id)))
 
 
+def _test_runs(session: Session, ctx: TenantContext, attempt_ids: list[uuid.UUID]) -> list[Any]:
+    """The `test_runs` rows of these code attempts (imported here: `testruns.models` imports the
+    `builds` package, so a module-level import is a cycle)."""
+    from sbam_api.testruns.models import TestRunRow
+
+    if not attempt_ids:
+        return []
+
+    class _Runs(TenantScopedRepository[TestRunRow]):
+        model = TestRunRow
+
+    query = _Runs(session, ctx)._scoped().where(TestRunRow.code_attempt_id.in_(attempt_ids))
+    return list(session.scalars(query.order_by(TestRunRow.id)))
+
+
 class _Gates(TenantScopedRepository[GateResultRow]):
     model = GateResultRow
 
@@ -71,6 +88,96 @@ class _Gates(TenantScopedRepository[GateResultRow]):
             GateResultRow.sub_skill_id == sub_skill_id, GateResultRow.build_no == build_no
         )
         return list(self.session.scalars(query.order_by(GateResultRow.id)))
+
+
+# #1012: the gate stages a build runs after assembling, in order, and the gates each one writes.
+GATE_STAGES: tuple[tuple[BuildStage, frozenset[str]], ...] = (
+    (BuildStage.AST_GATE, frozenset(g.value for g in GateName if g.value.startswith("AST_"))),
+    (
+        BuildStage.STATIC_GATE,
+        frozenset({"RUFF", "BLACK", "MYPY", "CLAMAV", "BANDIT"}),
+    ),
+    (BuildStage.IMPORT_GATE, frozenset({"IMPORT_RESOLUTION"})),
+    (
+        BuildStage.COMPLIANCE_GATES,
+        frozenset({"REPO_LICENCE", "DEPENDENCY_VULN", "MCP_COMPLIANCE"}),
+    ),
+)
+
+
+def _stage_timings(
+    state: SubSkillState,
+    attempts: list[CodeAttempt],
+    gates: list[GateResultRow],
+    tests: list[Any],
+    tests_started: list[datetime],
+) -> list[StageTiming]:
+    """When each gate stage and the sandbox testing stage ran (passed ones too). Nothing extra is
+    stored: a stage ends when its last `gate_results` row is written and starts when the stage
+    before it ended (the code attempt for the first one, the `tests_started` transition for
+    TESTING), so a duration is exact to the writes the build already makes."""
+    out: list[StageTiming] = []
+    built: dict[tuple[int, int], datetime] = {}
+    for att in attempts:  # the newest attempt of a (cycle, attempt) wins
+        built[(att.cycle, att.attempt)] = _aware(att.created_at)
+    keys = sorted({(g.cycle or 0, g.attempt or 0) for g in gates})
+    last_end: dict[tuple[int, int], datetime] = {}
+    for key in keys:
+        begun = built.get(key)
+        for stage, names in GATE_STAGES:
+            rows = [g for g in gates if (g.cycle or 0, g.attempt or 0) == key and g.gate in names]
+            if not rows:
+                continue
+            ended = max(_aware(g.created_at) for g in rows)
+            began = begun if begun is not None else min(_aware(g.created_at) for g in rows)
+            out.append(
+                StageTiming(
+                    stage=stage,
+                    cycle=key[0],
+                    attempt=key[1],
+                    started_at=min(began, ended),
+                    finished_at=ended,
+                    status=(
+                        StepStatus.FAILED
+                        if any(g.status == "FAILED" for g in rows)
+                        else StepStatus.OK
+                    ),
+                )
+            )
+            begun = ended
+            last_end[key] = ended
+    by_id = {a.id: a for a in attempts}
+    starts = sorted(tests_started)
+    for run in tests:
+        found = by_id.get(run.code_attempt_id)
+        done = _aware(run.created_at)
+        before = [t for t in starts if t <= done]
+        key = (found.cycle, found.attempt) if found is not None else (0, 0)
+        began = before[-1] if before else last_end.get(key, done)
+        out.append(
+            StageTiming(
+                stage=BuildStage.RUN_SANDBOX_TESTS,
+                cycle=key[0],
+                attempt=key[1],
+                started_at=min(began, done),
+                finished_at=done,
+                status=StepStatus.OK if run.state == "PASS" else StepStatus.FAILED,
+            )
+        )
+    finished = [
+        t.finished_at
+        for t in out
+        if t.stage is BuildStage.RUN_SANDBOX_TESTS and t.finished_at is not None
+    ]
+    if state is SubSkillState.TESTING and starts and (not finished or starts[-1] > max(finished)):
+        out.append(  # the run that is going on now
+            StageTiming(
+                stage=BuildStage.RUN_SANDBOX_TESTS,
+                started_at=starts[-1],
+                status=StepStatus.RUNNING,
+            )
+        )
+    return out
 
 
 def money(value: Decimal | int) -> str:
@@ -212,6 +319,15 @@ def _sub_timeline(
             )
         )
 
+    tests = _test_runs(session, ctx, [a.id for a in attempts])
+    stages = _stage_timings(
+        state,
+        attempts,
+        gates,
+        tests,
+        [at for _, at, to in transitions if to is SubSkillState.TESTING],
+    )
+
     raw.sort(key=lambda step: step["started_at"])
     steps: list[TimelineStep] = []
     for i, step in enumerate(raw):
@@ -255,4 +371,5 @@ def _sub_timeline(
         cost_usd=money(sum((Decimal(str(c.cost_usd)) for c in calls), Decimal(0))),
         failure=failure,
         steps=steps,
+        stages=stages,
     )

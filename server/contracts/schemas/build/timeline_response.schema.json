@@ -2,6 +2,33 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:sbam:contracts:build/timeline_response:0.1.0",
   "$defs": {
+    "BuildStage": {
+      "description": "Where a build is, for the `build_status` query (the activities' names, TD §13.2).",
+      "enum": [
+        "queued",
+        "choose_repo",
+        "build_manifest",
+        "check_libraries",
+        "render_skeleton",
+        "generate_bodies",
+        "assemble",
+        "ast_gate",
+        "static_gate",
+        "import_gate",
+        "compliance_gates",
+        "review_code",
+        "generate_tests",
+        "build_promptfoo_suite",
+        "run_sandbox_tests",
+        "certify_sub_skill",
+        "correct",
+        "wait_retry",
+        "wait_repo_choice",
+        "done"
+      ],
+      "title": "BuildStage",
+      "type": "string"
+    },
     "GateName": {
       "description": "The dashboard's gate columns, in display order (TD §7 `gate_results.gate` plus the two the\ndashboard adds: CODEGEN for generation itself and LOOP_TESTS for the sandbox loop tests).",
       "enum": [
@@ -32,6 +59,55 @@
       ],
       "title": "GateName",
       "type": "string"
+    },
+    "StageTiming": {
+      "additionalProperties": false,
+      "description": "#1012: when one gate stage (or the sandbox testing stage) of a build attempt ran, passed\nones included. `finished_at` is when its last result was written; `started_at` is when the\nstage before it finished (the code attempt for the first gate stage, the `tests_started`\ntransition for TESTING). A stage still running has no `finished_at`.",
+      "properties": {
+        "stage": {
+          "$ref": "#/$defs/BuildStage"
+        },
+        "cycle": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Cycle",
+          "type": "integer"
+        },
+        "attempt": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finished At"
+        },
+        "status": {
+          "$ref": "#/$defs/StepStatus"
+        }
+      },
+      "required": [
+        "stage",
+        "started_at",
+        "status"
+      ],
+      "title": "StageTiming",
+      "type": "object"
     },
     "StepKind": {
       "enum": [
@@ -202,6 +278,13 @@
             "$ref": "#/$defs/TimelineStep"
           },
           "title": "Steps",
+          "type": "array"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/StageTiming"
+          },
+          "title": "Stages",
           "type": "array"
         }
       },

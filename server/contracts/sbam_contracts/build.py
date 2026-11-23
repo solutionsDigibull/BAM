@@ -125,6 +125,7 @@ class RetryAccepted(_Dto):
 class BuildStage(StrEnum):
     """Where a build is, for the `build_status` query (the activities' names, TD §13.2)."""
 
+    QUEUED = "queued"  # #1012: told to build, waiting for a slot (`BuildScheduler` limit)
     CHOOSE_REPO = "choose_repo"  # #756: pick the repository the code starts from, or ask the FDE
     BUILD_MANIFEST = "build_manifest"
     CHECK_LIBRARIES = "check_libraries"

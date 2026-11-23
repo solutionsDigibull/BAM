@@ -416,6 +416,31 @@ def test_e12_6b_t15_the_grid_of_n_sub_skills_takes_one_temporal_runs_query(
     with h.statements() as seen:
         rows = h.grid()
     assert {sub: rows[sub].stage.value for sub in subs} == {
-        sub: "check_libraries" if i % 2 else "build_manifest" for i, sub in enumerate(subs)
+        sub: "check_libraries" if i % 2 else "queued" for i, sub in enumerate(subs)
     }
     assert len([sql for sql in seen if "temporal_runs" in sql]) == 1
+
+
+def test_e15_4b_t06_a_building_sub_skill_without_a_running_build_is_queued(h: Harness) -> None:
+    """`generate` moved it to BUILDING; the scheduler has not started its build (no slot yet)."""
+    h.put_state("BUILDING")
+    body = BuildsResponse.model_validate(h.builds().json())
+    assert body.sub_skills[0].stage.value == "queued" and body.active is True
+
+
+def test_e15_4b_t07_it_leaves_the_queue_when_its_build_starts(h: Harness) -> None:
+    h.put_state("BUILDING")
+    h.put_stage("build_manifest")  # the build's run mirror is RUNNING
+    [row] = BuildsResponse.model_validate(h.builds().json()).sub_skills
+    assert row.stage.value == "build_manifest"
+
+
+def test_e15_4b_t08_a_rebuild_waits_in_the_queue_behind_its_finished_run(h: Harness) -> None:
+    h.put_stage("wait_retry")
+    with h.sessions() as s:
+        run = s.query(TemporalRun).one()
+        run.state = "COMPLETED"  # last build's run ended; the rebuild is not started yet
+        s.commit()
+    h.put_state("BUILDING")
+    [row] = BuildsResponse.model_validate(h.builds().json()).sub_skills
+    assert row.stage.value == "queued"

@@ -214,3 +214,112 @@ def test_wg39_t08_cross_tenant_and_unassigned_are_404(h: Harness) -> None:
 
 def test_wg39_t09_a_request_without_a_valid_token_is_refused(h: Harness) -> None:
     assert h.timeline("bad").status_code == 401
+
+
+# --- #1012 (E15.4b): gate and testing stage timings --------------------------------------------
+
+LATER = datetime.now(UTC) + timedelta(minutes=10)  # after the code attempt a test writes "now"
+
+
+def put_gate_at(h: Harness, gate: str, status: str, minute: int, attempt: int = 0) -> None:
+    from sbam_api.manifests.models import GateResultRow
+
+    with h.sessions() as s:
+        s.add(
+            GateResultRow(
+                id=uuid7(),
+                tenant_id=TENANT_A,
+                project_id=uuid.UUID(h.project),
+                sub_skill_id=h.sub,
+                gate=gate,
+                status=status,
+                findings=[],
+                build_no=1,
+                cycle=0,
+                attempt=attempt,
+                created_at=LATER + timedelta(minutes=minute),
+            )
+        )
+        s.commit()
+
+
+def test_e15_4b_t01_passed_gates_have_start_and_end_timestamps(h: Harness) -> None:
+    h.put_state("TESTING")
+    h.put_build_run(1)
+    h.attempt(0, None)
+    for minute, gate in ((1, "AST_SYNTAX"), (2, "AST_IMPORTS"), (3, "RUFF"), (4, "MYPY")):
+        put_gate_at(h, gate, "PASSED", minute)
+    put_gate_at(h, "IMPORT_RESOLUTION", "PASSED", 5)
+    put_gate_at(h, "MCP_COMPLIANCE", "PASSED", 6)
+    row = h.one()
+    by = {t.stage.value: t for t in row.stages}
+    assert list(by) == ["ast_gate", "static_gate", "import_gate", "compliance_gates"]
+    assert by["ast_gate"].finished_at == LATER + timedelta(minutes=2)  # its last result
+    assert by["static_gate"].started_at == by["ast_gate"].finished_at  # chained
+    assert by["static_gate"].finished_at == LATER + timedelta(minutes=4)
+    assert by["compliance_gates"].finished_at == LATER + timedelta(minutes=6)
+    attempt = next(s for s in row.steps if s.kind is StepKind.CODE_ATTEMPT)
+    assert by["ast_gate"].started_at == attempt.started_at  # the first stage starts at assembly
+    assert all(t.status.value == "OK" and t.started_at <= t.finished_at for t in row.stages)  # type: ignore[operator]
+
+
+def test_e15_4b_t02_a_failed_gate_marks_its_stage_failed(h: Harness) -> None:
+    h.put_state("NEEDS_FDE_REVIEW")
+    h.put_build_run(1)
+    h.attempt(0, None)
+    put_gate_at(h, "AST_SYNTAX", "PASSED", 1)
+    put_gate_at(h, "RUFF", "FAILED", 2)
+    stages = {t.stage.value: t.status.value for t in h.one().stages}
+    assert stages == {"ast_gate": "OK", "static_gate": "FAILED"}
+
+
+def test_e15_4b_t03_testing_runs_from_tests_started_to_its_run(h: Harness) -> None:
+    from sbam_api.testruns.models import TestRunRow
+
+    h.put_state("TESTING")
+    h.put_build_run(1)
+    h.attempt(0, None)
+    h.put_audit("tests_started", "BUILDING", "TESTING", 20)
+    h.put_audit("tests_passed", "TESTING", "CERTIFIED", 30)
+    with h.sessions() as s:
+        from sbam_api.builds.models import CodeAttempt
+        from sqlalchemy import select
+
+        att = s.scalars(select(CodeAttempt)).one()
+        s.add(
+            TestRunRow(
+                id=uuid7(),
+                tenant_id=TENANT_A,
+                project_id=uuid.UUID(h.project),
+                sub_skill_id=h.sub,
+                code_attempt_id=att.id,
+                sandbox_run_id=uuid7(),
+                suite_sha256="a" * 64,
+                state="PASS",
+                total=1,
+                passed=1,
+                failed=0,
+                results=[],
+                created_by="test",
+                created_at=T0 + timedelta(minutes=29),
+            )
+        )
+        s.commit()
+    [timing] = [t for t in h.one().stages if t.stage.value == "run_sandbox_tests"]
+    assert timing.started_at == T0 + timedelta(minutes=20)
+    assert timing.finished_at == T0 + timedelta(minutes=29) and timing.status.value == "OK"
+
+
+def test_e15_4b_t04_a_testing_run_in_progress_has_no_end(h: Harness) -> None:
+    h.put_state("TESTING")
+    h.put_build_run(1)
+    h.put_audit("tests_started", "BUILDING", "TESTING", 20)
+    [timing] = h.one().stages
+    assert timing.stage.value == "run_sandbox_tests" and timing.finished_at is None
+    assert timing.status.value == "RUNNING"
+
+
+def test_e15_4b_t05_a_build_without_gates_has_no_stage_timings(h: Harness) -> None:
+    h.put_state("BUILDING")
+    h.put_build_run(1)
+    assert h.one().stages == []

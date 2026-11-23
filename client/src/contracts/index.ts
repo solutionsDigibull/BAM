@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:c7ab091451735fb4e03ddc56e93654a2e6a664bde91e2e1e48a9974a1747616c
+// source-sha256:ee7dd2472d7f94e8651698a12a251bdf231d6d68bb6da23c8743f497a85b6f7b
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -164,6 +164,7 @@ export type AgentState = "PENDING" | "BUILDING" | "CERTIFIED" | "FROZEN";
  * via the `definition` "BuildStage".
  */
 export type BuildStage =
+  | "queued"
   | "choose_repo"
   | "build_manifest"
   | "check_libraries"
@@ -1658,6 +1659,7 @@ export interface SubSkillTimeline {
   cost_usd?: string;
   failure?: TimelineFailure | null;
   steps?: TimelineStep[];
+  stages?: StageTiming[];
 }
 /**
  * Why the build is parked or failed: the last transition's event and the failing gates.
@@ -1709,6 +1711,23 @@ export interface TimelineStep {
    */
   cost_usd?: string;
   findings?: TimelineFinding[];
+}
+/**
+ * #1012: when one gate stage (or the sandbox testing stage) of a build attempt ran, passed
+ * ones included. `finished_at` is when its last result was written; `started_at` is when the
+ * stage before it finished (the code attempt for the first gate stage, the `tests_started`
+ * transition for TESTING). A stage still running has no `finished_at`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "StageTiming".
+ */
+export interface StageTiming {
+  stage: BuildStage;
+  cycle?: number;
+  attempt?: number;
+  started_at: string;
+  finished_at?: string | null;
+  status: StepStatus;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema

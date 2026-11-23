@@ -78,6 +78,7 @@
     "BuildStage": {
       "description": "Where a build is, for the `build_status` query (the activities' names, TD §13.2).",
       "enum": [
+        "queued",
         "choose_repo",
         "build_manifest",
         "check_libraries",

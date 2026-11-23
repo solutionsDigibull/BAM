@@ -18,6 +18,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from sbam_contracts._jsonschema import contract_schema
+from sbam_contracts.build import BuildStage
 from sbam_contracts.build_dashboard import GateName
 from sbam_contracts.state_machines import SubSkillState, WorkflowState
 
@@ -72,6 +73,22 @@ class TimelineStep(BaseModel):
     findings: list[TimelineFinding] = Field(default_factory=list)
 
 
+class StageTiming(BaseModel):
+    """#1012: when one gate stage (or the sandbox testing stage) of a build attempt ran, passed
+    ones included. `finished_at` is when its last result was written; `started_at` is when the
+    stage before it finished (the code attempt for the first gate stage, the `tests_started`
+    transition for TESTING). A stage still running has no `finished_at`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stage: BuildStage  # ast_gate, static_gate, import_gate, compliance_gates, run_sandbox_tests
+    cycle: Annotated[int, Field(ge=0)] = 0
+    attempt: Annotated[int, Field(ge=0)] = 0
+    started_at: datetime
+    finished_at: datetime | None = None
+    status: StepStatus  # FAILED when one of its gates failed, RUNNING while open, else OK
+
+
 class TimelineFailure(BaseModel):
     """Why the build is parked or failed: the last transition's event and the failing gates."""
 
@@ -103,6 +120,7 @@ class SubSkillTimeline(BaseModel):
     cost_usd: Money = "0.0000"
     failure: TimelineFailure | None = None
     steps: list[TimelineStep] = Field(default_factory=list)
+    stages: list[StageTiming] = Field(default_factory=list)  # #1012: gate and testing timings
 
 
 class BuildTimelineResponse(BaseModel):

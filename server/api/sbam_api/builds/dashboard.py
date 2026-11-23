@@ -22,7 +22,7 @@ from sbam_contracts.build_dashboard import (
     WaitingFor,
 )
 from sbam_contracts.promptfoo import LoopTestsBadge
-from sbam_contracts.runs import SubjectType
+from sbam_contracts.runs import TERMINAL_STATES, SubjectType
 from sbam_contracts.state_machines import SubSkillState, WorkflowState
 from sqlalchemy.orm import Session
 
@@ -59,11 +59,15 @@ RUNNING_GATE = {
 }
 
 
-def _stage(state: str, mirrored: str | None) -> BuildStage:
+def _stage(state: str, mirrored: str | None, run_state: str | None = None) -> BuildStage:
     if state in DONE:
         return BuildStage.DONE
     if state in WAITING:
         return BuildStage.WAIT_RETRY
+    if state == SubSkillState.BUILDING and (run_state is None or run_state in TERMINAL_STATES):
+        # #1012: `generate` moved it to BUILDING, but the scheduler has not started its build (no
+        # running build for it yet): it waits for one of the `max_parallel` slots.
+        return BuildStage.QUEUED
     try:
         return BuildStage(mirrored) if mirrored else BuildStage.BUILD_MANIFEST
     except ValueError:  # a stage name this version does not know
@@ -139,7 +143,7 @@ def _row(
     waiting: WaitingFor | None = None,
 ) -> BuildRow:
     state = SubSkillState(sub.state)
-    stage = _stage(sub.state, run.current_stage if run else None)
+    stage = _stage(sub.state, run.current_stage if run else None, run.state if run else None)
     if waiting is not None:  # #931: parked on the FDE's answer, not building
         stage = BuildStage.WAIT_REPO
     running = RUNNING_GATE.get(stage)
