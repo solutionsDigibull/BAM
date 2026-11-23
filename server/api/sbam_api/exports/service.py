@@ -38,7 +38,6 @@ from sbam_api.temporal.repository import TemporalRunRepository, to_run
 from sbam_api.temporal.service import StartSpec, start_run
 from sbam_api.versioning.models import WorkflowVersionRow
 from sbam_api.versioning.repository import WorkflowVersionRepository
-from sbam_api.versioning.service import not_frozen
 from sbam_api.workflows.repository import WorkflowRepository
 
 ENTITY: Final = "workflow"
@@ -61,6 +60,16 @@ def require_uuid_key(key: str) -> str:
         ) from None
 
 
+def not_exportable(version: str, state: str) -> ApiError:
+    """409 for a version that is not frozen (#993): its own words, not the patch route's."""
+    return ApiError(
+        409,
+        ErrorCode.NOT_FROZEN,
+        "Not frozen",
+        f"Version {version} is {state}; only a frozen version can be exported.",
+    )
+
+
 def frozen_version(
     session: Session, ctx: TenantContext, workflow_id: uuid.UUID, version: str
 ) -> WorkflowVersionRow:
@@ -73,7 +82,7 @@ def frozen_version(
         if row.version == version:
             return row
     if workflow.version == version:
-        raise not_frozen(f"Version {version}", workflow.state)
+        raise not_exportable(version, workflow.state)
     raise not_found()
 
 

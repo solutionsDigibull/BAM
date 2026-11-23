@@ -247,6 +247,9 @@ def test_e14_5_t02_a_certified_version_that_is_not_frozen_is_409(
         s.commit()
     res = h.call("POST", url(h, "1.0.1"), h.fde(), headers={"Idempotency-Key": KEY})
     assert res.status_code == 409 and res.json()["code"] == "NOT_FROZEN"
+    # #993: the detail is about exporting, not the patch route's "start a new patch version"
+    detail = res.json()["detail"]
+    assert detail == "Version 1.0.1 is CERTIFIED; only a frozen version can be exported."
     assert client.started == []
     unknown = h.call("POST", url(h, "7.0.0"), h.fde(), headers={"Idempotency-Key": KEY})
     assert unknown.status_code == 404
