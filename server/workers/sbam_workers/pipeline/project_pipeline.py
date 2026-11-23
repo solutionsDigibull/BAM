@@ -753,6 +753,8 @@ class ProjectPipeline:
         self.done = set(resume.certified)
         self.blocked = set(resume.blocked)
         self.build_plan = resume.build_plan
+        # #872: a PATCH run resumes at BUILD_SCHEMA_SQL with the Sub-Skills to build already chosen.
+        self.generate = self.generate or resume.generate
 
     # --- state, notifications, mirror ------------------------------------------------------------
 

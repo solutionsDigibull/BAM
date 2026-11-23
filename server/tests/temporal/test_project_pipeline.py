@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 from pipeline_db import (
     PROJECT_ROW,
+    WORKFLOW_ROW,
     actions,
     mirror_row,
     new_project,
@@ -50,6 +51,7 @@ from sbam_contracts.pipeline import (
     PipelineStage,
     PipelineStatus,
     RebuildSubSkills,
+    ResumeState,
     SowApproved,
     SowGenerateInput,
     StageRef,
@@ -564,6 +566,67 @@ def test_e10_1_t04_duplicate_generate_builds_once() -> None:
 
     run(scenario)
     assert len(builds) == 4 and len(set(builds)) == 4  # each Sub-Skill built once
+
+
+def test_wg30_t03_a_patch_run_resumes_at_the_build_and_builds_only_the_noted_sub_skill() -> None:
+    """#872: after a frozen first version, a run resumed at BUILD_SCHEMA_SQL with the noted
+    Sub-Skill chosen (as POST W/request-change/new-version starts it) builds that one only, then
+    certifies and freezes the Workflow again; the next Commit replaces Staging (#766)."""
+    builds: list[uuid.UUID] = []
+
+    @activity.defn(name="build_manifest")  # the first stage of every SubSkillBuild (#107)
+    async def counting_build(inp: BuildStageInput) -> IdResult:
+        builds.append(inp.sub_skill_id)
+        return IdResult(id=uuid.uuid4())
+
+    async def scenario(sessions: sessionmaker[Session]) -> tuple[uuid.UUID, PipelineStatus]:
+        project = new_project(sessions, TENANT)
+        async with environment({"build_manifest": counting_build}) as env:
+            handle = await start(env, sessions, project)
+            await until(handle, PipelineStage.WAIT_SOW_APPROVAL)
+            await approve(handle)
+            await until(handle, PipelineStage.WAIT_GENERATE)
+            await generate(handle)
+            first = await finish(handle)
+            subs = list(dict.fromkeys(builds))
+            noted, untouched = subs[0], subs[1:]
+            builds.clear()
+            [wf] = workflow_rows(sessions, project)
+            with sessions() as s:  # what the route's transitions leave: the Workflow is BUILDING
+                row = s.get(WORKFLOW_ROW, wf.id)
+                row.state = "BUILDING"
+                s.commit()
+            patch = await start(
+                env,
+                sessions,
+                project,
+                resume=ResumeState(
+                    stage=PipelineStage.BUILD_SCHEMA_SQL,
+                    workflow_id=first.workflow_id,
+                    sub_skill_ids=subs,
+                    certified=untouched,
+                    generate=Generate(sub_skill_ids=[noted], idempotency_key="k", actor_id=FDE),
+                ),
+            )
+            status = await finish(patch)
+            assert builds == [noted]
+            return wf.id, status
+
+    sessions_holder: dict[str, Any] = {}
+
+    def wrapped(sessions: sessionmaker[Session]) -> Coroutine[Any, Any, Any]:
+        sessions_holder["s"] = sessions
+        return scenario(sessions)
+
+    wf_id, status = run(wrapped)
+    sessions = sessions_holder["s"]
+    assert status.stage is PipelineStage.DONE and status.sub_skills_done == status.sub_skills_total
+    assert state_of(sessions, WORKFLOW_ROW, wf_id) == "FROZEN"
+    assert actions(sessions, "workflow", wf_id)[-3:] == [
+        "all_sub_skills_certified",
+        "workflow_certified",
+        "freeze",
+    ]
 
 
 # --- T05: worker crash ---------------------------------------------------------------------------

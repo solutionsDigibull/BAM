@@ -1380,6 +1380,18 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "404 NOT_FOUND"
 
+  # #872: a PATCH version from the QUEUED notes. The seeded Workflow is not FROZEN, so the
+  # assigned FDE reaches the handler and gets 409 NOT_FROZEN; nothing is changed or started.
+  request_change_new_version_api_v1_projects__project_id__workflows__workflow_id__request_change_new_version_post:
+    request:
+      method: POST
+      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/request-change/new-version
+      params: {project_id: "@project_a", workflow_id: "@workflow_a"}
+      headers: {idempotency-key: "rbac-request-change-new-version-0001"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "409 NOT_FROZEN"
+
   commit_status_api_v1_projects__project_id__workflows__workflow_id__commit_get:
     request:
       method: GET

@@ -100,6 +100,38 @@ def record_outcome(
     return status
 
 
+def record_patch_outcome(
+    session: Session,
+    *,
+    tenant_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    note_id: uuid.UUID,
+    version: str,
+    actor_id: str,
+    correlation_id: str,
+) -> None:
+    """A QUEUED note taken into PATCH `version` (#872): REBUILDING, so the coder gets its text as
+    data. A second outcome row with its own key; `notes_of` shows the newest one."""
+    key = f"{OUTCOME_KEY}{note_id}:patch"
+    if find_by_key(session, tenant_id, ENTITY, str(workflow_id), key) is not None:
+        return
+    record(
+        session,
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        action=OUTCOME,
+        entity_type=ENTITY,
+        entity_id=str(workflow_id),
+        correlation_id=correlation_id,
+        after={
+            "note_id": str(note_id),
+            "status": ChangeNoteStatus.REBUILDING.value,
+            "reason": f"Rebuilding in version {version}",
+        },
+        idempotency_key=key,
+    )
+
+
 def notes_of(
     session: Session, tenant_id: uuid.UUID, workflow_id: uuid.UUID, version: str
 ) -> list[ChangeNote]:

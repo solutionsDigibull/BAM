@@ -97,6 +97,9 @@ class ResumeState(_Dto):
     )  # in needs_review: an upstream never certified
     build_plan: BuildPlan | None = None
     refs: dict[str, UUID] = Field(default_factory=dict)  # stage results, e.g. knowledge, okf
+    # #872: a run that resumes at a build stage without waiting for Generate (a PATCH version
+    # opened from queued Request-change notes) carries the selection the build stage reads.
+    generate: "Generate | None" = None
 
 
 class PipelineInput(RunInput):
@@ -115,6 +118,9 @@ class Generate(_Dto):
     sub_skill_ids: list[UUID] = Field(default_factory=list)  # empty = all Sub-Skills
     idempotency_key: Annotated[str, Field(min_length=1, max_length=200)]
     actor_id: ActorId
+
+
+ResumeState.model_rebuild()
 
 
 class RebuildSubSkills(_Dto):
