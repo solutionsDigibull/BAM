@@ -26,7 +26,8 @@
   "sbam-testgen": {
     "use": "Test scenarios + data (TestSuiteSpec)",
     "primary": "openai/gpt-4o-mini",
-    "fallback": "openai/gpt-4o"
+    "fallback": "openai/gpt-4o",
+    "mock": "testgen"
   },
   "sbam-corrector": {
     "use": "Correction (CorrectionPatch)",

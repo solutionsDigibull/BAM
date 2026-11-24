@@ -49,6 +49,10 @@ Cognee's aliases (E5.7, #259) are marked in `aliases.json` and need no recorded 
                           compare with and append the handoff row (no deny-listed import, loop or call), a
                           `CREATE TABLE` per requested table, plain UI text from the Sub-Skills' own
                           instructions. Any other prompt_id on this alias needs a fixture.
+    "mock": "testgen"     (`sbam-testgen`, #914) an unseen `testgen` prompt is answered with three cases built from
+                          the input schema in it: every input filled (PASS_FIRST), an empty text input
+                          (ESCALATION) and a long text (EDGE), to match the bodies of the `codegen` mode. A
+                          schema with no text input cannot escalate and needs a fixture.
 The scenarios apply to all of them.
 """
 
@@ -173,6 +177,7 @@ class Mock:
         sow: frozenset[str] = frozenset(),
         isatvon: frozenset[str] = frozenset(),
         codegen: frozenset[str] = frozenset(),
+        testgen: frozenset[str] = frozenset(),
     ):
         self.fixtures = fixtures
         self.aliases = aliases
@@ -183,6 +188,7 @@ class Mock:
         self.sow = sow  # unseen inputs get a SowDocument citing the prompt's chunks
         self.isatvon = isatvon  # unseen ISATVON prompts are answered from the SOW data in them
         self.codegen = codegen  # unseen build prompts are answered from the Sub-Skill data in them
+        self.testgen = testgen  # unseen test-data prompts are answered from the input schema in them
         self.scenarios: dict[str, str] = {}
         self.calls: list[dict[str, str]] = []
         self.timeout_s = float(os.environ.get("LLM_MOCK_TIMEOUT_S", "65"))
@@ -190,8 +196,10 @@ class Mock:
 
     def derives(self, alias: str, prompt_id: str) -> bool:
         """True when an unseen prompt of this alias and prompt id is answered from the data in it."""
-        return (alias in self.isatvon and prompt_id in ISATVON_PROMPTS) or (
-            alias in self.codegen and prompt_id in CODEGEN_PROMPTS
+        return (
+            (alias in self.isatvon and prompt_id in ISATVON_PROMPTS)
+            or (alias in self.codegen and prompt_id in CODEGEN_PROMPTS)
+            or (alias in self.testgen and prompt_id in TESTGEN_PROMPTS)
         )
 
     def reset(self) -> None:
@@ -284,6 +292,8 @@ class Mock:
                     isatvon_answer(prompt_id, messages)
                     if alias in self.isatvon
                     else codegen_answer(prompt_id, messages)
+                    if alias in self.codegen
+                    else testgen_answer_text(prompt_id, messages)
                 )
                 if built is None:  # the prompt holds no SOW data to derive an answer from
                     return error(
@@ -930,6 +940,66 @@ def ui_copy_answer(blocks: dict[str, str]) -> dict[str, Any] | None:
     return {"sub_skills": subs, "review_notes": notes}
 
 
+# --- sbam-testgen (#914): test cases derived from the Sub-Skill's input schema ----------------------------
+
+TESTGEN_PROMPTS = ("testgen",)
+SAMPLES = {"integer": 1, "number": 1.5, "boolean": True, "array": [], "object": {}}
+
+
+def sample_value(name: str, spec: Any, text: str) -> Any:
+    kind = spec.get("type") if isinstance(spec, dict) else None
+    if isinstance(kind, list):
+        kind = next((k for k in kind if k != "null"), None)
+    return text if kind in (None, "string") else SAMPLES.get(str(kind), text)
+
+
+def testgen_answer(prompt_id: str, messages: list[Any]) -> dict[str, Any] | None:
+    """Three cases the generated bodies of the `codegen` mode behave to: every input filled passes on the
+    first pass (PASS_FIRST), an empty text input fails every pass and escalates (ESCALATION), and a long
+    text is a boundary that still passes (EDGE). No seed SQL: the Sub-Skill reads no fresh state."""
+    blocks = data_blocks(messages)
+    schema = json_block(blocks, "input_schema")
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(props, dict) or not props:
+        return None
+    required = [str(n) for n in schema.get("required") or props]
+    texts = [
+        n for n in required if n in props and props[n].get("type", "string") in ("string", None)
+    ]
+    if not texts:  # nothing an empty value can fail: no ESCALATION case can be written
+        return None
+
+    def case(name: str, kind: str, terminal: str, text: str, empty: bool = False) -> dict[str, Any]:
+        values = {
+            n: ("" if empty and n in texts else sample_value(n, props[n], text))
+            for n in required
+            if n in props
+        }
+        return {
+            "name": name,
+            "kind": kind,
+            "input": values,
+            "initial_state": [],
+            "state_script": [],
+            "expected_terminal": terminal,
+            "expected_output": None,
+            "assertions": [],
+        }
+
+    return {
+        "cases": [
+            case("Every input filled passes", "PASS_FIRST", "SUCCESS", "sample"),
+            case("An empty input escalates", "ESCALATION", "ESCALATED", "sample", empty=True),
+            case("A long input still passes", "EDGE", "SUCCESS", "long " * 40),
+        ]
+    }
+
+
+def testgen_answer_text(prompt_id: str, messages: list[Any]) -> str | None:
+    answer = testgen_answer(prompt_id, messages)
+    return None if answer is None else dump(answer)
+
+
 def generated_answer(body: dict[str, Any]) -> str:
     """A schema-valid answer for an unseen input (Cognee's `sbam-knowledge`)."""
     messages = [m for m in body.get("messages") or [] if isinstance(m, dict)]
@@ -1168,6 +1238,7 @@ def build(fixtures_dir: Path, aliases_file: Path) -> Mock:
         sow=frozenset(a for a, s in specs.items() if s.get("mock") == "sow"),
         isatvon=frozenset(a for a, s in specs.items() if s.get("mock") == "isatvon"),
         codegen=frozenset(a for a, s in specs.items() if s.get("mock") == "codegen"),
+        testgen=frozenset(a for a, s in specs.items() if s.get("mock") == "testgen"),
     )
 
 

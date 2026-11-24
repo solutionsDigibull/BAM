@@ -61,6 +61,8 @@ test fails when they drift (`--check`).
   - `"mock": "codegen"` (`sbam-codegen`): `codegen-bodies` gives bodies that return what the loop's gates compare with
     and append the handoff row, `schema-ddl` a `CREATE TABLE` per requested table, `ui-copy` plain text from the
     Sub-Skills' own instructions.
+  - `"mock": "testgen"` (`sbam-testgen`): three cases from the input schema (all inputs filled, an empty text
+    input that escalates, a long text), matching the bodies of the `codegen` mode.
 - `sbam-sow`, `sbam-isatvon` and `sbam-ocr` fixtures are real (the first two validate against `SowDocument` and
   `SubSkill`). `sbam-codegen`, `sbam-testgen` and `sbam-corrector` use a placeholder shape because their output
   contracts are not in `server/contracts` yet. Replace them when the contracts land.
