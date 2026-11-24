@@ -119,7 +119,7 @@ def builds(
     ui_bundle = GateResultRepository(session, ctx).latest_workflow_gate(
         workflow_id, GateName.UI_BUNDLE.value
     )
-    blocked = {s.id: s.updated_at for s in subs if s.state == SubSkillState.TESTING_BLOCKED}
+    blocked = {s.id for s in subs if s.state == SubSkillState.TESTING_BLOCKED}
     badges = testruns.loop_tests_badges(session, ctx, [s.id for s in subs], blocked)
     waiting = waiting_for(session, ctx, project_id, workflow_id, subs)
     rows = [

@@ -318,8 +318,10 @@ def test_127_a_run_older_than_the_block_does_not_hide_it(h: Harness) -> None:
     assert h.grid()[h.sub].loop_tests == _badge(TestRunState.BLOCKED, 3, 3)
 
 
-def test_127_a_run_newer_than_the_block_wins(h: Harness) -> None:
+def test_127_leaving_testing_blocked_shows_the_run_badge_again(h: Harness) -> None:
     h.put_state("TESTING_BLOCKED")
+    assert h.grid()[h.sub].loop_tests == _badge(TestRunState.BLOCKED, 0, 0)
+    h.put_state("TESTING")  # the retry moved it on, and its run stored a verdict
     h.put_run("FAIL", 1, 3)
     assert h.grid()[h.sub].loop_tests == _badge(TestRunState.FAIL, 1, 3)
 
