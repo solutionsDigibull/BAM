@@ -6,15 +6,15 @@ Live Compose stack, like test_433_runtime_role.py (whose engines and env handlin
 import uuid
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from .test_433_runtime_role import _denied, app, owner  # noqa: F401 - app, owner are fixtures
 
 pytestmark = pytest.mark.integration
 
 
-def _audit_row(c: object, audit_id: uuid.UUID) -> None:
-    c.execute(  # type: ignore[attr-defined]
+def _audit_row(c: Connection, audit_id: uuid.UUID) -> None:
+    c.execute(
         text(
             "INSERT INTO sbam.audit_log (id, actor_id, action, entity_type, correlation_id) "
             "VALUES (:a, 'SYSTEM', 't433', 't433', 'c')"
