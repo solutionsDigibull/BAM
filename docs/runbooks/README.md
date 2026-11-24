@@ -1,6 +1,6 @@
 # Runbooks
 
-Operational procedures, written by issue E16.6. Planned runbooks: stuck Temporal workflow · CubeSandbox host down · OpenRouter/LLM outage · ClamAV signature failure · disk full · restore from backup · rollback a deployment.
+Operational procedures (issue E16.6 and earlier issues). The stuck Temporal workflow, OpenRouter outage, ClamAV failure and disk full runbooks below are written and not yet drilled; the UAT scripts and the readiness checklist are in [`docs/uat`](../uat/readiness-checklist.md).
 
 - [Prerequisites: access and hosts](prerequisites.md) (E0.14): GHCR, OpenRouter key, KVM host, dev VM, Netbird, plus the team access checklist.
 - [Deploy and roll back a release](deploy.md) (E16.4): `scripts/deploy.sh`, the release folders and log, the rollback drill.
@@ -16,3 +16,12 @@ Operational procedures, written by issue E16.6. Planned runbooks: stuck Temporal
 
 Runbook structure: **Symptoms** · **Impact** · **Diagnosis** (commands, dashboards) · **Fix** · **Verification** · **Escalation**.
 - [A Sub-Skill ended in BUILD_ERROR](builds-recovery.md) (WG-38): the registry preflight, the readiness line, recovering without a new project or a second paid run.
+
+## Added by E16.6 (#145), written and not yet drilled
+
+- [A Temporal workflow is stuck](temporal-stuck-workflow.md): alerts, finding the run and the queue's pollers, the CLI through `temporal-namespace`, restart, product recovery, signal, terminate.
+- [OpenRouter or the model gateway is down](openrouter-outage.md): Bifrost and the alias fallbacks, telling an outage from a key, rate or configuration problem, what is not lost.
+- [ClamAV is down or its signatures are stale](clamav-failure.md): the fail-safe scan (`SCAN_FAILED`), refreshing signatures, Retry of the documents.
+- [The disk is full](disk-full.md): where data lives, safe ways to free space, the expansion step left open.
+- UAT scripts: [Admin](../uat/admin-uat.md) and [FDE, including Commit and Staging](../uat/fde-uat.md). Readiness: [go-live checklist](../uat/readiness-checklist.md).
+- Existing pages that cover the rest of the E16.6 list: sandbox host down ([sandbox-host.md](sandbox-host.md)), restore ([backup-restore.md](backup-restore.md), [restore-drill.md](restore-drill.md)), rollback ([deploy.md](deploy.md)), Staging and Commit ([staging-runtime.md](staging-runtime.md)).
