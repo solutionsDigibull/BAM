@@ -63,6 +63,10 @@ test fails when they drift (`--check`).
     Sub-Skills' own instructions.
   - `"mock": "testgen"` (`sbam-testgen`): three cases from the input schema (all inputs filled, an empty text
     input that escalates, a long text), matching the bodies of the `codegen` mode.
+  - `"mock": "corrector"` (`sbam-corrector`, `correct-code`): the bodies of the `codegen` mode for the Sub-Skill in the
+    prompt; `"mock": "reviewer"` (`sbam-reviewer`): a pass with no finding; `"mock": "relevance"` (`sbam-relevance`):
+    HIGH, MEDIUM or LOW by the share of the goal's words the document holds. `sbam-repo-scout` and the `change-note`
+    prompt are not on the default build path and still need fixtures.
 - `sbam-sow`, `sbam-isatvon` and `sbam-ocr` fixtures are real (the first two validate against `SowDocument` and
   `SubSkill`). `sbam-codegen`, `sbam-testgen` and `sbam-corrector` use a placeholder shape because their output
   contracts are not in `server/contracts` yet. Replace them when the contracts land.

@@ -53,6 +53,11 @@ Cognee's aliases (E5.7, #259) are marked in `aliases.json` and need no recorded 
                           the input schema in it: every input filled (PASS_FIRST), an empty text input
                           (ESCALATION) and a long text (EDGE), to match the bodies of the `codegen` mode. A
                           schema with no text input cannot escalate and needs a fixture.
+    "mock": "corrector"   (`sbam-corrector`, #914) an unseen `correct-code` prompt is answered with the bodies the
+                          `codegen` mode writes for the Sub-Skill in its `isatvon` block (no ISATVON patch).
+    "mock": "reviewer"    (`sbam-reviewer`, #914) an unseen `review-diff` prompt passes with no finding.
+    "mock": "relevance"   (`sbam-relevance`, #914) an unseen `score-relevance` prompt is scored by the share of
+                          the goal's words the document holds (HIGH, MEDIUM or LOW within its band).
 The scenarios apply to all of them.
 """
 
@@ -175,9 +180,7 @@ class Mock:
         ocr: frozenset[str] = frozenset(),
         rubric: frozenset[str] = frozenset(),
         sow: frozenset[str] = frozenset(),
-        isatvon: frozenset[str] = frozenset(),
-        codegen: frozenset[str] = frozenset(),
-        testgen: frozenset[str] = frozenset(),
+        derived: dict[str, str] | None = None,
     ):
         self.fixtures = fixtures
         self.aliases = aliases
@@ -186,9 +189,8 @@ class Mock:
         self.ocr = ocr  # unseen inputs get a page of mock text for the page asked for
         self.rubric = rubric  # unseen inputs get Promptfoo's grading JSON
         self.sow = sow  # unseen inputs get a SowDocument citing the prompt's chunks
-        self.isatvon = isatvon  # unseen ISATVON prompts are answered from the SOW data in them
-        self.codegen = codegen  # unseen build prompts are answered from the Sub-Skill data in them
-        self.testgen = testgen  # unseen test-data prompts are answered from the input schema in them
+        # alias -> mode (`DERIVED`): an unseen prompt of the mode's prompt ids is answered from the data in it
+        self.derived = dict(derived or {})
         self.scenarios: dict[str, str] = {}
         self.calls: list[dict[str, str]] = []
         self.timeout_s = float(os.environ.get("LLM_MOCK_TIMEOUT_S", "65"))
@@ -196,11 +198,8 @@ class Mock:
 
     def derives(self, alias: str, prompt_id: str) -> bool:
         """True when an unseen prompt of this alias and prompt id is answered from the data in it."""
-        return (
-            (alias in self.isatvon and prompt_id in ISATVON_PROMPTS)
-            or (alias in self.codegen and prompt_id in CODEGEN_PROMPTS)
-            or (alias in self.testgen and prompt_id in TESTGEN_PROMPTS)
-        )
+        mode = self.derived.get(alias)
+        return mode is not None and prompt_id in DERIVED[mode][0]
 
     def reset(self) -> None:
         with self._lock:
@@ -288,13 +287,7 @@ class Mock:
             elif alias in self.sow:
                 content = sow_answer(messages)
             elif self.derives(alias, prompt_id):
-                built = (
-                    isatvon_answer(prompt_id, messages)
-                    if alias in self.isatvon
-                    else codegen_answer(prompt_id, messages)
-                    if alias in self.codegen
-                    else testgen_answer_text(prompt_id, messages)
-                )
+                built = DERIVED[self.derived[alias]][1](prompt_id, messages)
                 if built is None:  # the prompt holds no SOW data to derive an answer from
                     return error(
                         422,
@@ -803,7 +796,12 @@ def codegen_bodies_answer(blocks: dict[str, str]) -> dict[str, Any] | None:
     if not isinstance(manifest, dict):
         return None
     gates = json_block(blocks, "loop_gates")
-    gates = gates if isinstance(gates, dict) else {}
+    return bodies_for(manifest, gates if isinstance(gates, dict) else {}, blocks)
+
+
+def bodies_for(
+    manifest: dict[str, Any], gates: dict[str, Any], blocks: dict[str, str]
+) -> dict[str, Any]:
     schema = gates.get("output_schema")
     schema = schema.get("properties", schema) if isinstance(schema, dict) else {}
     wanted = gate_values(gates)
@@ -998,6 +996,100 @@ def testgen_answer(prompt_id: str, messages: list[Any]) -> dict[str, Any] | None
 def testgen_answer_text(prompt_id: str, messages: list[Any]) -> str | None:
     answer = testgen_answer(prompt_id, messages)
     return None if answer is None else dump(answer)
+
+
+# --- sbam-corrector, sbam-reviewer, sbam-relevance (#914) --------------------------------------------------
+
+GATE_WORDS = frozenset({"AND", "OR", "NOT", "True", "False", "None", "is"})
+QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+
+
+def gate_names(text: Any) -> set[str]:
+    """The names of a gate expression (its quoted strings and its words of the grammar left out)."""
+    return {n for n in re.findall(r"[A-Za-z_]\w*", QUOTED.sub(" ", str(text or ""))) if n not in GATE_WORDS}
+
+
+def manifest_of(sub: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The manifest fields and the loop's gates the codegen mode reads, from a stored Sub-Skill."""
+    definition = sub.get("isatvon_definition")
+    if not isinstance(definition, dict):
+        return None
+    source, variables, outcome = (definition.get(k) or {} for k in ("s_source", "v_variables", "o_outcome"))
+    shape = outcome.get("json_schema")
+    if not isinstance(shape, dict) or not source.get("required_inputs"):
+        return None
+    shape = shape.get("properties", shape)
+    fresh = [str(n) for n in source.get("fresh_state_parameters") or []]
+    known = {*map(str, source["required_inputs"]), "max_iterations", *fresh}
+    known |= {str(p.get("name")) for p in variables.get("parameters") or [] if isinstance(p, dict)}
+    used = gate_names(variables.get("success_gate")) | gate_names(variables.get("escalation_condition"))
+    handoff = outcome.get("state_handoff_file") or {}
+    manifest = {
+        "inputs": [{"name": str(n)} for n in source["required_inputs"]],
+        "outputs": [{"name": str(n), "type": shape[n]} for n in sorted(shape)]
+        + [{"name": "state_handoff_id", "type": "string"}],
+        "gate_outputs": sorted(used - known),
+        "required_fields": handoff.get("required_fields") or [],
+        "fresh_state": fresh,
+    }
+    gates = {"success_gate": variables.get("success_gate"), "output_schema": shape}
+    return manifest, gates
+
+
+def corrector_answer(prompt_id: str, messages: list[Any]) -> str | None:
+    """The correction: the bodies the `codegen` mode writes for the Sub-Skill, and no ISATVON patch."""
+    blocks = data_blocks(messages)
+    sub = json_block(blocks, "isatvon")
+    built = manifest_of(sub) if isinstance(sub, dict) else None
+    if built is None:
+        return None
+    manifest, gates = built
+    return dump(
+        {
+            "isatvon_patch": None,
+            "bodies": bodies_for(manifest, gates, blocks),
+            "rationale": "Wrote both bodies again from the gates, inputs and handoff fields of the Sub-Skill.",
+        }
+    )
+
+
+def reviewer_answer(prompt_id: str, messages: list[Any]) -> str | None:
+    """A pass: the mock reads no code, so it finds nothing to report. The spec must be in the prompt."""
+    if not isinstance(json_block(data_blocks(messages), "spec"), dict):
+        return None
+    return dump({"verdict": "PASS", "findings": []})
+
+
+def relevance_answer(prompt_id: str, messages: list[Any]) -> str | None:
+    """Relevance by the share of the goal's words (four letters or more) the document holds."""
+    blocks = data_blocks(messages)
+    if "goal" not in blocks or "document" not in blocks:
+        return None
+    words = {w for w in WORD.findall(blocks["goal"].lower()) if len(w) >= 4}
+    held = {w for w in WORD.findall(blocks["document"].lower()) if len(w) >= 4}
+    if not blocks["document"].strip():
+        return dump({"level": "LOW", "score": 0, "reason": "The document has no text."})
+    shared = len(words & held)
+    share = shared / len(words) if words else 0.0
+    if share >= 0.5:
+        level, score = "HIGH", 67 + int(33 * min(share, 1.0))
+    elif share >= 0.2:
+        level, score = "MEDIUM", 34 + int(32 * share)
+    else:
+        level, score = "LOW", int(33 * share)
+    reason = f"The document holds {shared} of the {len(words)} key words of the goal."
+    return dump({"level": level, "score": score, "reason": reason})
+
+
+# mode -> (the prompt ids it answers, the function that answers an unseen prompt: text, or None)
+DERIVED: dict[str, tuple[tuple[str, ...], Any]] = {
+    "isatvon": (ISATVON_PROMPTS, isatvon_answer),
+    "codegen": (CODEGEN_PROMPTS, codegen_answer),
+    "testgen": (TESTGEN_PROMPTS, testgen_answer_text),
+    "corrector": (("correct-code",), corrector_answer),
+    "reviewer": (("review-diff",), reviewer_answer),
+    "relevance": (("score-relevance",), relevance_answer),
+}
 
 
 def generated_answer(body: dict[str, Any]) -> str:
@@ -1236,9 +1328,7 @@ def build(fixtures_dir: Path, aliases_file: Path) -> Mock:
         ocr=frozenset(a for a, s in specs.items() if s.get("mock") == "ocr"),
         rubric=frozenset(a for a, s in specs.items() if s.get("mock") == "rubric"),
         sow=frozenset(a for a, s in specs.items() if s.get("mock") == "sow"),
-        isatvon=frozenset(a for a, s in specs.items() if s.get("mock") == "isatvon"),
-        codegen=frozenset(a for a, s in specs.items() if s.get("mock") == "codegen"),
-        testgen=frozenset(a for a, s in specs.items() if s.get("mock") == "testgen"),
+        derived={a: s["mock"] for a, s in specs.items() if s.get("mock") in DERIVED},
     )
 
 
