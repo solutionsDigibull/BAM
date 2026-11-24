@@ -11,6 +11,7 @@ import {
   newProject,
   settled,
   signedIn,
+  startProcessing,
   uploadDocuments,
   USERS,
 } from "./stack";
@@ -87,7 +88,7 @@ test("walkthrough: admin -> FDE pipeline -> negatives", async ({ browser }) => {
     for (const p of ["tenants", "projects", "users", "masters", "registry", "srim-defaults"])
       await visit(admin, "admin-a", `/admin/${p}`, `admin-${p}`);
     await visit(fde, "fde-a", "/projects", "fde-projects");
-    await visit(fde, "fde-a", `/projects/${project}`, "fde-project-empty");
+    await visit(fde, "fde-a", `/projects/${project}/workbench`, "fde-workbench-empty");
     const docs = [
       fixture("documents/sample.md", "text/markdown"),
       fixture("documents/sample.txt", "text/plain"),
@@ -106,10 +107,9 @@ test("walkthrough: admin -> FDE pipeline -> negatives", async ({ browser }) => {
       ),
       shot: "",
     });
-    await visit(fde, "fde-a", `/projects/${project}/documents`, "fde-documents-parsed");
+    await visit(fde, "fde-a", `/projects/${project}/workbench`, "fde-workbench-parsed");
 
-    await fde.goto(`/projects/${project}`);
-    await fde.getByRole("button", { name: "Start processing" }).click();
+    await startProcessing(fde, project);
     let kStatus = "NONE";
     await expect
       .poll(
@@ -127,11 +127,10 @@ test("walkthrough: admin -> FDE pipeline -> negatives", async ({ browser }) => {
       .toBe(true)
       .catch(() => {});
     visited.push({ page: "knowledge status", status: kStatus, shot: "" });
-    await visit(fde, "fde-a", `/projects/${project}`, "fde-project-after-processing");
+    await visit(fde, "fde-a", `/projects/${project}/workbench`, "fde-workbench-after-processing");
     await visit(fde, "fde-a", `/projects/${project}/knowledge`, "fde-knowledge");
     await fde.waitForTimeout(20_000); // give the pipeline a moment past knowledge
-    await visit(fde, "fde-a", `/projects/${project}/sow`, "fde-sow");
-    await visit(fde, "fde-a", `/projects/${project}/workbench`, "fde-workbench");
+    await visit(fde, "fde-a", `/projects/${project}/workbench#/workbench/sow`, "fde-sow");
     const wf = await api<{ items?: { id: string }[] }>(
       fde,
       "GET",
@@ -145,7 +144,7 @@ test("walkthrough: admin -> FDE pipeline -> negatives", async ({ browser }) => {
         await visit(
           fde,
           "fde-a",
-          `/projects/${project}/workflows/${w}/${sub}`,
+          `/projects/${project}/workbench#/workbench/${sub === "isatvon" ? "skills" : sub}`,
           `fde-wf-${sub || "overview"}`,
         );
     else
@@ -159,7 +158,7 @@ test("walkthrough: admin -> FDE pipeline -> negatives", async ({ browser }) => {
     // negatives
     const fdeB = await signedIn(browser, "fde", USERS.fdeB);
     watch(fdeB, "fde-b");
-    await visit(fdeB, "fde-b", `/projects/${project}`, "neg-cross-tenant-project");
+    await visit(fdeB, "fde-b", `/projects/${project}/workbench`, "neg-cross-tenant-project");
     const xt = await fdeB.request.get(
       `${new URL(fdeB.url()).origin}/api/proxy/api/v1/projects/${project}`,
       { headers: { origin: new URL(fdeB.url()).origin } },

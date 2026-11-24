@@ -3,7 +3,16 @@ import { writeFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { api, archive, guard, newProject, signedIn, USERS } from "./stack";
+import {
+  api,
+  archive,
+  guard,
+  newProject,
+  signedIn,
+  startProcessing,
+  uploadDocuments,
+  USERS,
+} from "./stack";
 
 test.beforeAll(({ baseURL }) => guard(baseURL));
 
@@ -14,16 +23,14 @@ test("knowledge build is metered and traced; a tiny budget stops the SOW", async
   const project = await newProject(admin, "budget check", USERS.fdeA);
   const out: Record<string, unknown> = { project };
   try {
-    await fde.goto(`/projects/${project}/documents`);
-    await fde
-      .locator("input.uppy-Dashboard-input[type=file]")
-      .first()
-      .setInputFiles({
+    // Upload and start as the workbench does (the old Documents and Overview pages are gone, #716).
+    await uploadDocuments(fde, project, [
+      {
         name: "rfq-budget.md",
         mimeType: "text/markdown",
         buffer: Buffer.from("# RFQ\n\nRoute supplier quotes over 10,000 to a second approver.\n"),
-      });
-    await fde.getByRole("button", { name: "Upload 1 file" }).click();
+      },
+    ]);
     await expect
       .poll(
         async () =>
@@ -32,8 +39,7 @@ test("knowledge build is metered and traced; a tiny budget stops the SOW", async
         { timeout: 5 * 60_000, intervals: [5_000] },
       )
       .toBe("PARSED");
-    await fde.goto(`/projects/${project}`);
-    await fde.getByRole("button", { name: /Start processing/ }).click();
+    await startProcessing(fde, project);
     let state = "";
     await expect
       .poll(

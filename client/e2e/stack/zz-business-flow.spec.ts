@@ -4,7 +4,17 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { api, archive, guard, RUN, signedIn, USERS } from "./stack";
+import {
+  api,
+  archive,
+  guard,
+  openWorkbench,
+  RUN,
+  signedIn,
+  startProcessing,
+  uploadDocuments,
+  USERS,
+} from "./stack";
 
 const OUT = "walkthrough-out/flow";
 const MAILPIT = process.env.MAILPIT_URL ?? "http://127.0.0.1:8025";
@@ -297,8 +307,8 @@ test("business flow: admin project + invite + assign + project masters -> FDE ru
     await fdeA.context().close();
 
     // 6. The FDE runs the flow: upload one tiny RFQ, start processing
-    await fde.goto(`/projects/${project}/documents`);
-    await shot(fde, "fde-documents-empty");
+    await openWorkbench(fde, project); // the FDE's one screen; the old Documents page is gone (#716)
+    await shot(fde, "fde-workbench-empty");
     const rfq = [
       "# RFQ: quote approval",
       "",
@@ -310,15 +320,9 @@ test("business flow: admin project + invite + assign + project masters -> FDE ru
       "",
       "Out of scope: payments, supplier onboarding.",
     ].join("\n");
-    await fde
-      .locator("input.uppy-Dashboard-input[type=file]")
-      .first()
-      .setInputFiles({
-        name: "rfq-quote-approval.md",
-        mimeType: "text/markdown",
-        buffer: Buffer.from(rfq),
-      });
-    await fde.getByRole("button", { name: "Upload 1 file" }).click();
+    await uploadDocuments(fde, project, [
+      { name: "rfq-quote-approval.md", mimeType: "text/markdown", buffer: Buffer.from(rfq) },
+    ]);
     const parsed = await poll(
       async () =>
         (await raw(fde, "GET", `/projects/${project}/documents?limit=10`)).json?.items?.[0]?.state,
@@ -327,11 +331,11 @@ test("business flow: admin project + invite + assign + project masters -> FDE ru
       5_000,
     );
     check("6 upload ends PARSED", parsed === "PARSED", parsed);
-    await fde.goto(`/projects/${project}/documents`);
-    await shot(fde, "fde-documents-parsed");
+    await openWorkbench(fde, project);
+    await shot(fde, "fde-workbench-parsed");
 
-    await fde.goto(`/projects/${project}`);
-    await fde.getByRole("button", { name: /Start processing/ }).click();
+    await startProcessing(fde, project);
+    await openWorkbench(fde, project);
     await shot(fde, "fde-processing-started");
     const pipe = async () => (await raw(fde, "GET", `/projects/${project}/pipeline`)).json;
     check(
@@ -383,7 +387,7 @@ test("business flow: admin project + invite + assign + project masters -> FDE ru
     });
 
     if (versions.length > 0) {
-      await fde.goto(`/projects/${project}/sow`);
+      await fde.goto(`/projects/${project}/workbench#/workbench/sow`); // the Scope screen hosts the SOW screen
       await shot(fde, "fde-sow-draft");
       const approveBtn = fde.getByRole("button", { name: /^Approve$/ });
       await expect(approveBtn).toBeEnabled({ timeout: 10 * 60_000 });
@@ -403,7 +407,7 @@ test("business flow: admin project + invite + assign + project masters -> FDE ru
         wf.map((w: any) => `${w.id} ${w.state}`),
       );
       if (wf.length > 0) {
-        await fde.goto(`/projects/${project}/workflows/${wf[0].id}`);
+        await openWorkbench(fde, project); // Translate shows the workflow (the old workflow page redirects here)
         await shot(fde, "fde-workflow");
         // breakdown/build as far as the budget allows (no extra waiting beyond 20 min)
         const later = await poll(
@@ -413,7 +417,7 @@ test("business flow: admin project + invite + assign + project masters -> FDE ru
           20_000,
         );
         check("6 workflow progressed past breakdown", true, `${later?.state}`);
-        await fde.goto(`/projects/${project}/workflows/${wf[0].id}`);
+        await openWorkbench(fde, project); // Translate shows the workflow (the old workflow page redirects here)
         await shot(fde, "fde-workflow-later");
       }
     }
@@ -423,8 +427,8 @@ test("business flow: admin project + invite + assign + project masters -> FDE ru
       stage: final?.stage,
       error: final?.error,
     });
-    await fde.goto(`/projects/${project}`);
-    await shot(fde, "fde-overview-final");
+    await openWorkbench(fde, project);
+    await shot(fde, "fde-workbench-final");
     const notes = (await raw(fde, "GET", "/notifications?limit=50")).json?.items ?? [];
     check(
       "6 budget notifications (if any)",
