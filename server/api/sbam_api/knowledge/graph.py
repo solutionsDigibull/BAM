@@ -83,7 +83,8 @@ FINISHED = frozenset({KnowledgeVersionState.READY.value, KnowledgeVersionState.F
 
 
 def list_versions(session: Session, ctx: TenantContext) -> KnowledgeVersionList:
-    rows = sorted(KnowledgeVersionRepository(session, ctx).list(), key=lambda r: -r.version)
+    versions = KnowledgeVersionRepository(session, ctx).list(limit=None)  # newest may be past 100
+    rows = sorted(versions, key=lambda r: -r.version)
     coverages = {r.id: _coverage(r) for r in rows}
     ids: set[uuid.UUID] = set()
     for coverage in coverages.values():

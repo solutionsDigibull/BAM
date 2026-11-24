@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.audit.repository import pending_outbox
 from sbam_api.db.base import utcnow
+from sbam_api.db.tenant_guc import platform_scope
 
 if TYPE_CHECKING:
     from sbam_api.analytics import Analytics
@@ -53,7 +54,7 @@ def dispatch_pending(
     from sbam_api.analytics import default_analytics
 
     sent = 0
-    with sessions() as session:
+    with sessions() as session, platform_scope(session, "notification outbox dispatch"):
         rows = pending_outbox(session, limit)
         (analytics or default_analytics()).send(session, rows)  # never raises
         for row in rows:

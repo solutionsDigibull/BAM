@@ -18,6 +18,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.db.base import ProjectOwned, TenantOwned, utcnow
 from sbam_api.db.frozen import FROZEN_SQLSTATE
+from sbam_api.db.tenant_guc import bind_tenant
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class TenantScopedRepository[M: TenantOwned]:
     def __init__(self, session: Session, ctx: TenantContext | None) -> None:
         if ctx is None or not ctx.tenant_id:
             raise TenantContextMissing(f"{type(self).__name__} needs a TenantContext")
+        bind_tenant(session, ctx.tenant_id)  # #440: RLS reads it; a second tenant here is a bug
         self.session = session
         self.ctx = ctx
 
@@ -84,9 +86,17 @@ class TenantScopedRepository[M: TenantOwned]:
             self._scoped(include_deleted).where(self.model.id == id)
         ).one_or_none()
 
-    def list(self, *, include_deleted: bool = False, limit: int = PAGE_LIMIT_MAX) -> list[M]:
-        """Oldest first (UUIDv7 ids sort by creation). `include_deleted`: purge job only."""
-        query = self._scoped(include_deleted).order_by(self.model.id).limit(limit)
+    def list(
+        self, *, include_deleted: bool = False, limit: int | None = PAGE_LIMIT_MAX
+    ) -> list[M]:
+        """Oldest first (UUIDv7 ids sort by creation). `include_deleted`: purge job only.
+
+        At most `limit` rows (API page size by default); `limit=None` is every row, for a caller
+        that needs them all (retention, a "newest of" over the set): the default stops at 100.
+        """
+        query = self._scoped(include_deleted).order_by(self.model.id)
+        if limit is not None:
+            query = query.limit(limit)
         return list(self.session.scalars(query))
 
     def add(self, entity: M) -> M:
@@ -121,6 +131,12 @@ class TenantScopedRepository[M: TenantOwned]:
     def _check_owned(self, entity: M) -> None:
         if entity.tenant_id != self.ctx.tenant_id:
             raise not_found()
+        if (
+            self._project_owned
+            and self.ctx.project_id is not None
+            and entity.project_id != self.ctx.project_id  # type: ignore[attr-defined]
+        ):
+            raise not_found()  # same tenant, another project: invisible to reads, so to writes
 
     def _flush(self) -> None:
         try:

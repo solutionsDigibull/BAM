@@ -14,6 +14,7 @@ dependencies in order, each in a worker thread that sees the same holder (anyio 
 """
 
 import threading
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -22,19 +23,33 @@ import anyio.to_thread
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from sbam_api.db.tenant_guc import bind_tenant
+
 
 class RequestSession:
     """The session of one request, created on first use."""
 
     def __init__(self) -> None:
         self._session: Session | None = None
+        self._tenant_id: uuid.UUID | None = None
         self._lock = threading.Lock()
 
     def get(self, factory: sessionmaker[Session]) -> Session:
         with self._lock:
             if self._session is None:
                 self._session = factory()
+                if self._tenant_id is not None:
+                    bind_tenant(self._session, self._tenant_id)
             return self._session
+
+    def bind_tenant(self, tenant_id: uuid.UUID) -> None:
+        """The verified tenant of this request (#440): on the session now, or when it is created.
+        The holder is shared by reference across the threadpool, which a ContextVar set in a
+        dependency's thread would not be."""
+        with self._lock:
+            self._tenant_id = tenant_id
+            if self._session is not None:
+                bind_tenant(self._session, tenant_id)
 
     def close(self) -> None:
         with self._lock:
@@ -44,6 +59,13 @@ class RequestSession:
 
 
 _current: ContextVar[RequestSession | None] = ContextVar("request_session", default=None)
+
+
+def bind_request_tenant(tenant_id: uuid.UUID) -> None:
+    """Call after the token is verified. Outside a request there is no holder: nothing to do."""
+    holder = _current.get()
+    if holder is not None:
+        holder.bind_tenant(tenant_id)
 
 
 @contextmanager

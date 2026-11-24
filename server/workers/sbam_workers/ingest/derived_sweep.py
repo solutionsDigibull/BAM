@@ -27,6 +27,7 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
+    from sbam_api.db.tenant_guc import platform_scope
     from sbam_api.ingest.derived_sweep import SweepResult, sweep_derived_files
     from sbam_api.storage.base import ListableStorage
     from sbam_api.storage.factory import make_backend
@@ -71,7 +72,7 @@ def _backend() -> ListableStorage:
 def sweep_derived(as_of: datetime) -> SweepResult:
     """`as_of` is the workflow clock, so a retry judges the same moment."""
     correlation = f"derived-sweep-{activity.info().workflow_run_id}"
-    with mirror.sessions()() as session:
+    with mirror.sessions()() as session, platform_scope(session, "derived file sweep"):
         return sweep_derived_files(session, _backend(), as_of, correlation)
 
 

@@ -39,7 +39,7 @@ class DocumentRepository(TenantScopedRepository[Document]):
 
     def listing(self, *, include_deleted: bool) -> list[Document]:
         """The project's documents, oldest first. Deleted ones only on request."""
-        return self.list(include_deleted=include_deleted)
+        return self.list(include_deleted=include_deleted, limit=None)  # retention needs all of them
 
 
 class DocumentVersionRepository(StatefulRepository):

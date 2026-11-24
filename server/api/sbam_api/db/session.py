@@ -7,6 +7,8 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.datastructures import State
 
+from sbam_api.db import tenant_guc  # noqa: F401 - registers the after_begin listener (#440)
+
 
 def engine_url(database_url: str) -> str:
     """DATABASE_URL is a plain `postgresql://` URL (Compose); SQLAlchemy needs the driver."""

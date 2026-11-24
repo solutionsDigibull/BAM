@@ -26,6 +26,7 @@ from temporalio.client import (
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
+    from sbam_api.db.tenant_guc import platform_scope
     from sbam_api.llm.derivative_sweep import SweepResult, sweep_llm_derivatives
     from sbam_contracts.runs import TaskQueue
 
@@ -45,7 +46,7 @@ def sweep_derivatives(as_of: datetime) -> SweepResult:
     """`as_of` is the workflow clock, so a retry judges the same moment."""
     settings = WorkerSettings()  # type: ignore[call-arg]  # values from the env
     correlation = f"llm-derivative-sweep-{activity.info().workflow_run_id}"
-    with mirror.sessions()() as session:
+    with mirror.sessions()() as session, platform_scope(session, "llm derivative sweep"):
         return sweep_llm_derivatives(session, as_of, settings.llm_derivative_ttl_days, correlation)
 
 

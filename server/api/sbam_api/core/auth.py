@@ -27,6 +27,7 @@ from sbam_contracts.api import ErrorCode
 from sbam_api.core.auth_cache import AuthState, AuthStateCache
 from sbam_api.core.bulkhead import KEYCLOAK_JWKS, BulkheadFullError
 from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.core.request_session import bind_request_tenant
 from sbam_api.core.telemetry import set_request_context
 from sbam_api.db.repository import TenantContext
 
@@ -378,6 +379,8 @@ def current_user(request: Request) -> CurrentUser:
         raise unauthenticated()
     auth: Auth = request.app.state.auth
     user = auth.verifier.verify(token.strip())
+    if user.tenant_id is not None:  # verified: before the revocation and membership lookups
+        bind_request_tenant(user.tenant_id)
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()  # signed out: the token is good until `exp`, the session is not
     # after verify: a forged token spends nobody's budget

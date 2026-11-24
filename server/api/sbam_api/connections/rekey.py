@@ -27,6 +27,7 @@ from sbam_api.connections.repository import ConnectionRepository, scopes_not_und
 from sbam_api.connections.service import ENTITY
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.tenant_guc import platform_scope
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +131,7 @@ def main(
         def open_session() -> Session:
             return Session(engine)
 
-    with open_session() as session:
+    with open_session() as session, platform_scope(session, "connections rekey"):
         report = rekey(
             session, keyring, tenant_id=args.tenant, batch=args.batch, dry_run=args.dry_run
         )

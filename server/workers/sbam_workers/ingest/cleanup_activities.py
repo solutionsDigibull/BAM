@@ -10,6 +10,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
+from sbam_api.db.tenant_guc import platform_scope
 from sbam_api.ingest.cleanup import cleanup_abandoned_uploads
 from sbam_api.ingest.rules import STAGING
 from sbam_contracts.documents import CleanupResult
@@ -48,7 +49,7 @@ def _staging() -> Path:
 def run_cleanup(as_of: datetime) -> CleanupResult:
     """`as_of` is the workflow clock (workflow.now()), so a retry judges the same moment."""
     correlation = f"cleanup-{activity.info().workflow_run_id}"
-    with mirror.sessions()() as session:
+    with mirror.sessions()() as session, platform_scope(session, "abandoned upload cleanup"):
         result = cleanup_abandoned_uploads(session, _staging(), as_of, correlation)
     log.info("abandoned uploads cleaned: %s", result.model_dump())
     return result
