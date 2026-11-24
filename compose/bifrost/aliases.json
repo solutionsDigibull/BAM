@@ -20,7 +20,8 @@
   "sbam-codegen": {
     "use": "Function bodies (CodeBodies)",
     "primary": "openai/gpt-4o",
-    "fallback": "openai/gpt-4o-mini"
+    "fallback": "openai/gpt-4o-mini",
+    "mock": "codegen"
   },
   "sbam-testgen": {
     "use": "Test scenarios + data (TestSuiteSpec)",

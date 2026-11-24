@@ -44,12 +44,19 @@ Cognee's aliases (E5.7, #259) are marked in `aliases.json` and need no recorded 
                           valid ISATVON 1.4 Sub-Skill per feature (every field derived from the feature; no
                           loop counter in `fresh_state_parameters`). Any other prompt_id on this alias still
                           needs a fixture (`MOCK_FIXTURE_MISSING`), and recorded fixtures win.
+    "mock": "codegen"     (`sbam-codegen`, #914) an unseen input of `codegen-bodies`, `schema-ddl` and `ui-copy` is
+                          answered from the Sub-Skill data in the prompt: bodies that return what the loop's gates
+                          compare with and append the handoff row (no deny-listed import, loop or call), a
+                          `CREATE TABLE` per requested table, plain UI text from the Sub-Skills' own
+                          instructions. Any other prompt_id on this alias needs a fixture.
 The scenarios apply to all of them.
 """
 
+import builtins
 import hashlib
 import itertools
 import json
+import keyword
 import math
 import os
 import re
@@ -165,6 +172,7 @@ class Mock:
         rubric: frozenset[str] = frozenset(),
         sow: frozenset[str] = frozenset(),
         isatvon: frozenset[str] = frozenset(),
+        codegen: frozenset[str] = frozenset(),
     ):
         self.fixtures = fixtures
         self.aliases = aliases
@@ -174,10 +182,17 @@ class Mock:
         self.rubric = rubric  # unseen inputs get Promptfoo's grading JSON
         self.sow = sow  # unseen inputs get a SowDocument citing the prompt's chunks
         self.isatvon = isatvon  # unseen ISATVON prompts are answered from the SOW data in them
+        self.codegen = codegen  # unseen build prompts are answered from the Sub-Skill data in them
         self.scenarios: dict[str, str] = {}
         self.calls: list[dict[str, str]] = []
         self.timeout_s = float(os.environ.get("LLM_MOCK_TIMEOUT_S", "65"))
         self._lock = threading.Lock()
+
+    def derives(self, alias: str, prompt_id: str) -> bool:
+        """True when an unseen prompt of this alias and prompt id is answered from the data in it."""
+        return (alias in self.isatvon and prompt_id in ISATVON_PROMPTS) or (
+            alias in self.codegen and prompt_id in CODEGEN_PROMPTS
+        )
 
     def reset(self) -> None:
         with self._lock:
@@ -245,7 +260,7 @@ class Mock:
             and alias not in self.ocr
             and alias not in self.rubric
             and alias not in self.sow
-            and not (alias in self.isatvon and prompt_id in ISATVON_PROMPTS)
+            and not self.derives(alias, prompt_id)
         ):
             return error(
                 422,
@@ -264,8 +279,12 @@ class Mock:
                 content = rubric_answer(messages)
             elif alias in self.sow:
                 content = sow_answer(messages)
-            elif alias in self.isatvon:
-                built = isatvon_answer(prompt_id, messages)
+            elif self.derives(alias, prompt_id):
+                built = (
+                    isatvon_answer(prompt_id, messages)
+                    if alias in self.isatvon
+                    else codegen_answer(prompt_id, messages)
+                )
                 if built is None:  # the prompt holds no SOW data to derive an answer from
                     return error(
                         422,
@@ -489,6 +508,24 @@ RESERVED_TABLES = frozenset(
     {"user", "order", "group", "table", "select", "check", "default", "desc", "limit", "offset", "primary", "unique", "column"}
 )  # fmt: skip
 OUTPUT_FIELDS = ("status", "result_summary", "check_passed")
+# Names the code generator refuses for a field or a tool (Python keywords and builtins, the names the generated
+# modules bind, the attributes of a Pydantic model): such a derived name gets a suffix.
+CODE_NAMES = (
+    frozenset(keyword.kwlist)
+    | frozenset(dir(builtins))
+    | frozenset(
+        "state state_handoff models action_tool check_tool server mcp current annotations json fields payload "
+        "args key copy dict schema schema_json construct validate parse_obj parse_raw parse_file from_orm "
+        "update_forward_refs".split()
+    )
+)
+
+
+def unreserved(name: str, suffix: str, taken: tuple[str, ...] = ()) -> str:
+    """`name`, or `name_<suffix>` when the code generator refuses it or `taken` holds it."""
+    if name.startswith("model_"):  # reserved by Pydantic models
+        name = "mdl_" + name[len("model_") :]
+    return f"{name}_{suffix}" if name in CODE_NAMES or name in taken else name
 
 
 def data_blocks(messages: list[Any]) -> dict[str, str]:
@@ -594,11 +631,11 @@ def sub_skill(f: dict[str, Any], macro: dict[str, Any]) -> dict[str, Any]:
     check_tool = snake((tools.get("check") or [None])[0], "run_check", 60)
     if action_tool == check_tool:
         check_tool = f"{check_tool}_check"[:60]
+    action_tool, check_tool = (unreserved(t, "tool") for t in (action_tool, check_tool))
     inputs: list[str] = []
     for text in f.get("inputs_state") or []:
-        field = snake(text, "request_id")
-        field = f"{field}_in" if field in OUTPUT_FIELDS else field
-        if field not in inputs:
+        field = unreserved(snake(text, "request_id"), "in", OUTPUT_FIELDS)
+        if field not in inputs and field not in (action_tool, check_tool):
             inputs.append(field)
     inputs = inputs[:6] or ["request_id"]
     handoff = f"{snake(f.get('id'), 'skill', 50)}_handoff"
@@ -692,6 +729,205 @@ def sub_skill(f: dict[str, Any], macro: dict[str, Any]) -> dict[str, Any]:
             },
         },
     }
+
+
+# --- sbam-codegen (#914): bodies, DDL and UI text derived from the Sub-Skill data in the prompt -----------
+
+CODEGEN_PROMPTS = ("codegen-bodies", "schema-ddl", "ui-copy")
+GATE_PAIR = re.compile(
+    r"(\w+)\s*(?:==|\bis\b)\s*(True|False|None|'[^']*'|\"[^\"]*\"|-?\d+(?:\.\d+)?)"
+)
+GATE_LITERALS = {"True": True, "False": False, "None": None}
+MARKUP = re.compile(r"[<>`]|https?:|wss?:|//\w|\bwww\.", re.IGNORECASE)  # what the UI step refuses
+SQL_TYPES = {"boolean": "boolean", "integer": "integer", "number": "numeric"}
+
+
+def codegen_answer(prompt_id: str, messages: list[Any]) -> str | None:
+    blocks = data_blocks(messages)
+    answer = {
+        "codegen-bodies": codegen_bodies_answer,
+        "schema-ddl": schema_ddl_answer,
+        "ui-copy": ui_copy_answer,
+    }[prompt_id](blocks)
+    return None if answer is None else dump(answer)
+
+
+def literal(text: str) -> Any:
+    if text in GATE_LITERALS:
+        return GATE_LITERALS[text]
+    if text[0] in "'\"":
+        return text[1:-1]
+    return float(text) if "." in text else int(text)
+
+
+def gate_values(gates: dict[str, Any]) -> dict[str, Any]:
+    """What the success gate compares each name with (`check_passed == True` -> True): returning
+    these satisfies the gate. A gate with `OR` / `NOT` is not read: its names get the type's default."""
+    gate = str(gates.get("success_gate") or "")
+    if re.search(r"\b(?:OR|NOT)\b", gate):
+        return {}
+    return {name: literal(text) for name, text in GATE_PAIR.findall(gate)}
+
+
+def py(value: Any) -> str:
+    """`value` as source in black's spelling: a string in double quotes (JSON strings are Python's)."""
+    return json.dumps(value) if isinstance(value, str) else repr(value)
+
+
+def spec_value(spec: Any) -> Any:
+    """A value of the ISA14 short form of an output type: the first allowed word, or the type's zero."""
+    if isinstance(spec, list) and spec:
+        return spec[0]
+    if isinstance(spec, dict):
+        spec = spec.get("type")
+    return {"boolean": True, "integer": 0, "number": 0, "array": [], "object": {}}.get(
+        str(spec), "ok"
+    )
+
+
+def codegen_bodies_answer(blocks: dict[str, str]) -> dict[str, Any] | None:
+    """Bodies that return what the loop's gates ask for and append the handoff row: trivially correct,
+    free of every deny-listed import, loop and call. A fresh-state name gets a query only when the
+    Workflow's tables hold a column of that name (else it is left out, and the pre-check says so)."""
+    manifest = json_block(blocks, "manifest")
+    if not isinstance(manifest, dict):
+        return None
+    gates = json_block(blocks, "loop_gates")
+    gates = gates if isinstance(gates, dict) else {}
+    schema = gates.get("output_schema")
+    schema = schema.get("properties", schema) if isinstance(schema, dict) else {}
+    wanted = gate_values(gates)
+    inputs = [str(f["name"]) for f in manifest.get("inputs") or [] if isinstance(f, dict)]
+    outputs = {
+        str(f["name"]): f.get("type") for f in manifest.get("outputs") or [] if isinstance(f, dict)
+    }
+
+    def value(name: str) -> str:
+        """The expression a tool returns for `name`: the literal the success gate compares it with
+        when every input is filled (`ok`), the opposite when one is empty, else the type's zero."""
+        if name in wanted:
+            expected = wanted[name]
+            if expected is True:
+                return "ok"
+            if expected is False:
+                return "not ok"
+            return f"{py(expected)} if ok else None"
+        return py(spec_value(schema[name] if name in schema else outputs.get(name, "boolean")))
+
+    handoff = [str(f) for f in manifest.get("required_fields") or []]
+
+    def field(name: str) -> str:
+        if name in inputs:
+            return name
+        if name == "iteration_pass":
+            return "1"
+        return value(name) if name in outputs or name in schema or name in wanted else "None"
+
+    # A Sub-Skill passes when every input it is given is filled, so a test with an empty input
+    # ends in an escalation and one with all of them filled in a success.
+    ok_line = ["ok = all(", "    str(v).strip()", "    for v in ["]
+    ok_line += [f"        {i}," for i in inputs] + ["    ]", ")"]
+    lines = [*ok_line, "state_handoff.append("] + [f"    {f}={field(f)}," for f in handoff] + [")"]
+    returned = {n: ("None" if n == "state_handoff_id" else value(n)) for n in outputs}
+    lines += dict_lines(returned)
+    gate_outputs = [str(n) for n in manifest.get("gate_outputs") or []]
+    check = [*ok_line, *dict_lines({n: value(n) for n in gate_outputs})]
+    return {
+        "action_body": "\n".join(lines) + "\n",
+        "check_body": "\n".join(check) + "\n",
+        "state_queries": state_queries(manifest, blocks.get("workflow_tables", ""), inputs),
+        "helpers": "",
+    }
+
+
+def dict_lines(expressions: dict[str, str]) -> list[str]:
+    """`return {...}` of name -> expression, one entry per line (black keeps it so)."""
+    if not expressions:
+        return ["return {}"]
+    return ["return {", *[f"    {json.dumps(n)}: {v}," for n, v in expressions.items()], "}"]
+
+
+def state_queries(manifest: dict[str, Any], tables: str, inputs: list[str]) -> dict[str, str]:
+    """`SELECT <name> FROM <table> WHERE <key> = %s` for each fresh-state name some table has a column
+    for; the key is the first input that table has a column for."""
+    found: dict[str, list[str]] = {}
+    for line in tables.splitlines():
+        head, _, rest = line.partition("(")
+        cols = [c.strip().split(" ")[0] for c in rest.rstrip(")").split(",") if c.strip()]
+        if head.strip() and cols:
+            found[head.strip()] = cols
+    queries: dict[str, str] = {}
+    for name in manifest.get("fresh_state") or []:
+        for table, cols in found.items():
+            key = next((i for i in inputs if i in cols), None)
+            if name in cols and key is not None:
+                queries[str(name)] = f"SELECT {name} FROM {table} WHERE {key} = %s"
+                break
+    return queries
+
+
+def schema_ddl_answer(blocks: dict[str, str]) -> dict[str, Any] | None:
+    """`CREATE TABLE` for each requested table: the handoff tables with the columns platform code writes
+    (`skill_id`, `payload`) and one nullable column per required field, the others with the Sub-Skill's
+    inputs and fresh state as text columns."""
+    tables = json_block(blocks, "tables")
+    handoff = json_block(blocks, "handoff")
+    sub = json_block(blocks, "sub_skill")
+    if not isinstance(tables, list) or not tables or not all(isinstance(t, str) for t in tables):
+        return None
+    definition = sub.get("isatvon_definition", {}) if isinstance(sub, dict) else {}
+    source = definition.get("s_source", {})
+    shape = definition.get("o_outcome", {}).get("json_schema", {})
+    shape = shape.get("properties", shape) if isinstance(shape, dict) else {}
+    handoff = handoff if isinstance(handoff, dict) else {}
+    own = [*source.get("required_inputs", []), *source.get("fresh_state_parameters", [])]
+    statements = []
+    for table in sorted(tables):
+        columns = ["id bigserial PRIMARY KEY", "created_at timestamptz NOT NULL DEFAULT now()"]
+        if table in handoff:
+            columns += [
+                "skill_id text NOT NULL DEFAULT ''",
+                "payload jsonb NOT NULL DEFAULT '{}'::jsonb",
+            ]
+            names = [str(f) for f in handoff[table]]
+        else:
+            names = [str(f) for f in own]
+        seen = {"id", "created_at", "skill_id", "payload"}
+        for name in names:
+            if name in seen:
+                continue
+            seen.add(name)
+            kind = shape.get(name)
+            kind = kind.get("type") if isinstance(kind, dict) else kind
+            columns.append(f"{name} {SQL_TYPES.get(str(kind), 'text')}")
+        statements.append(f"CREATE TABLE {table} (\n  " + ",\n  ".join(columns) + "\n)")
+    return {"sql": ";\n".join(statements) + ";"}
+
+
+def plain(text: Any, limit: int) -> str:
+    """Text for a screen: no markup, no address, within `limit`."""
+    return cut(MARKUP.sub(" ", str(text or "")), limit, "")
+
+
+def ui_copy_answer(blocks: dict[str, str]) -> dict[str, Any] | None:
+    """A summary for every Sub-Skill from its own `instructions`, a review note for every skill. Only ids
+    the workflow holds; a Sub-Skill whose text would be empty is left out (the platform falls back)."""
+    spec = json_block(blocks, "workflow")
+    skills = spec.get("skills") if isinstance(spec, dict) else None
+    if not isinstance(skills, list) or not skills:
+        return None
+    subs: dict[str, Any] = {}
+    notes: dict[str, str] = {}
+    for skill in skills:
+        if not isinstance(skill, dict) or not skill.get("id"):
+            continue
+        notes[str(skill["id"])] = "Check the results of this skill before you approve the review."
+        for sub in skill.get("sub_skills") or []:
+            if isinstance(sub, dict) and sub.get("skill_id"):
+                text = plain(sub.get("instructions") or sub.get("name"), 300)
+                if text:
+                    subs[str(sub["skill_id"])] = {"summary": text, "field_help": {}}
+    return {"sub_skills": subs, "review_notes": notes}
 
 
 def generated_answer(body: dict[str, Any]) -> str:
@@ -931,6 +1167,7 @@ def build(fixtures_dir: Path, aliases_file: Path) -> Mock:
         rubric=frozenset(a for a, s in specs.items() if s.get("mock") == "rubric"),
         sow=frozenset(a for a, s in specs.items() if s.get("mock") == "sow"),
         isatvon=frozenset(a for a, s in specs.items() if s.get("mock") == "isatvon"),
+        codegen=frozenset(a for a, s in specs.items() if s.get("mock") == "codegen"),
     )
 
 

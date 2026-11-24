@@ -53,6 +53,14 @@ test fails when they drift (`--check`).
     vector; shared words, close vectors). Size: `dimensions` in the request, else `LLM_MOCK_EMBEDDING_DIMENSIONS`
     (1536).
   - The scenarios apply to both. A real Cognee `cognify` therefore runs free in CI and on laptops.
+- Derived modes (#914, WG-33), so a build runs from upload to its bundle on the mock without recorded fixtures, which go stale
+  whenever a prompt changes. An unseen prompt is answered from the data blocks in it (a pure function of the prompt;
+  a recorded fixture still wins; any other `prompt_id` on the alias still needs one):
+  - `"mock": "isatvon"` (`sbam-isatvon`): `isatvon-macros` gives one Macro Skill per SOW module, `isatvon-sub-skills`
+    one valid ISATVON 1.4 Sub-Skill per feature (`fresh_state_parameters` is always `[]`).
+  - `"mock": "codegen"` (`sbam-codegen`): `codegen-bodies` gives bodies that return what the loop's gates compare with
+    and append the handoff row, `schema-ddl` a `CREATE TABLE` per requested table, `ui-copy` plain text from the
+    Sub-Skills' own instructions.
 - `sbam-sow`, `sbam-isatvon` and `sbam-ocr` fixtures are real (the first two validate against `SowDocument` and
   `SubSkill`). `sbam-codegen`, `sbam-testgen` and `sbam-corrector` use a placeholder shape because their output
   contracts are not in `server/contracts` yet. Replace them when the contracts land.
