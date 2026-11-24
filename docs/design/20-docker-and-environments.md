@@ -153,7 +153,7 @@ get an `env_file`**. Each worker variable is passed one by one, so the OpenRoute
 | `SBAM_DEV_AUTH` | sbam-web | no | `1` enables the dev role picker until Keycloak sign-in (#51); ignored in production builds |
 | `MAX_BODY_BYTES`, `LOG_LEVEL` | sbam-api | no | defaults 10 MiB, `INFO` |
 
-Two roles use the `sbam` database (#433). `sbam` owns the schema and runs the migrations (`api-migrate`, `api-seed`). `sbam_app` is DML-only (SELECT/INSERT/UPDATE/DELETE on tables, USAGE on sequences, `alembic_version` read-only; no DDL, TRUNCATE or trigger changes) and is what `sbam-api` and every worker connect as. `roles.sh` creates it and sets its password: `init.sh` calls it on a fresh volume and the one-shot `db-roles` service runs it before `api-migrate` on every `up`, so existing volumes get it too; migration `0068` grants it its table privileges and fails if the role is missing.
+Two roles use the `sbam` database (#433). `sbam` owns the schema and runs the migrations (`api-migrate`, `api-seed`). `sbam_app` is DML-only (SELECT/INSERT/UPDATE/DELETE on tables, USAGE on sequences, `alembic_version` read-only; no DDL, TRUNCATE or trigger changes) and is what `sbam-api` and every worker connect as. `roles.sh` creates it and sets its password: `init.sh` calls it on a fresh volume and the one-shot `db-roles` service runs it before `api-migrate` on every `up`, so existing volumes get it too; migration `0068` grants it its table privileges (it skips them with a warning if the role is missing, e.g. in a scratch database outside the stack).
 
 Compose builds the API's own settings from these. Inside the stack:
 
