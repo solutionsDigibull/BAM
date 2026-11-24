@@ -227,7 +227,10 @@ class RunSandboxTests:
         try:
             isatvon = await self.isatvon_of(inp)
             loaded = await asyncio.to_thread(self.inputs.load, inp, identity, isatvon)
-            mock_installed = await self._install_mocks(run_id, loaded)
+            # Set before installing: an install that fails partway may leave stubs, and `finally`
+            # removes them either way (`remove` treats "already gone" as done).
+            mock_installed = self.mock is not None and bool(loaded.mocks)
+            await self._install_mocks(run_id, loaded)
 
             async def created(vm_id: str) -> None:
                 await asyncio.to_thread(self.store.record_vm, inp, run_id, vm_id)

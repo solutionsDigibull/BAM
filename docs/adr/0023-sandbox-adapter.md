@@ -153,8 +153,11 @@ Decision (the recommended option): the **runner's child process** (`child_server
 harness code outside the bundle) stamps them on every HTTP call to `SBAM_MOCK_BASE_URL`'s host and port, through
 `urllib`/`http.client` and `httpx` (sync and async), from `SBAM_RUN_ID` and a new `SBAM_CASE` (the case's name,
 given to the child per case). Why not generated code: a model would have to remember it, and a template change
-bumps every bundle's hash. The values are *set* over what the tool sent, so a tool cannot choose another run's
-namespace, and a call to any other host loses these two headers. A tool that opens a raw socket sends none and the
-mock answers `MOCK_UNMATCHED`, a visible finding. The control token is still never in the tool's environment
+bumps every bundle's hash. The values are *set* over what the tool sent, and a call to any other host loses these two
+headers. This is routing, not isolation: the stamping is a monkeypatch inside the bundle's own process, so generated
+code can bypass it and send any `X-Sbam-Run-Id`. What keeps a run out of another run's namespace is that run ids are
+unguessable (UUIDv7 with 62 random bits from `secrets`, `sbam_api.core.ids`) and that a tool only sees its own
+`SBAM_RUN_ID`; without the control token it can neither read nor overwrite another run's journal or stubs. A tool that
+opens a raw socket sends no header and the mock answers `MOCK_UNMATCHED`, a visible finding. The control token is still never in the tool's environment
 (`CHILD_ENV_KEYS`), and the control surface answers a tool with 401. Local-docker runs still never certify.
 

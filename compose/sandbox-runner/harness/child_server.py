@@ -55,9 +55,12 @@ def route_mock_calls(environ: Mapping[str, str] = os.environ) -> bool:
     """Every HTTP call this process makes to the mock API carries the run and the case (E13.5b, #545).
 
     The tool calls the API itself, so the headers are added here, in the trusted harness that wraps
-    the tool, and not in generated code: nothing a model wrote has to remember them, and nothing it
-    wrote can choose another run's namespace, because the values are *set* over whatever the tool
-    sent. Only calls to `SBAM_MOCK_BASE_URL`'s host and port get them; a call to any other host loses
+    the tool, and not in generated code: nothing a model wrote has to remember them, and the values are
+    *set* over whatever the tool sent. This is routing, not isolation: it is a monkeypatch inside the
+    bundle's own process, so generated code can bypass it and send any run id. A run stays out of another
+    run's namespace because run ids are unguessable (UUIDv7, 62 random bits) and the tool only sees its
+    own SBAM_RUN_ID; it cannot read or overwrite another run's journal or stubs without the control
+    token. Only calls to `SBAM_MOCK_BASE_URL`'s host and port get them; a call to any other host loses
     these two headers if the tool set them (the egress policy decides what it may reach). Covers `urllib` and
     `http.client`, and `httpx` (sync and async), which FastMCP brings; a tool that opens a raw
     socket sends no header and the mock answers MOCK_UNMATCHED, a visible finding.
