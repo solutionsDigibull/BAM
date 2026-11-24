@@ -274,7 +274,7 @@ class LlmInflightRepository(TenantScopedRepository[LlmInflight]):
         (taken over by compare-and-set)."""
         insert = postgresql.insert if self._postgres() else sqlite.insert
         expires = self._now() + timedelta(seconds=lease_s)
-        statement = insert(LlmInflight).values(
+        insert_row = insert(LlmInflight).values(
             id=uuid7(),
             tenant_id=self.ctx.tenant_id,
             cache_key=cache_key,
@@ -283,12 +283,12 @@ class LlmInflightRepository(TenantScopedRepository[LlmInflight]):
             row_version=1,
             created_by="sbam-worker",
         )
-        statement = statement.on_conflict_do_update(
+        upsert = insert_row.on_conflict_do_update(
             index_elements=[LlmInflight.tenant_id, LlmInflight.cache_key],
             set_={"owner": owner, "lease_expires_at": expires},
             where=LlmInflight.lease_expires_at < self._now(),
         ).returning(LlmInflight.owner)
-        return self.session.execute(statement).scalar_one_or_none() == owner
+        return self.session.execute(upsert).scalar_one_or_none() == owner
 
     def extend(self, cache_key: str, owner: str, lease_s: float) -> bool:
         """Push the lease out; False when `owner` no longer holds the key."""
