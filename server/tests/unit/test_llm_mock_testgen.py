@@ -74,7 +74,9 @@ def test_wg33_t32_each_case_ends_where_the_generated_code_takes_it(tmp_path: Pat
     for case in out.cases:
         terminal, passes = ExpectedTerminal.ESCALATED, variables["max_iterations"]
         for number in range(1, variables["max_iterations"] + 1):
-            action.__dict__[params["action_tool"]](**case.input)
+            returned = action.__dict__[params["action_tool"]](**case.input)
+            # the suite's `state_handoff_id` assertion: the tool returns a non-empty id (WG33-T46)
+            assert returned.get("state_handoff_id"), case.name
             checked = check.__dict__[params["fixed_check_tool"]](**case.input)
             if gate_expr.evaluate(gate, case.input, {"max_iterations": 3}, checked):
                 terminal, passes = ExpectedTerminal.SUCCESS, number

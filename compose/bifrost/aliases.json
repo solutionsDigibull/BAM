@@ -44,7 +44,8 @@
   "sbam-repo-scout": {
     "use": "Scores repo candidates for a Sub-Skill on close calls (WG-11). Cheap model.",
     "primary": "openai/gpt-4o-mini",
-    "fallback": "openai/gpt-4o"
+    "fallback": "openai/gpt-4o",
+    "mock": "repo-scout"
   },
   "sbam-relevance": {
     "use": "How useful one parsed document is for the project's goal (RelevanceAnswer, #802)",

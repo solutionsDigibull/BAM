@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from llm_db import make_client, scope
 from sbam_contracts.documents import RELEVANCE_BANDS, RelevanceAnswer, RelevanceLevel
+from sbam_contracts.repo_catalog import CatalogCandidate, RepoScoutAnswer
+from sbam_contracts.repo_decision import RepoSource
 from sbam_contracts.review import ReviewAnswer, ReviewVerdict
 from sbam_workers.build.codegen import load_template, render_skeleton
 from sbam_workers.build.codegen.bodies import CodeBodies
@@ -57,6 +59,7 @@ def test_wg33_t40_the_three_aliases_are_marked() -> None:
         "sbam-corrector": "corrector",
         "sbam-reviewer": "reviewer",
         "sbam-relevance": "relevance",
+        "sbam-repo-scout": "repo-scout",
     }
 
 
@@ -141,8 +144,38 @@ def test_wg33_t44_no_data_or_a_prompt_off_the_default_path_still_needs_a_fixture
         ("sbam-reviewer", "review-diff", {"diff": "+x"}),
         ("sbam-relevance", "score-relevance", {"goal": "g"}),
         ("sbam-corrector", "change-note", {"spec": "{}"}),  # the FDE's note classifier
-        ("sbam-repo-scout", "repo-scout", {"goal": "g", "document": "d"}),  # no mode
+        ("sbam-repo-scout", "repo-scout", {"goal": "g", "document": "d"}),  # no candidates
     ]
     for model, prompt_id, blocks in cases:
         status, reply = chat(model, prompt_id, **blocks)
         assert status == 422 and reply["error"]["code"] == "MOCK_FIXTURE_MISSING", (model, blocks)
+
+
+def test_wg33_t45_the_repo_scout_scores_every_candidate_by_its_words(mock: Any) -> None:
+    """The choose-a-repo step of every build asks `sbam-repo-scout`; the mock must answer it."""
+    entries = [
+        CatalogCandidate(
+            id=f"c-{name}",
+            url=f"https://github.com/acme/{name}",
+            notes=notes,
+            source=RepoSource.ADMIN_AGENTS,
+            master_entry_id="m-1",
+            stable_id=f"s-{name}",
+            agent_name=name,
+        )
+        for name, notes in [("rfq-intake", "quote request intake"), ("payroll", "salary run")]
+    ]
+    shown = [
+        {"id": c.id, "url": c.url, "notes": c.notes, "agent_name": c.agent_name} for c in entries
+    ]
+    context = {
+        "goal": "Answer every quote request intake",
+        "sub_skill": json.dumps({"name": "Quote request intake"}),
+        "candidates": json.dumps(shown),
+    }
+    answer = ask(mock, "sbam-repo-scout", "repo-scout", RepoScoutAnswer, context)
+    scores = {s.candidate_id: s.score for s in answer.scores}
+    assert set(scores) == {c.id for c in entries}  # one score each, only known ids
+    assert scores["c-rfq-intake"] > scores["c-payroll"]
+    assert all(0.0 <= v <= 1.0 for v in scores.values())
+    assert ask(mock, "sbam-repo-scout", "repo-scout", RepoScoutAnswer, context) == answer

@@ -58,6 +58,8 @@ Cognee's aliases (E5.7, #259) are marked in `aliases.json` and need no recorded 
     "mock": "reviewer"    (`sbam-reviewer`, #914) an unseen `review-diff` prompt passes with no finding.
     "mock": "relevance"   (`sbam-relevance`, #914) an unseen `score-relevance` prompt is scored by the share of
                           the goal's words the document holds (HIGH, MEDIUM or LOW within its band).
+    "mock": "repo-scout"  (`sbam-repo-scout`, #914) an unseen `repo-scout` prompt scores each candidate by the
+                          share of its own words (four letters or more) found in the goal and the Sub-Skill.
 The scenarios apply to all of them.
 """
 
@@ -836,7 +838,8 @@ def bodies_for(
     ok_line = ["ok = all(", "    str(v).strip()", "    for v in ["]
     ok_line += [f"        {i}," for i in inputs] + ["    ]", ")"]
     lines = [*ok_line, "state_handoff.append("] + [f"    {f}={field(f)}," for f in handoff] + [")"]
-    returned = {n: ("None" if n == "state_handoff_id" else value(n)) for n in outputs}
+    # the suite requires a non-empty `state_handoff_id` (assertions.state_handoff_id, and the output schema types it)
+    returned = {n: ('"handoff"' if n == "state_handoff_id" else value(n)) for n in outputs}
     lines += dict_lines(returned)
     gate_outputs = [str(n) for n in manifest.get("gate_outputs") or []]
     check = [*ok_line, *dict_lines({n: value(n) for n in gate_outputs})]
@@ -998,7 +1001,7 @@ def testgen_answer_text(prompt_id: str, messages: list[Any]) -> str | None:
     return None if answer is None else dump(answer)
 
 
-# --- sbam-corrector, sbam-reviewer, sbam-relevance (#914) --------------------------------------------------
+# --- sbam-corrector, sbam-reviewer, sbam-relevance, sbam-repo-scout (#914) --------------------------------------------------
 
 GATE_WORDS = frozenset({"AND", "OR", "NOT", "True", "False", "None", "is"})
 QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
@@ -1081,6 +1084,28 @@ def relevance_answer(prompt_id: str, messages: list[Any]) -> str | None:
     return dump({"level": level, "score": score, "reason": reason})
 
 
+def repo_scout_answer(prompt_id: str, messages: list[Any]) -> str | None:
+    """One score per candidate in the prompt: the share of the candidate's own words (four letters or
+    more: notes, url, agent name) that the goal and the Sub-Skill also hold. Advice only, like the model's."""
+    blocks = data_blocks(messages)
+    candidates = json_block(blocks, "candidates")
+    if not isinstance(candidates, list):
+        return None
+    asked = (blocks.get("goal", "") + " " + blocks.get("sub_skill", "")).lower()
+    wanted = {w for w in WORD.findall(asked) if len(w) >= 4}
+    scores: list[dict[str, Any]] = []
+    for c in candidates:
+        if not isinstance(c, dict) or not isinstance(c.get("id"), str):
+            return None
+        text = " ".join(str(c.get(k) or "") for k in ("notes", "url", "agent_name")).lower()
+        own = {w for w in WORD.findall(text) if len(w) >= 4}
+        shared = len(own & wanted)
+        score = round(min(1.0, shared / len(own)), 2) if own else 0.0
+        reason = f"Shares {shared} of its {len(own)} key words with the goal and the Sub-Skill."
+        scores.append({"candidate_id": c["id"], "score": score, "reasons": [reason]})
+    return dump({"scores": scores})
+
+
 # mode -> (the prompt ids it answers, the function that answers an unseen prompt: text, or None)
 DERIVED: dict[str, tuple[tuple[str, ...], Any]] = {
     "isatvon": (ISATVON_PROMPTS, isatvon_answer),
@@ -1089,6 +1114,7 @@ DERIVED: dict[str, tuple[tuple[str, ...], Any]] = {
     "corrector": (("correct-code",), corrector_answer),
     "reviewer": (("review-diff",), reviewer_answer),
     "relevance": (("score-relevance",), relevance_answer),
+    "repo-scout": (("repo-scout",), repo_scout_answer),
 }
 
 
