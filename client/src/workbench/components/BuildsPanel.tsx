@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { BuildRow, GateResult } from '@/contracts'
+import type { BuildRow, GateResult, LoopTestsBadge } from '@/contracts'
 import {
-  canRetry, gateLabel, GATE_STATUS_LABEL, gateTone, hasFailedGate, isForbidden, MAX_REASON, newRetryKey, problemText, reachedGates,
+  canRetry, gateLabel, GATE_STATUS_LABEL, gateTone, hasFailedGate, isForbidden, loopTestsPill, MAX_REASON, newRetryKey, problemText, reachedGates,
   goToQuestion, reminderText, rowStatusLabel, rowStatusTone, sendRetry, sinceDate, stateLabel, summary, useBuilds, useGates, waitedFor, waitingRows,
 } from '../lib/workflowBuilds'
 import { HeldPatchCard } from './HeldPatchCard'
@@ -66,6 +66,11 @@ export function WaitingNote({ row }: { row: BuildRow }) {
   )
 }
 
+function TestsPill({ tests }: { tests: LoopTestsBadge }) {
+  const pill = loopTestsPill(tests)
+  return <span className={`pill tone-${pill.tone}`} role="img" aria-label={pill.label} title={pill.label}>{pill.text}</span>
+}
+
 function Row({ workflowId, row, onRetry }: { workflowId: string; row: BuildRow; onRetry: (r: BuildRow) => void }) {
   const [open, setOpen] = useState(false)
   const [attempt, setAttempt] = useState<number>(row.attempt ?? 0)
@@ -81,7 +86,7 @@ function Row({ workflowId, row, onRetry }: { workflowId: string; row: BuildRow; 
         </button>
         <span className={`pill tone-${rowStatusTone(row)}`}>{rowStatusLabel(row)}</span>
         <span className="muted xs">{row.waiting_for ? 'Paused until you answer' : `Stage: ${row.stage.replace(/_/g, ' ')}`} · attempt {row.attempt ?? 0}</span>
-        {row.loop_tests && <span className={`pill tone-${row.loop_tests.state === 'PASS' ? 'ok' : row.loop_tests.state === 'FAIL' ? 'err' : 'muted'}`} title="Loop tests passed of total">Tests {row.loop_tests.passed}/{row.loop_tests.total}</span>}
+        {row.loop_tests && <TestsPill tests={row.loop_tests} />}
         {canRetry(row.state) && <button type="button" className="btn btn-secondary sm" onClick={() => onRetry(row)} aria-label={`Retry ${row.skill_name}`}><Icon name="refresh" size={12} />Retry</button>}
       </div>
       {row.waiting_for && <WaitingNote row={row} />}

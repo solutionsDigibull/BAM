@@ -65,9 +65,22 @@ describe("the builds of the workflow in Translate (#715)", () => {
     expect(rows[0]!.textContent).toContain("Needs your review");
     expect(rows[0]!.textContent).toContain("attempt 1");
     expect(within(rows[0] as HTMLElement).getByRole("list", { name: "Gates of Verify payment" }).textContent).toContain("Ruff");
-    expect(rows[1]!.textContent).toContain("Tests 3/3");
+    expect(rows[1]!.textContent).toContain("Tests 3/3 · Passed");
     expect(screen.getByRole("group", { name: "Build summary" }).textContent).toContain("1 with a failed gate");
     expect(screen.getByRole("list", { name: "Workflow gates" }).textContent).toContain("UI bundle");
+  });
+
+  test("test_127_the_tests_pill_says_its_state_in_words_and_blocked_differs_from_not_certifying", async () => {
+    const tests = (state: "NON_CERTIFYING" | "BLOCKED", passed: number) => ({ state, passed, total: 3 });
+    const row = (id: string, loop_tests: ReturnType<typeof tests>) => ({ sub_skill_id: id, skill_id: id, skill_name: id, state: "TESTING_BLOCKED" as const, stage: "wait_retry" as const, attempt: 0, gates: {}, loop_tests });
+    install({ getWorkflowBuilds: async () => BUILDS({ sub_skills: [row("a", tests("NON_CERTIFYING", 3)), row("b", tests("BLOCKED", 0))] }) });
+    renderPanel();
+    const notCertifying = await screen.findByRole("img", { name: /never certifies/ });
+    const blocked = screen.getByRole("img", { name: /gave no verdict/ });
+    expect(notCertifying.textContent).toBe("Tests 3/3 · Not certifying");
+    expect(blocked.textContent).toBe("Tests blocked");
+    expect(notCertifying.className).toContain("tone-muted");
+    expect(blocked.className).toContain("tone-warn");
   });
 
   test("test_715_a_row_opens_to_the_findings_of_one_attempts_gates", async () => {

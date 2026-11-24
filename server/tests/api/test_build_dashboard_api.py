@@ -300,11 +300,28 @@ def test_e13_6_grid_shows_a_failed_or_non_certifying_run(
 
 def test_e13_6_a_sub_skill_without_a_run_has_no_loop_tests_badge(h: Harness) -> None:
     untested = h.sub_skill(h.workflow_id)
-    h.put_state("TESTING_BLOCKED", untested)  # no run stored: no badge, whatever the state
     h.put_run("PASS", 3, 3)
     rows = h.grid()
     assert rows[untested].loop_tests is None
     assert rows[h.sub].loop_tests == _badge(TestRunState.PASS, 3, 3)
+
+
+def test_127_a_blocked_sub_skill_without_a_run_shows_the_blocked_badge(h: Harness) -> None:
+    blocked = h.sub_skill(h.workflow_id)
+    h.put_state("TESTING_BLOCKED", blocked)  # the infrastructure gave no verdict: no run stored
+    assert h.grid()[blocked].loop_tests == _badge(TestRunState.BLOCKED, 0, 0)
+
+
+def test_127_a_run_older_than_the_block_does_not_hide_it(h: Harness) -> None:
+    h.put_run("PASS", 3, 3)
+    h.put_state("TESTING_BLOCKED")
+    assert h.grid()[h.sub].loop_tests == _badge(TestRunState.BLOCKED, 3, 3)
+
+
+def test_127_a_run_newer_than_the_block_wins(h: Harness) -> None:
+    h.put_state("TESTING_BLOCKED")
+    h.put_run("FAIL", 1, 3)
+    assert h.grid()[h.sub].loop_tests == _badge(TestRunState.FAIL, 1, 3)
 
 
 def test_e13_6_the_newest_run_is_the_badge(h: Harness) -> None:

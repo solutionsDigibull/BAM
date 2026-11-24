@@ -2,11 +2,23 @@
 // of one attempt's gates, and the FDE's Retry of a Sub-Skill that waits for them. The server decides every state and every
 // refusal (409 NOT_IN_REVIEW); this file only reads, shows and sends. The gate list mirrors `sbam_contracts.build_dashboard`.
 import { useCustom } from '@refinedev/core'
-import type { BuildRow, BuildsResponse, GateName, GateStatus, GatesResponse, SubSkillState, WaitingFor } from '@/contracts'
+import type { BuildRow, BuildsResponse, GateName, GateStatus, GatesResponse, LoopTestsBadge, SubSkillState, WaitingFor } from '@/contracts'
 import { api } from '../api/adapter'
 import { idempotencyKey } from '../http/http'
 
 export { isForbidden } from './workflowCode'
+
+/** The 'Tests' pill of a grid row (#127): the state is in words, never only in the colour. BLOCKED (the
+ *  infrastructure gave no verdict) is a warning, distinct from the muted NON_CERTIFYING (a verdict, never certifying). */
+export function loopTestsPill(t: LoopTestsBadge): { tone: 'ok' | 'err' | 'warn' | 'muted'; text: string; label: string } {
+  const counts = `${t.passed}/${t.total}`
+  switch (t.state) {
+    case 'PASS': return { tone: 'ok', text: `Tests ${counts} · Passed`, label: `Loop tests: ${t.passed} of ${t.total} passed` }
+    case 'FAIL': return { tone: 'err', text: `Tests ${counts} · Failed`, label: `Loop tests: ${t.passed} of ${t.total} passed, failed` }
+    case 'NON_CERTIFYING': return { tone: 'muted', text: `Tests ${counts} · Not certifying`, label: `Loop tests: ${t.passed} of ${t.total} passed, a local run that never certifies` }
+    case 'BLOCKED': return { tone: 'warn', text: 'Tests blocked', label: 'Loop tests blocked: the test infrastructure gave no verdict' }
+  }
+}
 
 /** `sbam_contracts.build.RetryAccepted`: the contract is not in the generated client types, so the shape is kept here. */
 export interface RetryAccepted { sub_skill_id: string; build_no: number }

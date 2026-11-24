@@ -7,6 +7,7 @@ an unassigned project's or another Workflow's is 404.
 import json
 import logging
 import uuid
+from datetime import datetime
 
 from sbam_contracts.harness import HarnessTrace, TestRunTraces
 from sbam_contracts.promptfoo import (
@@ -57,12 +58,28 @@ def loop_tests_badge(
 
 
 def loop_tests_badges(
-    session: Session, ctx: TenantContext, sub_skill_ids: list[uuid.UUID]
+    session: Session,
+    ctx: TenantContext,
+    sub_skill_ids: list[uuid.UUID],
+    blocked_since: dict[uuid.UUID, datetime] | None = None,
 ) -> dict[uuid.UUID, LoopTestsBadge]:
     """`loop_tests_badge` for every Sub-Skill of the grid, in one query; one without a run is
-    absent."""
+    absent. `blocked_since` maps a TESTING_BLOCKED Sub-Skill to when it was blocked (#127): unless
+    a run is newer than that, its badge is BLOCKED (the last run's counts, or 0/0), so the grid
+    never shows the verdict of an older run for a Sub-Skill the infrastructure gave no verdict on.
+    """
     rows = TestRunRepository(session, ctx).latest_of_sub_skills(sub_skill_ids)
-    return {sub_id: badge_of(run_out(row)) for sub_id, row in rows.items()}
+    badges = {sub_id: badge_of(run_out(row)) for sub_id, row in rows.items()}
+    for sub_id, since in (blocked_since or {}).items():
+        run = rows.get(sub_id)
+        if run is None or run.created_at <= since:
+            last = badges.get(sub_id)
+            badges[sub_id] = LoopTestsBadge(
+                state=TestRunState.BLOCKED,
+                passed=last.passed if last else 0,
+                total=last.total if last else 0,
+            )
+    return badges
 
 
 def _sub_skill(
