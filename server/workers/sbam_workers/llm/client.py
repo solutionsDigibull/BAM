@@ -31,6 +31,7 @@ trace id.
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import logging
@@ -45,6 +46,7 @@ from typing import Any
 
 import httpx
 from pydantic import BaseModel
+from temporalio import activity
 
 from sbam_workers.llm.budget import Budget
 from sbam_workers.llm.reask import Attempt, Message, Reply, run_structured, strip_fences
@@ -274,6 +276,100 @@ class LlmClient:
         self.http = http
         self.budget = Budget(settings, store)
 
+    async def _reused[T: BaseModel](
+        self,
+        scope: LlmScope,
+        key: str,
+        alias: str,
+        prompt: Prompt,
+        manifest: dict[str, Any],
+        output_type: type[T],
+        validate: Callable[[T], tuple[str, ...]] | None,
+    ) -> LlmResult[T] | None:
+        """The stored answer for `key` served as a hit (a provenance row, model `derivative-cache`),
+        or None when there is none or the current schema or checks refuse it."""
+        stored = await asyncio.to_thread(self.store.derivative, scope, key)
+        if stored is None:
+            return None
+        try:
+            reused = output_type.model_validate_json(json.dumps(stored), strict=True)
+        except ValueError:  # an answer the current schema refuses: ask again
+            return None
+        if validate and validate(reused):
+            return None
+        row_id = await asyncio.to_thread(
+            self.store.add,
+            scope,
+            {
+                "alias": alias,
+                "model": DERIVATIVE_MODEL,
+                "prompt_id": prompt.id,
+                "prompt_version": prompt.version,
+                "prompt_sha256": prompt.sha256,
+                "attempt": 1,
+                "status": "SUCCEEDED",
+                "trace_id": new_trace_id(),
+                "context_manifest": {**manifest, "_derivative": {"cache_key": key}},
+                "output": stored,
+            },
+        )
+        return LlmResult(reused, row_id, "", 0, cached=True)
+
+    async def _hold[T: BaseModel](
+        self,
+        scope: LlmScope,
+        key: str,
+        owner: str,
+        alias: str,
+        prompt: Prompt,
+        manifest: dict[str, Any],
+        output_type: type[T],
+        validate: Callable[[T], tuple[str, ...]] | None,
+    ) -> tuple[bool, LlmResult[T] | None]:
+        """Claim `key` (#419): (True, None) when this call holds it and must ask the model, or
+        (False, result) when another call's answer arrived and is served. Past the longest wait,
+        (False, None): ask the model without a hold, as before this existed. Never blocks for
+        good."""
+        cfg = self.settings
+        deadline = time.monotonic() + cfg.llm_inflight_max_wait_seconds
+        while True:
+            if await asyncio.to_thread(
+                self.store.claim, scope, key, owner, cfg.llm_inflight_lease_seconds
+            ):
+                # the holder may have finished between our miss and this claim
+                served = await self._reused(
+                    scope, key, alias, prompt, manifest, output_type, validate
+                )
+                if served is not None:
+                    await self._release(scope, key, owner)
+                    return False, served
+                return True, None
+            if time.monotonic() >= deadline:
+                log.warning(
+                    "waited %ss for an identical LLM call; asking the model without a hold",
+                    cfg.llm_inflight_max_wait_seconds,
+                    extra={"alias": alias, "prompt_id": prompt.id},
+                )
+                return False, None
+            await asyncio.sleep(cfg.llm_inflight_poll_seconds)
+            with contextlib.suppress(RuntimeError):  # not inside an activity
+                activity.heartbeat()
+            served = await self._reused(scope, key, alias, prompt, manifest, output_type, validate)
+            if served is not None:
+                return False, served
+
+    async def _keep_lease(self, scope: LlmScope, key: str, owner: str) -> None:
+        """Extend the hold every third of its lease while the model call runs."""
+        lease = self.settings.llm_inflight_lease_seconds
+        while True:
+            await asyncio.sleep(lease / 3)
+            with contextlib.suppress(Exception):  # a missed extension only risks a takeover
+                await asyncio.to_thread(self.store.extend, scope, key, owner, lease)
+
+    async def _release(self, scope: LlmScope, key: str, owner: str) -> None:
+        with contextlib.suppress(Exception):  # the lease expires on its own
+            await asyncio.to_thread(self.store.release, scope, key, owner)
+
     async def run[T: BaseModel](
         self,
         alias: str,
@@ -321,165 +417,163 @@ class LlmClient:
             return LlmResult(output, hit.llm_call_id, hit.trace_id, 0, cached=True)
 
         key = cache_key(alias, messages)
+        held = False
+        keeper: asyncio.Task[None] | None = None
+        owner = f"{scope.temporal_workflow_id}/{scope.activity_id}/{uuid.uuid4()}"
         if self.settings.llm_derivative_cache and not fresh:
-            stored = await asyncio.to_thread(self.store.derivative, scope, key)
-            if stored is not None:
-                try:
-                    reused = output_type.model_validate_json(json.dumps(stored), strict=True)
-                except ValueError:  # an answer the current schema refuses: ask again
-                    reused = None
-                if reused is not None and not (validate and validate(reused)):
-                    row_id = await asyncio.to_thread(
-                        self.store.add,
-                        scope,
-                        {
-                            "alias": alias,
-                            "model": DERIVATIVE_MODEL,
-                            "prompt_id": prompt.id,
-                            "prompt_version": prompt.version,
-                            "prompt_sha256": prompt.sha256,
-                            "attempt": 1,
-                            "status": "SUCCEEDED",
-                            "trace_id": new_trace_id(),
-                            "context_manifest": {**manifest, "_derivative": {"cache_key": key}},
-                            "output": stored,
-                        },
-                    )
-                    return LlmResult(reused, row_id, "", 0, cached=True)
+            served = await self._reused(scope, key, alias, prompt, manifest, output_type, validate)
+            if served is not None:
+                return served
+            held, served = await self._hold(
+                scope, key, owner, alias, prompt, manifest, output_type, validate
+            )
+            if served is not None:
+                return served
+            if held:
+                keeper = asyncio.create_task(self._keep_lease(scope, key, owner))
 
-        await self.budget.check(scope, alias)
-        await self.budget.check_tokens(scope, alias)
+        try:
+            await self.budget.check(scope, alias)
+            await self.budget.check_tokens(scope, alias)
 
-        trace_id = new_trace_id()
-        shown = trace_view(messages)
-        row_ids: list[uuid.UUID] = []
-        started_at = datetime.now(UTC)
-        spent_in = spent_out = 0
-        spent_usd = Decimal(0)
-
-        async def record(
-            status: str,
-            reply: Reply | None,
-            *,
-            attempt: int,
-            errors: tuple[str, ...] = (),
-            error: str | None = None,
-        ) -> None:
-            nonlocal started_at, spent_in, spent_out, spent_usd
-            ended = datetime.now(UTC)
-            cost = (
-                self.budget.cost_of(
-                    alias, reply.tokens_in, reply.tokens_out, Decimal(str(reply.cost_usd))
-                )
-                if reply
-                else Decimal(0)
-            )
-            if reply is not None:
-                spent_in += reply.tokens_in
-                spent_out += reply.tokens_out
-                spent_usd += cost
-            output_json: dict[str, Any] | None = None
-            if status == "SUCCEEDED" and reply is not None:
-                output_json = output_type.model_validate_json(
-                    strip_fences(reply.text), strict=True
-                ).model_dump(mode="json")
-            detail = error or ("; ".join(errors) or None)
-            model = reply.model if reply else alias
-            latency = (
-                reply.latency_ms if reply else int((ended - started_at).total_seconds() * 1000)
-            )
-            row_id = await asyncio.to_thread(
-                self.store.add,
-                scope,
-                {
-                    "alias": alias,
-                    "model": model,
-                    "prompt_id": prompt.id,
-                    "prompt_version": prompt.version,
-                    "prompt_sha256": prompt.sha256,
-                    "tokens_in": reply.tokens_in if reply else 0,
-                    "tokens_out": reply.tokens_out if reply else 0,
-                    "cost_usd": cost,
-                    "latency_ms": latency,
-                    "attempt": attempt,
-                    "status": status,
-                    "trace_id": trace_id,
-                    "context_manifest": manifest,
-                    "output": output_json,
-                    "error": detail,
-                },
-            )
-            row_ids.append(row_id)
-            await self.tracer.record(
-                Generation(
-                    trace_id=trace_id,
-                    alias=alias,
-                    model=model,
-                    prompt_id=prompt.id,
-                    prompt_version=prompt.version,
-                    tenant_id=str(scope.tenant_id),
-                    project_id=str(scope.project_id),
-                    attempt=attempt,
-                    status=status,
-                    started_at=started_at,
-                    ended_at=ended,
-                    tokens_in=reply.tokens_in if reply else 0,
-                    tokens_out=reply.tokens_out if reply else 0,
-                    cost_usd=float(cost),
-                    input=shown,
-                    output=reply.text if reply else None,
-                    error=detail,
-                    subject=dict(subject or {}),
-                )
-            )
+            trace_id = new_trace_id()
+            shown = trace_view(messages)
+            row_ids: list[uuid.UUID] = []
             started_at = datetime.now(UTC)
+            spent_in = spent_out = 0
+            spent_usd = Decimal(0)
 
-        sent = 0
-
-        async def call(current: list[Message]) -> Reply:
-            nonlocal sent
-            sent += 1
-            number = sent
-            tries = self.settings.llm_transport_attempts
-            for retry in range(tries):
-                try:
-                    return await self._post(
-                        alias, current, prompt, scope, {**(metadata or {}), **(subject or {})}
+            async def record(
+                status: str,
+                reply: Reply | None,
+                *,
+                attempt: int,
+                errors: tuple[str, ...] = (),
+                error: str | None = None,
+            ) -> None:
+                nonlocal started_at, spent_in, spent_out, spent_usd
+                ended = datetime.now(UTC)
+                cost = (
+                    self.budget.cost_of(
+                        alias, reply.tokens_in, reply.tokens_out, Decimal(str(reply.cost_usd))
                     )
-                except LlmRequestRejected as exc:
-                    await record("FAILED", None, attempt=number, error=str(exc))
-                    raise
-                except LlmTransportError as exc:
-                    await record("FAILED", None, attempt=number, error=str(exc))
-                    if retry == tries - 1:
+                    if reply
+                    else Decimal(0)
+                )
+                if reply is not None:
+                    spent_in += reply.tokens_in
+                    spent_out += reply.tokens_out
+                    spent_usd += cost
+                output_json: dict[str, Any] | None = None
+                if status == "SUCCEEDED" and reply is not None:
+                    output_json = output_type.model_validate_json(
+                        strip_fences(reply.text), strict=True
+                    ).model_dump(mode="json")
+                detail = error or ("; ".join(errors) or None)
+                model = reply.model if reply else alias
+                latency = (
+                    reply.latency_ms if reply else int((ended - started_at).total_seconds() * 1000)
+                )
+                row_id = await asyncio.to_thread(
+                    self.store.add,
+                    scope,
+                    {
+                        "alias": alias,
+                        "model": model,
+                        "prompt_id": prompt.id,
+                        "prompt_version": prompt.version,
+                        "prompt_sha256": prompt.sha256,
+                        "tokens_in": reply.tokens_in if reply else 0,
+                        "tokens_out": reply.tokens_out if reply else 0,
+                        "cost_usd": cost,
+                        "latency_ms": latency,
+                        "attempt": attempt,
+                        "status": status,
+                        "trace_id": trace_id,
+                        "context_manifest": manifest,
+                        "output": output_json,
+                        "error": detail,
+                    },
+                )
+                row_ids.append(row_id)
+                await self.tracer.record(
+                    Generation(
+                        trace_id=trace_id,
+                        alias=alias,
+                        model=model,
+                        prompt_id=prompt.id,
+                        prompt_version=prompt.version,
+                        tenant_id=str(scope.tenant_id),
+                        project_id=str(scope.project_id),
+                        attempt=attempt,
+                        status=status,
+                        started_at=started_at,
+                        ended_at=ended,
+                        tokens_in=reply.tokens_in if reply else 0,
+                        tokens_out=reply.tokens_out if reply else 0,
+                        cost_usd=float(cost),
+                        input=shown,
+                        output=reply.text if reply else None,
+                        error=detail,
+                        subject=dict(subject or {}),
+                    )
+                )
+                started_at = datetime.now(UTC)
+
+            sent = 0
+
+            async def call(current: list[Message]) -> Reply:
+                nonlocal sent
+                sent += 1
+                number = sent
+                tries = self.settings.llm_transport_attempts
+                for retry in range(tries):
+                    try:
+                        return await self._post(
+                            alias, current, prompt, scope, {**(metadata or {}), **(subject or {})}
+                        )
+                    except LlmRequestRejected as exc:
+                        await record("FAILED", None, attempt=number, error=str(exc))
                         raise
-                    await asyncio.sleep(self.settings.llm_backoff_seconds * 2**retry)
-            raise AssertionError("unreachable")  # pragma: no cover
+                    except LlmTransportError as exc:
+                        await record("FAILED", None, attempt=number, error=str(exc))
+                        if retry == tries - 1:
+                            raise
+                        await asyncio.sleep(self.settings.llm_backoff_seconds * 2**retry)
+                raise AssertionError("unreachable")  # pragma: no cover
 
-        async def on_attempt(attempt: Attempt, reply: Reply) -> None:
-            await record(attempt.status, reply, attempt=attempt.number, errors=attempt.errors)
+            async def on_attempt(attempt: Attempt, reply: Reply) -> None:
+                await record(attempt.status, reply, attempt=attempt.number, errors=attempt.errors)
 
-        result = await run_structured(
-            call, messages, output_type, on_attempt=on_attempt, validate=validate
-        )
-        self.budget.note(alias, spent_usd, spent_in, spent_out)
-        if self.settings.llm_derivative_cache:
-            await asyncio.to_thread(
-                self.store.put_derivative,
-                scope,
-                {
-                    "cache_key": key,
-                    "alias": alias,
-                    "prompt_id": prompt.id,
-                    "prompt_version": prompt.version,
-                    "output": result.output.model_dump(mode="json"),
-                    "tokens_in": spent_in,
-                    "tokens_out": spent_out,
-                    "cost_usd": spent_usd,  # the whole run, re-asks included: what a hit saves
-                },
-                replace=True,  # reaching here means no usable entry existed (or fresh)
+            result = await run_structured(
+                call, messages, output_type, on_attempt=on_attempt, validate=validate
             )
-        return LlmResult(result.output, row_ids[-1], trace_id, len(result.attempts))
+            self.budget.note(alias, spent_usd, spent_in, spent_out)
+            if self.settings.llm_derivative_cache:
+                await asyncio.to_thread(
+                    self.store.put_derivative,
+                    scope,
+                    {
+                        "cache_key": key,
+                        "alias": alias,
+                        "prompt_id": prompt.id,
+                        "prompt_version": prompt.version,
+                        "output": result.output.model_dump(mode="json"),
+                        "tokens_in": spent_in,
+                        "tokens_out": spent_out,
+                        "cost_usd": spent_usd,  # the whole run, re-asks included: what a hit saves
+                    },
+                    replace=True,  # reaching here means no usable entry existed (or fresh)
+                )
+            return LlmResult(result.output, row_ids[-1], trace_id, len(result.attempts))
+        finally:
+            if keeper is not None:
+                keeper.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await keeper
+            # on any outcome: a failure is not cached, so a waiter must be able to take over
+            if held:
+                await self._release(scope, key, owner)
 
     async def _post(
         self,
