@@ -13,7 +13,7 @@ from a12c_support import count_sessions, opened_by
 from sbam_api.audit.models import AuditLog
 from sbam_api.core.ids import uuid7
 from sbam_api.db.repository import TenantContext
-from sbam_api.llm.models import LlmCall, LlmDerivative
+from sbam_api.llm.models import LlmCall, LlmDerivative, LlmInflight
 from sbam_api.projects.models import Project
 from sbam_api.sow.models import Sow, SowImpactRecord, SowVersion
 from sbam_api.sow.service import Generation, canonical_sha256, record_generation
@@ -35,6 +35,7 @@ class Harness(GraphHarness):
         for table in (
             LlmCall,
             LlmDerivative,
+            LlmInflight,
             ProjectTokenCapsRow,
             Sow,
             SowVersion,

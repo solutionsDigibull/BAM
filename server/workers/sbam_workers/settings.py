@@ -63,6 +63,12 @@ class WorkerSettings(BaseSettings):
     # (C-41: no limit by default): once the recorded spend of a project or tenant reaches one, the
     # next model call is refused (non-retryable) until an admin raises it. Cache hits cost nothing.
     llm_derivative_cache: bool = True
+    # Concurrent identical calls (#419): one asks the model, the others wait for its answer. The
+    # holder's lease is extended while it works; a holder that dies loses it after this long.
+    llm_inflight_lease_seconds: float = Field(default=300, gt=0)
+    llm_inflight_poll_seconds: float = Field(default=2, gt=0)
+    # A waiter gives up after this long and asks the model itself, without a claim (logged).
+    llm_inflight_max_wait_seconds: float = Field(default=900, ge=0)
     # A cached answer unused for this many days is deleted by the daily sweep (#497); 0 keeps them.
     llm_derivative_ttl_days: int = Field(default=90, ge=0)
     # `allow_inf_nan=False`: NaN would make every comparison false (a budget that never trips) and

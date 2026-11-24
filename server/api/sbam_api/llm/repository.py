@@ -1,17 +1,19 @@
 """Tenant- and project-scoped `llm_calls` access (E6.1). Rows are only ever added: a call is
 history."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from sbam_api.core.ids import uuid7
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantScopedRepository
-from sbam_api.llm.models import LlmCall, LlmCallStatus, LlmDerivative
+from sbam_api.llm.models import LlmCall, LlmCallStatus, LlmDerivative, LlmInflight
 
 
 class LlmCallRepository(TenantScopedRepository[LlmCall]):
@@ -252,6 +254,67 @@ class LlmDerivativeRepository(TenantScopedRepository[LlmDerivative]):
         except IntegrityError:
             return False
         return True
+
+
+class LlmInflightRepository(TenantScopedRepository[LlmInflight]):
+    """The lease on a cache key (#419). Each method is ONE statement, so it is atomic. On
+    PostgreSQL the lease is judged by the database's own `now()`, so worker clocks do not matter;
+    SQLite (unit tests) uses this process's clock."""
+
+    model = LlmInflight
+
+    def _postgres(self) -> bool:
+        return bool(self.session.get_bind().dialect.name == "postgresql")
+
+    def _now(self) -> Any:
+        return func.now() if self._postgres() else utcnow()
+
+    def claim(self, cache_key: str, owner: str, lease_s: float) -> bool:
+        """True when `owner` now holds the key: no one held it, or the holder's lease had expired
+        (taken over by compare-and-set)."""
+        insert = postgresql.insert if self._postgres() else sqlite.insert
+        expires = self._now() + timedelta(seconds=lease_s)
+        statement = insert(LlmInflight).values(
+            id=uuid7(),
+            tenant_id=self.ctx.tenant_id,
+            cache_key=cache_key,
+            owner=owner,
+            lease_expires_at=expires,
+            row_version=1,
+            created_by="sbam-worker",
+        )
+        statement = statement.on_conflict_do_update(
+            index_elements=[LlmInflight.tenant_id, LlmInflight.cache_key],
+            set_={"owner": owner, "lease_expires_at": expires},
+            where=LlmInflight.lease_expires_at < self._now(),
+        ).returning(LlmInflight.owner)
+        return self.session.execute(statement).scalar_one_or_none() == owner
+
+    def extend(self, cache_key: str, owner: str, lease_s: float) -> bool:
+        """Push the lease out; False when `owner` no longer holds the key."""
+        result = self.session.execute(
+            update(LlmInflight)
+            .where(
+                LlmInflight.tenant_id == self.ctx.tenant_id,
+                LlmInflight.cache_key == cache_key,
+                LlmInflight.owner == owner,
+            )
+            .values(lease_expires_at=self._now() + timedelta(seconds=lease_s))
+            .execution_options(synchronize_session=False)
+        )
+        return bool(getattr(result, "rowcount", 0))
+
+    def release(self, cache_key: str, owner: str) -> None:
+        """Drop the hold; a no-op for anyone but its owner."""
+        self.session.execute(
+            delete(LlmInflight)
+            .where(
+                LlmInflight.tenant_id == self.ctx.tenant_id,
+                LlmInflight.cache_key == cache_key,
+                LlmInflight.owner == owner,
+            )
+            .execution_options(synchronize_session=False)
+        )
 
 
 def delete_unused_derivatives(session: Session, cutoff: datetime, limit: int) -> int:

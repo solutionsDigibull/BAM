@@ -8,7 +8,11 @@ from decimal import Decimal
 from typing import Any, Protocol
 
 from sbam_api.db.repository import TenantContext
-from sbam_api.llm.repository import LlmCallRepository, LlmDerivativeRepository
+from sbam_api.llm.repository import (
+    LlmCallRepository,
+    LlmDerivativeRepository,
+    LlmInflightRepository,
+)
 from sbam_api.notifications.service import Source, notify_project
 from sbam_api.token_budget.repository import effective_caps
 from sbam_contracts.budget import BudgetCaps
@@ -49,6 +53,15 @@ class CallStore(Protocol):
     def put_derivative(
         self, scope: LlmScope, values: dict[str, Any], *, replace: bool = False
     ) -> None: ...
+
+    def claim(self, scope: LlmScope, cache_key: str, owner: str, lease_s: float) -> bool:
+        """Take the hold on `cache_key` (#419): True for exactly one caller at a time; a lease that
+        expired can be taken over."""
+        ...
+
+    def extend(self, scope: LlmScope, cache_key: str, owner: str, lease_s: float) -> bool: ...
+
+    def release(self, scope: LlmScope, cache_key: str, owner: str) -> None: ...
 
     def spent(self, scope: LlmScope, *, tenant: bool = False) -> Decimal:
         """Recorded spend of the scope's project, or of its whole tenant."""
@@ -126,6 +139,29 @@ class SqlCallStore:
         with self.sessions() as session:
             repo = LlmDerivativeRepository(session, TenantContext(scope.tenant_id, None))
             repo.put({**values, "created_by": "sbam-worker"}, replace=replace)
+            session.commit()
+
+    def claim(self, scope: LlmScope, cache_key: str, owner: str, lease_s: float) -> bool:
+        with self.sessions() as session:
+            won = LlmInflightRepository(session, TenantContext(scope.tenant_id, None)).claim(
+                cache_key, owner, lease_s
+            )
+            session.commit()
+            return won
+
+    def extend(self, scope: LlmScope, cache_key: str, owner: str, lease_s: float) -> bool:
+        with self.sessions() as session:
+            held = LlmInflightRepository(session, TenantContext(scope.tenant_id, None)).extend(
+                cache_key, owner, lease_s
+            )
+            session.commit()
+            return held
+
+    def release(self, scope: LlmScope, cache_key: str, owner: str) -> None:
+        with self.sessions() as session:
+            LlmInflightRepository(session, TenantContext(scope.tenant_id, None)).release(
+                cache_key, owner
+            )
             session.commit()
 
     def spent(self, scope: LlmScope, *, tenant: bool = False) -> Decimal:

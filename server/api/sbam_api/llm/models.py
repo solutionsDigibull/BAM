@@ -81,3 +81,19 @@ class LlmDerivative(TenantOwned, Base):
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal(0))
     hits: Mapped[int] = mapped_column(Integer, default=0)  # each hit saves `cost_usd` again
     last_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LlmInflight(TenantOwned, Base):
+    """`llm_inflight`: the hold on a `cache_key` while one caller asks the model (#419).
+
+    The UNIQUE(tenant_id, cache_key) is the arbiter: one caller wins the claim, the others wait for
+    its answer in `llm_derivatives`. The hold is a lease: a winner that dies loses it at
+    `lease_expires_at` and a waiter takes over. Rows are deleted on release, never kept.
+    """
+
+    __tablename__ = "llm_inflight"
+    __table_args__ = (UniqueConstraint("tenant_id", "cache_key"),)
+
+    cache_key: Mapped[str] = mapped_column(String(64))
+    owner: Mapped[str] = mapped_column(String(255))  # workflow / activity + one uuid per call
+    lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

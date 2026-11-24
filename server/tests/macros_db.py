@@ -16,7 +16,7 @@ from llm_db import FakeBifrost, make_client, scope
 from sbam_api.core.ids import uuid7
 from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.knowledge.models import KnowledgeVersion
-from sbam_api.llm.models import LlmCall, LlmDerivative
+from sbam_api.llm.models import LlmCall, LlmDerivative, LlmInflight
 from sbam_api.masters.models import MasterEntry, MasterEntryVersion, MasterSnapshot
 from sbam_api.notifications.models import Notification
 from sbam_api.sow.models import Sow, SowImpactRecord, SowVersion
@@ -88,6 +88,7 @@ class Pass1:
         tables = (
             LlmCall,
             LlmDerivative,
+            LlmInflight,
             ProjectTokenCapsRow,
             Sow,
             SowVersion,

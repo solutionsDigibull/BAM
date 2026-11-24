@@ -16,7 +16,7 @@ import pytest
 from knowledge_db import World, versions
 from llm_db import FakeBifrost, completion, make_client, scope
 from sbam_api.db.repository import TenantContext
-from sbam_api.llm.models import LlmCall, LlmDerivative
+from sbam_api.llm.models import LlmCall, LlmDerivative, LlmInflight
 from sbam_api.llm.repository import LlmCallRepository
 from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.sow.service import canonical_sha256
@@ -64,7 +64,14 @@ class Gen:
     def __init__(self, w: World, *docs: str) -> None:
         self.w = w
         engine = w.sessions.kw["bind"]
-        for table in (LlmCall, LlmDerivative, ProjectTokenCapsRow, Sow, SowVersion):
+        for table in (
+            LlmCall,
+            LlmDerivative,
+            LlmInflight,
+            ProjectTokenCapsRow,
+            Sow,
+            SowVersion,
+        ):
             table.__table__.create(engine, checkfirst=True)  # type: ignore[attr-defined]
         w.docs(*(docs or DOCS))
         self.inp = w.run_input()
