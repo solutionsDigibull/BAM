@@ -86,9 +86,7 @@ class TenantScopedRepository[M: TenantOwned]:
             self._scoped(include_deleted).where(self.model.id == id)
         ).one_or_none()
 
-    def list(
-        self, *, include_deleted: bool = False, limit: int | None = PAGE_LIMIT_MAX
-    ) -> list[M]:
+    def list(self, *, include_deleted: bool = False, limit: int | None = PAGE_LIMIT_MAX) -> list[M]:
         """Oldest first (UUIDv7 ids sort by creation). `include_deleted`: purge job only.
 
         At most `limit` rows (API page size by default); `limit=None` is every row, for a caller

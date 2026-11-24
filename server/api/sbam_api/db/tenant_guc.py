@@ -24,10 +24,6 @@ TENANT_KEY = "tenant_id"
 BYPASS_KEY = "rls_bypass"
 
 
-class TenantConflict(RuntimeError):  # noqa: N818 - a programming error, fail closed
-    """Two tenants on one session: its transaction would carry only one of them."""
-
-
 def apply(connection: Connection, info: Mapping[str, Any]) -> None:
     """Set the transaction-local settings the session's `info` asks for (PostgreSQL only)."""
     if connection.dialect.name != "postgresql":
@@ -52,12 +48,13 @@ def apply_now(session: Session) -> None:
 
 
 def bind_tenant(session: Session, tenant_id: uuid.UUID) -> None:
-    """Put the tenant on the session (and on its open transaction). A different one is a bug."""
-    current = session.info.get(TENANT_KEY)
-    if current == tenant_id:
+    """Put the tenant on the session (and on its open transaction): the last one wins.
+
+    # ponytail: a session switching tenants makes an earlier repository fail closed (empty, 404),
+    # because the database then shows only the new tenant; per-query re-binding if that ever bites.
+    """
+    if session.info.get(TENANT_KEY) == tenant_id:
         return
-    if current is not None and not session.info.get(BYPASS_KEY):  # a platform job may walk tenants
-        raise TenantConflict("a session serves one tenant: it already carries another")
     session.info[TENANT_KEY] = tenant_id
     apply_now(session)
 

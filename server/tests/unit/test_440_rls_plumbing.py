@@ -1,7 +1,7 @@
 """#440 PR A: the tenant and bypass settings plumbing, without Postgres (SQLite and fakes)."""
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,7 +10,7 @@ from sbam_api.core.conventions import ApiError
 from sbam_api.db import ProjectOwned, TenantContext, TenantScopedRepository, tenant_guc
 from sbam_api.db.base import NAMING_CONVENTION
 from sbam_api.db.session import make_engine
-from sbam_api.db.tenant_guc import TenantConflict, apply, platform_scope
+from sbam_api.db.tenant_guc import apply, platform_scope
 from sqlalchemy import MetaData, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
@@ -78,19 +78,15 @@ def test_440_the_listener_runs_at_the_start_of_every_transaction(
     assert seen.count(TENANT_A) >= 3
 
 
-def test_440_two_tenants_on_one_session_raise(session: Session) -> None:
+def test_440_the_last_tenant_bound_to_a_session_wins(session: Session) -> None:
     GadgetRepository(session, TenantContext(TENANT_A, PROJECT_1))
-    GadgetRepository(session, TenantContext(TENANT_A, PROJECT_2))  # same tenant: fine
-    with pytest.raises(TenantConflict):
-        GadgetRepository(session, TenantContext(TENANT_B, PROJECT_1))
-    assert session.info["tenant_id"] == TENANT_A
+    GadgetRepository(session, TenantContext(TENANT_B, PROJECT_1))
+    assert session.info["tenant_id"] == TENANT_B
 
 
-def test_440_a_platform_scope_may_walk_tenants_and_clears_on_exit(session: Session) -> None:
+def test_440_a_platform_scope_sets_the_flag_and_clears_it_on_exit(session: Session) -> None:
     with platform_scope(session, "test"):
         assert session.info["rls_bypass"] is True
-        GadgetRepository(session, TenantContext(TENANT_A, PROJECT_1))
-        GadgetRepository(session, TenantContext(TENANT_B, PROJECT_1))
     assert "rls_bypass" not in session.info
 
 
@@ -104,7 +100,7 @@ def test_440_update_and_soft_delete_refuse_another_projects_row(session: Session
     mine = GadgetRepository(session, TenantContext(TENANT_A, PROJECT_1))
     row = mine.add(Gadget(name="g"))
     other_project = GadgetRepository(session, TenantContext(TENANT_A, PROJECT_2))
-    writes = (
+    writes: tuple[Callable[[], object], ...] = (
         lambda: other_project.update(row, row.row_version),
         lambda: other_project.soft_delete(row),
     )
