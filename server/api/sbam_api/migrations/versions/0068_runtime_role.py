@@ -56,8 +56,7 @@ def upgrade() -> None:
         "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sbam_app"
     )
     op.execute(
-        "ALTER DEFAULT PRIVILEGES IN SCHEMA sbam "
-        "GRANT USAGE, SELECT ON SEQUENCES TO sbam_app"
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA sbam GRANT USAGE, SELECT ON SEQUENCES TO sbam_app"
     )
     op.execute("REVOKE INSERT, UPDATE, DELETE ON sbam.alembic_version FROM sbam_app")
 
@@ -66,8 +65,7 @@ def downgrade() -> None:
     if op.get_bind().dialect.name != "postgresql" or not _role_exists():
         return  # nothing was granted to a role that is gone
     op.execute(
-        "ALTER DEFAULT PRIVILEGES IN SCHEMA sbam "
-        "REVOKE USAGE, SELECT ON SEQUENCES FROM sbam_app"
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA sbam REVOKE USAGE, SELECT ON SEQUENCES FROM sbam_app"
     )
     op.execute(
         "ALTER DEFAULT PRIVILEGES IN SCHEMA sbam "
