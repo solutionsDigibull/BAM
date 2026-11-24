@@ -1,11 +1,11 @@
 """Append-only guard for `audit_log` (C-42, TD §16).
 
-Triggers, not grants: the app role owns the schema (it could re-grant itself anything), and a
-REVOKE UPDATE would also break the outbox's foreign key, whose check locks the referenced audit row
-(`FOR KEY SHARE` needs UPDATE-level privilege). So:
+Two layers (#433). The runtime role `sbam_app` (not the owner) has no UPDATE, DELETE or TRUNCATE on
+`audit_log` and can't disable a trigger. The owner's triggers stay as the second layer:
   * a row trigger rejects every UPDATE and DELETE, and
   * a statement trigger rejects TRUNCATE (which skips row triggers),
-both with SQLSTATE `SBAUD`.
+both with SQLSTATE `SBAUD`. The outbox foreign key still works without UPDATE: the check of
+`notification_outbox.audit_id` runs as the owner of `audit_log` (a test proves it).
 """
 
 from sbam_api.db.base import SCHEMA
