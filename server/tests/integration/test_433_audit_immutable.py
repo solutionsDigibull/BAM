@@ -76,7 +76,7 @@ def test_433_outbox_fk_and_dispatch_lock_work_without_update_on_audit_log(
 def test_433_every_frozen_table_and_the_audit_log_have_their_triggers_enabled(
     app: Engine,  # noqa: F811
 ) -> None:
-    """A new `is_frozen` table must ship with its enabled `<table>_frozen` trigger (tgenabled 'O')."""
+    """A new `is_frozen` table must ship with its enabled `<table>_frozen` trigger."""
     with app.connect() as c:
         frozen = [
             r[0]
