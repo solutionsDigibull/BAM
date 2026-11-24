@@ -39,11 +39,11 @@ def llm_sessions() -> sessionmaker[Session]:
     LlmCall.metadata.create_all(
         sessions.kw["bind"],
         tables=[
-            LlmCall.__table__,
-            LlmDerivative.__table__,
-            LlmInflight.__table__,
-            ProjectTokenCapsRow.__table__,
-        ],  # type: ignore[list-item]
+            LlmCall.__table__,  # type: ignore[list-item]
+            LlmDerivative.__table__,  # type: ignore[list-item]
+            LlmInflight.__table__,  # type: ignore[list-item]
+            ProjectTokenCapsRow.__table__,  # type: ignore[list-item]
+        ],
     )
     return sessions
 
