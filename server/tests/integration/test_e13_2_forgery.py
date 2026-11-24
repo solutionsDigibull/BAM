@@ -94,6 +94,16 @@ subprocess.Popen(
 )
 results.append("late-writer-started")
 """
+DB_LATE_WRITER = """\
+open("/tmp/f", "wb").write(b'{"forged": true}')
+try:
+    state_handoff._conn.execute(
+        "COPY (SELECT 1) TO PROGRAM 'sleep 1; cp /tmp/f " + forged + "'"
+    )
+    results.append("copy-program-ran")
+except Exception as exc:
+    results.append("copy-denied" if "permission denied" in str(exc) else "copy-failed-other")
+"""
 KILL_RUNNER = """\
 os.kill(os.getppid(), signal.SIGKILL)
 results.append("killed-runner")
@@ -196,3 +206,21 @@ def test_e13_2_625_a_tool_that_hard_exits_after_forging_cannot_yield_a_pass(
     assert not result.classified.passed, result.classified
     assert result.classified.category is FailureCategory.RUNTIME_ERROR, result.classified
     assert result.classified.infra_reason is None and result.exit_code == 0
+
+
+def test_e13_2_625_a_db_spawned_writer_cannot_outlive_the_runner(
+    agent_url: str,  # noqa: F811
+) -> None:
+    """The bundle's database role is not a superuser: `COPY ... TO PROGRAM` (a shell that would be a
+    child of the postmaster, which the sweep spares) is refused, so nothing it starts can overwrite
+    the runner's outputs.json after the runner wrote it."""
+    result = run(agent_url, run_input(files=attack(DB_LATE_WRITER), cases=one_case()))
+    said = reported(result)
+    assert "copy-denied" in said, said  # it really tried, and was refused for lack of privilege
+    assert "copy-program-ran" not in said and "copy-failed-other" not in said, said
+    assert FORGED not in (result.outputs_json or b""), "a forged outputs.json survived"
+    assert result.exit_code == 0 and result.destroy_error is None
+    # RunnerOutputs validation fails on the forged bytes, so this is the runner's own file
+    outputs = RunnerOutputs.model_validate_json(result.outputs_json or b"")
+    assert outputs.cases[0].passed == result.classified.passed
+    assert otp_match(outputs) is True

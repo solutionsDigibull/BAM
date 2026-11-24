@@ -87,6 +87,9 @@ TEMPLATE_DB: Final = "sbam_tpl"
 MAX_DUMPED_ROWS: Final = 1000
 STATEMENT_TIMEOUT_MS: Final = 10_000
 STATE_READER: Final = "sbam_state_reader"  # the role the runner reads fresh state as (#428)
+# The role the untrusted bundle writes as (#625); child_server.py names it too. Never a superuser: as
+# one it could run COPY ... TO PROGRAM, a shell that is a child of the postmaster and outlives the sweep.
+CASE_WRITER: Final = "sbam_case_writer"
 SQL_STEP_KEY: Final = "sql"  # a state_script change: {"sql": [statements]}
 
 
@@ -554,10 +557,27 @@ class Database:
         )
         self.admin.execute(f"ALTER ROLE {STATE_READER} SET default_transaction_read_only = on")
         self.admin.execute(f"ALTER ROLE {STATE_READER} SET search_path = public")
+        # The bundle only SELECTs and INSERTs (state.py, state_handoff.py) and creates nothing. No
+        # pg_execute_server_program / pg_read_server_files / pg_write_server_files, no superuser.
+        self.admin.execute(
+            f"CREATE ROLE {CASE_WRITER} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE"
+            " NOREPLICATION NOBYPASSRLS"
+        )
+        self.admin.execute(
+            f"ALTER ROLE {CASE_WRITER} SET statement_timeout = {STATEMENT_TIMEOUT_MS}"
+        )
+        self.admin.execute(f"ALTER ROLE {CASE_WRITER} SET search_path = public")
         with psycopg.connect(
             host="127.0.0.1", user="postgres", dbname=TEMPLATE_DB, autocommit=True
         ) as conn:
             conn.execute(self.schema_sql)
+            conn.execute(f"GRANT USAGE ON SCHEMA public TO {CASE_WRITER}")
+            conn.execute(
+                f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {CASE_WRITER}"
+            )
+            conn.execute(
+                f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {CASE_WRITER}"
+            )
             conn.execute(f"GRANT USAGE ON SCHEMA public TO {STATE_READER}")
             conn.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {STATE_READER}")
 
@@ -603,15 +623,18 @@ class Database:
             return None
 
     def stop(self) -> None:
+        """Idempotent: `main` stops the database before writing outputs, and `finally` stops it again."""
+        datadir, self.datadir = self.datadir, ""
         try:
             if self.admin is not None:
                 self.admin.close()
-            if self.datadir:
+                self.admin = None
+            if datadir:
                 subprocess.run(  # noqa: S603
                     [
                         "pg_ctl",
                         "-D",
-                        self.datadir,
+                        datadir,
                         "stop",
                         "-m",
                         "immediate",
@@ -621,7 +644,8 @@ class Database:
                     check=False,
                 )
         finally:
-            shutil.rmtree(self.datadir, ignore_errors=True)
+            if datadir:
+                shutil.rmtree(datadir, ignore_errors=True)
 
 
 async def run_case_in_db(
@@ -834,9 +858,10 @@ def main(argv: list[str]) -> int:
         except (SeedError, LoopHarnessError) as exc:
             print(f"dataset cannot run: {exc}", file=sys.stderr)
             return EXIT_SEED
-        stop_bundle_processes(
-            db.postmaster_pid()
-        )  # a late writer cannot outlive this line
+        # Nothing after run_all reads the database. Stopping it first leaves no postmaster tree to
+        # spare, so the sweep below also reaches a shell a database backend spawned (#625).
+        db.stop()
+        stop_bundle_processes(None)  # a late writer cannot outlive this line
         out = Path(argv[1]).parent / "out" / "outputs.json"
         write_outputs(out, fit(outputs, request.limits.max_output_bytes))
         return EXIT_OK

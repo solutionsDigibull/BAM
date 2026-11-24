@@ -211,7 +211,7 @@ def main(argv: list[str]) -> int:
             int(argv[6])
         )  # the cap is for the bundle, not for the libraries above
         conn = psycopg.connect(
-            host="127.0.0.1", user="postgres", dbname=database, autocommit=True
+            host="127.0.0.1", user="sbam_case_writer", dbname=database, autocommit=True
         )
         route_mock_calls()
         mcp, state, handoff = import_bundle(bundle_dir, tool_module)
