@@ -59,6 +59,9 @@ def test_e10_4_t05_security_link_injection_is_stored_without_a_link_and_logged(
         "/projects/a b",
         "/projects/x?next=https://evil",
         "/projects/x#frag",
+        "/projects/x#/workbench/sow/../../admin",
+        "/projects/x#/workbench/sow#/workbench/sow",
+        "/projects/x#/workbench/sow?next=1",
         "projects/x",
         "/admin/users",
         "/projects/" + "a" * 400,
@@ -74,6 +77,19 @@ def test_e10_4_safe_link_accepts_the_app_routes() -> None:
         link = service.default_link(ntype, p, w)
         assert service.safe_link(link) == link and link.startswith(f"/projects/{p}")
     assert service.safe_link(None) is None
+
+
+def test_716_new_sow_and_breakdown_links_point_at_the_workbench_screens() -> None:
+    p, w = uuid.uuid4(), uuid.uuid4()
+    assert service.default_link(NotificationType.SOW_READY, p, None) == (
+        f"/projects/{p}/workbench#/workbench/sow"
+    )
+    assert service.default_link(NotificationType.BREAKDOWN_READY, p, w) == (
+        f"/projects/{p}/workbench#/workbench/skills"
+    )
+    # the other types still use the old pages, which redirect
+    assert service.default_link(NotificationType.GENERATION_FAILED, p, w).endswith(f"/{w}/build")
+    assert service.default_link(NotificationType.DOCUMENT_REJECTED, p, None).endswith("/documents")
 
 
 def test_e10_4_default_link_is_stored_and_points_into_the_project() -> None:
@@ -176,7 +192,8 @@ def test_e10_4_removed_member_keeps_old_notifications() -> None:
         session.commit()
     assert send(sessions, project, type=NotificationType.SOW_READY) == 0  # no longer notified
     [row] = rows(sessions, fde)  # the old one is still there
-    assert row.link == f"/projects/{project}/sow"  # opening it is the project API's 404
+    # opening it is the project API's 404
+    assert row.link == f"/projects/{project}/workbench#/workbench/sow"
 
 
 def test_e10_4_sink_maps_an_outbox_row_and_dedupes_a_second_delivery() -> None:

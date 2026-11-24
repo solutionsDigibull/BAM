@@ -31,7 +31,9 @@ log = logging.getLogger("sbam_api.notifications")
 PARAM_MAX = 200  # raw characters of one template parameter, before escaping
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 _PARTIAL_ENTITY = re.compile(r"&[#\w]*$")
-_SAFE_LINK = re.compile(r"/projects/[A-Za-z0-9._~/\-]*")
+# A path under /projects/, plus at most one fragment naming a workbench screen (`#/workbench/sow`):
+# the workbench keeps its screen in the URL hash (#716). No other fragment, no query.
+_SAFE_LINK = re.compile(r"/projects/[A-Za-z0-9._~/\-]*(#/workbench/[a-z]+)?")
 
 # (title, body) per type. `{project}`, `{stage}`, `{error}`, `{next_action}` and `{waiting_for}` are
 # filled from cleaned parameters; a missing parameter becomes an empty string.
@@ -145,14 +147,17 @@ def default_link(
     type: NotificationType, project_id: uuid.UUID, workflow_id: uuid.UUID | None
 ) -> str:
     base = f"{LINK_PREFIX}{project_id}"
+    # The old /sow and /isatvon pages redirect to the workbench; new links go there directly (#716).
+    # Rows stored earlier keep the old paths, which still redirect.
     if type is NotificationType.SOW_READY:
-        return f"{base}/sow"
+        return f"{base}/workbench#/workbench/sow"
+    if type is NotificationType.BREAKDOWN_READY:
+        return f"{base}/workbench#/workbench/skills"
     if type is NotificationType.DOCUMENT_REJECTED:
         return f"{base}/documents"
     if workflow_id is None:
         return base
     page = {
-        NotificationType.BREAKDOWN_READY: "isatvon",
         NotificationType.SUBSKILL_NEEDS_REVIEW: "build",
         NotificationType.GENERATION_FAILED: "build",
         NotificationType.WORKFLOW_CERTIFIED: "certification",
