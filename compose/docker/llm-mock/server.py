@@ -39,6 +39,11 @@ Cognee's aliases (E5.7, #259) are marked in `aliases.json` and need no recorded 
                           actually holds (in order, round robin), so the SOW passes `check_citations`. A
                           prompt with no chunk has nothing to cite: its sections cite nothing, which the
                           schema refuses (the caller's re-ask then fails it cleanly). Recorded fixtures win.
+    "mock": "isatvon"     (`sbam-isatvon`, #914) an unseen input of the two ISATVON prompts is answered from the
+                          prompt: `isatvon-macros` gets one Macro Skill per SOW module, `isatvon-sub-skills` one
+                          valid ISATVON 1.4 Sub-Skill per feature (every field derived from the feature; no
+                          loop counter in `fresh_state_parameters`). Any other prompt_id on this alias still
+                          needs a fixture (`MOCK_FIXTURE_MISSING`), and recorded fixtures win.
 The scenarios apply to all of them.
 """
 
@@ -159,6 +164,7 @@ class Mock:
         ocr: frozenset[str] = frozenset(),
         rubric: frozenset[str] = frozenset(),
         sow: frozenset[str] = frozenset(),
+        isatvon: frozenset[str] = frozenset(),
     ):
         self.fixtures = fixtures
         self.aliases = aliases
@@ -167,6 +173,7 @@ class Mock:
         self.ocr = ocr  # unseen inputs get a page of mock text for the page asked for
         self.rubric = rubric  # unseen inputs get Promptfoo's grading JSON
         self.sow = sow  # unseen inputs get a SowDocument citing the prompt's chunks
+        self.isatvon = isatvon  # unseen ISATVON prompts are answered from the SOW data in them
         self.scenarios: dict[str, str] = {}
         self.calls: list[dict[str, str]] = []
         self.timeout_s = float(os.environ.get("LLM_MOCK_TIMEOUT_S", "65"))
@@ -238,6 +245,7 @@ class Mock:
             and alias not in self.ocr
             and alias not in self.rubric
             and alias not in self.sow
+            and not (alias in self.isatvon and prompt_id in ISATVON_PROMPTS)
         ):
             return error(
                 422,
@@ -256,6 +264,15 @@ class Mock:
                 content = rubric_answer(messages)
             elif alias in self.sow:
                 content = sow_answer(messages)
+            elif alias in self.isatvon:
+                built = isatvon_answer(prompt_id, messages)
+                if built is None:  # the prompt holds no SOW data to derive an answer from
+                    return error(
+                        422,
+                        "MOCK_FIXTURE_MISSING",
+                        f"no fixture for alias={alias} prompt_id={prompt_id} input_hash={digest}",
+                    )
+                content = built
             else:
                 content = generated_answer(body)
         else:
@@ -460,6 +477,221 @@ def sow_answer(messages: list[Any]) -> str:
             },
         }
     )
+
+
+# --- sbam-isatvon (#914): Macro Skills and Sub-Skills derived from the SOW data in the prompt -------------
+
+ISATVON_PROMPTS = ("isatvon-macros", "isatvon-sub-skills")
+DATA_BLOCK = re.compile(r'<data name="(\w+)">\n(.*?)\n</data>', re.DOTALL)
+SHORT, LONG = 200, 4000  # the contract's ShortText / Text caps
+# PostgreSQL words a feature's table is likely to be called (a subset of the schema step's list)
+RESERVED_TABLES = frozenset(
+    {"user", "order", "group", "table", "select", "check", "default", "desc", "limit", "offset", "primary", "unique", "column"}
+)  # fmt: skip
+OUTPUT_FIELDS = ("status", "result_summary", "check_passed")
+
+
+def data_blocks(messages: list[Any]) -> dict[str, str]:
+    """The `<data name="x">` blocks of the first prompt's user message, unescaped (`<\\` -> `<`)."""
+    text = " ".join(
+        message_text(m)
+        for m in original_prompt(messages)
+        if isinstance(m, dict) and m.get("role") == "user"
+    )
+    return {name: body.replace("<\\", "<") for name, body in DATA_BLOCK.findall(text)}
+
+
+def json_block(blocks: dict[str, str], name: str) -> Any:
+    try:
+        return json.loads(blocks[name])
+    except (KeyError, ValueError):
+        return None
+
+
+def cut(text: Any, limit: int, fallback: str) -> str:
+    cleaned = " ".join(str(text or "").split())
+    return (cleaned[:limit].rstrip() or fallback) if cleaned else fallback
+
+
+def sentence(text: Any, fallback: str) -> str:
+    """A text without its closing full stop, so it can sit inside a sentence of ours."""
+    return cut(text, 300, fallback).rstrip(". ") or fallback
+
+
+def snake(text: Any, fallback: str, limit: int = 40) -> str:
+    words = WORD.findall(str(text or "").lower())
+    name = "_".join(words).replace("-", "_")[:limit].strip("_")
+    if name and name[0].isdigit():
+        name = f"f_{name}"[:limit]
+    return name or fallback
+
+
+def isatvon_answer(prompt_id: str, messages: list[Any]) -> str | None:
+    """The answer of `sbam-isatvon` to an unseen `isatvon-macros` / `isatvon-sub-skills` prompt, or
+    None when the prompt holds none of the data it needs. Deterministic: a pure function of the prompt."""
+    blocks = data_blocks(messages)
+    if prompt_id == "isatvon-macros":
+        return macros_answer(blocks)
+    return sub_skills_answer(blocks)
+
+
+def macros_answer(blocks: dict[str, str]) -> str | None:
+    """One Macro Skill per SOW module, in the SOW's order (only the `scope` modules after a scope change)."""
+    sow = json_block(blocks, "sow")
+    modules = sow.get("modules") if isinstance(sow, dict) else None
+    if not isinstance(modules, list) or not modules:
+        return None
+    scope = {line.strip() for line in blocks.get("scope", "").splitlines() if line.strip()}
+    macros = [
+        {
+            "name": cut(m.get("name"), SHORT, "Module"),
+            "description": cut(m.get("purpose"), LONG, "Runs this part of the process"),
+            "sow_refs": [str(m["id"])],
+            "agent_ref": None,
+        }
+        for m in modules
+        if isinstance(m, dict) and m.get("id") and (not scope or m["id"] in scope)
+    ]
+    return dump({"macros": macros}) if macros else None
+
+
+def sub_skills_answer(blocks: dict[str, str]) -> str | None:
+    """One valid ISATVON 1.4 Sub-Skill per feature of the Macro Skill (one Sub-Skill for all of them
+    when the prompt is a `rework`, which keeps the name it gives)."""
+    features = json_block(blocks, "features")
+    if not isinstance(features, list):
+        return None
+    features = [f for f in features if isinstance(f, dict) and f.get("id")]
+    if not features:
+        return None
+    macro = json_block(blocks, "macro")
+    macro = macro if isinstance(macro, dict) else {}
+    rework = json_block(blocks, "rework")
+    if isinstance(rework, dict):
+        skill = sub_skill(features[0], macro)
+        name = cut(rework.get("skill_name"), SHORT, skill["skill_metadata"]["skill_name"])
+        skill["skill_metadata"]["skill_name"] = name
+        proposals = [{"sow_refs": [str(f["id"]) for f in features], "sub_skill": skill}]
+    else:
+        proposals = [
+            {"sow_refs": [str(f["id"])], "sub_skill": sub_skill(f, macro)} for f in features
+        ]
+    return dump({"sub_skills": proposals})
+
+
+def sub_skill(f: dict[str, Any], macro: dict[str, Any]) -> dict[str, Any]:
+    """The ISATVON 1.4 Sub-Skill of one SOW feature. SBAM sets the final ids and `next`."""
+    name = cut(f.get("name"), SHORT, "Skill")
+    bound = f.get("bound") if isinstance(f.get("bound"), dict) else {}
+    tries = bound.get("max_attempts")
+    n = tries if isinstance(tries, int) and not isinstance(tries, bool) and 1 <= tries <= 10 else 3
+    exhausted = sentence(bound.get("on_exhaustion"), "escalate to the FDE")
+    trigger = sentence(f.get("trigger"), "a new request")
+    action = sentence(f.get("action"), "Process the request")
+    check = sentence(f.get("check"), "The result is complete")
+    tools = f.get("tools") if isinstance(f.get("tools"), dict) else {}
+    action_tool = snake((tools.get("action") or [None])[0], "run_action", 60)
+    check_tool = snake((tools.get("check") or [None])[0], "run_check", 60)
+    if action_tool == check_tool:
+        check_tool = f"{check_tool}_check"[:60]
+    inputs: list[str] = []
+    for text in f.get("inputs_state") or []:
+        field = snake(text, "request_id")
+        field = f"{field}_in" if field in OUTPUT_FIELDS else field
+        if field not in inputs:
+            inputs.append(field)
+    inputs = inputs[:6] or ["request_id"]
+    handoff = f"{snake(f.get('id'), 'skill', 50)}_handoff"
+    tables: list[str] = []
+    for text in f.get("tables") or []:
+        table = snake(text, "records", 60)
+        table = f"{table}_tbl" if table in RESERVED_TABLES else table
+        if table not in tables and table != handoff:
+            tables.append(table)
+    tables.append(handoff)
+    criteria = [sentence(c, "") for c in f.get("success_criteria") or []]
+    goal = cut(next((c for c in criteria if c), ""), LONG, f"{name} completes")
+    return {
+        "skill_metadata": {
+            "macro_category": cut(macro.get("macro_category"), SHORT, "MS01_Macro"),
+            "skill_id": "MS01.1_Skill",
+            "skill_name": name,
+        },
+        "isatvon_definition": {
+            "i_instructions": {
+                "statement": (
+                    f"Triggered by {trigger}. Action: {action}. Check: {check}. "
+                    f"Bound: Up to {n} passes, then {exhausted}."
+                ),
+                "trigger": trigger,
+                "action": action,
+                "check": check,
+                "bound": f"Up to {n} passes, then {exhausted}",
+                "user_role": {
+                    "level": "Operations user",
+                    "persona": "A person of the customer's team who runs this step",
+                    "authority": "Reviews the result and decides on an escalation",
+                },
+                "task": {
+                    "goal": goal,
+                    "method": "Run the action tool, then verify with the independent check tool",
+                    "steps": [action, check],
+                },
+                "context": {
+                    "background": cut(
+                        macro.get("description"), LONG, "Part of the automated process"
+                    ),
+                    "topic": cut(macro.get("name"), LONG, name),
+                },
+            },
+            "s_source": {"required_inputs": inputs, "fresh_state_parameters": []},
+            "a_automation": {
+                "orchestration_layer": "BuLLM_DMR",
+                "trigger_mode": "HTTP_POST_Payload_plus_Variables",
+                "action_step": action,
+                "acceptance_check": check,
+                "srim_metadata": f"FastMCP_Execution_Engine with PostgreSQL state in {handoff}",
+            },
+            "t_tech_stack": {
+                "execution_layer": "FastMCP",
+                "action_tool": action_tool,
+                "fixed_check_tool": check_tool,
+                "libraries": [
+                    {"package": "fastmcp", "version_constraint": ">=2.0"},
+                    {"package": "pydantic"},
+                ],
+            },
+            "v_variables": {
+                "max_iterations": n,
+                "success_gate": "check_passed == True",
+                "no_op_condition": "max_iterations < 1",
+                "escalation_condition": "status == 'Escalated'",
+                "budget_limit": "5000ms timeout per pass",
+                "tables": tables,
+                "secrets": [],
+            },
+            "o_outcome": {
+                "json_schema": {
+                    "status": ["Done", "Escalated"],
+                    "result_summary": "string",
+                    "check_passed": "boolean",
+                },
+                "state_handoff_file": {
+                    "table": handoff,
+                    "mode": "append_only",
+                    "required_fields": list(OUTPUT_FIELDS),
+                    "description": "One row per pass: the status, the summary and the check result",
+                },
+                "success_criteria": goal,
+            },
+            "n_notification": {
+                "ui_updates": [f"Looping [Pass 1/{n}]: {name}", f"Completed: {name}"],
+                "database_updates": [f"Append one row to {handoff} for every pass"],
+                "alerts": [f"Escalated: {exhausted}"],
+                "next": None,
+            },
+        },
+    }
 
 
 def generated_answer(body: dict[str, Any]) -> str:
@@ -698,6 +930,7 @@ def build(fixtures_dir: Path, aliases_file: Path) -> Mock:
         ocr=frozenset(a for a, s in specs.items() if s.get("mock") == "ocr"),
         rubric=frozenset(a for a, s in specs.items() if s.get("mock") == "rubric"),
         sow=frozenset(a for a, s in specs.items() if s.get("mock") == "sow"),
+        isatvon=frozenset(a for a, s in specs.items() if s.get("mock") == "isatvon"),
     )
 
 

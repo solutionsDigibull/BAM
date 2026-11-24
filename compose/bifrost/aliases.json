@@ -14,7 +14,8 @@
   "sbam-isatvon": {
     "use": "Macro and Sub-Skill extraction",
     "primary": "openai/gpt-4o",
-    "fallback": "openai/gpt-4o-mini"
+    "fallback": "openai/gpt-4o-mini",
+    "mock": "isatvon"
   },
   "sbam-codegen": {
     "use": "Function bodies (CodeBodies)",
