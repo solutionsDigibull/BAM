@@ -105,7 +105,9 @@ describe("Sub-Skill drawer (E8.8)", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Citations (2)" }));
     const citations = await screen.findByTestId("drawer-citations");
     const link = within(citations).getByRole("link", { name: "F-ACCESS-1" });
-    expect(link.getAttribute("href")).toBe(`/projects/${P}/sow#F-ACCESS-1`);
+    expect(link.getAttribute("href")).toBe(
+      `/projects/${P}/workbench?cite=F-ACCESS-1#/workbench/sow`,
+    );
     fireEvent.click(screen.getByRole("tab", { name: "History" }));
     const history = await screen.findByTestId("drawer-history");
     expect(history.textContent).toContain("budget_limit");

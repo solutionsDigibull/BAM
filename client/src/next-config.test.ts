@@ -12,7 +12,7 @@ describe("the dev server configuration (#719)", () => {
     expect(config.poweredByHeader).toBe(false);
   });
 
-  test("test_716_old_workflow_pages_redirect_to_the_workbench_and_the_isatvon_page_stays", async () => {
+  test("test_716_old_workflow_pages_redirect_to_the_workbench_and_isatvon_to_its_skills_screen", async () => {
     const rules = await config.redirects!();
     const to = (path: string) => {
       const hit = rules.find((r) => {
@@ -35,7 +35,7 @@ describe("the dev server configuration (#719)", () => {
       ...["build", "code", "manifests", "certification", "versions"].map((x) => `${p}/w1/${x}`),
     ])
       expect(to(path), path).toBe("/projects/:projectId/workbench");
-    expect(to(`${p}/w1/isatvon`)).toBeUndefined();
+    expect(to(`${p}/w1/isatvon`)).toBe("/projects/:projectId/workbench#/workbench/skills");
     expect(rules.every((r) => !r.permanent)).toBe(true);
   });
 });

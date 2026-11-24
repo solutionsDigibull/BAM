@@ -228,6 +228,20 @@ const editor = (page: Page) => page.getByTestId("sow-editor");
 const mutations = (requests: Request[]) =>
   requests.filter((r) => r.url().includes("/api/proxy/") && r.method() !== "GET");
 
+test("e6_5_t716 the old /sow#feature link lands on the workbench Scope screen at that feature", async ({
+  page,
+  baseURL,
+}) => {
+  await open(page, baseURL!, fake([summary(1)])); // the first compile of the workbench page happens here
+  await page.goto(`/projects/${PROJECT}/sow#M-ACCESS`);
+  await expect(page.getByTestId("sow-screen")).toBeVisible({ timeout: 30_000 });
+  expect(page.url()).toContain(`/projects/${PROJECT}/workbench?cite=M-ACCESS#/workbench/sow`);
+  await expect(page.getByTestId("sow-screen")).toHaveAttribute("data-focused-feature", "M-ACCESS", {
+    timeout: 15_000,
+  });
+  await expect(page.locator('article[data-item="M-ACCESS"]')).toBeInViewport();
+});
+
 test("e6_5_t01 save creates a new version shown in the list", async ({ page, baseURL }) => {
   const f = fake([summary(1)]);
   await open(page, baseURL!, f);

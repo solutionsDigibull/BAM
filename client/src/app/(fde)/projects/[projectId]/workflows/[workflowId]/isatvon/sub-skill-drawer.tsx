@@ -8,15 +8,26 @@
 import { useCustom, useCustomMutation } from "@refinedev/core";
 import { Alert, Button, Drawer, Flex, Input, List, Space, Tabs, Typography } from "antd";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { ApiErrorState, LoadingState, Meta, StatusBadge } from "@/components/ui-kit";
 import type { SubSkillEditHistory, SubSkillPatch, WorkbenchSubSkill } from "@/contracts";
+import { CITE_PARAM, workbenchHref } from "@/lib/workbench-links";
 import type { ApiError } from "@/providers/data-provider";
+import { navigate } from "@/workbench/lib/route";
 
 import { gateDiagnostics, gateScope } from "./gate-expr";
 import { editsUrl, subSkillUrl, valueAt } from "./workbench-api";
+
+/** Opens the SOW feature on the workbench's Scope screen without a page load (the screen is the URL hash). */
+function openFeature(e: React.MouseEvent<HTMLAnchorElement>, ref: string) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  const url = new URL(window.location.href);
+  url.searchParams.set(CITE_PARAM, ref);
+  history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  navigate("/workbench/sow", { browse: true });
+}
 
 const GateEditor = dynamic(() => import("./gate-editor"), {
   ssr: false,
@@ -229,9 +240,12 @@ function DrawerBody({
                 dataSource={row.sow_refs ?? []}
                 renderItem={(ref) => (
                   <List.Item>
-                    <Link href={`/projects/${projectId}/sow#${encodeURIComponent(ref)}`}>
+                    <a
+                      href={workbenchHref(projectId, "sow", ref)}
+                      onClick={(e) => openFeature(e, ref)}
+                    >
                       {ref}
-                    </Link>
+                    </a>
                   </List.Item>
                 )}
               />

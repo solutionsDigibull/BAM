@@ -117,7 +117,33 @@ const textOf = (doc: JSONContent | null): string => {
   return out.join("");
 };
 
-export function SowScreen({ projectId }: { projectId: string }) {
+/** Scrolls to a SOW feature named by a deep link (a Sub-Skill's citation) once the editor has drawn it. Read only. */
+function useFocusFeature(ref: string | null | undefined) {
+  useEffect(() => {
+    if (!ref) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const el = Array.from(document.querySelectorAll("[data-item]")).find(
+        (e) => e.getAttribute("data-item") === ref,
+      );
+      if (el) {
+        clearInterval(timer);
+        el.scrollIntoView?.({ block: "center" });
+        // Marked on the screen, not on the item: the editor owns the item's DOM and would undo the attribute.
+        el.closest('[data-testid="sow-screen"]')?.setAttribute("data-focused-feature", ref);
+      } else if (++tries > 40) clearInterval(timer); // ten seconds, then land on the screen without the anchor
+    }, 250);
+    return () => clearInterval(timer);
+  }, [ref]);
+}
+
+export function SowScreen({
+  projectId,
+  focusRef,
+}: {
+  projectId: string;
+  focusRef?: string | null;
+}) {
   const { message, modal } = App.useApp();
   const router = useRouter();
   const projects = useList<Project, ApiError>({
@@ -172,6 +198,7 @@ export function SowScreen({ projectId }: { projectId: string }) {
   const [reload, setReload] = useState(0); // remounts the editor on the saved content
   const [lockedByServer, setLockedByServer] = useState(false);
   const [cite, setCite] = useState<CiteClick | null>(null);
+  useFocusFeature(focusRef);
   const [tab, setTab] = useState("citations");
   const [conflict, setConflict] = useState<{ base: number } | null>(null);
   const [regenOpen, setRegenOpen] = useState(false);

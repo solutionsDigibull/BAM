@@ -3,7 +3,11 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 // The SOW screen is large and needs the app's data provider; this test is about where it renders.
 vi.mock("@/app/(fde)/projects/[projectId]/sow/sow-screen", () => ({
-  SowScreen: ({ projectId }: { projectId: string }) => <p>SOW screen for {projectId}</p>,
+  SowScreen: ({ projectId, focusRef }: { projectId: string; focusRef?: string | null }) => (
+    <p>
+      SOW screen for {projectId} at {focusRef ?? "the top"}
+    </p>
+  ),
 }));
 
 import { HostSlot } from "@/workbench/host/slots";
@@ -27,5 +31,17 @@ describe("the Scope screen renders the SOW screen into the workbench slot (#713)
     );
     const slot = container.querySelector('[data-slot="scope"]');
     expect(slot?.textContent).toContain("SOW screen for p1");
+  });
+
+  test("test_716_a_cite_in_the_url_reaches_the_sow_screen_as_the_feature_to_show", () => {
+    window.history.replaceState(null, "", "/projects/p1/workbench?cite=F-ACCESS-1#/workbench/sow");
+    const { container } = render(
+      <>
+        <HostSlot id="scope" />
+        <ScopeHost projectId="p1" />
+      </>,
+    );
+    expect(container.querySelector('[data-slot="scope"]')?.textContent).toContain("at F-ACCESS-1");
+    window.history.replaceState(null, "", "/");
   });
 });

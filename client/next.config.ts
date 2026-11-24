@@ -10,7 +10,7 @@ const SECURITY_HEADERS = [
 
 // The old FDE workflow pages live in the workbench now (#716). Bookmarks and notification links to them go there.
 // Redirects run before the proxy, which then applies its usual sign-in, role and id checks to the target.
-// The ISATVON page is still a route (the workbench hosts its screen and links to it), so it is not listed.
+// The ISATVON page goes to the workbench's Skills screen (the hash picks the screen; the browser keeps it across the redirect).
 export const WORKFLOW_PAGE_REDIRECTS = [
   { source: "/projects/:projectId/workflows", destination: "/projects/:projectId/workbench" },
   {
@@ -21,6 +21,10 @@ export const WORKFLOW_PAGE_REDIRECTS = [
     source:
       "/projects/:projectId/workflows/:workflowId/:page(build|code|manifests|certification|versions)",
     destination: "/projects/:projectId/workbench",
+  },
+  {
+    source: "/projects/:projectId/workflows/:workflowId/isatvon",
+    destination: "/projects/:projectId/workbench#/workbench/skills",
   },
 ].map((r) => ({ ...r, permanent: false }));
 

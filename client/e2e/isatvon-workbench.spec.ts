@@ -743,7 +743,7 @@ test("e8_8_t06 the drawer shows every ISATVON block, the citations and the histo
   await page.getByRole("tab", { name: "Citations (1)" }).click();
   await expect(page.getByRole("link", { name: "F-ACCESS-1" })).toHaveAttribute(
     "href",
-    `/projects/${PROJECT}/sow#F-ACCESS-1`,
+    `/projects/${PROJECT}/workbench?cite=F-ACCESS-1#/workbench/sow`,
   );
   await page.getByRole("tab", { name: "History" }).click();
   await expect(page.getByTestId("drawer-history")).toContainText("fde-1");
