@@ -19,7 +19,7 @@ x-worker: &worker
     LLM_PROVIDER: ${LLM_PROVIDER:-mock}
     TEMPORAL_HOST: temporal:7233
     TEMPORAL_NAMESPACE: sbam
-    DATABASE_URL: postgresql://sbam:${SBAM_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}@postgres:5432/sbam
+    DATABASE_URL: postgresql://sbam_app:${SBAM_APP_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}@postgres:5432/sbam
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     # Product analytics (E16.2): workers dispatch the outbox, so they send the PostHog events. Empty
     # host or key = no events (the default; the `analytics` profile is still a stub, #142).
@@ -60,12 +60,14 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
       SBAM_DB_PASSWORD: ${SBAM_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+      SBAM_APP_DB_PASSWORD: ${SBAM_APP_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
       TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
       LANGFUSE_DB_PASSWORD: ${LANGFUSE_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./postgres/roles.sh:/roles.sh:ro # called by init.sh (fresh volume); db-roles runs it for existing ones
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
     networks: [sbam_edge, sbam_internal]
     healthcheck:
@@ -76,6 +78,20 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
+
+  db-roles:
+    # Creates/refreshes the runtime role sbam_app on EXISTING volumes too (init.sh runs only on an empty one),
+    # before api-migrate's migration grants it table privileges (#433). Idempotent; one-shot.
+    image: postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    entrypoint: ["sh", "/roles.sh"]
+    environment:
+      PGHOST: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+      SBAM_APP_DB_PASSWORD: ${SBAM_APP_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+    volumes: [./postgres/roles.sh:/roles.sh:ro]
+    networks: [sbam_internal]
+    depends_on:
+      postgres: { condition: service_healthy }
 
   schema-check:
     # SCHEMA_SQL gate (E9.4, TD §12.6): a scratch PostgreSQL 16 the build worker applies each Workflow's
@@ -423,13 +439,14 @@ services:
       DATABASE_URL: postgresql://sbam:${SBAM_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}@postgres:5432/sbam
     networks: [sbam_internal]
     depends_on:
+      db-roles: { condition: service_completed_successfully } # sbam_app must exist before the migration grants to it
       postgres: { condition: service_healthy }
 
   sbam-api:
     image: sbam-api:local
     build: *api-build
     environment:
-      DATABASE_URL: postgresql://sbam:${SBAM_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}@postgres:5432/sbam
+      DATABASE_URL: postgresql://sbam_app:${SBAM_APP_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}@postgres:5432/sbam
       STORAGE_ROOT: /data/storage
       # Startup guard (E1.15-T09): the API refuses LLM_PROVIDER=mock when SBAM_ENV is staging/production.
       SBAM_ENV: ${SBAM_ENV:-development}

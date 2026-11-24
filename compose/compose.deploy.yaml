@@ -33,8 +33,8 @@ x-api-command: &server-command
 # Shared by the six workers. `!reset` is NOT honoured when it arrives through an alias or a merge
 # key, so each worker below restates `build: !reset null` and `DATABASE_URL: !reset null` itself.
 x-worker-deploy-env: &worker-deploy-env
-  DATABASE_URL_TEMPLATE: postgresql://sbam:__SBAM_DB_PASSWORD__@postgres:5432/sbam
-  SBAM_DB_PASSWORD_FILE: /run/secrets/sbam_db_password
+  DATABASE_URL_TEMPLATE: postgresql://sbam_app:__SBAM_APP_DB_PASSWORD__@postgres:5432/sbam
+  SBAM_APP_DB_PASSWORD_FILE: /run/secrets/sbam_app_db_password
   LLM_PROVIDER: ${LLM_PROVIDER:-bifrost}
 
 x-worker-deploy: &worker-deploy
@@ -46,7 +46,7 @@ x-worker-deploy: &worker-deploy
   # activities finish before Docker kills the old container.
   stop_grace_period: 150s
   secrets:
-    - { source: sbam_db_password, target: sbam_db_password, uid: "10001", gid: "10001", mode: 0400 }
+    - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
 
 services:
   # --- data -------------------------------------------------------------------------------------
@@ -56,11 +56,13 @@ services:
     environment:
       POSTGRES_PASSWORD: !reset null
       SBAM_DB_PASSWORD: !reset null
+      SBAM_APP_DB_PASSWORD: !reset null
       TEMPORAL_DB_PASSWORD: !reset null
       KEYCLOAK_DB_PASSWORD: !reset null
       LANGFUSE_DB_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       SBAM_DB_PASSWORD_FILE: /run/secrets/sbam_db_password
+      SBAM_APP_DB_PASSWORD_FILE: /run/secrets/sbam_app_db_password
       TEMPORAL_DB_PASSWORD_FILE: /run/secrets/temporal_db_password
       KEYCLOAK_DB_PASSWORD_FILE: /run/secrets/keycloak_db_password
       LANGFUSE_DB_PASSWORD_FILE: /run/secrets/langfuse_db_password
@@ -70,6 +72,7 @@ services:
     secrets:
       - { source: postgres_password, target: postgres_password, uid: "0", gid: "0", mode: 0400 }
       - { source: sbam_db_password, target: sbam_db_password, uid: "0", gid: "0", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "0", gid: "0", mode: 0400 }
       - { source: temporal_db_password, target: temporal_db_password, uid: "0", gid: "0", mode: 0400 }
       - { source: keycloak_db_password, target: keycloak_db_password, uid: "0", gid: "0", mode: 0400 }
       - { source: langfuse_db_password, target: langfuse_db_password, uid: "0", gid: "0", mode: 0400 }
@@ -174,6 +177,18 @@ services:
       - { source: tusd_hook_secret, target: tusd_hook_secret, uid: "10001", gid: "10001", mode: 0400 }
 
   # --- SBAM -------------------------------------------------------------------------------------
+  db-roles:
+    entrypoint: [/bin/sh, /sbam/with-secrets.sh, sh, /roles.sh]
+    environment:
+      PGPASSWORD: !reset null
+      SBAM_APP_DB_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      SBAM_APP_DB_PASSWORD_FILE: /run/secrets/sbam_app_db_password
+    volumes: [*wrapper-mount, "./postgres/roles.sh:/roles.sh:ro"]
+    secrets:
+      - { source: postgres_password, target: postgres_password, uid: "0", gid: "0", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "0", gid: "0", mode: 0400 }
+
   api-migrate:
     image: ${SBAM_API_IMAGE:?set in the release env file (ghcr.io/solutionsdigibull/sbam-api@sha256:...)}
     build: !reset null
@@ -199,8 +214,8 @@ services:
       TUSD_HOOK_SECRET: !reset null
       UPLOAD_TOKEN_KEY: !reset null
       SECRETS_KEYS: !reset null
-      DATABASE_URL_TEMPLATE: postgresql://sbam:__SBAM_DB_PASSWORD__@postgres:5432/sbam
-      SBAM_DB_PASSWORD_FILE: /run/secrets/sbam_db_password
+      DATABASE_URL_TEMPLATE: postgresql://sbam_app:__SBAM_APP_DB_PASSWORD__@postgres:5432/sbam
+      SBAM_APP_DB_PASSWORD_FILE: /run/secrets/sbam_app_db_password
       SECRETS_KEYS_FILE: /run/secrets/sbam_secrets_keys
       STORAGE_SIGNING_KEY_FILE: /run/secrets/storage_signing_key
       KEYCLOAK_ADMIN_CLIENT_SECRET_FILE: /run/secrets/keycloak_admin_client_secret
@@ -214,7 +229,7 @@ services:
     ports: !reset null
     networks: !override [sbam_internal]
     secrets:
-      - { source: sbam_db_password, target: sbam_db_password, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
       - { source: storage_signing_key, target: storage_signing_key, uid: "10001", gid: "10001", mode: 0400 }
       - { source: keycloak_admin_client_secret, target: keycloak_admin_client_secret, uid: "10001", gid: "10001", mode: 0400 }
       - { source: tusd_hook_secret, target: tusd_hook_secret, uid: "10001", gid: "10001", mode: 0400 }
@@ -231,7 +246,7 @@ services:
       KEYCLOAK_ADMIN_CLIENT_SECRET: !reset null
       KEYCLOAK_ADMIN_CLIENT_SECRET_FILE: /run/secrets/keycloak_admin_client_secret
     secrets:
-      - { source: sbam_db_password, target: sbam_db_password, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
       - { source: keycloak_admin_client_secret, target: keycloak_admin_client_secret, uid: "10001", gid: "10001", mode: 0400 }
 
   worker-knowledge:
@@ -248,7 +263,7 @@ services:
       LLM_API_KEY_FILE: /run/secrets/bifrost_virtual_key
       EMBEDDING_API_KEY_FILE: /run/secrets/bifrost_virtual_key
     secrets:
-      - { source: sbam_db_password, target: sbam_db_password, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
       - { source: cognee_user_secret, target: cognee_user_secret, uid: "10001", gid: "10001", mode: 0400 }
       - { source: bifrost_virtual_key, target: bifrost_virtual_key, uid: "10001", gid: "10001", mode: 0400 }
 
@@ -276,7 +291,7 @@ services:
       MOCK_CONTROL_TOKEN: !reset null
       MOCK_CONTROL_TOKEN_FILE: /run/secrets/mock_control_token
     secrets:
-      - { source: sbam_db_password, target: sbam_db_password, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
       - { source: mock_control_token, target: mock_control_token, uid: "10001", gid: "10001", mode: 0400 }
 
   worker-certify:
@@ -380,6 +395,7 @@ volumes:
 secrets:
   postgres_password: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/postgres_password" }
   sbam_db_password: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/sbam_db_password" }
+  sbam_app_db_password: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/sbam_app_db_password" }
   temporal_db_password: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/temporal_db_password" }
   keycloak_db_password: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/keycloak_db_password" }
   langfuse_db_password: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/langfuse_db_password" }

@@ -17,3 +17,4 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
   -c 'CREATE DATABASE temporal_visibility OWNER temporal;'
 create keycloak keycloak "$KEYCLOAK_DB_PASSWORD"
 create langfuse langfuse "$LANGFUSE_DB_PASSWORD"
+sh /roles.sh # the DML-only runtime role sbam_app (#433)

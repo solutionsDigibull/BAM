@@ -57,7 +57,7 @@ SECRET_NAME_RE = re.compile(
     re.IGNORECASE,
 )
 URL_CRED_RE = re.compile(r"://[^/\s:@]+:([^/\s@]+)@")
-DB_PLACEHOLDER = "__SBAM_DB_PASSWORD__"
+DB_PLACEHOLDERS = {"__SBAM_DB_PASSWORD__", "__SBAM_APP_DB_PASSWORD__"}
 
 # Services that may publish a host port, and the container ports allowed for them.
 OPS_PORTS = {
@@ -75,7 +75,7 @@ WILDCARD_HOSTS = {"", "0.0.0.0", "::", None}
 # Never on the internet-facing network in a deployed environment.
 INTERNAL_ONLY_PREFIXES = ("worker-",)
 INTERNAL_ONLY = {"postgres", "temporal", "sbam-api", "api-migrate", "tusd", "sbam-web"}
-ONE_SHOT = {"api-migrate", "storage-init", "temporal-schema", "temporal-namespace"}
+ONE_SHOT = {"api-migrate", "db-roles", "storage-init", "temporal-schema", "temporal-namespace"}
 # Healthcheck defined by the image, not by compose.yaml: service -> Dockerfile under compose/docker.
 IMAGE_HEALTHCHECK = {
     "sbam-web": "web.Dockerfile",
@@ -203,7 +203,7 @@ def lint_config(
             elif "change-me" in value:
                 add("R4", name, f"{key} carries a placeholder secret value")
             for cred in URL_CRED_RE.findall(value):
-                if cred != DB_PLACEHOLDER:
+                if cred not in DB_PLACEHOLDERS:
                     add("R4", name, f"{key} embeds a password in a URL")
 
         # R5 limits

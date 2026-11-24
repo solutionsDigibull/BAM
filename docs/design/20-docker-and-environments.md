@@ -137,6 +137,7 @@ get an `env_file`**. Each worker variable is passed one by one, so the OpenRoute
 | `WEB_PORT`, `API_PORT`, `KEYCLOAK_PORT`, `TEMPORAL_PORT`, `TEMPORAL_UI_PORT`, `TUSD_PORT`, `BIFROST_PORT`, `POSTGRES_PORT` | host port mapping | no | defaults in the table above |
 | `POSTGRES_PASSWORD` | postgres superuser | yes | local only |
 | `SBAM_DB_PASSWORD`, `TEMPORAL_DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `LANGFUSE_DB_PASSWORD` | one login role per database | yes | created by the init SQL |
+| `SBAM_APP_DB_PASSWORD` | runtime role `sbam_app` of the `sbam` database (#433) | yes | created by `compose/postgres/roles.sh` |
 | `KEYCLOAK_ADMIN_PASSWORD` | keycloak bootstrap admin | yes | admin console only on localhost / Netbird |
 | `SEED_USER_PASSWORD` | dev realm seed users (local/dev only) | yes | never set in staging/prod |
 | `OPENROUTER_API_KEY` | **bifrost only** | no | used only with `LLM_PROVIDER=bifrost`; an empty key does not fall back to the mock, calls fail |
@@ -151,6 +152,8 @@ get an `env_file`**. Each worker variable is passed one by one, so the OpenRoute
 | `LLM_DERIVATIVE_CACHE`, `LLM_PROJECT_BUDGET_USD`, `LLM_TENANT_BUDGET_USD`, `LLM_PRICE_USD_PER_MTOK` | workers | no | cost control (ADR 0015): the tenant-wide answer cache (default `true`); opt-in budgets in USD (empty = no limit; NaN, Infinity, 0 and negatives stop the worker at start); per-alias price table (JSON, USD per million tokens) for calls Bifrost reports no cost for, and for Cognee's `sbam-knowledge` / `sbam-embed` |
 | `SBAM_DEV_AUTH` | sbam-web | no | `1` enables the dev role picker until Keycloak sign-in (#51); ignored in production builds |
 | `MAX_BODY_BYTES`, `LOG_LEVEL` | sbam-api | no | defaults 10 MiB, `INFO` |
+
+Two roles use the `sbam` database (#433). `sbam` owns the schema and runs the migrations (`api-migrate`, `api-seed`). `sbam_app` is DML-only (SELECT/INSERT/UPDATE/DELETE on tables, USAGE on sequences, `alembic_version` read-only; no DDL, TRUNCATE or trigger changes) and is what `sbam-api` and every worker connect as. `roles.sh` creates it and sets its password: `init.sh` calls it on a fresh volume and the one-shot `db-roles` service runs it before `api-migrate` on every `up`, so existing volumes get it too; migration `0068` grants it its table privileges and fails if the role is missing.
 
 Compose builds the API's own settings from these. Inside the stack:
 

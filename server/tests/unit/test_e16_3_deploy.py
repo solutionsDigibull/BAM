@@ -663,6 +663,7 @@ def test_e16_3_t07_a_laptop_to_prod_policy_is_caught() -> None:
 SECRET_NAMES = [
     "postgres_password",
     "sbam_db_password",
+    "sbam_app_db_password",
     "temporal_db_password",
     "keycloak_db_password",
     "langfuse_db_password",
@@ -845,6 +846,17 @@ def test_e16_3_loader_expands_database_url_template(tmp_path: Path) -> None:
     }
     out = _run_loader(env, "sh", "-c", 'echo "$DATABASE_URL ${DATABASE_URL_TEMPLATE:-gone}"')
     assert out.stdout.strip() == "postgresql://sbam:abc123@postgres:5432/sbam gone"
+
+
+def test_e433_loader_expands_the_runtime_role_template(tmp_path: Path) -> None:
+    secret = tmp_path / "pw"
+    secret.write_text("app-pw", encoding="utf-8")
+    env = {
+        "SBAM_APP_DB_PASSWORD_FILE": str(secret),
+        "DATABASE_URL_TEMPLATE": "postgresql://sbam_app:__SBAM_APP_DB_PASSWORD__@postgres/sbam",
+    }
+    out = _run_loader(env, "sh", "-c", 'echo "$DATABASE_URL"')
+    assert out.stdout.strip() == "postgresql://sbam_app:app-pw@postgres/sbam"
 
 
 def test_e16_3_loader_fails_closed_on_a_missing_secret(tmp_path: Path) -> None:
