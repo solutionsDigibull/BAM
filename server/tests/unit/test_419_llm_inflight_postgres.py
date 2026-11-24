@@ -2,13 +2,15 @@
 
 N identical `run()` calls start together against a transport that counts posts and takes a
 second: one holds the key and calls, the rest wait for its answer and are served as cache hits.
-Each test gets a scratch database (migrated to head) on the Compose stack's PostgreSQL, or on the
-one `SCHEMA_CHECK_TEST_DSN` names, and drops it afterwards. The mock LLM only: no real model.
+Needs a scratch superuser DSN in `SCHEMA_CHECK_TEST_DSN` (CI's unit job has one) and skips without
+it; each test gets a database of its own, migrated to head and dropped afterwards. The mock LLM
+only: no real model.
 """
 
 import asyncio
 import json
 import os
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -29,11 +31,10 @@ from sqlalchemy import func, pool, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from .conftest import is_open, port
-from .test_profiles import env_value
-
-pytestmark = pytest.mark.integration
-
+DSN = os.environ.get("SCHEMA_CHECK_TEST_DSN")
+pytestmark = pytest.mark.skipif(
+    DSN is None, reason="SCHEMA_CHECK_TEST_DSN names no scratch PostgreSQL"
+)
 GOOD = json.dumps({"count": 3, "label": "ok"})
 
 
@@ -54,16 +55,6 @@ class SlowBifrost(FakeBifrost):
     async def __call__(self, request: httpx.Request) -> httpx.Response:  # type: ignore[override]
         await asyncio.sleep(self.delay)
         return super().__call__(request)
-
-
-def _dsn() -> str:
-    explicit = os.environ.get("SCHEMA_CHECK_TEST_DSN")
-    if explicit:
-        return explicit
-    if not is_open(port("POSTGRES_PORT", 5432)):
-        pytest.skip("no PostgreSQL: set SCHEMA_CHECK_TEST_DSN or run `make up`")
-    password = env_value("POSTGRES_PASSWORD")
-    return f"postgresql://postgres:{password}@127.0.0.1:{port('POSTGRES_PORT', 5432)}/postgres"
 
 
 class Db:
@@ -97,7 +88,8 @@ class Db:
 
 @pytest.fixture
 def db() -> Iterator[Db]:
-    database = Db(_dsn())
+    assert DSN is not None
+    database = Db(DSN)
     yield database
     database.close()
 
@@ -123,7 +115,7 @@ async def burst(client: LlmClient, n: int, **over: Any) -> list[Any]:
     )
 
 
-def test_419_ten_identical_calls_ask_the_model_once(db: Db) -> None:
+def test_419_t01_ten_identical_calls_ask_the_model_once(db: Db) -> None:
     bifrost = SlowBifrost([completion(GOOD)])
     results = asyncio.run(burst(client_for(db, bifrost), 10))
     assert len(bifrost.requests) == 1  # exactly one post
@@ -138,7 +130,7 @@ def test_419_ten_identical_calls_ask_the_model_once(db: Db) -> None:
     assert len(models) == 10 and models.count("derivative-cache") == 9
 
 
-def test_419_a_holder_that_died_is_replaced_by_one_waiter(db: Db) -> None:
+def test_419_t02_a_holder_that_died_is_replaced_by_one_waiter(db: Db) -> None:
     first = SlowBifrost([completion(GOOD)], delay=0)
     asyncio.run(burst(client_for(db, first), 1))  # learn the key, then undo the answer
     with db.sessions() as session:
@@ -156,7 +148,7 @@ def test_419_a_holder_that_died_is_replaced_by_one_waiter(db: Db) -> None:
     assert db.count(LlmInflight) == 0
 
 
-def test_419_a_failed_holder_releases_the_key_and_nothing_failed_is_cached(db: Db) -> None:
+def test_419_t03_a_failed_holder_releases_the_key_and_nothing_failed_is_cached(db: Db) -> None:
     bifrost = SlowBifrost([httpx.ConnectError("down"), completion(GOOD)], delay=0.5)
     client = client_for(db, bifrost, llm_transport_attempts=1)
     results = asyncio.run(burst(client, 4))
@@ -167,3 +159,16 @@ def test_419_a_failed_holder_releases_the_key_and_nothing_failed_is_cached(db: D
     assert sum(1 for r in done if r.cached) == 2
     assert db.count(LlmDerivative) == 1  # only the good answer is cached
     assert db.count(LlmInflight) == 0
+
+
+def test_419_t04_a_loser_does_not_block_on_the_holder(db: Db) -> None:
+    """The claim is committed at once in its own short transaction, so a loser's INSERT ... ON
+    CONFLICT loses fast instead of waiting on the holder's row lock while the model call runs."""
+    client, _ = make_client(FakeBifrost([completion(GOOD)]), sessions=db.sessions)
+    sc, key = scope(), "b" * 64
+    assert client.store.claim(sc, key, "holder", 300) is True
+    started = time.monotonic()
+    assert client.store.claim(sc, key, "loser", 300) is False
+    assert time.monotonic() - started < 1.0  # an uncommitted holder row would block here
+    with db.sessions() as session:  # visible to a fresh session: it was committed
+        assert session.scalars(select(LlmInflight.owner)).one() == "holder"
