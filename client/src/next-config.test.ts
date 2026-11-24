@@ -12,7 +12,7 @@ describe("the dev server configuration (#719)", () => {
     expect(config.poweredByHeader).toBe(false);
   });
 
-  test("test_716_old_workflow_pages_redirect_to_the_workbench_and_isatvon_to_its_skills_screen", async () => {
+  test("test_716_old_fde_pages_redirect_to_the_workbench_and_knowledge_and_the_list_stay", async () => {
     const rules = await config.redirects!();
     const to = (path: string) => {
       const hit = rules.find((r) => {
@@ -37,6 +37,12 @@ describe("the dev server configuration (#719)", () => {
       expect(to(path), path).toBe("/projects/:projectId/workbench");
     expect(to(`${p}/${w}/isatvon`)).toBe("/projects/:projectId/workbench#/workbench/skills");
     expect(to(`${p}/not-a-uuid/isatvon`)).toBeUndefined(); // stays a 404 (guard_t03)
+    const P = "0190f3a2-7b1c-7d4e-8f00-000000000001";
+    expect(to(`/projects/${P}`)).toBe("/projects/:projectId/workbench");
+    expect(to(`/projects/${P}/documents`)).toBe("/projects/:projectId/workbench#/ingestion/upload");
+    expect(to("/projects/not-a-uuid")).toBeUndefined(); // stays a 404 (e1_13_t08)
+    expect(to("/projects")).toBeUndefined(); // the project list stays
+    expect(to(`/projects/${P}/knowledge`)).toBeUndefined();
     expect(rules.every((r) => !r.permanent)).toBe(true);
   });
 });

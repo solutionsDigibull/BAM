@@ -16,6 +16,12 @@ const SECURITY_HEADERS = [
 const ID = "[0-9a-fA-F-]{36}";
 
 export const WORKFLOW_PAGE_REDIRECTS = [
+  // The project overview and the Documents page are the workbench's first screens now (#716).
+  { source: `/projects/:projectId(${ID})`, destination: "/projects/:projectId/workbench" },
+  {
+    source: `/projects/:projectId(${ID})/documents`,
+    destination: "/projects/:projectId/workbench#/ingestion/upload",
+  },
   { source: "/projects/:projectId/workflows", destination: "/projects/:projectId/workbench" },
   {
     source: `/projects/:projectId/workflows/:workflowId(${ID})`,

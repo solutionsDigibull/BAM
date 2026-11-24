@@ -21,3 +21,7 @@ export function refFromHash(hash: string): string | null {
 
 export const citeFromSearch = (search: string): string | null =>
   new URLSearchParams(search).get(CITE_PARAM) || null;
+
+/** A workbench screen by its own path, e.g. `/ingestion/upload`; no path opens the workbench where the work is. */
+export const workbenchAt = (projectId: string, path = ""): string =>
+  `/projects/${projectId}/workbench${path ? `#${path}` : ""}`;

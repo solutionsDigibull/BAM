@@ -28,11 +28,10 @@ export const FDE_NAV: NavItem[] = [
 ];
 
 // No "create Workflow" entry anywhere: SBAM generates the Workflow from the approved SOW.
+// Documents, SOW, ISATVON and the overview are the workbench's screens (#716); only the knowledge Explorer is its own page.
 export const projectNav = (base: string): NavItem[] => [
-  { href: base, label: "Overview" },
-  { href: `${base}/documents`, label: "Documents" },
+  { href: `${base}/workbench`, label: "Workbench" },
   { href: `${base}/knowledge`, label: "Knowledge" },
-  { href: `${base}/sow`, label: "SOW" },
 ];
 
 /** Longest nav href that prefixes the path, so nested pages keep their parent highlighted. */

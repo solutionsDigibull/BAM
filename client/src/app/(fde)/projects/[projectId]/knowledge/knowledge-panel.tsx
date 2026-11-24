@@ -39,6 +39,7 @@ import type {
 } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 import { guardPoll } from "@/lib/session-ended";
+import { workbenchAt } from "@/lib/workbench-links";
 
 import {
   ALL_FAILED,
@@ -152,8 +153,8 @@ export function KnowledgePanel({
         <EmptyState
           message={EMPTY_KNOWLEDGE}
           action={
-            <Link href={`/projects/${projectId}`}>
-              <Button type="primary">Go to overview</Button>
+            <Link href={workbenchAt(projectId)}>
+              <Button type="primary">Go to the workbench</Button>
             </Link>
           }
         />

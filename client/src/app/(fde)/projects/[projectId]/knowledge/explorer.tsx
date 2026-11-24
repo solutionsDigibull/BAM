@@ -39,6 +39,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ApiErrorState, EmptyState, LoadingState } from "@/components/ui-kit";
 import type { KnowledgeGraphPage, KnowledgeNodeDetail } from "@/contracts";
+import { workbenchAt } from "@/lib/workbench-links";
 import { dataProvider, type ApiError } from "@/providers/data-provider";
 
 import {
@@ -404,7 +405,7 @@ export function Explorer({ projectId, kvId, newer, onSwitch }: Props) {
         <EmptyState
           message={EMPTY_GRAPH_MESSAGE}
           action={
-            <Link href={`/projects/${projectId}/documents`}>
+            <Link href={workbenchAt(projectId, "/ingestion/upload")}>
               <Button>Go to documents</Button>
             </Link>
           }
@@ -531,7 +532,7 @@ export function Explorer({ projectId, kvId, newer, onSwitch }: Props) {
                 >
                   <Flex justify="space-between" align="center">
                     <Typography.Text strong>{p.title || "Document"}</Typography.Text>
-                    <Link href={`/projects/${projectId}/documents`}>Open source</Link>
+                    <Link href={workbenchAt(projectId, "/ingestion/upload")}>Open source</Link>
                   </Flex>
                   <Typography.Text type="secondary">
                     {[
