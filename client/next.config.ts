@@ -9,21 +9,24 @@ const SECURITY_HEADERS = [
 ];
 
 // The old FDE workflow pages live in the workbench now (#716). Bookmarks and notification links to them go there.
+// A workflow id that is not a UUID is not redirected: it stays a 404, as before.
 // Redirects run before the proxy, which then applies its usual sign-in, role and id checks to the target.
 // The ISATVON page goes to the workbench's Skills screen (the hash picks the screen; the browser keeps it across the redirect).
+// A workflow id that is not a UUID is not redirected: the request stays a 404 (guard_t03).
+const ID = "[0-9a-fA-F-]{36}";
+
 export const WORKFLOW_PAGE_REDIRECTS = [
   { source: "/projects/:projectId/workflows", destination: "/projects/:projectId/workbench" },
   {
-    source: "/projects/:projectId/workflows/:workflowId",
+    source: `/projects/:projectId/workflows/:workflowId(${ID})`,
     destination: "/projects/:projectId/workbench",
   },
   {
-    source:
-      "/projects/:projectId/workflows/:workflowId/:page(build|code|manifests|certification|versions)",
+    source: `/projects/:projectId/workflows/:workflowId(${ID})/:page(build|code|manifests|certification|versions)`,
     destination: "/projects/:projectId/workbench",
   },
   {
-    source: "/projects/:projectId/workflows/:workflowId/isatvon",
+    source: `/projects/:projectId/workflows/:workflowId(${ID})/isatvon`,
     destination: "/projects/:projectId/workbench#/workbench/skills",
   },
 ].map((r) => ({ ...r, permanent: false }));

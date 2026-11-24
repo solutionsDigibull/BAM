@@ -19,9 +19,8 @@ describe("the dev server configuration (#719)", () => {
         const re = new RegExp(
           "^" +
             r.source
-              .replace(/:page(\([^)]*\))/, "@@$1")
-              .replace(/:\w+/g, "[^/]+")
-              .replace("@@", "") +
+              .replace(/:\w+(\([^)]*\))/g, "$1") // a named group with its own pattern
+              .replace(/:\w+/g, "[^/]+") +
             "$",
         );
         return re.test(path);
@@ -29,13 +28,15 @@ describe("the dev server configuration (#719)", () => {
       return hit?.destination;
     };
     const p = "/projects/p1/workflows";
+    const w = "0190f3a2-7b1c-7d4e-8f00-000000000002";
     for (const path of [
       p,
-      `${p}/w1`,
-      ...["build", "code", "manifests", "certification", "versions"].map((x) => `${p}/w1/${x}`),
+      `${p}/${w}`,
+      ...["build", "code", "manifests", "certification", "versions"].map((x) => `${p}/${w}/${x}`),
     ])
       expect(to(path), path).toBe("/projects/:projectId/workbench");
-    expect(to(`${p}/w1/isatvon`)).toBe("/projects/:projectId/workbench#/workbench/skills");
+    expect(to(`${p}/${w}/isatvon`)).toBe("/projects/:projectId/workbench#/workbench/skills");
+    expect(to(`${p}/not-a-uuid/isatvon`)).toBeUndefined(); // stays a 404 (guard_t03)
     expect(rules.every((r) => !r.permanent)).toBe(true);
   });
 });
