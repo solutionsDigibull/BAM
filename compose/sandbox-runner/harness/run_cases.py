@@ -578,6 +578,15 @@ class Database:
             conn.execute(
                 f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {CASE_WRITER}"
             )
+            # Dataset seeds and state_script steps run as postgres in each case database after this
+            # point and may create tables or sequences: default privileges (copied with the template)
+            # give the two roles the same access to those (#625).
+            for grant in (
+                f"GRANT SELECT ON TABLES TO {STATE_READER}",
+                f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {CASE_WRITER}",
+                f"GRANT USAGE, SELECT ON SEQUENCES TO {CASE_WRITER}",
+            ):
+                conn.execute(f"ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public {grant}")
             conn.execute(f"GRANT USAGE ON SCHEMA public TO {STATE_READER}")
             conn.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {STATE_READER}")
 
