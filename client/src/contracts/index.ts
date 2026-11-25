@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:ee7dd2472d7f94e8651698a12a251bdf231d6d68bb6da23c8743f497a85b6f7b
+// source-sha256:904927eb36dcf11ef71570b42afbe687a5d56bddc9daed9cb1b2e6dede95cc2f
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -5063,6 +5063,11 @@ export interface DocumentOut {
  * Advisory only: it never blocks, rejects or deletes a document. `goal_sha256` is the goal it was
  * scored against, so a changed goal is visibly stale until the document is scored again.
  *
+ * `method` says how it was scored (#1016): `llm` (the model read the document; every row stored
+ * before #1016) or `embedding` (cosine similarity to the goal, ADR 0046), which also records the
+ * embedding model and the best-matching passages. The new fields are optional, so stored rows
+ * stay valid.
+ *
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "DocumentRelevance".
  */
@@ -5075,6 +5080,22 @@ export interface DocumentRelevance {
    */
   goal_sha256: string;
   scored_at: string;
+  method?: "llm" | "embedding";
+  embed_model?: string | null;
+  evidence?: RelevanceEvidence[];
+}
+/**
+ * One passage that matched the goal, for an embedding score (#1016, ADR 0046): where it is
+ * (the OKF chunk location, e.g. `sheet PCP, cell D3`), a short snippet and its cosine similarity
+ * to the goal.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RelevanceEvidence".
+ */
+export interface RelevanceEvidence {
+  location: string;
+  snippet: string;
+  similarity: number;
 }
 /**
  * `GET .../documents/{id}/access` (#895): a short-lived signed link to the stored original.
