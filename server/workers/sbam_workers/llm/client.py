@@ -417,7 +417,7 @@ class LlmClient:
             return LlmResult(output, hit.llm_call_id, hit.trace_id, 0, cached=True)
 
         key = cache_key(alias, messages)
-        held = False
+        held = reserved = False
         keeper: asyncio.Task[None] | None = None
         owner = f"{scope.temporal_workflow_id}/{scope.activity_id}/{uuid.uuid4()}"
         if self.settings.llm_derivative_cache and not fresh:
@@ -433,7 +433,14 @@ class LlmClient:
                 keeper = asyncio.create_task(self._keep_lease(scope, key, owner))
 
         try:
-            await self.budget.check(scope, alias)
+            if self.budget.active:  # hold the estimated cost while the model runs (#419)
+                estimate = await asyncio.to_thread(self.store.derivative_cost, scope, key)
+                reserved = await self.budget.reserve(
+                    scope,
+                    alias,
+                    owner,
+                    self.settings.llm_reserve_default_usd if estimate is None else estimate,
+                )
             await self.budget.check_tokens(scope, alias)
 
             trace_id = new_trace_id()
@@ -574,6 +581,9 @@ class LlmClient:
             # on any outcome: a failure is not cached, so a waiter must be able to take over
             if held:
                 await self._release(scope, key, owner)
+            if reserved:  # its actual cost is in llm_calls by now: settling is deleting
+                with contextlib.suppress(Exception):  # the reservation expires on its own
+                    await asyncio.to_thread(self.store.release_reservation, scope, owner)
 
     async def _post(
         self,

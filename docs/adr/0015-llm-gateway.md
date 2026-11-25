@@ -57,6 +57,9 @@ C-41 stays: there is **no budget limit by default**. Two additions reduce spend 
 - **The budget is a soft limit.** It is checked before a call against *recorded* spend, so calls running
   at the same time can overshoot it by what is in flight: at most (parallel calls) x (cost of one call).
   A reservation made before the call (#419) is what makes it a hard limit.
+  Update (#419): a call now reserves its estimated cost (the cost this input had last time, else
+  `LLM_RESERVE_DEFAULT_USD`) under a per-tenant advisory lock before it runs, so concurrent calls
+  overshoot only by the estimate's error, not by everything in flight.
 - **Cognee is metered, not refused.** `cognify` and the embeddings it needs run inside worker-knowledge
   and reach Bifrost without passing the wrapper. They go through LiteLLM, whose success callback
   (`llm/meter.py`) now writes one `llm_calls` row per call (`prompt_id = cognee.<call type>`, aliases
