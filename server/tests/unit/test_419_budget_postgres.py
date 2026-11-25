@@ -5,19 +5,24 @@ it; each test gets a database of its own, migrated to head and dropped afterward
 only: no real model.
 """
 
+import asyncio
 import json
 import os
 import threading
 import uuid
 from collections.abc import Iterator
 from decimal import Decimal
+from typing import Any
 
 import pytest
-from llm_db import scope
-from sbam_api.llm.models import LlmBudgetReservation
+from llm_db import completion, make_client, scope
+from pydantic import BaseModel, ConfigDict
+from sbam_api.llm.models import LlmBudgetReservation, LlmCall
 from sbam_contracts.budget import BUILD_PREFIX
+from sbam_workers.llm.budget import BudgetExceeded
 from sbam_workers.llm.store import LlmScope, SqlCallStore
-from test_419_llm_inflight_postgres import Db
+from sqlalchemy import func, select
+from test_419_llm_inflight_postgres import Db, SlowBifrost
 
 DSN = os.environ.get("SCHEMA_CHECK_TEST_DSN")
 pytestmark = pytest.mark.skipif(
@@ -25,6 +30,13 @@ pytestmark = pytest.mark.skipif(
 )
 GOOD = json.dumps({"count": 3, "label": "ok"})
 ONE, THIRTY = Decimal("1.00"), Decimal("0.30")
+
+
+class Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    count: int
+    label: str
 
 
 @pytest.fixture
@@ -91,6 +103,42 @@ def test_419_t07_an_expired_reservation_is_ignored(db: Db) -> None:
             reserve(store, sc, f"live{n}", project_cap=ONE) is None
         )  # the dead ones count for nothing
     assert reserve(store, sc, "over", project_cap=ONE) is not None
+
+
+async def ask(client: Any, sc: LlmScope, rfq: str) -> Any:
+    return await client.run(
+        alias="sbam-sow", prompt_id="smoke", output_type=Answer, context={"rfq": rfq}, scope=sc
+    )
+
+
+def test_419_t08_concurrent_runs_never_spend_past_the_limit_plus_the_estimate_error(
+    db: Db,
+) -> None:
+    """Eight different inputs start together against a $1.00 project budget; each costs $0.30 and
+    reserves $0.30 (the default estimate), so exactly three may run. Recorded spend stays under the
+    limit (it could only exceed it by the estimate's error, here zero)."""
+    bifrost = SlowBifrost([completion(GOOD, cost={"total_cost": 0.3})], delay=0.5)
+    client, _ = make_client(
+        bifrost,
+        sessions=db.sessions,
+        llm_project_budget_usd="1.00",
+        llm_reserve_default_usd="0.30",
+    )
+
+    async def burst() -> list[Any]:
+        return await asyncio.gather(
+            *(ask(client, scope(), f"input {n}") for n in range(8)), return_exceptions=True
+        )
+
+    results = asyncio.run(burst())
+    refused = [r for r in results if isinstance(r, BudgetExceeded)]
+    done = [r for r in results if not isinstance(r, BaseException)]
+    assert len(done) == 3 and len(refused) == 5, results
+    assert len(bifrost.requests) == 3  # a refused call never reaches the model
+    with db.sessions() as session:
+        spent = session.scalar(select(func.sum(LlmCall.cost_usd)))
+    assert Decimal(str(spent)) <= Decimal("1.00") + Decimal("0.30")  # the issue's bound
+    assert db.count(LlmBudgetReservation) == 0  # all released
 
 
 def test_419_t09_the_build_cap_counts_reservations_of_its_own_build_only(db: Db) -> None:

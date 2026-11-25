@@ -20,8 +20,9 @@ PROBE_TIMEOUT_SECONDS = 20.0
 _REFUSED = frozenset({401, 402, 403})
 
 KEY_FIX = (
-    "Ask an admin to check OPENROUTER_API_KEY in compose/.env: it is invalid, revoked or out of "
-    "credit, or may not use this model. Then restart the stack."
+    "Ask an admin to check the provider key in compose/.env (OPENAI_API_KEY with "
+    "LLM_PROVIDER=openai, OPENROUTER_API_KEY with LLM_PROVIDER=bifrost): it is invalid, "
+    "revoked or out of credit, or may not use this model. Then restart the stack."
 )
 
 
@@ -80,7 +81,10 @@ def mock_check(check_id: str, name: str) -> PreflightCheck:
         name=name,
         status=CheckStatus.MOCK,
         reason="mock_llm",
-        fix="LLM_PROVIDER=mock: answers are synthetic. Set LLM_PROVIDER=bifrost for real results.",
+        fix=(
+            "LLM_PROVIDER=mock: answers are synthetic. "
+            "Set LLM_PROVIDER=openai or LLM_PROVIDER=bifrost for real results."
+        ),
     )
 
 

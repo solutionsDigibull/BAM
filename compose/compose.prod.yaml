@@ -9,7 +9,13 @@ x-worker: &worker { cpus: 2.0, mem_limit: 2g }
 x-worker-real: &worker-real
   cpus: 2.0
   mem_limit: 2g
-  environment: { LLM_PROVIDER: bifrost, SBAM_ENV: production } # stubs refuse to run outside dev (A-01)
+  environment:
+    LLM_PROVIDER: bifrost
+    SBAM_ENV: production # stubs refuse to run outside dev (A-01)
+    # Real spend is on here, so it is capped by default (USD; override in the env file).
+    LLM_BUILD_BUDGET_USD: ${LLM_BUILD_BUDGET_USD:-5}
+    LLM_PROJECT_BUDGET_USD: ${LLM_PROJECT_BUDGET_USD:-50}
+    LLM_TENANT_BUDGET_USD: ${LLM_TENANT_BUDGET_USD:-500}
 
 services:
   postgres:

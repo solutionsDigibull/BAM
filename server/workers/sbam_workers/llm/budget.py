@@ -3,8 +3,10 @@
 Shared by the wrapper (`LlmClient`) and the Cognee meter, so both count with the same rules:
 
 - `LLM_PROJECT_BUDGET_USD` / `LLM_TENANT_BUDGET_USD` refuse the next model call, non-retryably,
-  once the recorded spend (`llm_calls.cost_usd`, failed attempts included) reaches them. The check
-  runs before a call, so concurrent calls can overshoot by what is in flight (see ADR 0015).
+  once the recorded spend (`llm_calls.cost_usd`, failed attempts included) reaches them. A call
+  reserves its estimated cost first (`reserve`, #419), so concurrent calls no longer overshoot by
+  everything in flight, only by the error of the estimate (see ADR 0015). `check` is the
+  recorded-spend-only check the Cognee meter uses.
 - A budget needs a cost to count. Bifrost's own figure wins; else `LLM_PRICE_USD_PER_MTOK` for the
   alias. A call that used tokens and reports neither would be counted as free, so the alias is
   refused from then on (per process) and the reason is logged once. A free model is declared with
@@ -84,12 +86,43 @@ class Budget:
             )
         self.blind.add(alias)
 
-    async def check(self, scope: LlmScope, alias: str) -> None:
+    def _refuse_blind(self, alias: str) -> None:
         if self.active and alias in self.blind:
             raise BudgetExceeded(
                 f"{alias} calls report no cost and LLM_PRICE_USD_PER_MTOK has no price for it, "
                 "so the LLM budget cannot count them"
             )
+
+    async def reserve(self, scope: LlmScope, alias: str, owner: str, amount: Decimal) -> bool:
+        """Hold `amount` against the USD limits before a model call (refuse the blind alias too).
+        True when something is reserved and must be released; False when no USD limit is set."""
+        if not self.active:
+            return False
+        self._refuse_blind(alias)
+        cfg = self.settings
+        build_cap = (
+            cfg.llm_build_budget_usd
+            if scope.temporal_workflow_id.startswith(BUILD_PREFIX)
+            else None
+        )
+        # ponytail: a call that outlives llm_inflight_lease_seconds stops being counted as reserved;
+        # extend from the keeper loop if long calls ever overshoot.
+        refusal = await asyncio.to_thread(
+            self.store.reserve,
+            scope,
+            owner,
+            amount,
+            cfg.llm_inflight_lease_seconds,
+            build_cap=build_cap,
+            project_cap=cfg.llm_project_budget_usd,
+            tenant_cap=cfg.llm_tenant_budget_usd,
+        )
+        if refusal is not None:
+            raise BudgetExceeded(refusal)
+        return True
+
+    async def check(self, scope: LlmScope, alias: str) -> None:
+        self._refuse_blind(alias)
         build_cap = self.settings.llm_build_budget_usd
         if build_cap is not None and scope.temporal_workflow_id.startswith(BUILD_PREFIX):
             built = await asyncio.to_thread(self.store.spent_build, scope)

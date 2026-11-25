@@ -41,5 +41,6 @@ async def probe_embeddings(env: Mapping[str, str] | None = None) -> None:
     if _refused(resp.status_code, resp.text):
         raise EmbeddingProviderRejected(
             f"the embedding provider refused its credentials (HTTP {resp.status_code}); "
-            "check OPENROUTER_API_KEY and its credit, or run with LLM_PROVIDER=mock"
+            "check the provider key and its credit (OPENAI_API_KEY with LLM_PROVIDER=openai, "
+            "OPENROUTER_API_KEY with LLM_PROVIDER=bifrost), or run with LLM_PROVIDER=mock"
         )

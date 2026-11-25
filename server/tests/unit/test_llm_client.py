@@ -33,6 +33,7 @@ from sbam_api.llm.models import LlmCallStatus
 from sbam_api.llm.repository import LlmCallRepository
 from sbam_workers.llm.client import (
     ALIASES,
+    MAX_OUTPUT_TOKENS,
     PRIMARY_MODEL,
     ContextTooLarge,
     LlmRequestRejected,
@@ -111,6 +112,26 @@ def test_e6_1_t02_bounded_reask_succeeds_on_attempt_three() -> None:
     assert [m["role"] for m in last] == ["system", "user", "assistant", "user", "assistant", "user"]
     assert last[1] == bifrost.requests[0]["messages"][1]
     assert "Quote 12 cables" not in last[-1]["content"]
+
+
+@pytest.mark.parametrize("provider", ["openai", "bifrost"])
+def test_1082_a_real_provider_gets_no_metadata(provider: str) -> None:
+    """OpenAI refuses `metadata` unless the request is stored (`store`), so it is mock-only."""
+    bifrost = FakeBifrost([completion(GOOD)])
+    client, _ = make_client(bifrost, llm_provider=provider)
+    run(client, scope())
+    [sent] = bifrost.requests
+    assert "metadata" not in sent and "store" not in sent
+    assert sent["model"] == "sbam-sow"
+
+
+def test_1082_the_mock_still_gets_the_prompt_id_in_metadata() -> None:
+    bifrost = FakeBifrost([completion(GOOD)])
+    client, _ = make_client(bifrost)  # llm_provider defaults to mock
+    run(client, scope())
+    [sent] = bifrost.requests
+    assert sent["metadata"]["prompt_id"] == "smoke"
+    assert sent["metadata"]["tenant_id"] == str(TENANT)
 
 
 def test_e6_1_t03_reask_exhausted_raises_after_one_call_and_three_reasks() -> None:
@@ -197,6 +218,33 @@ def test_e6_1_a_refused_request_is_not_retried() -> None:
         run(client, sc)
     assert caught.value.retryable is False
     assert len(bifrost.requests) == 1 and statuses(sessions, sc) == ["FAILED"]
+
+
+def test_llm_cap_t01_every_alias_has_a_cap() -> None:
+    assert set(MAX_OUTPUT_TOKENS) == set(ALIASES)
+    assert all(0 < cap <= 16000 for cap in MAX_OUTPUT_TOKENS.values())
+
+
+def test_llm_cap_t02_body_carries_max_tokens() -> None:
+    bifrost = FakeBifrost([completion(GOOD)])
+    client, _ = make_client(bifrost)
+    run(client, scope())  # the smoke prompt is written for sbam-sow
+    assert bifrost.requests[0]["max_tokens"] == MAX_OUTPUT_TOKENS["sbam-sow"] == 16000
+
+
+def test_llm_cap_t03_length_finish_is_truncated_not_reasked() -> None:
+    cut = completion('{"count": 3, "la', cost=0.004)
+    cut["choices"][0]["finish_reason"] = "length"
+    bifrost = FakeBifrost([cut, completion(GOOD)])
+    client, sessions = make_client(bifrost)
+    sc = scope()
+    with pytest.raises(LlmRequestRejected, match="OUTPUT_TRUNCATED") as caught:
+        run(client, sc)
+    assert caught.value.retryable is False
+    assert len(bifrost.requests) == 1  # no re-ask, no transport retry
+    [row] = rows(sessions, sc)
+    assert row.status == "FAILED" and "max_tokens=16000" in (row.error or "")
+    assert (row.tokens_out, float(row.cost_usd)) == (20, 0.004)  # the cut answer is still billed
 
 
 def test_a_refusal_names_the_upstream_error_type_but_never_its_message() -> None:

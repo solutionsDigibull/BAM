@@ -68,10 +68,10 @@ def test_e1_15_t01_six_aliases_each_with_primary_and_fallback() -> None:
             alias = rule["name"]
             primary, fallback = gen.model_ids(alias, aliases[alias], mode)
             # One embedding model on both sides: another model would change the vector size.
-            assert primary != fallback or (mode == "bifrost" and alias == "sbam-embed")
+            assert primary != fallback or (mode != "mock" and alias == "sbam-embed")
             assert rule["cel_expression"] == f'model == "{alias}"'
             assert [t["model"] for t in rule["targets"]] == [primary]
-            assert rule["fallbacks"] == [f"openrouter/{fallback}"]
+            assert rule["fallbacks"] == [f"{gen.provider_of(mode)}/{fallback}"]
 
 
 def test_e1_15_committed_configs_match_aliases_json() -> None:
@@ -81,12 +81,12 @@ def test_e1_15_committed_configs_match_aliases_json() -> None:
 def test_e1_15_t02_only_alias_models_are_allowed_upstream() -> None:
     for mode in gen.MODES:
         config = gen.build_config(mode)
-        (key,) = config["providers"]["openrouter"]["keys"]
+        (key,) = config["providers"][gen.provider_of(mode)]["keys"]
         # a model no alias uses (the aliases map to openai/gpt-4o and openai/gpt-4o-mini since E6.1)
         assert "mistralai/mistral-large" not in key["models"]
         targets = {t["model"] for r in config["governance"]["routing_rules"] for t in r["targets"]}
         fallbacks = {
-            f.removeprefix("openrouter/")
+            f.removeprefix(f"{gen.provider_of(mode)}/")
             for r in config["governance"]["routing_rules"]
             for f in r["fallbacks"]
         }
@@ -101,6 +101,48 @@ def test_e1_15_openrouter_config_reads_key_from_env_and_mock_config_has_none() -
     mocked = gen.build_config("mock")["providers"]["openrouter"]
     assert mocked["network_config"]["base_url"] == gen.MOCK_BASE_URL
     assert "env." not in mocked["keys"][0]["value"]
+
+
+# --- #1082: OpenAI directly -----------------------------------------------------------------------
+
+
+def test_1082_openai_config_calls_openai_with_its_own_key() -> None:
+    config = gen.build_config("openai")
+    assert list(config["providers"]) == ["openai"]  # no OpenRouter in between
+    (key,) = config["providers"]["openai"]["keys"]
+    assert key["value"] == "env.OPENAI_API_KEY"
+    assert "base_url" not in config["providers"]["openai"]["network_config"]
+    for rule in config["governance"]["routing_rules"]:
+        assert [t["provider"] for t in rule["targets"]] == ["openai"]
+        assert all(f.startswith("openai/") for f in rule["fallbacks"])
+        # Bifrost's openai provider takes the bare model id
+        assert not rule["targets"][0]["model"].startswith("openai/")
+
+
+def test_1082_openai_mode_uses_the_override_for_non_openai_models() -> None:
+    aliases = gen.load_aliases()
+    assert not aliases["sbam-knowledge"]["primary"].startswith("openai/")  # Gemini on OpenRouter
+    knowledge = gen.model_ids("sbam-knowledge", aliases["sbam-knowledge"], "openai")
+    assert knowledge == ("gpt-4o-mini", "gpt-4o")
+    assert gen.model_ids("sbam-sow", aliases["sbam-sow"], "openai") == ("gpt-4o", "gpt-4o-mini")
+    # the override is ignored outside the openai mode
+    routed = gen.model_ids("sbam-knowledge", aliases["sbam-knowledge"], "bifrost")
+    assert routed[0].startswith("google/")
+
+
+def test_1082_openai_embeddings_keep_the_1536_dimension_model() -> None:
+    aliases = gen.load_aliases()
+    embed = gen.model_ids("sbam-embed", aliases["sbam-embed"], "openai")
+    assert embed == ("text-embedding-3-small", "text-embedding-3-small")
+
+
+def test_1082_openai_mode_refuses_a_model_openai_does_not_serve() -> None:
+    spec = {"primary": "google/gemini-3.8-flash", "fallback": "openai/gpt-4o"}
+    with pytest.raises(ValueError, match="not an OpenAI model"):
+        gen.model_ids("sbam-x", spec, "openai")
+    bad_override = {**spec, "openai": {"primary": "openai/gpt-4o", "fallback": "x"}}
+    with pytest.raises(ValueError, match="not an OpenAI model"):
+        gen.model_ids("sbam-x", bad_override, "openai")
 
 
 # --- mock behaviour -------------------------------------------------------------------------------
@@ -270,14 +312,15 @@ def service_block(name: str) -> str:
     return match.group(1)
 
 
-def test_e1_15_t06_only_bifrost_gets_the_openrouter_key() -> None:
+@pytest.mark.parametrize("key", ["OPENROUTER_API_KEY", "OPENAI_API_KEY"])  # #1082
+def test_e1_15_t06_only_bifrost_gets_the_provider_key(key: str) -> None:
     holders = [
         name
         for name in re.findall(r"^  ([a-z][\w-]*):\n", COMPOSE_TEXT, re.M)
-        if "OPENROUTER_API_KEY" in service_block(name)
+        if key in service_block(name)
     ]
     assert holders == ["bifrost"]
-    assert "OPENROUTER" not in COMPOSE_TEXT.split("\nservices:")[0]  # the shared worker anchor
+    assert key not in COMPOSE_TEXT.split("\nservices:")[0]  # the shared worker anchor
     assert not re.search(
         r"^\s+env_file:", COMPOSE_TEXT, re.M
     )  # would hand every secret to a service

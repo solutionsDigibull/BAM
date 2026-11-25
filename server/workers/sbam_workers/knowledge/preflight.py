@@ -4,7 +4,8 @@ Cognee reads its configuration from the environment when it is imported, so the 
 same variables. A failure stops `worker-knowledge` before it polls `sbam-knowledge`:
 
 * `ENABLE_BACKEND_ACCESS_CONTROL` must be `true`, else `COGNEE_ACL_DISABLED` (E5.1-T04);
-* the LLM and embedding endpoints must be Bifrost, with a key (a Bifrost key, never OpenRouter's);
+* the LLM and embedding endpoints must be Bifrost, with a key (a Bifrost key, never OpenRouter's or
+  OpenAI's);
 * the Cognee stores must live on the `cognee_data` volume;
 * `COGNEE_USER_SECRET` (derives the per-project Cognee passwords) must be set.
 Everything else is `COGNEE_MISCONFIGURED`. Messages name variables, never their values.
@@ -39,8 +40,9 @@ def check_cognee_env(env: Mapping[str, str]) -> None:
     for name in ("LLM_API_KEY", "EMBEDDING_API_KEY", "LLM_MODEL", "EMBEDDING_MODEL"):
         if not env.get(name, "").strip():
             problems.append(f"{name} is required")
-    if env.get("OPENROUTER_API_KEY"):
-        problems.append("OPENROUTER_API_KEY must not reach the knowledge worker")
+    for name in ("OPENROUTER_API_KEY", "OPENAI_API_KEY"):  # provider keys live in Bifrost only
+        if env.get(name):
+            problems.append(f"{name} must not reach the knowledge worker")
     for name in ("DATA_ROOT_DIRECTORY", "SYSTEM_ROOT_DIRECTORY"):
         path = PurePosixPath(env.get(name, ""))
         if not path.is_absolute() or VOLUME_ROOT not in (path, *path.parents) or ".." in path.parts:

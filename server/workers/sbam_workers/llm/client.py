@@ -94,6 +94,21 @@ def is_fallback(alias: str, model: str) -> bool:
     return _DATED.sub("", model.removeprefix("openrouter/")) != PRIMARY_MODEL[alias]
 
 
+# Output cap per alias, sent as `max_tokens` (gpt-4o and gpt-4o-mini allow 16k). Generous on
+# purpose: it bounds a runaway answer, it is not a diet. An answer cut at the cap is refused, never
+# re-asked: the same cap would cut it again.
+# ponytail: constants here; move them to aliases.json if they start to churn.
+MAX_OUTPUT_TOKENS: Mapping[str, int] = {
+    "sbam-ocr": 4000,
+    "sbam-sow": 16000,
+    "sbam-isatvon": 16000,
+    "sbam-codegen": 16000,
+    "sbam-testgen": 8000,
+    "sbam-corrector": 8000,
+    "sbam-relevance": 2000,
+    "sbam-reviewer": 2000,
+    "sbam-repo-scout": 2000,
+}
 _DATA_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 CHARS_PER_TOKEN = 4  # ponytail: a rough guard; the model's own count is in llm_calls after the call
 # Images (E4.8, a scanned page for `sbam-ocr`): carried to Bifrost as data URLs, never stored. The
@@ -166,10 +181,15 @@ def _why(response: httpx.Response) -> str:
 
 
 class LlmRequestRejected(Exception):  # noqa: N818
-    """Bifrost refused the request itself (4xx other than 429). Retrying the same request cannot
-    help."""
+    """Bifrost refused the request itself (4xx other than 429), or the answer hit the output cap.
+    Retrying the same request cannot help. `reply` is set when the model did answer (truncated), so
+    its tokens are still billed to the call row."""
 
     retryable = False
+
+    def __init__(self, message: str, reply: "Reply | None" = None) -> None:
+        super().__init__(message)
+        self.reply = reply
 
 
 @dataclass(frozen=True)
@@ -443,7 +463,7 @@ class LlmClient:
             return LlmResult(output, hit.llm_call_id, hit.trace_id, 0, cached=True)
 
         key = cache_key(alias, messages)
-        held = False
+        held = reserved = False
         keeper: asyncio.Task[None] | None = None
         owner = f"{scope.temporal_workflow_id}/{scope.activity_id}/{uuid.uuid4()}"
         if self.settings.llm_derivative_cache and not fresh:
@@ -459,7 +479,14 @@ class LlmClient:
                 keeper = asyncio.create_task(self._keep_lease(scope, key, owner))
 
         try:
-            await self.budget.check(scope, alias)
+            if self.budget.active:  # hold the estimated cost while the model runs (#419)
+                estimate = await asyncio.to_thread(self.store.derivative_cost, scope, key)
+                reserved = await self.budget.reserve(
+                    scope,
+                    alias,
+                    owner,
+                    self.settings.llm_reserve_default_usd if estimate is None else estimate,
+                )
             await self.budget.check_tokens(scope, alias)
 
             trace_id = new_trace_id()
@@ -573,7 +600,7 @@ class LlmClient:
                             alias, current, prompt, scope, {**(metadata or {}), **(subject or {})}
                         )
                     except LlmRequestRejected as exc:
-                        await record("FAILED", None, attempt=number, error=str(exc))
+                        await record("FAILED", exc.reply, attempt=number, error=str(exc))
                         raise
                     except LlmTransportError as exc:
                         await record("FAILED", None, attempt=number, error=str(exc))
@@ -614,6 +641,9 @@ class LlmClient:
             # on any outcome: a failure is not cached, so a waiter must be able to take over
             if held:
                 await self._release(scope, key, owner)
+            if reserved:  # its actual cost is in llm_calls by now: settling is deleting
+                with contextlib.suppress(Exception):  # the reservation expires on its own
+                    await asyncio.to_thread(self.store.release_reservation, scope, owner)
 
     async def _post(
         self,
@@ -623,18 +653,20 @@ class LlmClient:
         scope: LlmScope,
         metadata: Mapping[str, str] | None,
     ) -> Reply:
-        body = {
+        body: dict[str, Any] = {
             "model": alias,
+            "max_tokens": MAX_OUTPUT_TOKENS[alias],
             "messages": messages,
-            "metadata": {
+        }
+        if self.settings.llm_provider == "mock":  # only the mock reads it (#1082, WorkerSettings)
+            body["metadata"] = {
                 "prompt_id": prompt.id,
                 "prompt_version": prompt.version,
                 "tenant_id": str(scope.tenant_id),
                 "project_id": str(scope.project_id),
                 "correlation_id": scope.correlation_id,
                 **(metadata or {}),
-            },
-        }
+            }
         url = f"{str(self.settings.bifrost_url).rstrip('/')}/v1/chat/completions"
         began = time.monotonic()
         try:
@@ -659,8 +691,9 @@ class LlmClient:
         try:
             data = response.json()
             usage = data.get("usage") or {}
-            return Reply(
-                text=str(data["choices"][0]["message"]["content"]),
+            choice = data["choices"][0]
+            reply = Reply(
+                text=str(choice["message"]["content"]),
                 model=str(data["model"]),
                 tokens_in=int(usage.get("prompt_tokens") or 0),
                 tokens_out=int(usage.get("completion_tokens") or 0),
@@ -669,3 +702,9 @@ class LlmClient:
             )
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise LlmTransportError("Bifrost answered with an unreadable body") from exc
+        if choice.get("finish_reason") == "length":
+            raise LlmRequestRejected(
+                f"OUTPUT_TRUNCATED: the answer hit max_tokens={MAX_OUTPUT_TOKENS[alias]}",
+                reply=reply,
+            )
+        return reply

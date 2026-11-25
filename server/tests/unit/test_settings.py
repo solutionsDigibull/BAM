@@ -69,7 +69,14 @@ def test_e1_15_t09_unset_provider_counts_as_mock_so_production_fails_closed(
 
 @pytest.mark.parametrize(
     ("sbam_env", "provider"),
-    [("development", "mock"), ("ci", "mock"), ("production", "bifrost"), ("staging", "bifrost")],
+    [
+        ("development", "mock"),
+        ("ci", "mock"),
+        ("production", "bifrost"),
+        ("staging", "bifrost"),
+        ("development", "openai"),  # #1082: OpenAI directly is a real provider
+        ("production", "openai"),
+    ],
 )
 def test_e1_15_t09_other_combinations_start(
     env: pytest.MonkeyPatch, sbam_env: str, provider: str

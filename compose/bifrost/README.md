@@ -12,10 +12,32 @@ falls back to the same model, because another embedding model would change the v
 |---|---|---|
 | `mock` (default, CI) | `config.mock.json` | `sbam-llm-mock` (internal network, no key) |
 | `bifrost` | `config.bifrost.json` | OpenRouter, key from `OPENROUTER_API_KEY` (bifrost container only) |
+| `openai` | `config.openai.json` | OpenAI directly (#1082), key from `OPENAI_API_KEY` (bifrost container only) |
+
+App code never changes between modes: it always sends an `sbam-*` alias, and the mounted config decides where it
+goes. Switching restarts Bifrost only (`make up` picks up the new mount).
+
+### OpenAI directly (`LLM_PROVIDER=openai`)
+
+Why: OpenRouter top-ups take about two days to land, and while the balance is low OpenRouter answers 402 and the
+call falls back to the cheaper model, so quality changes without an error. OpenAI is billed directly.
+
+- In `compose/.env`: `LLM_PROVIDER=openai` and `OPENAI_API_KEY=<key>`. Only Bifrost receives the key.
+- Models: every alias uses its own `openai/...` models with the prefix stripped (`gpt-4o`, `gpt-4o-mini`). An alias
+  whose models are not OpenAI's has an `"openai": {"primary", "fallback"}` override in `aliases.json`; today that is
+  `sbam-knowledge` (Gemini/Claude on OpenRouter, `gpt-4o-mini` → `gpt-4o` on OpenAI). The generator fails if an
+  alias would send a non-OpenAI model to OpenAI.
+- `sbam-embed` stays `text-embedding-3-small` in every mode: another model would change the 1536-dimension vectors.
+- Switching provider changes `sbam-knowledge`'s model, so the next knowledge build of a project resets and rebuilds
+  its graph once (`knowledge/build.py` fingerprints `LLM_PROVIDER`).
+- 429s: a rate-limited primary falls back to the other OpenAI model (the same account, so it may be limited too);
+  the LLM client then retries `LLM_TRANSPORT_ATTEMPTS` times with backoff and Temporal retries the activity. A big
+  knowledge build on a low OpenAI tier can therefore be slow rather than fail.
+- **Roll back to OpenRouter:** `LLM_PROVIDER=bifrost` (with `OPENROUTER_API_KEY` set), then `make up`.
 
 ## Change a model or add an alias
 
-Edit `aliases.json`, then `python compose/bifrost/gen_config.py`. Commit the two generated configs. A unit
+Edit `aliases.json`, then `python compose/bifrost/gen_config.py`. Commit the three generated configs. A unit
 test fails when they drift (`--check`).
 
 ## How it works (Bifrost v2.2.6)
@@ -24,7 +46,7 @@ test fails when they drift (`--check`).
   fallback model in `fallbacks`). Fallbacks run on 5xx, 429 and network errors. `priority` must be unique per rule.
 - Routing rules belong to Bifrost's governance module, which needs the **config store**. It is a SQLite file inside
   the container, rebuilt from the JSON on every start (`source_of_truth: config.json`).
-- The OpenRouter key's `models` list holds only the primary and fallback ids, so `gpt-4o` or
+- The provider key's `models` list holds only the primary and fallback ids, so `gpt-4o` or
   `openrouter/openai/gpt-4o` fail in Bifrost with a 400 and no upstream call.
 - `enforce_auth_on_inference` is `false`: Bifrost is reachable only from the internal network and from
   `127.0.0.1`. Virtual keys per consumer (ADR 0001) are a later issue.
