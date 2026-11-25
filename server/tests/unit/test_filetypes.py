@@ -18,7 +18,7 @@ WORKBOOK = REPO / "docs/reference/BuLLM - Admin Masters (One Sheet) - Consolidat
 # TD §5.2 MVP set, as listed in E3.7-T04.
 MVP = {
     "md", "txt", "eml", "msg", "json", "xml", "yaml", "yml", "py", "sql", "js", "go", "cpp",
-    "csv", "xlsx", "docx", "pdf", "zip", "tar.gz", "png", "jpg", "jpeg", "tiff",
+    "csv", "xlsx", "docx", "pdf", "zip", "tar.gz", "png", "jpg", "jpeg", "tiff", "html", "htm",
 }  # fmt: skip
 
 
@@ -50,6 +50,14 @@ def test_e3_7_shipped_config_has_43_rows_in_order_and_future_types_disabled() ->
     assert [f.row_label for f in rows] == [f"Filetype #{n}" for n in range(1, 44)]
     assert all(not f.config.mvp_enabled for f in rows if f.row_label in ft.FUTURE)
     assert all(f.config.loader in ft.LOADERS for f in rows if f.config.mvp_enabled)
+
+
+def test_html_t07_filetype_config_enables_row_17() -> None:
+    row = {f.row_label: f for f in ft.load()}["Filetype #17"]
+    assert row.config.mvp_enabled and row.config.loader == "html"
+    assert row.config.extensions == ["html", "htm"] and row.config.default_route == "Organization"
+    assert "Filetype #17" not in ft.FUTURE and len(ft.load()) == 43
+    assert is_allowed("help-page.HTML") and is_allowed("wiki.htm")
 
 
 def test_e3_7_pdf_text_and_scanned_share_the_extension_with_their_own_loaders() -> None:

@@ -12,7 +12,7 @@
 #   intent_class   the master intent class (Manufacturing Masters v0.2 README section 9)
 #   default_route  the master a document of this type lands in by default (a prior only)
 #
-# Future types (CAD, PCB, media, Google, Web, parquet) stay mvp_enabled: false (no loader yet).
+# Future types (CAD, PCB, media, Google, parquet) stay mvp_enabled: false (no loader yet).
 
 filetypes:
   "Filetype #1":
@@ -128,8 +128,8 @@ filetypes:
     intent_class: "Agent / tool definition"
     default_route: Agents
   "Filetype #17":
-    mvp_enabled: false
-    loader: null
+    mvp_enabled: true
+    loader: html
     extensions: ["html", "htm"]
     magic: ["text/html"]
     intent_class: "Knowledge source"

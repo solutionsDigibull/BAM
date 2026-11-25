@@ -189,6 +189,15 @@ def test_e4_5_t03_a_semicolon_csv_with_a_bom_gets_its_table_in_doc_json(h: Harne
     }
 
 
+def test_html_t01_an_html_page_reaches_parsed_with_doc_md_and_doc_json(h: Harness) -> None:
+    page = b"<html><body><h1>Help</h1><script>x()</script><p>Torque 12 Nm.</p></body></html>"
+    ref = h.add("help.html", page, detected="html", filetype_row_label="Filetype #17")
+    assert parse_version(h.deps, ref).parsed and h.version(ref).state == "PARSED"
+    md, doc = derived(h, ref)
+    assert md.decode() == "# Help\n\nTorque 12 Nm.\n"
+    assert [b.text for b in doc.blocks] == ["Help", "Torque 12 Nm."]
+
+
 def test_e4_5_the_derivatives_live_under_the_tenant_and_project_prefix(h: Harness) -> None:
     ref = h.add("rfq.md", docs("sample.md"))
     parse_version(h.deps, ref)

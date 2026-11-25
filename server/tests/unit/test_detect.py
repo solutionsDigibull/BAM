@@ -228,9 +228,7 @@ def test_e4_4_t08_a_future_type_with_a_valid_header_is_unsupported() -> None:
     assert rejected(run("song.mp3", mp3)) is ErrorCode.UNSUPPORTED_TYPE
 
 
-@pytest.mark.parametrize(
-    "name", ["drawing.dwg", "board.gbr", "page.html", "data.parquet", "noext", "x.exe"]
-)
+@pytest.mark.parametrize("name", ["drawing.dwg", "board.gbr", "data.parquet", "noext", "x.exe"])
 def test_e4_4_an_extension_without_an_enabled_filetype_row_is_unsupported(name: str) -> None:
     assert rejected(run(name, b"plain text content\n")) is ErrorCode.UNSUPPORTED_TYPE
 
@@ -247,6 +245,7 @@ def test_e4_4_media_named_like_text_is_a_type_mismatch() -> None:
 
 def test_e4_4_every_allowlisted_extension_has_a_fixture_or_is_covered_by_a_sibling() -> None:
     covered = {kind for _, kind, _ in MVP} | {"yml", "jpeg"}  # yml shares row #12, jpeg is #30
+    covered |= {"html", "htm"}  # row #17, detected in test_loaders_html.py
     assert allowlist() <= covered
 
 

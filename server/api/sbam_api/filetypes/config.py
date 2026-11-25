@@ -27,11 +27,22 @@ FILETYPE_COUNT: Final = 43
 
 # The MVP loaders of TD §5.2 (implemented in the ingestion module, E4.x).
 LOADERS: Final = frozenset(
-    {"text", "email", "structured", "source-code", "tabular", "docx", "pdf-text", "archive", "ocr"}
+    {
+        "text",
+        "email",
+        "structured",
+        "source-code",
+        "tabular",
+        "docx",
+        "pdf-text",
+        "archive",
+        "ocr",
+        "html",
+    }
 )
-# Types with no MVP parser (TD §5.2 "Future"): CAD, PCB, media, Google, Web, parquet. Never enabled.
+# Types with no MVP parser (TD §5.2 "Future"): CAD, PCB, media, Google, parquet. Never enabled.
 FUTURE: Final = frozenset(
-    f"Filetype #{n}" for n in (14, 17, 20, 25, 26, 27, 28, 29, 32, 33, 36, 37, 39, 40, 41, 42, 43)
+    f"Filetype #{n}" for n in (14, 20, 25, 26, 27, 28, 29, 32, 33, 36, 37, 39, 40, 41, 42, 43)
 )
 
 Route = Literal["Organization", "Rules", "Agents", "Skills"]

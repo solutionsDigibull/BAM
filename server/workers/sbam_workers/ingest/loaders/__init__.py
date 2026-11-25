@@ -26,6 +26,7 @@ from sbam_workers.ingest.loaders.code import (
     load_sql,
 )
 from sbam_workers.ingest.loaders.email import load_eml, load_msg
+from sbam_workers.ingest.loaders.html import load_html
 from sbam_workers.ingest.loaders.image import load_image
 from sbam_workers.ingest.loaders.structured import load_json, load_xml, load_yaml
 from sbam_workers.ingest.loaders.tabular import load_csv
@@ -45,6 +46,8 @@ def load_pdf_isolated(data: bytes, beat: Heartbeat) -> Parsed:
 LOADERS: dict[str, Loader] = {
     "md": load_markdown,
     "txt": load_text,
+    "html": load_html,
+    "htm": load_html,
     "csv": load_csv,
     "pdf": load_pdf_isolated,  # a crafted PDF cannot take the shared worker down (A-21b)
     "docx": load_docx,

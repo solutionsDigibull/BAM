@@ -55,6 +55,7 @@ def test_e4_5_the_registry_has_a_loader_for_every_allowed_type() -> None:
         *("md", "txt", "csv", "pdf", "docx", "xlsx", "png", "jpg", "jpeg", "tiff"),
         *("eml", "msg", "json", "xml", "yaml", "yml", "py", "sql", "js", "go", "cpp"),  # E4.6
         *("zip", "tar.gz"),  # E4.7
+        *("html", "htm"),  # #1100
     }
     for pending in ("bmp", "gif", "tgz", None, ""):
         assert loader_for(pending) is None  # not allowed types

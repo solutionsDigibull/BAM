@@ -28,6 +28,7 @@ from sbam_api.ingest.models import (
     ReservationStatus,
     UploadReservation,
 )
+from sbam_api.ingest.rules import ALLOWED_EXTENSIONS
 from sbam_api.temporal.models import TemporalRun
 from sbam_contracts.documents import MAX_ACTIVE_FILES, MAX_FILE_BYTES
 from sbam_contracts.state_machines import DocumentVersionState as S
@@ -302,6 +303,13 @@ def test_e4_2_pre_create_checks_the_count_again(h: Harness) -> None:
 def test_e4_2_t05_disallowed_type_is_415(h: Harness) -> None:
     problem(h.announce(h.files("setup.exe")), 415, "UNSUPPORTED_TYPE")
     assert h.count(UploadReservation) == 0
+
+
+def test_html_t06_html_upload_is_accepted(h: Harness) -> None:
+    assert {"html", "htm"} <= ALLOWED_EXTENSIONS
+    for name in ("help.html", "wiki.htm"):  # different bytes: the same content is one version
+        h.upload(name, f"<!DOCTYPE html><html><body><h1>{name}</h1></body></html>".encode())
+    assert [v.state for v in h.versions()] == ["UPLOADED", "UPLOADED"]
 
 
 def test_e4_2_mixed_batch_accepts_good_files_and_names_the_bad_one(h: Harness) -> None:
