@@ -122,7 +122,8 @@ jobs:
       - name: Opt-in tests must run, not skip (#476)
         run: |
           uv run scripts/ci_assert_ran.py reports/server-unit.xml test_e9_4_schema_sql \
-            test_a30_db_timeouts test_llm_derivatives_postgres test_419_llm_inflight_postgres
+            test_a30_db_timeouts test_llm_derivatives_postgres test_419_llm_inflight_postgres \
+            test_419_budget_postgres
           uv run scripts/ci_assert_ran.py reports/server-fastmcp.xml test_codegen_templates_contract
       - run: pnpm --dir client test
       - if: always()

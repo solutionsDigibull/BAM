@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from sbam_api.db.repository import TenantContext
 from sbam_api.llm.repository import (
+    LlmBudgetReservationRepository,
     LlmCallRepository,
     LlmDerivativeRepository,
     LlmInflightRepository,
@@ -62,6 +63,28 @@ class CallStore(Protocol):
     def extend(self, scope: LlmScope, cache_key: str, owner: str, lease_s: float) -> bool: ...
 
     def release(self, scope: LlmScope, cache_key: str, owner: str) -> None: ...
+
+    def derivative_cost(self, scope: LlmScope, cache_key: str) -> Decimal | None:
+        """What this exact input cost last time (no hit counted), or None: the reservation's
+        estimate (#419)."""
+        ...
+
+    def reserve(
+        self,
+        scope: LlmScope,
+        owner: str,
+        amount: Decimal,
+        lease_s: float,
+        *,
+        build_cap: Decimal | None,
+        project_cap: Decimal | None,
+        tenant_cap: Decimal | None,
+    ) -> str | None:
+        """Reserve `amount` against the USD limits in one short transaction: None when done, else
+        why it was refused (#419)."""
+        ...
+
+    def release_reservation(self, scope: LlmScope, owner: str) -> None: ...
 
     def spent(self, scope: LlmScope, *, tenant: bool = False) -> Decimal:
         """Recorded spend of the scope's project, or of its whole tenant."""
@@ -162,6 +185,47 @@ class SqlCallStore:
             LlmInflightRepository(session, TenantContext(scope.tenant_id, None)).release(
                 cache_key, owner
             )
+            session.commit()
+
+    def derivative_cost(self, scope: LlmScope, cache_key: str) -> Decimal | None:
+        with self.sessions() as session:
+            row = LlmDerivativeRepository(session, TenantContext(scope.tenant_id, None)).by_key(
+                cache_key
+            )
+            return None if row is None else Decimal(str(row.cost_usd))
+
+    def reserve(
+        self,
+        scope: LlmScope,
+        owner: str,
+        amount: Decimal,
+        lease_s: float,
+        *,
+        build_cap: Decimal | None,
+        project_cap: Decimal | None,
+        tenant_cap: Decimal | None,
+    ) -> str | None:
+        with self.sessions() as session:
+            refusal = LlmBudgetReservationRepository(
+                session, TenantContext(scope.tenant_id, scope.project_id)
+            ).reserve(
+                owner,
+                scope.temporal_workflow_id,
+                amount,
+                lease_s,
+                build_cap=build_cap,
+                project_cap=project_cap,
+                tenant_cap=tenant_cap,
+            )
+            if refusal is None:
+                session.commit()  # also ends the transaction that holds the advisory lock
+            return refusal
+
+    def release_reservation(self, scope: LlmScope, owner: str) -> None:
+        with self.sessions() as session:
+            LlmBudgetReservationRepository(
+                session, TenantContext(scope.tenant_id, scope.project_id)
+            ).release(owner)
             session.commit()
 
     def spent(self, scope: LlmScope, *, tenant: bool = False) -> Decimal:

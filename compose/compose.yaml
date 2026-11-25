@@ -36,6 +36,7 @@ x-worker: &worker
     # LLM cost control (#420, ADR 0015): the derivative cache, and the opt-in budgets. Empty = no limit.
     # The price table is JSON per alias in USD per million tokens, used when Bifrost reports no cost.
     LLM_DERIVATIVE_CACHE: ${LLM_DERIVATIVE_CACHE:-true}
+    LLM_RESERVE_DEFAULT_USD: ${LLM_RESERVE_DEFAULT_USD:-0.10}
     LLM_INFLIGHT_LEASE_SECONDS: ${LLM_INFLIGHT_LEASE_SECONDS:-300}
     LLM_INFLIGHT_POLL_SECONDS: ${LLM_INFLIGHT_POLL_SECONDS:-2}
     LLM_INFLIGHT_MAX_WAIT_SECONDS: ${LLM_INFLIGHT_MAX_WAIT_SECONDS:-900}

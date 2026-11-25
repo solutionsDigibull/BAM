@@ -63,6 +63,9 @@ class WorkerSettings(BaseSettings):
     # (C-41: no limit by default): once the recorded spend of a project or tenant reaches one, the
     # next model call is refused (non-retryable) until an admin raises it. Cache hits cost nothing.
     llm_derivative_cache: bool = True
+    # What a call reserves against the USD budgets (#419) when this exact input has no recorded
+    # cost yet; else the cost it had last time. Only used while a USD budget is set.
+    llm_reserve_default_usd: Decimal = Field(default=Decimal("0.10"), ge=0, allow_inf_nan=False)
     # Concurrent identical calls (#419): one asks the model, the others wait for its answer. The
     # holder's lease is extended while it works; a holder that dies loses it after this long.
     llm_inflight_lease_seconds: float = Field(default=300, gt=0)

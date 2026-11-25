@@ -5,15 +5,21 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from sbam_api.core.ids import uuid7
 from sbam_api.db.base import utcnow
-from sbam_api.db.repository import TenantScopedRepository
-from sbam_api.llm.models import LlmCall, LlmCallStatus, LlmDerivative, LlmInflight
+from sbam_api.db.repository import TenantContext, TenantScopedRepository
+from sbam_api.llm.models import (
+    LlmBudgetReservation,
+    LlmCall,
+    LlmCallStatus,
+    LlmDerivative,
+    LlmInflight,
+)
 
 
 class LlmCallRepository(TenantScopedRepository[LlmCall]):
@@ -312,6 +318,108 @@ class LlmInflightRepository(TenantScopedRepository[LlmInflight]):
                 LlmInflight.tenant_id == self.ctx.tenant_id,
                 LlmInflight.cache_key == cache_key,
                 LlmInflight.owner == owner,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+
+class LlmBudgetReservationRepository(TenantScopedRepository[LlmBudgetReservation]):
+    """Estimated cost held against the USD budgets while a call runs (#419). `reserve` is ONE short
+    transaction: it counts recorded spend plus live reservations, refuses or inserts, and the
+    caller commits. Never hold it across the model call."""
+
+    model = LlmBudgetReservation
+
+    def _postgres(self) -> bool:
+        return bool(self.session.get_bind().dialect.name == "postgresql")
+
+    def _now(self) -> Any:
+        return func.now() if self._postgres() else utcnow()
+
+    def _reserved(self, *, workflow_id: str | None = None, project: bool = False) -> Decimal:
+        """Live (unexpired) reservations in the tenant, narrowed to the project or one workflow."""
+        query = select(func.coalesce(func.sum(LlmBudgetReservation.amount_usd), 0)).where(
+            LlmBudgetReservation.tenant_id == self.ctx.tenant_id,
+            LlmBudgetReservation.expires_at > self._now(),
+        )
+        if project:
+            query = query.where(LlmBudgetReservation.project_id == self.ctx.project_id)
+        if workflow_id is not None:
+            query = query.where(LlmBudgetReservation.temporal_workflow_id == workflow_id)
+        return Decimal(str(self.session.scalar(query) or 0))
+
+    def reserve(
+        self,
+        owner: str,
+        workflow_id: str,
+        amount: Decimal,
+        lease_s: float,
+        *,
+        build_cap: Decimal | None,
+        project_cap: Decimal | None,
+        tenant_cap: Decimal | None,
+    ) -> str | None:
+        """None when `amount` is now reserved; else why it was refused (nothing is inserted).
+        A limit refuses when recorded spend + live reservations + `amount` reach it."""
+        if self._postgres():
+            # ponytail: tenant-wide lock, held for this transaction only (milliseconds); per-project
+            # keys if contention ever shows.
+            self.session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"llm-budget:{self.ctx.tenant_id}"},
+            )
+        calls = LlmCallRepository(self.session, self.ctx)
+        tenant_calls = LlmCallRepository(self.session, TenantContext(self.ctx.tenant_id, None))
+        checks = (
+            (
+                build_cap,
+                "this build",
+                "per-build budget",
+                lambda: calls.spent_for_workflow(workflow_id),
+                lambda: self._reserved(workflow_id=workflow_id, project=True),
+            ),
+            (
+                project_cap,
+                "the project",
+                "LLM budget",
+                calls.spent,
+                lambda: self._reserved(project=True),
+            ),
+            (
+                tenant_cap,
+                "the tenant",
+                "LLM budget",
+                tenant_calls.spent,
+                self._reserved,
+            ),
+        )
+        for cap, who, what, spent_of, reserved_of in checks:
+            if cap is None:
+                continue
+            spent, reserved = spent_of(), reserved_of()
+            if spent + reserved + amount >= cap:
+                return (
+                    f"{who} has spent ${spent:.4f} of its ${cap:.4f} {what}, ${reserved:.4f} more "
+                    f"is reserved by calls in flight, and this call needs about ${amount:.4f}"
+                )
+        self.add(
+            LlmBudgetReservation(
+                temporal_workflow_id=workflow_id,
+                owner=owner,
+                amount_usd=amount,
+                expires_at=self._now() + timedelta(seconds=lease_s),
+                created_by="sbam-worker",
+            )
+        )
+        return None
+
+    def release(self, owner: str) -> None:
+        """Drop the owner's reservation: its actual cost is in `llm_calls` by now."""
+        self.session.execute(
+            delete(LlmBudgetReservation)
+            .where(
+                LlmBudgetReservation.tenant_id == self.ctx.tenant_id,
+                LlmBudgetReservation.owner == owner,
             )
             .execution_options(synchronize_session=False)
         )

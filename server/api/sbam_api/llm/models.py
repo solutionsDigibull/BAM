@@ -97,3 +97,22 @@ class LlmInflight(TenantOwned, Base):
     cache_key: Mapped[str] = mapped_column(String(64))
     owner: Mapped[str] = mapped_column(String(255))  # workflow / activity + one uuid per call
     lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LlmBudgetReservation(ProjectOwned, Base):
+    """`llm_budget_reservations`: an estimated cost held against the USD budgets while a call runs
+    (#419). Recorded spend only grows after the call, so concurrent calls would all pass the check;
+    counting what is in flight makes the limit hold. Settling is deleting the row: the actual cost
+    is in `llm_calls` by then. A crashed worker's row simply expires at `expires_at`.
+    """
+
+    __tablename__ = "llm_budget_reservations"
+    __table_args__ = (
+        Index("ix_llm_budget_reservations_tenant_id_project_id", "tenant_id", "project_id"),
+        Index("ix_llm_budget_reservations_expires_at", "expires_at"),
+    )
+
+    temporal_workflow_id: Mapped[str] = mapped_column(String(255))
+    owner: Mapped[str] = mapped_column(String(255))  # one per run() call
+    amount_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
