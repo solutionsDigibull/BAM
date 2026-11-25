@@ -170,9 +170,18 @@ def _scope(inp: StageRef, run: OcrRun, number: int) -> LlmScope:
     )
 
 
-async def read_page(deps: OcrDeps, inp: StageRef, run: OcrRun, source: PageSource, n: int) -> Page:
+async def read_page(
+    deps: OcrDeps,
+    inp: StageRef,
+    run: OcrRun,
+    source: PageSource,
+    n: int,
+    *,
+    subject_key: str = "document_version_id",
+) -> Page:
     """One page. A transport error propagates (the activity is retried); everything else that goes
-    wrong with this page leaves it unreadable and the document goes on."""
+    wrong with this page leaves it unreadable and the document goes on. `subject_key` names what
+    `inp.ref_id` is on the call (a master document's OCR says `master_document_id`, #1101)."""
     try:
         png = await asyncio.to_thread(source.render, n)
     except PageUnreadable:
@@ -190,7 +199,7 @@ async def read_page(deps: OcrDeps, inp: StageRef, run: OcrRun, source: PageSourc
             _scope(inp, run, n),
             validate=right_page,
             images=[LlmImage(name=f"page-{n}", media_type="image/png", data=png)],
-            subject={"document_version_id": str(inp.ref_id)},
+            subject={subject_key: str(inp.ref_id)},
             manifest_extra={"activity_attempt": run.attempt},
         )
     except SchemaInvalidAfterRetries:
@@ -312,18 +321,14 @@ def blocks_markdown(blocks: Sequence[Block]) -> str:
     return "\n".join(out)
 
 
-def _finish(
-    deps: OcrDeps,
-    ctx: TenantContext,
-    inp: StageRef,
-    waiting: Pending,
-    pages: Sequence[Page],
-    *,
-    code: ErrorCode = ErrorCode.EMPTY,
-) -> ParseOutcome:
-    existing, tables = _existing(deps, waiting.json_key)
+def ocr_parsed(
+    deps: OcrDeps, json_key: str | None, report: ParseReport, pages: Sequence[Page]
+) -> tuple[Parsed, bool]:
+    """The document once the pages are read: the text pass's blocks with the pages' blocks,
+    `doc.md` from them, and the report with `ocr_pages`, `unreadable_pages` and the page warnings.
+    The flag is False when no page has any text (nothing was read: the document fails)."""
+    existing, tables = _existing(deps, json_key)
     blocks = assemble(existing, pages)
-    report = waiting.report
     warnings = [p.warning for p in pages if p.warning]
     shown = warnings[:MAX_WARNINGS]
     if len(warnings) > len(shown):
@@ -335,9 +340,22 @@ def _finish(
             "warnings": [*report.warnings, *shown],
         }
     )
-    if not any(b.text for b in blocks):  # no page has any text: nothing was read
-        return _fail(deps.parse, ctx, inp, code, final)
     parsed = Parsed(blocks=blocks, tables=tables, markdown=blocks_markdown(blocks), report=final)
+    return parsed, any(b.text for b in blocks)
+
+
+def _finish(
+    deps: OcrDeps,
+    ctx: TenantContext,
+    inp: StageRef,
+    waiting: Pending,
+    pages: Sequence[Page],
+    *,
+    code: ErrorCode = ErrorCode.EMPTY,
+) -> ParseOutcome:
+    parsed, has_text = ocr_parsed(deps, waiting.json_key, waiting.report, pages)
+    if not has_text:  # no page has any text: nothing was read
+        return _fail(deps.parse, ctx, inp, code, parsed.report)
     return store_and_finish(deps.parse, ctx, inp, waiting.loader_id, parsed)
 
 

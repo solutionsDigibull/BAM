@@ -13,6 +13,7 @@ from pdfs import make_pdf
 from sbam_api.audit.models import AuditLog, NotificationOutbox
 from sbam_api.core.ids import uuid7
 from sbam_api.db.session import make_engine, make_sessionmaker
+from sbam_api.ingest.models import DocumentVersion  # a superseded derivative is checked against it
 from sbam_api.masters.models import MasterDocument
 from sbam_api.storage.base import Kind, StorageScope
 from sbam_api.storage.local import LocalDiskBackend
@@ -39,7 +40,7 @@ def sqlite_sessions() -> sessionmaker[Session]:
     engine: Engine = make_engine(
         "sqlite://", poolclass=pool.StaticPool, connect_args={"check_same_thread": False}
     ).execution_options(schema_translate_map={"sbam": None})
-    for table in (MasterDocument, AuditLog, NotificationOutbox):
+    for table in (MasterDocument, AuditLog, NotificationOutbox, DocumentVersion):
         table.__table__.create(engine)  # type: ignore[attr-defined]
     return make_sessionmaker(engine)
 
@@ -226,12 +227,13 @@ def test_e3_8b_a_corrupt_file_is_failed_with_the_loaders_code(h: Harness) -> Non
     assert report(h, ref).warnings
 
 
-def test_e3_8b_a_scanned_pdf_is_failed_empty_not_sent_to_the_vision_model(h: Harness) -> None:
+def test_mdocr_a_scanned_pdf_waits_for_ocr_instead_of_failing_empty(h: Harness) -> None:
     ref = h.add("costing.pdf", docs("scanned_full.pdf"))
     assert parse_master_document_for(h.deps, ref).ids == []
     row = h.row(ref)
-    assert (row.parse_status, row.parse_code) == ("FAILED", "EMPTY")
-    assert "vision model" in report(h, ref).warnings[0]
+    assert (row.parse_status, row.parse_code) == ("PARSING", None)  # `ocr_master_document` is next
+    assert report(h, ref).ocr_needed_pages and row.derived_json_key
+    assert h.audit() == []  # no PARSED or FAILED row yet
 
 
 def test_e3_8b_an_empty_archive_is_failed_empty(h: Harness) -> None:

@@ -21,11 +21,11 @@ from sbam_workers.ingest import master_document_ingestion
 from sbam_workers.ingest.master_document_ingestion import MasterDocumentIngestion
 from sbam_workers.ingest.parsing import ParseFailure
 from temporalio import activity
-from temporalio.client import WorkflowFailureError
+from temporalio.client import WorkflowFailureError, WorkflowHistory
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
-from temporalio.worker import UnsandboxedWorkflowRunner, Worker
+from temporalio.worker import Replayer, UnsandboxedWorkflowRunner, Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner
 
 QUEUE = "sbam-ingest"
@@ -33,10 +33,13 @@ QUEUE = "sbam-ingest"
 
 @dataclass
 class Fakes:
-    """What `parse_master_document` answers ("parsed" or "failed" = the file's own verdict), how
-    many attempts raise first, how many hang (no heartbeat), and what the workflow asked for."""
+    """What `parse_master_document` answers ("parsed" or "failed" = the file's own verdict,
+    "waiting" = scanned pages wait for OCR), how many attempts raise first, how many hang (no
+    heartbeat), what `ocr_master_document` answers (#1101) and what the workflow asked for."""
 
     parse: str = "parsed"
+    ocr: str = "parsed"  # "parsed", "failed", or "error" (every attempt raises)
+    ocr_calls: int = 0
     fail_first: int = 0
     error: Exception = field(default_factory=lambda: ConnectionError("storage is down"))
     hang_first: int = 0
@@ -56,12 +59,21 @@ def activities(fakes: Fakes) -> list[Callable[..., Any]]:
             raise fakes.error
         return IdsResult(ids=[inp.ref_id] if fakes.parse == "parsed" else [])
 
+    @activity.defn(name="ocr_master_document")
+    async def ocr_master_document(inp: StageRef) -> IdsResult:
+        fakes.ocr_calls += 1
+        if fakes.ocr == "error":
+            raise ConnectionError("the provider is down")
+        # the real step answers a FAILED document at once, with nothing
+        read = fakes.parse == "waiting" and fakes.ocr == "parsed"
+        return IdsResult(ids=[inp.ref_id] if read else [])
+
     @activity.defn(name="mark_master_document_failed")
     async def mark_master_document_failed(failure: ParseFailure) -> IdsResult:
         fakes.gave_up.append(failure.code)
         return IdsResult(ids=[])
 
-    return [parse_master_document, mark_master_document_failed]
+    return [parse_master_document, ocr_master_document, mark_master_document_failed]
 
 
 @asynccontextmanager
@@ -164,6 +176,53 @@ def test_e3_8b_a_permanent_problem_is_not_retried_and_not_marked(kind: str) -> N
     with pytest.raises(WorkflowFailureError):
         execute(fakes, stage_ref())
     assert fakes.calls == 1 and fakes.gave_up == []
+
+
+# --- #1101: scanned pages go to the vision model -------------------------------------------------
+
+
+def test_mdocr_t01_a_document_waiting_for_ocr_is_read_and_handed_back() -> None:
+    fakes, inp = Fakes(parse="waiting"), stage_ref()
+    assert execute(fakes, inp) == [inp.ref_id]
+    assert (fakes.calls, fakes.ocr_calls, fakes.gave_up) == (1, 1, [])
+
+
+def test_mdocr_t02_a_parsed_document_runs_no_ocr_step() -> None:
+    fakes, inp = Fakes(), stage_ref()
+    assert execute(fakes, inp) == [inp.ref_id]
+    assert fakes.ocr_calls == 0
+
+
+def test_mdocr_t03_ocr_that_never_reads_a_page_ends_with_nothing() -> None:
+    fakes = Fakes(parse="waiting", ocr="failed")
+    assert execute(fakes, stage_ref()) == []
+    assert fakes.ocr_calls == 1 and fakes.gave_up == []  # FAILED EMPTY by the step itself
+
+
+def test_mdocr_t03_a_provider_down_after_three_attempts_is_marked_ocr_unavailable() -> None:
+    fakes = Fakes(parse="waiting", ocr="error")
+    assert execute(fakes, stage_ref()) == []
+    assert fakes.ocr_calls == 3 and fakes.gave_up == [ErrorCode.OCR_UNAVAILABLE]
+
+
+def test_mdocr_the_ocr_limits_are_the_ones_of_an_upload() -> None:
+    from sbam_workers.ingest import document_ingestion
+
+    mine, theirs = master_document_ingestion.OCR_RETRY, document_ingestion.OCR_RETRY
+    assert mine.maximum_attempts == theirs.maximum_attempts == 3
+    assert mine.initial_interval == theirs.initial_interval
+    assert mine.backoff_coefficient == theirs.backoff_coefficient
+
+
+def test_mdocr_t04_old_history_replays() -> None:
+    """Determinism guard (TD §13.4): `before_ocr` was recorded on the code before #1101, for a
+    document whose parse FAILED (the only case that now reaches the `master-doc-ocr` patch)."""
+    path = Path(__file__).parent / "histories" / "master_document_ingestion_before_ocr.json"
+    history = WorkflowHistory.from_json(
+        f"master-doc-{uuid.UUID(int=1)}", json.loads(path.read_text("utf-8"))
+    )
+    replayer = Replayer(workflows=[MasterDocumentIngestion], data_converter=pydantic_data_converter)
+    asyncio.run(replayer.replay_workflow(history))
 
 
 @pytest.mark.skipif(not os.environ.get("RECORD_HISTORY"), reason="RECORD_HISTORY=1 to re-record")

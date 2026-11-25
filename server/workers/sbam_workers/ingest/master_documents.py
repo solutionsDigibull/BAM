@@ -9,8 +9,9 @@ An Admin's master document (`master_documents`) is scanned in the request (E3.8)
     `doc.md` and `doc.json` are stored through the StorageBackend under their own content hash;
   * PARSED with the derivative keys and the loader's report, or FAILED with the loader's code. A
     master document is one file: an e-mail's attachments and an archive's members are listed in its
-    `doc.md` but never made into documents, and a file with no text layer (a scan, an image) is
-    FAILED `EMPTY` because the vision model is not run for master context (a later story).
+    `doc.md` but never made into documents. A file with pages that have no text layer (a scan, an
+    image) stays PARSING with its text pass and the pages in the report: `ocr_master_document`
+    (`master_ocr.py`, #1101) reads them with the vision model and finishes it.
 An error that is not the file's is raised and retried; after the last attempt, or at the timeout,
 `mark_master_document_failed` gives it a code, so a document never stays PARSING for good. A retry
 finds the answer already stored. Nothing here logs file names or content.
@@ -41,8 +42,15 @@ from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
 from sbam_workers.ingest.detect import HEAD_BYTES, Detected, detect
-from sbam_workers.ingest.loaders import Heartbeat, ParseError, loader_for, no_heartbeat
-from sbam_workers.ingest.parsing import DERIVED_MAX_BYTES, ParseFailure, _json_file, _markdown_file
+from sbam_workers.ingest.loaders import Heartbeat, Parsed, ParseError, loader_for, no_heartbeat
+from sbam_workers.ingest.parsing import (
+    DERIVED_MAX_BYTES,
+    ParseDeps,
+    ParseFailure,
+    _drop_superseded,
+    _json_file,
+    _markdown_file,
+)
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 
@@ -76,17 +84,21 @@ def _outcome(row: MasterDocument) -> IdsResult:
     return IdsResult(ids=[row.id] if row.parse_status == ParseStatus.PARSED.value else [])
 
 
+def require_clean(row: MasterDocument) -> None:
+    if row.scan_status != ScanStatus.CLEAN.value:
+        raise ApplicationError(
+            "the master document was not scanned clean", type=NOT_SCANNED, non_retryable=True
+        )
+
+
 def parse_master_document_for(
     deps: MasterDeps, inp: StageRef, beat: Heartbeat = no_heartbeat
 ) -> IdsResult:
-    """The id of the document when it ends PARSED, nothing when it ends FAILED."""
+    """The id of the document when it ends PARSED, nothing when it ends FAILED or waits for OCR."""
     ctx = TenantContext(inp.tenant_id)
     with deps.sessions() as session:
         row = _load(session, ctx, inp.ref_id)
-        if row.scan_status != ScanStatus.CLEAN.value:
-            raise ApplicationError(
-                "the master document was not scanned clean", type=NOT_SCANNED, non_retryable=True
-            )
+        require_clean(row)
         if row.parse_status in _DONE:  # an earlier attempt finished
             return _outcome(row)
         row.parse_status = ParseStatus.PARSING.value
@@ -108,28 +120,48 @@ def parse_master_document_for(
         parsed = loader(data, beat)
     except ParseError as exc:
         return _fail(deps, ctx, inp, exc.code, ParseReport(warnings=[str(exc)[:200]]))
-    if parsed.report.ocr_needed_pages:
-        warning = "the file has no text layer; master documents are not read by the vision model"
-        return _fail(deps, ctx, inp, ErrorCode.EMPTY, ParseReport(warnings=[warning]))
+    return store_and_finish(deps, ctx, inp, found.row_label, parsed, beat)
 
+
+def store_and_finish(
+    deps: MasterDeps,
+    ctx: TenantContext,
+    inp: StageRef,
+    row_label: str,
+    parsed: Parsed,
+    beat: Heartbeat = no_heartbeat,
+) -> IdsResult:
+    """Write `doc.md` and `doc.json`, then PARSED; or, when the report lists pages for OCR and none
+    was read yet, still PARSING with the derivatives and the report kept for the OCR step (the same
+    hand-over as `parsing.store_and_finish`). Used by the parse step and the OCR step."""
     scope = StorageScope(inp.tenant_id, inp.project_id)
     with _markdown_file(parsed.markdown, beat) as md_file:
         md = deps.storage.put(
             md_file, scope, Kind.DERIVED, "text/markdown", max_bytes=DERIVED_MAX_BYTES
         )
-    with _json_file(inp.ref_id, found.row_label, parsed, beat) as (json_file, blocks):
+    with _json_file(inp.ref_id, row_label, parsed, beat) as (json_file, blocks):
         js = deps.storage.put(
             json_file, scope, Kind.DERIVED, "application/json", max_bytes=DERIVED_MAX_BYTES
         )
     report = parsed.report.model_copy(update={"tables": len(parsed.tables)})
+    waits_for_ocr = report.ocr_needed_pages and not report.ocr_pages + report.unreadable_pages
     with deps.sessions() as session:
         row = _load(session, ctx, inp.ref_id)
         if row.parse_status in _DONE:  # another attempt got here first
             return _outcome(row)
-        row.parse_status = ParseStatus.PARSED.value
+        superseded = [  # the OCR step replaces the text pass's files
+            k
+            for k in (row.derived_md_key, row.derived_json_key)
+            if k and k not in (md.storage_key, js.storage_key)
+        ]
         row.parse_code = None
         row.parse_report = report.model_dump(mode="json")
         row.derived_md_key, row.derived_json_key = md.storage_key, js.storage_key
+        if waits_for_ocr:
+            MasterDocumentRepository(session, ctx).update(row, row.row_version)
+            session.commit()
+            return IdsResult(ids=[])
+        row.parse_status = ParseStatus.PARSED.value
         MasterDocumentRepository(session, ctx).update(row, row.row_version)
         record(
             session,
@@ -139,10 +171,12 @@ def parse_master_document_for(
             entity_type="master_document",
             entity_id=str(row.id),
             correlation_id=inp.correlation_id,
-            after={"blocks": blocks, "tables": len(parsed.tables), "loader": found.row_label},
+            after={"blocks": blocks, "tables": len(parsed.tables), "loader": row_label},
         )
         session.commit()
-        return _outcome(row)
+        outcome = _outcome(row)
+    _drop_superseded(ParseDeps(deps.sessions, deps.storage), ctx, inp.ref_id, superseded)
+    return outcome
 
 
 def _fail(
