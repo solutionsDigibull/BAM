@@ -113,6 +113,26 @@ def test_e6_1_t02_bounded_reask_succeeds_on_attempt_three() -> None:
     assert "Quote 12 cables" not in last[-1]["content"]
 
 
+@pytest.mark.parametrize("provider", ["openai", "bifrost"])
+def test_1082_a_real_provider_gets_no_metadata(provider: str) -> None:
+    """OpenAI refuses `metadata` unless the request is stored (`store`), so it is mock-only."""
+    bifrost = FakeBifrost([completion(GOOD)])
+    client, _ = make_client(bifrost, llm_provider=provider)
+    run(client, scope())
+    [sent] = bifrost.requests
+    assert "metadata" not in sent and "store" not in sent
+    assert sent["model"] == "sbam-sow"
+
+
+def test_1082_the_mock_still_gets_the_prompt_id_in_metadata() -> None:
+    bifrost = FakeBifrost([completion(GOOD)])
+    client, _ = make_client(bifrost)  # llm_provider defaults to mock
+    run(client, scope())
+    [sent] = bifrost.requests
+    assert sent["metadata"]["prompt_id"] == "smoke"
+    assert sent["metadata"]["tenant_id"] == str(TENANT)
+
+
 def test_e6_1_t03_reask_exhausted_raises_after_one_call_and_three_reasks() -> None:
     bifrost = FakeBifrost([completion(BAD)])
     client, sessions = make_client(bifrost)

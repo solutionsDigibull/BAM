@@ -613,19 +613,20 @@ class LlmClient:
         scope: LlmScope,
         metadata: Mapping[str, str] | None,
     ) -> Reply:
-        body = {
+        body: dict[str, Any] = {
             "model": alias,
             "max_tokens": MAX_OUTPUT_TOKENS[alias],
             "messages": messages,
-            "metadata": {
+        }
+        if self.settings.llm_provider == "mock":  # only the mock reads it (#1082, WorkerSettings)
+            body["metadata"] = {
                 "prompt_id": prompt.id,
                 "prompt_version": prompt.version,
                 "tenant_id": str(scope.tenant_id),
                 "project_id": str(scope.project_id),
                 "correlation_id": scope.correlation_id,
                 **(metadata or {}),
-            },
-        }
+            }
         url = f"{str(self.settings.bifrost_url).rstrip('/')}/v1/chat/completions"
         began = time.monotonic()
         try:

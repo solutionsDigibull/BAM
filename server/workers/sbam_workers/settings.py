@@ -50,6 +50,11 @@ class WorkerSettings(BaseSettings):
     # LLM layer (E6.1): every call goes through Bifrost with an `sbam-*` alias. Defaults match
     # Compose.
     bifrost_url: AnyHttpUrl = AnyHttpUrl("http://bifrost:8080")
+    # What Bifrost's mounted config routes to (#1082). Only `mock` reads the request `metadata` (it
+    # finds recorded answers by prompt_id); a real provider gets none, because OpenAI refuses a
+    # request with `metadata` unless it stores the prompt and answer (`store`), which SBAM never
+    # asks for.
+    llm_provider: Literal["mock", "bifrost", "openai"] = "mock"
     # Registering a committed Workflow in Bifrost's registry (#766); without it Commit stops there.
     bifrost_setup_token: SecretStr | None = None
     llm_timeout_seconds: float = Field(default=120.0, gt=0)
