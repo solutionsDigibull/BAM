@@ -259,3 +259,9 @@
 /* Hero stage: the cards row hugs the same 660px centered width as the goal box. */
 .bam-wb[data-upload-stage="1"] .shell[data-screen="1.1"] .goal-parts { width: 100%; max-width: 660px; margin-inline: auto; }
 @media (prefers-reduced-motion: reduce) { .bam-wb .goal-part { transition: none; } .bam-wb .goal-part:hover { transform: none; } }
+.bam-wb .up-evid { margin-top: 4px; text-align: left; font-weight: 400; }
+.bam-wb .up-evid > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.bam-wb .up-evid ol { margin: 4px 0 0; padding-left: 1.2em; display: grid; gap: 4px; max-width: 32ch; }
+.bam-wb .up-evid li { font-size: 12px; }
+.bam-wb .up-evid-loc { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bam-wb .up-evid q { overflow-wrap: anywhere; }

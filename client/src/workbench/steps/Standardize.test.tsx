@@ -106,3 +106,24 @@ describe("Standardize's one action is Start ingestion (#711)", () => {
     expect(screen.queryByRole("button", { name: /Start ingestion/ })).toBeNull();
   });
 });
+
+describe("Relevance v2: a hint before Start, advice only (#1016)", () => {
+  const scored = (id: string, level: "HIGH" | "LOW") =>
+    ({
+      ...file(id, `${id}.xlsx`, parse()),
+      relevance: { level, score: level === "LOW" ? 10 : 80, reason: "r", goal_sha256: "a".repeat(64), scored_at: "2026-11-25T10:00:00Z" },
+    }) as UploadRecord;
+
+  test("test_1016_b4_low_relevance_files_are_named_before_start_and_start_stays_offered", () => {
+    render(withClient(<StandardizeFooter snap={snapOf([scored("1", "LOW"), scored("2", "LOW"), scored("3", "HIGH")])} />));
+    expect(screen.getByText("2 files are LOW relevance. Review them in Upload before building knowledge?")).toBeTruthy();
+    expect(screen.getByText("3 files will go to Context")).toBeTruthy(); // nothing is removed
+    const start = screen.getByRole("button", { name: /Start ingestion/ });
+    expect(start.getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  test("test_1016_b4_no_low_file_keeps_the_usual_line", () => {
+    render(withClient(<StandardizeFooter snap={snapOf([scored("1", "HIGH")])} />));
+    expect(screen.getByText("One start: ingestion, then the knowledge build, then the SOW")).toBeTruthy();
+  });
+});

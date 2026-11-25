@@ -10,6 +10,7 @@ import { detectKind } from '../api/fileKind'
 import { VERDICT_TEXT, fileVerdict, type Verdict, type VerdictState } from '../api/verdict'
 import { goScreen } from '../lib/route'
 import { tips } from '../lib/actionTips'
+import { lowRelevanceCount, lowRelevanceHint } from '../lib/relevance'
 import { GateButton, Icon, Kpis, fmtBytes } from '../components/ui'
 import { ScreenTitle, fdeReason, useIngestStart } from './IngestionFlow'
 import { OpenFileButton } from './OpenFile'
@@ -79,7 +80,9 @@ export function StandardizeFooter({ snap }: { snap: Snapshot }) {
   const title = started ? 'Ingestion has started' : !list.length ? 'No ready files yet' : checking ? 'Checking files'
     : `${ok.length} file${ok.length === 1 ? '' : 's'} will go to Context${list.length > ok.length ? ` · ${list.length - ok.length} cannot be read` : ''}`
   const t = tips('1.1', 'Start')
-  return <Foot title={title} line={started ? 'Parse shows the extraction that follows' : 'One start: ingestion, then the knowledge build, then the SOW'}>
+  // #1016: advice only. LOW files still go on with Start; the FDE removes them in Upload if they agree.
+  const hint = started ? null : lowRelevanceHint(lowRelevanceCount(ok.map(f => f.u.relevance)))
+  return <Foot title={title} line={started ? 'Parse shows the extraction that follows' : hint ?? 'One start: ingestion, then the knowledge build, then the SOW'}>
     {started
       ? <button className="btn btn-primary" onClick={() => goScreen('1.9')}>Open Parse</button>
       : <GateButton icon="tb-player-play" {...t} reason={reason} busy={starting} onClick={() => { void start(ok.map(f => f.u.id)) }}>{starting ? 'Starting…' : 'Start ingestion'}</GateButton>}

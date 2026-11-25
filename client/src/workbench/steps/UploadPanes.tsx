@@ -19,7 +19,7 @@ import { fdeView } from './IngestionFlow'
 import { UploadIdle } from './UploadIdle'
 import { addFilesLocked, canAddFiles, resetGoal, useGoal } from '../lib/goal'
 import { useReviewFiles } from './Standardize'
-import { relevanceCell } from '../lib/relevance'
+import { relevanceCell, similarityText } from '../lib/relevance'
 
 // ---- entry points --------------------------------------------------------------------------------------------
 type Pick = (files: ArrayLike<File>, source: 'files' | 'folder' | 'zip' | 'drop') => void
@@ -373,7 +373,13 @@ export function UploadResults({ snap }: { snap: Snapshot }) {
               <td><span className={`up-type${GENERIC.has(r.kind.type) ? ' plain' : ''}`}>{r.kind.type}</span></td>
               <td className="up-conf" title={cell ? (cell.kind === 'score' ? cell.reason : cell.title) : undefined}>
                 {!cell ? '-' : cell.kind === 'note' ? <span className="up-cnote">{cell.label}</span>
-                  : <span className={`up-cbar lvl-${cell.level.toLowerCase()}`} aria-label={`${cell.label} relevance: ${cell.reason}`}><i aria-hidden><i style={{ width: `${cell.score}%` }} /></i><span>{cell.label} · {cell.score}</span></span>}</td>
+                  : <span className={`up-cbar lvl-${cell.level.toLowerCase()}`} aria-label={`${cell.label} relevance: ${cell.reason}`}><i aria-hidden><i style={{ width: `${cell.score}%` }} /></i><span>{cell.label} · {cell.score}</span></span>}
+                {/* #1016: an embedding score shows the passages that matched the goal; an LLM score shows as before */}
+                {cell?.kind === 'score' && cell.evidence && cell.evidence.length > 0 && <details className="up-evid">
+                  <summary>Why</summary>
+                  <ol aria-label="Best matches for the goal">{cell.evidence.map((e, k) => <li key={k}>
+                    <span className="up-evid-loc">{e.location} · {similarityText(e.similarity)}</span><q>{e.snippet}</q></li>)}</ol>
+                </details>}</td>
               <td className="up-act">{stored(r.id) ? <OpenFileButton upload={stored(r.id)!} compact report={reportOpen(r.id)} /> : <span className="muted xs">-</span>}</td>
             </tr>{openErrors[r.id] && <tr className="up-open-err"><td colSpan={5} role="alert">{openErrors[r.id]}</td></tr>}</Fragment>
           })}
