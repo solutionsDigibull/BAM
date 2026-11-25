@@ -68,6 +68,21 @@ ALIASES = (
     "sbam-reviewer",  # WG-11: reviews the diff against the spec after all gates pass
     "sbam-repo-scout",  # WG-11: scores repo candidates on close calls
 )
+# Output cap per alias, sent as `max_tokens` (gpt-4o and gpt-4o-mini allow 16k). Generous on
+# purpose: it bounds a runaway answer, it is not a diet. An answer cut at the cap is refused, never
+# re-asked: the same cap would cut it again.
+# ponytail: constants here; move them to aliases.json if they start to churn.
+MAX_OUTPUT_TOKENS: Mapping[str, int] = {
+    "sbam-ocr": 4000,
+    "sbam-sow": 16000,
+    "sbam-isatvon": 16000,
+    "sbam-codegen": 16000,
+    "sbam-testgen": 8000,
+    "sbam-corrector": 8000,
+    "sbam-relevance": 2000,
+    "sbam-reviewer": 2000,
+    "sbam-repo-scout": 2000,
+}
 _DATA_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 CHARS_PER_TOKEN = 4  # ponytail: a rough guard; the model's own count is in llm_calls after the call
 # Images (E4.8, a scanned page for `sbam-ocr`): carried to Bifrost as data URLs, never stored. The
@@ -140,10 +155,15 @@ def _why(response: httpx.Response) -> str:
 
 
 class LlmRequestRejected(Exception):  # noqa: N818
-    """Bifrost refused the request itself (4xx other than 429). Retrying the same request cannot
-    help."""
+    """Bifrost refused the request itself (4xx other than 429), or the answer hit the output cap.
+    Retrying the same request cannot help. `reply` is set when the model did answer (truncated), so
+    its tokens are still billed to the call row."""
 
     retryable = False
+
+    def __init__(self, message: str, reply: "Reply | None" = None) -> None:
+        super().__init__(message)
+        self.reply = reply
 
 
 @dataclass(frozen=True)
@@ -533,7 +553,7 @@ class LlmClient:
                             alias, current, prompt, scope, {**(metadata or {}), **(subject or {})}
                         )
                     except LlmRequestRejected as exc:
-                        await record("FAILED", None, attempt=number, error=str(exc))
+                        await record("FAILED", exc.reply, attempt=number, error=str(exc))
                         raise
                     except LlmTransportError as exc:
                         await record("FAILED", None, attempt=number, error=str(exc))
@@ -585,6 +605,7 @@ class LlmClient:
     ) -> Reply:
         body = {
             "model": alias,
+            "max_tokens": MAX_OUTPUT_TOKENS[alias],
             "messages": messages,
             "metadata": {
                 "prompt_id": prompt.id,
@@ -619,8 +640,9 @@ class LlmClient:
         try:
             data = response.json()
             usage = data.get("usage") or {}
-            return Reply(
-                text=str(data["choices"][0]["message"]["content"]),
+            choice = data["choices"][0]
+            reply = Reply(
+                text=str(choice["message"]["content"]),
                 model=str(data["model"]),
                 tokens_in=int(usage.get("prompt_tokens") or 0),
                 tokens_out=int(usage.get("completion_tokens") or 0),
@@ -629,3 +651,9 @@ class LlmClient:
             )
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise LlmTransportError("Bifrost answered with an unreadable body") from exc
+        if choice.get("finish_reason") == "length":
+            raise LlmRequestRejected(
+                f"OUTPUT_TRUNCATED: the answer hit max_tokens={MAX_OUTPUT_TOKENS[alias]}",
+                reply=reply,
+            )
+        return reply
