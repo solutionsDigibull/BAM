@@ -105,6 +105,8 @@ class Budget:
             if scope.temporal_workflow_id.startswith(BUILD_PREFIX)
             else None
         )
+        # ponytail: a call that outlives llm_inflight_lease_seconds stops being counted as reserved;
+        # extend from the keeper loop if long calls ever overshoot.
         refusal = await asyncio.to_thread(
             self.store.reserve,
             scope,
