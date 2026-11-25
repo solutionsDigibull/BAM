@@ -136,7 +136,14 @@ class _Spec:
 
 
 _MIN = timedelta(minutes=1)
-_LLM_ERRORS = ("SchemaInvalidAfterRetries",)
+# Model-side failures a Temporal retry cannot fix: the same call would be refused (budget, refused
+# or truncated request, oversize context) or re-asked to exhaustion again; each try may be billed.
+_LLM_ERRORS = (
+    "SchemaInvalidAfterRetries",
+    "BudgetExceeded",
+    "LlmRequestRejected",
+    "ContextTooLarge",
+)
 # #483: stages whose activity asks a model, and the ways the model side can fail once the activity's
 # own retries are spent (the error type names; a wrong alias, a missing prompt or a wiring mismatch
 # are platform defects and still fail the workflow loudly). `correct` has its own handling.
