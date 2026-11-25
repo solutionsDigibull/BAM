@@ -27,6 +27,7 @@ GOOD = json.dumps({"count": 3, "label": "ok"})
 ONE, THIRTY = Decimal("1.00"), Decimal("0.30")
 
 
+@pytest.fixture
 def db() -> Iterator[Db]:
     assert DSN is not None
     database = Db(DSN)
