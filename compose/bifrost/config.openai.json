@@ -1,0 +1,242 @@
+{
+  "$schema": "https://www.getbifrost.ai/schema",
+  "client": {
+    "drop_excess_requests": false,
+    "enforce_auth_on_inference": false
+  },
+  "providers": {
+    "openai": {
+      "keys": [
+        {
+          "name": "sbam",
+          "value": "env.OPENAI_API_KEY",
+          "models": [
+            "gpt-4o-mini",
+            "gpt-4o",
+            "text-embedding-3-small"
+          ],
+          "weight": 1.0
+        }
+      ],
+      "network_config": {
+        "max_retries": 1
+      }
+    }
+  },
+  "governance": {
+    "routing_rules": [
+      {
+        "id": "alias-sbam-ocr",
+        "name": "sbam-ocr",
+        "cel_expression": "model == \"sbam-ocr\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 1
+      },
+      {
+        "id": "alias-sbam-sow",
+        "name": "sbam-sow",
+        "cel_expression": "model == \"sbam-sow\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o-mini"
+        ],
+        "enabled": true,
+        "priority": 2
+      },
+      {
+        "id": "alias-sbam-isatvon",
+        "name": "sbam-isatvon",
+        "cel_expression": "model == \"sbam-isatvon\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o-mini"
+        ],
+        "enabled": true,
+        "priority": 3
+      },
+      {
+        "id": "alias-sbam-codegen",
+        "name": "sbam-codegen",
+        "cel_expression": "model == \"sbam-codegen\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o-mini"
+        ],
+        "enabled": true,
+        "priority": 4
+      },
+      {
+        "id": "alias-sbam-testgen",
+        "name": "sbam-testgen",
+        "cel_expression": "model == \"sbam-testgen\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 5
+      },
+      {
+        "id": "alias-sbam-corrector",
+        "name": "sbam-corrector",
+        "cel_expression": "model == \"sbam-corrector\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 6
+      },
+      {
+        "id": "alias-sbam-reviewer",
+        "name": "sbam-reviewer",
+        "cel_expression": "model == \"sbam-reviewer\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 7
+      },
+      {
+        "id": "alias-sbam-repo-scout",
+        "name": "sbam-repo-scout",
+        "cel_expression": "model == \"sbam-repo-scout\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 8
+      },
+      {
+        "id": "alias-sbam-relevance",
+        "name": "sbam-relevance",
+        "cel_expression": "model == \"sbam-relevance\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 9
+      },
+      {
+        "id": "alias-sbam-rubric",
+        "name": "sbam-rubric",
+        "cel_expression": "model == \"sbam-rubric\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 10
+      },
+      {
+        "id": "alias-sbam-knowledge",
+        "name": "sbam-knowledge",
+        "cel_expression": "model == \"sbam-knowledge\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 11
+      },
+      {
+        "id": "alias-sbam-embed",
+        "name": "sbam-embed",
+        "cel_expression": "model == \"sbam-embed\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "text-embedding-3-small",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/text-embedding-3-small"
+        ],
+        "enabled": true,
+        "priority": 12
+      }
+    ]
+  },
+  "source_of_truth": "config.json",
+  "config_store": {
+    "enabled": true,
+    "type": "sqlite",
+    "config": {
+      "path": "/app/data/config.db"
+    }
+  }
+}

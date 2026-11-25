@@ -111,9 +111,10 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: AnyHttpUrl | None = None
     otel_service_name: str = Field(default="sbam-api", min_length=1)
     # LLM gateway guard (#46, E1.15-T09): the mock provider is for dev and CI only. Fail closed: an
-    # unset LLM_PROVIDER counts as `mock`, so staging/production must set LLM_PROVIDER=bifrost.
+    # unset LLM_PROVIDER counts as `mock`, so staging/production must set a real one: `bifrost`
+    # (OpenRouter) or `openai` (OpenAI directly, #1082). Both go through Bifrost's sbam-* aliases.
     sbam_env: str = Field(default="development", min_length=1)
-    llm_provider: Literal["mock", "bifrost"] = "mock"
+    llm_provider: Literal["mock", "bifrost", "openai"] = "mock"
     # Where the preflight page asks the gateway whether the provider key works (no key is sent:
     # Bifrost is reachable from the internal network only).
     bifrost_url: AnyHttpUrl = AnyHttpUrl("http://bifrost:8080")
@@ -188,7 +189,7 @@ class Settings(BaseSettings):
         if self.llm_provider == "mock" and deployed_env(self.sbam_env):
             raise SettingsError(
                 f"LLM_PROVIDER=mock is forbidden when SBAM_ENV={self.sbam_env}. "
-                "Set LLM_PROVIDER=bifrost."
+                "Set LLM_PROVIDER=bifrost or LLM_PROVIDER=openai."
             )
         posthog_problem(
             self.sbam_env, self.posthog_host, self.posthog_api_key, self.posthog_distinct_id_salt

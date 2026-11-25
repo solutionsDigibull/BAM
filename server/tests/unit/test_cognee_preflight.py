@@ -44,6 +44,7 @@ def test_e5_1_t04_access_control_off_fails_with_cognee_acl_disabled(value: str |
         ({"EMBEDDING_ENDPOINT": None}, "EMBEDDING_ENDPOINT"),
         ({"LLM_API_KEY": ""}, "LLM_API_KEY"),
         ({"OPENROUTER_API_KEY": "sk-or-123"}, "OPENROUTER_API_KEY"),
+        ({"OPENAI_API_KEY": "sk-or-123"}, "OPENAI_API_KEY"),  # #1082: it stays in Bifrost too
         ({"DATA_ROOT_DIRECTORY": "/var/cognee"}, "DATA_ROOT_DIRECTORY"),
         ({"SYSTEM_ROOT_DIRECTORY": "/data/cognee/../etc"}, "SYSTEM_ROOT_DIRECTORY"),
         ({"COGNEE_USER_SECRET": "short"}, "COGNEE_USER_SECRET"),
