@@ -55,7 +55,7 @@ def test_419_release_frees_the_room_and_an_expired_reservation_is_ignored() -> N
     assert reserve(expired, sc, "y", project_cap=ONE) is None  # nothing live is counted
 
 
-def test_419_the_build_cap_and_the_tenant_cap_count_reservations_too() -> None:
+def test_419_the_build_cap_counts_reservations_of_its_own_build_only() -> None:
     store = SqlCallStore(llm_sessions())
     build = scope(temporal_workflow_id=f"{BUILD_PREFIX}one")
     for n in range(3):
@@ -64,6 +64,10 @@ def test_419_the_build_cap_and_the_tenant_cap_count_reservations_too() -> None:
     assert refused is not None and "per-build budget" in refused
     other_build = scope(temporal_workflow_id=f"{BUILD_PREFIX}two")  # another build, own cap
     assert reserve(store, other_build, "c0", build_cap=ONE) is None
-    for n in range(3):  # the tenant cap spans projects
+
+
+def test_419_the_tenant_cap_counts_reservations_across_projects() -> None:
+    store = SqlCallStore(llm_sessions())  # its own database: no reservations left from other tests
+    for n in range(3):
         assert reserve(store, scope(project_id=uuid.uuid4()), f"t{n}", tenant_cap=ONE) is None
     assert reserve(store, scope(project_id=uuid.uuid4()), "t3", tenant_cap=ONE) is not None

@@ -1,6 +1,7 @@
 """Tenant- and project-scoped `llm_calls` access (E6.1). Rows are only ever added: a call is
 history."""
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -370,7 +371,9 @@ class LlmBudgetReservationRepository(TenantScopedRepository[LlmBudgetReservation
             )
         calls = LlmCallRepository(self.session, self.ctx)
         tenant_calls = LlmCallRepository(self.session, TenantContext(self.ctx.tenant_id, None))
-        checks = (
+        checks: tuple[
+            tuple[Decimal | None, str, str, Callable[[], Decimal], Callable[[], Decimal]], ...
+        ] = (
             (
                 build_cap,
                 "this build",
