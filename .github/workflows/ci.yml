@@ -222,7 +222,7 @@ jobs:
           MAX_MB: >-
             ${{ fromJSON('{"sbam-api":700,"sbam-worker":3300,"sbam-web":380,"sbam-mock-api":250,
             "sbam-proxy":220,"skill-runtime":1000,"sbam-llm-mock":250,"sbam-toolchain":420,
-            "sbam-promptfoo":2300}')[matrix.name] }}
+            "sbam-promptfoo":1500}')[matrix.name] }}
         run: |
           mb=$(( $(docker image inspect --format '{{.Size}}' "$IMAGE:${{ github.sha }}") / 1000000 ))
           echo "| ${{ matrix.name }} | ${mb} MB | ${MAX_MB} MB |" >> "$GITHUB_STEP_SUMMARY"
