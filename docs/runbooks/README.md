@@ -20,6 +20,7 @@ Runbook structure: **Symptoms** · **Impact** · **Diagnosis** (commands, dashbo
 ## Added by E16.6 (#145), written and not yet drilled
 
 - [A Temporal workflow is stuck](temporal-stuck-workflow.md): alerts, finding the run and the queue's pollers, the CLI through `temporal-namespace`, restart, product recovery, signal, terminate.
+- [LLM cost baseline](llm-cost-baseline.md): where the model spend goes (by prompt, model, build and phase), cache and fallback rates, before any cost optimisation.
 - [OpenRouter or the model gateway is down](openrouter-outage.md): Bifrost and the alias fallbacks, telling an outage from a key, rate or configuration problem, what is not lost.
 - [ClamAV is down or its signatures are stale](clamav-failure.md): the fail-safe scan (`SCAN_FAILED`), refreshing signatures, Retry of the documents.
 - [The disk is full](disk-full.md): where data lives, safe ways to free space, the expansion step left open.
