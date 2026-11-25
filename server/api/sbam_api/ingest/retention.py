@@ -58,6 +58,7 @@ from sbam_api.ingest.repository import (
     DocumentVersionRepository,
     ReservationRepository,
 )
+from sbam_api.llm.repository import EmbeddingCacheRepository
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.projects.service import require_active
@@ -120,7 +121,8 @@ class DerivedFiles:
     Derivatives are named by their content hash, so a key another record still uses (another
     version, a master document with the same content) is kept. The Cognee items are not removed
     here: purge runs on the ingest worker, which has no Cognee, so `PurgeDeleted` removes them
-    on the knowledge queue (`remove_document_knowledge`) before this runs.
+    on the knowledge queue (`remove_document_knowledge`) before this runs. The pending versions'
+    cached embedding vectors (#1016) go here, in the purge's own transaction.
     """
 
     def derived_keys(
@@ -137,7 +139,13 @@ class DerivedFiles:
     def remove_references(
         self, session: Session, ctx: TenantContext, document_id: uuid.UUID
     ) -> None:
-        return None  # done on the knowledge queue, see the class docstring
+        # Cognee: done on the knowledge queue, see the class docstring
+        pending = [
+            v.id
+            for v in DocumentVersionRepository(session, ctx).of_document(document_id)
+            if v.state == S.DELETED.value
+        ]
+        EmbeddingCacheRepository(session, TenantContext(ctx.tenant_id)).purge_versions(pending)
 
 
 def due_versions(session: Session, target: PurgeTarget, as_of: datetime) -> list[uuid.UUID] | None:

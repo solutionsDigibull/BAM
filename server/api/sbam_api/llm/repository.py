@@ -1,7 +1,8 @@
 """Tenant- and project-scoped `llm_calls` access (E6.1). Rows are only ever added: a call is
 history."""
 
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -15,6 +16,7 @@ from sbam_api.core.ids import uuid7
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantContext, TenantScopedRepository
 from sbam_api.llm.models import (
+    EmbeddingCacheEntry,
     LlmBudgetReservation,
     LlmCall,
     LlmCallStatus,
@@ -441,3 +443,79 @@ def delete_unused_derivatives(session: Session, cutoff: datetime, limit: int) ->
         .execution_options(synchronize_session=False)
     )
     return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+class EmbeddingCacheRepository(TenantScopedRepository[EmbeddingCacheEntry]):
+    """The tenant's cached embedding vectors (#1016, ADR 0046). Rows are added, read and purged,
+    never changed: the first vector stored for a key is the one kept."""
+
+    model = EmbeddingCacheEntry
+    LOOKUP_BATCH = 500  # keys per IN (...) list
+
+    def vectors(self, shas: Iterable[str], model: str, dims: int) -> dict[str, bytes]:
+        """The stored vectors among `shas` for this model and size, by text sha256."""
+        wanted = list(dict.fromkeys(shas))
+        found: dict[str, bytes] = {}
+        for start in range(0, len(wanted), self.LOOKUP_BATCH):
+            query = select(EmbeddingCacheEntry.text_sha256, EmbeddingCacheEntry.vector).where(
+                EmbeddingCacheEntry.tenant_id == self.ctx.tenant_id,
+                EmbeddingCacheEntry.text_sha256.in_(wanted[start : start + self.LOOKUP_BATCH]),
+                EmbeddingCacheEntry.model == model,
+                EmbeddingCacheEntry.dims == dims,
+                EmbeddingCacheEntry.deleted_at.is_(None),
+            )
+            found.update({sha: bytes(vector) for sha, vector in self.session.execute(query)})
+        return found
+
+    def put_many(
+        self,
+        rows: Sequence[tuple[str, bytes]],
+        model: str,
+        dims: int,
+        document_version_id: uuid.UUID | None,
+    ) -> None:
+        """Store (text sha256, vector) pairs; a key already stored (a concurrent writer) is kept."""
+        if not rows:
+            return
+        postgres = self.session.get_bind().dialect.name == "postgresql"
+        insert = postgresql.insert if postgres else sqlite.insert
+        statement = insert(EmbeddingCacheEntry).values(
+            [
+                {
+                    "id": uuid7(),
+                    "tenant_id": self.ctx.tenant_id,
+                    "text_sha256": sha,
+                    "model": model,
+                    "dims": dims,
+                    "vector": vector,
+                    "document_version_id": document_version_id,
+                    "row_version": 1,
+                    "created_by": "sbam-worker",
+                }
+                for sha, vector in dict(rows).items()
+            ]
+        )
+        self.session.execute(
+            statement.on_conflict_do_nothing(
+                index_elements=[
+                    EmbeddingCacheEntry.tenant_id,
+                    EmbeddingCacheEntry.text_sha256,
+                    EmbeddingCacheEntry.model,
+                    EmbeddingCacheEntry.dims,
+                ]
+            )
+        )
+
+    def purge_versions(self, version_ids: Sequence[uuid.UUID]) -> int:
+        """Delete the vectors of these document versions; how many went."""
+        if not version_ids:
+            return 0
+        result = self.session.execute(
+            delete(EmbeddingCacheEntry)
+            .where(
+                EmbeddingCacheEntry.tenant_id == self.ctx.tenant_id,
+                EmbeddingCacheEntry.document_version_id.in_(list(version_ids)),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)

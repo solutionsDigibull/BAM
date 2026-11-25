@@ -62,7 +62,7 @@ from sbam_workers.llm.client import (
     LlmRequestRejected,
     LlmTransportError,
 )
-from sbam_workers.llm.embed import embed
+from sbam_workers.llm.embed import SqlVectorCache, embed, embed_cached
 from sbam_workers.llm.reask import CODE_HINTS, SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.llm.store import LlmScope, SqlCallStore
@@ -98,6 +98,9 @@ class SowDeps:
     embed: Embed
     budget_tokens: int
     attempts: int = GENERATE_SOW_ATTEMPTS
+    # #1016: with embedding relevance on, ranking reads the tenant's vector cache, so chunk text
+    # embedded at ingestion is not embedded again. None: `embed` (no cache), as before.
+    embed_for: Callable[[uuid.UUID], Embed] | None = None
 
 
 # --- checks and SBAM's own fields -----------------------------------------------------------------
@@ -273,7 +276,8 @@ async def generate_version(
         return version_id
 
     bundle = await asyncio.to_thread(_bundle, deps, inp)
-    context = await build_context(bundle, deps.embed, budget_tokens=deps.budget_tokens, hint=hint)
+    embed = deps.embed if deps.embed_for is None else deps.embed_for(inp.tenant_id)
+    context = await build_context(bundle, embed, budget_tokens=deps.budget_tokens, hint=hint)
     try:
         result = await deps.llm.run(
             ALIAS,
@@ -327,11 +331,21 @@ def _deps() -> SowDeps:
     async def embed_texts(texts: list[str]) -> list[list[float]]:
         return await embed(settings, texts)
 
+    def embed_for(tenant_id: uuid.UUID) -> Embed:
+        cache = SqlVectorCache(sessions, tenant_id)
+
+        async def cached(texts: list[str]) -> list[list[float]]:
+            # read only: a ranking text may be a section question, not a document's text
+            return await embed_cached(settings, texts, cache, store=False)
+
+        return cached
+
     return SowDeps(
         sessions=sessions,
         storage=make_backend(settings),
         llm=LlmClient(settings, PromptRegistry(), SqlCallStore(sessions), LangfuseTracer(settings)),
         embed=embed_texts,
+        embed_for=embed_for if settings.relevance_method == "embedding" else None,
         budget_tokens=prompt_budget(settings),
     )
 

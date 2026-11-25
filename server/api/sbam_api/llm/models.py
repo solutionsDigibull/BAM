@@ -7,12 +7,24 @@ for it holds the
 validated output, so an activity replayed after a worker crash reuses it and is not billed twice.
 """
 
+import uuid
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Index,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -116,3 +128,22 @@ class LlmBudgetReservation(ProjectOwned, Base):
     owner: Mapped[str] = mapped_column(String(255))  # one per run() call
     amount_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class EmbeddingCacheEntry(TenantOwned, Base):
+    """`embedding_cache`: one text's embedding vector, so the same text is embedded once (#1016,
+    ADR 0046). Keyed by (tenant, sha256 of the text, model, dimensions): nothing crosses tenants,
+    and a vector of another model or size is never served. `vector` is float32 little-endian
+    (`dims` x 4 bytes); similarity is computed in Python, so no vector index is needed.
+    `document_version_id` is the version whose text it is (None for a goal); the purge deletes a
+    version's rows with its derived files.
+    """
+
+    __tablename__ = "embedding_cache"
+    __table_args__ = (UniqueConstraint("tenant_id", "text_sha256", "model", "dims"),)
+
+    text_sha256: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(200))
+    dims: Mapped[int] = mapped_column(Integer)
+    vector: Mapped[bytes] = mapped_column(LargeBinary)
+    document_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)

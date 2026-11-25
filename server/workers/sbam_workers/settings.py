@@ -55,6 +55,10 @@ class WorkerSettings(BaseSettings):
     # request with `metadata` unless it stores the prompt and answer (`store`), which SBAM never
     # asks for.
     llm_provider: Literal["mock", "bifrost", "openai"] = "mock"
+    # How a parsed document's relevance to the goal is scored (#1016, ADR 0046): `llm` (#802, the
+    # model reads the start of the document) or `embedding` (best-chunk cosine to the goal over the
+    # whole document, with evidence). `llm` is the default; switching back is the rollback.
+    relevance_method: Literal["llm", "embedding"] = "llm"
     # Registering a committed Workflow in Bifrost's registry (#766); without it Commit stops there.
     bifrost_setup_token: SecretStr | None = None
     llm_timeout_seconds: float = Field(default=120.0, gt=0)

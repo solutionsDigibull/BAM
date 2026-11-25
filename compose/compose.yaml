@@ -17,6 +17,8 @@ x-worker: &worker
   environment: &worker-env
     SBAM_QUEUES: unset
     LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+    # Document relevance: llm (default, #802) | embedding (#1016, ADR 0046).
+    RELEVANCE_METHOD: ${RELEVANCE_METHOD:-llm}
     TEMPORAL_HOST: temporal:7233
     TEMPORAL_NAMESPACE: sbam
     DATABASE_URL: postgresql://sbam_app:${SBAM_APP_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}@postgres:5432/sbam

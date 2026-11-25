@@ -14,13 +14,22 @@ version:
 It is advice only: nothing here changes the version's state, and a transport error only fails this
 activity (the workflow catches it). The document text is data; only the level, score and reason are
 taken from the answer. Nothing here logs document text, file names or the goal.
+
+With `RELEVANCE_METHOD=embedding` (#1016, ADR 0046) the same activity runs `score_by_embedding`
+instead, under the same skip rules: every chunk of the WHOLE `doc.md` (`okf.build_chunks`) and the
+goal are embedded through the tenant's vector cache (`llm.embed.embed_cached`), and the score is the
+best chunk's cosine similarity to the goal, mapped to a level by the ADR's cut-offs. The reason and
+the top 3 passages (evidence) come from the document itself; no LLM is asked. A version keeps its
+score only while method, embedding model and goal are unchanged. An embedding failure (no credit,
+timeout) fails this activity like an LLM failure: the version stays PARSED and unscored.
 """
 
 import asyncio
 import hashlib
 import logging
+import math
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -33,7 +42,16 @@ from sbam_api.ingest.repository import DocumentVersionRepository
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.storage.factory import make_backend
-from sbam_contracts.documents import DocumentRelevance, RelevanceAnswer, ScanStatus
+from sbam_contracts.documents import (
+    RELEVANCE_REASON_MAX,
+    RELEVANCE_SNIPPET_MAX,
+    DocumentRelevance,
+    RelevanceAnswer,
+    RelevanceEvidence,
+    RelevanceLevel,
+    ScanStatus,
+)
+from sbam_contracts.okf import Location, OkfChunk
 from sbam_contracts.pipeline import IdsResult, StageRef
 from sbam_contracts.runs import RunInput, TaskQueue
 from sbam_contracts.state_machines import DocumentVersionState as S
@@ -42,7 +60,9 @@ from temporalio import activity
 from temporalio.common import RetryPolicy
 
 from sbam_workers import mirror
+from sbam_workers.knowledge import okf
 from sbam_workers.llm.client import ContextTooLarge, LlmClient, LlmRequestRejected, LlmResult
+from sbam_workers.llm.embed import EMBED_MODEL, SqlVectorCache, embed_cached
 from sbam_workers.llm.reask import SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.llm.store import LlmScope, SqlCallStore
@@ -58,6 +78,15 @@ MAX_DOCUMENT_CHARS: Final = 16_000  # the start of doc.md: enough to tell what a
 # One document's scoring, from either workflow: a short call, retried once (advice only).
 SCORE_TIMEOUT: Final = timedelta(minutes=2)
 SCORE_RETRY: Final = RetryPolicy(maximum_attempts=2, initial_interval=timedelta(seconds=5))
+# Embedding relevance (ADR 0046): calibrated for EMBED_MODEL on the PFMEA pack. A new model needs a
+# new calibration (spikes/relevance-v2) before these are trusted.
+HIGH_CUT: Final = 0.45  # best-chunk cosine at or above: HIGH
+MEDIUM_CUT: Final = 0.40  # at or above: MEDIUM; below: LOW
+HIGH_SPAN: Final = 0.20  # HIGH_CUT + HIGH_SPAN (0.65) and above scores 100
+EVIDENCE_COUNT: Final = 3
+
+# texts, the document version they belong to (None: not a document's text) -> one vector each
+Embedder = Callable[[Sequence[str], uuid.UUID | None], Awaitable[list[list[float]]]]
 
 
 class Scorer(Protocol):
@@ -83,6 +112,8 @@ class RelevanceDeps:
     storage: Any
     scorer: Scorer
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    method: str = "llm"  # WorkerSettings.relevance_method (#1016)
+    embedder_for: Callable[[uuid.UUID], Embedder] | None = None  # by tenant: its vector cache
 
 
 @dataclass(frozen=True)
@@ -102,6 +133,7 @@ class Target:
     title: str
     goal: str
     current: dict[str, Any] | None
+    json_key: str | None = None  # doc.json: the blocks the embedding scorer chunks by
 
 
 def goal_sha256(goal: str) -> str:
@@ -133,6 +165,7 @@ def _target(deps: RelevanceDeps, inp: StageRef) -> Target | None:
             title=document.title if document is not None else "",
             goal=project.goal,
             current=dict(version.relevance) if version.relevance else None,
+            json_key=version.derived_json_key,
         )
 
 
@@ -197,6 +230,111 @@ async def score_version(deps: RelevanceDeps, inp: StageRef, run: ScoreRun) -> bo
     return True
 
 
+def level_and_score(cosine: float) -> tuple[RelevanceLevel, int]:
+    """ADR 0046: the level by cut-off, and a 0-100 score inside that level's band that orders
+    documents as the cosine does."""
+    c = min(1.0, max(0.0, cosine))
+    if c >= HIGH_CUT:
+        return RelevanceLevel.HIGH, 67 + math.floor(33 * min(1.0, (c - HIGH_CUT) / HIGH_SPAN))
+    if c >= MEDIUM_CUT:
+        step = (c - MEDIUM_CUT) / (HIGH_CUT - MEDIUM_CUT)
+        return RelevanceLevel.MEDIUM, min(66, 34 + math.floor(32 * step))
+    return RelevanceLevel.LOW, min(33, math.floor(33 * c / MEDIUM_CUT))
+
+
+def location_text(location: Location) -> str:
+    """`sheet PCP, cell D3`, `page 3`, `line 12`, or `the document`."""
+    parts = [
+        f"{name} {value}"
+        for name, value in (
+            ("sheet", location.sheet),
+            ("cell", location.cell),
+            ("page", location.page),
+            ("line", location.line),
+        )
+        if value is not None
+    ]
+    return (", ".join(parts) or "the document")[:RELEVANCE_REASON_MAX]
+
+
+def _snippet(text: str, limit: int) -> str:
+    return " ".join(text.split())[:limit]
+
+
+def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return dot / norm if norm else 0.0
+
+
+def _embedding_current(current: dict[str, Any] | None, sha: str) -> bool:
+    return (
+        current is not None
+        and current.get("method") == "embedding"
+        and current.get("embed_model") == EMBED_MODEL
+        and current.get("goal_sha256") == sha
+    )
+
+
+def _document(deps: RelevanceDeps, target: Target) -> tuple[str, list[dict[str, Any]]]:
+    raw: bytes = deps.storage.get(target.md_key)
+    blocks = okf.parse_blocks(deps.storage.get(target.json_key) if target.json_key else None)
+    return raw.decode("utf-8", errors="replace"), blocks
+
+
+def judge(
+    chunks: Sequence[OkfChunk], vectors: Sequence[Sequence[float]], goal: Sequence[float]
+) -> tuple[RelevanceAnswer, list[RelevanceEvidence]]:
+    """The answer and evidence for chunk vectors against the goal's vector (ADR 0046)."""
+    similarity = [_cosine(v, goal) for v in vectors]
+    ranked = sorted(range(len(chunks)), key=lambda i: similarity[i], reverse=True)
+    evidence = [
+        RelevanceEvidence(
+            location=location_text(chunks[i].location),
+            snippet=_snippet(chunks[i].text, RELEVANCE_SNIPPET_MAX),
+            similarity=round(min(1.0, max(0.0, similarity[i])), 3),
+        )
+        for i in ranked[:EVIDENCE_COUNT]
+    ]
+    best = similarity[ranked[0]]
+    level, score = level_and_score(best)
+    head = f"Best match in {evidence[0].location} (similarity {max(0.0, best):.2f}): "
+    reason = (head + evidence[0].snippet)[:RELEVANCE_REASON_MAX].strip()
+    return RelevanceAnswer(level=level, score=score, reason=reason), evidence
+
+
+async def score_by_embedding(deps: RelevanceDeps, inp: StageRef) -> bool:
+    """`score_version`'s embedding twin (#1016): True when the version is scored against the
+    project's current goal with the current embedding model; see the module doc."""
+    if deps.embedder_for is None:
+        raise RuntimeError("embedding relevance needs an embedder")
+    target = await asyncio.to_thread(_target, deps, inp)
+    if target is None:
+        return False
+    sha = goal_sha256(target.goal)
+    if _embedding_current(target.current, sha):
+        return True  # already scored against this goal, by this method and model
+    text, blocks = await asyncio.to_thread(_document, deps, target)
+    built, _ = okf.build_chunks(okf.Doc(inp.ref_id, text, "", blocks))
+    chunks = [c for c in built if c.text.strip()]
+    if not chunks:
+        return False
+    embed = deps.embedder_for(inp.tenant_id)
+    [goal] = await embed([target.goal], None)  # a goal is no document's text: never purged
+    vectors = await embed([c.text for c in chunks], inp.ref_id)
+    answer, evidence = judge(chunks, vectors, goal)
+    relevance = DocumentRelevance(
+        **answer.model_dump(),
+        goal_sha256=sha,
+        scored_at=deps.clock(),
+        method="embedding",
+        embed_model=EMBED_MODEL,
+        evidence=evidence,
+    )
+    await asyncio.to_thread(_store, deps, inp, relevance)
+    return True
+
+
 def parsed_ids(deps: RelevanceDeps, inp: RunInput) -> list[uuid.UUID]:
     """The project's active versions that are PARSED with a CLEAN scan, oldest first."""
     with deps.sessions() as session:
@@ -211,7 +349,22 @@ def _deps() -> RelevanceDeps:
     settings = WorkerSettings()  # type: ignore[call-arg]  # values come from the environment
     sessions = mirror.sessions()
     scorer = LlmClient(settings, PromptRegistry(), SqlCallStore(sessions), LangfuseTracer(settings))
-    return RelevanceDeps(sessions=sessions, storage=make_backend(settings), scorer=scorer)
+
+    def embedder_for(tenant_id: uuid.UUID) -> Embedder:
+        cache = SqlVectorCache(sessions, tenant_id)
+
+        async def embed(texts: Sequence[str], version_id: uuid.UUID | None) -> list[list[float]]:
+            return await embed_cached(settings, texts, cache, document_version_id=version_id)
+
+        return embed
+
+    return RelevanceDeps(
+        sessions=sessions,
+        storage=make_backend(settings),
+        scorer=scorer,
+        method=settings.relevance_method,
+        embedder_for=embedder_for,
+    )
 
 
 @activity_for(TaskQueue.INGEST)
@@ -219,7 +372,11 @@ def _deps() -> RelevanceDeps:
 async def score_relevance(inp: StageRef) -> IdsResult:
     info = activity.info()
     run = ScoreRun(info.workflow_id or "", info.activity_id, info.workflow_run_id or "")
-    scored = await score_version(_deps(), inp, run)
+    deps = _deps()
+    if deps.method == "embedding":  # #1016; the workflow (and its history) is the same either way
+        scored = await score_by_embedding(deps, inp)
+    else:
+        scored = await score_version(deps, inp, run)
     return IdsResult(ids=[inp.ref_id] if scored else [])
 
 
