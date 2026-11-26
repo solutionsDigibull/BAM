@@ -75,6 +75,31 @@ describe("the admin shell in the Workbench frame (#972)", () => {
     expect(within(nav).getByText(/No page matches/)).toBeTruthy();
   });
 
+  test("1126 t01: Enter while composing does not navigate/submit", () => {
+    const { container } = shell();
+    const search = within(container.querySelector("#portal-nav") as HTMLElement).getByRole(
+      "searchbox",
+      { name: "Search pages" },
+    );
+    fireEvent.change(search, { target: { value: "to" } });
+    push.mockClear();
+    fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  test("1126 t02: plain Enter still selects the first item", () => {
+    const { container } = shell();
+    const search = within(container.querySelector("#portal-nav") as HTMLElement).getByRole(
+      "searchbox",
+      { name: "Search pages" },
+    );
+    fireEvent.change(search, { target: { value: "to" } });
+    push.mockClear();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/admin/token-caps");
+  });
+
   test("mui_9_t02 theme toggle switches data-theme on .bam-admin, persists, survives storage that throws", () => {
     const { container } = shell();
     const root = () => container.querySelector(".bam-admin") as HTMLElement;

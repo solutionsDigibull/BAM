@@ -376,6 +376,8 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
+                      // #1126: Enter that confirms an IME candidate is not a submit (229: Safari)
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === "Enter" && items[0]) {
                         setDrawer(false);
                         router.push(items[0].href);
