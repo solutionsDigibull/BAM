@@ -149,9 +149,27 @@ function SelectionList({ rows }: { rows: SelRow[] }) {
           </li>)}
         </ul>
         : <p className="muted sm fit-empty" role="status">No files match</p>}
-      {n.failed > 0 && <p className="muted xs sel-hint">Failed files are never uploaded. Convert documents you need to {TYPES_LABEL} (for example, save as PDF) and pick them again.</p>}
+      {n.failed > 0 && <p className="muted xs sel-hint">Failed files are never uploaded.{rows.some(r => r.reason?.startsWith('Unsupported')) && ` Convert documents you need to ${TYPES_LABEL} (for example, save as PDF) and pick them again.`}</p>}
     </section>
   )
+}
+
+/** #1188: why nothing in the selection can be uploaded, from the real reasons (type, empty, too large, duplicate,
+ *  system file), with one file read as "The file" and the accepted types only when a type was refused. */
+export function noneUsableText({ t, dupes }: Review): string {
+  const exts = [...new Set(t.unsupported.map(f => extOf(f.name)))].join(', ')
+  const groups: [number, string, string][] = [
+    [t.unsupported.length, `has an unsupported type (${exts})`, `have an unsupported type (${exts})`],
+    [t.empty.length, 'is empty', 'are empty'],
+    [t.tooLarge.length, `is over ${MB(MAX_UPLOAD_BYTES)}`, `are over ${MB(MAX_UPLOAD_BYTES)}`],
+    [dupes.length, 'is already added', 'are already added'],
+    [t.system.length, 'is a system file', 'are system files'],
+  ]
+  const present = groups.filter(([k]) => k > 0)
+  const total = present.reduce((s, [k]) => s + k, 0)
+  const why = total === 1 ? `it ${present[0]![1]}` : present.map(([k, one, many]) => `${k} ${k === 1 ? one : many}`).join(', ')
+  const head = total === 1 ? "The file can't be uploaded" : `None of the ${total.toLocaleString()} files can be uploaded`
+  return `${head}: ${why}.${t.unsupported.length ? ` Accepted types: ${TYPES_LABEL}.` : ''}`
 }
 
 /** Staged review: what was filtered out, what is usable, and a choice that must fit the batch before Upload turns on. */
@@ -197,7 +215,7 @@ function ReviewDialog({ review, existing, onClose, onUpload }: { review?: Review
         </div>
       )}
       <p className="review-lead">
-        {n.usable === 0 ? <>None of the {plural(rows.length, 'file')} can be uploaded. Accepted types: {TYPES_LABEL}.</>
+        {n.usable === 0 ? noneUsableText(review)
           : <>Out of <strong>{plural(rows.length, 'file')}</strong>, <strong>{n.usable.toLocaleString()}</strong> {n.usable === 1 ? 'is' : 'are'} usable.{' '}
             {fit(t.usable, existing, { allowMultiBatch: true }).ok
               ? (f.multiBatch ? 'All of them can be uploaded.' : 'All of them fit this batch.')
