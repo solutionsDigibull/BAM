@@ -15,6 +15,7 @@ def test_e4_2_allowlist_is_the_td_5_2_mvp_set() -> None:
     assert ALLOWED_EXTENSIONS == {
         "md", "txt", "eml", "msg", "json", "xml", "yaml", "yml", "py", "sql", "js", "go", "cpp",
         "csv", "xlsx", "docx", "pdf", "zip", "tar.gz", "png", "jpg", "jpeg", "tiff",
+        "html", "htm",
     }  # fmt: skip
 
 

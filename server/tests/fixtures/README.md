@@ -82,6 +82,7 @@ Client-document samples, one per MVP file type (TD §5.2). They tell one story: 
 | `documents/sample.js` | JavaScript source | Ingested as plain text (basic) |
 | `documents/sample.go` | Go source | Ingested as plain text (basic) |
 | `documents/sample.cpp` | C++ source | Ingested as plain text (basic) |
+| `documents/sample.html` | Web page: title, heading, paragraph, list, a 2-column table and a `<script>` | Text, list and table extracted; the script is dropped |
 | `documents/scan.png` | The scanned RFQ page as a PNG (827x1169, grayscale) | OCR returns the page text |
 | `documents/photo.jpg` | The same page as a JPEG | OCR returns the page text |
 | `documents/scan.tiff` | The same page as a TIFF | OCR returns the page text |
@@ -118,4 +119,5 @@ Compared with TD §5.2. Every loader marked as MVP has at least one fixture, exc
 | `.csv`, `.xlsx` | `sample.csv`, `multi_sheet.xlsx` |
 | `.docx`, `.pdf` (text) | `sample.docx`, `text.pdf` |
 | `.zip`, `.tar.gz` | `sample.zip`, `sample.tar.gz` |
+| `.html`, `.htm` | `sample.html` (`.htm` shares the HTML path) |
 | `.pdf` (scanned), `.png`, `.jpg`, `.jpeg`, `.tiff` | `scanned_full.pdf`, `scanned_mixed.pdf`, `scan.png`, `photo.jpg`, `scan.tiff` (`.jpeg` shares the JPEG path) |

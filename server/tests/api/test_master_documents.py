@@ -166,6 +166,8 @@ _T09_FIXTURES: dict[str, str] = {
     "docx": "sample.docx",
     "eml": "with_attachment.eml",
     "go": "sample.go",
+    "htm": "sample.html",
+    "html": "sample.html",
     "jpeg": "photo.jpg",
     "jpg": "photo.jpg",
     "js": "sample.js",

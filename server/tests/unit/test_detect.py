@@ -53,6 +53,7 @@ MVP = [
     ("sample.cpp", "cpp", "source-code"),
     ("with_attachment.eml", "eml", "email"),
     ("sample.go", "go", "source-code"),
+    ("sample.html", "html", "html"),
     ("sample.js", "js", "source-code"),
     ("sample.json", "json", "structured"),
     ("sample.md", "md", "text"),
@@ -244,8 +245,8 @@ def test_e4_4_media_named_like_text_is_a_type_mismatch() -> None:
 
 
 def test_e4_4_every_allowlisted_extension_has_a_fixture_or_is_covered_by_a_sibling() -> None:
-    covered = {kind for _, kind, _ in MVP} | {"yml", "jpeg"}  # yml shares row #12, jpeg is #30
-    covered |= {"html", "htm"}  # row #17, detected in test_loaders_html.py
+    # yml shares row #12, jpeg is #30, htm is #17
+    covered = {kind for _, kind, _ in MVP} | {"yml", "jpeg", "htm"}
     assert allowlist() <= covered
 
 
