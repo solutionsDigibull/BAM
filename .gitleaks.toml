@@ -9,15 +9,22 @@ useDefault = true
 id = "sbam-secret-assignment"
 description = "A 16+ character secret-looking value assigned to a SECRET / TOKEN / PASSWORD / KEY / KEYS variable"
 # NAME=value, NAME: value or NAME = "value", where NAME ends in one of the repo's secret suffixes.
-regex = '''(?i)[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|_KEY|KEYS)\s*[=:]\s*['"]?([A-Za-z0-9+/=_-]{16,})'''
+# The name is UPPER_SNAKE like the repo's env vars (case-sensitive), so code identifiers such as
+# `subject_key="..."` are not matched.
+# ponytail: UPPER_SNAKE names only (env vars / compose); a secret in a lower-case code variable is left to the default rules; widen if that ever bites
+regex = '''[A-Z][A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|_KEY|KEYS)\s*[=:]\s*['"]?([A-Za-z0-9+/=_-]{16,})'''
 secretGroup = 1
 # A real value is random; names, words and counters are not. Keeps lines like KEY = "sbam-admin-pane-v1" out.
 entropy = 3.5
 keywords = ["secret", "token", "password", "_key", "keys"]
+# Belt and braces with the allowlist below: a value that is a `change-me-*` placeholder is never a finding.
+stopwords = ["change-me-"]
 
 [[rules.allowlists]]
-description = "Deliberate, public placeholders and fakes (each condition below is ANDed with the rule, not with the others)"
+description = "Deliberate, public placeholders and fakes (any one of the conditions below allows the finding)"
 condition = "OR"
+# Match the whole line, not just the captured value (the `dev1:` marker sits before the value).
+regexTarget = "line"
 # 1. `change-me-*`: the placeholder every secret has in compose/.env.example and the docs.
 # 2. `*dev1:`: the documented dev-only SECRETS_KEYS sample (key id `dev1`), never a deployed value.
 regexes = ['''change-me-''', '''dev1:''']
