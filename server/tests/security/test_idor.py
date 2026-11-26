@@ -293,7 +293,11 @@ def test_e2_7_t08_signed_download_with_tampered_link_is_403_whatever_the_token(
     world: World, tamper: str
 ) -> None:
     query = dict(world.file_query)
-    query[tamper] = "1" if tamper == "exp" else query["sig"][:-2] + "00"
+    # #1115: flip the last hex character, so the signature always differs from the issued one
+    # (replacing the end with "00" left it unchanged 1 run in 256)
+    sig = query["sig"]
+    query[tamper] = "1" if tamper == "exp" else sig[:-1] + ("1" if sig[-1] == "0" else "0")
+    assert tamper != "sig" or query["sig"] != world.file_query["sig"]
 
     res = world.call("GET", f"/files/{world.file_key}", "fde_b", params=query)
 

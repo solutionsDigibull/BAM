@@ -180,17 +180,25 @@ def test_ui2b_t06_a_link_for_one_document_does_not_open_another(h: Harness) -> N
     assert h.fetch(url).content == PDF
 
 
+def flip_last(sig: str) -> str:
+    """The signature with its last hex character changed: always different (#1115). Replacing the
+    end with "00" left it unchanged when the real one already ended in "00" (1 run in 256)."""
+    return sig[:-1] + ("1" if sig[-1] == "0" else "0")
+
+
 @pytest.mark.parametrize("field", ["sig", "exp", "t", "p"])
 def test_ui2b_t07_a_tampered_link_is_refused(h: Harness, field: str) -> None:
     document_id = h.released()
     q = query_of(h.link(document_id))
+    issued = q[field]
     q[field] = {
-        "sig": q["sig"][:-2] + "00",
+        "sig": flip_last(q["sig"]),
         "exp": str(int(q["exp"]) + 3600),
         "t": str(TENANT_B),
         "p": str(uuid7()),
     }[field]
     url = f"/api/v1/document-access/{document_id}?" + "&".join(f"{k}={v}" for k, v in q.items())
+    assert q[field] != issued  # #1115: the tampered value always differs from the issued one
 
     res = h.fetch(url)
 
