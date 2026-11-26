@@ -1,6 +1,6 @@
 # 0043 — The code under test keeps the runner's uid for this release; the second uid waits for the VM template
 
-- Status: Accepted (confirmed final for this release by the owner on 2026-11-26, see #625; the uid split is carried by #967)
+- Status: Accepted
 - Date: 2026-11-20
 - Related: issue #625, follow-up #967, refines [0027](0027-code-under-test-runs-in-its-own-process.md), related [0026](0026-generated-code-threat-model.md), [0040](0040-imports-are-a-suggestion-not-a-restriction.md), #122
 
@@ -33,3 +33,5 @@ which belongs in the VM template (#122, no KVM host yet). The issue also left on
 - Residual risk, unchanged from ADR 0027: the code under test can read `request.json` and use the case database as the
   same database user. Synthetic data only.
 - Closed vector (#625): the bundle used to connect to the case database as the `postgres` superuser, so `COPY ... TO PROGRAM` could start a shell below the postmaster, which the kill sweep spares, and overwrite `outputs.json` after the runner wrote it. It now connects as `sbam_case_writer` (no superuser, no `pg_execute_server_program`, SELECT/INSERT/UPDATE/DELETE on the case tables only), and the runner stops the database and sweeps every bundle process before writing `outputs.json`. Test: `test_e13_2_625_a_db_spawned_writer_cannot_outlive_the_runner`.
+
+Confirmed final for this release by the owner on 2026-11-26 (#625); the second uid is carried by #967.
