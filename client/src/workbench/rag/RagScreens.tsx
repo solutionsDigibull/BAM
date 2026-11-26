@@ -9,6 +9,7 @@ import { useUi } from '../lib/store'
 import { RAG_ROUTES, goScreen } from '../lib/route'
 import type { Snapshot } from '../api/types'
 import { Dialog, Empty, ErrorState, Icon, Skeleton, fmtTime } from '../components/ui'
+import { COUNTS_AT_END, StillWorking } from './Elapsed'
 import { centredViewport, isRunning, ragPipeline, relations, stepStatus, useRag, type RagState, type RagStepStatus } from './ragPipeline'
 
 // While the version builds, the graph explorer shows the build itself (version, progress, the steps);
@@ -35,12 +36,13 @@ function GraphOrBuild() {
             <li key={x.key}>
               <span className={m.c}><Icon name={m.i} size={15} spin={m.i === 'spinner'} /></span>
               <div><strong>{x.label}</strong>{x.error && <span className="stage-error xs">{x.error}</span>}</div>
-              <span className="muted xs">{x.status === 'done' && x.detail ? x.detail : m.t}</span>
+              <span className="muted xs">{x.status === 'done' && x.detail ? x.detail : x.status === 'running' ? <StillWorking since={x.since} /> : m.t}</span>
               {x.status === 'failed' && ragPipeline.canStart() && <button className="btn btn-outline sm" onClick={() => ragPipeline.retry(x.key)}><Icon name="refresh" />Retry</button>}
             </li>
           )
         })}
       </ul>
+      {s.steps.some(x => x.status === 'running') && <p className="muted xs">{COUNTS_AT_END}</p>}
     </section>
   )
 }
@@ -81,7 +83,7 @@ export function PipelineCard({ title = 'Build pipeline', lead, controls }: { tit
             <li key={st.key} className={`pipe-step ps-${ic.cls}`}>
               <span className="pipe-icon"><Icon name={ic.icon} size={13} spin={ic.spin} /><span className="sr-only">{ic.text}</span></span>
               <span className="pipe-label">{st.label}</span>
-              <span className="pipe-detail">{st.detail ?? (st.status === 'queued' ? 'queued' : '')}{st.status === 'done' && st.at && <span className="muted"> · {fmtTime(st.at)}</span>}</span>
+              <span className="pipe-detail">{st.detail ?? (st.status === 'queued' ? 'queued' : st.status === 'running' ? <StillWorking since={st.since} /> : '')}{st.status === 'done' && st.at && <span className="muted"> · {fmtTime(st.at)}</span>}</span>
               {st.status === 'failed' && <>
                 <p className="stage-error pipe-error"><Icon name="alert" size={12} /> {st.error}</p>
                 {ragPipeline.canStart() && <button className="btn btn-secondary sm pipe-retry" onClick={() => ragPipeline.retry(st.key)}><Icon name="refresh" />Retry</button>}

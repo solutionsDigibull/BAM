@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { goScreen } from '../lib/route'
 import { Copy, GateButton, Icon, Time } from '../components/ui'
 import { tips } from '../lib/actionTips'
+import { COUNTS_AT_END, StillWorking } from './Elapsed'
 import { KnowledgeDiffPanel } from './KnowledgeDiffPanel'
 import { ragPipeline, stepStatus, useRag } from './ragPipeline'
 
@@ -34,7 +35,7 @@ export function SyncView() {
             {s.docs.map(d => (
               <li key={d.id}>
                 <Icon name="tb-file-code" size={15} />
-                <div><strong>{d.title}</strong><span className={`xs ${d.reason ? 'tone-err' : 'muted'}`}>{d.reason ?? `${d.chunks} chunks · ${d.entities} entities`}</span></div>
+                <div><strong>{d.title}</strong><span className={`xs ${d.reason ? 'tone-err' : 'muted'}`}>{d.reason ?? (s.status === 'BUILDING' ? 'Counted when the build finishes' : `${d.chunks} chunks · ${d.entities} entities`)}</span></div>
                 <span className={`dc-pill ${DOC_PILL(d.status)}`}>{d.status.toLowerCase()}</span>
               </li>
             ))}
@@ -48,12 +49,13 @@ export function SyncView() {
             {s.steps.map(x => (
               <li key={x.key}>
                 <Icon name={x.key === 'graph' ? 'graph' : 'tb-file-code'} size={15} />
-                <div><strong>{x.label}</strong><span className={`xs ${x.status === 'failed' ? 'tone-err' : 'muted'}`}>{x.status === 'failed' ? x.error ?? 'No reason reported' : x.detail ?? ''}</span></div>
+                <div><strong>{x.label}</strong><span className={`xs ${x.status === 'failed' ? 'tone-err' : 'muted'}`}>{x.status === 'failed' ? x.error ?? 'No reason reported' : x.status === 'running' ? <StillWorking since={x.since} /> : x.detail ?? ''}</span></div>
                 <span className={`dc-pill ${STEP_PILL[x.status]?.[1] ?? ''}`}>{x.status === 'running' && <Icon name="spinner" size={11} spin />}{STEP_PILL[x.status]?.[0] ?? x.status}</span>
               </li>
             ))}
           </ul>
         )}
+        {s.steps.some(x => x.status === 'running') && <p className="muted xs">{COUNTS_AT_END}</p>}
         {s.lastSyncAt && <p className="muted xs">Last build finished <Time iso={s.lastSyncAt} />{s.runId && <> · version id <Copy value={s.runId} label="version id" /></>}</p>}
       </section>
       <KnowledgeDiffPanel versionId={s.runId} version={s.version} />

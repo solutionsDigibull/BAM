@@ -186,6 +186,7 @@ export async function buildSnapshot(projectId: string): Promise<Snapshot> {
     status: kv?.status as KnowledgeStatus | undefined,
     error: knowledgeFailureText(kv?.error_reason),
     lastSyncAt: kv?.finished_at ?? undefined,
+    startedAt: kv?.created_at,
     counts: {
       documents: c?.documents ?? cov?.documents?.length ?? 0,
       entities: c?.entities ?? cov?.entities ?? 0,
