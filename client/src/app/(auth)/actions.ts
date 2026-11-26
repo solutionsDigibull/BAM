@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { providerId, signIn, signOut as authSignOut, type Portal } from "@/auth";
 import { revokeApiSession } from "@/lib/api-logout";
 import { landing, safeCallback } from "@/lib/landing";
-import { loginHint } from "@/lib/login-hint";
+import { MAX_LOGIN_HINT, loginHint } from "@/lib/login-hint";
 import { isAdmin, parseRoles } from "@/lib/roles";
 import { DEV_ROLES_COOKIE, devAuthEnabled, keycloakEnabled, logoutHint } from "@/lib/session";
 
@@ -34,8 +34,15 @@ export async function keycloakSignIn(formData: FormData) {
   // checked here too and is never logged or stored. An empty one never reaches Keycloak (#1109): the card checks it,
   // and this catches a form sent without JavaScript, back to the same portal with the same message.
   const raw = formData.get("username");
-  if (typeof raw !== "string" || !raw.trim()) {
-    const back = new URLSearchParams({ error: "UsernameRequired" });
+  // Over the cap (#1158): a request that bypassed the field's maxlength goes back too, never to Keycloak.
+  const refused =
+    typeof raw !== "string" || !raw.trim()
+      ? "UsernameRequired"
+      : raw.trim().length > MAX_LOGIN_HINT
+        ? "UsernameTooLong"
+        : undefined;
+  if (refused) {
+    const back = new URLSearchParams({ error: refused });
     if (callback) back.set("callbackUrl", callback);
     redirect(`/login-${portal}?${back.toString()}`);
   }

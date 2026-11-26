@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { MAX_LOGIN_HINT } from "@/lib/login-hint";
+
 import { devSignIn, keycloakSignIn } from "../actions";
 import panel from "./assets/bull-panel.png";
 import wordmarkDark from "./assets/bullm-wordmark-dark.png";
@@ -14,6 +16,7 @@ const ERRORS: Record<string, string> = {
   NoRole: "This account has no SBAM role. Ask your Admin for access.",
   Configuration: "Sign-in is unavailable, try again later.", // Keycloak unreachable
   UsernameRequired: "Username or email is required.", // the server's check, when the form was sent without JS
+  UsernameTooLong: "Username or email is too long.", // the server's check (#1158), past the field's maxlength
 };
 
 // BUG-01 (#1109): Keycloak is never asked for an empty username.
@@ -150,6 +153,7 @@ export function BullmLogin({
                   name="username"
                   type="text"
                   autoComplete="username"
+                  maxLength={MAX_LOGIN_HINT} // #1158: a paste is cut here; the action refuses more
                   placeholder="you@company.com or username"
                   autoFocus
                   ref={usernameRef}
