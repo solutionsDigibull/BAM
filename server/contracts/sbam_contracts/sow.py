@@ -334,6 +334,28 @@ def breakdown_hints(doc: SowDocument) -> list[dict[str, Any]]:
     ]
 
 
+# --- Per-document digest (#884) -------------------------------------------------------------------
+
+
+class DigestPoint(_Strict):
+    """One fact of one document, with the passages (OKF chunk or entity ids) that state it."""
+
+    text: Text
+    okf_ref_ids: list[ShortText] = Field(min_length=1, max_length=50)
+
+
+class DocumentDigest(_Strict):
+    """The map step of per-document SOW generation: what one document says, for the reduce step.
+
+    Worker-internal (the answer of one `sbam-sow` call), so it is not an exported root contract.
+    A digest never stands in for a document: citations in the SOW are checked against the original
+    bundle (ADR 0001, ADR 0008), never against this.
+    """
+
+    document_version_id: Annotated[UUID, Field(strict=False)]  # UUID string from JSON
+    points: list[DigestPoint] = Field(min_length=1, max_length=300)
+
+
 # --- JSON Schema ----------------------------------------------------------------------------------
 
 
