@@ -58,7 +58,7 @@ export const dropTarget = (disabled?: boolean) => ({
 })
 
 // ---- the one upload store view -------------------------------------------------------------------------------
-export interface UpRow { id: string; name: string; size: number; state: 'uploading' | 'checking' | 'ready' | 'failed'; kind: Kind; reason?: string; retry?: () => void
+export interface UpRow { id: string; name: string; /** #1194: the archive member path, when there is one. */ path?: string; size: number; state: 'uploading' | 'checking' | 'ready' | 'failed'; kind: Kind; reason?: string; retry?: () => void
   /** #802: whether the backend has read the file, and how useful it is for the goal (absent until scored). */
   parsed?: boolean; relevance?: UploadRecord['relevance'] }
 /** Added files (counted everywhere) vs failed ones (listed under Needs attention, never counted). */
@@ -86,7 +86,7 @@ export function useUploadRows(snap: Snapshot): UpRow[] {
   }, { step: 1 })
   const stored = snap.uploads.map<UpRow>(u => {
     const state: UpRow['state'] = isReleased(u) ? 'ready' : fdeView(u).pill === 'running' ? 'checking' : 'failed'
-    return { id: u.id, name: u.name, size: u.size, kind: detectKind(u.name), state, parsed: u.parse?.state === 'PARSED', relevance: u.relevance,
+    return { id: u.id, name: u.name, path: u.path, size: u.size, kind: detectKind(u.name), state, parsed: u.parse?.state === 'PARSED', relevance: u.relevance,
       reason: state !== 'failed' ? undefined : u.scanError ? 'Failed - check did not finish' : u.status === 'failed' ? 'Failed - upload error' : 'Failed - cannot be used',
       retry: u.scanError && snap.steps[0]!.editable && !busy ? () => { void retryCheck(u.id) } : undefined }
   })
@@ -316,7 +316,7 @@ export function UploadResults({ snap }: { snap: Snapshot }) {
             const m = rowMenu(r)
             return <Fragment key={r.id}><tr {...m} className={[held ? 'up-low' : '', m.className].filter(Boolean).join(' ') || undefined}>
               <td className="up-num">{i + 1}</td>
-              <th scope="row" title={r.name}><span className="up-fname"><Icon name="tb-file" size={14} /><span>{r.name}</span></span>
+              <th scope="row" title={r.path ?? r.name}><span className="up-fname"><Icon name="tb-file" size={14} /><span>{r.path ?? r.name}</span></span>
                 {notes[r.id] && <span className="xs muted" role="status"> {notes[r.id]}</span>}
                 {held && <span className="up-review" role="note" aria-label="Needs review before parse" title="Held for review before parse"><Icon name="alert" size={12} /><span aria-hidden>Needs review</span></span>}</th>
               <td><span className={`up-type${GENERIC.has(r.kind.type) ? ' plain' : ''}`}>{r.kind.type}</span></td>

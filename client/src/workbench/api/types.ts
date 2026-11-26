@@ -51,6 +51,8 @@ export interface UploadRecord {
   /** The active intake batch this file belongs to. */
   batchId: string
   name: string
+  /** #1194: where the file sits inside the archive it came from (`marketing/01-process-description.md`); absent otherwise. */
+  path?: string
   size: number
   status: 'stored' | 'failed'
   error?: string

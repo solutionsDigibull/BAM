@@ -62,6 +62,7 @@ export function toUploadRecord(d: DocumentOut): UploadRecord {
     id: d.id,
     batchId: "project",
     name: d.title,
+    path: d.archive_path ?? undefined, // #1194: an archive member's folder path, so same-name members differ
     size: d.size,
     status: "stored",
     uploadedAt: d.created_at,
