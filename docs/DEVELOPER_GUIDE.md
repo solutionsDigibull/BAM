@@ -46,7 +46,7 @@ is:open label:blocked                                                           
 ## 3. Fork → branch → PR workflow
 
 ```text
-solutionsDigibull/BAM (upstream, main)  ◄──── Pull Request ────  <you>/BAM (fork)  ◄── push ── local branch
+solutionsDigibull/BAM (upstream, dev)  ◄──── Pull Request ────  <you>/BAM (fork)  ◄── push ── local branch
 ```
 
 ### One-time setup
@@ -61,15 +61,15 @@ git remote -v                                       # origin = your fork, upstre
 
 ```bash
 git fetch upstream
-git switch -c 42-tusd-upload-hooks upstream/main    # branch: <issue-number>-<short-slug>
+git switch -c 42-tusd-upload-hooks upstream/dev    # branch: <issue-number>-<short-slug>
 # … implement, commit …
 git push -u origin 42-tusd-upload-hooks
-gh pr create --repo solutionsDigibull/BAM --base main \
+gh pr create --repo solutionsDigibull/BAM --base dev \
   --title "[E4.2] tusd service + hooks + upload token + limits" \
   --body "Closes #42"
 ```
 
-Keep your branch current with `git fetch upstream && git rebase upstream/main`. Never merge `main` into feature branches.
+Keep your branch current with `git fetch upstream && git merge upstream/dev`. Never rebase or force-push a pushed branch.
 
 ### Commit messages
 
@@ -200,6 +200,7 @@ LLM-dependent tests run against the **mock LLM provider** in CI (issue E1.15). F
 | `playwright-smoke` | `pnpm --dir client e2e` | no |
 
 Rules the pipeline keeps:
+- `secret-scan` uses gitleaks' default rules plus the `sbam-secret-assignment` rule in the repo-root `.gitleaks.toml` (#1118), which catches 16+ character values assigned to `*SECRET`, `*TOKEN`, `*PASSWORD`, `*_KEY` and `*KEYS` names, such as `openssl rand -hex 32` output. Its allowlist covers only `change-me-*` placeholders, the dev-only `dev1:` sample and deliberate test fixtures; keep it that narrow.
 - Every third-party action is pinned by commit SHA. The scanners (Trivy, Syft, gitleaks, hadolint) run as digest-pinned images, not actions.
 - `GITHUB_TOKEN` is `contents: read`. Only `image-scan` gets `packages: write`, and only its push steps use it.
 - PRs from forks get no secrets.
@@ -207,14 +208,16 @@ Rules the pipeline keeps:
 - Integration tests skip when no stack is running, but fail under `CI=true`, so `compose-smoke` can't pass by skipping.
 - `compose-smoke` takes 13–28 min, so `smoke-gate` (`scripts/ci-smoke-gate.sh`) decides when it runs: on every 10th merge to `dev`, on any `dev` merge that touches the stack (`compose/`, migrations, Dockerfiles, `Makefile`, `pyproject.toml`/`uv.lock`/`pnpm-lock.yaml`, `.github/`), on `main` and tags, nightly, and on demand (**Actions → ci → Run workflow**). A `dev` run that a newer push cancels while it waits leaves its changes to the next run, which judges everything since the last run that wasn't cancelled. PRs skip it. The run summary says why it ran or skipped. Run `make test-int` locally before you merge a change the gate wouldn't catch. The 5-minute Keycloak refresh e2e (`e2_5_t07`) runs only nightly and on manual runs (`E2E_SLOW=1`).
 
-Turning on the required checks needs repository admin, so the repo owner runs this once per branch (`main`, then `dev`):
+`dev` (the default branch) and `main` are protected with the same rules; the repo owner set them in the repository settings:
+
+- 23 required status checks: `lint`, `types`, `unit`, `api`, `contract-drift`, `rbac-idor`, `secret-scan`, `bandit`, `dependency-audit`, `hadolint`, `temporal-replay`, `playwright-smoke`, `smoke-gate`, `compose-smoke`, and `image-scan (<name>)` for each of the nine images (`sbam-api`, `sbam-worker`, `sbam-web`, `sbam-mock-api`, `sbam-proxy`, `skill-runtime`, `sbam-llm-mock`, `sbam-toolchain`, `sbam-promptfoo`).
+- Strict mode off (a branch need not be up to date with `dev` to merge), no required review, admins included (`enforce_admins`), no force-push, no deletion.
+- The sandbox-runner checks are deliberately **not** required: they are path-filtered, so a required check would never report on most PRs.
+
+Verify what is live (needs repository admin):
 
 ```bash
-gh api -X PUT repos/solutionsDigibull/BAM/branches/main/protection --input - <<'JSON'
-{"required_status_checks":{"strict":true,"contexts":["lint","types","unit","api","contract-drift","secret-scan","hadolint","compose-smoke","image-scan (sbam-api)","image-scan (sbam-worker)","image-scan (sbam-web)","image-scan (sbam-mock-api)"]},
- "enforce_admins":true,"required_pull_request_reviews":{"required_approving_review_count":1},"restrictions":null,
- "allow_force_pushes":false,"allow_deletions":false}
-JSON
+gh api repos/solutionsDigibull/BAM/branches/dev/protection -q '.required_status_checks.contexts'
 ```
 
 ---

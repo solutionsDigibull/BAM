@@ -1,6 +1,6 @@
 // Shared bits of the Users & Roles screen (E2.6): API paths, the problem codes it branches on, and the copy.
 // The API is E2.4 (#50); shapes are the generated contracts.
-import type { TenantUser, UserPatch } from "@/contracts";
+import type { TenantUser } from "@/contracts";
 
 export { problemCode, statusOf } from "../projects/project-api";
 
@@ -10,7 +10,6 @@ export const userPath = (id: string) => `${USERS}/${id}`;
 
 /** Every PATCH carries the row's version, so a change made meanwhile answers 412. */
 export const ifMatch = (u: TenantUser) => ({ "if-match": `"${u.row_version}"` });
-export type PatchBody = UserPatch;
 
 // super-admin is never offered (the API answers 422 anyway).
 export const ROLES = [

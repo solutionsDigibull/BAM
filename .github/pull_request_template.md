@@ -20,7 +20,7 @@ Closes #<!-- issue number -->
 ## Checklist
 - [ ] Every acceptance criterion is met; every issue test case is automated (or recorded, for `manual`)
 - [ ] Every safety check in the issue is enforced and ticked
-- [ ] `make check` passes; rebased on latest `upstream/main`; no unrelated changes
+- [ ] `make check` passes; up to date with latest `upstream/dev`; no unrelated changes
 - [ ] API change → OpenAPI updated and `make contracts` re-run; DB change → one reversible migration
 - [ ] Tenant/RBAC/IDOR tests for new endpoints; UI has loading/empty/error/forbidden states
 - [ ] Docs / ADR / `.env.example` updated if behaviour or setup changed

@@ -20,8 +20,8 @@ into phases → 128 GitHub story issues → a dependency graph. Every session do
   **SBAM generates the Workflow from the approved SOW. The FDE never creates a Workflow.** SBAM then
   breaks it into Macro Skills / Sub-Skills (ISATVON 1.4), generates code, tests it in CubeSandbox, and
   certifies and freezes it for SRIM.
-- Upstream repo `solutionsDigibull/BAM`, default branch `main`. Developers work from **forks**:
-  `upstream` = solutionsDigibull/BAM, `origin` = your fork. PRs always target `upstream/main`.
+- Upstream repo `solutionsDigibull/BAM`, default branch `dev`. Developers work from **forks**:
+  `upstream` = solutionsDigibull/BAM, `origin` = your fork. PRs always target `upstream/dev`.
 - **Stack:**
   - `client/`: Next.js App Router + Refine, TypeScript strict, pnpm, Node 22.
   - `server/`: Python 3.12 + uv. FastAPI in `server/api`, Temporal workers in `server/workers`, Pydantic
@@ -76,14 +76,14 @@ These targets are **created by the M0 issues with exactly these names**: #32 E1.
    assign yourself, add `status:in-progress`, then re-check that you are the only assignee.
    Do not write code until the claim succeeds.
 2. **Isolate:** one issue = one branch = one worktree. Branch `<issue>-<short-slug>` from fresh
-   `upstream/main`, e.g. `61-tusd-upload-hooks`.
+   `upstream/dev`, e.g. `61-tusd-upload-hooks`.
 3. **Understand:** read the whole issue: scope, input/output checks, safety checks, edge cases, test
    cases, acceptance criteria. Also read the merged PRs of its blockers so you build on the real contracts.
 4. **Plan:** post a 2–5 line plan and the expected file list as an issue comment before editing. If
    the change touches more than one `area:` or any hot file, confirm the plan with the user first.
 5. **Build:** implement every acceptance criterion. Implement every listed test case and put its ID in
    the test name, e.g. `test_e4_2_t02_oversize_rejected`. Tick the safety checks as you enforce them.
-6. **Ship:** `make check`, rebase on `upstream/main`, then open the PR with `Closes #N`. Move the label
+6. **Ship:** `make check`, merge `upstream/dev` into the branch, then open the PR with `Closes #N`. Move the label
    to `status:in-review`.
 
 ## Working in parallel without collisions
@@ -139,8 +139,8 @@ These targets are **created by the M0 issues with exactly these names**: #32 E1.
 
 ## Branches, commits, PRs
 
-- Branch `<issue>-<short-slug>` from fresh `upstream/main`. Rebase at least daily (`git fetch upstream
-  && git rebase upstream/main`). Never merge `main` into a branch. Aim to merge within 1–3 days.
+- Branch `<issue>-<short-slug>` from fresh `upstream/dev`. Merge `upstream/dev` into the branch at least daily (`git fetch upstream
+  && git merge upstream/dev`). Never rebase a pushed branch. Aim to merge within 1–3 days.
 - Conventional Commits with the area as scope and the issue number:
   `feat(ingestion): add tusd pre-create hook (#61)`.
 - One issue → one PR. Aim for ≤ 400 changed lines, excluding generated files and lockfiles. Above ~600, split
@@ -153,7 +153,7 @@ These targets are **created by the M0 issues with exactly these names**: #32 E1.
 
 - Every acceptance criterion is met. Every issue test case is automated and passing (or, for `manual`,
   recorded in the PR). Every safety check is ticked.
-- `make check` passes locally and in CI. Rebased on `upstream/main` with no conflicts.
+- `make check` passes locally and in CI. Up to date with `upstream/dev`, no conflicts.
 - API changes appear in OpenAPI and the TS types are regenerated. DB changes come with **one** reversible
   Alembic migration.
 - Tenant/RBAC/IDOR tests exist for new endpoints. UI has loading, empty, error and forbidden states.
@@ -173,7 +173,7 @@ These targets are **created by the M0 issues with exactly these names**: #32 E1.
 
 ## Hard rules
 
-- Never push to `main` (upstream or fork). Never force-push. Use `--force-with-lease` on your own branch only.
+- Never push to `dev` or `main` (upstream or fork). Never force-push. Use `--force-with-lease` on your own branch only.
 - Never work on an issue assigned to someone else, or on one with open blockers.
 - Never close issues by hand. Merged PRs close them. Never admin-merge past branch protection.
 - Never skip hooks (`--no-verify`). Never commit secrets or `.env*` files.
@@ -189,8 +189,8 @@ These targets are **created by the M0 issues with exactly these names**: #32 E1.
   means `client/`, `server/api`, `server/workers`, `server/contracts` and `compose/` (TD §6).
 - Milestone order beats phase number. E10.1 (phase 10) is M1, and E11.1/E12.1 are M2 because others depend on them.
 - Two developers adding Alembic migrations in parallel creates two heads. Generate your revision
-  right before merge, after rebasing. Never use `alembic merge`.
-- Lockfile conflict on rebase: take `upstream/main`'s lockfile and re-run `uv lock` / `pnpm install`.
+  right before merge, after merging `upstream/dev`. Never use `alembic merge`.
+- Lockfile conflict on merge: take `upstream/dev`'s lockfile and re-run `uv lock` / `pnpm install`.
 - CubeSandbox is not available on laptops. Use the `sandbox-local` profile, which is non-certifying.
 - Fixtures (ISATVON 1.4 sample MS01.1, masters workbook, EICAR file) live in `server/tests/fixtures`.
 - On Windows use Git Bash or WSL2 for `make` and the scripts.

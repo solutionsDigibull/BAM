@@ -1,8 +1,10 @@
 """Admin project contracts (TD §8.3, issue E3.1).
 
 Rules worth knowing
-  * A project name is trimmed, then must be 1..120 characters with no control characters. Names
-    are unique per tenant ignoring case (409 DUPLICATE_NAME). Two tenants may share a name.
+  * A project name is normalised (`normalise_name`: NFKC, no invisible format characters such as
+    zero-width spaces or bidi controls, one space between words, trimmed), then must be 1..120
+    characters with no control characters. Names are unique per tenant ignoring case (409
+    DUPLICATE_NAME), so look-alikes are duplicates too (#1160, #1161). Two tenants may share a name.
   * The tenant always comes from the caller's token, never from the body.
   * A project is ACTIVE or ARCHIVED. An ARCHIVED project is read-only: edits answer 409
     PROJECT_ARCHIVED.
@@ -24,12 +26,21 @@ Rules worth knowing
     `GET /projects/{id}/workflows` is read-only: Workflows are created by SBAM, never by a client.
 """
 
+import re
+import unicodedata
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Final
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 from sbam_contracts._jsonschema import contract_schema
 from sbam_contracts.identity import TenantUser
@@ -37,8 +48,32 @@ from sbam_contracts.state_machines import ProjectPipelineState, WorkflowState
 
 _NO_CONTROL = r"^[^\x00-\x1f\x7f-\x9f]*$"
 
+_SPACES = re.compile(r" {2,}")
+
+
+def normalise_name(value: object) -> object:
+    """The form a project name is stored and compared in (#1160, #1161), so names that look the
+    same are the same name:
+      * NFKC, which also turns U+00A0 and the other Unicode spaces into a plain space;
+      * no format characters (Unicode category Cf): zero-width space, BOM, soft hyphen, LRM/RLM,
+        the bidi embeddings, overrides and isolates (U+202A-U+202E, U+2066-U+2069), and ZWJ/ZWNJ,
+        which a few scripts and emoji use: a project name drops them on purpose;
+      * one space between words, trimmed.
+    Control characters are left for the pattern to refuse (422), as before. Non-strings are left
+    to the type check."""
+    if not isinstance(value, str):
+        return value
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return _SPACES.sub(" ", text).strip()
+
+
 ProjectName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120, pattern=_NO_CONTROL)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120, pattern=_NO_CONTROL),
+    # After the constraints, so it wraps them: it still runs first, and the JSON schema (and the
+    # generated TS) keep the constraints unchanged.
+    BeforeValidator(normalise_name),
 ]
 ClientName = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=120, pattern=_NO_CONTROL)

@@ -27,8 +27,6 @@ export function firstFile(tree: WorkflowCodeTree): { group: string; path: string
   return undefined
 }
 
-export const fileKey = (group: string, path: string): string => `${group}\u0000${path}`
-
 /** A gate or attempt status as a tone for its pill. The server's words are shown as they are. */
 export function statusTone(status?: string | null): 'ok' | 'warn' | 'err' | 'muted' {
   if (!status) return 'muted'

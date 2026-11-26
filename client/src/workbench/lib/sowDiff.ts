@@ -96,8 +96,6 @@ export function diffBlocks(oldBlocks: Block[], newBlocks: Block[]): { blocks: Di
   return { blocks, counts }
 }
 
-export const editCount = (c: DiffCounts) => c.added + c.removed + c.modified
-
 /** Edits in one diffed text. A removal that is replaced (removed, then modified) counts once, as a modification. */
 export function countSegs(segs: Seg[]): DiffCounts {
   const c: DiffCounts = { added: 0, removed: 0, modified: 0 }

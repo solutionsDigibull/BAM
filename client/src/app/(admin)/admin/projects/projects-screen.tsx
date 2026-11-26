@@ -126,8 +126,11 @@ export function ProjectsScreen() {
             {
               title: head("Project"),
               key: "name",
+              // #1162: a long unbroken name is cut with "…" (column ellipsis: a fixed table layout, so the
+              // column can't grow past its share); the full name stays in the tooltip.
+              ellipsis: true,
               render: (_, p) => (
-                <Typography.Text ellipsis={{ tooltip: p.name }} style={{ maxWidth: 320 }}>
+                <Typography.Text ellipsis={{ tooltip: p.name }} style={{ maxWidth: "100%" }}>
                   {p.name}
                 </Typography.Text>
               ),
@@ -170,6 +173,7 @@ export function ProjectsScreen() {
               key: "actions",
               width: 260,
               align: "right",
+              fixed: "right", // #1162: Edit / FDEs / Archive stay in view when the table scrolls
               render: (_, p) =>
                 p.status === "ARCHIVED" ? (
                   <Tag icon={<InboxOutlined />}>Read-only</Tag>

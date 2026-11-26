@@ -1,8 +1,7 @@
 import { PaneGrip, paneHeaderProps, usePaneSpot } from './PaneLayout'
 import { useEffect, useRef, useState } from 'react'
-import { useUppyState } from '@uppy/react'
 import type { Snapshot } from '../api/types'
-import { setUi, uppy, useUi } from '../lib/store'
+import { setUi, useUi } from '../lib/store'
 import { goScreen, navigate, usePath } from '../lib/route'
 import { GLOBAL_ROUTES, GOAL_PATH, STATUS_LABEL, SUBTASKS, TASKS, globalByPath, screenByPath, screenLabel, stageOf, subtasksOf, taskStatus, type TrackerStatus } from '../tracker/trackerConfig'
 import { useStatuses } from '../tracker/useTrackerStore'
@@ -11,9 +10,6 @@ import { AutoChip, HitlChip, Icon, Tip, fmtFull, fmtTime } from './ui'
 import { BrandLockup } from './BrandLockup'
 import { UploadFilesBlock } from '../steps/UploadPanes'
 import { SystemSettings } from './SystemSettings'
-
-export const useUploadsInFlight = () =>
-  useUppyState(uppy, s => Object.values(s.files).filter(f => f.progress.uploadStarted && !f.progress.uploadComplete && !f.error).length)
 
 /** The highlighted navigation entry for a path (a hidden screen highlights its parent entry). */
 export const navScreen = (path: string) => { const s = screenByPath(path)?.item; return s?.navAs ?? s?.id }

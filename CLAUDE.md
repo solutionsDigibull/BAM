@@ -10,7 +10,7 @@ ones. Keep only Claude-specific mechanics here. Personal preferences go in CLAUD
 - **Start every session with `/next-issue`** (or `/next-issue 61` for a named issue, or
   `/next-issue --lane D2`). It syncs, checks the dependency graph, claims the issue, sets up the
   worktree and posts the plan. Do not write code before the claim succeeds.
-- **Finish with `/ship`.** It runs `make check`, rebases on `upstream/main`, self-reviews the diff, opens the PR
+- **Finish with `/ship`.** It runs `make check`, merges `upstream/dev` into the branch, self-reviews the diff, opens the PR
   against `solutionsDigibull/BAM` and moves the issue to `status:in-review`.
 - **One worktree per issue.** If this session is in the main checkout, use the EnterWorktree tool
   named `<issue>-<slug>`, or ask the user to restart with `claude --worktree <issue>-<slug>`.

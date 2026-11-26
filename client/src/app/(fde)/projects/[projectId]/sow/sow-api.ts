@@ -1,5 +1,5 @@
 // SOW screen (E6.5): API paths, rules and copy. Plain data and functions, so they are easy to test.
-import type { SowDiff, SowImpact, SowVersionSummary } from "@/contracts";
+import type { SowImpact, SowVersionSummary } from "@/contracts";
 import { API_BASE, type ApiError } from "@/providers/data-provider";
 
 import { problemCode } from "../../workspace-api";
@@ -66,10 +66,6 @@ export const newest = (items: SowVersionSummary[] | undefined): SowVersionSummar
   (items ?? []).toSorted((a, b) => b.version - a.version)[0];
 
 export const newKey = (): string => crypto.randomUUID();
-
-/** The sections whose change is not UNCHANGED, with the items that changed. */
-export const changedSections = (diff: SowDiff | undefined) =>
-  (diff?.sections ?? []).filter((s) => s.change !== "UNCHANGED");
 
 const SAVE_MESSAGES: Record<string, string> = {
   SOW_VERSION_CONFLICT: "Someone saved a newer version while you were editing.",

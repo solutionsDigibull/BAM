@@ -102,33 +102,3 @@ export function previousRun(snap: Snapshot, rag: RagState): string[] {
   const from = snap.sow?.contextRunId
   return from && rag.runId && from !== rag.runId ? ['3.1', '3.2', '3.3', '3.4', '4.1', '4.2', '4.3', '4.9', '4.8', '4.4', '4.5', '4.6', '4.7'] : []
 }
-
-/** What marks each screen done: the single rule behind the tracker counts, shown in the chip tooltips. */
-export const DONE_RULE: Record<string, string> = {
-  '1.1': 'Done when a file is stored. The scan starts by itself; upload never marks a file safe.',
-  '1.5': 'Done when every file has a final ClamAV and Repel verdict with no scan failure and nothing held.',
-  '1.3': 'Done when every file has a final BuLL*Sav verdict and is released from quarantine.',
-  '1.8': 'Done once ingestion has been started from here.',
-  '1.9': 'Done when extraction of the current run finishes.',
-  '1.4': 'Done when the accepted files are parsed and handed to Context.',
-  '2.5': 'Done when Start on Sync has run the current context build (graph build).',
-  '1.6': 'Optional: not counted. Manual upload is the only source available.',
-  '1.7': 'Done when no file in the batch is held by the scan.',
-  '2.1': 'Done when the context graph build of the current run finishes.',
-  '2.2': 'Done when a schema from the current RAG run is sent to the Workbench.',
-  '2.3': 'Done when the verified context of the current run is approved.',
-  '2.4': 'Done when the newest knowledge version is ready (graph, chunks and the OKF bundle).',
-  '3.1': 'Done when the current SOW version is approved.',
-  '3.2': 'Done when the grid is reviewed and Start generates the ISATVON Contract.',
-  '3.3': 'Done when manifest and code are approved for the current hash (Approve in Translate). Opening Skill review is not required.',
-  '3.4': 'Done when manifest and code are approved for the current hash (Approve in Translate). Opening Release prep is not required.',
-  '4.1': 'Done when the validation run (activities A to D) succeeds.',
-  '4.2': 'Done when manifest and code are approved for the current hash.',
-  '4.3': 'Done when manifest and code are approved for the current hash.',
-  '4.9': 'Done when the workflow is committed: frozen and registered in Staging.',
-  '4.8': 'Done when the isolated sandbox run for the current manifest finishes.',
-  '4.4': 'Done when the validation results for the current manifest are clean.',
-  '4.5': 'Done when the FDE certifies (reviews) the clean results for this exact manifest hash.',
-  '4.6': 'Done when the certified version is committed (frozen) to BAM_db.',
-  '4.7': 'Done when the certified manifest is live on Staging. Staging is not production.',
-}

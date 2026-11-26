@@ -1,0 +1,35 @@
+# gitleaks config for the `secret-scan` CI check (#1118). gitleaks reads this file from the repo root.
+# The default rules stay on; they miss this repo's secrets, which are mostly `openssl rand -hex 32`.
+title = "SBAM gitleaks"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "sbam-secret-assignment"
+description = "A 16+ character secret-looking value assigned to a SECRET / TOKEN / PASSWORD / KEY / KEYS variable"
+# NAME=value, NAME: value or NAME = "value", where NAME ends in one of the repo's secret suffixes.
+# The name is UPPER_SNAKE like the repo's env vars (case-sensitive), so code identifiers such as
+# `subject_key="..."` are not matched. Spaces and tabs only around the `=`: `\s` would run over a newline,
+# so an empty `API_KEY=` followed by the next line's `NAME=value` read as a 16+ character secret.
+# ponytail: UPPER_SNAKE names only (env vars / compose); a secret in a lower-case code variable is left to the default rules; widen if that ever bites
+regex = '''[A-Z][A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|_KEY|KEYS)[ \t]*[=:][ \t]*['"]?([A-Za-z0-9+/=_-]{16,})'''
+secretGroup = 1
+# A real value is random; names, words and counters are not. Keeps lines like KEY = "sbam-admin-pane-v1" out.
+entropy = 3.5
+keywords = ["secret", "token", "password", "_key", "keys"]
+# Belt and braces with the allowlist below: a value that is a `change-me-*` placeholder is never a finding.
+stopwords = ["change-me-"]
+
+[[rules.allowlists]]
+description = "Deliberate, public placeholders and fakes (any one of the conditions below allows the finding)"
+condition = "OR"
+# Match the whole line, not just the captured value (the `dev1:` marker sits before the value).
+regexTarget = "line"
+# 1. `change-me-*`: the placeholder every secret has in compose/.env.example and the docs.
+# 2. a name with PLACEHOLDER in it is a deliberate dummy (a client library insists on some key); the one
+#    in history is a constant in a file that no longer exists.
+# 3. `*dev1:`: the documented dev-only SECRETS_KEYS sample (key id `dev1`), never a deployed value.
+regexes = ['''change-me-''', '''PLACEHOLDER''', '''dev1:''']
+# 4. Test fixtures and audit proofs of concept: values there are fake on purpose.
+paths = ['''^server/tests/''', '''^docs/audit/poc/''', '''^client/e2e/''']

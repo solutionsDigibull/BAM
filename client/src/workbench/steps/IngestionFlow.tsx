@@ -26,18 +26,6 @@ export function useAdvanceWhen(ready: boolean, action: () => void) {
 
 // ---- the four intake checks (Document checklist, assistant message, footer) -------------------------------
 export interface Check { label: string; state: 'ready' | 'pending' | 'next' | 'fail'; detail: string }
-export function intakeChecks(snap: Snapshot, inFlight: number): Check[] {
-  const u = snap.uploads
-  const scanning = u.filter(x => x.scan === 'scanning' && !x.scanError).length
-  const held = u.filter(x => x.scan === 'blocked').length
-  const errors = u.filter(x => x.scanError).length
-  const accepted = u.filter(isReleased).length
-  return [
-    { label: 'Uploads finished', state: !u.length ? 'pending' : inFlight ? 'pending' : 'ready', detail: !u.length ? 'No documents yet' : inFlight ? `${inFlight} still uploading` : 'All uploads finished' },
-    { label: 'Scan passed', state: !u.length || scanning ? 'pending' : held || errors ? 'fail' : 'ready', detail: `${accepted} accepted · ${scanning} pending scan${held ? ` · ${held} held` : ''}${errors ? ` · ${errors} scan errors` : ''}` },
-    { label: 'Handed to the knowledge build', state: snap.ingestion ? 'ready' : 'next', detail: snap.ingestion ? `Run ${snap.ingestion.runId}` : 'Starts with Start ingestion in Standardize' },
-  ]
-}
 
 // ---- Start ingestion: the existing hand-off, gated by the existing rule plus the sufficiency check --------
 export function useIngestStart(snap: Snapshot) {

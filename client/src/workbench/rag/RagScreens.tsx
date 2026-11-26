@@ -8,8 +8,8 @@ import './rag.css'
 import { useUi } from '../lib/store'
 import { RAG_ROUTES, goScreen } from '../lib/route'
 import type { Snapshot } from '../api/types'
-import { Dialog, Empty, ErrorState, Icon, Skeleton, StatusPill, fmtTime } from '../components/ui'
-import { centredViewport, isRunning, ragActions, ragPipeline, relations, stepStatus, useRag, type RagState, type RagStepStatus } from './ragPipeline'
+import { Dialog, Empty, ErrorState, Icon, Skeleton, fmtTime } from '../components/ui'
+import { centredViewport, isRunning, ragPipeline, relations, stepStatus, useRag, type RagState, type RagStepStatus } from './ragPipeline'
 
 // While the version builds, the graph explorer shows the build itself (version, progress, the steps);
 // the graph follows once it finishes.
@@ -385,22 +385,3 @@ const GraphExplorer = memo(function GraphExplorer() {
     </section>
   )
 })
-
-// ---- knowledge bundle ----------------------------------------------------------------
-/** The version's OKF bundle, built and stored by the backend: the card only offers its download. */
-export function OkfBundleCard() {
-  const s = useRag(x => x)
-  const download = ragActions().downloadBundle
-  return (
-    <section className="rag-card" aria-labelledby="okf-title">
-      <header className="rag-card-head">
-        <h3 id="okf-title">Knowledge bundle</h3>
-        <span className="muted xs">Open Knowledge Format · {s.counts.documents} documents · {s.counts.entities} entities</span>
-        {s.status === 'READY' ? <StatusPill status="pass" text="Ready" /> : <StatusPill status="fail" text={s.status ?? 'Not built'} />}
-      </header>
-      {download && s.status === 'READY'
-        ? <div className="okf-tiers"><button className="btn btn-secondary sm" onClick={() => void download()}><Icon name="db" />Download bundle</button></div>
-        : <p className="muted sm">The bundle can be downloaded once a knowledge version is ready.</p>}
-    </section>
-  )
-}
