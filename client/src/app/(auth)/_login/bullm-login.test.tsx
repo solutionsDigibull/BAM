@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../actions", () => ({ devSignIn: vi.fn(), keycloakSignIn: vi.fn() }));
 
 import { keycloakSignIn } from "../actions";
-import { BullmLogin } from "./bullm-login";
+import { BullmLogin, ROTATE_MS } from "./bullm-login";
+import { LOGIN_MESSAGES } from "./login-messages";
 
 afterEach(cleanup);
 
@@ -205,5 +206,107 @@ describe("a blank username is refused on the card (#1109)", () => {
   test("test_1109_the_server_message_shows_without_a_support_reference", () => {
     render(<BullmLogin portal="fde" enabled={false} keycloak error="UsernameRequired" />);
     expect(screen.getByRole("alert").textContent).toBe("Username or email is required.");
+  });
+});
+
+// BUG-02 / TC-17 (#1119), WCAG 2.2.2: the rotating messages can be paused, hold on hover and focus, and respect
+// reduced motion.
+describe("the login carousel can be paused (#1119)", () => {
+  const headline = () =>
+    document.querySelector(".login-quote-text.in .login-quote-head")!.textContent;
+  const first = LOGIN_MESSAGES[0]!.headline;
+  const second = LOGIN_MESSAGES[1]!.headline;
+  const tick = (ms = ROTATE_MS) => act(() => vi.advanceTimersByTime(ms));
+  const panel = () => screen.getByRole("complementary", { name: "FDE workspace highlights" });
+  const view = () => render(<BullmLogin portal="fde" enabled={false} keycloak />);
+
+  const reducedMotion = (on: boolean) => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: on && query.includes("reduce"),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    reducedMotion(false);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    // @ts-expect-error jsdom has no matchMedia; the component treats its absence as "motion is fine"
+    delete window.matchMedia;
+  });
+
+  test("test_1119_it_rotates_on_its_own_when_nothing_holds_it", () => {
+    view();
+    expect(headline()).toBe(first);
+    tick();
+    expect(headline()).toBe(second);
+  });
+
+  test("test_1119_t01_the_pause_button_stops_the_rotation", () => {
+    view();
+    fireEvent.click(screen.getByRole("button", { name: "Pause messages" }));
+    fireEvent.mouseLeave(panel()); // the click came from inside the panel: leave it, it must stay paused
+    tick(ROTATE_MS * 3);
+    expect(headline()).toBe(first);
+    expect(screen.getByRole("button", { name: "Play messages" })).toBeTruthy();
+  });
+
+  test("test_1119_t02_play_resumes_the_rotation", () => {
+    view();
+    fireEvent.click(screen.getByRole("button", { name: "Pause messages" }));
+    fireEvent.click(screen.getByRole("button", { name: "Play messages" }));
+    fireEvent.mouseLeave(panel());
+    tick();
+    expect(headline()).toBe(second);
+    expect(screen.getByRole("button", { name: "Pause messages" })).toBeTruthy();
+  });
+
+  test("test_1119_t03_hovering_anywhere_on_the_panel_holds_it_and_leaving_resumes", () => {
+    view();
+    fireEvent.mouseEnter(panel());
+    tick(ROTATE_MS * 2);
+    expect(headline()).toBe(first);
+    fireEvent.mouseLeave(panel());
+    tick();
+    expect(headline()).toBe(second);
+  });
+
+  test("test_1119_t04_focus_inside_the_panel_holds_it_and_focus_leaving_resumes", () => {
+    view();
+    const dot = screen.getByRole("button", { name: `Show message 1 of ${LOGIN_MESSAGES.length}` });
+    act(() => dot.focus());
+    tick(ROTATE_MS * 2);
+    expect(headline()).toBe(first);
+    act(() => (screen.getByLabelText("Username or email") as HTMLInputElement).focus());
+    tick();
+    expect(headline()).toBe(second);
+  });
+
+  test("test_1119_t05_with_reduced_motion_it_does_not_rotate_but_can_be_stepped_or_played", () => {
+    reducedMotion(true);
+    view();
+    tick(ROTATE_MS * 3);
+    expect(headline()).toBe(first);
+    expect(screen.getByRole("button", { name: "Play messages" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next message" }));
+    expect(headline()).toBe(second);
+    fireEvent.click(screen.getByRole("button", { name: "Play messages" }));
+    fireEvent.mouseLeave(panel());
+    tick();
+    expect(headline()).not.toBe(second); // the user asked for motion: it rotates again
+  });
+
+  test("test_1119_t06_an_explicit_pause_is_not_undone_by_hover_or_focus_leaving", () => {
+    view();
+    fireEvent.mouseEnter(panel());
+    fireEvent.click(screen.getByRole("button", { name: "Pause messages" }));
+    fireEvent.mouseLeave(panel());
+    act(() => (screen.getByLabelText("Username or email") as HTMLInputElement).focus());
+    tick(ROTATE_MS * 3);
+    expect(headline()).toBe(first);
   });
 });

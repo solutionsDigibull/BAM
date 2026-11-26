@@ -210,8 +210,41 @@ export function BullmLogin({
   );
 }
 
-const ROTATE_MS = 6000;
+export const ROTATE_MS = 6000;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
+/** The user's reduced-motion setting, followed live (false where matchMedia does not exist). */
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(REDUCED_MOTION);
+    const f = () => setReduced(query.matches);
+    f();
+    query.addEventListener("change", f);
+    return () => query.removeEventListener("change", f);
+  }, []);
+  return reduced;
+}
+
+const PauseIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+    <rect x="4" y="3" width="2.6" height="10" rx="0.8" />
+    <rect x="9.4" y="3" width="2.6" height="10" rx="0.8" />
+  </svg>
+);
+
+const PlayIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+    <path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.4-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z" />
+  </svg>
+);
+
+/**
+ * The rotating messages on the login panel. WCAG 2.2.2 (#1119, BUG-02): a Pause/Play button stops the rotation
+ * until the user plays it again; the pointer over the panel or focus inside it holds it; with reduced motion it
+ * does not rotate on its own (the user can still step through, or press Play). A hidden tab holds it too.
+ */
 function Showcase({ label }: { label: string }) {
   const n = LOGIN_MESSAGES.length;
   const [i, setI] = useState(0);
@@ -220,6 +253,10 @@ function Showcase({ label }: { label: string }) {
   const [held, setHeld] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [restart, setRestart] = useState(0);
+  // The user's own choice (Pause or Play); until there is one, reduced motion decides.
+  const [choice, setChoice] = useState<"paused" | "playing" | null>(null);
+  const reduced = useReducedMotion();
+  const paused = choice === null ? reduced : choice === "paused";
   const cur = useRef(0);
 
   const show = (to: number, byUser: boolean) => {
@@ -239,16 +276,25 @@ function Showcase({ label }: { label: string }) {
     return () => document.removeEventListener("visibilitychange", f);
   }, []);
   useEffect(() => {
-    if (held || hidden || n < 2) return;
+    if (paused || held || hidden || n < 2) return;
     const t = setInterval(() => show(cur.current + 1, false), ROTATE_MS);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [held, hidden, n, restart]);
+  }, [paused, held, hidden, n, restart]);
 
   const m = LOGIN_MESSAGES[i]!;
   const old = prev !== null ? LOGIN_MESSAGES[prev] : null;
   return (
-    <aside className="login-panel" aria-label={label}>
+    <aside
+      className="login-panel"
+      aria-label={label}
+      onMouseEnter={() => setHeld(true)}
+      onMouseLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false);
+      }}
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={panel.src} alt="" className="login-panel-art" width={580} height={440} />
       <div className="login-panel-body">
@@ -257,15 +303,7 @@ function Showcase({ label }: { label: string }) {
           <li>FDE Workbench</li>
           <li>Sandbox</li>
         </ul>
-        <div
-          className="login-rotator"
-          onMouseEnter={() => setHeld(true)}
-          onMouseLeave={() => setHeld(false)}
-          onFocus={() => setHeld(true)}
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false);
-          }}
-        >
+        <div className="login-rotator">
           <div className="login-quote" aria-live={manual ? "polite" : "off"}>
             {old && (
               <div
@@ -297,6 +335,14 @@ function Showcase({ label }: { label: string }) {
               ))}
             </div>
             <div className="login-arrows">
+              <button
+                type="button"
+                className="login-arrow"
+                aria-label={paused ? "Play messages" : "Pause messages"}
+                onClick={() => setChoice(paused ? "playing" : "paused")}
+              >
+                {paused ? <PlayIcon /> : <PauseIcon />}
+              </button>
               <button
                 type="button"
                 className="login-arrow"
