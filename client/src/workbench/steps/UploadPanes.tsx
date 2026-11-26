@@ -221,6 +221,7 @@ function fixOf(r: UpRow): { title: string; line: string; retry: boolean } {
   if (/unsupported/i.test(why)) return { title: 'Unsupported type.', line: 'Replace with a supported file format.', retry: false }
   if (/empty/i.test(why)) return { title: 'Empty file.', line: 'The file has no content to parse.', retry: false }
   if (/duplicate/i.test(why)) return { title: 'Duplicate.', line: 'A file with the same name and size is already in the list.', retry: false }
+  if (/already has \d+ files/i.test(why)) return { title: 'Project is full.', line: 'This project already has 20 files. Remove one to add another.', retry: false }
   if (/too large|over \d/i.test(why)) return { title: 'Too large.', line: 'Replace it with a smaller file or split it.', retry: false }
   if (/network|upload error|upload failed/i.test(why)) return { title: 'Upload interrupted.', line: 'The connection dropped before the file finished.', retry: !!r.retry }
   if (/did not finish/i.test(why)) return { title: 'Check did not finish.', line: 'Run the file check again.', retry: !!r.retry }

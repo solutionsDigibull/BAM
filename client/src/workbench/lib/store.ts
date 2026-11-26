@@ -133,7 +133,8 @@ async function send(f: ReturnType<typeof uppy.getFile>) {
         uppy.emit('upload-progress', uppy.getFile(f.id), { uploadStarted: Date.now(), bytesUploaded: loaded, bytesTotal: total }))
       uppy.emit('upload-success', uppy.getFile(f.id), { status: 200, body: rec as never, uploadURL: rec.objectKey })
     } catch (e) {
-      uppy.emit('upload-error', uppy.getFile(f.id), { name: 'UploadError', message: (e as Error).message })
+      // A refusal (4xx) keeps its name, so the listener below lists it once as refused, not as an interrupted upload.
+      uppy.emit('upload-error', uppy.getFile(f.id), { name: (e as Error).name === 'UploadRefused' ? 'UploadRefused' : 'UploadError', message: (e as Error).message })
     }
 }
 
@@ -164,4 +165,10 @@ const reject = (name: string, reason: string) => setUi(s => ({ rejected: [...s.r
 export const archive = (name: string, reason: string) => setUi(s => ({ archived: [...s.archived, { name, reason, at: new Date().toISOString() }] }))
 // Refused and failed files are listed in 1.1/1.2/1.4 (no notices, removed 9 Oct 2026).
 uppy.on('restriction-failed', (file, err) => reject(file?.name ?? 'File', err.message))
-uppy.on('upload-error', (file, err) => { if (file) reject(file.name ?? 'File', err?.message ?? 'Upload failed') })
+uppy.on('upload-error', (file, err) => {
+  if (!file) return
+  reject(file.name ?? 'File', err?.message ?? 'Upload failed')
+  // The server refused the file (e.g. the project already has 20 files): retrying gets the same answer, so it leaves the
+  // uploader and only the refused row stays (one card, with the server's reason; BUG-07).
+  if (err?.name === 'UploadRefused') uppy.removeFile(file.id)
+})
