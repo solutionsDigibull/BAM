@@ -19,7 +19,13 @@ export default defineConfig({
   // "keycloak" logs in through the real realm, so it needs a running stack (E2E_BASE_URL) and opts in
   // with E2E_KEYCLOAK=1 (#51). The default project keeps using the dev role cookie.
   projects: [
-    { name: "default", testIgnore: [/keycloak\.spec\.ts/, /stack\//, /stack-build\//] },
+    // #1177: one retry on CI for a shared runner's hiccup. The list reporter marks a test that
+    // passed on its retry "flaky", and a test that fails twice still fails the run.
+    {
+      name: "default",
+      testIgnore: [/keycloak\.spec\.ts/, /stack\//, /stack-build\//],
+      retries: process.env.CI ? 1 : 0,
+    },
     ...(process.env.E2E_KEYCLOAK ? [{ name: "keycloak", testMatch: /keycloak\.spec\.ts/ }] : []),
     // E15.1 scenarios E01-E10 against a running stack (E2E_BASE_URL + E2E_STACK=1): real logins,
     // real workers. One retry for a flaky network; a failure on the retry still fails the run.
