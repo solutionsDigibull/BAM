@@ -101,6 +101,9 @@ export function GoalCapture() {
   const typed = value.slice(PLEN)
   const empty = !typed.trim()
   const spans = goalSpans(value)
+  // The box holds at most GOAL_MAX characters, the fixed phrase included (what is saved). The counter shows how many are
+  // used; at the limit a polite status says why typing stops (BUG-02, #1193).
+  const full = value.length >= GOAL_MAX
   /** Click a What/Who/Where card: select its part in the box; a part not written yet puts the caret at the end. */
   const highlightPart = (span: GoalSpan) => {
     const e = ta.current
@@ -124,7 +127,7 @@ export function GoalCapture() {
     <p className="goal-lede">Type the goal. BuLL does the rest.</p>
     <div className="goal-box" ref={boxRef}>
       {value === GOAL_PREFIX && <div className="goal-ghost" aria-hidden><span className="goal-ghost-pre">{GOAL_PREFIX}</span><span className="goal-ghost-tail">{example}</span></div>}
-      <textarea ref={ta} className="goal-input" rows={1} value={value} aria-label="Agent goal" maxLength={GOAL_MAX}
+      <textarea ref={ta} className="goal-input" rows={1} value={value} aria-label="Agent goal" maxLength={GOAL_MAX} aria-describedby="goal-count"
         onChange={e => {
           if (e.target.value.startsWith(GOAL_PREFIX)) { setValue(e.target.value); return }
           // An edit landed inside the fixed phrase (drop, spell-check, autofill): restore it and put the caret after it.
@@ -139,6 +142,10 @@ export function GoalCapture() {
         }} />
       <ChromaticButton type="button" className="goal-send" aria-label="Send goal" aria-disabled={empty || undefined} disabled={empty} onClick={send}><Icon name="tb-arrow-right" size={18} /></ChromaticButton>
     </div>
+    <p className={`goal-count${full ? ' goal-count-full' : ''}`}>
+      <span role="status">{full ? `Goal is limited to ${GOAL_MAX} characters.` : ''}</span>
+      <span id="goal-count">{value.length} / {GOAL_MAX}</span>
+    </p>
     <div className="goal-parts" role="group" aria-label="What, who and where in your goal">
       {GOAL_PARTS.map((p, i) => {
         const span = spans[i] ?? null

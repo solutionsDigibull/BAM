@@ -265,3 +265,8 @@
 .bam-wb .up-evid li { font-size: 12px; }
 .bam-wb .up-evid-loc { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
 .bam-wb .up-evid q { overflow-wrap: anywhere; }
+
+/* Goal length (BUG-02, #1193): "n / 300" under the box; at the limit a status line says why typing stops. */
+.bam-wb .goal-count { display: flex; justify-content: flex-end; gap: 10px; margin: 4px 4px 0; font-size: 12px; color: var(--muted); }
+.bam-wb .goal-count-full { color: var(--text); font-weight: 600; }
+.bam-wb[data-upload-stage="1"] .shell[data-screen="1.1"] .goal-count { width: 100%; max-width: 660px; margin-inline: auto; box-sizing: border-box; padding-inline: 4px; }
