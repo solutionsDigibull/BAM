@@ -308,7 +308,14 @@ export function UsersScreen() {
       kicker="Admin"
       title="Users & Roles"
       hint="Invite admins and FDEs to your tenant, change their roles, or deactivate them"
-      footer={{ status: `${users.length} users`, action: inviteButton }}
+      // No count until the list has loaded (#1139): "0 users" while loading was wrong, then jumped.
+      footer={{
+        status:
+          query.isLoading || query.isError
+            ? undefined
+            : `${users.length} ${users.length === 1 ? "user" : "users"}`,
+        action: inviteButton,
+      }}
     >
       {body}
 
