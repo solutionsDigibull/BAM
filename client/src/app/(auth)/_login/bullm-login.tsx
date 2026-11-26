@@ -102,7 +102,8 @@ export function BullmLogin({
   return (
     <main className="login-page">
       <div className="login-card">
-        <Showcase label={panel} />
+        {/* The sign-in comes first in the page, so Tab reaches the username and Sign in before the carousel's
+            controls (#1127, WCAG 2.4.3). The panel is still drawn on the left: `order: -1` in login.css. */}
         <section className="login-left">
           <div className="login-brand">
             <picture>
@@ -205,6 +206,7 @@ export function BullmLogin({
             <a href={other.href}>{other.label}</a>
           </p>
         </section>
+        <Showcase label={panel} />
       </div>
     </main>
   );

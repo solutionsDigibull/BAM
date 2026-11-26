@@ -147,6 +147,34 @@ describe("the Admin login uses the same BuLLM login (#785)", () => {
   });
 });
 
+// BUG-03 / TC-19 (#1127), WCAG 2.4.3: the sign-in comes before the carousel's controls in tab order.
+describe("the sign-in form comes first in tab order (#1127)", () => {
+  // Tab follows the page order when nothing has a positive tabindex.
+  const tabbable = (root: HTMLElement) =>
+    Array.from(
+      root.querySelectorAll<HTMLElement>("a[href], button, input:not([type='hidden'])"),
+    ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
+
+  test.each(["fde", "admin"] as const)(
+    "test_1127_t01_%s_username_and_sign_in_come_before_every_carousel_control",
+    (portal) => {
+      const { container } = render(<BullmLogin portal={portal} enabled={false} keycloak />);
+      expect(
+        container.querySelector("[tabindex]:not([tabindex='0']):not([tabindex='-1'])"),
+      ).toBeNull();
+      const order = tabbable(container);
+      const username = order.indexOf(screen.getByLabelText("Username or email"));
+      const signIn = order.indexOf(screen.getByRole("button", { name: "Sign in with Keycloak" }));
+      const panel = container.querySelector(".login-panel")!;
+      const carousel = order.filter((el) => panel.contains(el)).map((el) => order.indexOf(el));
+      expect(username).toBe(0);
+      expect(signIn).toBe(1);
+      expect(carousel.length).toBeGreaterThan(0); // T02: still reachable, after the form
+      expect(Math.min(...carousel)).toBeGreaterThan(signIn);
+    },
+  );
+});
+
 // BUG-01 / TC-06 (#1109): an empty username shows an inline error and nothing is sent to Keycloak.
 describe("a blank username is refused on the card (#1109)", () => {
   afterEach(() => vi.mocked(keycloakSignIn).mockClear());

@@ -280,6 +280,7 @@
 
 /* Right showcase panel: the same colourful panel in both themes. */
 .login-panel {
+  order: -1; /* left column, but after the sign-in in the page: the form comes first in tab order (#1127) */
   position: relative;
   align-self: stretch;
   min-height: 0;
