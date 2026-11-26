@@ -125,7 +125,7 @@ async def run_map_reduce(
         # document answers the same prompt. Not `fresh`: a Regenerate asks the SOW again, the
         # documents' digests stay (an admin can invalidate one, #665).
         own = dataclasses.replace(scope, activity_id=f"{scope.activity_id}:digest:{doc}")
-        result = await llm.run(
+        digest_result = await llm.run(
             ALIAS,
             DIGEST_PROMPT_ID,
             DocumentDigest,
@@ -134,8 +134,8 @@ async def run_map_reduce(
             validate=check_digest(context, doc),
             manifest_extra={**context.manifest, "document_version_id": str(doc)},
         )
-        digests.append(_real_ids(result.output, context))
-        calls.append(str(result.llm_call_id))
+        digests.append(_real_ids(digest_result.output, context))
+        calls.append(str(digest_result.llm_call_id))
 
     text, short = render_digests(digests, full)
     # What the reduce step may cite is what the digests carried, each ref under the documents whose
@@ -153,7 +153,7 @@ async def run_map_reduce(
     )
     reduce_blocks = {"digests": text, "masters": full.blocks["masters"]}
     reduce_blocks |= {k: full.blocks[k] for k in ("goal", "hint") if k in full.blocks}
-    result = await llm.run(
+    reduced = await llm.run(
         ALIAS,
         REDUCE_PROMPT_ID,
         SowDocument,
@@ -169,4 +169,4 @@ async def run_map_reduce(
         },
         fresh=fresh,
     )
-    return result, checked
+    return reduced, checked
