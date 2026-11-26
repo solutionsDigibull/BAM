@@ -68,6 +68,32 @@ ALIASES = (
     "sbam-reviewer",  # WG-11: reviews the diff against the spec after all gates pass
     "sbam-repo-scout",  # WG-11: scores repo candidates on close calls
 )
+# The primary model behind each alias, mirroring compose/bifrost/aliases.json (a unit test keeps
+# them equal). A reply from any other model came from Bifrost's fallback: allowed, never silent.
+PRIMARY_MODEL: Mapping[str, str] = {
+    "sbam-ocr": "openai/gpt-4o-mini",
+    "sbam-sow": "openai/gpt-4o",
+    "sbam-isatvon": "openai/gpt-4o",
+    "sbam-codegen": "openai/gpt-4o",
+    "sbam-testgen": "openai/gpt-4o-mini",
+    "sbam-corrector": "openai/gpt-4o-mini",
+    "sbam-relevance": "openai/gpt-4o-mini",
+    "sbam-reviewer": "openai/gpt-4o-mini",
+    "sbam-repo-scout": "openai/gpt-4o-mini",
+}
+_DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")  # OpenRouter may answer `openai/gpt-4o-2024-08-06`
+
+
+def is_fallback(alias: str, model: str) -> bool:
+    """True when `model` is not the alias's primary. The mock names its models `<alias>-primary`
+    and `<alias>-fallback`."""
+    if model.endswith("-primary"):
+        return False
+    if model.endswith("-fallback"):
+        return True
+    return _DATED.sub("", model.removeprefix("openrouter/")) != PRIMARY_MODEL[alias]
+
+
 # Output cap per alias, sent as `max_tokens` (gpt-4o and gpt-4o-mini allow 16k). Generous on
 # purpose: it bounds a runaway answer, it is not a diet. An answer cut at the cap is refused, never
 # re-asked: the same cap would cut it again.
@@ -498,6 +524,20 @@ class LlmClient:
                     ).model_dump(mode="json")
                 detail = error or ("; ".join(errors) or None)
                 model = reply.model if reply else alias
+                row_manifest = manifest
+                if reply is not None and is_fallback(alias, reply.model):
+                    row_manifest = {**manifest, "_fallback": True}
+                    log.warning(
+                        "fallback model %s answered for %s",
+                        reply.model,
+                        alias,
+                        extra={
+                            "alias": alias,
+                            "model": reply.model,
+                            "prompt_id": prompt.id,
+                            "correlation_id": scope.correlation_id,
+                        },
+                    )
                 latency = (
                     reply.latency_ms if reply else int((ended - started_at).total_seconds() * 1000)
                 )
@@ -517,7 +557,7 @@ class LlmClient:
                         "attempt": attempt,
                         "status": status,
                         "trace_id": trace_id,
-                        "context_manifest": manifest,
+                        "context_manifest": row_manifest,
                         "output": output_json,
                         "error": detail,
                     },

@@ -49,6 +49,10 @@ ALIAS: Final = "sbam-corrector"
 PROMPT_ID: Final = "correct-code"
 MAX_FINDINGS: Final = 50
 MAX_TRACE_BYTES: Final = 200 * 1024
+# The JSON `<data>` blocks go to the model without indentation: whitespace is billed as input
+# tokens and the model reads compact JSON just as well. (`bodies_diff` keeps its indent: it is a
+# line diff, and one-line JSON would diff as a single line.)
+COMPACT: Final = (",", ":")
 MAX_FINDING_TEXT: Final = 2000
 MAX_PATCH_OPS: Final = 50
 MAX_HINT_MEMBERS: Final = 20
@@ -217,8 +221,10 @@ def request_context(
 ) -> dict[str, str]:
     """The `<data>` blocks of the request. `previous` (attempt 2): attempt 1's diff and findings."""
     context = {
-        "isatvon": json.dumps(sub_skill, indent=1, sort_keys=True, ensure_ascii=False),
-        "bodies": json.dumps(bodies.model_dump(), indent=1, sort_keys=True, ensure_ascii=False),
+        "isatvon": json.dumps(sub_skill, separators=COMPACT, sort_keys=True, ensure_ascii=False),
+        "bodies": json.dumps(
+            bodies.model_dump(), separators=COMPACT, sort_keys=True, ensure_ascii=False
+        ),
         "allowed_imports": json.dumps(list(allowlist)),
     }
     for name, text in skeleton.files.items():
@@ -229,11 +235,11 @@ def request_context(
         context["workflow_schema_sql"] = schema_sql
         if tables := outline(schema_sql):
             context["workflow_tables"] = tables
-    context["findings"] = json.dumps(intake(findings), indent=1, ensure_ascii=False)
+    context["findings"] = json.dumps(intake(findings), separators=COMPACT, ensure_ascii=False)
     if trace:
         context["harness_trace"] = _cap(trace, MAX_TRACE_BYTES)
     if previous is not None:
-        context["previous_attempt"] = json.dumps(previous, indent=1, ensure_ascii=False)
+        context["previous_attempt"] = json.dumps(previous, separators=COMPACT, ensure_ascii=False)
     return context
 
 

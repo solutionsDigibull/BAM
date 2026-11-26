@@ -1,0 +1,6 @@
+{
+  "positive_projects": ["Innotech PFMEA REPORT", "PFMEA Report generation"],
+  "negative": ["32d0ab", "8254f8", "6e7e05", "10d4e8", "1892f5",
+               "18d105", "04fed5", "4aa9a0", "90a829", "f0e182", "3fc299", "f12d4d", "5ec430"],
+  "adjacent": ["466f67", "7df8d6", "522c60", "5cf942", "956c9b", "79c099", "1e0b92", "533a96"]
+}

@@ -159,7 +159,9 @@ def _store(deps: RelevanceDeps, inp: StageRef, relevance: DocumentRelevance) -> 
         )
         if version is None:
             return  # deleted meanwhile: nothing to keep
-        version.relevance = relevance.model_dump(mode="json")
+        # #1016: the optional method/embed_model/evidence fields are left out at their defaults,
+        # so an LLM score is stored exactly as before them
+        version.relevance = relevance.model_dump(mode="json", exclude_defaults=True)
         session.commit()
 
 

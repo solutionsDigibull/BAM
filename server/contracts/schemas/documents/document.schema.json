@@ -88,7 +88,7 @@
     },
     "DocumentRelevance": {
       "additionalProperties": false,
-      "description": "How useful the document is for the project's goal, read from its parsed content (#802).\nAdvisory only: it never blocks, rejects or deletes a document. `goal_sha256` is the goal it was\nscored against, so a changed goal is visibly stale until the document is scored again.",
+      "description": "How useful the document is for the project's goal, read from its parsed content (#802).\nAdvisory only: it never blocks, rejects or deletes a document. `goal_sha256` is the goal it was\nscored against, so a changed goal is visibly stale until the document is scored again.\n\n`method` says how it was scored (#1016): `llm` (the model read the document; every row stored\nbefore #1016) or `embedding` (cosine similarity to the goal, ADR 0046), which also records the\nembedding model and the best-matching passages. The new fields are optional, so stored rows\nstay valid.",
       "properties": {
         "level": {
           "$ref": "#/$defs/RelevanceLevel"
@@ -114,6 +114,37 @@
           "format": "date-time",
           "title": "Scored At",
           "type": "string"
+        },
+        "method": {
+          "default": "llm",
+          "enum": [
+            "llm",
+            "embedding"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "embed_model": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embed Model"
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/RelevanceEvidence"
+          },
+          "title": "Evidence",
+          "type": "array"
         }
       },
       "required": [
@@ -322,6 +353,36 @@
         "code"
       ],
       "title": "RejectedMember",
+      "type": "object"
+    },
+    "RelevanceEvidence": {
+      "additionalProperties": false,
+      "description": "One passage that matched the goal, for an embedding score (#1016, ADR 0046): where it is\n(the OKF chunk location, e.g. `sheet PCP, cell D3`), a short snippet and its cosine similarity\nto the goal.",
+      "properties": {
+        "location": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Location",
+          "type": "string"
+        },
+        "snippet": {
+          "maxLength": 150,
+          "title": "Snippet",
+          "type": "string"
+        },
+        "similarity": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Similarity",
+          "type": "number"
+        }
+      },
+      "required": [
+        "location",
+        "snippet",
+        "similarity"
+      ],
+      "title": "RelevanceEvidence",
       "type": "object"
     },
     "RelevanceLevel": {

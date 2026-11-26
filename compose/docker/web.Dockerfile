@@ -47,7 +47,10 @@ ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
     PORT=3000
-RUN addgroup -g 10001 sbam && adduser -u 10001 -G sbam -D -H -s /sbin/nologin sbam
+# The standalone server needs only `node`: drop the package managers the base ships (CVE surface).
+RUN addgroup -g 10001 sbam && adduser -u 10001 -G sbam -D -H -s /sbin/nologin sbam \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+      /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /app/client/.next/standalone ./
 COPY --from=build --chown=10001:10001 /app/client/.next/static ./.next/static

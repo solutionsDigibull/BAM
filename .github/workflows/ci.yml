@@ -215,6 +215,21 @@ jobs:
             type=gha,scope=${{ matrix.name }}-${{ github.head_ref || github.ref_name }}
             type=gha,scope=${{ matrix.name }}-${{ github.base_ref || 'dev' }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ github.head_ref || github.ref_name }}
+      # Size budget (decimal MB, uncompressed): the measured size plus headroom, so a regression
+      # fails the PR that causes it. Raise a cap in the same PR as a deliberate growth.
+      - name: Image size budget
+        env:
+          MAX_MB: >-
+            ${{ fromJSON('{"sbam-api":700,"sbam-worker":3300,"sbam-web":380,"sbam-mock-api":250,
+            "sbam-proxy":220,"skill-runtime":1000,"sbam-llm-mock":250,"sbam-toolchain":420,
+            "sbam-promptfoo":2300}')[matrix.name] }}
+        run: |
+          mb=$(( $(docker image inspect --format '{{.Size}}' "$IMAGE:${{ github.sha }}") / 1000000 ))
+          echo "| ${{ matrix.name }} | ${mb} MB | ${MAX_MB} MB |" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$mb" -gt "$MAX_MB" ]; then
+            echo "::error::${{ matrix.name }} is ${mb} MB, over its ${MAX_MB} MB budget"
+            exit 1
+          fi
       - name: Trivy (fails on CRITICAL unless .trivyignore.yaml has an unexpired exception)
         run: |
           mkdir -p reports

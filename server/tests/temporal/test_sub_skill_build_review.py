@@ -21,7 +21,12 @@ from typing import Any
 import pytest
 from sbam_contracts.build import BuildStage, BuildStageInput, CorrectionInput
 from sbam_contracts.runs import build_workflow_id
-from sbam_workers.pipeline.sub_skill_build import MODEL_STAGES, SPECS, SubSkillBuild
+from sbam_workers.pipeline.sub_skill_build import (
+    _LLM_ERRORS,
+    MODEL_STAGES,
+    SPECS,
+    SubSkillBuild,
+)
 from temporalio.client import WorkflowHistory
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.exceptions import ApplicationError
@@ -91,10 +96,11 @@ def test_wg11_the_review_stage_is_a_model_stage_on_the_llm_queue() -> None:
     spec = SPECS[BuildStage.REVIEW]
     assert BuildStage.REVIEW in MODEL_STAGES
     assert (spec.queue.value, spec.attempts) == ("sbam-llm", 3)
-    assert set(spec.non_retryable) == {"GateFailed", "SchemaInvalidAfterRetries"}
-    assert (
-        "BudgetExceeded" not in spec.non_retryable
-    )  # parity with generate_bodies / generate_tests
+    assert set(spec.non_retryable) == {"GateFailed", *_LLM_ERRORS}
+    # parity with generate_bodies / generate_tests: a refused, truncated, oversize or over-budget
+    # call is never retried by Temporal
+    assert set(SPECS[BuildStage.GENERATE_BODIES].non_retryable) == set(_LLM_ERRORS)
+    assert {"BudgetExceeded", "LlmRequestRejected", "ContextTooLarge"} <= set(_LLM_ERRORS)
 
 
 # --- the happy path ------------------------------------------------------------------------------
@@ -235,11 +241,11 @@ def test_wg11_t02_a_review_that_keeps_failing_waits_for_the_fde_and_never_certif
 @pytest.mark.parametrize(
     ("kind", "retryable", "calls"),
     [
-        (
-            "BudgetExceeded",
-            True,
-            3,
-        ),  # not listed non-retryable: three cheap attempts, then it parks
+        # raised as a plain error (retryable) like the real ones: the stage's policy lists them
+        # non-retryable, so a retry that would be refused or cut again is never paid for
+        ("BudgetExceeded", True, 1),
+        ("LlmRequestRejected", True, 1),
+        ("ContextTooLarge", True, 1),
         ("SchemaInvalidAfterRetries", False, 1),
         ("LlmTransportError", True, 3),
     ],

@@ -338,13 +338,39 @@ RELEVANCE_BANDS: Final[dict[RelevanceLevel, tuple[int, int]]] = {
 }
 
 
+RELEVANCE_SNIPPET_MAX: Final = 150
+RelevanceMethod = Literal["llm", "embedding"]
+
+
+class RelevanceEvidence(BaseModel):
+    """One passage that matched the goal, for an embedding score (#1016, ADR 0046): where it is
+    (the OKF chunk location, e.g. `sheet PCP, cell D3`), a short snippet and its cosine similarity
+    to the goal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    location: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=RELEVANCE_REASON_MAX)
+    ]
+    snippet: Annotated[str, StringConstraints(max_length=RELEVANCE_SNIPPET_MAX)]
+    similarity: float = Field(ge=0, le=1)
+
+
 class DocumentRelevance(RelevanceAnswer):
     """How useful the document is for the project's goal, read from its parsed content (#802).
     Advisory only: it never blocks, rejects or deletes a document. `goal_sha256` is the goal it was
-    scored against, so a changed goal is visibly stale until the document is scored again."""
+    scored against, so a changed goal is visibly stale until the document is scored again.
+
+    `method` says how it was scored (#1016): `llm` (the model read the document; every row stored
+    before #1016) or `embedding` (cosine similarity to the goal, ADR 0046), which also records the
+    embedding model and the best-matching passages. The new fields are optional, so stored rows
+    stay valid."""
 
     goal_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     scored_at: datetime
+    method: RelevanceMethod = "llm"
+    embed_model: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None
+    evidence: list[RelevanceEvidence] = []  # the scorer keeps the best 3 (ADR 0046)
 
 
 class DocumentOut(BaseModel):

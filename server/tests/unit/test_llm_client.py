@@ -34,6 +34,7 @@ from sbam_api.llm.repository import LlmCallRepository
 from sbam_workers.llm.client import (
     ALIASES,
     MAX_OUTPUT_TOKENS,
+    PRIMARY_MODEL,
     ContextTooLarge,
     LlmRequestRejected,
     LlmTransportError,
@@ -287,6 +288,37 @@ def test_e6_1_failover_records_the_model_that_answered() -> None:
     sc = scope()
     run(client, sc)
     assert rows(sessions, sc)[0].model == "sbam-sow-fallback"
+
+
+def test_llm_fallback_t01_primary_map_matches_aliases_json() -> None:
+    aliases = json.loads((Path(__file__).parents[3] / "compose/bifrost/aliases.json").read_text())
+    assert dict(PRIMARY_MODEL) == {a: aliases[a]["primary"] for a in ALIASES}
+
+
+@pytest.mark.parametrize("model", ["sbam-sow-fallback", "openai/gpt-4o-mini"])
+def test_llm_fallback_t02_fallback_reply_is_flagged_and_logged(
+    model: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, sessions = make_client(FakeBifrost([completion(GOOD, model=model)]))
+    sc = scope()
+    with caplog.at_level("WARNING", logger="sbam_workers.llm"):
+        run(client, sc)
+    [row] = rows(sessions, sc)
+    assert row.model == model and row.context_manifest["_fallback"] is True
+    assert f"fallback model {model} answered for sbam-sow" in caplog.text
+    assert "Quote 12 cables" not in caplog.text  # never the content
+
+
+@pytest.mark.parametrize("model", ["sbam-sow-primary", "openai/gpt-4o", "openai/gpt-4o-2024-08-06"])
+def test_llm_fallback_t03_primary_reply_is_not_flagged(
+    model: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, sessions = make_client(FakeBifrost([completion(GOOD, model=model)]))
+    sc = scope()
+    with caplog.at_level("WARNING", logger="sbam_workers.llm"):
+        run(client, sc)
+    assert "_fallback" not in rows(sessions, sc)[0].context_manifest
+    assert "fallback model" not in caplog.text
 
 
 def test_e6_1_markdown_fenced_json_is_accepted() -> None:
