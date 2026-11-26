@@ -10,7 +10,8 @@ import { api } from '../api/adapter'
 import { Copy, Empty, GateButton, Icon, Kpis, StatusPill, Time, Tip, fmtBytes } from '../components/ui'
 import { tips } from '../lib/actionTips'
 import { FileRows, ScreenTitle, SecurityDetails, fdeReason, fdeView, useAdvanceWhen, useIngestStart } from './IngestionFlow'
-import { Foot, VerdictPill, useStandardize } from './Standardize'
+import { Foot, VerdictPill, usable, useStandardize } from './Standardize'
+import type { Verdict } from '../api/verdict'
 import { UploadProgress, isAdded, uploadCount, useUploadRows } from './UploadPanes'
 import { ragPipeline, useRag } from '../rag/ragPipeline'
 import StatusMark from '../components/reactbits/StatusMark'
@@ -122,13 +123,16 @@ export function IngestionReview({ snap }: { snap: Snapshot }) {
   const handed = snap.ingestion?.fileIds ?? []
   const ingested = std.filter(f => handed.includes(f.u.id))
   const ex = rag.steps.find(x => x.key === 'extract')
-  const parsed = !!snap.ingestion && ex?.status === 'done', parseFailed = ex?.status === 'failed'
+  const parsed = !!snap.ingestion && ex?.status === 'done'
+  // Counters and row marks come from each file's own read verdict, the same data as the rows; the knowledge build
+  // (`parsed`, entity extraction) is a separate, later stage and only decides the hand-off below (#1185).
+  const read = usable(ingested)
   const unreadable = ingested.filter(f => f.v.state === 'failed')
   const noted = ingested.filter(f => f.v.state === 'attention')
   const excluded = snap.uploads.length - ingested.length
   // Accepted files the run did not take (added after it started, or not readable) are listed with the reason, so nothing is left out silently.
   const notHandedOn = snap.ingestion ? std.filter(f => !handed.includes(f.u.id)) : []
-  const parseText = parsed ? 'Complete' : parseFailed ? 'Failed' : snap.ingestion ? 'Parsing' : 'Waiting'
+  const parseText = (v: Verdict) => (v.state === 'failed' ? 'Failed' : v.state === 'checking' ? 'Reading' : 'Complete')
   // Nothing handed on yet: the whole pane is the waiting state. The hand-off plays it out over the review (~450ms).
   const waiting = !handedOn(snap)
   const [morph, setMorph] = useState(false)
@@ -146,16 +150,16 @@ export function IngestionReview({ snap }: { snap: Snapshot }) {
       {morph && <ReviewWaiting leaving />}
       <ScreenTitle title="Review accepted files" help="A last look at what goes to Context. The knowledge build runs by itself. This is not SOW approval." />
       <Kpis label="Review summary" items={[
-        { value: parsed ? ingested.length - unreadable.length : 0, label: 'Accepted & read', tone: parsed ? 'ok' : undefined },
+        { value: read.length, label: 'Accepted & read', tone: read.length ? 'ok' : undefined },
         { value: excluded + rejected.length, label: 'Excluded' },
-        { value: unreadable.length + (parseFailed ? 1 : 0), label: 'Cannot be read', tone: unreadable.length || parseFailed ? 'err' : undefined },
+        { value: unreadable.length, label: 'Cannot be read', tone: unreadable.length ? 'err' : undefined },
       ]} />
       {!ingested.length ? <p className="dc-none"><Icon name="tb-clipboard-check" size={16} />No files handed on yet. Start ingestion in Standardize.</p> : (
         <ul className="dc-list" aria-label="Accepted files">
           {ingested.map(({ u, v }) => (
             <li key={u.id}><StatusMark className="rb-sm" size={16} color="var(--accent)" doneColor="var(--ok)" errorColor="var(--err)"
-                status={v.state === 'failed' || parseFailed ? 'failed' : parsed ? 'done' : 'running'} /><div><strong className="dc-name">{u.name}</strong>
-              <span className="muted xs">{[v.reason, ...v.facts].join(' · ')} · Extraction: {parseText}</span></div>
+                status={v.state === 'failed' ? 'failed' : v.state === 'checking' ? 'running' : 'done'} /><div><strong className="dc-name">{u.name}</strong>
+              <span className="muted xs">{[v.reason, ...v.facts].join(' · ')} · Extraction: {parseText(v)}</span></div>
               <VerdictPill v={v} /></li>
           ))}
         </ul>
