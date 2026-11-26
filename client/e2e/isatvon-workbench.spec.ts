@@ -238,10 +238,12 @@ test("e8_7_t06 columns come from metadata only: a row key 'hacked_col' makes no 
   const hacked = sub(1, 1, { hacked_col: "pwned" });
   (hacked.sub_skill as Record<string, unknown>).hacked_col = "pwned";
   await open(page, baseURL!, tree([macro(1, [hacked])]));
+  // Positive first: the grid must be fully rendered (headers and rows) before a "nothing extra appeared" check
+  // can mean anything. Asserting the negatives against a half-rendered grid passes or times out by luck under load.
+  await expect(page.getByRole("columnheader", { name: "Max Iterations" })).toBeVisible();
   await expect(grid(page).getByText("Step 1", { exact: true })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: /hacked/i })).toHaveCount(0);
   await expect(page.getByText("pwned")).toHaveCount(0);
-  await expect(page.getByRole("columnheader", { name: "Max Iterations" })).toBeVisible();
 });
 
 test("e8_7_t07 XSS in a cell is rendered literally", async ({ page, baseURL }) => {

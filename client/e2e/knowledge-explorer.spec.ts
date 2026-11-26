@@ -219,12 +219,30 @@ test("e5_5_t05 read-only: no connect, no delete, no mutation request", async ({
   const edges = page.locator(".react-flow__edge");
   await expect(edges).toHaveCount(1);
   const [a, b] = [canvasNodes(page).nth(0), canvasNodes(page).nth(1)];
+  // react-flow animates nodes into place: drag only once both positions have stopped moving, or the
+  // coordinates are stale by the time the pointer gets there (flaky under CI contention).
+  const box = async (n: typeof a) => JSON.stringify(await n.boundingBox());
+  await expect
+    .poll(async () => {
+      const before = [await box(a), await box(b)].join("|");
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      return before === [await box(a), await box(b)].join("|");
+    })
+    .toBe(true);
   const from = (await a.boundingBox())!;
   const to = (await b.boundingBox())!;
+  // A connection attempt needs intermediate pointer moves to register; one jump can miss the handle entirely.
   await page.mouse.move(from.x + from.width, from.y + from.height / 2);
   await page.mouse.down();
-  await page.mouse.move(to.x, to.y + to.height / 2);
+  await page.mouse.move(to.x, to.y + to.height / 2, { steps: 8 });
   await page.mouse.up();
+  // let the drag finish being processed before asserting that it changed nothing
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await expect(edges).toHaveCount(1);
   await a.click();
   await page.keyboard.press("Delete");
   await page.keyboard.press("Backspace");
@@ -232,7 +250,7 @@ test("e5_5_t05 read-only: no connect, no delete, no mutation request", async ({
   await expect(page.locator(".ant-drawer-open")).toHaveCount(0);
   await a.dblclick({ force: true });
   await expect(canvasNodes(page)).toHaveCount(2);
-  expect(await edges.count()).toBe(1);
+  await expect(edges).toHaveCount(1);
   expect(mutations(requests)).toEqual([]);
 });
 
