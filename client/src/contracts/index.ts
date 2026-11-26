@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:e005690645eb768086f8598edb927b7b95047ac3326cac329deb079386ae58f6
+// source-sha256:9eda9a3375e1daf4780036236673febbe8dd5665c1350d8e7220a0dc191d1684
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -3458,6 +3458,8 @@ export interface SowVersionSummary {
   error_reason?: string | null;
   author?: string | null;
   created_at: string;
+  approved_by?: string | null;
+  approved_at?: string | null;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -3481,6 +3483,8 @@ export interface SowVersionDetail {
   error_reason?: string | null;
   author?: string | null;
   created_at: string;
+  approved_by?: string | null;
+  approved_at?: string | null;
   content_tiptap?: TipTapNode | null;
   structured?: {
     [k: string]: unknown | undefined;

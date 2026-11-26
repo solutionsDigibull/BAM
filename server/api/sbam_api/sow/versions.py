@@ -77,6 +77,11 @@ def _numbers(session: Session, user: CurrentUser, project_id: uuid.UUID) -> dict
     return {r.id: r.version for r in rows}
 
 
+def _aware(when: datetime | None) -> datetime | None:
+    """Aware UTC, as the approval response gives it (SQLite, in tests, drops the zone)."""
+    return when if when is None or when.tzinfo else when.replace(tzinfo=UTC)
+
+
 def summary(row: SowVersion, numbers: dict[uuid.UUID, int]) -> SowVersionSummary:
     return SowVersionSummary(
         id=row.id,
@@ -89,6 +94,8 @@ def summary(row: SowVersion, numbers: dict[uuid.UUID, int]) -> SowVersionSummary
         error_reason=row.error_reason,
         author=row.created_by if row.source == SowSource.EDITED.value else None,
         created_at=row.created_at,
+        approved_by=row.approved_by if row.approved_at is not None else None,
+        approved_at=_aware(row.approved_at),
     )
 
 

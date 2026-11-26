@@ -8,7 +8,7 @@ import { Alert, Button, Descriptions, Input, Modal, Table, Tag, Typography } fro
 import { useState } from "react";
 
 import { ApiErrorState, HashChip, LoadingState } from "@/components/ui-kit";
-import type { SowApproval, SowImpact, SowImpactSubSkill } from "@/contracts";
+import type { SowApproval, SowImpact, SowImpactSubSkill, SowVersionSummary } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import { MAX_REASON, NO_REBUILD, STALE_TITLE, impactSummary, reasonProblem } from "./sow-api";
@@ -235,6 +235,20 @@ export function StaleApprovalModal({
       />
     </Modal>
   );
+}
+
+/** The approval a version carries (#1200), so who approved it and when shows after a reload too, and for an
+ *  approval made elsewhere. Null for a version nobody has approved. */
+export function approvalOf(version: SowVersionSummary | undefined): SowApproval | null {
+  if (!version?.approved_at) return null;
+  return {
+    version: version.version,
+    status: version.status,
+    is_locked: true,
+    approved_at: version.approved_at,
+    approved_by: version.approved_by ?? "",
+    sha256: version.sha256 ?? "",
+  };
 }
 
 /** Who approved, when and which content, from the approval the API answered. */

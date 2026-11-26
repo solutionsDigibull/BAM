@@ -87,6 +87,7 @@ import {
   ImpactPanel,
   NewVersionModal,
   StaleApprovalModal,
+  approvalOf,
 } from "./sow-approve";
 import { type StoredDraft, clearDraft, readDraft, writeDraft } from "./sow-draft";
 import type { CiteClick } from "./sow-editor";
@@ -476,7 +477,9 @@ export function SowScreen({
   const editable = Boolean(version) && isCurrent && !locked && !failed && !generating;
   const latestNumber = newest(items)?.version ?? current.version;
   const approveReason = approveBlocked(version, latestNumber, generating);
-  const shownApproval = approval && approval.version === shownVersion ? approval : null;
+  // The approval just made here, else the one the version carries (after a reload, or made elsewhere: #1200).
+  const shownApproval =
+    approval && approval.version === shownVersion ? approval : approvalOf(version);
 
   const regenerateButton = (
     <Button

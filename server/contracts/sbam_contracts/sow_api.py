@@ -113,6 +113,8 @@ class SowVersionSummary(_Dto):
     error_reason: str | None = None
     author: str | None = None  # the FDE who saved it; None for SBAM's generations
     created_at: datetime
+    approved_by: str | None = None  # the FDE who approved it (#1200); None until approved
+    approved_at: datetime | None = None
 
 
 class SowVersionList(_Dto):
