@@ -320,18 +320,6 @@ export interface Snapshot {
   persist: Persist
 }
 
-export const AUTOMATIONS = [
-  'UNSTRUCTURED_TO_SOW_LLM',
-  'SOW_TO_EXCEL_MCP',
-  'EXCEL_TO_JSON_AST',
-  'JSON_TO_PYTHON_JINJA2',
-  'HITL_APPROVAL',
-  'CAD_STEP_TOLERANCE_EXTRACTOR',
-  'PCBA_COSTING_ENGINE',
-  'ISATVON_LOOPY_ROUTER',
-  'DYNAMIC_CONTEXT_VERIFIER',
-] as const
-
 // These mirror the backend's rules (sbam_api/ingest/rules.py): the server decides, the UI only avoids a refused pick.
 /** The backend refused a retry with 409: the document is no longer failed (it already recovered). */
 export class RetryConflict extends Error {}
@@ -348,7 +336,3 @@ export const chunkCount = (size: number) => Math.max(1, Math.ceil(size / CHUNK_B
 /** BuLL*Sav = Digibull Security AntiVirus Engine, the 1.1 scan gate. The scan engine behind it is ClamAV (clamd) in production. */
 export const AV_NAME = 'BuLL*Sav'
 export const AV_VENDOR = 'Digibull Security AntiVirus Engine (ClamAV Core)'
-
-/** Repel = Behavioral Payload & Heuristic Evasion Testing Engine running alongside ClamAV. */
-export const REPEL_NAME = 'Repel Evasion Shield'
-export const REPEL_VENDOR = 'Repel Behavioral Payload & Prompt Defense'

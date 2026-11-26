@@ -121,8 +121,6 @@ export const UploadProgress = ({ done, total }: { done: number; total: number })
   <span className="up-progress"><span>{done} of {total} uploaded</span>
     <progress max={total} value={done} aria-label={`${done} of ${total} files uploaded`} /></span>
 )
-/** Short reason for a failed / skipped row, for the chat summary: "Failed - unsupported type" → "unsupported type". */
-const shortReason = (r: UpRow) => (r.reason ?? 'not added').replace(/^(Failed|Skipped|Filtered out) - /, '')
 
 export type Phase = 'Empty' | 'Dragging' | 'Files added' | 'Ready'
 export function phaseOf(rows: UpRow[], drag: boolean): Phase {
@@ -213,55 +211,6 @@ function UploadModal({ mode, open, onClose }: { mode: AddMode; open: boolean; on
       <p className="muted xs">Allowed file types: {mode === 'zip' ? 'ZIP archives' : HELPER}</p>
     </Dialog>
   )
-}
-
-// ---- middle pane: drop zone + the assistant's state messages ---------------------------------------------------
-export function UploadDropZone({ snap }: { snap: Snapshot }) {
-  const drag = useDragging()
-  const closed = !snap.steps[0]!.editable
-  return <>
-    <div className={`up-drop ${drag && !closed ? 'on' : ''}`} role="button" tabIndex={closed ? -1 : 0} aria-disabled={closed || undefined}
-      aria-label="Drop more files here or browse" {...dropTarget(closed)}
-      onClick={() => { if (!closed) openPicker('files') }} onKeyDown={e => { if (!closed && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openPicker('files') } }}>
-      <Icon name="cloud-up" size={20} />
-      <strong>{drag && !closed ? 'Release to add files' : 'Drop more files here or browse'}</strong>
-      <span className="muted xs">Resumable upload</span>
-    </div>
-    <p className="muted xs up-hint">Add files on the left or continue the conversation.</p>
-  </>
-}
-
-/** The readiness summary once every added file is uploaded and checked. `key` is the upload result only
- *  (added:failed): AssistantPane posts `text` once per key (round 3, #3), never because the stage changed.
- *  `live` is not posted: the newest summary message renders it from current state (round 4), so the review count
- *  (`useReviewFiles` in Standardize.tsx) is always current and the tail shows only while Upload is the active stage. */
-export function uploadSummary(all: UpRow[], review: number, uploadActive = true): { key: string; text: string; live: string } | null {
-  const rows = all.filter(isAdded)
-  if (!rows.length || rows.some(r => r.state === 'uploading' || r.state === 'checking')) return null
-  const { totalFiles: n } = fileCounts(all)
-  const failed = all.filter(r => r.state === 'failed')
-  const list = (rs: UpRow[]) => rs.map(r => `${r.name} (${shortReason(r)})`).join(', ')
-  const text = `${plural(n, 'file')} added (see files panel)`
-    + (failed.length ? `; ${failed.length} couldn't be added: ${list(failed)}` : '') + '.'
-  const live = [review ? `${plural(review, 'file')} ${review === 1 ? 'needs' : 'need'} review before parse.` : '',
-    uploadActive ? 'Continue when you are ready. Have more source files? Drop them here.' : ''].filter(Boolean).join(' ')
-  return { key: `${n}:${failed.length}`, text, live }
-}
-
-/** Live lines under the thread: the empty prompt and the in-flight counter. The finished summary is a thread message. */
-export function UploadMessages({ snap }: { snap: Snapshot }) {
-  const all = useUploadRows(snap)
-  const rows = all.filter(isAdded)
-  const drag = useDragging()
-  const objective = useUi(s => (s.fdeGoals ?? '').trim())
-  const phase = phaseOf(all, drag)
-  const { totalFiles: n, uploadedCount } = fileCounts(all), s = n === 1 ? '' : 's'
-  const msgs: string[] = []
-  if (!n) msgs.push(phase === 'Dragging' ? 'The first files go on the left. You can add more files here at any time.'
-    : 'Add your first files with + Add files on the left. What would you like this RFQ pack to help you do?')
-  else if (rows.some(r => r.state === 'uploading' || r.state === 'checking'))
-    msgs.push(`${uploadedCount < n ? `${uploadedCount} of ${n} uploaded` : `${n} file${s} uploaded; checking them`}.${objective ? '' : ' Tell me what you want to prepare from this pack.'}`)
-  return <>{msgs.map(m => <div key={m} className="as-msg as-bot" role="status">{m}</div>)}</>
 }
 
 // ---- right pane: instructions, results, lanes, quota ---------------------------------------------------------

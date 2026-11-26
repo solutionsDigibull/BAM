@@ -59,9 +59,6 @@ export async function download(path: string, fallback: string): Promise<string> 
 export const versionsUrl = (type: MasterType, id: string) =>
   `${entriesResource(type)}/${id}/versions`;
 
-/** The payload field holding the `Status: <value>` fragment (TD §7.3.1). */
-export const statusField = (type: MasterType) => (type === "ORGANIZATION" ? "misc_audit" : "misc");
-
 // Mirrors sbam_contracts.masters.extract_status: only a trailing `Status: X` counts.
 const TRAILING_STATUS = /(^|[\s;])Status:\s*\S+?\.?\s*$/i;
 const title = (s: MasterStatus) => s[0] + s.slice(1).toLowerCase();

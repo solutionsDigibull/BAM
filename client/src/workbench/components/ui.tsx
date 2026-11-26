@@ -259,22 +259,6 @@ export function Pane({ title, kicker, actions, footer, children, className, id }
   )
 }
 
-/** One compact summary card (Ingestion screens): icon, title, one line of live counts, optional link row. */
-export function OverviewCard({ icon, title, line, tone, link }: {
-  icon: string; title: string; line: ReactNode; tone?: 'warn' | 'err' | 'ok'; link?: { label: string; action: string; onClick: () => void }
-}) {
-  return (
-    <section className={`ing-ov ${tone ? `tone-${tone}` : ''}`} aria-live="polite">
-      <div className="ing-ov-main">
-        <Icon name={icon} size={16} />
-        <div><h3>{title}</h3><p className="muted xs">{line}</p></div>
-      </div>
-      {link && <div className="ing-ov-link"><span className="sm">{link.label}</span>
-        <button className="link sm" onClick={link.onClick}>{link.action}<Icon name="chevron" size={12} /></button></div>}
-    </section>
-  )
-}
-
 /** v3 stat tiles: live values only (never fixed wireframe numbers). `tone` pairs with the label text, never colour alone. */
 export function Kpis({ items, label }: { items: { value: ReactNode; label: string; tone?: 'ok' | 'warn' | 'err' }[]; label: string }) {
   return (
@@ -545,36 +529,4 @@ export interface ActionStep {
   /** Renders the step as the shared BAM action button; `successKey` is its confirmed result. */
   action?: BamAction
   successKey?: unknown
-}
-
-export function ActionSteps({ steps, label }: { steps: ActionStep[]; label: string }) {
-  const ids = useId()
-  return (
-    <ol className="action-steps" aria-label={label}>
-      {steps.map((s, i) => {
-        const noteId = `${ids}-${s.key}`
-        const disabled = !!s.reason || !!s.busy || s.state === 'locked' || s.state === 'running' || (s.state === 'done' && !s.repeatable)
-        const primary = s.state === 'ready' || (s.state === 'failed' && !s.reason)
-        return (
-          <li key={s.key} className={`as as-${s.state}`}>
-            <div className="as-head">
-              <span className="as-num" aria-hidden>
-                {s.state === 'done' ? <Icon name="check" size={13} /> : s.state === 'running' ? <Icon name="spinner" size={13} spin /> : s.state === 'failed' ? <Icon name="x" size={13} /> : i + 1}
-              </span>
-              <span className="as-state">{s.stateText}</span>
-              {i < steps.length - 1 && <span className="as-line" aria-hidden />}
-            </div>
-            {s.action ? <BamActionButton action={s.action} className="as-btn" aria-describedby={noteId} busy={s.busy || s.state === 'running'}
-                blocked={disabled && s.state !== 'running' && !s.busy} successKey={s.successKey} onClick={s.onClick}>{s.label}</BamActionButton>
-              : <button className={`btn ${primary ? 'btn-primary' : 'btn-secondary'} as-btn`} aria-disabled={disabled || undefined} aria-describedby={noteId}
-              onClick={() => { if (!disabled) s.onClick() }}>
-              {s.busy ? <Icon name="spinner" spin /> : <Icon name={s.icon} />}{s.label}
-            </button>}
-            <p className="as-note" id={noteId}>{s.reason ? <><Icon name="lock" size={12} />{s.reason}</> : s.hint}</p>
-            <span className="as-cap">{s.caption}</span>
-          </li>
-        )
-      })}
-    </ol>
-  )
 }
