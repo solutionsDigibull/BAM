@@ -91,9 +91,6 @@ export function toast(text: string, tone: 'info' | 'success' | 'error' = 'info',
   if (tone === 'error') console.error(text)
 }
 
-export const openSettings = () => setUi({ settingsOpen: true })
-export const closeSettings = () => setUi({ settingsOpen: false })
-
 export function setUi(patch: Partial<Ui> | ((s: Ui) => Partial<Ui>)) {
   state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }
   try {

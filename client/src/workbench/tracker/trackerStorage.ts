@@ -2,8 +2,6 @@ import { SUBTASKS, TRACKER_STATUSES, initialStatuses, type Statuses, type Tracke
 
 /** Namespace for the 16-screen structure. */
 export const TRACKER_KEY = 'bullm-bam.tracker16.v1'
-/** The old 21-subtask data. Never read, migrated, overwritten or deleted. */
-export const LEGACY_TRACKER_KEY = 'bullm-bam.tracker.v1'
 const VERSION = 1
 
 export interface LoadResult {

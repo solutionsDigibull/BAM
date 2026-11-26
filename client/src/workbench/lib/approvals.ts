@@ -15,7 +15,6 @@ export function approve(patch: StepApprovals) {
   try { localStorage.setItem(KEY, JSON.stringify(state)) } catch { /* storage blocked */ }
   subs.forEach(f => f())
 }
-export const getApprovals = () => state
 export const useApprovals = () => useSyncExternalStore(cb => { subs.add(cb); return () => { subs.delete(cb) } }, () => state)
 
 /** What Template's Approve vouches for: this run's manifest version and names (a code save keeps it; a manifest edit or a new run does not). */

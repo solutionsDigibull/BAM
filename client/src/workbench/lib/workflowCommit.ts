@@ -15,19 +15,11 @@ export const CHECK_LABEL: Record<string, string> = {
 }
 export const checkLabel = (name: string): string => CHECK_LABEL[name] ?? name
 
-export const STATE_LABEL: Record<CommitStatus['state'], string> = {
-  NOT_COMMITTED: 'Not committed',
-  COMMITTING: 'Committing',
-  COMMITTED: 'Committed to Staging',
-}
-export const stateTone = (s: CommitStatus['state']): Tone => (s === 'COMMITTED' ? 'ok' : s === 'COMMITTING' ? 'warn' : 'muted')
-
 export const STAGING_LABEL: Record<StagingStartResult['status'], string> = {
   STARTED: 'Running in Staging',
   PENDING_RUNTIME: 'Waiting for the Staging runtime',
   FAILED: 'Staging could not start it',
 }
-export const stagingTone = (s: StagingStartResult['status']): Tone => (s === 'STARTED' ? 'ok' : s === 'FAILED' ? 'err' : 'warn')
 
 const code = (e: unknown): number | undefined => (e as { statusCode?: number } | null | undefined)?.statusCode
 export const isForbidden = (e: unknown): boolean => code(e) === 403

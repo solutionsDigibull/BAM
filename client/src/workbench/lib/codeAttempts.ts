@@ -8,8 +8,6 @@ import type { CodeAttemptList, CodeAttemptSummary, CodeDiff, CodeFileView, LineR
 export { isForbidden } from './workflowCode'
 export { problemText } from './workflowBuilds'
 
-export const MAX_ATTEMPT = 2 // sbam_contracts.build.MAX_CORRECTIONS: attempts 0, 1 and 2
-
 /** What attempt `n` is, in the words an FDE uses. */
 export const attemptLabel = (n: number): string => (n === 0 ? 'First generation' : `Correction ${n}`)
 
