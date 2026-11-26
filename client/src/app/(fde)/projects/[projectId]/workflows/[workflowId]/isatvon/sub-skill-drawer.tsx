@@ -398,7 +398,7 @@ function History({
     <List
       data-testid="drawer-history"
       locale={{ emptyText: "No edits yet: this is the extracted Sub-Skill." }}
-      dataSource={[...edits].reverse()}
+      dataSource={edits.toReversed()}
       renderItem={(e) => (
         <List.Item>
           <Flex vertical>

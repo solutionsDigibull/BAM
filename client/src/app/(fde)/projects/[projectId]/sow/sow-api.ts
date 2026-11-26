@@ -63,7 +63,7 @@ export const tiptapBytes = (doc: unknown): number =>
 
 /** The newest version: the API sorts newest first, but never trust an order you can check. */
 export const newest = (items: SowVersionSummary[] | undefined): SowVersionSummary | undefined =>
-  [...(items ?? [])].sort((a, b) => b.version - a.version)[0];
+  (items ?? []).toSorted((a, b) => b.version - a.version)[0];
 
 export const newKey = (): string => crypto.randomUUID();
 

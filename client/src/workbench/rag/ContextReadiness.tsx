@@ -12,7 +12,7 @@ import { Banner, Copy, Empty, ErrorState, Icon, Kpis, Pane, Section, Skeleton, S
 
 type Failure = { statusCode?: number; problem?: { detail?: string }; message?: string }
 
-const newest = (versions: KnowledgeVersionSummary[]) => [...versions].sort((a, b) => b.version - a.version)[0]
+const newest = (versions: KnowledgeVersionSummary[]) => versions.toSorted((a, b) => b.version - a.version)[0]
 
 // COVERED and CHUNKS_ONLY once the bundle exists (okf.CoverageStatus), ADDED before it (knowledge.SourceStatus): only FAILED is not covered.
 const isCovered = (status: string) => status !== 'FAILED'

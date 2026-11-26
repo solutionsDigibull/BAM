@@ -25,7 +25,7 @@ export const NO_WORKFLOW =
 export const currentWorkflow = (
   items: WorkflowSummary[] | undefined,
 ): WorkflowSummary | undefined =>
-  [...(items ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  (items ?? []).toSorted((a, b) => b.created_at.localeCompare(a.created_at))[0];
 
 function Grid({ projectId }: { projectId: string }) {
   const list = useCustom<{ items: WorkflowSummary[] }, ApiError>({

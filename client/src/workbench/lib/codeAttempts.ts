@@ -14,7 +14,7 @@ export const MAX_ATTEMPT = 2 // sbam_contracts.build.MAX_CORRECTIONS: attempts 0
 export const attemptLabel = (n: number): string => (n === 0 ? 'First generation' : `Correction ${n}`)
 
 /** The attempts newest first, for the list (the server answers them in order 0..2). */
-export const newestFirst = (items: CodeAttemptSummary[]): CodeAttemptSummary[] => [...items].sort((a, b) => b.attempt - a.attempt)
+export const newestFirst = (items: CodeAttemptSummary[]): CodeAttemptSummary[] => items.toSorted((a, b) => b.attempt - a.attempt)
 
 /** A line is inside a generated-body slot when a range of `slots` holds it; every other line is protected template code. */
 export const inSlot = (n: number, slots: LineRange[]): boolean => slots.some(r => n >= r.start && n <= r.end)

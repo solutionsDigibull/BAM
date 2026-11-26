@@ -251,7 +251,7 @@ function layout(graph: RagState['graphData']): { all: Laid[]; root: Laid; edges:
   if (!graph || !graph.nodes.length) return { all: [], root: NO_ROOT, edges: [] }
   const deg = new Map<string, number>()
   for (const e of graph.edges) for (const id of [e.source, e.target]) deg.set(id, (deg.get(id) ?? 0) + 1)
-  const rootId = [...graph.nodes].sort((a, b) => (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0))[0]?.id
+  const rootId = graph.nodes.toSorted((a, b) => (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0))[0]?.id
   const ring = graph.nodes.filter(n => n.id !== rootId).sort((a, b) => a.type.localeCompare(b.type))
   const R = Math.max(220, ring.length * 14)
   const kind = (t: string) => KIND_OF[t.toLowerCase()] ?? 'document'

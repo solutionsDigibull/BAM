@@ -96,7 +96,7 @@ export function RolesDialog({
     user.portal_roles.filter((r) => r !== "super-admin"),
   );
   const { patch, error, pending } = usePatchUser(user);
-  const unchanged = [...roles].sort().join() === [...user.portal_roles].sort().join();
+  const unchanged = roles.toSorted().join() === user.portal_roles.toSorted().join();
 
   const save = async () => {
     const saved = await patch({ roles: roles as NonNullable<UserPatch["roles"]> });

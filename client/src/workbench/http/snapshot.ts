@@ -100,7 +100,7 @@ export function sowOf(o: SowOverview | undefined, state: ProjectPipelineState): 
 /** From SOW approval on, SBAM makes (or has made) the Workflow. */
 const HAS_WORKFLOW: ReadonlySet<ProjectPipelineState> = new Set(["SOW_APPROVED", "WORKFLOW_CREATED"]);
 const newest = (items: WorkflowSummary[]): WorkflowSummary | undefined =>
-  [...items].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  items.toSorted((a, b) => b.created_at.localeCompare(a.created_at))[0];
 
 const graphs = new Map<string, KnowledgeGraph>();
 const GRAPH_PAGE = 500;
@@ -129,7 +129,7 @@ async function graphOf(projectId: string, kv: KnowledgeVersionSummary): Promise<
 }
 
 const latest = (versions: KnowledgeVersionSummary[]): KnowledgeVersionSummary | undefined =>
-  [...versions].sort((a, b) => b.version - a.version)[0];
+  versions.toSorted((a, b) => b.version - a.version)[0];
 
 const stage = (key: string, label: string, status: RunStatus, error?: string): Stage => ({ key, label, status, error });
 

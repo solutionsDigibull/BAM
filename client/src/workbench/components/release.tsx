@@ -48,7 +48,7 @@ const KIND_TEXT: Record<VersionEntry['kind'], string> = { draft: 'Draft', certif
 const KIND_PILL: Record<VersionEntry['kind'], Parameters<typeof StatusPill>[0]['status']> = { draft: 'needs_review', certified: 'pass', frozen: 'done', deployed: 'succeeded' }
 
 export function VersionHistory({ snap, limit }: { snap: Snapshot; limit?: number }) {
-  const rows = [...snap.versions].reverse().slice(0, limit)
+  const rows = snap.versions.toReversed().slice(0, limit)
   const current = snap.workflow?.manifest?.hash
   if (!rows.length) return <p className="muted sm">No manifest versions yet. The first draft is written when the Template checks A–C pass.</p>
   return (

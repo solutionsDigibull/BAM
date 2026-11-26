@@ -105,7 +105,7 @@ export const NEUTRAL = "#8c8c8c"; // beyond the palette, and for the catch-all t
 
 export function typeColors(types: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
-  [...types].sort().forEach((t, i) => {
+  types.toSorted().forEach((t, i) => {
     out[t] = t.toLowerCase() === "entity" || i >= PALETTE.length ? NEUTRAL : (PALETTE[i] as string);
   });
   return out;

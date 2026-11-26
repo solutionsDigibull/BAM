@@ -25,7 +25,7 @@ export function severityTone(s?: Level | null): Tone {
 }
 
 export const sortBySeverity = <T extends { severity?: Level | null }>(items: readonly T[]): T[] =>
-  [...items].sort((a, b) => rank(a.severity) - rank(b.severity))
+  items.toSorted((a, b) => rank(a.severity) - rank(b.severity))
 
 /** How many findings of each severity, zero ones left out. */
 export function severityCounts(items: readonly { severity?: Level | null }[]): { severity: Level; count: number }[] {

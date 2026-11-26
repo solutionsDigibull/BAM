@@ -354,7 +354,7 @@ function ScanActivity({ events }: { events: ScanEvent[] }) {
       <header className="rag-card-head"><h3 id="scan-act-title">Scan activity</h3></header>
       {!events.length ? <p className="muted sm">No scan events yet.</p> : (
         <ul className="scan-log">
-          {[...events].sort((a, b) => b.at.localeCompare(a.at)).map(e => {
+          {events.toSorted((a, b) => b.at.localeCompare(a.at)).map(e => {
             const k = EVENT[e.kind]
             return (
               <li key={e.id} className={k.tone}>

@@ -76,4 +76,4 @@ export function certification(snap: Snapshot): Certification {
 
 /** The latest certified (or frozen) manifest, the baseline for release comparisons. */
 export const certifiedBaseline = (snap: Snapshot): VersionEntry | undefined =>
-  [...snap.versions].reverse().find(v => v.kind === 'certified' || v.kind === 'frozen')
+  snap.versions.findLast(v => v.kind === 'certified' || v.kind === 'frozen')

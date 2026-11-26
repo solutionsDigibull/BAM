@@ -33,7 +33,7 @@ export const canDownload = (v: KnowledgeVersionSummary | undefined): boolean =>
 export const latest = (
   versions: KnowledgeVersionSummary[] | null | undefined,
 ): KnowledgeVersionSummary | undefined =>
-  [...(versions ?? [])].sort((a, b) => b.version - a.version)[0];
+  (versions ?? []).toSorted((a, b) => b.version - a.version)[0];
 
 const REBUILD_MESSAGES: Record<string, string> = {
   KNOWLEDGE_BUILDING: "Knowledge is already building.",
