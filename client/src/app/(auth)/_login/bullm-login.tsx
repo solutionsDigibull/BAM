@@ -13,7 +13,11 @@ const ERRORS: Record<string, string> = {
   WrongPortal: "This account cannot use this portal. Sign in through the portal for your role.",
   NoRole: "This account has no SBAM role. Ask your Admin for access.",
   Configuration: "Sign-in is unavailable, try again later.", // Keycloak unreachable
+  UsernameRequired: "Username or email is required.", // the server's check, when the form was sent without JS
 };
+
+// BUG-01 (#1109): Keycloak is never asked for an empty username.
+const USERNAME_REQUIRED = "Username or email is required";
 
 // Development sign-in per portal (SBAM_DEV_AUTH=1, Keycloak off).
 const PORTALS = {
@@ -70,8 +74,9 @@ const Arrow = ({ dir }: { dir: "left" | "right" }) => (
 
 /**
  * The Admin and FDE sign-in, in the BuLLM look (#719, #785). The password is never typed here: "Sign in" goes to Keycloak, which asks for
- * it on its own page. A username or email typed here only travels to Keycloak as a hint, so its form arrives
- * filled in; Keycloak accepts either, so nothing is validated here.
+ * it on its own page. A username or email typed here travels to Keycloak as a hint, so its form arrives filled in.
+ * Keycloak accepts either, so its format is not checked here; it must not be empty (#1109): an empty field shows
+ * an inline error and nothing is sent.
  */
 export function BullmLogin({
   portal,
@@ -90,6 +95,8 @@ export function BullmLogin({
   callbackUrl?: string;
 }) {
   const [username, setUsername] = useState("");
+  const [missing, setMissing] = useState(false);
+  const usernameRef = useRef<HTMLInputElement>(null);
   const { dev, other, panel } = PORTALS[portal];
 
   return (
@@ -122,7 +129,17 @@ export function BullmLogin({
           )}
 
           {keycloak && (
-            <form className="login-form" action={keycloakSignIn} noValidate>
+            <form
+              className="login-form"
+              action={keycloakSignIn}
+              noValidate
+              onSubmit={(e) => {
+                if (username.trim()) return;
+                e.preventDefault(); // nothing goes to Keycloak
+                setMissing(true);
+                usernameRef.current?.focus();
+              }}
+            >
               <input type="hidden" name="portal" value={portal} />
               {callbackUrl && <input type="hidden" name="callbackUrl" value={callbackUrl} />}
               <div className="login-field">
@@ -134,10 +151,24 @@ export function BullmLogin({
                   autoComplete="username"
                   placeholder="you@company.com or username"
                   autoFocus
+                  ref={usernameRef}
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  aria-describedby="login-pw-note"
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    setMissing(false);
+                  }}
+                  aria-required="true"
+                  aria-invalid={missing || undefined}
+                  aria-describedby={
+                    missing ? "login-username-error login-pw-note" : "login-pw-note"
+                  }
                 />
+                {missing && (
+                  <p id="login-username-error" className="login-err" role="alert">
+                    <Alert />
+                    {USERNAME_REQUIRED}
+                  </p>
+                )}
                 <p id="login-pw-note" className="login-hint">
                   You enter your password on the next secure step.
                 </p>

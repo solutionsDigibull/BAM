@@ -30,9 +30,16 @@ export async function keycloakSignIn(formData: FormData) {
   // the admin portal goes through "/" (src/proxy.ts picks tenants vs projects by role) and the FDE
   // portal straight to its projects.
   const callback = safeCallback(String(formData.get("callbackUrl") ?? ""), portal);
-  // A username or email typed on the login card only travels to Keycloak as a hint, so its form arrives filled in.
-  // It is checked here too (the client does not validate it) and is never logged or stored.
-  const hint = loginHint(formData.get("username"));
+  // A username or email typed on the login card travels to Keycloak as a hint, so its form arrives filled in. It is
+  // checked here too and is never logged or stored. An empty one never reaches Keycloak (#1109): the card checks it,
+  // and this catches a form sent without JavaScript, back to the same portal with the same message.
+  const raw = formData.get("username");
+  if (typeof raw !== "string" || !raw.trim()) {
+    const back = new URLSearchParams({ error: "UsernameRequired" });
+    if (callback) back.set("callbackUrl", callback);
+    redirect(`/login-${portal}?${back.toString()}`);
+  }
+  const hint = loginHint(raw);
   // Keycloak down: Auth.js redirects to pages.error (the login card) with error=Configuration.
   await signIn(
     providerId(portal),

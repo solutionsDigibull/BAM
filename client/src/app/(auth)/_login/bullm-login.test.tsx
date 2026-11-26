@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../actions", () => ({ devSignIn: vi.fn(), keycloakSignIn: vi.fn() }));
 
+import { keycloakSignIn } from "../actions";
 import { BullmLogin } from "./bullm-login";
 
 afterEach(cleanup);
@@ -41,15 +42,15 @@ describe("the FDE login in the BuLLM look (#719)", () => {
     expect(screen.queryByText(/enter a valid/i)).toBeNull();
   });
 
-  test("test_719_an_email_and_an_empty_field_are_accepted_too_because_keycloak_asks_for_it", () => {
-    render(<BullmLogin portal="fde" enabled={false} keycloak />);
+  test("test_719_an_email_is_accepted_too", () => {
+    const { container } = render(<BullmLogin portal="fde" enabled={false} keycloak />);
     const input = screen.getByLabelText("Username or email") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "fde-a1@sbam.test" } });
-    expect(input.value).toBe("fde-a1@sbam.test");
-    fireEvent.change(input, { target: { value: "" } });
     fireEvent.submit(
       screen.getByRole("button", { name: "Sign in with Keycloak" }).closest("form")!,
     );
+    expect(input.value).toBe("fde-a1@sbam.test");
+    expect(container.querySelector('[aria-invalid="true"]')).toBeNull();
     expect(screen.queryByText(/enter a valid/i)).toBeNull();
   });
 
@@ -143,5 +144,66 @@ describe("the Admin login uses the same BuLLM login (#785)", () => {
       "Sign-in is unavailable, try again later.",
     );
     expect(screen.getByText("Reference: r-1")).toBeTruthy();
+  });
+});
+
+// BUG-01 / TC-06 (#1109): an empty username shows an inline error and nothing is sent to Keycloak.
+describe("a blank username is refused on the card (#1109)", () => {
+  afterEach(() => vi.mocked(keycloakSignIn).mockClear());
+
+  const submitForm = () =>
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Sign in with Keycloak" }).closest("form")!,
+    );
+
+  const submit = (portal: "fde" | "admin", value: string) => {
+    render(<BullmLogin portal={portal} enabled={false} keycloak />);
+    const input = screen.getByLabelText("Username or email") as HTMLInputElement;
+    fireEvent.change(input, { target: { value } });
+    submitForm();
+    return input;
+  };
+
+  // React runs a form action in a transition: give it a tick before saying it was not called.
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
+  test("test_1109_t01_an_empty_field_shows_the_error_and_sends_nothing", async () => {
+    const input = submit("fde", "");
+    await settle();
+    expect(keycloakSignIn).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Username or email is required");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toContain("login-username-error");
+    expect(document.activeElement).toBe(input);
+  });
+
+  test("test_1109_t02_a_whitespace_only_field_is_empty_too", async () => {
+    submit("fde", "   ");
+    await settle();
+    expect(keycloakSignIn).not.toHaveBeenCalled();
+    expect(screen.getByText("Username or email is required")).toBeTruthy();
+  });
+
+  test("test_1109_t03_typing_clears_the_error_and_a_username_is_sent", async () => {
+    const input = submit("fde", "");
+    fireEvent.change(input, { target: { value: "fde-a1" } });
+    expect(screen.queryByText("Username or email is required")).toBeNull();
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    submitForm();
+    await waitFor(() => expect(keycloakSignIn).toHaveBeenCalledTimes(1));
+    const sent = vi.mocked(keycloakSignIn).mock.calls[0]![0] as FormData;
+    expect(sent.get("username")).toBe("fde-a1");
+  });
+
+  test("test_1109_t05_the_admin_portal_refuses_an_empty_field_too", async () => {
+    submit("admin", "");
+    await settle();
+    expect(keycloakSignIn).not.toHaveBeenCalled();
+    expect(screen.getByText("Username or email is required")).toBeTruthy();
+  });
+
+  test("test_1109_the_server_message_shows_without_a_support_reference", () => {
+    render(<BullmLogin portal="fde" enabled={false} keycloak error="UsernameRequired" />);
+    expect(screen.getByRole("alert").textContent).toBe("Username or email is required.");
   });
 });
