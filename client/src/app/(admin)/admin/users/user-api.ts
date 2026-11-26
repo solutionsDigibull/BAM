@@ -24,6 +24,7 @@ export const EMPTY_MESSAGE = "Invite your first FDE";
 export const LAST_ADMIN_MESSAGE = "At least one active admin is required";
 export const STALE_USER_MESSAGE = "This user was changed by someone else";
 export const USER_EXISTS_MESSAGE = "A user with this email already exists.";
+export const PICK_A_ROLE_MESSAGE = "Pick at least one role.";
 
 // Mirrors the API's `Email` contract (RFC 5322 via email-validator, E2.8) for instant feedback; the API
 // stays authoritative and its 422 lands on the field. Unquoted local part (dot-atom), at most 64

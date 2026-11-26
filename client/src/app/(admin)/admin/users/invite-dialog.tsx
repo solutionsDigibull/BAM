@@ -8,7 +8,15 @@ import { ApiErrorState, useReturnFocus } from "@/components/ui-kit";
 import type { TenantUser, UserInvite } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
-import { INVITE, ROLES, USER_EXISTS_MESSAGE, isEmail, problemCode, statusOf } from "./user-api";
+import {
+  INVITE,
+  PICK_A_ROLE_MESSAGE,
+  ROLES,
+  USER_EXISTS_MESSAGE,
+  isEmail,
+  problemCode,
+  statusOf,
+} from "./user-api";
 
 /** Invite by email. Submit stays disabled until the form is valid, so a bad email is never sent. */
 export function InviteDialog({
@@ -91,7 +99,7 @@ export function InviteDialog({
         <Form.Item
           name="roles"
           label="Roles"
-          rules={[{ required: true, message: "Pick at least one role." }]}
+          rules={[{ required: true, message: PICK_A_ROLE_MESSAGE }]}
         >
           <Checkbox.Group options={ROLES.map((r) => ({ value: r.value, label: r.label }))} />
         </Form.Item>
