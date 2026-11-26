@@ -18,9 +18,10 @@ const subs = new Set<() => void>()
 const set = (p: Partial<DictateState>) => { state = { ...state, ...p }; subs.forEach(f => f()) }
 export const useDictate = () => useSyncExternalStore(cb => { subs.add(cb); return () => { subs.delete(cb) } }, () => state)
 
-// A microphone the browser already denies shows as blocked before the first press.
+// "Microphone blocked" shows only after a Dictate press fails (startMeter below), never before the first press, even when
+// the browser already denies the microphone (BUG-13, #1195). Allowing it later (site settings) clears a shown block.
 if (typeof navigator !== 'undefined') void navigator.permissions?.query({ name: 'microphone' as PermissionName })
-  .then(p => { const sync = () => set({ blocked: p.state === 'denied' }); sync(); p.onchange = sync }).catch(() => {})
+  .then(p => { p.onchange = () => { if (p.state !== 'denied') set({ blocked: false }) } }).catch(() => {})
 
 let current: DictationAdapter.Session | undefined
 /** Escape (and the stop button) end the listening session. */
