@@ -17,7 +17,7 @@ _HTTP_CODES = {
     401: (ErrorCode.UNAUTHENTICATED, "Sign in required"),
     403: (ErrorCode.FORBIDDEN, "Forbidden"),
     404: (ErrorCode.NOT_FOUND, "Not found"),
-    405: (ErrorCode.VALIDATION_ERROR, "Method not allowed"),
+    405: (ErrorCode.METHOD_NOT_ALLOWED, "Method not allowed"),  # #1168
     413: (ErrorCode.PAYLOAD_TOO_LARGE, "Request body too large"),
     415: (ErrorCode.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
     429: (ErrorCode.RATE_LIMITED, "Too many requests"),
@@ -91,7 +91,12 @@ async def _http_error(_: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, StarletteHTTPException):
         raise exc
     code, title = _HTTP_CODES.get(exc.status_code, (ErrorCode.VALIDATION_ERROR, "Bad request"))
-    return problem_response(ApiError(exc.status_code, code, title))
+    # A 405 must say which methods the route takes (RFC 9110 15.5.6); Starlette puts them in
+    # `Allow`, which this handler used to drop (#1168). No other header is passed on.
+    allow = (exc.headers or {}).get("Allow")
+    return problem_response(
+        ApiError(exc.status_code, code, title, headers={"Allow": allow} if allow else None)
+    )
 
 
 # What the server-side timeouts of `db.session.Timeouts` raise (A-30), by SQLSTATE. Anything else is
