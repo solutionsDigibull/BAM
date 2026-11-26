@@ -26,7 +26,9 @@ export function PageHead({
   return (
     <section className="page-head" aria-label={title}>
       <header className="ph-head">
-        <h1 className="ph-title">
+        {/* The kicker and title are two spans in a flex row, with the "·" drawn by CSS, so the computed name ran
+            together ("AdminUsers & Roles"). Name the heading explicitly (#1138); its text is unchanged. */}
+        <h1 className="ph-title" aria-label={`${kicker} ${title}`}>
           <span className="ph-kicker">{kicker}</span>
           <span className="ph-name">{title}</span>
         </h1>
