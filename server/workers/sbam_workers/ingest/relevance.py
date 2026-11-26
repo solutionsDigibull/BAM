@@ -62,7 +62,13 @@ from temporalio.common import RetryPolicy
 from sbam_workers import mirror
 from sbam_workers.knowledge import okf
 from sbam_workers.llm.client import ContextTooLarge, LlmClient, LlmRequestRejected, LlmResult
-from sbam_workers.llm.embed import EMBED_MODEL, SqlVectorCache, embed_cached
+from sbam_workers.llm.embed import (
+    EMBED_MODEL,
+    EmbedMeter,
+    SqlVectorCache,
+    embed_cached,
+    metered,
+)
 from sbam_workers.llm.reask import SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.llm.store import LlmScope, SqlCallStore
@@ -374,7 +380,10 @@ async def score_relevance(inp: StageRef) -> IdsResult:
     run = ScoreRun(info.workflow_id or "", info.activity_id, info.workflow_run_id or "")
     deps = _deps()
     if deps.method == "embedding":  # #1016; the workflow (and its history) is the same either way
-        scored = await score_by_embedding(deps, inp)
+        llm = deps.scorer
+        meter = EmbedMeter.of(llm, _scope(inp, run)) if isinstance(llm, LlmClient) else None
+        with metered(meter):  # #1124: embedding calls are budgeted and recorded
+            scored = await score_by_embedding(deps, inp)
     else:
         scored = await score_version(deps, inp, run)
     return IdsResult(ids=[inp.ref_id] if scored else [])

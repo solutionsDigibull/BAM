@@ -62,7 +62,7 @@ from sbam_workers.llm.client import (
     LlmRequestRejected,
     LlmTransportError,
 )
-from sbam_workers.llm.embed import SqlVectorCache, embed, embed_cached
+from sbam_workers.llm.embed import EmbedMeter, SqlVectorCache, embed, embed_cached, metered
 from sbam_workers.llm.reask import CODE_HINTS, SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.llm.store import LlmScope, SqlCallStore
@@ -366,4 +366,6 @@ async def generate_sow(inp: SowGenerateInput) -> IdResult:
         attempt=info.attempt,
     )
     ref = StageRef(**inp.model_dump(exclude={"hint", "fresh"}))
-    return IdResult(id=await generate_version(_deps(), ref, scope, hint=inp.hint, fresh=inp.fresh))
+    deps = _deps()
+    with metered(EmbedMeter.of(deps.llm, scope)):  # #1124: ranking embeddings are recorded
+        return IdResult(id=await generate_version(deps, ref, scope, hint=inp.hint, fresh=inp.fresh))
