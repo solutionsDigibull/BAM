@@ -49,7 +49,9 @@ def upgrade() -> None:
         ),
         sa.Column("row_version", sa.Integer(), nullable=False),
         sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
-        sa.CheckConstraint("row_version >= 1", name=op.f("ck_embedding_cache_row_version_positive")),
+        sa.CheckConstraint(
+            "row_version >= 1", name=op.f("ck_embedding_cache_row_version_positive")
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_embedding_cache")),
         sa.UniqueConstraint(
             "tenant_id",
