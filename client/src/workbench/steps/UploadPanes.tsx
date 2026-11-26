@@ -54,7 +54,8 @@ export const useDragging = () => useSyncExternalStore(cb => { dsubs.add(cb); ret
 /** Drop target props (left pane, middle drop zone). */
 export const dropTarget = (disabled?: boolean) => ({
   onDragOver: (e: React.DragEvent) => { if (!disabled) e.preventDefault() },
-  onDrop: (e: React.DragEvent) => { e.preventDefault(); if (!disabled) pickFiles(e.dataTransfer.files, 'drop') },
+  // #1189: a drop the upload modal inside this pane already took (it prevents the default) is not picked a second time.
+  onDrop: (e: React.DragEvent) => { if (e.isDefaultPrevented()) return; e.preventDefault(); if (!disabled) pickFiles(e.dataTransfer.files, 'drop') },
 })
 
 // ---- the one upload store view -------------------------------------------------------------------------------

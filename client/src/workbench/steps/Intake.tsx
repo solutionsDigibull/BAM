@@ -389,6 +389,29 @@ function scanRow(snap: Snapshot) {
   )
 }
 
+/** The refused files of a selection, by name with the reason (shown under Needs attention); a huge pick is summarised
+ *  after 50. System files (.DS_Store, Thumbs.db…) are filtered out silently and never listed (#1186). */
+export function refusedOf({ t, dupes }: Review): { name: string; reason: string }[] {
+  const named = [
+    ...dupes.map(f => ({ name: f.name, reason: 'Skipped - duplicate' })),
+    ...t.unsupported.map(f => ({ name: f.name, reason: `Unsupported type (${extOf(f.name)})` })),
+    ...t.empty.map(f => ({ name: f.name, reason: 'Empty file' })),
+    ...t.tooLarge.map(f => ({ name: f.name, reason: `Over ${MB(MAX_UPLOAD_BYTES)}` })),
+  ]
+  const shown = named.slice(0, 50)
+  if (named.length > 50) shown.push({ name: `${(named.length - 50).toLocaleString()} more files`, reason: 'Filtered out at selection (unsupported, empty or too large files)' })
+  return shown
+}
+/** Adds a selection's refused files to the list, keyed by name and reason: a file already listed is not listed again (#1189). */
+function recordRefused(review: Review) {
+  const at = new Date().toISOString()
+  setUi(s => {
+    const have = new Set(s.rejected.map(r => `${r.name}|${r.reason}`))
+    const add = refusedOf(review).filter(r => !have.has(`${r.name}|${r.reason}`) && have.add(`${r.name}|${r.reason}`))
+    return add.length ? { rejected: [...s.rejected, ...add.map(r => ({ ...r, at }))] } : {}
+  })
+}
+
 /** Upload (file transfer) and Scan (security check), one component so both screens share state. */
 export function Intake({ snap, info, view }: StepProps & { view: 'upload' | 'scan' }) {
   const { busy, run } = useAction()
@@ -402,6 +425,8 @@ export function Intake({ snap, info, view }: StepProps & { view: 'upload' | 'sca
   const sendingFiles = Object.values(uppyFiles).filter(f => !f.progress.uploadComplete && !f.error)
   const existing = { count: snap.uploads.length + sendingFiles.length, bytes: snap.uploads.reduce((n, u) => n + u.size, 0) + sendingFiles.reduce((n, f) => n + (f.size ?? 0), 0) }
   const send = (files: File[]) => {
+    // #1189: the refused files are listed only once the FDE uploads the selection; Cancel leaves no trace.
+    if (review) recordRefused(review)
     setReview(undefined)
     if (files.length > MAX_BATCH_FILES) {
       // Smart multi-batch waves: one batch per MAX_BATCH_FILES files.
@@ -415,21 +440,6 @@ export function Intake({ snap, info, view }: StepProps & { view: 'upload' | 'sca
     const have = new Set([...snap.uploads.map(u => `${u.name}|${u.size}`), ...Object.values(uppyFiles).map(f => `${f.name}|${f.size}`)])
     const dupes = all.usable.filter(f => have.has(`${f.name}|${f.size}`))
     const tr = dupes.length ? { ...all, usable: all.usable.filter(f => !dupes.includes(f)) } : all
-    if (dupes.length) { const at = new Date().toISOString(); setUi(s => ({ rejected: [...s.rejected, ...dupes.map(f => ({ name: f.name, reason: 'Skipped - duplicate', at }))] })) }
-    const filtered = tr.unsupported.length + tr.empty.length + tr.tooLarge.length + tr.system.length
-    if (filtered) {
-      // Each refused file by name with its reason (shown in Upload's Rejected list); a huge pick is summarised after 50.
-      const at = new Date().toISOString()
-      const named = [
-        ...tr.unsupported.map(f => ({ name: f.name, reason: `Unsupported type (${extOf(f.name)})` })),
-        ...tr.empty.map(f => ({ name: f.name, reason: 'Empty file' })),
-        ...tr.tooLarge.map(f => ({ name: f.name, reason: `Over ${MB(MAX_UPLOAD_BYTES)}` })),
-        ...tr.system.map(f => ({ name: f.name, reason: SYSTEM_FILE_LABEL })),
-      ]
-      const shown = named.slice(0, 50).map(r => ({ ...r, at }))
-      if (named.length > 50) shown.push({ name: `${(named.length - 50).toLocaleString()} more files`, reason: 'Filtered out at selection (unsupported, empty, too large or system files)', at })
-      setUi(s => ({ rejected: [...s.rejected, ...shown] }))
-    }
     // Every source (files, folder, ZIP, bulk, drop) opens the review dialog: nothing uploads without it (per user, 15 Oct 2026).
     setReview({ source, t: tr, dupes })
   }
