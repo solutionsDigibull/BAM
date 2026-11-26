@@ -197,6 +197,40 @@ describe("Admin Projects screens (E3.9)", () => {
     );
   });
 
+  describe("TC20 an empty grid has no scroll area (#1174)", () => {
+    // jsdom measures no scrollbar: what is checked is whether the table asks for one (`scroll.x` puts
+    // a width on the table and an overflow wrapper around it). The real check is e2e.
+    const table = () => document.querySelector<HTMLElement>(".ant-table-content table")!;
+    const headers = () =>
+      screen.getAllByRole("columnheader").map((h) => h.textContent?.toLowerCase());
+
+    test("TC20-T01 a search with no matches renders the header and no scroll width", async () => {
+      fakeApi({ [LIST]: { body: { items: [P] } } });
+      renderWithRefine(<ProjectsScreen />);
+      fireEvent.change(await screen.findByLabelText("Search projects"), {
+        target: { value: "no such project" },
+      });
+      expect(await screen.findByText("No projects match your search.")).toBeDefined();
+      expect(table().style.width).toBe("");
+      expect(headers()).toEqual(["project", "client", "pipeline", "updated", "actions"]);
+    });
+
+    test("TC20-T02 the empty Active tab (all archived) renders the header and no scroll width", async () => {
+      fakeApi({ [LIST]: { body: { items: [project({ status: "ARCHIVED" })] } } });
+      renderWithRefine(<ProjectsScreen />);
+      expect(await screen.findByText("No active projects.")).toBeDefined();
+      expect(table().style.width).toBe("");
+      expect(headers()).toEqual(["project", "client", "pipeline", "updated", "actions"]);
+    });
+
+    test("TC20-T03 with rows the table still scrolls, at the column total", async () => {
+      fakeApi({ [LIST]: { body: { items: [P] } } });
+      renderWithRefine(<ProjectsScreen />);
+      await screen.findAllByText(P.name);
+      expect(table().style.width).toBe("1100px");
+    });
+  });
+
   describe("TC14 discard confirm on the project drawer (#1173)", () => {
     const escape = () =>
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", keyCode: 27 });
