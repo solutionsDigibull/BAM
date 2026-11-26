@@ -107,7 +107,9 @@ export function ProjectsScreen() {
           bordered={false}
           dataSource={rows}
           pagination={rows.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
-          scroll={{ x: 820 }}
+          // #1174: only with rows. An empty table has no row to overflow, and a forced x scroll showed a
+          // horizontal scrollbar under the header. x = the column widths below (280+220+180+160+260).
+          scroll={rows.length > 0 ? { x: 1100 } : undefined}
           style={GRID_STYLE}
           locale={{
             emptyText: (
@@ -129,6 +131,9 @@ export function ProjectsScreen() {
               // #1162: a long unbroken name is cut with "…" (column ellipsis: a fixed table layout, so the
               // column can't grow past its share); the full name stays in the tooltip.
               ellipsis: true,
+              // 280 with rows (they scroll at 1100); empty, the column takes what the others leave: a
+              // fixed layout whose widths sum past the container would still overflow with nothing in it.
+              width: rows.length > 0 ? 280 : undefined,
               render: (_, p) => (
                 <Typography.Text ellipsis={{ tooltip: p.name }} style={{ maxWidth: "100%" }}>
                   {p.name}
