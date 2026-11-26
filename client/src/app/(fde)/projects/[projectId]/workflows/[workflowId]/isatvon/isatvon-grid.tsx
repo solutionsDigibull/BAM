@@ -13,6 +13,7 @@ import {
 } from "@ant-design/icons";
 import {
   AllCommunityModule,
+  colorSchemeDark,
   ModuleRegistry,
   themeQuartz,
   type CellEditRequestEvent,
@@ -23,7 +24,7 @@ import {
   type IsFullWidthRowParams,
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
-import { Button, Flex, Tag, Tooltip, Typography } from "antd";
+import { theme as antdTheme, Button, Flex, Tag, Tooltip, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import type {
@@ -51,6 +52,38 @@ import {
 ModuleRegistry.registerModules([AllCommunityModule]);
 
 const INVALID_BG = "#fff1f0";
+const MACRO_BG = "#f8fafc";
+
+// The grid follows the antd theme it is drawn in (BUG-16, #1196): the workbench's HostTheme turns dark with the
+// workbench switch; the FDE portal is light. Dark uses the workbench dark tokens, as the Admin Masters grid does.
+export const ISATVON_GRID_DARK = themeQuartz.withPart(colorSchemeDark).withParams({
+  accentColor: "#5b83f2",
+  backgroundColor: "#101e32",
+  foregroundColor: "#e6edf7",
+  headerBackgroundColor: "#142540",
+  chromeBackgroundColor: "#142540",
+  borderColor: "#22395c",
+  selectedRowBackgroundColor: "rgba(91,131,242,.16)",
+  rowHoverColor: "rgba(91,131,242,.07)",
+});
+
+/** True when a hex colour (#rgb or #rrggbb) is dark; anything else counts as light. */
+function isDarkColor(color: string): boolean {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim())?.[1];
+  if (!hex) return false;
+  const full = hex.length === 3 ? hex.replace(/./g, "$&$&") : hex;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! < 128;
+}
+
+/** The colours the grid paints itself, from the surrounding antd theme. */
+function useGridColors() {
+  const { token } = antdTheme.useToken();
+  const dark = isDarkColor(token.colorBgContainer);
+  return dark
+    ? { dark, macro: token.colorBgElevated, invalid: token.colorErrorBg }
+    : { dark, macro: MACRO_BG, invalid: INVALID_BG };
+}
 
 // All AG Grid Community editors; the long-form ones open as a popup.
 const CELL_EDITOR: Partial<Record<Editor, string>> = {
@@ -139,13 +172,14 @@ function FullWidthRow({
   onToggle,
   onAction,
 }: ICellRendererParams<GridRow> & { onToggle: (macroId: string) => void; onAction: OnAction }) {
+  const colors = useGridColors();
   if (!data) return null;
   if (data.kind === "invalid")
     return (
       <div
         role="row"
         className="isatvon-invalid-row"
-        style={{ padding: "8px 16px", background: INVALID_BG }}
+        style={{ padding: "8px 16px", background: colors.invalid }}
       >
         <WarningOutlined style={{ color: "#cf1322", marginRight: 8 }} />
         <Typography.Text type="danger">Invalid data</Typography.Text>
@@ -155,7 +189,7 @@ function FullWidthRow({
   const m = data as MacroRow;
   const label = `${m.macro.macro_category} ${m.macro.name}`;
   return (
-    <Flex align="center" style={{ height: "100%", background: "#f8fafc", paddingRight: 12 }}>
+    <Flex align="center" style={{ height: "100%", background: colors.macro, paddingRight: 12 }}>
       <button
         type="button"
         aria-expanded={m.expanded}
@@ -309,6 +343,7 @@ export default function IsatvonGrid({
   // AG Grid refreshes a cell only when its value changes; a row that gained or lost an error with the
   // same values needs a forced refresh. Only rows whose object changed are touched.
   const grid = useRef<AgGridReact<GridRow>>(null);
+  const colors = useGridColors();
   const previous = useRef(new Map<string, GridRow>());
   useEffect(() => {
     const api = grid.current?.api;
@@ -323,11 +358,11 @@ export default function IsatvonGrid({
   }, [rows]);
   return (
     <div style={{ height }} data-testid="isatvon-grid" ref={markMounted}>
-      <style>{`[data-testid="isatvon-grid"] .isatvon-cell-invalid { background-color: ${INVALID_BG}; box-shadow: inset 0 0 0 1px #ff4d4f; }`}</style>
+      <style>{`[data-testid="isatvon-grid"] .isatvon-cell-invalid { background-color: ${colors.invalid}; box-shadow: inset 0 0 0 1px #ff4d4f; }`}</style>
       <AgGridReact<GridRow>
         ref={grid}
         context={context}
-        theme={themeQuartz}
+        theme={colors.dark ? ISATVON_GRID_DARK : themeQuartz}
         rowData={rows}
         columnDefs={columns}
         getRowId={rowId}
