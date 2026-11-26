@@ -139,7 +139,7 @@ class StructureDiff(BaseModel):
 class FieldError(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    path: str = Field(min_length=1, description="Dotted path of the offending field, e.g. 'limit'")
+    path: str = Field(min_length=1, description="Dotted path of the offending field, eg 'limit'")
     message: str = Field(min_length=1)
     # Only on STRUCTURE_MISMATCH errors; left out of the body everywhere else.
     diff: StructureDiff | None = Field(default=None, exclude_if=lambda v: v is None)
