@@ -1,8 +1,8 @@
 "use client";
 
 import { useCustomMutation } from "@refinedev/core";
-import { Checkbox, Form, Input, Modal } from "antd";
-import { useState } from "react";
+import { Checkbox, Form, Input, type InputRef, Modal } from "antd";
+import { useRef, useState } from "react";
 
 import { ApiErrorState, useReturnFocus } from "@/components/ui-kit";
 import type { TenantUser, UserInvite } from "@/contracts";
@@ -23,6 +23,7 @@ export function InviteDialog({
   const email = Form.useWatch("email", form) ?? "";
   const roles = Form.useWatch("roles", form) ?? [];
   const [error, setError] = useState<ApiError | null>(null);
+  const emailRef = useRef<InputRef>(null);
   const { mutateAsync, mutation } = useCustomMutation<TenantUser, ApiError>();
   const valid = isEmail(email) && roles.length > 0;
 
@@ -57,6 +58,9 @@ export function InviteDialog({
       confirmLoading={mutation.isPending}
       onOk={invite}
       onCancel={onClose}
+      // #1141: antd moves focus to the dialog itself once it has opened, which undid `autoFocus` on the
+      // field. Focus Email after that, so the admin can type the address straight away.
+      afterOpenChange={(open) => open && emailRef.current?.focus()}
       destroyOnHidden
     >
       {error && (
@@ -86,7 +90,14 @@ export function InviteDialog({
           ]}
           extra="They get an email to set a password and verify the address."
         >
-          <Input autoFocus maxLength={254} placeholder="name@company.com" autoComplete="off" />
+          {/* type=email: mobile keyboards show @. autoComplete stays off: it is someone else's address. */}
+          <Input
+            ref={emailRef}
+            type="email"
+            maxLength={254}
+            placeholder="name@company.com"
+            autoComplete="off"
+          />
         </Form.Item>
         <Form.Item
           name="roles"
