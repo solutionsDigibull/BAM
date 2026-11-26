@@ -70,6 +70,7 @@ from sbam_workers.llm.trace import LangfuseTracer
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 from sbam_workers.sow.context import Bundle, Embed, SowContext, build_context, prompt_budget
+from sbam_workers.sow.mapreduce import run_map_reduce
 
 log = logging.getLogger("sbam_workers.sow.generate")
 
@@ -101,6 +102,8 @@ class SowDeps:
     # #1016: with embedding relevance on, ranking reads the tenant's vector cache, so chunk text
     # embedded at ingestion is not embedded again. None: `embed` (no cache), as before.
     embed_for: Callable[[uuid.UUID], Embed] | None = None
+    # #884: `single` (today's one call) | `map_reduce` (a digest per document, then one reduce call)
+    mode: str = "single"
 
 
 # --- checks and SBAM's own fields -----------------------------------------------------------------
@@ -277,18 +280,32 @@ async def generate_version(
 
     bundle = await asyncio.to_thread(_bundle, deps, inp)
     embed = deps.embed if deps.embed_for is None else deps.embed_for(inp.tenant_id)
-    context = await build_context(bundle, embed, budget_tokens=deps.budget_tokens, hint=hint)
+    map_reduce = deps.mode == "map_reduce"
+    if not map_reduce:
+        context = await build_context(bundle, embed, budget_tokens=deps.budget_tokens, hint=hint)
     try:
-        result = await deps.llm.run(
-            ALIAS,
-            PROMPT_ID,
-            SowDocument,
-            context.blocks,
-            scope,
-            validate=check_document(context),
-            manifest_extra=context.manifest,
-            fresh=fresh,
-        )
+        if map_reduce:
+            result, context = await run_map_reduce(
+                deps.llm,
+                bundle,
+                embed,
+                scope,
+                budget_tokens=deps.budget_tokens,
+                check_document=check_document,
+                hint=hint,
+                fresh=fresh,
+            )
+        else:
+            result = await deps.llm.run(
+                ALIAS,
+                PROMPT_ID,
+                SowDocument,
+                context.blocks,
+                scope,
+                validate=check_document(context),
+                manifest_extra=context.manifest,
+                fresh=fresh,
+            )
     except SchemaInvalidAfterRetries as exc:
         raise await asyncio.to_thread(
             _failed, deps, inp, SCHEMA_INVALID, f"{len(exc.attempts)} answers failed the checks"
@@ -347,6 +364,7 @@ def _deps() -> SowDeps:
         embed=embed_texts,
         embed_for=embed_for if settings.relevance_method == "embedding" else None,
         budget_tokens=prompt_budget(settings),
+        mode=settings.sow_generation_mode,
     )
 
 

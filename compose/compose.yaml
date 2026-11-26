@@ -48,6 +48,8 @@ x-worker: &worker
     LLM_PRICE_USD_PER_MTOK: ${LLM_PRICE_USD_PER_MTOK:-}
     # Most document tokens in one SOW / ISATVON prompt; over it the bundle is ranked per section. Empty = 80000.
     SOW_CONTEXT_MAX_TOKENS: ${SOW_CONTEXT_MAX_TOKENS:-}
+    # single (default) | map_reduce: per-document digests, then one reduce call (#884).
+    SOW_GENERATION_MODE: ${SOW_GENERATION_MODE:-single}
   depends_on: &worker-depends
     api-migrate: { condition: service_completed_successfully } # temporal_runs (run mirror)
     postgres: { condition: service_healthy }
