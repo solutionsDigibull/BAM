@@ -13,7 +13,7 @@ non-certifying backend: these runs prove the wiring and never certify.
 
 Not run here, and why: E13.5-T02 (a call to a real host is `EGRESS_BLOCKED`) needs CubeSandbox's
 egress enforcement: the local backend cannot block or report egress. It runs when a KVM host is
-configured (`SANDBOX_MODE=cubesandbox`, `CUBE_API_URL`, `CUBE_PROXY_NODE_IP`, an egress source, and
+configured (`SANDBOX_MODE=CUBESANDBOX`, `CUBE_API_URL`, `CUBE_PROXY_NODE_IP`, an egress source, and
 `MOCK_API_URL` / `MOCK_API_IP` / `MOCK_CONTROL_TOKEN` reachable from the worker) and skips
 otherwise;
 see docs/runbooks/sandbox-host.md.
