@@ -246,6 +246,8 @@ export function UsersScreen() {
               key: "actions",
               width: 230,
               align: "right",
+              // #1137: the table scrolls sideways below 900 px; the actions stay in view at the right edge.
+              fixed: "right",
               render: (_, u) => actions(u),
             },
           ]}
