@@ -1,6 +1,6 @@
 # 0043 — The code under test keeps the runner's uid for this release; the second uid waits for the VM template
 
-- Status: Accepted
+- Status: Accepted (confirmed final for this release by the owner on 2026-11-26, see #625; the uid split is carried by #967)
 - Date: 2026-11-20
 - Related: issue #625, follow-up #967, refines [0027](0027-code-under-test-runs-in-its-own-process.md), related [0026](0026-generated-code-threat-model.md), [0040](0040-imports-are-a-suggestion-not-a-restriction.md), #122
 
