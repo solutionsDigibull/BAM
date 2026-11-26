@@ -321,7 +321,9 @@ def update_user(
     if body.active is False:
         status = UserStatus.DEACTIVATED.value
     elif body.active and row.status == UserStatus.DEACTIVATED:
-        status = UserStatus.ACTIVE.value
+        # #1136: someone who never signed in goes back to INVITED (they become ACTIVE at their first
+        # sign-in, as any invite does); `last_login_at` is set on every sign-in, the first included.
+        status = (UserStatus.ACTIVE if row.last_login_at else UserStatus.INVITED).value
     roles_changed, status_changed = roles != row.portal_roles, status != row.status
     if not (roles_changed or status_changed):
         return row
