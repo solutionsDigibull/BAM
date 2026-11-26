@@ -90,6 +90,8 @@
 .bam-wb .up-type { display: inline-block; max-width: 100%; padding: 1px 8px; border-radius: 99px; background: var(--bl-blue-soft); color: var(--bl-blue); font-size: 12px; font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .bam-wb .up-type.plain { background: var(--surface-3); color: var(--muted); }
+/* #1190: the scan state (Uploading / Scanning / Verified) under the type. */
+.bam-wb .up-scan { display: flex; align-items: center; gap: 3px; margin-top: 3px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .bam-wb .up-cbar { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--bl-orange); font-weight: 600; font-variant-numeric: tabular-nums; }
 .bam-wb .up-cbar.hi { color: var(--bl-blue); }
 .bam-wb .up-cbar > i { display: block; width: 32px; height: 4px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }

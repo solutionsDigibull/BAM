@@ -240,7 +240,18 @@ export function UploadCount({ snap }: { snap: Snapshot }) {
   if (!all.length) return null
   return <span className="up-count">{plural(n, 'file')}{attn > 0 && <> · <span className="up-attn-n">{attn} need{attn === 1 ? 's' : ''} attention</span></>}</span>
 }
-const GENERIC = new Set(['Document', 'Sheet', 'Drawing', 'Archive'])
+const GENERIC = new Set(['Document', 'Sheet', 'Drawing', 'Archive', 'File'])
+/** #1190: each row's scan state under its type, as the backend reports it (Uploading, Scanning, then Verified). */
+const SCAN_STATE: Record<Exclude<UpRow['state'], 'failed'>, { label: string; icon: string; tone: string }> = {
+  uploading: { label: 'Uploading', icon: 'spinner', tone: 'tone-info' },
+  checking: { label: 'Scanning', icon: 'spinner', tone: 'tone-info' },
+  ready: { label: 'Verified', icon: 'check', tone: 'tone-ok' },
+}
+const ScanState = ({ state }: { state: UpRow['state'] }) => {
+  if (state === 'failed') return null
+  const s = SCAN_STATE[state]
+  return <span className={`up-scan ${s.tone}`}><Icon name={s.icon} size={12} spin={s.icon === 'spinner'} />{s.label}</span>
+}
 
 export function UploadResults({ snap }: { snap: Snapshot }) {
   const all = useUploadRows(snap)
@@ -319,7 +330,7 @@ export function UploadResults({ snap }: { snap: Snapshot }) {
               <th scope="row" title={r.name}><span className="up-fname"><Icon name="tb-file" size={14} /><span>{r.name}</span></span>
                 {notes[r.id] && <span className="xs muted" role="status"> {notes[r.id]}</span>}
                 {held && <span className="up-review" role="note" aria-label="Needs review before parse" title="Held for review before parse"><Icon name="alert" size={12} /><span aria-hidden>Needs review</span></span>}</th>
-              <td><span className={`up-type${GENERIC.has(r.kind.type) ? ' plain' : ''}`}>{r.kind.type}</span></td>
+              <td><span className={`up-type${GENERIC.has(r.kind.type) ? ' plain' : ''}`}>{r.kind.type}</span><ScanState state={r.state} /></td>
               <td className="up-conf" title={cell ? (cell.kind === 'score' ? cell.reason : cell.title) : undefined}>
                 {!cell ? '-' : cell.kind === 'note' ? <span className="up-cnote">{cell.label}</span>
                   : <span className={`up-cbar lvl-${cell.level.toLowerCase()}`} aria-label={`${cell.label} relevance: ${cell.reason}`}><i aria-hidden><i style={{ width: `${cell.score}%` }} /></i><span>{cell.label} · {cell.score}</span></span>}

@@ -7,7 +7,7 @@ export type Lane = 'Documents' | 'Sheets' | 'Images' | 'Other'
 export const LANES: Lane[] = ['Documents', 'Sheets', 'Images', 'Other']
 
 const ext = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '')
-const DOC = ['pdf', 'docx', 'doc', 'pptx', 'txt', 'eml', 'rtf'], SHEET = ['xlsx', 'xls', 'csv'], IMAGE = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'bmp', 'jp2']
+const DOC = ['pdf', 'docx', 'doc', 'pptx', 'txt', 'md', 'eml', 'msg', 'rtf'], SHEET = ['xlsx', 'xls', 'csv'], IMAGE = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'bmp', 'jp2']
 
 export function laneOf(name: string): Lane {
   const e = ext(name)
@@ -24,12 +24,14 @@ const RULES: { type: string; re: RegExp; lanes: Lane[] }[] = [
   { type: 'Email', re: /e-?mail|thread|correspondence/i, lanes: ['Documents'] },
   { type: 'Terms', re: /terms|contract|agreement|compliance/i, lanes: ['Documents'] },
 ]
-const BY_LANE: Record<Lane, string> = { Documents: 'Document', Sheets: 'Sheet', Images: 'Drawing', Other: 'Archive' }
+// #1190: only a real archive is typed "Archive"; any other file in the Other lane (.json, .py…) is a plain "File".
+const BY_LANE: Record<Lane, string> = { Documents: 'Document', Sheets: 'Sheet', Images: 'Drawing', Other: 'File' }
+const ARCHIVE = ['zip', 'gz']
 
 export interface Kind { type: string; lane: Lane }
 export function detectKind(name: string): Kind {
   const lane = laneOf(name)
   const base = name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
   const rule = RULES.find(r => r.re.test(base))
-  return { type: rule ? rule.type : BY_LANE[lane], lane }
+  return { type: rule ? rule.type : ARCHIVE.includes(ext(name)) ? 'Archive' : BY_LANE[lane], lane }
 }
