@@ -1,8 +1,8 @@
 # ADR 0047 — LangGraph + LangChain layered over the Bifrost gateway
 
-Status: Accepted (user-directed, 2026-11-26)
-Deciders: BRAIN session; repo owner (manishp-wk)
-Related: #1122, `docs/runbooks/swapping-llm-provider.md`, golden rule "LLM calls go only through the Bifrost client with an alias; no direct SDK calls"
+- Status: Accepted
+- Deciders: BRAIN session; repo owner (manishp-wk). User-directed, 2026-11-26.
+- Related: #1122, `docs/runbooks/swapping-llm-provider.md`, golden rule "LLM calls go only through the Bifrost client with an alias; no direct SDK calls"
 
 ## Context
 
