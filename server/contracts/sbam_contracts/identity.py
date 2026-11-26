@@ -46,8 +46,14 @@ ASSIGNABLE_ROLES: frozenset[str] = frozenset({"sbam-admin", "sbam-fde"})
 
 def _email(value: str) -> str:
     """RFC 5322 address syntax via `email-validator` (E2.8), without a DNS lookup. Quoted local
-    parts are refused; `.test` / `.example` are allowed for dev and test tenants. Lowercased."""
+    parts are refused; `.test` / `.example` are allowed for dev and test tenants. Lowercased.
+
+    ASCII only (#1167): an internationalised domain or local part is refused, as the UI's
+    `isEmail` does, so the two agree. A Unicode domain can pass for a real one (`exämple`), and
+    Keycloak and SMTP support for such addresses is not something invites should rely on."""
     value = value.strip()
+    if not value.isascii():
+        raise ValueError("Use an email address with ASCII characters only.")
     try:
         address = validate_email(value, check_deliverability=False, test_environment=True)
     except EmailNotValidError as exc:
