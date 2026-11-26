@@ -46,6 +46,7 @@ from sbam_api.storage.factory import make_backend
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import (
     MAX_ACTIVE_FILES,
+    MAX_ARCHIVE_MEMBERS,
     MAX_ATTACHMENT_DEPTH,
     MAX_FILE_BYTES,
     ArchiveReport,
@@ -258,7 +259,8 @@ def finish_attachments_for(deps: AttachmentDeps, inp: StageRef) -> IdsResult:
                 warnings.append(f"{_RESULT}{item.name!r} was not added: {_WHY[item.outcome]}")
         if report.archive is not None:
             for member in report.archive.rejected:
-                warnings.append(f"{_MEMBER}{member.path!r} was not taken: {member.code.value}")
+                why = _NOT_TAKEN.get(member.code, member.code.value)
+                warnings.append(f"{_MEMBER}{member.path!r} was not taken: {why}")
             for document in DocumentRepository(session, ctx).children(parent.document_id):
                 child = versions.latest_for_document(document.id)
                 if child is not None:
@@ -274,6 +276,19 @@ _WHY = {
     AttachmentOutcome.FILE_LIMIT_REACHED: "the project already holds 20 files",
     AttachmentOutcome.TOO_LARGE: "it is over 15 MB",
     AttachmentOutcome.TOO_DEEP: "only one level of attachments is followed",
+}
+
+
+# Why an archive member was not taken, in the FDE's words (#1197): the workbench shows it as-is.
+_NOT_TAKEN = {
+    ErrorCode.ARCHIVE_LIMIT: (
+        f"only {MAX_ARCHIVE_MEMBERS} files are taken from one archive, each at most 15 MB"
+    ),
+    ErrorCode.FILE_LIMIT_REACHED: f"the project already holds {MAX_ACTIVE_FILES} files",
+    ErrorCode.NESTED_ARCHIVE: "it is an archive inside the archive, and only one level is opened",
+    ErrorCode.ENCRYPTED: "it is password protected",
+    ErrorCode.UNSUPPORTED_TYPE: "its file type is not supported",
+    ErrorCode.PATH_UNSAFE: "its path inside the archive is not safe",
 }
 
 

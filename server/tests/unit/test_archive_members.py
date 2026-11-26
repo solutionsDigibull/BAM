@@ -158,7 +158,7 @@ def test_e4_7_finishing_notes_refused_members_unreadable_members_and_is_repeatab
     for _ in range(2):  # an activity retry writes the same warnings, not twice
         finish_attachments_for(deps(h), parent)
     assert report(h, parent).warnings == [
-        "Member '../x.md' was not taken: PATH_UNSAFE",
+        "Member '../x.md' was not taken: its path inside the archive is not safe",
         "Member 'a.md' could not be read: CORRUPT",
     ]
 

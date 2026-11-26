@@ -23,6 +23,7 @@ import { plural } from '../lib/bamUi'
 import { ScanTable, ScreenTitle, SecurityDetails } from './IngestionFlow'
 import { UploadResults, openPicker, setPickHandler } from './UploadPanes'
 import { addFilesLocked } from '../lib/goal'
+import { useZipLimit } from './ZipLimit'
 
 const TYPES_LABEL = ACCEPTED_TYPES.map(t => t.slice(1).toUpperCase()).join(', ')
 const MB = (n: number) => `${Math.round(n / 1048576)} MB`
@@ -161,6 +162,8 @@ function ReviewDialog({ review, existing, onClose, onUpload }: { review?: Review
   const inReview = useUppyState(reviewUppy, s => s.files)
   // New selection: preselect everything if it fits single or multi-batch.
   useEffect(() => { if (t) setReviewFiles(fit(t.usable, existing, { allowMultiBatch: true }).ok ? t.usable : []) }, [review])
+  // #1197: a zip whose files would not all fit the project says so here, and Upload waits for the FDE's go-ahead.
+  const zip = useZipLimit(Object.values(inReview).map(x => x.data as File), existing.count)
   if (!t || !review) return <Dialog open={false} title="" onClose={onClose} footer={null}>{null}</Dialog>
   const picked = Object.values(inReview).map(x => x.data as File)
   const f = fit(picked, existing, { allowMultiBatch: true })
@@ -179,7 +182,7 @@ function ReviewDialog({ review, existing, onClose, onUpload }: { review?: Review
             : f.reason}
         </span>
         <button className="btn btn-secondary" onClick={() => { reviewUppy.clear(); onClose() }}>Cancel</button>
-        <button className={`btn ${f.ok ? 'btn-ok' : 'btn-primary'}`} disabled={!f.ok} onClick={() => { const files = picked; reviewUppy.clear(); onUpload(files) }}>
+        <button className={`btn ${f.ok ? 'btn-ok' : 'btn-primary'}`} disabled={!f.ok || zip.blocked} onClick={() => { const files = picked; reviewUppy.clear(); onUpload(files) }}>
           <Icon name="upload" />
           {f.count ? `Upload ${plural(f.count, 'file')}` : 'Upload'}
         </button>
@@ -196,6 +199,7 @@ function ReviewDialog({ review, existing, onClose, onUpload }: { review?: Review
           </p>
         </div>
       )}
+      {zip.notice}
       <p className="review-lead">
         {n.usable === 0 ? <>None of the {plural(rows.length, 'file')} can be uploaded. Accepted types: {TYPES_LABEL}.</>
           : <>Out of <strong>{plural(rows.length, 'file')}</strong>, <strong>{n.usable.toLocaleString()}</strong> {n.usable === 1 ? 'is' : 'are'} usable.{' '}

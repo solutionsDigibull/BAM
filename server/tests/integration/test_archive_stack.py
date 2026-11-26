@@ -113,9 +113,10 @@ def test_e4_7_unsafe_nested_and_unsupported_members_are_listed_and_the_rest_are_
         ("setup.exe", "UNSUPPORTED_TYPE"),
     ]
     assert sorted(report(parent).warnings) == [
-        "Member '../../x.md' was not taken: PATH_UNSAFE",
-        "Member 'inner.zip' was not taken: NESTED_ARCHIVE",
-        "Member 'setup.exe' was not taken: UNSUPPORTED_TYPE",
+        "Member '../../x.md' was not taken: its path inside the archive is not safe",
+        "Member 'inner.zip' was not taken: it is an archive inside the archive, and only one level"
+        " is opened",
+        "Member 'setup.exe' was not taken: its file type is not supported",
     ]
 
 
