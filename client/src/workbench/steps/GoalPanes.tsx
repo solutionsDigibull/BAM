@@ -7,7 +7,7 @@
 import './goal.css'
 import { useEffect, useRef, useState } from 'react'
 import { setUi } from '../lib/store'
-import { GOAL_MAX, goalSpans, saveGoal, useGoal, type GoalSpan } from '../lib/goal'
+import { GOAL_MAX, NEUTRAL_WHERE, NEUTRAL_WHO, goalSpans, saveGoal, useGoal, type GoalSpan } from '../lib/goal'
 import { Icon } from '../components/ui'
 import { ChromaticButton } from '../components/chromatic/chromatic-button'
 import bull from '../assets/login/bull-head-transparent.png'
@@ -83,7 +83,10 @@ function flyCard(box: HTMLElement, text: string, go: () => void) {
   }, 100)
 }
 
-const GOAL_PARTS = [{ label: 'What', hint: 'what it automates' }, { label: 'Who', hint: 'for who' }, { label: 'Where', hint: 'in where' }] as const
+// `neutral`: what the card shows once the What is written but the goal does not name this part (BUG-01, #1192), the
+// same wording parseGoal uses. Before anything is typed, the hints show.
+const GOAL_PARTS = [{ label: 'What', hint: 'what it automates', neutral: '' }, { label: 'Who', hint: 'for who', neutral: NEUTRAL_WHO },
+  { label: 'Where', hint: 'in where', neutral: NEUTRAL_WHERE }] as const
 
 /** Middle pane on Upload while the thread is empty and no goal is expanded yet. */
 export function GoalCapture() {
@@ -143,11 +146,14 @@ export function GoalCapture() {
       {GOAL_PARTS.map((p, i) => {
         const span = spans[i] ?? null
         const text = span ? value.slice(span[0], span[1]) : ''
+        const neutral = !text && spans[0] ? p.neutral : ''
         return <button type="button" key={p.label} className={`goal-part${span ? '' : ' goal-part-empty'}`}
-          aria-label={text ? `${p.label}: ${text}. Highlight it in the goal.` : `${p.label} is not in the goal yet. Go to the end of the goal.`}
+          aria-label={text ? `${p.label}: ${text}. Highlight it in the goal.`
+            : neutral ? `${p.label} is not in the goal, so ${neutral} is used. Go to the end of the goal.`
+              : `${p.label} is not in the goal yet. Go to the end of the goal.`}
           onClick={() => highlightPart(span)}>
           <span className="goal-part-label">{p.label}</span>
-          <span className="goal-part-value">{text || p.hint}</span>
+          <span className="goal-part-value">{text || neutral || p.hint}</span>
         </button>
       })}
     </div>

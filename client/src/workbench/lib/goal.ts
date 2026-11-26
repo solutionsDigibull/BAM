@@ -21,13 +21,17 @@ export const GOAL_MAX = 300
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 export const sentence = (g: Goal) => `Build an AI agent that automates ${lowerFirst(g.what)} for ${lowerFirst(g.who)} in ${g.where.trim()}`
 
+/** The neutral Who / Where wording for a goal that does not name them (no " for " / " in "). */
+export const NEUTRAL_WHO = 'your team'
+export const NEUTRAL_WHERE = 'your market'
+
 /** Splits a typed goal "<what> for <who> in <where>" into three parts. Free-form text is valid: parts that are not
  *  written fall back to neutral wording, and the whole text stays the What. */
 export function parseGoal(text: string): Goal {
   const t = text.trim().replace(/^build an ai agent that automates\s+/i, '').replace(/[.\s]+$/, '')
   const m = /^(.*?)\s+for\s+(.*?)(?:\s+in\s+(.+))?$/i.exec(t)
-  if (m && m[1]!.trim() && m[2]!.trim()) return { what: m[1]!.trim(), who: m[2]!.trim(), where: (m[3] ?? 'your market').trim() }
-  return { what: t, who: 'your team', where: 'your market' }
+  if (m && m[1]!.trim() && m[2]!.trim()) return { what: m[1]!.trim(), who: m[2]!.trim(), where: (m[3] ?? NEUTRAL_WHERE).trim() }
+  return { what: t, who: NEUTRAL_WHO, where: NEUTRAL_WHERE }
 }
 /** A part of the goal sentence as [start, end) offsets into the text, or null when that part is not written yet. */
 export type GoalSpan = [number, number] | null
