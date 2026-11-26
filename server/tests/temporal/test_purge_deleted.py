@@ -29,6 +29,7 @@ from sbam_api.audit.models import AuditLog, NotificationOutbox
 from sbam_api.core.auth import CurrentUser
 from sbam_api.ingest import retention
 from sbam_api.ingest.models import Document, DocumentVersion, UploadReservation
+from sbam_api.llm.models import EmbeddingCacheEntry
 from sbam_api.masters.models import MasterDocument
 from sbam_api.projects.models import Project
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope, StorageUnavailable
@@ -92,6 +93,7 @@ def make_sessions() -> sessionmaker[Session]:
     )
     for model in (
         MasterDocument,  # DerivedFiles checks whether a master document shares a derivative
+        EmbeddingCacheEntry,  # DerivedFiles deletes the purged versions' cached vectors (#1016)
         AuditLog,
         NotificationOutbox,
         Project,
