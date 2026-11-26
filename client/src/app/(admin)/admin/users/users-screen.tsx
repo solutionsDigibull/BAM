@@ -35,7 +35,7 @@ import {
   StatusPill,
   type Tone,
 } from "@/components/ui-kit";
-import type { TenantUser, UserStatus } from "@/contracts";
+import type { Me, TenantUser, UserStatus } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import { DeactivateDialog } from "./deactivate-dialog";
@@ -45,6 +45,7 @@ import {
   EMPTY_MESSAGE,
   LAST_ADMIN_MESSAGE,
   PAGE_SIZE,
+  SELF_DEACTIVATE_MESSAGE,
   USERS,
   isActiveAdmin,
   roleLabel,
@@ -87,6 +88,9 @@ export function UsersScreen() {
     method: "get",
     config: { query: { role: "sbam-admin", active: "true", limit: "2" } },
   });
+  // Who is signed in (#1135): their own row can't be deactivated. The API refuses it too (409).
+  const me = useCustom<Me, ApiError>({ url: "me", method: "get", errorNotification: false });
+  const myId = me.result.data?.user?.id;
   const users = useMemo(() => result.data ?? [], [result.data]);
   const nextCursor = query.data?.cursor?.next as string | undefined;
   // Filtered again here, so the guard holds even if the API ignored the query.
@@ -128,6 +132,8 @@ export function UsersScreen() {
   const actions = (u: TenantUser) => {
     const last = isLastAdmin(u);
     const deactivated = u.status === "DEACTIVATED";
+    const self = u.id === myId;
+    const blocked = !deactivated && (self || last);
     return (
       <Flex gap={2} justify="flex-end">
         <Button
@@ -139,18 +145,23 @@ export function UsersScreen() {
         >
           Roles
         </Button>
-        <Tooltip title={last && !deactivated ? `${LAST_ADMIN_MESSAGE}.` : undefined}>
-          <Button
-            size="small"
-            type="text"
-            danger={!deactivated}
-            disabled={last && !deactivated}
-            icon={deactivated ? <UndoOutlined /> : <StopOutlined />}
-            aria-label={`${deactivated ? "Reactivate" : "Deactivate"} ${userLabel(u)}`}
-            onClick={() => setAction({ kind: "active", user: u })}
-          >
-            {deactivated ? "Reactivate" : "Deactivate"}
-          </Button>
+        <Tooltip
+          title={blocked ? (self ? SELF_DEACTIVATE_MESSAGE : `${LAST_ADMIN_MESSAGE}.`) : undefined}
+        >
+          {/* A disabled button gets no mouse events in browsers: the span carries the hover for the tooltip. */}
+          <span style={{ display: "inline-block" }}>
+            <Button
+              size="small"
+              type="text"
+              danger={!deactivated}
+              disabled={blocked}
+              icon={deactivated ? <UndoOutlined /> : <StopOutlined />}
+              aria-label={`${deactivated ? "Reactivate" : "Deactivate"} ${userLabel(u)}`}
+              onClick={() => setAction({ kind: "active", user: u })}
+            >
+              {deactivated ? "Reactivate" : "Deactivate"}
+            </Button>
+          </span>
         </Tooltip>
       </Flex>
     );

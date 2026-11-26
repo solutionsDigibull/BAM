@@ -22,6 +22,7 @@ export const roleLabel = (role: string) => ROLES.find((r) => r.value === role)?.
 export const PAGE_SIZE = 100;
 export const EMPTY_MESSAGE = "Invite your first FDE";
 export const LAST_ADMIN_MESSAGE = "At least one active admin is required";
+export const SELF_DEACTIVATE_MESSAGE = "You can't deactivate your own account.";
 export const STALE_USER_MESSAGE = "This user was changed by someone else";
 export const USER_EXISTS_MESSAGE = "A user with this email already exists.";
 
