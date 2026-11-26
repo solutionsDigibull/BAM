@@ -176,8 +176,11 @@
 .bam-wb .up-right { display: flex; flex-direction: column; gap: 14px; padding: var(--pad); }
 .bam-wb .up-label { font-size: 12px; font-weight: 700; color: var(--muted); margin: 0; }
 .bam-wb .up-instr p { margin: 4px 0 0; font-size: 14px; }
-.bam-wb .up-table-wrap { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
-.bam-wb .up-table { width: 100%; table-layout: fixed; }
+/* #1191: the File name column keeps a readable width in the default 3-pane layout; a narrower pane scrolls the table
+   sideways instead of squashing it, and headers never wrap ("FIL" / "NA"). */
+.bam-wb .up-table-wrap { border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; overflow-y: hidden; }
+.bam-wb .up-table { width: 100%; min-width: 30rem; table-layout: fixed; }
+.bam-wb .up-table thead th { white-space: nowrap; }
 .bam-wb .ws-head .up-title::before { content: none; display: none; }
 .bam-wb .up-table th[scope="row"] { font-weight: 400; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bam-wb .up-table tr.up-low > * { background: var(--warn-soft); }
