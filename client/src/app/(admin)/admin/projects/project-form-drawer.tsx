@@ -2,6 +2,7 @@
 
 import { useCreate, useOne, useUpdate } from "@refinedev/core";
 import {
+  App,
   Button,
   Collapse,
   Drawer,
@@ -14,7 +15,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiErrorState, Banner, LoadingState, useReturnFocus } from "@/components/ui-kit";
 import type { Project } from "@/contracts";
@@ -35,7 +36,8 @@ import {
 } from "./project-api";
 
 const NO_CONTROL = /^[^\x00-\x1f\x7f-\x9f]*$/; // same rule as the contract
-const FIELDS = new Set(["name", "client_name", "description", "context_notes"]);
+const FIELD_NAMES = ["name", "client_name", "description", "context_notes"] as const;
+const FIELDS = new Set<string>(FIELD_NAMES);
 
 /** README §7 of the admin masters workbook: what the FDE should bring for each master. */
 function MasterGuidePanel() {
@@ -84,11 +86,14 @@ export function ProjectFormDrawer({
 }) {
   useReturnFocus();
   const editing = projectId !== undefined;
+  const { modal } = App.useApp();
   const [form] = Form.useForm<ProjectForm>();
   const notes = Form.useWatch("context_notes", form);
   const [notesTab, setNotesTab] = useState<"Write" | "Preview">("Write");
   const [error, setError] = useState<ApiError | null>(null);
   const [stale, setStale] = useState(false);
+  // What the form started from; see `dirty` below.
+  const baseline = useRef<Partial<ProjectForm> | null>(null);
 
   const { result: current, query } = useOne<Project, ApiError>({
     resource: RESOURCE,
@@ -104,6 +109,7 @@ export function ProjectFormDrawer({
     if (fresh.data?.data) {
       form.resetFields();
       form.setFieldsValue(toForm(fresh.data.data));
+      baseline.current = toForm(fresh.data.data); // what a just-reloaded form is compared with
     }
     setStale(false);
     setError(null);
@@ -148,16 +154,38 @@ export function ProjectFormDrawer({
   // 412) never replaces the admin's edits by itself: the latest version lands only on Reload.
   const showForm = !editing || current !== undefined;
 
+  // What the form started from (the project as read, `{}` on Create; the refetched one after Reload).
+  // Compared field by field: `isFieldsTouched` would miss Insert template (setFieldValue).
+  useEffect(() => {
+    if (showForm && baseline.current === null) baseline.current = current ? toForm(current) : {};
+  }, [showForm, current]);
+  const dirty = () =>
+    showForm &&
+    !archived &&
+    baseline.current !== null &&
+    FIELD_NAMES.some((f) => (form.getFieldValue(f) ?? "") !== (baseline.current?.[f] ?? ""));
+  // One close for Cancel, Escape, the × and the mask. Saving closes through `onSaved`, never here.
+  const close = () =>
+    dirty()
+      ? modal.confirm({
+          title: "Discard changes?",
+          okText: "Discard",
+          okButtonProps: { danger: true },
+          cancelText: "Keep editing",
+          onOk: onClose,
+        })
+      : onClose();
+
   return (
     <Drawer
       open
       width={640}
       title={editing ? "Edit project" : "New project"}
-      onClose={onClose}
+      onClose={close}
       destroyOnHidden
       extra={
         <Space>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={close}>Cancel</Button>
           <Button
             type="primary"
             loading={saving}

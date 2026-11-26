@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Modal } from "antd";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { STALE_MESSAGE } from "@/components/ui-kit";
@@ -12,7 +13,10 @@ const P = project();
 const LIST = "GET /admin/projects";
 const ONE = `GET /admin/projects/${P.id}`;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Modal.destroyAll(); // a confirm left open by one test must not leak into the next
+});
 
 const openRowAction = async (label: RegExp) => {
   fireEvent.click(await screen.findByRole("button", { name: label }));
@@ -191,5 +195,90 @@ describe("Admin Projects screens (E3.9)", () => {
     expect(screen.getByRole("link", { name: /Invite an FDE/ }).getAttribute("href")).toBe(
       "/admin/users",
     );
+  });
+
+  describe("TC14 discard confirm on the project drawer (#1173)", () => {
+    const escape = () =>
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", keyCode: 27 });
+    const openNew = async () => {
+      fakeApi({ [LIST]: { body: { items: [] } } });
+      renderWithRefine(<ProjectsScreen />);
+      fireEvent.click(await screen.findByRole("button", { name: /New project/ }));
+      return (await screen.findByLabelText("Project name")) as HTMLInputElement;
+    };
+    const promptShown = () => screen.queryByRole("button", { name: "Keep editing" });
+
+    test("TC14-T01 a typed name, then Escape, asks; Keep editing keeps it", async () => {
+      const name = await openNew();
+      fireEvent.change(name, { target: { value: "Plant 4" } });
+      escape();
+      await screen.findByRole("button", { name: "Keep editing" }); // the confirm is open
+      fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+      expect((screen.getByLabelText("Project name") as HTMLInputElement).value).toBe("Plant 4");
+    });
+
+    test("TC14-T02 Insert template only, then Cancel, asks", async () => {
+      await openNew();
+      fireEvent.click(screen.getByRole("button", { name: "Insert template" }));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await screen.findByRole("button", { name: "Keep editing" }); // the confirm is open
+    });
+
+    test("TC14-T03 an untouched form closes on Escape without asking", async () => {
+      await openNew();
+      escape();
+      await waitFor(() => expect(screen.queryByLabelText("Project name")).toBeNull());
+      expect(promptShown()).toBeNull();
+    });
+
+    test("TC14-T04 Discard closes, and reopening shows an empty form", async () => {
+      const name = await openNew();
+      fireEvent.change(name, { target: { value: "Plant 4" } });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+      await waitFor(() => expect(screen.queryByLabelText("Project name")).toBeNull());
+      fireEvent.click(screen.getByRole("button", { name: /New project/ }));
+      expect(((await screen.findByLabelText("Project name")) as HTMLInputElement).value).toBe("");
+    });
+
+    test("TC14-T05 an unchanged Edit closes on Escape without asking", async () => {
+      fakeApi({
+        [LIST]: { body: { items: [P] } },
+        [ONE]: { body: P, etag: '"1"' },
+      });
+      renderWithRefine(<ProjectsScreen />);
+      await openRowAction(/^Edit /);
+      const name = (await screen.findByLabelText("Project name")) as HTMLInputElement;
+      await waitFor(() => expect(name.value).toBe(P.name));
+      escape();
+      await waitFor(() => expect(screen.queryByLabelText("Project name")).toBeNull());
+      expect(promptShown()).toBeNull();
+    });
+
+    test("TC14-T06 a just-reloaded form (after a 412) is not dirty", async () => {
+      const fresh = project({ name: "Renamed by someone else", row_version: 2 });
+      fakeApi({
+        [LIST]: { body: { items: [P] } },
+        [ONE]: [
+          { body: P, etag: '"1"' },
+          { body: fresh, etag: '"2"' },
+        ],
+        [`PATCH /admin/projects/${P.id}`]: problem(412, "PRECONDITION_FAILED"),
+      });
+      renderWithRefine(<ProjectsScreen />);
+      await openRowAction(/^Edit /);
+      const name = (await screen.findByLabelText("Project name")) as HTMLInputElement;
+      await waitFor(() => expect(name.value).toBe(P.name));
+      fireEvent.change(name, { target: { value: "My edit" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await screen.findByText(STALE_MESSAGE);
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+      await waitFor(() =>
+        expect((screen.getByLabelText("Project name") as HTMLInputElement).value).toBe(fresh.name),
+      );
+      escape();
+      await waitFor(() => expect(screen.queryByLabelText("Project name")).toBeNull());
+      expect(promptShown()).toBeNull();
+    });
   });
 });
