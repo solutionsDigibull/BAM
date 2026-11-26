@@ -137,6 +137,12 @@ def metered(tenant_id: uuid.UUID, project_id: uuid.UUID, what: str) -> Iterator[
         _stop.reset(stop_token)
 
 
+def current() -> tuple[LlmScope | None, Stop | None]:
+    """The scope and stop flag of the metered block this code runs in (#1124: Cognee's
+    embeddings); (None, None) outside one."""
+    return _scope.get(), _stop.get()
+
+
 async def refuse_if_capped(tenant_id: uuid.UUID, project_id: uuid.UUID) -> None:
     """Before a build step that makes model calls: raise `CogneeStopped` when the knowledge token
     cap is already reached, so the next call after the cap is refused (WG24-T03)."""

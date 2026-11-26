@@ -19,6 +19,7 @@ from sbam_api.storage.factory import make_backend
 from sbam_contracts.knowledge import GraphEdge, GraphNode, SearchHit
 
 from sbam_workers import mirror
+from sbam_workers.knowledge import cognee_embed
 from sbam_workers.knowledge.cognee_adapter import (
     CogneeAdapter,
     DatasetNotFound,
@@ -28,6 +29,7 @@ from sbam_workers.knowledge.cognee_adapter import (
 from sbam_workers.knowledge.scope import SqlScopeGuard
 from sbam_workers.llm import meter
 from sbam_workers.llm.store import SqlCallStore
+from sbam_workers.llm.trace import LangfuseTracer
 from sbam_workers.settings import WorkerSettings
 
 COGNEE_LLM_PROVIDER = "custom"
@@ -70,6 +72,7 @@ class CogneeLibrary:
                 # provider type is set here: an OpenAI-compatible endpoint, which is Bifrost.
                 cognee.config.set_llm_provider(COGNEE_LLM_PROVIDER)
                 disable_temporal_hints()
+                cognee_embed.install_embedding_cache()  # #1124: cached and metered embeddings
                 await setup()
                 _setup_done = True
 
@@ -178,7 +181,9 @@ def default_adapter() -> CogneeAdapter:
     """The adapter the knowledge activities use (E5.2+): real Cognee, the DB guard, storage."""
     settings = WorkerSettings()  # type: ignore[call-arg]  # values come from the environment
     # Cognee's own model calls reach Bifrost without passing LlmClient: count them (#420).
-    meter.install(SqlCallStore(mirror.sessions()), settings)
+    store = SqlCallStore(mirror.sessions())
+    budget = meter.install(store, settings)
+    cognee_embed.configure(store, budget, settings, mirror.sessions(), LangfuseTracer(settings))
     return CogneeAdapter(
         CogneeLibrary(),
         SqlScopeGuard(mirror.sessions()),

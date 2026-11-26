@@ -24,7 +24,7 @@ import asyncio
 import hashlib
 import struct
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -38,7 +38,7 @@ from sqlalchemy.orm import sessionmaker
 
 from sbam_workers.llm.budget import Budget
 from sbam_workers.llm.client import LlmClient, LlmTransportError, _cost
-from sbam_workers.llm.meter import record_call
+from sbam_workers.llm.meter import CREDIT_MARKER, credit_refused, record_call
 from sbam_workers.llm.store import CallStore, LlmScope
 from sbam_workers.llm.trace import LangfuseTracer
 from sbam_workers.settings import WorkerSettings
@@ -63,6 +63,7 @@ class EmbedMeter:
     budget: Budget
     scope: LlmScope
     tracer: LangfuseTracer | None = None
+    on_tokens: Callable[[int], None] | None = None  # each call's prompt tokens (Cognee, #1124)
 
     @classmethod
     def of(cls, llm: LlmClient, scope: LlmScope) -> "EmbedMeter":
@@ -106,7 +107,9 @@ async def _post(
     except httpx.HTTPError as exc:
         raise LlmTransportError(f"{type(exc).__name__} calling Bifrost") from exc
     if response.status_code != 200:
-        raise LlmTransportError(f"Bifrost answered {response.status_code} to embeddings")
+        # keep Bifrost's no-credit code (only that fixed marker) so Cognee's build stops at once
+        credit = f" ({CREDIT_MARKER})" if credit_refused(response.text) else ""
+        raise LlmTransportError(f"Bifrost answered {response.status_code} to embeddings{credit}")
     try:
         body = response.json()
         data = sorted(body["data"], key=lambda d: d["index"])
@@ -148,6 +151,8 @@ async def _embed_answered(
                 raise
             if meter is not None:
                 await _record(meter, model or EMBED_ALIAS, tokens, cost, started, manifest)
+                if meter.on_tokens is not None:
+                    meter.on_tokens(tokens)
             models.add(model)
             out.extend(vectors)
     return out, models

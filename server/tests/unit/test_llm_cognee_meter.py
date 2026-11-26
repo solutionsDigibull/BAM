@@ -114,6 +114,9 @@ def test_420_t11_a_cognee_chat_call_is_recorded_for_the_project_that_asked(
 
 
 def test_420_t11_an_embedding_call_is_recorded_too(world: Callable[..., World]) -> None:
+    """The callback still records a LiteLLM embedding. Cognee's own embeddings never take this
+    path (its engine uses the openai SDK); they are cached and recorded by `cognee_embed` (#1124,
+    tests/unit/test_1124_cognee_embed.py)."""
     w = world()
     [row] = asyncio.run(with_rows(w, 1, embed()))
     assert (row.alias, row.prompt_id) == ("sbam-embed", "cognee.aembedding")

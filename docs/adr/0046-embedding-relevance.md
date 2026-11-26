@@ -158,8 +158,11 @@ the subject:
 - **Cut-offs depend on the goal and the model.** They come from two PFMEA goals in one industry, with 39 distinct
   documents. Re-check them with the harness when a project in another domain gives odd levels, and always when the
   embedding model changes. `goal_sha256` and `embed_model` on each score make a stale score visible.
-- **Embedding spend is not metered.** Neither `llm/embed.py` nor Cognee's embeddings write `llm_calls` rows, so budgets
-  do not see them. The cost is small (about $0.0026 for 39 documents here) but should be recorded. That belongs with
-  the Cognee follow-up.
+- **Embedding spend is metered (#1124).** Every `llm/embed.py` call writes an `sbam-embed` row in `llm_calls`, and
+  budgets check it first. Cognee's engine goes through the same cached path (`knowledge/cognee_embed.py`, option b).
+- **Cognee rarely hits relevance's vectors.** Cognee chunks the whole `doc.md` with its own chunker, relevance embeds
+  `okf.build_chunks` blocks, so cross-hits are about zero. Cognee's hits come from its own repeats: a rebuild or
+  retry, the same document in another project of the tenant, repeated search queries. Its vectors carry no document
+  version, so the per-version purge leaves them (like a goal's vector).
 - **The LLM path stays.** `RELEVANCE_METHOD=llm` is the default until the team switches it. Both paths store the same
   `DocumentRelevance`; `method` tells them apart.
