@@ -200,6 +200,19 @@ def test_884_t06_a_reduce_citing_a_ref_in_no_original_document_fails(g: Gen) -> 
     assert any("UNKNOWN_CITATION" in json.dumps(r["messages"]) for r in bifrost.reduces[1:])
 
 
+def test_884_t06b_a_real_ref_no_digest_carried_is_refused_too(g: Gen) -> None:
+    """A raw OKF id passes through `resolve`: an entity of the bundle exists in the documents, but
+    the digests (which here cite chunks only) never carried it, so the reduce step never saw it and
+    the check may not accept it either (ADR 0001, ADR 0008)."""
+    entity = g.bundle().entities[0]
+    doc = str(entity.source_refs[0].document_version_id)
+    bifrost = Router(reduce=lambda user: sow_citing(entity.id, doc))
+    with pytest.raises(ApplicationError) as err:
+        run(g, bifrost)
+    assert err.value.type == "SchemaInvalidAfterRetries"
+    assert any("UNKNOWN_CITATION" in json.dumps(r["messages"]) for r in bifrost.reduces[1:])
+
+
 def test_884_t07_a_digest_ref_is_refused_when_it_was_not_sent_for_that_document(g: Gen) -> None:
     by_doc = documents_of(g.bundle())
     (doc_a, bundle_a), (doc_b, _) = list(by_doc.items())[:2]

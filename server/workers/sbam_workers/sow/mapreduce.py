@@ -138,7 +138,19 @@ async def run_map_reduce(
         calls.append(str(result.llm_call_id))
 
     text, short = render_digests(digests, full)
-    checked = dataclasses.replace(full, refs=short)  # the model cites `r1`; the check resolves it
+    # What the reduce step may cite is what the digests carried, each ref under the documents whose
+    # digest carried it, never the whole bundle: `resolve` passes an unknown id through, so a raw
+    # OKF id no digest had would otherwise pass (it is in the documents; reduce never saw it).
+    carried: dict[str, set[uuid.UUID]] = {}
+    for d in digests:
+        for p in d.points:
+            for ref in p.okf_ref_ids:
+                if d.document_version_id in full.citable.get(ref, frozenset()):
+                    carried.setdefault(ref, set()).add(d.document_version_id)
+    # the model cites `r1`; the check resolves it
+    checked = dataclasses.replace(
+        full, refs=short, citable={r: frozenset(docs) for r, docs in carried.items()}
+    )
     reduce_blocks = {"digests": text, "masters": full.blocks["masters"]}
     reduce_blocks |= {k: full.blocks[k] for k in ("goal", "hint") if k in full.blocks}
     result = await llm.run(
