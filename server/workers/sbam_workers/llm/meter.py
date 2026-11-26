@@ -169,9 +169,14 @@ async def record_call(
     started: datetime,
     ended: datetime,
     tracer: LangfuseTracer | None = None,
+    scope: LlmScope | None = None,
+    prompt_id: str | None = None,
+    manifest: dict[str, Any] | None = None,
+    error: str | None = None,
 ) -> bool:
-    """Write the row for one finished call; False when it was not attributable (not recorded)."""
-    scope = _scope.get()
+    """Write the row for one finished call; False when it was not attributable (not recorded).
+    `scope` defaults to the metered block's; `error` makes it a FAILED row (#1124: embeddings)."""
+    scope = scope or _scope.get()
     if scope is None:
         log.warning(
             "a %s call to %s was made outside a metered block; not recorded", call_type, alias
@@ -180,13 +185,15 @@ async def record_call(
     cost = budget.cost_of(alias, tokens_in, tokens_out, Decimal(str(reported_cost or 0)))
     budget.note(alias, cost, tokens_in, tokens_out)
     trace_id = new_trace_id()
+    prompt_id = prompt_id or f"cognee.{call_type}"
+    status = "FAILED" if error else "SUCCEEDED"
     await asyncio.to_thread(
         store.add,
         scope,
         {
             "alias": alias,
             "model": model,
-            "prompt_id": f"cognee.{call_type}",
+            "prompt_id": prompt_id,
             "prompt_version": "-",
             "prompt_sha256": ZERO_SHA,
             "tokens_in": tokens_in,
@@ -194,9 +201,10 @@ async def record_call(
             "cost_usd": cost,
             "latency_ms": int((ended - started).total_seconds() * 1000),
             "attempt": 1,
-            "status": "SUCCEEDED",
+            "status": status,
             "trace_id": trace_id,
-            "context_manifest": {"cognee": {"call_type": call_type}},
+            "context_manifest": manifest or {"cognee": {"call_type": call_type}},
+            **({"error": error} if error else {}),
         },
     )
     if tracer is not None:  # Cognee's calls never pass LlmClient: trace them here (never raises)
@@ -205,12 +213,12 @@ async def record_call(
                 trace_id=trace_id,
                 alias=alias,
                 model=model,
-                prompt_id=f"cognee.{call_type}",
+                prompt_id=prompt_id,
                 prompt_version="-",
                 tenant_id=str(scope.tenant_id),
                 project_id=str(scope.project_id),
                 attempt=1,
-                status="SUCCEEDED",
+                status=status,
                 started_at=started,
                 ended_at=ended,
                 tokens_in=tokens_in,

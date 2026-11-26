@@ -93,3 +93,36 @@ test("e3_9_t02 admin creates a project and assigns fde-A1", async ({ page, baseU
   await expect(page.getByRole("table").getByText(PROJECT.name, { exact: true })).toBeVisible();
   // The "fde-A1 sees it in /projects" half needs the FDE My Projects screen (its own issue) and the API.
 });
+
+test("tc14_t01 Escape on a dirty New project drawer asks before discarding", async ({
+  page,
+  baseURL,
+}) => {
+  await signInAs(page, "sbam-admin", baseURL!);
+  await page.route("**/api/proxy/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.replace("/api/proxy/api/v1", "");
+    const body = path === "/admin/projects" ? { items: [] } : { status: 404, code: "NOT_FOUND" };
+    return route.fulfill({
+      status: path === "/admin/projects" ? 200 : 404,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+  });
+
+  await page.goto("/admin/projects");
+  await page.getByRole("button", { name: /New project/ }).click();
+  await page.getByLabel("Project name").fill("Plant 4 quality automation");
+  await page.keyboard.press("Escape");
+  const prompt = page.getByRole("dialog").filter({ hasText: "Discard changes?" });
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.getByLabel("Project name")).toHaveValue("Plant 4 quality automation");
+
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page
+    .getByRole("dialog")
+    .filter({ hasText: "Discard changes?" })
+    .getByRole("button", { name: "Discard" })
+    .click();
+  await expect(page.getByLabel("Project name")).toHaveCount(0);
+});

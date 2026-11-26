@@ -1,0 +1,2 @@
+alias: sbam-sow
+description: Map step of the per-document SOW generation (#884, TD §10.6). One document in, a DocumentDigest out.

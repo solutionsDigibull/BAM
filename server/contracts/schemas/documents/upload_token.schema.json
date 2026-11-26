@@ -33,6 +33,7 @@
         "FORBIDDEN",
         "WRONG_PORTAL",
         "NOT_FOUND",
+        "METHOD_NOT_ALLOWED",
         "CONFLICT",
         "PRECONDITION_FAILED",
         "PRECONDITION_REQUIRED",

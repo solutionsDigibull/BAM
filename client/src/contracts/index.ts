@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:904927eb36dcf11ef71570b42afbe687a5d56bddc9daed9cb1b2e6dede95cc2f
+// source-sha256:e005690645eb768086f8598edb927b7b95047ac3326cac329deb079386ae58f6
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -14,6 +14,7 @@ export type ErrorCode =
   | "FORBIDDEN"
   | "WRONG_PORTAL"
   | "NOT_FOUND"
+  | "METHOD_NOT_ALLOWED"
   | "CONFLICT"
   | "PRECONDITION_FAILED"
   | "PRECONDITION_REQUIRED"

@@ -2,8 +2,14 @@
 
 The same route Cognee uses (#259), so the mock provider answers it in CI with deterministic
 vectors. Vectors are only used to order chunks inside one activity, never stored, and the texts
-are already the project's own bundle; no `llm_calls` row is written (nothing is generated).
-Failures are `LlmTransportError` (retryable), like the chat route's.
+are already the project's own bundle. Failures are `LlmTransportError` (retryable), like the chat
+route's.
+
+Metering (#1124): inside `metered(EmbedMeter(...))`, which every activity that embeds opens, each
+Bifrost call is first checked against the budgets (`BudgetExceeded`: no call is made) and then
+writes one `llm_calls` row (alias `sbam-embed`, tokens, cost; FAILED with the reason when it
+failed), so the budgets count embedding spend. The row holds counts only, never text. Cache hits
+make no call and no row. Outside a metered block (tests, scripts) nothing is recorded.
 
 The embedding model refuses an input over 8,192 tokens (HTTP 400, every retry the same), so each
 text is cut to MAX_INPUT_CHARS first. The vector only ranks the chunk; the full text still goes to
@@ -18,9 +24,11 @@ import asyncio
 import hashlib
 import struct
 import uuid
-from collections.abc import Sequence
-from contextlib import nullcontext
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Final, Protocol
 
 import httpx
@@ -28,7 +36,11 @@ from sbam_api.db.repository import TenantContext
 from sbam_api.llm.repository import EmbeddingCacheRepository
 from sqlalchemy.orm import sessionmaker
 
-from sbam_workers.llm.client import LlmTransportError
+from sbam_workers.llm.budget import Budget
+from sbam_workers.llm.client import LlmClient, LlmTransportError, _cost
+from sbam_workers.llm.meter import record_call
+from sbam_workers.llm.store import CallStore, LlmScope
+from sbam_workers.llm.trace import LangfuseTracer
 from sbam_workers.settings import WorkerSettings
 
 EMBED_ALIAS = "sbam-embed"
@@ -42,47 +54,131 @@ EMBED_MODEL: Final = "text-embedding-3-small"
 EMBED_DIMS: Final = 1536
 
 
+@dataclass(frozen=True)
+class EmbedMeter:
+    """Where an activity's embedding calls are checked and recorded: the store and budget of its
+    `LlmClient`, so the budgets read one ledger."""
+
+    store: CallStore
+    budget: Budget
+    scope: LlmScope
+    tracer: LangfuseTracer | None = None
+
+    @classmethod
+    def of(cls, llm: LlmClient, scope: LlmScope) -> "EmbedMeter":
+        return cls(llm.store, llm.budget, scope, llm.tracer)
+
+
+_meter: ContextVar[EmbedMeter | None] = ContextVar("sbam_embed_meter", default=None)
+
+
+@contextmanager
+def metered(meter: EmbedMeter | None) -> Iterator[None]:
+    """Embedding calls made inside this block are budget-checked and recorded with `meter`
+    (None: not recorded)."""
+    token = _meter.set(meter)
+    try:
+        yield
+    finally:
+        _meter.reset(token)
+
+
 async def embed(
-    settings: WorkerSettings, texts: Sequence[str], http: httpx.AsyncClient | None = None
+    settings: WorkerSettings,
+    texts: Sequence[str],
+    http: httpx.AsyncClient | None = None,
+    *,
+    meter: EmbedMeter | None = None,
 ) -> list[list[float]]:
     """One vector per text, in order."""
-    vectors, _ = await _embed_answered(settings, texts, http)
+    vectors, _ = await _embed_answered(settings, texts, http, meter or _meter.get())
     return vectors
 
 
+async def _post(
+    client: httpx.AsyncClient, url: str, batch: list[str], settings: WorkerSettings
+) -> tuple[list[list[float]], str, int, float]:
+    """One Bifrost call: the vectors, the answering model, prompt tokens and the reported cost."""
+    try:
+        response = await client.post(
+            url, json={"model": EMBED_ALIAS, "input": batch}, timeout=settings.llm_timeout_seconds
+        )
+    except httpx.HTTPError as exc:
+        raise LlmTransportError(f"{type(exc).__name__} calling Bifrost") from exc
+    if response.status_code != 200:
+        raise LlmTransportError(f"Bifrost answered {response.status_code} to embeddings")
+    try:
+        body = response.json()
+        data = sorted(body["data"], key=lambda d: d["index"])
+        vectors = [[float(x) for x in d["embedding"]] for d in data]
+        usage = body.get("usage") or {}
+        tokens, cost = int(usage.get("prompt_tokens") or 0), _cost(usage.get("cost"))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise LlmTransportError("Bifrost answered embeddings with an unreadable body") from exc
+    if len(vectors) != len(batch):
+        raise LlmTransportError("Bifrost answered a different number of embeddings")
+    return vectors, str(body.get("model") or ""), tokens, cost
+
+
 async def _embed_answered(
-    settings: WorkerSettings, texts: Sequence[str], http: httpx.AsyncClient | None
+    settings: WorkerSettings,
+    texts: Sequence[str],
+    http: httpx.AsyncClient | None,
+    meter: EmbedMeter | None,
+    cached: int = 0,
 ) -> tuple[list[list[float]], set[str]]:
-    """One vector per text, in order, and the models that answered."""
+    """One vector per text, in order, and the models that answered. With a meter, each call is
+    budget-checked first and writes one row; `cached` (the cache hits) goes on the first row."""
     url = f"{str(settings.bifrost_url).rstrip('/')}/v1/embeddings"
     out: list[list[float]] = []
     models: set[str] = set()
     async with httpx.AsyncClient() if http is None else nullcontext(http) as client:
         for start in range(0, len(texts), BATCH):
             batch = [text[:MAX_INPUT_CHARS] for text in texts[start : start + BATCH]]
+            if meter is not None:
+                await meter.budget.check(meter.scope, EMBED_ALIAS)
+                await meter.budget.check_tokens(meter.scope, EMBED_ALIAS)
+            started = datetime.now(UTC)
+            manifest = {"embed": {"texts": len(batch), "cached": cached if start == 0 else 0}}
             try:
-                response = await client.post(
-                    url,
-                    json={"model": EMBED_ALIAS, "input": batch},
-                    timeout=settings.llm_timeout_seconds,
-                )
-            except httpx.HTTPError as exc:
-                raise LlmTransportError(f"{type(exc).__name__} calling Bifrost") from exc
-            if response.status_code != 200:
-                raise LlmTransportError(f"Bifrost answered {response.status_code} to embeddings")
-            try:
-                body = response.json()
-                models.add(str(body.get("model") or ""))
-                data = sorted(body["data"], key=lambda d: d["index"])
-                vectors = [[float(x) for x in d["embedding"]] for d in data]
-            except (KeyError, TypeError, ValueError) as exc:
-                raise LlmTransportError(
-                    "Bifrost answered embeddings with an unreadable body"
-                ) from exc
-            if len(vectors) != len(batch):
-                raise LlmTransportError("Bifrost answered a different number of embeddings")
+                vectors, model, tokens, cost = await _post(client, url, batch, settings)
+            except LlmTransportError as exc:
+                if meter is not None:
+                    await _record(meter, EMBED_ALIAS, 0, 0.0, started, manifest, str(exc))
+                raise
+            if meter is not None:
+                await _record(meter, model or EMBED_ALIAS, tokens, cost, started, manifest)
+            models.add(model)
             out.extend(vectors)
     return out, models
+
+
+async def _record(
+    meter: EmbedMeter,
+    model: str,
+    tokens: int,
+    cost: float,
+    started: datetime,
+    manifest: dict[str, Any],
+    error: str | None = None,
+) -> None:
+    await record_call(
+        meter.store,
+        meter.budget,
+        alias=EMBED_ALIAS,
+        model=model,
+        call_type="embedding",
+        tokens_in=tokens,
+        tokens_out=0,
+        reported_cost=cost,
+        started=started,
+        ended=datetime.now(UTC),
+        tracer=meter.tracer,
+        scope=meter.scope,
+        prompt_id="embed",
+        manifest=manifest,
+        error=error,
+    )
 
 
 def text_sha256(text: str) -> str:
@@ -144,6 +240,7 @@ async def embed_cached(
     document_version_id: uuid.UUID | None = None,
     store: bool = True,
     http: httpx.AsyncClient | None = None,
+    meter: EmbedMeter | None = None,
 ) -> list[list[float]]:
     """One vector per text, in order. Texts already in `cache` make no call; the others are
     embedded once each (duplicates included once) and stored, unless another model answered or
@@ -153,7 +250,9 @@ async def embed_cached(
     found = await asyncio.to_thread(cache.get, shas)
     missing = {sha: text for sha, text in zip(shas, texts, strict=True) if sha not in found}
     if missing:
-        vectors, models = await _embed_answered(settings, list(missing.values()), http)
+        vectors, models = await _embed_answered(
+            settings, list(missing.values()), http, meter or _meter.get(), cached=len(found)
+        )
         new = list(zip(missing, vectors, strict=True))
         pinned = all(_pinned(m) for m in models) and all(len(v) == EMBED_DIMS for v in vectors)
         if store and pinned:

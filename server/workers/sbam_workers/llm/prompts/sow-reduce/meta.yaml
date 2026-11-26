@@ -1,0 +1,2 @@
+alias: sbam-sow
+description: Reduce step of the per-document SOW generation (#884, TD §10.6). The digests in, a SowDocument out.

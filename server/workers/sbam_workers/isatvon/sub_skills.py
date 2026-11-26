@@ -84,7 +84,7 @@ from sbam_workers.llm.client import (
     LlmResult,
     LlmTransportError,
 )
-from sbam_workers.llm.embed import embed
+from sbam_workers.llm.embed import EmbedMeter, embed, metered
 from sbam_workers.llm.reask import SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.llm.store import LlmScope, SqlCallStore
@@ -634,4 +634,6 @@ async def extract_sub_skills(inp: MacroRef) -> IdsResult:
         activity_id=f"{info.workflow_run_id}:{info.activity_id}",
         attempt=info.attempt,
     )
-    return IdsResult(ids=await extract_for_macro(_deps(), inp, scope))
+    deps = _deps()
+    with metered(EmbedMeter.of(deps.llm, scope)):  # #1124: ranking embeddings are recorded
+        return IdsResult(ids=await extract_for_macro(deps, inp, scope))
