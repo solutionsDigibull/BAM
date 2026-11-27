@@ -80,10 +80,12 @@ export async function unzip(file: Blob, paths: string[]): Promise<File[]> {
     const head = new DataView(await file.slice(e.local, e.local + 30).arrayBuffer())
     if (head.byteLength < 30 || head.getUint32(0, true) !== LOCAL) throw new Error(`${path} is damaged`)
     const start = e.local + 30 + head.getUint16(26, true) + head.getUint16(28, true)
-    const packed = file.slice(start, start + e.packed)
+    const packed = await file.slice(start, start + e.packed).arrayBuffer()
+    // Plain bytes, not a Blob: a Blob from `Response.blob()` can belong to another realm than `File` (Node's
+    // own Blob under jsdom), and `new File([blob])` then stores the text "[object Blob]".
     const data = e.method === STORED ? packed
-      : await new Response(new Response(await packed.arrayBuffer()).body!.pipeThrough(new DecompressionStream('deflate-raw'))).blob()
-    if (data.size !== e.size) throw new Error(`${path} is damaged`)
+      : await new Response(new Response(packed).body!.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()
+    if (data.byteLength !== e.size) throw new Error(`${path} is damaged`)
     return new File([data], names[i]!, { lastModified: Date.now() })
   }))
 }
