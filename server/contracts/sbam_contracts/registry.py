@@ -63,6 +63,13 @@ from sbam_contracts.identity import (
     UserInvite,
     UserPatch,
 )
+from sbam_contracts.invitations import (
+    Invitation,
+    InvitationAccept,
+    InvitationAccepted,
+    InvitationCreate,
+    InvitationList,
+)
 from sbam_contracts.isatvon14 import Agent, RuleViolation, SubSkill
 from sbam_contracts.isatvon_grid import IsatvonSchemaResponse
 from sbam_contracts.isatvon_macros import MacroExtraction, MacroSkillOut, SubSkillExtraction
@@ -286,6 +293,11 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("identity/user_invite", UserInvite),
     ("identity/user_patch", UserPatch),
     ("identity/tenant_user", TenantUser),
+    ("invitations/invitation", Invitation),
+    ("invitations/invitation_create", InvitationCreate),
+    ("invitations/invitation_accept", InvitationAccept),
+    ("invitations/invitation_list", InvitationList),
+    ("invitations/invitation_accepted", InvitationAccepted),
     ("projects/project", Project),
     ("projects/project_create", ProjectCreate),
     ("projects/project_patch", ProjectPatch),
