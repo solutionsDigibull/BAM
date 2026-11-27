@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
