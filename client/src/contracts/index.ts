@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:97bee7daab147c1cfbdca4dacdacfa14006d4fe75a79054270ee62170d757489
+// source-sha256:1d7378827a148a4f79c128488d085c4d4ab3750941a079f656aea69095654d91
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -809,6 +809,8 @@ export interface SbamContracts {
   UserInvite?: UserInvite;
   UserPatch?: UserPatch;
   TenantUser?: TenantUser;
+  TenantCreate?: TenantCreate;
+  TenantPatch?: TenantPatch;
   Project?: Project;
   ProjectCreate?: ProjectCreate;
   ProjectPatch?: ProjectPatch;
@@ -3992,6 +3994,23 @@ export interface TenantUser {
   last_login_at: string | null;
   created_at: string;
   row_version: number;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "TenantCreate".
+ */
+export interface TenantCreate {
+  /**
+   * Pattern: `^[^\x00-\x1f\x7f-\x9f]+$`
+   */
+  name: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "TenantPatch".
+ */
+export interface TenantPatch {
+  status: TenantStatus;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema

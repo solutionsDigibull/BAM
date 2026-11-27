@@ -65,6 +65,7 @@ UNSCOPED: dict[tuple[str, str], str] = {
     # The platform operator's API (super-admin only); a tenant admin is 403 WRONG_PORTAL.
     # master_type is an enum (RULES, SKILLS, ...), not an id: list and create act on the
     # caller's own tenant. Cross-tenant entries are .../{master_type}/{entry_id}, scoped below.
+    ("PATCH", f"{API}/admin/tenants/{{tenant_id}}"): "super-admin platform route",
     (
         "GET",
         f"{API}/admin/masters/{{master_type}}",

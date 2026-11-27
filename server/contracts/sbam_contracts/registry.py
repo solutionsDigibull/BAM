@@ -59,6 +59,8 @@ from sbam_contracts.held_patch import HeldPatchResponse, PatchDecided, PatchDeci
 from sbam_contracts.identity import (
     Me,
     Tenant,
+    TenantCreate,
+    TenantPatch,
     TenantUser,
     UserInvite,
     UserPatch,
@@ -286,6 +288,8 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("identity/user_invite", UserInvite),
     ("identity/user_patch", UserPatch),
     ("identity/tenant_user", TenantUser),
+    ("identity/tenant_create", TenantCreate),
+    ("identity/tenant_patch", TenantPatch),
     ("projects/project", Project),
     ("projects/project_create", ProjectCreate),
     ("projects/project_patch", ProjectPatch),
