@@ -1,6 +1,7 @@
 // #1197 test helper: a small stored zip built in memory, to test the browser zip reader without a binary fixture.
-/** A stored (uncompressed) zip; `size` overrides the size recorded in the central directory. */
-export function makeZip(entries: { path: string; data?: string; size?: number }[], name = "docs.zip"): File {
+/** A stored (uncompressed) zip; `size` overrides the size recorded in the central directory, `method` the compression
+ *  method it records (#1214: a method the browser cannot unzip). */
+export function makeZip(entries: { path: string; data?: string; size?: number; method?: number }[], name = "docs.zip"): File {
   const enc = new TextEncoder();
   const parts: Uint8Array[] = [], dir: Uint8Array[] = [];
   let offset = 0;
@@ -12,7 +13,7 @@ export function makeZip(entries: { path: string; data?: string; size?: number }[
     const central = new DataView(new ArrayBuffer(46));
     central.setUint32(0, 0x02014b50, true); central.setUint16(6, 20, true); central.setUint16(8, 0x0800, true);
     central.setUint32(20, size, true); central.setUint32(24, size, true); central.setUint16(28, path.length, true);
-    central.setUint32(42, offset, true);
+    central.setUint16(10, e.method ?? 0, true); central.setUint32(42, offset, true);
     parts.push(new Uint8Array(local.buffer), path, data);
     dir.push(new Uint8Array(central.buffer), path);
     offset += 30 + path.length + data.length;

@@ -129,7 +129,9 @@ uppy.addUploader(async fileIDs => {
 async function send(f: ReturnType<typeof uppy.getFile>) {
     try {
       const batchId = (f.meta as { batchId?: string } | undefined)?.batchId
-      const rec = await api.uploadFile({ name: f.name ?? 'file', size: f.size ?? 0, type: f.type, data: f.data as Blob, batchId }, (loaded, total) =>
+      // #1217: a file from Choose folder keeps its path in the folder (display only; the server checks it again).
+      const path = (f.meta as { relativePath?: string | null } | undefined)?.relativePath || undefined
+      const rec = await api.uploadFile({ name: f.name ?? 'file', size: f.size ?? 0, type: f.type, data: f.data as Blob, batchId, path }, (loaded, total) =>
         uppy.emit('upload-progress', uppy.getFile(f.id), { uploadStarted: Date.now(), bytesUploaded: loaded, bytesTotal: total }))
       uppy.emit('upload-success', uppy.getFile(f.id), { status: 200, body: rec as never, uploadURL: rec.objectKey })
     } catch (e) {
@@ -152,7 +154,8 @@ export function uploadFiles(list: FileList | File[], batchId?: string) {
         type: f.type,
         data: f,
         source: 'intake',
-        meta: { batchId: (f as { batchId?: string }).batchId || batchId },
+        // #1217: the folder path also tells same-name, same-size files of different folders apart (Uppy's file id).
+        meta: { batchId: (f as { batchId?: string }).batchId || batchId, ...(f.webkitRelativePath ? { relativePath: f.webkitRelativePath } : {}) },
       })
       added++
     } catch { /* restriction-failed already reported */ }

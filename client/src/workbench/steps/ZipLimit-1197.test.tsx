@@ -16,7 +16,8 @@ afterEach(cleanup);
 
 describe("#1197 zip limit notice", () => {
   test("test_1197_t04_the_notice_names_what_is_left_out_and_blocks_upload_until_agreed", async () => {
-    render(<Review files={[makeZip(many(33), "export.zip")]} used={0} />);
+    // #1214: a zip the browser can unzip gets a chooser instead; this one records a method it cannot (bzip2).
+    render(<Review files={[makeZip(many(33).map(m => ({ ...m, method: 12 })), "export.zip")]} used={0} />);
     const notice = await screen.findByRole("alert");
     expect(notice.textContent).toContain("export.zip has 33 files.");
     expect(notice.textContent).toContain("Only 19 are added; 14 files will be left out.");

@@ -48,6 +48,21 @@ export interface UploadInput {
   size: number;
   type?: string;
   data: Blob;
+  /** #1217: the file's path inside the folder the FDE picked (`File.webkitRelativePath`). */
+  path?: string;
+}
+
+const UPLOAD_PATH_MAX = 1024; // UPLOAD_PATH_MAX in server/contracts/sbam_contracts/documents.py
+const CONTROL = new RegExp(`[${String.fromCharCode(0)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}]`);
+
+/** #1217: the folder path to send with a file, or undefined when it has no folder or the server would refuse it
+ *  (same rules as `UploadFile.path`): the file still uploads, listed by its name only. */
+export function folderPathOf(name: string, path: string | undefined): string | undefined {
+  const p = path?.trim();
+  if (!p || p === name || p.length > UPLOAD_PATH_MAX || p.includes("\\") || CONTROL.test(p) || /^[A-Za-z]:/.test(p)) return undefined;
+  const parts = p.split("/");
+  if (parts.some(s => s === "" || s === "." || s === ".." || s.length > 255) || parts.at(-1) !== name) return undefined;
+  return p;
 }
 
 export async function uploadOne(
@@ -56,10 +71,11 @@ export async function uploadOne(
   onProgress: (loaded: number, total: number) => void,
 ): Promise<UploadRecord> {
   const mime = file.type || "application/octet-stream";
+  const path = folderPathOf(file.name, file.path);
   let answer: UploadToken;
   try {
     ({ body: answer } = await postJson<UploadToken>(`projects/${projectId}/uploads`, {
-      files: [{ name: file.name, size: file.size, mime }],
+      files: [{ name: file.name, size: file.size, mime, ...(path ? { path } : {}) }],
     }));
   } catch (error) {
     const e = error as ApiFailure;
@@ -105,6 +121,7 @@ export async function uploadOne(
     id: `pending:${file.name}`,
     batchId: "project",
     name: file.name,
+    path,
     size: file.size,
     status: "stored",
     uploadedAt: new Date().toISOString(),

@@ -130,6 +130,7 @@ def request_upload(
     batch_id = uuid7()
     accepted: list[AcceptedFile] = []
     rejected: list[RejectedFile] = []
+    paths: list[str | None] = []  # #1217: each accepted file's folder path (never logged)
     for file in body.files:
         code: ErrorCode | None = None
         if not is_allowed(file.name):
@@ -142,6 +143,7 @@ def request_upload(
             rejected.append(RejectedFile(name=file.name, code=code))
             continue
         accepted.append(AcceptedFile(name=file.name, size=file.size, mime=file.mime))
+        paths.append(file.path)
 
     if rejected:  # one row per request, not per file: a request cannot flood the audit log (A-08)
         _audit(
@@ -160,13 +162,14 @@ def request_upload(
         raise _limit_error(rejected[0].code)
 
     expires_at = now + timedelta(seconds=UPLOAD_TOKEN_TTL_SECONDS)
-    for slot in accepted:
+    for slot, path in zip(accepted, paths, strict=True):
         row = UploadReservation(
             batch_id=batch_id,
             user_id=user.user_id,
             name=slot.name,
             size=slot.size,
             mime=slot.mime,
+            relative_path=path,
             status=ReservationStatus.RESERVED.value,
             expires_at=expires_at,
             created_by=str(user.user_id),
@@ -368,7 +371,9 @@ def post_finish(
         )
     else:
         document = DocumentRepository(session, ctx).add(
-            Document(title=slot.name, created_by=str(claims.user_id))
+            Document(
+                title=slot.name, archive_path=slot.relative_path, created_by=str(claims.user_id)
+            )
         )
         version = DocumentVersion(
             id=slot.id,  # natural key: a retried hook finds the row it created
