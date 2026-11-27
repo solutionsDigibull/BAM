@@ -97,6 +97,7 @@ const PAGES = [
   ["/admin/projects", "Projects"],
   ["/admin/settings", "System Settings"],
   ["/admin/users", "User Management"],
+  ["/admin/filetypes", "File Type & Standardization"],
   ["/admin/registry", "Runtime registry"],
   ["/admin/srim-defaults", "SRIM runtime defaults"],
   ["/admin/token-caps", "Token caps"],
