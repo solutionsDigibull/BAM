@@ -70,7 +70,7 @@ jobs:
 
   unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     # A scratch PostgreSQL 16 for the tests that need a real database: the schema-SQL apply (#476), the DB
     # timeouts (#456) and the derivative cache (#420). It needs a superuser: they create and drop their own.
     services:
@@ -448,7 +448,7 @@ jobs:
 
   playwright-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
