@@ -1,22 +1,20 @@
 "use client";
 
 import { useCustomMutation } from "@refinedev/core";
-import { Button, Checkbox, Modal, Typography } from "antd";
+import { Button } from "antd";
 import { useState } from "react";
 
-import { ApiErrorState, Banner, useReturnFocus } from "@/components/ui-kit";
+import { ApiErrorState, Banner } from "@/components/ui-kit";
 import type { TenantUser, UserPatch } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
+// Roles are edited in the User Management grid now (#1237); this keeps the shared PATCH and its error banner.
 import {
   LAST_ADMIN_MESSAGE,
-  PICK_A_ROLE_MESSAGE,
-  ROLES,
   STALE_USER_MESSAGE,
   ifMatch,
   problemCode,
   statusOf,
-  userLabel,
   userPath,
 } from "./user-api";
 
@@ -75,74 +73,5 @@ export function PatchError({ error, onReload }: { error: ApiError | null; onRelo
     <div style={{ marginBottom: 16 }}>
       <ApiErrorState error={error} />
     </div>
-  );
-}
-
-export function RolesDialog({
-  user,
-  lastAdmin,
-  onClose,
-  onSaved,
-  onReload,
-}: {
-  user: TenantUser;
-  /** This user is the tenant's only active admin: the Admin role can't be removed. */
-  lastAdmin: boolean;
-  onClose: () => void;
-  onSaved: (user: TenantUser) => void;
-  onReload: () => void;
-}) {
-  useReturnFocus();
-  const [roles, setRoles] = useState<string[]>(
-    user.portal_roles.filter((r) => r !== "super-admin"),
-  );
-  const { patch, error, pending } = usePatchUser(user);
-  const unchanged = roles.toSorted().join() === user.portal_roles.toSorted().join();
-
-  const save = async () => {
-    const saved = await patch({ roles: roles as NonNullable<UserPatch["roles"]> });
-    if (saved) onSaved(saved);
-  };
-
-  return (
-    <Modal
-      open
-      title="Change roles"
-      okText="Save roles"
-      okButtonProps={{ disabled: roles.length === 0 || unchanged }}
-      confirmLoading={pending}
-      onOk={save}
-      onCancel={onClose}
-      destroyOnHidden
-    >
-      <PatchError error={error} onReload={onReload} />
-      <Typography.Paragraph>
-        Roles for{" "}
-        <Typography.Text strong ellipsis={{ tooltip: userLabel(user) }} style={{ maxWidth: 320 }}>
-          {userLabel(user)}
-        </Typography.Text>
-        . They are signed out so the change applies at their next sign-in.
-      </Typography.Paragraph>
-      <Checkbox.Group
-        value={roles}
-        onChange={(v) => setRoles(v as string[])}
-        options={ROLES.map((r) => ({
-          value: r.value,
-          label: r.label,
-          disabled: lastAdmin && r.value === "sbam-admin",
-        }))}
-      />
-      {roles.length === 0 && (
-        // #1140: say why Save is disabled, in the Invite dialog's words
-        <Typography.Paragraph type="danger" role="alert" style={{ marginTop: 12, marginBottom: 0 }}>
-          {PICK_A_ROLE_MESSAGE}
-        </Typography.Paragraph>
-      )}
-      {lastAdmin && (
-        <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
-          {LAST_ADMIN_MESSAGE}: this is the only active admin.
-        </Typography.Paragraph>
-      )}
-    </Modal>
   );
 }
