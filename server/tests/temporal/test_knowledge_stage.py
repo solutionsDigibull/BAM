@@ -1,19 +1,23 @@
 """E5.2 on Temporal's time-skipping server: the real ProjectPipeline and KnowledgeRebuild with the
 real `build_version` (fake Cognee, SQLite knowledge world) in place of the stage stand-in."""
 
+import asyncio
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from cognee_fake import EmbeddingException
 from knowledge_db import World, add_document, add_project, versions
 from pipeline_db import PROJECT_ROW, actions, new_project, state_of
+from sbam_api.knowledge.models import KnowledgeVersion
 from sbam_contracts.knowledge import KNOWLEDGE_REBUILD, knowledge_workflow_id
 from sbam_contracts.pipeline import IdResult, PipelineStage, StageRef
 from sbam_contracts.runs import RunInput, TaskQueue
 from sbam_workers.knowledge.build import build_version
 from sbam_workers.knowledge.bundle import build_bundle
+from sbam_workers.knowledge.cognee_adapter import ItemCounts, Principal
+from sqlalchemy import update
 from temporalio import activity
 from temporalio.client import WorkflowFailureError
 from test_project_pipeline import TENANT, environment, finish, run, start, until
@@ -159,5 +163,87 @@ def test_e5_2_rebuild_failure_notifies_and_fails_the_run(tmp_path: Path) -> None
                 pass
         assert actions(sessions, "project", project) == ["knowledge.rebuild_failed"]
         assert [v.state for v in versions(world.sessions, project)] == ["FAILED"]
+
+    run(scenario)
+
+
+# --- #1199: the FDE stops a running build ---------------------------------------------------------
+
+
+def cancel_during_cognify(world: World) -> None:
+    """Cognify that runs for minutes; the FDE's Stop (the DB flag) lands while it runs."""
+    real_cognify = world.cognee.cognify
+
+    async def cognify(who: Principal, dataset: str) -> ItemCounts:
+        if world.cognee.calls.count("cognify") == 0:  # the first build only
+            world.cognee._call("cognify")
+            with world.sessions() as session:
+                session.execute(
+                    update(KnowledgeVersion)
+                    .where(KnowledgeVersion.state == "BUILDING")
+                    .values(cancel_requested_at=datetime.now(UTC))
+                )
+                session.commit()
+            await asyncio.sleep(600)
+        return await real_cognify(who, dataset)
+
+    world.cognee.cognify = cognify  # type: ignore[method-assign]
+
+
+def rebuild_input(project: uuid.UUID, correlation: str) -> RunInput:
+    return RunInput(
+        tenant_id=TENANT, project_id=project, run_id=uuid.uuid4(), correlation_id=correlation
+    )
+
+
+async def rebuild(env: Any, project: uuid.UUID, correlation: str) -> IdResult:
+    result: IdResult = await env.client.execute_workflow(
+        KNOWLEDGE_REBUILD,
+        rebuild_input(project, correlation),
+        id=knowledge_workflow_id(project),
+        task_queue=TaskQueue.KNOWLEDGE.value,
+        result_type=IdResult,
+    )
+    return result
+
+
+def test_1199_stop_t01_cancel_mid_build_pipeline_goes_knowledge_failed_and_rebuild_starts(
+    tmp_path: Path,
+) -> None:
+    async def scenario(sessions: Any) -> None:
+        project = new_project(sessions, TENANT)
+        world = knowledge_world(tmp_path, project)
+        docs(world, "RFQ ZEBRA-7731")
+        cancel_during_cognify(world)
+        async with environment(real(world)) as env:
+            status = await finish(await start(env, sessions, project))
+            assert status.failed_stage is PipelineStage.KNOWLEDGE
+            assert status.last_error == "build_knowledge: KnowledgeBuildCancelled"
+            assert world.cognee.calls.count("cognify") == 1  # non-retryable: one attempt
+            assert state_of(sessions, PROJECT_ROW, project) == "KNOWLEDGE_FAILED"
+            assert actions(sessions, "project", project)[-1] == "pipeline.failed"
+            v2 = await rebuild(env, project, "c-after-stop")  # #674: the FDE rebuilds
+        v1, again = versions(world.sessions, project)
+        assert (v1.state, v1.error_reason) == ("FAILED", "KnowledgeBuildCancelled")
+        assert (again.id, again.state) == (v2.id, "READY")
+
+    run(scenario)
+
+
+def test_1199_stop_t01_cancel_mid_rebuild_is_rebuild_failed(tmp_path: Path) -> None:
+    async def scenario(sessions: Any) -> None:
+        project = new_project(sessions, TENANT)
+        world = knowledge_world(tmp_path, project)
+        docs(world, "RFQ")
+        cancel_during_cognify(world)
+        async with environment(real(world)) as env:
+            try:
+                await rebuild(env, project, "c-stop")
+                raise AssertionError("the rebuild should have been stopped")
+            except WorkflowFailureError:
+                pass
+        assert actions(sessions, "project", project) == ["knowledge.rebuild_failed"]
+        [v1] = versions(world.sessions, project)
+        assert (v1.state, v1.error_reason) == ("FAILED", "KnowledgeBuildCancelled")
 
     run(scenario)
