@@ -6,16 +6,21 @@ SBAM behaves. A tenant that never saved gets `DEFAULT_SYSTEM_SETTINGS`, the wire
 `updated` is set by the server (dd-mm-yyyy) on rows that are new or changed.
 """
 
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from sbam_contracts._jsonschema import contract_schema
 
 # The wireframe's column headers and their descriptions (the "field guide" header tooltips).
 SETTING_COLUMNS: Final = (
     ("Setting ID", "Unique identifier for the workspace setting."),
     ("Setting", "Name of the configuration option."),
     ("Value", "Current value applied across the workspace."),
-    ("Scope", "Where the setting applies: tenant, hosting, security, compliance or UI."),
+    (
+        "Scope",
+        "Where the setting applies: tenant, hosting, security, compliance or UI.",
+    ),
     ("Owner", "Role responsible for the setting."),
     ("Updated", "Date the setting was last changed (dd-mm-yyyy)."),
     ("Status", "Whether the setting is active."),
@@ -36,7 +41,9 @@ class SettingRow(_Strict):
     id: RowId
     setting_id: Cell = ""
     setting: Cell = ""
-    value: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    value: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = (
+        ""
+    )
     scope: Cell = ""
     owner: Cell = ""
     updated: Cell = ""  # set by the server on save; what the client sends is ignored
@@ -53,10 +60,14 @@ class SystemSettingsView(_Strict):
     """`GET/PUT /admin/settings`: the tenant's rows (the defaults until it saves its own)."""
 
     rows: list[SettingRow]
-    is_default: bool = Field(description="true while the tenant has not saved its own rows")
+    is_default: bool = Field(
+        description="true while the tenant has not saved its own rows"
+    )
 
 
-def _row(n: int, setting: str, value: str, scope: str, owner: str, status: str) -> SettingRow:
+def _row(
+    n: int, setting: str, value: str, scope: str, owner: str, status: str
+) -> SettingRow:
     return SettingRow(
         id=f"seed-set-{n:02d}",
         setting_id=f"SET-{n:02d}",
@@ -79,3 +90,16 @@ DEFAULT_SYSTEM_SETTINGS: Final = (
     _row(7, "Default theme", "System", "UI", "Per user", "Active"),
     _row(8, "Maintenance mode", "Off", "Tenant", "Admin", "Off"),
 )
+
+
+def schemas() -> dict[str, dict[str, Any]]:
+    """File stem -> JSON Schema, for the committed files under `schemas/admin_settings/`."""
+    models: dict[str, type[BaseModel]] = {
+        "setting_row": SettingRow,
+        "system_settings": SystemSettings,
+        "system_settings_view": SystemSettingsView,
+    }
+    return {
+        stem: contract_schema(model, f"admin_settings/{stem}")
+        for stem, model in models.items()
+    }

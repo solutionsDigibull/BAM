@@ -24,6 +24,15 @@ from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.identity.models import RevokedSession, Tenant, User
 
 
+def list_tenants(session: Session, after: uuid.UUID | None, limit: int) -> list[Tenant]:
+    """Oldest first, after the previous page's last id; `limit + 1` rows say another page exists.
+    Used by the perf seed tool; the portal's tenant API is gone (#1235)."""
+    query = select(Tenant).order_by(Tenant.id).limit(limit + 1)
+    if after is not None:
+        query = query.where(Tenant.id > after)
+    return list(session.scalars(query))
+
+
 def user_by_sub(session: Session, keycloak_sub: str) -> User | None:
     return session.scalars(select(User).where(User.keycloak_sub == keycloak_sub)).one_or_none()
 
