@@ -20,6 +20,7 @@ import {
   SaveBar,
   SheetFooter,
   SheetSearch,
+  logChanges,
   StatusChip,
   menuAt,
   rowMatches,
@@ -229,6 +230,9 @@ export function UsersScreen() {
     }
     setApplying(false);
     setPreview(false);
+    // The wireframe's browser-only Activity log (#1253): only what was saved.
+    const savedEdits = new Map([...edits].filter(([id]) => !failed.has(id)));
+    logChanges(SECTION, changes(users, savedEdits, workspace));
     setEdits(failed);
     refresh();
     if (reasons.length) notify(`Not saved - ${reasons.join("; ")}`, true);

@@ -19,6 +19,7 @@ import {
   SaveBar,
   SheetFooter,
   SheetSearch,
+  logChanges,
   StatusChip,
   menuAt,
   sheetDark,
@@ -146,6 +147,7 @@ export function SettingsScreen() {
         errorNotification: false,
       });
       setPreview(false);
+      logChanges(SECTION, pending); // the wireframe's browser-only Activity log (#1253)
       await query.refetch(); // renews the ETag and the server's Updated dates
       setEdits(null); // the table shows the saved rows again
       setToast({ text: `${pending.length} change${pending.length > 1 ? "s" : ""} applied.` });
