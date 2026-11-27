@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:97bee7daab147c1cfbdca4dacdacfa14006d4fe75a79054270ee62170d757489
+// source-sha256:3435f7b8fa9aa4f14db9b937c0c1ddfdee2e685e7f8d08ce15f5bd563163c7f3
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -770,6 +770,8 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  EvalSuite?: EvalSuite;
+  EvalsView?: EvalsView;
   SettingRow?: SettingRow;
   SystemSettings?: SystemSettings;
   SystemSettingsView?: SystemSettingsView;
@@ -2994,6 +2996,32 @@ export interface SrimDefaultsView {
    * true while the tenant has not set its own values
    */
   is_default: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvalSuite".
+ */
+export interface EvalSuite {
+  /**
+   * Pattern: `^EVAL-\d{2,3}$`
+   */
+  id: string;
+  suite: string;
+  dataset: string;
+  trigger: string;
+  score: string;
+  owner: string;
+  updated: string;
+  status: "Passing" | "Failing" | "Non-certifying" | "Blocked";
+}
+/**
+ * `GET /admin/evals`: one suite per project with test runs, newest run first.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvalsView".
+ */
+export interface EvalsView {
+  rows: EvalSuite[];
 }
 /**
  * One row of the table. `id` is the row's own key (stable across edits), not "Setting ID".

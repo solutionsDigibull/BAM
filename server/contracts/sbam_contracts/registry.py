@@ -53,6 +53,7 @@ from sbam_contracts.documents import (
     UploadRequest,
     UploadToken,
 )
+from sbam_contracts.evals import EvalSuite, EvalsView
 from sbam_contracts.exports import ExportAccepted
 from sbam_contracts.harness import TestRunTraces
 from sbam_contracts.held_patch import HeldPatchResponse, PatchDecided, PatchDecision
@@ -247,6 +248,8 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("manifest/loop_spec", LoopSpec),
     ("manifest/srim_runtime_defaults", SrimRuntimeDefaults),
     ("manifest/srim_defaults_view", SrimDefaultsView),
+    ("evals/eval_suite", EvalSuite),
+    ("evals/evals_view", EvalsView),
     ("admin_settings/setting_row", SettingRow),
     ("admin_settings/system_settings", SystemSettings),
     ("admin_settings/system_settings_view", SystemSettingsView),

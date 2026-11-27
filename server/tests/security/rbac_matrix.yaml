@@ -354,6 +354,11 @@ routes:
       fde_a_unassigned: "403 WRONG_PORTAL"
       fde_b: "403 WRONG_PORTAL"
 
+  # ---- admin Evals (#1245): the caller's tenant's test results ---------------------------------
+  list_evals_api_v1_admin_evals_get:
+    request: {method: GET, path: /api/v1/admin/evals}
+    expect: *tenant_admin_list
+
   # ---- tenant SRIM runtime defaults (E9.1b): the tenant's own row, so another tenant's admin
   # reads and writes ITS OWN values (200), never this tenant's; a tenant-less super-admin has none --
   get_srim_defaults_api_v1_admin_srim_defaults_get:
