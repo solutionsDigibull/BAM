@@ -132,6 +132,7 @@ from sbam_contracts.masters_v03 import (
 )
 from sbam_contracts.mocks import MockDefinition, MockJournal, MockRunSetup
 from sbam_contracts.notifications import Notification
+from sbam_contracts.observability import ObservabilitySignal, ObservabilityView
 from sbam_contracts.okf import (
     BundleCoverage,
     BundleManifest,
@@ -247,6 +248,8 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("manifest/loop_spec", LoopSpec),
     ("manifest/srim_runtime_defaults", SrimRuntimeDefaults),
     ("manifest/srim_defaults_view", SrimDefaultsView),
+    ("observability/observability_signal", ObservabilitySignal),
+    ("observability/observability_view", ObservabilityView),
     ("admin_settings/setting_row", SettingRow),
     ("admin_settings/system_settings", SystemSettings),
     ("admin_settings/system_settings_view", SystemSettingsView),
