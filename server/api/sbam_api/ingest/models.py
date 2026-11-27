@@ -99,6 +99,9 @@ class UploadReservation(ProjectOwned, Base):
     name: Mapped[str] = mapped_column(String(255))
     size: Mapped[int] = mapped_column(BigInteger)
     mime: Mapped[str] = mapped_column(String(255))
+    # #1217: the file's path inside the folder the FDE picked (validated by the contract); it
+    # becomes the document's `archive_path`. Display text only, never a storage key.
+    relative_path: Mapped[str | None] = mapped_column(String(1024))
     status: Mapped[str] = mapped_column(String(20), default=ReservationStatus.RESERVED.value)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # end of the hold
     document_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)  # FINISHED / DUPLICATE

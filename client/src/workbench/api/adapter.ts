@@ -100,7 +100,7 @@ export interface BamApi {
   /** Raises one scope's cap for one build, once; the FDE presses Retry after (#776). A second raise is refused (409). */
   raiseTokenCap(body: RaiseCap): Promise<BudgetState>
   /** stageUpload: stores the file in private quarantine staging and starts an async virus scan (ClamAV in production). */
-  uploadFile(file: { name: string; size: number; type?: string; data: Blob; batchId?: string }, onProgress: (loaded: number, total: number) => void): Promise<UploadRecord>
+  uploadFile(file: { name: string; size: number; type?: string; data: Blob; batchId?: string; path?: string }, onProgress: (loaded: number, total: number) => void): Promise<UploadRecord>
   /** Removes a file from the active intake batch once the service confirms. A blocked object stays in quarantine (audit). Refused while scanning. */
   removeUpload(id: string): Promise<void>
   /** Takes a file out of the recycle bin. It is scanned and read again. Rejects with the server's reason (410 purged, 409 file limit). */

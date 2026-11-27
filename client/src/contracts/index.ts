@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:9eda9a3375e1daf4780036236673febbe8dd5665c1350d8e7220a0dc191d1684
+// source-sha256:701f47628233c4dcb30abfe9fc5e41e140ffbdf2c91d2f496c67a57b500dc03f
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -4342,6 +4342,7 @@ export interface UploadFile {
   name: string;
   size: number;
   mime: string;
+  path?: string | null;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema

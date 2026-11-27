@@ -30,6 +30,7 @@ Rules worth knowing
     down). More than `MAX_OCR_PAGES` pages is PARSE_ERROR.
 """
 
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
@@ -87,6 +88,9 @@ FileName = Annotated[
     ),
 ]
 MimeType = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+UPLOAD_PATH_MAX: Final = 1024  # the same cap as `documents.archive_path`
+_CONTROL = r"[\x00-\x1f\x7f-\x9f]"
+_DRIVE = r"^[A-Za-z]:"
 
 
 class _Request(BaseModel):
@@ -97,6 +101,15 @@ class UploadFile(_Request):
     name: FileName
     size: Annotated[int, Field(ge=1)]  # the 15 MB cap is the service's 413, not a 422
     mime: MimeType
+    # #1217: where the file sits inside the folder the FDE picked (`File.webkitRelativePath`, e.g.
+    # `project/marketing/01-process-description.md`), ending in `name`. Display text only: it
+    # becomes `DocumentOut.archive_path`, never a storage key or a file path, and is never logged.
+    path: (
+        Annotated[
+            str, StringConstraints(strip_whitespace=True, min_length=1, max_length=UPLOAD_PATH_MAX)
+        ]
+        | None
+    ) = None
 
     @field_validator("name")
     @classmethod
@@ -104,6 +117,29 @@ class UploadFile(_Request):
         if value in {".", ".."}:
             raise ValueError("name cannot be '.' or '..'")
         return value
+
+    @field_validator("path")
+    @classmethod
+    def _relative_path(cls, value: str | None) -> str | None:
+        """A relative `/`-separated path: no absolute path, drive letter, backslash, `.`/`..` or
+        empty segment, and no control character. The message never echoes the value."""
+        if value is None:
+            return None
+        if "\\" in value or re.search(_CONTROL, value) or re.match(_DRIVE, value):
+            raise ValueError("path must be a relative path with '/' separators")
+        segments = value.split("/")
+        if any(s in {"", ".", ".."} or len(s) > 255 for s in segments):
+            raise ValueError("path must be a relative path with no '.', '..' or empty parts")
+        return value
+
+    @model_validator(mode="after")
+    def _path_ends_in_the_name(self) -> "UploadFile":
+        if self.path is not None:
+            if self.path.rsplit("/", 1)[-1] != self.name:
+                raise ValueError("path must end with the file's name")
+            if self.path == self.name:  # no folder: nothing to keep
+                self.path = None
+        return self
 
 
 class UploadRequest(_Request):
@@ -395,7 +431,8 @@ class DocumentOut(BaseModel):
     parse_report: ParseReport | None = None
     # E4.6: the e-mail this document is an attachment of. None for an upload; one level only.
     parent_document_id: UUID | None = None
-    # E4.7: where this document sits inside its parent archive (`reports/q3.csv`). None otherwise.
+    # E4.7: where this document sits inside its parent archive (`reports/q3.csv`), or #1217: inside
+    # the folder the FDE uploaded (`project/marketing/a.md`). None otherwise. Display text only.
     archive_path: str | None = None
     # #802: how useful it is for the project's goal, read by the model after parsing. None until
     # it is scored (not parsed yet, no goal set, or the model could not answer).
