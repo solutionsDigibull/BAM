@@ -98,6 +98,7 @@ const PAGES = [
   ["/admin/settings", "System Settings"],
   ["/admin/users", "User Management"],
   ["/admin/registry", "Runtime registry"],
+  ["/admin/integrations", "Tool Setup & Integrations"],
   ["/admin/srim-defaults", "SRIM runtime defaults"],
   ["/admin/token-caps", "Token caps"],
 ] as const;
