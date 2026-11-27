@@ -145,9 +145,7 @@ def matrix_problems(operation_id: str, kind: str) -> list[str]:
     problems = []
     role = CROSS_TENANT_ROLE[kind]
     if entry.raw_expect.get(role) != "404 NOT_FOUND":
-        problems.append(
-            f"{operation_id}: {role} expects {entry.raw_expect.get(role)!r}, not 404"
-        )
+        problems.append(f"{operation_id}: {role} expects {entry.raw_expect.get(role)!r}, not 404")
     values = [str(v) for v in entry.request.params.values()]
     foreign = [v for v in values if v in NOT_TENANT_A]
     if foreign:
@@ -171,13 +169,9 @@ def test_e15_3_t01_inventory_is_not_empty() -> None:
 def test_e15_3_t01_every_parameterised_route_is_classified() -> None:
     """A new route with a path parameter is tenant-scoped or listed in UNSCOPED, with a reason."""
     unclassified = sorted(
-        f"{m} {p} ({op})"
-        for op, (m, p) in PARAMETERISED.items()
-        if scope(m, p) == "unclassified"
+        f"{m} {p} ({op})" for op, (m, p) in PARAMETERISED.items() if scope(m, p) == "unclassified"
     )
-    assert (
-        unclassified == []
-    ), "classify these routes (tenant-scoped prefix or UNSCOPED)"
+    assert unclassified == [], "classify these routes (tenant-scoped prefix or UNSCOPED)"
 
 
 def test_e15_3_t01_unscoped_allowlist_has_no_stale_entries() -> None:
@@ -208,9 +202,7 @@ def test_e15_3_t01_matrix_check_flags_missing_and_weak_entries() -> None:
     entry = MATRIX[op]
     weak = entry.__class__(
         op,
-        entry.request.__class__(
-            "GET", entry.request.path, {"project_id": "@project_b"}
-        ),
+        entry.request.__class__("GET", entry.request.path, {"project_id": "@project_b"}),
         entry.expect,
         {**entry.raw_expect, "fde_b": "403 WRONG_PORTAL"},
     )
@@ -274,10 +266,6 @@ def test_e15_3_t01_cross_tenant_fde_denial_writes_an_audit_entry(
 
     res = world.send("fde_b", MATRIX[operation_id].request)
 
-    assert (
-        res.status_code == 404
-    ), f"{method} {path}: {res.status_code} {res.text[:300]}"
+    assert res.status_code == 404, f"{method} {path}: {res.status_code} {res.text[:300]}"
     assert world.side_effects() == before_effects, "a denied request changed state"
-    assert (
-        denied_rows(world) == before + 1
-    ), "no access_denied audit entry for tenant A's id"
+    assert denied_rows(world) == before + 1, "no access_denied audit entry for tenant A's id"

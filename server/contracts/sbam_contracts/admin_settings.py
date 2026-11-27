@@ -41,9 +41,7 @@ class SettingRow(_Strict):
     id: RowId
     setting_id: Cell = ""
     setting: Cell = ""
-    value: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = (
-        ""
-    )
+    value: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
     scope: Cell = ""
     owner: Cell = ""
     updated: Cell = ""  # set by the server on save; what the client sends is ignored
@@ -60,14 +58,10 @@ class SystemSettingsView(_Strict):
     """`GET/PUT /admin/settings`: the tenant's rows (the defaults until it saves its own)."""
 
     rows: list[SettingRow]
-    is_default: bool = Field(
-        description="true while the tenant has not saved its own rows"
-    )
+    is_default: bool = Field(description="true while the tenant has not saved its own rows")
 
 
-def _row(
-    n: int, setting: str, value: str, scope: str, owner: str, status: str
-) -> SettingRow:
+def _row(n: int, setting: str, value: str, scope: str, owner: str, status: str) -> SettingRow:
     return SettingRow(
         id=f"seed-set-{n:02d}",
         setting_id=f"SET-{n:02d}",
@@ -100,6 +94,5 @@ def schemas() -> dict[str, dict[str, Any]]:
         "system_settings_view": SystemSettingsView,
     }
     return {
-        stem: contract_schema(model, f"admin_settings/{stem}")
-        for stem, model in models.items()
+        stem: contract_schema(model, f"admin_settings/{stem}") for stem, model in models.items()
     }

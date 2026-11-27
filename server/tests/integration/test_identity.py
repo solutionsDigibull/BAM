@@ -38,9 +38,7 @@ def admin_secret() -> str:
     if not value:
         if os.environ.get("CI"):
             pytest.fail("KEYCLOAK_ADMIN_CLIENT_SECRET is not set for the stack")
-        pytest.skip(
-            "KEYCLOAK_ADMIN_CLIENT_SECRET not set: tenant creation is off in this stack"
-        )
+        pytest.skip("KEYCLOAK_ADMIN_CLIENT_SECRET not set: tenant creation is off in this stack")
     return value
 
 
@@ -58,27 +56,21 @@ def keycloak_admin(method: str, path: str) -> httpx.Response:
         auth=("sbam-api-admin", admin_secret()),
     ).json()["access_token"]
     admin = KC.replace("/realms/", "/admin/realms/", 1)
-    return httpx.request(
-        method, f"{admin}{path}", headers={"Authorization": f"Bearer {token}"}
-    )
+    return httpx.request(method, f"{admin}{path}", headers={"Authorization": f"Bearer {token}"})
 
 
 @pytest.fixture
 def name() -> Iterator[str]:
     value = f"E23 {uuid.uuid4().hex[:8]}"
     yield value
-    for (org_id,) in sql(
-        "SELECT keycloak_org_id FROM sbam.tenants WHERE name = :n", n=value
-    ):
+    for (org_id,) in sql("SELECT keycloak_org_id FROM sbam.tenants WHERE name = :n", n=value):
         keycloak_admin("DELETE", f"/organizations/{org_id}")
     sql("DELETE FROM sbam.tenants WHERE name = :n", n=value)
 
 
 def test_e2_3_t05_first_login_mirrors_the_user() -> None:
     tokens = login("sbam-fde", "fde-a1")
-    res = httpx.get(
-        f"{API}/me", headers={"authorization": f"Bearer {tokens['access_token']}"}
-    )
+    res = httpx.get(f"{API}/me", headers={"authorization": f"Bearer {tokens['access_token']}"})
     assert res.status_code == 200, res.text
     me = res.json()
     assert me["tenant"]["id"] == str(TENANT_A)
@@ -88,9 +80,7 @@ def test_e2_3_t05_first_login_mirrors_the_user() -> None:
         s=me["user"]["keycloak_sub"],
     )
     assert rows == [(TENANT_A, ["sbam-fde"])]
-    logins = (
-        "SELECT count(*) FROM sbam.audit_log WHERE action = 'LOGIN' AND actor_id = :s"
-    )
+    logins = "SELECT count(*) FROM sbam.audit_log WHERE action = 'LOGIN' AND actor_id = :s"
     assert sql(logins, s=me["user"]["keycloak_sub"])[0][0] >= 1
 
 
@@ -120,8 +110,6 @@ def test_e2_3_t06_parallel_first_requests_make_one_row() -> None:
         for t in threads:
             t.join()
         assert errors == []
-        assert sql(
-            "SELECT count(*) FROM sbam.users WHERE keycloak_sub = :s", s=str(sub)
-        ) == [(1,)]
+        assert sql("SELECT count(*) FROM sbam.users WHERE keycloak_sub = :s", s=str(sub)) == [(1,)]
     finally:
         sql("DELETE FROM sbam.users WHERE keycloak_sub = :s", s=str(sub))

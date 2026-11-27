@@ -112,9 +112,7 @@ def mirror(files: dict[Path, bytes], root: Path) -> Path:
 
 
 def interface(ts: str, name: str) -> str:
-    match = re.search(
-        rf"^export interface {name} \{{\n(.*?)^\}}", ts, re.MULTILINE | re.DOTALL
-    )
+    match = re.search(rf"^export interface {name} \{{\n(.*?)^\}}", ts, re.MULTILINE | re.DOTALL)
     assert match, f"no interface {name} in the generated TypeScript"
     return match.group(1)
 
@@ -150,9 +148,7 @@ def test_e1_2_generated_files_use_lf_only(generated: dict[Path, bytes]) -> None:
 # --- T02 / T03: drift is detected and named -------------------------------------------------------
 
 
-def test_e1_2_t02_manual_ts_edit_is_drift(
-    generated: dict[Path, bytes], tmp_path: Path
-) -> None:
+def test_e1_2_t02_manual_ts_edit_is_drift(generated: dict[Path, bytes], tmp_path: Path) -> None:
     root = mirror(generated, tmp_path)
     edited = root / TS_RELATIVE
     text = edited.read_text(encoding="utf-8")
@@ -164,18 +160,14 @@ def test_e1_2_t02_manual_ts_edit_is_drift(
 
 
 def test_e1_2_t03_model_change_without_regeneration_is_drift() -> None:
-    class SowDocument(
-        sow.SowDocument
-    ):  # same name, one new field, as a real model change would be
+    class SowDocument(sow.SowDocument):  # same name, one new field, as a real model change would be
         reviewer_note: str | None = None
 
     roots = [(p, SowDocument if m is sow.SowDocument else m) for p, m in ROOTS]
     assert drift(generate(roots)) == [TS_RELATIVE, SOW_SCHEMA]
 
 
-def test_e1_2_stale_schema_file_is_drift(
-    generated: dict[Path, bytes], tmp_path: Path
-) -> None:
+def test_e1_2_stale_schema_file_is_drift(generated: dict[Path, bytes], tmp_path: Path) -> None:
     root = mirror(generated, tmp_path)
     stale = root / "server/contracts/schemas/sow/old_draft.schema.json"
     stale.write_text("{}\n", encoding="utf-8")
@@ -189,9 +181,7 @@ def test_e1_2_t02_check_command_exits_one_on_drift(
 ) -> None:
     root = mirror(generated, tmp_path)
     (root / TS_RELATIVE).write_text("// hand edited\n", encoding="utf-8")
-    monkeypatch.setattr(
-        "sbam_contracts.gen.drift", lambda files: drift(files, root=root)
-    )
+    monkeypatch.setattr("sbam_contracts.gen.drift", lambda files: drift(files, root=root))
     assert main(["--check"]) == 1
 
 
@@ -221,8 +211,7 @@ def test_e1_2_t05_masters_rows_validate_against_the_generated_schemas() -> None:
     )
     try:
         sheets = {
-            ws.title: [list(r) for r in ws.iter_rows(values_only=True)]
-            for ws in book.worksheets
+            ws.title: [list(r) for r in ws.iter_rows(values_only=True)] for ws in book.worksheets
         }
     finally:
         book.close()
@@ -235,9 +224,7 @@ def test_e1_2_t05_masters_rows_validate_against_the_generated_schemas() -> None:
 
 
 def test_e1_2_t05_bad_skill_id_is_rejected_by_the_schema_pattern() -> None:
-    data = json.loads(
-        fixture_path("isa14", "ms01_1_manifest.json").read_text(encoding="utf-8")
-    )
+    data = json.loads(fixture_path("isa14", "ms01_1_manifest.json").read_text(encoding="utf-8"))
     data["skill_metadata"]["skill_id"] = "MS1.1_Auth"
     errors = list(validator("manifest/skill_manifest").iter_errors(data))
     assert [list(e.absolute_path) for e in errors] == [["skill_metadata", "skill_id"]]
@@ -245,9 +232,7 @@ def test_e1_2_t05_bad_skill_id_is_rejected_by_the_schema_pattern() -> None:
 
 
 @pytest.mark.parametrize(("path", "model"), ROOTS, ids=[p for p, _ in ROOTS])
-def test_e1_2_every_schema_is_draft_2020_12_with_an_id(
-    path: str, model: type[BaseModel]
-) -> None:
+def test_e1_2_every_schema_is_draft_2020_12_with_an_id(path: str, model: type[BaseModel]) -> None:
     schema = committed_schema(path)
     assert schema["$schema"] == DRAFT
     assert schema["$id"].startswith(f"urn:sbam:contracts:{path}:")
@@ -355,6 +340,4 @@ def test_e1_2_every_root_field_is_in_its_typescript_interface(
     block = interface(ts, model.__name__)
     for name in committed_schema(path)["properties"]:
         key = re.escape(name) if name.isidentifier() else re.escape(json.dumps(name))
-        assert re.search(
-            rf"^  {key}\??:", block, re.MULTILINE
-        ), f"{model.__name__}.{name}"
+        assert re.search(rf"^  {key}\??:", block, re.MULTILINE), f"{model.__name__}.{name}"
