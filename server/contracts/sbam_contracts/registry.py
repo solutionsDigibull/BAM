@@ -9,6 +9,7 @@ from typing import Final
 
 from pydantic import BaseModel
 
+from sbam_contracts.admin_licenses import LicenseRow, Licenses, LicensesView
 from sbam_contracts.admin_settings import SettingRow, SystemSettings, SystemSettingsView
 from sbam_contracts.api import ProblemDetail
 from sbam_contracts.audit import AuditEntry
@@ -247,6 +248,9 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("manifest/loop_spec", LoopSpec),
     ("manifest/srim_runtime_defaults", SrimRuntimeDefaults),
     ("manifest/srim_defaults_view", SrimDefaultsView),
+    ("admin_licenses/license_row", LicenseRow),
+    ("admin_licenses/licenses", Licenses),
+    ("admin_licenses/licenses_view", LicensesView),
     ("admin_settings/setting_row", SettingRow),
     ("admin_settings/system_settings", SystemSettings),
     ("admin_settings/system_settings_view", SystemSettingsView),

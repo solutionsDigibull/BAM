@@ -394,6 +394,19 @@ routes:
       json: {rows: [{id: row-1, setting_id: SET-01, setting: Instance name, value: Acme}]}
     expect: *tenant_admin_list
 
+  # ---- admin License & Payments (#1246): the tenant's own table, like System Settings ----------
+  get_licenses_api_v1_admin_licenses_get:
+    request: {method: GET, path: /api/v1/admin/licenses}
+    expect: *tenant_admin_list
+
+  put_licenses_api_v1_admin_licenses_put:
+    request:
+      method: PUT
+      path: /api/v1/admin/licenses
+      headers: {if-match: '"0"'}
+      json: {rows: [{id: row-1, license_id: LIC-01, plan: Team, seats: "5"}]}
+    expect: *tenant_admin_list
+
   # ---- runtime registry -------------------------------------------------------------------
   admin_registry_api_v1_admin_registry_get:
     request: {method: GET, path: /api/v1/admin/registry}

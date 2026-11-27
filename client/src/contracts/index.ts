@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:97bee7daab147c1cfbdca4dacdacfa14006d4fe75a79054270ee62170d757489
+// source-sha256:b8e3ef11ffbcc77a86fad2b407be94d3f07e2b3633bdd21d6529a18f8141c977
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -770,6 +770,9 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  LicenseRow?: LicenseRow;
+  Licenses?: Licenses;
+  LicensesView?: LicensesView;
   SettingRow?: SettingRow;
   SystemSettings?: SystemSettings;
   SystemSettingsView?: SystemSettingsView;
@@ -2992,6 +2995,50 @@ export interface SrimDefaultsView {
   defaults: SrimRuntimeDefaults;
   /**
    * true while the tenant has not set its own values
+   */
+  is_default: boolean;
+}
+/**
+ * One row of the table. `id` is the row's own key (stable across edits), not "License ID".
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LicenseRow".
+ */
+export interface LicenseRow {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,64}$`
+   */
+  id: string;
+  license_id?: string;
+  plan?: string;
+  seats?: string;
+  renewal?: string;
+  amount?: string;
+  billing_contact?: string;
+  status?: string;
+}
+/**
+ * `PUT /admin/licenses`: every row, in table order. A row left out is deleted.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Licenses".
+ */
+export interface Licenses {
+  /**
+   * @maxItems 200
+   */
+  rows: LicenseRow[];
+}
+/**
+ * `GET/PUT /admin/licenses`: the tenant's rows (the defaults until it saves its own).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LicensesView".
+ */
+export interface LicensesView {
+  rows: LicenseRow[];
+  /**
+   * true while the tenant has not saved its own rows
    */
   is_default: boolean;
 }

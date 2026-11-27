@@ -10,6 +10,7 @@ import {
   IconMenu2,
   IconMoon,
   IconPackages,
+  IconReceipt,
   IconSearch,
   IconSettings,
   IconSun,
@@ -108,6 +109,7 @@ const ICONS: Record<string, typeof IconFolders> = {
   "/admin/registry": IconPackages,
   "/admin/srim-defaults": IconAdjustmentsHorizontal,
   "/admin/token-caps": IconCoins,
+  "/admin/licenses": IconReceipt,
   "/admin/masters": IconFolders,
   "/admin/masters/tenant": IconDatabase,
 };

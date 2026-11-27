@@ -7,6 +7,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/registry", label: "Registry" },
   { href: "/admin/srim-defaults", label: "SRIM defaults" },
   { href: "/admin/token-caps", label: "Token caps" },
+  { href: "/admin/licenses", label: "Licenses" }, // License & Payments (#1246)
 ];
 
 // Admin Masters mode (#869): its own sidebar. Projects is the project list, Tenant masters the tenant-level masters.
