@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:701f47628233c4dcb30abfe9fc5e41e140ffbdf2c91d2f496c67a57b500dc03f
+// source-sha256:97bee7daab147c1cfbdca4dacdacfa14006d4fe75a79054270ee62170d757489
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -770,6 +770,9 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  SettingRow?: SettingRow;
+  SystemSettings?: SystemSettings;
+  SystemSettingsView?: SystemSettingsView;
   ManifestVersionList?: ManifestVersionList;
   ManifestView?: ManifestView;
   ReadmeTab?: ReadmeTab;
@@ -802,8 +805,6 @@ export interface SbamContracts {
   RuntimeRegistry?: RuntimeRegistry;
   StateMachineStates?: StateMachineStates;
   Tenant?: Tenant;
-  TenantCreate?: TenantCreate;
-  TenantPatch?: TenantPatch;
   Me?: Me;
   UserInvite?: UserInvite;
   UserPatch?: UserPatch;
@@ -2995,6 +2996,50 @@ export interface SrimDefaultsView {
   is_default: boolean;
 }
 /**
+ * One row of the table. `id` is the row's own key (stable across edits), not "Setting ID".
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SettingRow".
+ */
+export interface SettingRow {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,64}$`
+   */
+  id: string;
+  setting_id?: string;
+  setting?: string;
+  value?: string;
+  scope?: string;
+  owner?: string;
+  updated?: string;
+  status?: string;
+}
+/**
+ * `PUT /admin/settings`: every row, in table order. A row left out is deleted.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SystemSettings".
+ */
+export interface SystemSettings {
+  /**
+   * @maxItems 200
+   */
+  rows: SettingRow[];
+}
+/**
+ * `GET/PUT /admin/settings`: the tenant's rows (the defaults until it saves its own).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SystemSettingsView".
+ */
+export interface SystemSettingsView {
+  rows: SettingRow[];
+  /**
+   * true while the tenant has not saved its own rows
+   */
+  is_default: boolean;
+}
+/**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ManifestVersionList".
  */
@@ -3886,23 +3931,6 @@ export interface Tenant {
   keycloak_org_id: string | null;
   status: TenantStatus;
   created_at: string;
-}
-/**
- * This interface was referenced by `SbamContracts`'s JSON-Schema
- * via the `definition` "TenantCreate".
- */
-export interface TenantCreate {
-  /**
-   * Pattern: `^[^\x00-\x1f\x7f-\x9f]+$`
-   */
-  name: string;
-}
-/**
- * This interface was referenced by `SbamContracts`'s JSON-Schema
- * via the `definition` "TenantPatch".
- */
-export interface TenantPatch {
-  status: TenantStatus;
 }
 /**
  * GET /me. `user` and `tenant` are null for a platform super-admin, who has no tenant.

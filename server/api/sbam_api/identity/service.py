@@ -24,7 +24,6 @@ from sbam_contracts.api import ErrorCode, FieldError
 from sbam_contracts.identity import TenantStatus, UserInvite, UserPatch, UserStatus
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.orm.exc import StaleDataError
 
 from sbam_api.audit import repository as audit_repository
 from sbam_api.audit.models import AuditLog
@@ -34,7 +33,6 @@ from sbam_api.core.auth import (
     ROLE_FDE,
     ROLE_SUPER_ADMIN,
     CurrentUser,
-    OrgDirectory,
     SecurityAudit,
     UserAdmin,
     unauthenticated,
@@ -50,9 +48,8 @@ from sbam_api.core.conventions import (
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
-from sbam_api.db.repository import StaleRowVersion
 from sbam_api.identity import repository
-from sbam_api.identity.idp_sync import RELAY_BATCH, converge_user
+from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.keycloak_admin import user_exists
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.repository import UserRepository
@@ -70,92 +67,6 @@ def tenant_suspended() -> ApiError:
 
 def tenant_mismatch() -> ApiError:
     return ApiError(403, ErrorCode.TENANT_MISMATCH, "Your account does not belong to this tenant")
-
-
-# --- Tenants (super-admin) -------------------------------------------------------------------
-
-
-def create_tenant(
-    session: Session, orgs: OrgDirectory, audit: SecurityAudit, actor: str, name: str
-) -> Tenant:
-    if repository.tenant_name_taken(session, name):
-        raise duplicate_name()  # the unique index still decides a race, below
-    tenant_id = uuid7()
-    # Only reads so far: end that transaction, so no connection is held across Keycloak (N-02b).
-    session.rollback()
-    org_id = orgs.create(tenant_id, name)  # 503 before any row exists
-    tenant = Tenant(id=tenant_id, name=name, keycloak_org_id=org_id, created_by=actor)
-    session.add(tenant)
-    try:
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        orgs.delete(org_id)
-        raise duplicate_name() from None
-    except Exception:
-        session.rollback()
-        orgs.delete(org_id)
-        raise
-    audit.event(
-        actor=actor,
-        tenant_id=tenant.id,
-        action="TENANT_CREATED",
-        entity="tenant",
-        entity_id=str(tenant.id),
-        after={"name": name, "keycloak_org_id": org_id},
-    )
-    return tenant
-
-
-def set_tenant_status(
-    session: Session,
-    audit: SecurityAudit,
-    actor: str,
-    tenant_id: uuid.UUID,
-    status: TenantStatus,
-    if_match: str | None,
-    users: UserAdmin | None = None,
-    invalidate: Callable[[str], None] | None = None,
-) -> Tenant:
-    """Suspending a tenant ends its users' access (#795): with the status, each ACTIVE or INVITED
-    user is marked for Keycloak convergence (A-13). After the commit, `invalidate(keycloak_sub)`
-    drops each user's auth-state cache entries (#670), so the next request is refused even with the
-    cache on, and Keycloak logs out the first `RELAY_BATCH` of them here; the rest, and any failure,
-    stay marked for the relay. Reactivating needs nothing: no account was disabled."""
-    tenant = session.get(Tenant, tenant_id)
-    if tenant is None:
-        raise not_found()
-    check_if_match(if_match, tenant.row_version)
-    before = tenant.status
-    tenant.status = status.value
-    suspending = before == TenantStatus.ACTIVE and status != TenantStatus.ACTIVE
-    marked = (
-        repository.mark_tenant_for_idp_sync(session, tenant.id, datetime.now(UTC))
-        if suspending
-        else []
-    )
-    try:
-        session.commit()
-    except StaleDataError:
-        raise StaleRowVersion() from None
-    if marked and invalidate is not None:
-        for sub in repository.subs_of(session, marked):
-            invalidate(sub)
-    if marked and users is not None:
-        sessions = sessionmaker(bind=session.get_bind())
-        for user_id in marked[:RELAY_BATCH]:  # a failure stays marked: the relay retries it
-            converge_user(sessions, users, user_id)
-    if before != status.value:
-        audit.event(
-            actor=actor,
-            tenant_id=tenant.id,
-            action="TENANT_STATUS_CHANGED",
-            entity="tenant",
-            entity_id=str(tenant.id),
-            before={"status": before},
-            after={"status": status.value},
-        )
-    return tenant
 
 
 # --- Tenant users (sbam-admin, E2.4) -----------------------------------------------------------

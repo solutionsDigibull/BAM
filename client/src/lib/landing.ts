@@ -6,12 +6,9 @@ export type Portal = "admin" | "fde";
 const PREFIX: Record<Portal, string> = { admin: "/admin", fde: "/projects" };
 
 /** The landing page for a user signing in through `portal`. */
-export function landing(portal: Portal, roles: readonly Role[]): string {
+export function landing(portal: Portal, _roles: readonly Role[]): string {
   if (portal === "fde") return "/projects";
-  // A platform operator without a tenant admin role manages tenants.
-  return roles.includes("super-admin") && !roles.includes("sbam-admin")
-    ? "/admin/tenants"
-    : "/admin/projects";
+  return "/admin/projects"; // every admin, the platform operator too (the Tenants page is gone, #1235)
 }
 
 /**

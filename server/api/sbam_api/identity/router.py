@@ -1,6 +1,7 @@
-"""Identity API: super-admin tenants and the caller's own profile (E2.3), tenant users (E2.4).
+"""Identity API: the caller's own profile (E2.3) and tenant users (E2.4).
 
-`/admin/tenants` is platform-level (super-admin, no tenant); an sbam-admin gets 403 WRONG_PORTAL.
+The super-admin tenant API (`/admin/tenants`) was removed (#1235): tenants are seeded, not
+managed from the portal.
 `/admin/users` and `/admin/audit` are the caller's tenant only (another tenant's user: 404).
 `/me` answers for any signed-in user.
 """
@@ -14,8 +15,6 @@ from sbam_contracts.api import Page
 from sbam_contracts.audit import AuditEntry
 from sbam_contracts.identity import (
     Me,
-    TenantCreate,
-    TenantPatch,
     TenantUser,
     UserInvite,
     UserPatch,
@@ -24,16 +23,15 @@ from sbam_contracts.identity import (
 from sbam_contracts.identity import Tenant as TenantOut
 from sqlalchemy.orm import Session
 
-from sbam_api.core.auth import Auth, CurrentUser, admin, authenticated, super_admin
+from sbam_api.core.auth import Auth, CurrentUser, admin, authenticated
 from sbam_api.core.conventions import etag
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
-from sbam_api.identity import paging, repository, service
+from sbam_api.identity import repository, service
 from sbam_api.identity.models import Tenant, User
 
 router = APIRouter(tags=["identity"])
 
-SuperAdmin = Annotated[CurrentUser, Depends(super_admin)]
 Admin = Annotated[CurrentUser, Depends(admin)]
 
 
@@ -52,59 +50,6 @@ def _auth(request: Request) -> Auth:
 
 def _out(tenant: Tenant) -> TenantOut:
     return TenantOut.model_validate(tenant, from_attributes=True)
-
-
-@router.post("/admin/tenants", status_code=201)
-def create_tenant(
-    body: TenantCreate, user: SuperAdmin, session: Db, request: Request, response: Response
-) -> TenantOut:
-    auth = _auth(request)
-    tenant = service.create_tenant(session, auth.orgs, auth.audit, user.keycloak_sub, body.name)
-    response.headers["ETag"] = etag(tenant.row_version)
-    return _out(tenant)
-
-
-@router.get("/admin/tenants")
-def list_tenants(
-    user: SuperAdmin,
-    session: Db,
-    request: Request,
-    limit: str | None = None,
-    cursor: str | None = None,
-) -> Page[TenantOut]:
-    """`?limit=1..100 (25)&cursor=`. Platform-wide, so the cursor is signed for the caller."""
-    secret = request.app.state.settings.cursor_secret.get_secret_value().encode()
-    scope = f"tenants:{user.keycloak_sub}"
-    size, after = paging.read_page(cursor, limit, scope, secret)
-    rows, next_cursor = paging.cut(
-        repository.list_tenants(session, after, size), size, scope, secret
-    )
-    return Page[TenantOut](items=[_out(t) for t in rows], next_cursor=next_cursor)
-
-
-@router.patch("/admin/tenants/{tenant_id}")
-def patch_tenant(
-    tenant_id: uuid.UUID,
-    body: TenantPatch,
-    user: SuperAdmin,
-    session: Db,
-    request: Request,
-    response: Response,
-    if_match: Annotated[str | None, Header()] = None,
-) -> TenantOut:
-    auth = _auth(request)
-    tenant = service.set_tenant_status(
-        session,
-        auth.audit,
-        user.keycloak_sub,
-        tenant_id,
-        body.status,
-        if_match,
-        users=auth.users,
-        invalidate=auth.state_cache.invalidate,
-    )
-    response.headers["ETag"] = etag(tenant.row_version)
-    return _out(tenant)
 
 
 def tenant_user(row: User, response: Response | None = None) -> TenantUser:

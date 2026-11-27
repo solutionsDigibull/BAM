@@ -27,7 +27,7 @@ export async function keycloakSignIn(formData: FormData) {
   if (!keycloakEnabled()) notFound();
   const portal: Portal = formData.get("portal") === "admin" ? "admin" : "fde";
   // Only a same-origin path inside this portal survives (open-redirect guard, E2.5-T05). Otherwise
-  // the admin portal goes through "/" (src/proxy.ts picks tenants vs projects by role) and the FDE
+  // the admin portal goes through "/" (src/proxy.ts sends it to projects) and the FDE
   // portal straight to its projects.
   const callback = safeCallback(String(formData.get("callbackUrl") ?? ""), portal);
   // A username or email typed on the login card travels to Keycloak as a hint, so its form arrives filled in. It is

@@ -95,11 +95,11 @@ const asAdminWithPages = async (page: Page, baseURL: string) => {
 
 const PAGES = [
   ["/admin/projects", "Projects"],
+  ["/admin/settings", "System Settings"],
   ["/admin/users", "Users & Roles"],
   ["/admin/registry", "Runtime registry"],
   ["/admin/srim-defaults", "SRIM runtime defaults"],
   ["/admin/token-caps", "Token caps"],
-  ["/admin/tenants", "Tenants"],
 ] as const;
 
 for (const theme of ["light", "dark"] as const) {

@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx2 import Response
 from rbac_world import AUDIENCE, ISSUER, World
+from sbam_api.identity.models import Tenant
 
 PROTECTED = ("GET", "/projects")
 
@@ -120,15 +121,11 @@ def test_e2_7_t06_revoked_user_loses_access_with_an_unexpired_token(world: World
 
 
 def test_e2_7_t06_suspended_tenant_blocks_every_user_of_it(world: World) -> None:
-    etag = world.value("etag_tenant_a")
-    res = world.call(
-        "PATCH",
-        f"/admin/tenants/{world.tenant_a}",
-        "super_admin",
-        headers={"if-match": etag},
-        json={"status": "SUSPENDED"},
-    )
-    assert res.status_code == 200, res.text
+    with world.sessions() as s:  # the tenant API is gone (#1235); suspension is set in the database
+        tenant = s.get(Tenant, world.tenant_a)
+        assert tenant is not None
+        tenant.status = "SUSPENDED"
+        s.commit()
 
     for role in ("fde_a_assigned", "admin_a"):
         blocked = world.call("GET", "/me", role)

@@ -89,14 +89,6 @@ class _Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class TenantCreate(_Request):
-    name: TenantName
-
-
-class TenantPatch(_Request):
-    status: TenantStatus
-
-
 class UserStatus(StrEnum):
     INVITED = "INVITED"
     ACTIVE = "ACTIVE"
@@ -171,8 +163,6 @@ def schemas() -> dict[str, dict[str, Any]]:
     """File stem -> JSON Schema, for the committed files under `schemas/identity/`."""
     models: dict[str, type[BaseModel]] = {
         "tenant": Tenant,
-        "tenant_create": TenantCreate,
-        "tenant_patch": TenantPatch,
         "me": Me,
         "user_invite": UserInvite,
         "user_patch": UserPatch,
