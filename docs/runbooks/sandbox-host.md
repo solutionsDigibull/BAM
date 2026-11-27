@@ -130,8 +130,9 @@ What it does: reads the digest the manifests record (the registry digest of a pi
 local build), builds `compose/docker/sandbox-template.Dockerfile` from a small context (the runtime image, the staged
 in-VM runner and the pinned `envd`), writes the full digest to `/etc/sbam-runtime`, pushes the image to the host's
 plain-HTTP registry (`127.0.0.1:5000`) and runs `cubemastercli tpl create-from-image` with `--alias`. It does nothing
-when a READY template already carries the alias. A forced rebuild makes a new template and the alias **moves** to it, so
-an alias always names exactly one template.
+when a READY template already carries the alias **and** was built from this checkout's template build hash (below). A
+rebuild makes a new template and the alias **moves** to it, so an alias always names exactly one template. It needs
+`docker`, `cubemastercli` and `python3` on the host.
 
 The registry must be reachable by CubeMaster: `docker run -d --name sbam-registry --restart=always -p 127.0.0.1:5000:5000 registry:2`.
 The digest in the manifests is `docker image inspect --format '{{.Id}}' skill-runtime:local` on a laptop build; a
@@ -139,6 +140,74 @@ template for any other digest is never used (`TEMPLATE_DIGEST_MISMATCH`).
 
 Check it: create a sandbox from the alias and read `/etc/sbam-runtime`. The adapter does this on every run and stops the
 run when the digest differs.
+
+### The template build hash (#122)
+
+The alias names the runtime digest only. A template also holds the in-VM harness (`/opt/sbam/harness`, staged from
+`compose/sandbox-runner/harness`), `envd`/`tini` from the pinned CubeSandbox base and the layout the template Dockerfile
+makes. Any of those can change while the digest does not, so each template also carries a **build hash**:
+
+| What | Where |
+|---|---|
+| Hashed | `compose/docker/sandbox-template.Dockerfile`, the base image's `@sha256:` digest, and every path and byte of the staged harness (`stage.py` over `files.txt`, the stand-ins, `run_cases.py`, `child_server.py`) |
+| Computed by | `python3 scripts/sandbox_template_hash.py hash` (standard library only, LF-normalised) |
+| Baked into the template | `/etc/sbam-template` (read-only) and the image label `org.sbam.template-hash` |
+| Expected by the worker | `TEMPLATE_BUILD_HASH` in `server/workers/sbam_workers/sandbox/template_build.py`, a generated constant (the worker image does not carry the harness) |
+
+- **The worker** reads `/etc/sbam-template` in every new VM. Another hash, or no file, is `TEMPLATE_DIGEST_MISMATCH`: the VM
+  is destroyed before anything runs in it, and the Sub-Skill parks in TESTING_BLOCKED (an infrastructure error, never a
+  correction).
+- **The script** reads the label of `127.0.0.1:5000/sbam/skill-runtime-vm:<full digest hex>`, a tag it moves to the image the
+  alias points at only after `create-from-image` succeeded. A READY template whose recorded hash differs, or that records
+  none, is rebuilt and the alias moves. `--force` still rebuilds unconditionally.
+- **Old templates.** A template built before #122 has no `/etc/sbam-template`: every run on it ends
+  `TEMPLATE_DIGEST_MISMATCH` ("built before #122") until `scripts/sandbox-template.sh` is run once on the host. Run it as
+  part of deploying any worker that contains this change.
+- **Changing the harness, the base pin or the template Dockerfile:** run `python scripts/sandbox_template_hash.py update`
+  and commit the new constant (`tests/unit/test_122_template_build_hash.py` fails until you do), then rerun
+  `scripts/sandbox-template.sh` on every host when that worker is deployed.
+- `CUBE_BASE_IMAGE` may point at a mirror of the **same digest** (same hash). A different digest or an unpinned tag is a
+  different hash, which the worker refuses.
+- The template's size (`TEMPLATE_CPU_MILLI`, `TEMPLATE_MEMORY_MB`) is not part of the hash; the adapter already refuses a VM
+  larger than the run's limits.
+
+## Running the E13.1 host acceptance suite
+
+`server/tests/integration/test_e13_1_cubesandbox_host.py` holds E13.1-T01..T04 and T06..T09 against the real adapter, the
+real egress reader and the real reaper. It skips unless `SANDBOX_MODE=CUBESANDBOX`; once that is set, a missing setting or a
+wrong answer **fails**. It needs the template for the digest built (above) and the egress collector running; the Compose
+stack is not needed. On the host, from a checkout, with the variables in the environment (values from your own `.env`,
+never pasted into an issue):
+
+```bash
+cd server && SANDBOX_MODE=CUBESANDBOX CUBE_API_URL=... CUBE_PROXY_NODE_IP=...   SANDBOX_EGRESS_URL=... SANDBOX_EGRESS_TOKEN=... SBAM_CUBE_RUNTIME_DIGEST=sha256:<64 hex>   MOCK_API_URL=http://sbam-mock-api:<port> MOCK_API_IP=<dedicated ip> SBAM_CUBE_HOST_IP=<host lan ip>   uv run pytest -m integration -rA -s -v tests/integration/test_e13_1_cubesandbox_host.py 2>&1 | tee e13-1-host-run.txt
+```
+
+Optional: `CUBE_PROXY_PORT_HTTP`, `CUBE_SANDBOX_DOMAIN`, `CUBE_API_KEY`, `SANDBOX_EGRESS_LOG_PATH` instead of the URL and
+token, and `SBAM_E13_1_BLOCKED_TARGET` (a public `ip:port` off the allowlist; default `1.1.1.1:80`). Each case prints one
+`E13.1-Tnn vm=...` line with its measurements; paste those lines into the PR or the issue.
+
+| Case | What it shows |
+|---|---|
+| T01 | create from `sbam-rt-<56 hex>`, `/etc/sbam-runtime` equals the digest, `/etc/sbam-template` is current, tests run as uid 10001, destroy (idempotent) |
+| T02 | the mock API is reachable and the collector logs ALLOW for it |
+| T03 | a public host off the allowlist is refused, logged BLOCK, and BLOCK evidence classifies as `EGRESS_BLOCKED` |
+| T04 | `169.254.169.254` and the host's own IP (CubeAPI, CubeProxy and SSH ports) are refused |
+| T06 | a name that answers a private address is refused by the planner, and the VM resolves only its pinned names (no DNS to rebind) |
+| T07 | an unknown digest and a template from another build hash are `TEMPLATE_DIGEST_MISMATCH`; the refused VM is destroyed |
+| T08 | the reaper leaves a VM younger than TTL + grace and destroys it after (judged at that moment, not by waiting); the schedule runs every 5 minutes |
+| T09 | 2 GiB in a 1 GiB VM does not succeed, the harness's own cap reports `OOM`, and the VM and host keep working |
+
+**T05 (manual): the host API is not reachable from outside the policy.** From a machine that is *not* on the host's
+Netbird policy (or, without Netbird, from another machine on the LAN):
+
+```bash
+curl -m 5 -sS http://<host ip>:3000/  ; echo "exit=$?"      # CubeAPI: must time out or be refused
+curl -m 5 -sS http://<host ip>:80/    ; echo "exit=$?"      # CubeProxy: must time out or be refused
+```
+
+Then repeat from a peer that the policy allows: both must answer. Record both outputs (no tokens) in the PR. The host's own
+firewall rules (`sudo iptables -S`, `sudo nft list ruleset`) go with it.
 
 ## A development host on WSL2 (not for certification)
 

@@ -29,6 +29,7 @@ from sbam_workers.sandbox.cube_backend import (
     redirected_command,
     tail_command,
 )
+from sbam_workers.sandbox.template_build import TEMPLATE_BUILD_HASH, TEMPLATE_HASH_PATH
 
 DIGEST = "sha256:" + "a" * 64
 
@@ -61,7 +62,10 @@ class FakeBox:
         self.sandbox_id = sandbox_id
         self.runs: list[tuple[str, dict[str, Any]]] = []
         self.writes: list[tuple[str, bytes, str | None]] = []
-        self.fs: dict[str, str] = {"/etc/sbam-runtime": DIGEST + "\n"}
+        self.fs: dict[str, str] = {
+            "/etc/sbam-runtime": DIGEST + "\n",
+            TEMPLATE_HASH_PATH: TEMPLATE_BUILD_HASH + "\n",  # a current template (#122)
+        }
         self.killed = 0
         self.kill_error: Exception | None = None
         self.info = types.SimpleNamespace(memory_mb=1024, cpu_count=1)

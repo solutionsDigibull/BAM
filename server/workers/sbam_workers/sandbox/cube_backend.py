@@ -16,6 +16,9 @@ Rules worth knowing
     precedence is allow > deny > default, and its L3/L4 drops are not logged; evidence comes from
     `egress_reader`.
   * `destroy` of a VM that is already gone succeeds.
+  * A new VM must come from the template build this worker expects: `/etc/sbam-template` equal to
+    `TEMPLATE_BUILD_HASH` (#122). A missing file (a template built before #122) or another hash
+    is `TEMPLATE_DIGEST_MISMATCH` and the VM is destroyed before anything runs in it.
 """
 
 import asyncio
@@ -34,6 +37,7 @@ from sbam_workers.sandbox.backend import (
     VmInfo,
     VmSpec,
 )
+from sbam_workers.sandbox.template_build import TEMPLATE_BUILD_HASH, TEMPLATE_HASH_PATH
 
 T = TypeVar("T")
 
@@ -60,6 +64,8 @@ class CubeSettings:
     proxy_port: int = 80
     sandbox_domain: str = "cube.app"
     api_key: str | None = field(default=None, repr=False)
+    # what /etc/sbam-template must say; only tests (and E13.1-T07) ever pass another value
+    template_build_hash: str = TEMPLATE_BUILD_HASH
 
 
 def _sdk() -> Any:
@@ -91,6 +97,7 @@ class CubeSandboxBackend:
             proxy_port=settings.proxy_port,
             sandbox_domain=settings.sandbox_domain,
         )
+        self._template_build_hash = settings.template_build_hash
         self._live: dict[str, Any] = {}
 
     # --- plumbing ------------------------------------------------------------------------------
@@ -161,6 +168,7 @@ class CubeSandboxBackend:
         box = await self._call(make, InfraReason.VM_CREATE_FAILED, timeout=CONTROL_TIMEOUT_S * 4)
         try:
             await self._within_limits(box, spec)
+            await self._current_template(box)
         except BaseException:  # a VM this run may not use must not outlive the refusal
             await asyncio.shield(self.destroy(box.sandbox_id, known=box))
             raise
@@ -178,6 +186,34 @@ class CubeSandboxBackend:
         ):
             raise SandboxInfraError(
                 InfraReason.VM_CREATE_FAILED, "the template's resources exceed the run's limits"
+            )
+
+    async def _current_template(self, box: Any) -> None:
+        """The alias names only the runtime digest, so a template built from an older harness, base
+        or Dockerfile would still be found. Its build hash is checked here, in the VM, on every run.
+        """
+        sdk = self._sdk_module
+
+        def read() -> str | None:
+            try:
+                if not box.files.exists(TEMPLATE_HASH_PATH, user=SYSTEM_USER):
+                    return None
+                return str(box.files.read(TEMPLATE_HASH_PATH, user=SYSTEM_USER))
+            except sdk.FilesystemNotFoundError:
+                return None
+
+        seen = await self._call(read, InfraReason.RUNNER_FAILED)
+        if seen is None:
+            raise SandboxInfraError(
+                InfraReason.TEMPLATE_DIGEST_MISMATCH,
+                f"the template has no {TEMPLATE_HASH_PATH} (built before #122): "
+                "rebuild it with scripts/sandbox-template.sh",
+            )
+        if seen.strip() != self._template_build_hash:
+            raise SandboxInfraError(
+                InfraReason.TEMPLATE_DIGEST_MISMATCH,
+                "the template was built from another harness, base or Dockerfile: "
+                "rebuild it with scripts/sandbox-template.sh",
             )
 
     async def read_runtime_digest(self, vm: VmHandle) -> str:
