@@ -132,6 +132,60 @@ routes:
       fde_a_unassigned: "403 WRONG_PORTAL"
       fde_b: "403 WRONG_PORTAL"
 
+  # ---- invitations (#1262): BAM-owned account invitations, the caller's tenant only ---------
+  list_invitations_api_v1_admin_invitations_get:
+    request: {method: GET, path: /api/v1/admin/invitations}
+    expect: *tenant_admin_list
+
+  create_invitation_api_v1_admin_invitations_post:
+    request:
+      method: POST
+      path: /api/v1/admin/invitations
+      json: {email: new.invitee@gamma-corp.test, roles: [sbam-fde]}
+    expect:
+      <<: *tenant_admin_list
+      admin_a: "201"
+      admin_b: "201"
+
+  get_invitation_api_v1_admin_invitations__invitation_id__get:
+    request:
+      method: GET
+      path: /api/v1/admin/invitations/{invitation_id}
+      params: {invitation_id: "@invitation_a"}
+    expect: *tenant_admin_a_resource
+
+  resend_invitation_api_v1_admin_invitations__invitation_id__resend_post:
+    request:
+      method: POST
+      path: /api/v1/admin/invitations/{invitation_id}/resend
+      params: {invitation_id: "@invitation_a"}
+      headers: {if-match: "@etag_invitation_a"}
+    expect: *tenant_admin_a_resource
+
+  revoke_invitation_api_v1_admin_invitations__invitation_id__revoke_post:
+    request:
+      method: POST
+      path: /api/v1/admin/invitations/{invitation_id}/revoke
+      params: {invitation_id: "@invitation_a"}
+      headers: {if-match: "@etag_invitation_a"}
+    expect: *tenant_admin_a_resource
+
+  # The invitation token is the credential, not a bearer token: whoever calls, an unknown token is
+  # the one 404 (a real token's answers are in tests/api/test_1262_invitations_api.py).
+  accept_invitation_api_v1_invitations_accept_post:
+    request:
+      method: POST
+      path: /api/v1/invitations/accept
+      json: {token: rbac-matrix-no-such-invitation-token-0123456789}
+    expect:
+      anon: "404 NOT_FOUND"
+      super_admin: "404 NOT_FOUND"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
+
   # ---- admin: projects and members --------------------------------------------------------
   list_projects_api_v1_admin_projects_get:
     request: {method: GET, path: /api/v1/admin/projects}
