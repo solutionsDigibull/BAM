@@ -36,8 +36,8 @@ class Invitation(TenantOwned, Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-# One live invitation per address per tenant (F-003, #1277). `email` is stored normalized (lower-cased)
-# by the service, so the index compares the stored value. Only PENDING rows are covered.
+# One live invitation per address per tenant (F-003, #1277). `email` is stored normalized
+# (lower-cased) by the service, so the index compares the stored value. Only PENDING rows count.
 _LIVE = Invitation.state == InvitationState.PENDING.value
 Index(
     "uq_invitations_tenant_id_email_pending",
