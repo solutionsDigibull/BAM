@@ -348,6 +348,19 @@ class SessionRevocations(Protocol):
     def revoke(self, sid: str, keycloak_sub: str) -> None: ...
 
 
+class SuperAdminGrants(Protocol):
+    """The allow-list of Keycloak subjects that may act as super-admin (ADR 0049)."""
+
+    def is_granted(self, keycloak_sub: str) -> bool: ...
+
+
+class NoSuperAdmins:
+    """No allow-list behind the auth: nobody is a super-admin (fail closed, ADR 0049)."""
+
+    def is_granted(self, keycloak_sub: str) -> bool:
+        return False
+
+
 class NoRevocations:
     """No database behind the auth (unit tests of the verifier): nothing is revoked."""
 
@@ -368,6 +381,7 @@ class Auth:
     users: UserAdmin = field(default_factory=NoUserAdmin)
     state_cache: AuthStateCache = field(default_factory=lambda: AuthStateCache(0))  # off (A-12)
     revocations: SessionRevocations = field(default_factory=NoRevocations)
+    super_admins: SuperAdminGrants = field(default_factory=NoSuperAdmins)
 
 
 # --- Dependencies ----------------------------------------------------------------------------
@@ -436,9 +450,17 @@ def fde(user: CurrentUserDep) -> CurrentUser:
     return user
 
 
-def super_admin(user: CurrentUserDep) -> CurrentUser:
-    """Platform APIs (`/admin/tenants`): super-admin, no tenant needed."""
+def super_admin(request: Request, user: CurrentUserDep) -> CurrentUser:
+    """Platform APIs (`/admin/tenants`): the `super-admin` role AND a row in `super_admin_grants`
+    (ADR 0049). The grant is read on every call, no cache, so removing it denies the next request.
+    Every refusal is audited; the caller always sees the same 403."""
+    auth: Auth = request.app.state.auth
+    route = f"{request.method} {request.url.path}"
     if ROLE_SUPER_ADMIN not in user.roles:
+        auth.audit.denied(actor=user, route=route, target=None, reason="super_admin_role_missing")
+        raise wrong_portal()
+    if not auth.super_admins.is_granted(user.keycloak_sub):
+        auth.audit.denied(actor=user, route=route, target=None, reason="super_admin_not_granted")
         raise wrong_portal()
     return user
 

@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
+from grants_fake import GrantEveryone
 from sbam_api.core.auth import (
     Auth,
     CurrentUser,
@@ -134,7 +135,12 @@ class Harness:
         self.audit = Audit()
         self.side_effects: list[str] = []
         self.handled = 0
-        auth = Auth(TokenVerifier(ISSUER, AUDIENCE, self.jwks), self.memberships, self.audit)
+        auth = Auth(
+            TokenVerifier(ISSUER, AUDIENCE, self.jwks),
+            self.memberships,
+            self.audit,
+            super_admins=GrantEveryone(),
+        )
         app = create_app(make_settings(tmp_path), ALL_OK, auth)
         app.include_router(self.routes(), prefix=API_BASE)
         self.client = TestClient(app)

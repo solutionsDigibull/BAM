@@ -12,6 +12,7 @@ from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
+from grants_fake import GrantEveryone
 from sbam_api.audit.models import AuditLog, NotificationOutbox
 from sbam_api.core.auth import Auth, TokenVerifier
 from sbam_api.db.session import make_engine, make_sessionmaker
@@ -80,6 +81,7 @@ class Harness:
         self.sessions: sessionmaker[Session] = make_sessionmaker(sqlite_engine())
         auth = Auth(
             TokenVerifier(ISSUER, AUDIENCE, FakeJwks(self.realm)),
+            super_admins=GrantEveryone(),
             memberships=self.members,
             audit=self.audit,
             directory=SqlUserDirectory(lambda: self.sessions, self.audit),

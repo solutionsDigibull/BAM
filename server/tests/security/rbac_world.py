@@ -30,6 +30,7 @@ import yaml
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from grants_fake import GrantEveryone
 from httpx2 import Response
 from pydantic import SecretStr
 from registry_db import sample_registry
@@ -238,6 +239,7 @@ class World:
         audit = AuditLogSecurityAudit(lambda: self.sessions)
         auth = Auth(
             TokenVerifier(ISSUER, AUDIENCE, FakeJwks(self.realm)),
+            super_admins=GrantEveryone(),
             memberships=SqlMemberships(lambda: self.sessions),
             audit=audit,
             directory=SqlUserDirectory(lambda: self.sessions, audit),

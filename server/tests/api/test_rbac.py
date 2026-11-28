@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from grants_fake import GrantEveryone
 from sbam_api.audit.models import AuditLog
 from sbam_api.core.auth import Auth, TokenVerifier, idp_unavailable
 from sbam_api.db.session import make_sessionmaker
@@ -92,6 +93,7 @@ class Harness:
         self.sessions: sessionmaker[Session] = make_sessionmaker(engine)
         auth = Auth(
             TokenVerifier(ISSUER, AUDIENCE, FakeJwks(self.realm)),
+            super_admins=GrantEveryone(),
             memberships=SqlMemberships(lambda: self.sessions),
             audit=self.audit,
             directory=SqlUserDirectory(lambda: self.sessions, self.audit),

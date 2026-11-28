@@ -54,6 +54,7 @@ from sbam_api.identity.revocation import SqlSessionRevocations
 from sbam_api.identity.service import SqlUserDirectory
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.registry.preflight import prerequisite_checks
+from sbam_api.super_admin.grants import SqlSuperAdminGrants
 
 _NOT_FEATURE_MODULES = {"core", "main"}
 
@@ -118,6 +119,7 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         directory=SqlUserDirectory(lambda: app_sessions(app.state), audit),
         memberships=SqlMemberships(lambda: app_sessions(app.state)),
         revocations=SqlSessionRevocations(lambda: app_sessions(app.state)),
+        super_admins=SqlSuperAdminGrants(lambda: app_sessions(app.state)),
         orgs=KeycloakOrgs(*kc) if kc else NoOrgs(),
         users=KeycloakUsers(*kc) if kc else NoUserAdmin(),
         state_cache=AuthStateCache(settings.auth_state_cache_seconds),

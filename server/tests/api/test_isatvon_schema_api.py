@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from grants_fake import GrantEveryone
 from sbam_api.core.auth import Auth, TokenVerifier
 from sbam_api.main import create_app
 from test_auth import AUDIENCE, ISSUER, FakeJwks, Realm, problem
@@ -17,7 +18,9 @@ GROUPS = ["Metadata", "I", "S", "A", "T", "V", "O", "N", "Status"]
 class Api:
     def __init__(self, tmp_path: Path) -> None:
         self.realm = Realm()
-        auth = Auth(TokenVerifier(ISSUER, AUDIENCE, FakeJwks(self.realm)))
+        auth = Auth(
+            TokenVerifier(ISSUER, AUDIENCE, FakeJwks(self.realm)), super_admins=GrantEveryone()
+        )
         self.client = TestClient(create_app(make_settings(tmp_path), ALL_OK, auth))
 
     def get(self, url: str = URL, **headers: str) -> Any:
