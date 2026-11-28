@@ -318,10 +318,11 @@ def test_1262_t08_the_token_and_its_hash_never_appear_in_a_response_or_an_audit_
 def test_1262_t09_junk_attempts_use_up_the_per_address_budget_of_a_valid_token(
     invitation_world: InvitationWorld,
 ) -> None:
-    """Finding F-1 (see chaos findings): the limit counts misses and hits alike, per peer address.
-    From one address, ten junk tokens make the eleventh attempt, a VALID one, a 429. Fine against a
-    guesser; a lock-out of every invitee if the API only ever sees one proxy address. Pinned here so
-    the behaviour is decided, not discovered: change this test with the fix."""
+    """Finding F-1: the limit counts misses and hits alike, per peer address. From one address, as
+    many junk tokens as the limit allows make the next attempt, a VALID one, a 429. Fine against a
+    guesser; behind one proxy address it is one shared bucket for every invitee. The default was
+    raised (120 a minute) and the proxy bucket documented in the router; the behaviour stays, so it
+    is pinned here: change this test when the forwarded-IP decision is made."""
     w = invitation_world
     inv = w.invite("budget@example.com")
     limit = w.client.app.state.invitation_config.accept_per_minute  # type: ignore[attr-defined]
