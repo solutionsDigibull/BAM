@@ -1,3 +1,5 @@
+import superAdminRoutes from "./super-admin-routes.json";
+
 const SAFE_SEGMENT = /^[A-Za-z0-9._~-]+$/;
 // A path segment of /api/v1 may also carry `#` (a SOW citation id is `<document version>#c<n>`). It is sent on as %23, never as a fragment.
 const API_SEGMENT = /^[A-Za-z0-9._~#-]+$/;
@@ -58,4 +60,21 @@ export function signedDocumentUpstream(id: string, query: URLSearchParams): stri
     return null;
   if (!exp || !/^\d{1,12}$/.test(exp) || !sig || !/^[0-9a-f]{64}$/.test(sig)) return null;
   return `/api/v1/document-access/${id}?${new URLSearchParams({ t, p, exp, sig }).toString()}`;
+}
+
+const DENIED = superAdminRoutes.routes.map((r) => r.split("/").filter(Boolean));
+
+/**
+ * True when `segments` (`["api","v1",...]`) name a super-admin route (ADR 0049). The proxy answers 404
+ * for these before it forwards anything, so the SPA can never reach them. Compared case-insensitively;
+ * a path longer than a listed route is not a match (the API would 404 it), but a listed route with a
+ * different final segment is not a match either.
+ */
+export function isSuperAdminRoute(segments: readonly string[]): boolean {
+  const rest = segments.slice(2).map((s) => s.toLowerCase());
+  return DENIED.some(
+    (d) =>
+      d.length === rest.length &&
+      d.every((part, i) => (part.startsWith("{") ? rest[i] !== "" : part === rest[i])),
+  );
 }

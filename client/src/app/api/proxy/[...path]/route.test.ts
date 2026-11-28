@@ -14,7 +14,7 @@ vi.mock("@/auth", () => ({
     },
 }));
 
-const { GET, POST } = await import("./route");
+const { GET, POST, PATCH } = await import("./route");
 
 const upstream = vi.fn<typeof fetch>();
 const ORIGIN = "http://localhost:3000";
@@ -89,6 +89,34 @@ describe("API proxy (E1.14)", () => {
       upstreamPath(["api", "v1", "projects", "p1", "sow", "versions", "1", "citations", "0a1b#c2"]),
     ).toBe("/api/v1/projects/p1/sow/versions/1/citations/0a1b%23c2");
     expect(upstreamPath(["api", "v1", "x?y"])).toBeNull();
+  });
+
+  it.each([
+    ["POST", "api/v1/admin/filetypes/import"],
+    ["POST", "api/v1/admin/tenants"],
+    ["GET", "api/v1/admin/tenants"],
+    ["PATCH", "api/v1/admin/tenants/3f6c1b52-2a0e-4c3a-9a53-0d7a1f5b2e10"],
+    ["GET", "api/v1/Admin/Tenants"],
+  ])(
+    "adr0049_t01 %s /%s is never forwarded: 404 with no outbound request",
+    async (method, path) => {
+      const handler = { GET, POST, PATCH }[method as "GET" | "POST" | "PATCH"];
+      const res = await call(handler, path, {
+        method,
+        headers: { origin: ORIGIN, host: "localhost:3000" },
+      });
+      expect(res.status).toBe(404);
+      expect(upstream).not.toHaveBeenCalled();
+    },
+  );
+
+  it("adr0049_t02 routes next to the super-admin ones still forward", async () => {
+    for (const path of ["api/v1/admin/users", "api/v1/admin/filetypes", "api/v1/admin/settings"]) {
+      upstream.mockClear();
+      const res = await call(GET, path);
+      expect(res.status).toBe(200);
+      expect(upstream).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("e1_14_t03 absolute URL through the route is a 400 with no outbound request", async () => {

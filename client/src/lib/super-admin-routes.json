@@ -1,0 +1,4 @@
+{
+  "comment": "API routes guarded by super_admin() (ADR 0049). The browser proxy never forwards them: a super-admin has no UI. A server test fails when a super_admin route is missing here. {x} matches one path segment.",
+  "routes": ["/admin/tenants", "/admin/tenants/{tenant_id}", "/admin/filetypes/import"]
+}
