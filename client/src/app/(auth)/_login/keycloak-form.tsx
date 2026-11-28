@@ -42,6 +42,10 @@ export function KeycloakForm({
           name="username"
           type="text"
           autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
           maxLength={MAX_LOGIN_HINT} // #1158: a paste is cut here; the action refuses more
           placeholder="you@company.com or username"
           autoFocus

@@ -43,3 +43,30 @@ describe("the login DOM does not change (#1273)", () => {
     expect(createHash("sha256").update(css).digest("hex")).toMatchSnapshot();
   });
 });
+
+describe("the username input and the buttons are correct for browsers (#1273)", () => {
+  test("test_1273_username_is_an_identifier_not_prose", () => {
+    const { container } = render(<BullmLogin portal="fde" enabled={false} keycloak />);
+    const input = container.querySelector<HTMLInputElement>("#login-username")!;
+    expect(input.getAttribute("autocapitalize")).toBe("none");
+    expect(input.getAttribute("autocorrect")).toBe("off");
+    expect(input.getAttribute("spellcheck")).toBe("false");
+    expect(input.getAttribute("enterkeyhint")).toBe("go");
+    expect(input.getAttribute("autocomplete")).toBe("username");
+  });
+
+  test("test_1273_only_the_sign_in_buttons_submit_a_form", () => {
+    for (const props of [
+      { enabled: false, keycloak: true },
+      { enabled: true, keycloak: false },
+    ]) {
+      const { container } = render(<BullmLogin portal="admin" {...props} />);
+      for (const b of container.querySelectorAll("button")) {
+        const inForm = b.closest("form") !== null;
+        // inside a form: the one submit button; the carousel's controls are outside every form and say type=button
+        expect(b.getAttribute("type")).toBe(inForm ? "submit" : "button");
+      }
+      cleanup();
+    }
+  });
+});
