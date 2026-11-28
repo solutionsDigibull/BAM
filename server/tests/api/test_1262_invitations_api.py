@@ -14,7 +14,9 @@ from sbam_api.db.base import utcnow
 from sbam_api.email.models import EmailOutbox
 from sbam_api.invitations import service, tokens
 from sbam_api.invitations.config import InvitationConfig
+from sbam_api.invitations.models import Invitation
 from sbam_api.invitations.outbox import UnsafeSubject, check_subject
+from sbam_api.invitations.repository import InvitationRepository
 from sbam_contracts.invitations import InvitationAccept
 from sqlalchemy import func, select, update
 from test_auth import TENANT_A, problem
@@ -316,3 +318,32 @@ def test_e_smtp_3_t24_accept_body_never_in_responses(w: InvitationWorld) -> None
     ):
         assert inv.token not in res.text and tokens.hash_token(inv.token) not in res.text
     assert InvitationAccept.model_validate({"token": inv.token}).token == inv.token
+
+
+def test_1277_t05_a_lost_create_race_is_a_409_not_a_500_and_leaves_one_live_row(
+    w: InvitationWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both creates pass the service's check (blind here); the unique index stops the second."""
+    made = create(w, "race@example.com")
+    assert made.status_code == 201
+    monkeypatch.setattr(InvitationRepository, "live_for", lambda self, email: None)
+    res = create(w, "race@example.com")
+    problem(res, 409, "CONFLICT")
+    with w.sessions() as s:
+        pending = s.scalar(
+            select(func.count(Invitation.id)).where(
+                Invitation.email == "race@example.com", Invitation.state == "PENDING"
+            )
+        )
+        queued = s.scalar(select(func.count(EmailOutbox.id)))
+    assert pending == 1 and queued == 1  # no second row, no second email
+    assert w.audit_actions().count("INVITATION_SENT") == 1
+    assert w.accept(w.token_of(made.json()["id"])).status_code == 200  # the first is still good
+
+
+def test_1277_t06_the_loser_of_the_race_does_not_see_another_tenants_invitation(
+    w: InvitationWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tenant B inviting the same address is its own invitation (the index is per tenant)."""
+    assert create(w, "shared@example.com").status_code == 201  # tenant A
+    assert create(w, "shared@example.com", tenant="b").status_code == 201
