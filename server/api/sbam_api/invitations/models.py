@@ -3,9 +3,10 @@
 One row per invitation into a tenant. The raw token is **never stored** — only its SHA-256 hash
 (`token_hash`), looked up in constant time on accept (the token is the capability, so the lookup is
 by hash alone, not tenant-scoped by the anonymous caller). `state` is PENDING until accepted (then
-ACCEPTED), EXPIRED past `expires_at`, or REVOKED by an admin. The service keeps at most one live
-(PENDING) invitation per address per tenant; a re-invite after expiry/revocation is allowed, so the
-constraint is enforced in the service, not by a unique index.
+ACCEPTED), EXPIRED past `expires_at`, or REVOKED by an admin. At most one live (PENDING) invitation
+exists per address per tenant: a partial unique index makes the database enforce it (two concurrent
+creates cannot both insert), while a re-invite after expiry/revocation/acceptance stays allowed
+because only PENDING rows are in the index. The service reports the violation as "already invited".
 """
 
 from datetime import datetime
@@ -35,6 +36,17 @@ class Invitation(TenantOwned, Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+# One live invitation per address per tenant (F-003, #1277). `email` is stored normalized (lower-cased)
+# by the service, so the index compares the stored value. Only PENDING rows are covered.
+_LIVE = Invitation.state == InvitationState.PENDING.value
+Index(
+    "uq_invitations_tenant_id_email_pending",
+    Invitation.tenant_id,
+    Invitation.email,
+    unique=True,
+    postgresql_where=_LIVE,
+    sqlite_where=_LIVE,
+)
 # Listing by tenant filtered on state, and the service's "is there a live invite for this address?"
 Index("ix_invitations_tenant_id_state", Invitation.tenant_id, Invitation.state)
 Index("ix_invitations_tenant_id_email", Invitation.tenant_id, Invitation.email)
