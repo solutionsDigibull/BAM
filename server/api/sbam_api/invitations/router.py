@@ -110,7 +110,9 @@ def revoke_invitation(
 
 
 def _accept_budget(request: Request, config: InvitationConfig) -> None:
-    """Attempts per client address per minute, hits and misses alike."""
+    """Attempts per source IP per minute, hits and misses alike. Behind a proxy the source is the
+    proxy, so this is one shared bucket: a flood guard, not per-user (the 256-bit token is what
+    stops guessing). X-Forwarded-For is not trusted here: a client could spoof it."""
     with _lock:
         window = getattr(request.app.state, "invitation_accept_window", None)
         if window is None:
