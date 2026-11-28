@@ -81,7 +81,7 @@ IMAGE_HEALTHCHECK = {
     "sbam-web": "web.Dockerfile",
     "sbam-llm-mock": "llm-mock.Dockerfile",
 }
-DEV_ONLY_SERVICES = {"keycloak-seed", "api-seed", "mailpit"}
+DEV_ONLY_SERVICES = {"keycloak-seed", "api-seed"}
 ALLOWED_SOURCE_BINDS = ("/tests/llm-mock",)  # fixtures of the dev mock upstream, read-only
 
 
