@@ -41,6 +41,7 @@ export function KeycloakForm({
           id="login-username"
           name="username"
           type="text"
+          required
           autoComplete="username"
           autoCapitalize="none"
           autoCorrect="off"
@@ -69,7 +70,7 @@ export function KeycloakForm({
           You enter your password on the next secure step.
         </p>
       </div>
-      <button type="submit" className="login-submit" aria-label="Sign in with Keycloak">
+      <button type="submit" className="login-submit">
         Sign in
       </button>
     </form>
