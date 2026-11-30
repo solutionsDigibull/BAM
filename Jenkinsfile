@@ -52,10 +52,13 @@ pipeline {
 
   environment {
     LLM_PROVIDER = 'mock'
-    // Git Bash (MSYS) rewrites args that look like absolute Unix paths (e.g. /var/run/docker.sock) before
-    // handing them to non-MSYS binaries like docker.exe. This disables that rewriting for every stage.
-    MSYS_NO_PATHCONV = '1'
-    MSYS2_ARG_CONV_EXCL = '*'
+    // NOTE: MSYS_NO_PATHCONV is deliberately NOT set globally here. It stops Git Bash (MSYS) from
+    // rewriting args that look like absolute Unix paths (e.g. /var/run/docker.sock) before handing
+    // them to non-MSYS binaries like docker.exe - but corepack is ITSELF a bash launcher script that
+    // relies on that exact rewriting to hand node.exe a real Windows path, and setting this globally
+    // broke it (node received the raw string "/c/Users/..." unconverted and mangled it into
+    // "C:/c/Users/..."). Set MSYS_NO_PATHCONV=1 only inline, on the specific docker run commands that
+    // bind-mount a path, not as a pipeline-wide environment variable.
 
     // Jenkins runs as LocalSystem, which does not inherit the interactive ADMIN user's PATH, so uv and the
     // fnm-managed Node 22 are not visible by default even though they're installed on this machine. Docker
@@ -176,7 +179,7 @@ pipeline {
       steps {
         shw 'cd server && uv run pytest tests/temporal/test_replay_histories.py -v'
         shw '''
-          docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+          MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
             dir --redact --no-banner --exit-code 1 server/tests/temporal/histories
         '''
       }
@@ -283,7 +286,7 @@ pipeline {
         stage('Secret scan (gitleaks)') {
           steps {
             shw '''
-              docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+              MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
                 git --redact --no-banner --exit-code 1 .
             '''
           }
@@ -343,11 +346,11 @@ pipeline {
               shw "docker build -q ${targetFlag} ${buildArgs} -f compose/docker/${i.file} -t ${tag} ."
               shw """
                 mkdir -p reports
-                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "\$PWD/reports:/reports" "${env.TRIVY_IMAGE}" \
+                MSYS_NO_PATHCONV=1 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "\$PWD/reports:/reports" "${env.TRIVY_IMAGE}" \
                   image --scanners vuln --format json --output /reports/trivy-${i.name}.json ${tag}
-                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "\$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" "${env.TRIVY_IMAGE}" \
+                MSYS_NO_PATHCONV=1 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "\$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" "${env.TRIVY_IMAGE}" \
                   image --scanners vuln --severity CRITICAL --ignorefile /trivyignore.yaml --exit-code 1 ${tag}
-                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "${env.SYFT_IMAGE}" \
+                MSYS_NO_PATHCONV=1 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "${env.SYFT_IMAGE}" \
                   ${tag} -o spdx-json > reports/sbom-${i.name}.spdx.json
               """
               def sizeBytes = shwOut("docker image inspect --format '{{.Size}}' ${tag}")
