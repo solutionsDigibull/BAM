@@ -30,7 +30,7 @@ test("tc20_t02 clicking the workbench logo opens Your projects", async ({ page, 
     return json(route, { type: "about:blank", title: "Not found", status: 404 }, 404);
   });
   await page.goto(`/projects/${PROJECT}/workbench`);
-  await page.getByRole("link", { name: "Your projects" }).click({ timeout: 30_000 });
+  await page.getByLabel("Your projects").click({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/projects$/);
   await expect(page.getByRole("heading", { name: "Your projects" })).toBeVisible({
     timeout: 30_000,

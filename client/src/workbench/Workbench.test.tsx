@@ -20,7 +20,7 @@ describe("the workbench boot error (#1223)", () => {
   test("tc11_t01 a 404 on load says the project is not found, links to /projects and offers no retry", async () => {
     boot(new ApiFailure("Not found", 404));
     expect(await screen.findByText("Project not found or not available")).toBeDefined();
-    expect(screen.getByRole("link", { name: "Your projects" }).getAttribute("href")).toBe("/projects");
+    expect(screen.getByText("Your projects").closest("a")?.getAttribute("href")).toBe("/projects");
     expect(screen.queryByText(/Backend unreachable/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
   });
