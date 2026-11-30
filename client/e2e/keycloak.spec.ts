@@ -30,8 +30,8 @@ test("e2_5_t01 admin login lands on the admin portal; super-admin on tenants", a
 
   const root = await (await browser.newContext()).newPage();
   await keycloakLogin(root, "admin", "super-admin");
-  await root.waitForURL("**/admin/tenants");
-  expect(pathOf(root)).toBe("/admin/tenants");
+  await root.waitForURL("**/admin/projects"); // no Tenants page (#1235)
+  expect(pathOf(root)).toBe("/admin/projects");
 });
 
 test("e2_5_t02 FDE login lands on projects", async ({ page }) => {

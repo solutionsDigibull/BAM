@@ -14,7 +14,7 @@ from sbam_api.identity import service
 from sbam_api.identity.models import Tenant, User
 from sbam_contracts.identity import UserInvite
 from sqlalchemy.orm import Session, sessionmaker
-from test_identity import Audit, sqlite_engine
+from test_identity import sqlite_engine
 
 TENANT = uuid.uuid4()
 ACTOR = CurrentUser(
@@ -83,15 +83,6 @@ def users_of(sessions: sessionmaker[Session]) -> list[User]:
         return list(s.query(User))
 
 
-def test_n02b_creating_a_tenant_calls_keycloak_with_no_transaction_open(
-    sessions: sessionmaker[Session],
-) -> None:
-    with sessions() as session:
-        orgs = Orgs(session)
-        service.create_tenant(session, orgs, Audit(), "root", "Racing Co")
-    assert orgs.open_during_call == [False]
-
-
 def test_n02b_inviting_a_user_calls_keycloak_with_no_transaction_open(
     sessions: sessionmaker[Session],
 ) -> None:
@@ -100,18 +91,6 @@ def test_n02b_inviting_a_user_calls_keycloak_with_no_transaction_open(
         row = service.invite_user(session, users, ACTOR, invite_body())  # type: ignore[arg-type]
     assert users.open_during_call == [False]
     assert [u.id for u in users_of(sessions)] == [row.id]
-
-
-def test_n02b_keycloak_down_on_create_is_a_503_and_leaves_no_tenant(
-    sessions: sessionmaker[Session],
-) -> None:
-    with sessions() as session:
-        orgs = Orgs(session, down=True)
-        with pytest.raises(ApiError) as err:
-            service.create_tenant(session, orgs, Audit(), "root", "Racing Co")
-    assert err.value.status == 503
-    with sessions() as s:
-        assert {t.name for t in s.query(Tenant)} == {"Acme"}
 
 
 def test_n02b_keycloak_down_on_invite_is_a_503_and_leaves_no_user(

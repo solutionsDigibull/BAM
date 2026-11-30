@@ -81,35 +81,6 @@ routes:
       fde_a_unassigned: "204"
       fde_b: "204"
 
-  list_tenants_api_v1_admin_tenants_get:
-    request: {method: GET, path: /api/v1/admin/tenants}
-    expect: &super_admin_only
-      anon: "401 UNAUTHENTICATED"
-      super_admin: "200"
-      admin_a: "403 WRONG_PORTAL"
-      admin_b: "403 WRONG_PORTAL"
-      fde_a_assigned: "403 WRONG_PORTAL"
-      fde_a_unassigned: "403 WRONG_PORTAL"
-      fde_b: "403 WRONG_PORTAL"
-
-  create_tenant_api_v1_admin_tenants_post:
-    request:
-      method: POST
-      path: /api/v1/admin/tenants
-      json: {name: Gamma Corp}
-    expect:
-      <<: *super_admin_only
-      super_admin: "201"
-
-  patch_tenant_api_v1_admin_tenants__tenant_id__patch:
-    request:
-      method: PATCH
-      path: /api/v1/admin/tenants/{tenant_id}
-      params: {tenant_id: "@tenant_a"}
-      headers: {if-match: "@etag_tenant_a"}
-      json: {status: SUSPENDED}
-    expect: *super_admin_only
-
   list_users_api_v1_admin_users_get:
     request: {method: GET, path: /api/v1/admin/users}
     expect: &tenant_admin_list
@@ -375,8 +346,13 @@ routes:
   import_filetypes_api_v1_admin_filetypes_import_post:  # E3.13; no file = 422 once the role passes
     request: {method: POST, path: /api/v1/admin/filetypes/import}
     expect:
-      <<: *super_admin_only
+      anon: "401 UNAUTHENTICATED"
       super_admin: "422 VALIDATION_ERROR"
+      admin_a: "403 WRONG_PORTAL"
+      admin_b: "403 WRONG_PORTAL"
+      fde_a_assigned: "403 WRONG_PORTAL"
+      fde_a_unassigned: "403 WRONG_PORTAL"
+      fde_b: "403 WRONG_PORTAL"
 
   # ---- tenant SRIM runtime defaults (E9.1b): the tenant's own row, so another tenant's admin
   # reads and writes ITS OWN values (200), never this tenant's; a tenant-less super-admin has none --
@@ -403,6 +379,19 @@ routes:
       method: DELETE
       path: /api/v1/admin/srim-defaults
       headers: {if-match: '"0"'}
+    expect: *tenant_admin_list
+
+  # ---- admin System Settings (#1235): the tenant's own table, like the SRIM defaults ----------
+  get_settings_api_v1_admin_settings_get:
+    request: {method: GET, path: /api/v1/admin/settings}
+    expect: *tenant_admin_list
+
+  put_settings_api_v1_admin_settings_put:
+    request:
+      method: PUT
+      path: /api/v1/admin/settings
+      headers: {if-match: '"0"'}
+      json: {rows: [{id: row-1, setting_id: SET-01, setting: Instance name, value: Acme}]}
     expect: *tenant_admin_list
 
   # ---- runtime registry -------------------------------------------------------------------

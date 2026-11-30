@@ -1,0 +1,76 @@
+/* Admin · System Settings (#1235): the wireframe's toolbar, save bar, note, context menu, footer and preview. */
+.set-screen {
+  position: relative;
+}
+.set-savebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0, 108, 153, 0.08);
+  border: 1px solid rgba(0, 108, 153, 0.25);
+}
+.set-savebar > span {
+  flex: 1;
+  font-weight: 600;
+}
+.set-tools,
+.set-note,
+.set-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.set-grid {
+  width: 100%;
+}
+.set-menu {
+  position: fixed;
+  z-index: 1000;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  min-width: 210px;
+  border-radius: 8px;
+  background: var(--ant-color-bg-elevated, #fff);
+  box-shadow: 0 6px 24px rgba(15, 27, 45, 0.18);
+}
+.set-menu-add {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.set-preview {
+  display: grid;
+  gap: 6px;
+  max-height: 50vh;
+  overflow: auto;
+}
+.set-preview-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(70px, auto) 1fr auto 1fr;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.set-preview-col {
+  opacity: 0.7;
+}
+.set-preview-old {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.set-preview-new {
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .set-preview-row {
+    grid-template-columns: 1fr;
+  }
+}

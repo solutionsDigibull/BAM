@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:admin_settings/system_settings_view:0.1.0",
+  "$defs": {
+    "SettingRow": {
+      "additionalProperties": false,
+      "description": "One row of the table. `id` is the row's own key (stable across edits), not \"Setting ID\".",
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "setting_id": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Setting Id",
+          "type": "string"
+        },
+        "setting": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Setting",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "maxLength": 2000,
+          "title": "Value",
+          "type": "string"
+        },
+        "scope": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Scope",
+          "type": "string"
+        },
+        "owner": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Owner",
+          "type": "string"
+        },
+        "updated": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Updated",
+          "type": "string"
+        },
+        "status": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "SettingRow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`GET/PUT /admin/settings`: the tenant's rows (the defaults until it saves its own).",
+  "properties": {
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/SettingRow"
+      },
+      "title": "Rows",
+      "type": "array"
+    },
+    "is_default": {
+      "description": "true while the tenant has not saved its own rows",
+      "title": "Is Default",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "rows",
+    "is_default"
+  ],
+  "title": "SystemSettingsView",
+  "type": "object"
+}

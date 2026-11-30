@@ -16,6 +16,7 @@ from fixtures import fixture_path
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel
 from sbam_contracts import (
+    admin_settings,
     audit,
     budget,
     build_dashboard,
@@ -70,7 +71,15 @@ from sbam_contracts import (
 )
 from sbam_contracts._jsonschema import DRAFT, contract_schema
 from sbam_contracts.canonical import sha256_of
-from sbam_contracts.gen import REPO, SCHEMA_DIR, TS_FILE, drift, generate, main, ts_bundle
+from sbam_contracts.gen import (
+    REPO,
+    SCHEMA_DIR,
+    TS_FILE,
+    drift,
+    generate,
+    main,
+    ts_bundle,
+)
 from sbam_contracts.masters_workbook import parse_workbook
 from sbam_contracts.registry import ROOTS
 
@@ -117,7 +126,9 @@ def committed_schema(path: str) -> dict[str, Any]:
 # --- T01 / T04: clean and deterministic -----------------------------------------------------------
 
 
-def test_e1_2_t01_generation_matches_the_committed_files(generated: dict[Path, bytes]) -> None:
+def test_e1_2_t01_generation_matches_the_committed_files(
+    generated: dict[Path, bytes],
+) -> None:
     assert drift(generated) == [], "run `make contracts` and commit the result"
 
 
@@ -240,6 +251,7 @@ def test_e1_2_registry_covers_every_module_schema() -> None:
     from_modules = {
         f"{folder}/{stem}"
         for folder, module in (
+            ("admin_settings", admin_settings),
             ("audit", audit),
             ("budget", budget),
             ("build", build_dashboard),
@@ -315,7 +327,8 @@ def test_e1_2_t07_skill_manifest_version_pattern_and_enum_unions(ts: str) -> Non
     assert "  status: ManifestStatus;" in meta
     assert '  skill_type: "Deterministic_Loopy_MCP";' in meta
     assert re.search(
-        r'export type ManifestStatus = "DRAFT" \| "VALIDATING" \| "APPROVED" \| "SUPERSEDED";', ts
+        r'export type ManifestStatus = "DRAFT" \| "VALIDATING" \| "APPROVED" \| "SUPERSEDED";',
+        ts,
     )
     assert re.search(r'export type ErrorCode =\n  \| "VALIDATION_ERROR"', ts)
 

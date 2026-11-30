@@ -19,10 +19,9 @@ from sbam_api.db.session import make_engine, make_sessionmaker
 from sbam_api.identity.service import SqlUserDirectory
 from sqlalchemy import text
 
-from .conftest import ENV_FILE, Compose, port
+from .conftest import ENV_FILE, port
 from .test_db import url as db_url
 from .test_keycloak_realm import KC, login
-from .test_profiles import wait_healthy
 
 pytestmark = pytest.mark.integration
 
@@ -61,41 +60,12 @@ def keycloak_admin(method: str, path: str) -> httpx.Response:
 
 
 @pytest.fixture
-def root() -> str:
-    admin_secret()
-    token: str = login("sbam-admin", "super-admin")["access_token"]
-    return token
-
-
-@pytest.fixture
 def name() -> Iterator[str]:
     value = f"E23 {uuid.uuid4().hex[:8]}"
     yield value
     for (org_id,) in sql("SELECT keycloak_org_id FROM sbam.tenants WHERE name = :n", n=value):
         keycloak_admin("DELETE", f"/organizations/{org_id}")
     sql("DELETE FROM sbam.tenants WHERE name = :n", n=value)
-
-
-def test_e2_3_t01_create_tenant_creates_the_keycloak_organization(root: str, name: str) -> None:
-    res = httpx.post(
-        f"{API}/admin/tenants", json={"name": name}, headers={"authorization": f"Bearer {root}"}
-    )
-    assert res.status_code == 201, res.text
-    tenant = res.json()
-    assert tenant["status"] == "ACTIVE"
-    organization = keycloak_admin("GET", f"/organizations/{tenant['keycloak_org_id']}")
-    assert organization.status_code == 200
-    assert organization.json()["alias"] == tenant["id"]
-    assert organization.json()["attributes"]["sbam_tenant_id"] == [tenant["id"]]
-    audit = "SELECT action FROM sbam.audit_log WHERE entity_type = 'tenant' AND entity_id = :id"
-    assert sql(audit, id=tenant["id"]) == [("TENANT_CREATED",)]  # audit_log (#41)
-    # T02 on the real unique index: same name, other case and spaces.
-    dup = httpx.post(
-        f"{API}/admin/tenants",
-        json={"name": f"  {name.upper()} "},
-        headers={"authorization": f"Bearer {root}"},
-    )
-    assert dup.status_code == 409 and dup.json()["code"] == "DUPLICATE_NAME"
 
 
 def test_e2_3_t05_first_login_mirrors_the_user() -> None:
@@ -117,7 +87,10 @@ def test_e2_3_t05_first_login_mirrors_the_user() -> None:
 def test_e2_3_t06_parallel_first_requests_make_one_row() -> None:
     sub = uuid.uuid4()
     user = CurrentUser(
-        user_id=sub, keycloak_sub=str(sub), tenant_id=TENANT_A, roles=frozenset({"sbam-fde"})
+        user_id=sub,
+        keycloak_sub=str(sub),
+        tenant_id=TENANT_A,
+        roles=frozenset({"sbam-fde"}),
     )
     sessions = make_sessionmaker(make_engine(db_url()))
     directory = SqlUserDirectory(lambda: sessions, LogSecurityAudit())
@@ -140,26 +113,3 @@ def test_e2_3_t06_parallel_first_requests_make_one_row() -> None:
         assert sql("SELECT count(*) FROM sbam.users WHERE keycloak_sub = :s", s=str(sub)) == [(1,)]
     finally:
         sql("DELETE FROM sbam.users WHERE keycloak_sub = :s", s=str(sub))
-
-
-@pytest.fixture
-def keycloak_stopper(compose: Compose) -> Iterator[Compose]:
-    yield compose
-    compose("start", "keycloak", timeout=300)
-    assert wait_healthy(["keycloak"]) == {"keycloak": "healthy"}
-
-
-def test_e2_3_t07_keycloak_down_leaves_no_tenant(
-    root: str, name: str, keycloak_stopper: Compose
-) -> None:
-    # The API verifies the token with its cached keys; the organization call itself fails.
-    assert httpx.get(f"{API}/admin/tenants", headers={"authorization": f"Bearer {root}"}).is_success
-    assert keycloak_stopper("stop", "keycloak", timeout=180).returncode == 0
-    res = httpx.post(
-        f"{API}/admin/tenants",
-        json={"name": name},
-        headers={"authorization": f"Bearer {root}"},
-        timeout=30,
-    )
-    assert res.status_code == 503 and res.json()["code"] == "IDP_UNAVAILABLE"
-    assert sql("SELECT count(*) FROM sbam.tenants WHERE name = :n", n=name) == [(0,)]
