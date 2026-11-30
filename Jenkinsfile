@@ -66,6 +66,10 @@ pipeline {
     stage('Checkout') {
       steps {
         checkout scm
+        // TEMP DIAGNOSTIC - remove once root-caused.
+        bat 'echo PATH=%PATH%'
+        bat 'dir "%SH_SHIM_DIR%"'
+        bat 'where sh'
         // Scoped to this checkout, not --global: this machine also hosts the team's live WSL checkout
         // with its own git expectations.
         sh 'git config core.longpaths true'
