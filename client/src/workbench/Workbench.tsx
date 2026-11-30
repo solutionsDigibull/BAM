@@ -38,6 +38,7 @@ import { prerequisite } from './lib/prereq'
 import { getDrafts } from './lib/drafts'
 import { projectIdOfPath } from './lib/evidence'
 import { CertEvidence } from './steps/CertEvidence'
+import type { ApiFailure } from './http/http'
 import { StagingCenter } from './steps/Staging'
 
 export interface StepProps { snap: Snapshot; info: StepInfo }
@@ -166,11 +167,17 @@ function WorkbenchBody() {
     else if (snap) navigate(SCREEN_ROUTES[activeScreen(snap)]!.path, { replace: true })
   }, [snap, screen, path])
 
+  // #1223: a 404 is the API's answer for a project that is missing or not assigned (never 403), not an outage.
+  const missing = (error as Partial<ApiFailure> | null)?.statusCode === 404
   if (!snap || !screen || screen?.item.internal) return (
     <div className="bam-wb app" data-env={env} ref={root}>
-      <TopBar syncedAt={syncedAt} offline={!!error} />
+      <TopBar syncedAt={syncedAt} offline={!!error && !missing} />
       <main className="boot">
-        {error
+        {missing
+          ? <ErrorState title="Project not found or not available" action={<a className="btn btn-primary" href="/projects">Your projects</a>}>
+              It does not exist, or it is not assigned to you.
+            </ErrorState>
+          : error
           ? <ErrorState title="Could not load the workflow" action={<button className="btn btn-primary" onClick={() => refetch()}><Icon name="refresh" />Retry</button>}>
               The backend did not respond ({error.message}). Nothing has been changed.
             </ErrorState>
