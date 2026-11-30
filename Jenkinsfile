@@ -1,0 +1,361 @@
+// CI pipeline for solutionsDigibull/BAM, replicating .github/workflows/{ci,contracts,replay,audit,sast,rbac-idor}.yml
+// on self-hosted Jenkins (GitHub Actions free minutes exhausted). Deploy workflows are explicitly out of scope.
+//
+// Known, accepted gap (logged, not silently dropped): the `unit` stage's WeasyPrint PDF-export tests need
+// Pango/font libraries that GitHub's Linux runner installs via apt; this Windows box has no equivalent, so
+// those specific sub-tests will skip. The stage greps the JUnit report for skipped PDF/WeasyPrint tests and
+// prints+archives that list so the gap stays visible rather than silently passing.
+//
+// Deliberately NOT ported: image-scan's GHCR push (needs registry credentials, out of scope with deploy),
+// release-manifest, smoke-gate/compose-smoke (gated to skip on PRs in the source workflow anyway).
+
+pipeline {
+  agent any
+
+  options {
+    disableConcurrentBuilds()
+    timestamps()
+    timeout(time: 90, unit: 'MINUTES')
+    skipDefaultCheckout(false)
+  }
+
+  // Multibranch Pipeline scans for new branches/PRs on this interval (no webhook: this PC isn't
+  // reachable from the internet). Kept here too so a single-job fallback still polls if ever used standalone.
+  triggers {
+    pollSCM('H/5 * * * *')
+  }
+
+  environment {
+    LLM_PROVIDER = 'mock'
+    // Git Bash (MSYS) rewrites args that look like absolute Unix paths (e.g. /var/run/docker.sock) before
+    // handing them to non-MSYS binaries like docker.exe. This disables that rewriting for every stage.
+    MSYS_NO_PATHCONV = '1'
+    MSYS2_ARG_CONV_EXCL = '*'
+
+    // Jenkins runs as LocalSystem, which does not inherit the interactive ADMIN user's PATH, so uv and the
+    // fnm-managed Node 22 are not visible by default even though they're installed on this machine. Docker
+    // and Git ARE already on the machine-wide PATH (confirmed via Get-ChildItem of the Machine env var), so
+    // they don't need to be added here.
+    UV_HOME     = 'C:\\Users\\ADMIN\\AppData\\Local\\Microsoft\\WinGet\\Packages\\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe'
+    NODE22_HOME = 'C:\\Users\\ADMIN\\AppData\\Roaming\\fnm\\node-versions\\v22.23.5\\installation'
+    PATH        = "${env.NODE22_HOME};${env.UV_HOME};${env.PATH}"
+
+    TRIVY_IMAGE    = 'aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969'
+    SYFT_IMAGE     = 'anchore/syft:v1.52.0@sha256:500e2d872ac019436926e8322b4fc1f39441d94d21f6f4046c6ff29b30e8cb02'
+    GITLEAKS_IMAGE = 'zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f'
+    HADOLINT_IMAGE = 'hadolint/hadolint:v2.14.0@sha256:27086352fd5e1907ea2b934eb1023f217c5ae087992eb59fde121dce9c9ff21e'
+  }
+
+  stages {
+
+    stage('Checkout') {
+      steps {
+        checkout scm
+        // Scoped to this checkout, not --global: this machine also hosts the team's live WSL checkout
+        // with its own git expectations.
+        sh 'git config core.longpaths true'
+        sh 'git config core.autocrlf false'
+      }
+    }
+
+    stage('Toolchain check') {
+      steps {
+        sh '''
+          set -e
+          echo "node:   $(node --version)"
+          echo "npm:    $(npm --version)"
+          echo "uv:     $(uv --version)"
+          corepack enable
+          corepack prepare pnpm@10.33.2 --activate
+          echo "pnpm:   $(pnpm --version)"
+          docker version
+        '''
+      }
+    }
+
+    stage('Install') {
+      parallel {
+        stage('Server install') { steps { sh 'cd server && uv sync --locked' } }
+        stage('Client install') { steps { sh 'pnpm --dir client install --frozen-lockfile' } }
+      }
+    }
+
+    stage('Lint') {
+      parallel {
+        stage('Server lint') {
+          steps {
+            sh '''
+              set -e
+              cd server
+              uv run ruff check .
+              uv run black --check .
+              uv run python ../scripts/check_runtime_lock.py
+            '''
+          }
+        }
+        stage('Client lint') {
+          steps {
+            sh '''
+              set -e
+              pnpm --dir client lint
+              pnpm --dir client format:check
+            '''
+          }
+        }
+      }
+    }
+
+    stage('Typecheck') {
+      parallel {
+        stage('Server typecheck') { steps { sh 'cd server && uv run mypy' } }
+        stage('Client typecheck') { steps { sh 'pnpm --dir client typecheck' } }
+      }
+    }
+
+    // contracts.yml: generated JSON Schemas + client/src/contracts/index.ts must equal a fresh generation.
+    stage('Contracts') {
+      steps {
+        sh '''
+          set -e
+          cd server
+          uv run python -m sbam_contracts.gen --check
+          uv run pytest tests/contract/test_contracts_gen.py -v
+        '''
+      }
+    }
+
+    // Makefile migrations-check: exactly one Alembic head.
+    stage('Migrations check') {
+      steps {
+        sh '''
+          set -e
+          cd server
+          test "$(uv run python -m sbam_api.db.migrate heads | grep -c '(head)')" -eq 1
+        '''
+      }
+    }
+
+    // replay.yml: every recorded Temporal history must replay against this commit's workflow code
+    // (committed fixtures only - confirmed no live Temporal server dial), plus a secret-scan of the
+    // history fixtures themselves.
+    stage('Temporal replay') {
+      steps {
+        sh 'cd server && uv run pytest tests/temporal/test_replay_histories.py -v'
+        sh '''
+          docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+            dir --redact --no-banner --exit-code 1 server/tests/temporal/histories
+        '''
+      }
+    }
+
+    stage('Server API tests') {
+      steps {
+        sh 'cd server && uv run pytest tests/api --junitxml=../reports/server-api.xml'
+      }
+    }
+
+    // ci.yml's `unit` job. Two Linux-only setup steps from the source workflow are intentionally
+    // omitted here: (1) upgrading the runner's docker-compose-plugin via apt - unneeded, Docker
+    // Desktop already ships Compose v5.1.3, well past what that step targeted; (2) installing
+    // Pango/Noto fonts for WeasyPrint - no trivial Windows equivalent, so the PDF-export tests will
+    // skip. That skip is surfaced explicitly below rather than silently passing.
+    stage('Unit tests') {
+      steps {
+        sh '''
+          set -e
+          docker rm -f bam-ci-scratch-pg-${BUILD_NUMBER} >/dev/null 2>&1 || true
+          docker run -d --name bam-ci-scratch-pg-${BUILD_NUMBER} \
+            -e POSTGRES_PASSWORD=ci -p 127.0.0.1:0:5432 postgres:16.15-alpine
+          for i in $(seq 1 30); do
+            docker exec bam-ci-scratch-pg-${BUILD_NUMBER} pg_isready -U postgres >/dev/null 2>&1 && break
+            sleep 2
+          done
+          PG_PORT=$(docker port bam-ci-scratch-pg-${BUILD_NUMBER} 5432/tcp | cut -d: -f2)
+          echo "scratch postgres on 127.0.0.1:${PG_PORT}"
+
+          cd server
+          SBAM_VALIDATE_PROXY=1 \
+          SCHEMA_CHECK_TEST_DSN="postgresql://postgres:ci@127.0.0.1:${PG_PORT}/postgres" \
+          A30_TEST_PG_DSN="postgresql://postgres:ci@127.0.0.1:${PG_PORT}/postgres" \
+            uv run pytest tests/unit tests/contract tests/temporal --junitxml=../reports/server-unit.xml
+
+          FASTMCP="$(awk '/^fastmcp==/ {sub(/==/," "); print "fastmcp=="$2}' ../compose/docker/skill-runtime/requirements.lock | head -1)"
+          uv run --with "$FASTMCP" python -m pytest tests/contract/test_codegen_templates_contract.py \
+            --junitxml=../reports/server-fastmcp.xml
+
+          uv run scripts/ci_assert_ran.py ../reports/server-unit.xml test_e9_4_schema_sql \
+            test_a30_db_timeouts test_llm_derivatives_postgres test_419_llm_inflight_postgres \
+            test_419_budget_postgres
+          uv run scripts/ci_assert_ran.py ../reports/server-fastmcp.xml test_codegen_templates_contract
+        '''
+        sh 'pnpm --dir client test'
+      }
+      post {
+        always {
+          sh '''
+            docker rm -f bam-ci-scratch-pg-${BUILD_NUMBER} >/dev/null 2>&1 || true
+            if [ -f reports/server-unit.xml ]; then
+              echo "--- Known gap: tests skipped on this Windows box (Pango/WeasyPrint not installed) ---"
+              grep -B2 "skipped" reports/server-unit.xml | grep -i "pdf\\|weasy" || echo "(none matched this run - re-check if WeasyPrint tests were added/renamed)"
+            fi
+          '''
+          archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true
+        }
+      }
+    }
+
+    stage('Security scans') {
+      parallel {
+        // audit.yml: pip-audit over the locked runtime set (no dev group), pnpm audit over the
+        // production tree, both judged against the reviewed allowlist.
+        stage('Dependency audit') {
+          steps {
+            sh '''
+              set -e
+              mkdir -p reports
+              cd server
+              uv export --frozen --no-dev --no-hashes --all-packages --no-emit-workspace -o ../reports/req.txt
+              uvx --from pip-audit==2.10.1 pip-audit -r ../reports/req.txt --no-deps --disable-pip \
+                -f json -o ../reports/py.json || test -s ../reports/py.json
+            '''
+            sh '''
+              set -e
+              cd client
+              pnpm audit --prod --json > ../reports/node.json || test -s ../reports/node.json
+            '''
+            sh 'python3 scripts/dependency_audit.py --python reports/py.json --node reports/node.json'
+          }
+        }
+        // sast.yml: Bandit - report every level (artifact), then the real gate (fails on HIGH/HIGH).
+        stage('SAST - Bandit') {
+          steps {
+            sh '''
+              set -e
+              mkdir -p reports
+              cd server
+              uvx bandit==1.9.4 -c bandit.yaml -r api workers -f json -o ../reports/bandit.json --exit-zero
+              uvx bandit==1.9.4 -c bandit.yaml -r api workers --severity-level high --confidence-level high
+            '''
+          }
+        }
+        // rbac-idor.yml: RBAC matrix + IDOR suite. No Docker - runs the real app on SQLite with fake
+        // Keycloak/Temporal per the workflow's own comment.
+        stage('RBAC / IDOR') {
+          steps {
+            sh 'cd server && uv run pytest tests/security --junitxml=../reports/rbac-idor.xml'
+          }
+        }
+        // ci.yml secret-scan: full git history, not just the Temporal fixtures scanned above.
+        stage('Secret scan (gitleaks)') {
+          steps {
+            sh '''
+              docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+                git --redact --no-banner --exit-code 1 .
+            '''
+          }
+        }
+        stage('Hadolint') {
+          steps {
+            sh '''
+              set -e
+              rc=0
+              for f in compose/docker/*.Dockerfile; do
+                echo "--- $f ---"
+                docker run --rm -i "$HADOLINT_IMAGE" < "$f" || rc=1
+              done
+              exit $rc
+            '''
+          }
+        }
+      }
+      post {
+        always { archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true }
+      }
+    }
+
+    stage('Client build') {
+      steps { sh 'pnpm --dir client build' }
+    }
+
+    // ci.yml image-scan: build + Trivy + SBOM + size budget for all 9 images. GHCR push is
+    // intentionally NOT ported - that needs registry credentials, which is a deploy-adjacent
+    // decision explicitly deferred alongside deploy.yml/deploy-env.yml.
+    stage('Image scan matrix') {
+      steps {
+        script {
+          def images = [
+            [name: 'sbam-api',        file: 'server.Dockerfile',       target: 'prod', args: ['PACKAGE=sbam-api', 'ROLE=api']],
+            [name: 'sbam-worker',     file: 'server.Dockerfile',       target: 'prod', args: ['PACKAGE=sbam-workers', 'ROLE=worker']],
+            [name: 'sbam-web',       file: 'web.Dockerfile',          target: 'prod', args: []],
+            [name: 'sbam-mock-api',   file: 'mock-api.Dockerfile',     target: '',     args: []],
+            [name: 'sbam-proxy',      file: 'proxy.Dockerfile',        target: '',     args: []],
+            [name: 'skill-runtime',   file: 'skill-runtime.Dockerfile',target: '',     args: []],
+            [name: 'sbam-llm-mock',   file: 'llm-mock.Dockerfile',     target: '',     args: []],
+            [name: 'sbam-toolchain',  file: 'toolchain.Dockerfile',    target: '',     args: []],
+            [name: 'sbam-promptfoo',  file: 'promptfoo.Dockerfile',    target: '',     args: []],
+          ]
+          def maxMb = [
+            'sbam-api': 700, 'sbam-worker': 3300, 'sbam-web': 380, 'sbam-mock-api': 250,
+            'sbam-proxy': 220, 'skill-runtime': 1000, 'sbam-llm-mock': 250, 'sbam-toolchain': 420,
+            'sbam-promptfoo': 1500,
+          ]
+          def tasks = [:]
+          for (img in images) {
+            def i = img
+            tasks[i.name] = {
+              def buildArgs = i.args.collect { "--build-arg ${it}" }.join(' ')
+              def targetFlag = i.target ? "--target ${i.target}" : ''
+              def tag = "bam-ci/${i.name}:${env.BUILD_NUMBER}"
+              sh "docker build -q ${targetFlag} ${buildArgs} -f compose/docker/${i.file} -t ${tag} ."
+              sh """
+                mkdir -p reports
+                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "\$PWD/reports:/reports" "${env.TRIVY_IMAGE}" \
+                  image --scanners vuln --format json --output /reports/trivy-${i.name}.json ${tag}
+                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "\$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" "${env.TRIVY_IMAGE}" \
+                  image --scanners vuln --severity CRITICAL --ignorefile /trivyignore.yaml --exit-code 1 ${tag}
+                docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "${env.SYFT_IMAGE}" \
+                  ${tag} -o spdx-json > reports/sbom-${i.name}.spdx.json
+              """
+              def sizeBytes = sh(script: "docker image inspect --format '{{.Size}}' ${tag}", returnStdout: true).trim()
+              def mb = (sizeBytes as long) / 1000000 as int
+              echo "${i.name}: ${mb} MB (budget ${maxMb[i.name]} MB)"
+              if (mb > maxMb[i.name]) {
+                error "${i.name} is ${mb} MB, over its ${maxMb[i.name]} MB budget"
+              }
+              sh "docker rmi -f ${tag} || true"
+            }
+          }
+          parallel tasks
+        }
+      }
+      post {
+        always { archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true }
+      }
+    }
+
+    // playwright-smoke: no `make up` in the source workflow, so this is expected to run standalone
+    // (Playwright's own webServer config, not the full compose stack). Flagged in the migration plan
+    // as worth re-confirming against client/playwright.config.ts if this stage turns out to need a
+    // live backend.
+    stage('Playwright smoke') {
+      steps {
+        sh '''
+          set -e
+          pnpm --dir client exec playwright install --with-deps chromium
+          pnpm --dir client e2e
+        '''
+      }
+      post {
+        failure {
+          archiveArtifacts artifacts: 'client/test-results/**', allowEmptyArchive: true
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      junit allowEmptyResults: true, testResults: 'reports/*.xml,client/**/junit*.xml'
+    }
+  }
+}
