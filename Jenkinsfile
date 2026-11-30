@@ -34,11 +34,15 @@ pipeline {
 
     // Jenkins runs as LocalSystem, which does not inherit the interactive ADMIN user's PATH, so uv and the
     // fnm-managed Node 22 are not visible by default even though they're installed on this machine. Docker
-    // and Git ARE already on the machine-wide PATH (confirmed via Get-ChildItem of the Machine env var), so
-    // they don't need to be added here.
+    // is already on the machine-wide PATH. Git IS on the machine-wide PATH too, but only Git\cmd (git.exe
+    // itself) - Git\bin and Git\usr\bin, where sh.exe/bash.exe and the coreutils (awk/sed/grep/etc used
+    // throughout this file) actually live, are NOT, which is why the very first `sh` step failed with
+    // "Cannot run program sh" until these were added here.
     UV_HOME     = 'C:\\Users\\ADMIN\\AppData\\Local\\Microsoft\\WinGet\\Packages\\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe'
     NODE22_HOME = 'C:\\Users\\ADMIN\\AppData\\Roaming\\fnm\\node-versions\\v22.23.5\\installation'
-    PATH        = "${env.NODE22_HOME};${env.UV_HOME};${env.PATH}"
+    GIT_BIN     = 'C:\\Program Files\\Git\\bin'
+    GIT_USR_BIN = 'C:\\Program Files\\Git\\usr\\bin'
+    PATH        = "${env.GIT_BIN};${env.GIT_USR_BIN};${env.NODE22_HOME};${env.UV_HOME};${env.PATH}"
 
     TRIVY_IMAGE    = 'aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969'
     SYFT_IMAGE     = 'anchore/syft:v1.52.0@sha256:500e2d872ac019436926e8322b4fc1f39441d94d21f6f4046c6ff29b30e8cb02'
