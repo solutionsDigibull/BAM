@@ -1,7 +1,7 @@
 """knowledge_versions: the FDE's request to stop a running build (#1199)
 
-Revision ID: 0074_knowledge_cancel_request
-Revises: 0073_upload_reservation_path
+Revision ID: 0075_knowledge_cancel_request
+Revises: 0074_tenant_system_settings
 Create Date: 2026-11-27
 
 Rules (.claude/rules/shared-files.md): one revision per PR, generated after rebasing on dev; touch
@@ -16,8 +16,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0074_knowledge_cancel_request"
-down_revision: str | Sequence[str] | None = "0073_upload_reservation_path"
+revision: str = "0075_knowledge_cancel_request"
+down_revision: str | Sequence[str] | None = "0074_tenant_system_settings"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
