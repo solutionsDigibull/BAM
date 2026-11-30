@@ -38,8 +38,9 @@ pipeline {
     // itself) - Git/bin and Git/usr/bin, where sh.exe, bash.exe and the coreutils (awk, sed, grep, etc,
     // used throughout this file) actually live, are NOT, which is why the very first sh step failed with
     // "Cannot run program sh" until these were added here. (Note: deliberately using forward slashes in
-    // this comment, not backslashes - Groovy's unicode-escape prescan chokes on a bare backslash-u even
-    // inside a // comment, e.g. a literal "Git\usr" here breaks the whole file's compilation.)
+    // this comment, not backslashes - Groovy's unicode-escape prescan runs over raw source text, even
+    // inside comments, so an unescaped single backslash directly followed by the letter u and then
+    // anything that isn't 4 hex digits breaks the whole file's compilation.)
     UV_HOME     = 'C:\\Users\\ADMIN\\AppData\\Local\\Microsoft\\WinGet\\Packages\\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe'
     NODE22_HOME = 'C:\\Users\\ADMIN\\AppData\\Roaming\\fnm\\node-versions\\v22.23.5\\installation'
     GIT_BIN     = 'C:\\Program Files\\Git\\bin'
