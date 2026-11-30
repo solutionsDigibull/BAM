@@ -41,11 +41,19 @@ pipeline {
     // this comment, not backslashes - Groovy's unicode-escape prescan runs over raw source text, even
     // inside comments, so an unescaped single backslash directly followed by the letter u and then
     // anything that isn't 4 hex digits breaks the whole file's compilation.)
+    //
+    // Even with Git/bin on PATH, the sh step still failed the same way: Java's ProcessBuilder on
+    // Windows resolves an explicit command name like "sh" by exact filename match only, and does not
+    // itself append ".exe" the way cmd.exe does - so it needs a file literally named "sh" with no
+    // extension, not just "sh.exe". SH_SHIM_DIR holds a byte-identical copy of Git's sh.exe under that
+    // exact extension-less name. Deliberately placed under the user profile, not inside the shared
+    // Git install those other tools on this machine also use.
     UV_HOME     = 'C:\\Users\\ADMIN\\AppData\\Local\\Microsoft\\WinGet\\Packages\\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe'
     NODE22_HOME = 'C:\\Users\\ADMIN\\AppData\\Roaming\\fnm\\node-versions\\v22.23.5\\installation'
     GIT_BIN     = 'C:\\Program Files\\Git\\bin'
     GIT_USR_BIN = 'C:\\Program Files\\Git\\usr\\bin'
-    PATH        = "${env.GIT_BIN};${env.GIT_USR_BIN};${env.NODE22_HOME};${env.UV_HOME};${env.PATH}"
+    SH_SHIM_DIR = 'C:\\Users\\ADMIN\\AppData\\Local\\jenkins-shims'
+    PATH        = "${env.SH_SHIM_DIR};${env.GIT_BIN};${env.GIT_USR_BIN};${env.NODE22_HOME};${env.UV_HOME};${env.PATH}"
 
     TRIVY_IMAGE    = 'aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969'
     SYFT_IMAGE     = 'anchore/syft:v1.52.0@sha256:500e2d872ac019436926e8322b4fc1f39441d94d21f6f4046c6ff29b30e8cb02'
@@ -58,8 +66,6 @@ pipeline {
     stage('Checkout') {
       steps {
         checkout scm
-        // TEMP DIAGNOSTIC - remove once the sh-not-found issue is root-caused.
-        bat 'echo PATH=%PATH%'
         // Scoped to this checkout, not --global: this machine also hosts the team's live WSL checkout
         // with its own git expectations.
         sh 'git config core.longpaths true'
