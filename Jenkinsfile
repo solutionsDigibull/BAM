@@ -144,7 +144,18 @@ pipeline {
 
     stage('Typecheck') {
       parallel {
-        stage('Server typecheck') { steps { shw 'cd server && uv run mypy' } }
+        stage('Server typecheck') {
+          steps {
+            // On the real CI (ubuntu-latest), mypy infers platform=linux from the host interpreter,
+            // which is what code like workers/sbam_workers/ingest/isolation.py (os.killpg, the
+            // resource module, signal.SIGKILL/SIGXCPU - Linux sandboxing for containers) needs to
+            // type-check cleanly. uv's Python 3.12 here is a native Windows build, so without an
+            // explicit platform mypy infers win32 and spuriously flags those POSIX-only attributes
+            // as missing. --python-platform linux is scoped to this Jenkinsfile only (not the repo's
+            // mypy config), since the real Linux CI never needed it.
+            shw 'cd server && uv run mypy --python-platform linux'
+          }
+        }
         stage('Client typecheck') { steps { shw 'pnpm --dir client typecheck' } }
       }
     }
