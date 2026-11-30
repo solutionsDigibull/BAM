@@ -39,3 +39,17 @@ describe("What / Who / Where cards split the goal like parseGoal (#822)", () => 
     expect(parts(PREFIX + "scheduling FOR planners IN Pune...")).toEqual(["scheduling", "planners", "Pune"]);
   });
 });
+
+describe("Where also follows ' at ' (#1224)", () => {
+  test("tc14_t01 'at <place>' is the Where, not part of the Who", () => {
+    const value = "RFQ costing for estimators at the EMS plant";
+    expect(parseGoal(value)).toEqual({ what: "RFQ costing", who: "estimators", where: "the EMS plant" });
+    expect(parts(value)).toEqual(["RFQ costing", "estimators", "the EMS plant"]);
+  });
+
+  test("tc14_t02 'in <place>' is unchanged", () => {
+    const value = "RFQ costing for estimators in Pune";
+    expect(parseGoal(value)).toEqual({ what: "RFQ costing", who: "estimators", where: "Pune" });
+    expect(parts(value)).toEqual(["RFQ costing", "estimators", "Pune"]);
+  });
+});
