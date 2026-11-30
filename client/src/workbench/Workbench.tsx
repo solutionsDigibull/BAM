@@ -222,6 +222,8 @@ function WorkbenchBody() {
     <div className="bam-wb app" data-env={env} ref={root}>
       <a className="skip" href="#ws-title">Skip to screen content</a>
       <TopBar snap={snap} syncedAt={syncedAt} offline={!!error} />
+      {/* #1226: one H1 per screen. It names the screen; on Upload before a goal is saved, the goal heading is the H1. */}
+      {!(screen?.id === '1.1' && !goalSaved) && <h1 className="sr-only">{title}</h1>}
       <UploadStage snap={snap} on={screen?.id === '1.1'} />
       <PaneLayout className="shell" data-screen={screen?.id} data-nav={shell.nav ? 'collapsed' : undefined} data-assist={shell.assistant ? 'collapsed' : undefined} data-drawer={drawer ?? undefined}>
         <div className="shell-slot slot-nav" data-layout-pane="nav"><NavRail snap={snap} /></div>
