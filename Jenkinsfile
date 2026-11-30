@@ -20,14 +20,18 @@ def shw(String script) {
   def safeName = (env.STAGE_NAME ?: 'step').replaceAll('[^A-Za-z0-9]+', '_')
   def f = "jk-${safeName}-${Math.abs(script.hashCode())}.sh"
   writeFile file: f, text: script
-  bat "@echo off\r\n\"%SH_SHIM_DIR%\\sh\" \"${f}\""
+  // Bare "sh", not a quoted absolute path: CreateProcess auto-appends .exe to a fully-qualified path
+  // that has no extension (so an explicit "...\\sh" path 404s looking for "...\\sh.exe"), but cmd.exe's
+  // own PATH+PATHEXT-aware bare-command resolution finds the extension-less shim fine - exactly what
+  // "where sh" already confirmed.
+  bat "@echo off\r\nsh \"${f}\""
 }
 
 def shwOut(String script) {
   def safeName = (env.STAGE_NAME ?: 'step').replaceAll('[^A-Za-z0-9]+', '_')
   def f = "jk-${safeName}-${Math.abs(script.hashCode())}.sh"
   writeFile file: f, text: script
-  return bat(script: "@echo off\r\n\"%SH_SHIM_DIR%\\sh\" \"${f}\"", returnStdout: true).trim()
+  return bat(script: "@echo off\r\nsh \"${f}\"", returnStdout: true).trim()
 }
 
 pipeline {
