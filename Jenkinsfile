@@ -151,9 +151,11 @@ pipeline {
             // resource module, signal.SIGKILL/SIGXCPU - Linux sandboxing for containers) needs to
             // type-check cleanly. uv's Python 3.12 here is a native Windows build, so without an
             // explicit platform mypy infers win32 and spuriously flags those POSIX-only attributes
-            // as missing. --python-platform linux is scoped to this Jenkinsfile only (not the repo's
-            // mypy config), since the real Linux CI never needed it.
-            shw 'cd server && uv run mypy --python-platform linux'
+            // as missing. --platform linux is scoped to this Jenkinsfile only (not the repo's mypy
+            // config), since the real Linux CI never needed it. (Confirmed the exact flag name - not
+            // --python-platform, which this mypy version, 2.4.1, doesn't recognize - via `uvx mypy
+            // --help` directly on this machine before re-running the full pipeline again.)
+            shw 'cd server && uv run mypy --platform linux'
           }
         }
         stage('Client typecheck') { steps { shw 'pnpm --dir client typecheck' } }
