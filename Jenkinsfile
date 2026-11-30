@@ -58,6 +58,8 @@ pipeline {
     stage('Checkout') {
       steps {
         checkout scm
+        // TEMP DIAGNOSTIC - remove once the sh-not-found issue is root-caused.
+        bat 'echo PATH=%PATH%'
         // Scoped to this checkout, not --global: this machine also hosts the team's live WSL checkout
         // with its own git expectations.
         sh 'git config core.longpaths true'
