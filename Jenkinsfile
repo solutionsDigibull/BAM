@@ -8,6 +8,27 @@
 //
 // Deliberately NOT ported: image-scan's GHCR push (needs registry credentials, out of scope with deploy),
 // release-manifest, smoke-gate/compose-smoke (gated to skip on PRs in the source workflow anyway).
+//
+// Why shw()/shwOut() instead of the built-in sh step: on this Windows box, Jenkins' sh step (durable-task
+// plugin) fails with "Cannot run program sh" even with Git's bin directory on PATH and an extension-less
+// "sh" shim file present and independently confirmed reachable via "where sh" from a bat step. The bat
+// step (cmd.exe) resolves and runs external programs reliably here; sh does not. shw() writes a stage's
+// script body to a file with writeFile (no shell-quoting involved) and runs it through the shim via bat,
+// sidestepping whatever is broken in the sh step's own process-launch path on this machine.
+
+def shw(String script) {
+  def safeName = (env.STAGE_NAME ?: 'step').replaceAll('[^A-Za-z0-9]+', '_')
+  def f = "jk-${safeName}-${Math.abs(script.hashCode())}.sh"
+  writeFile file: f, text: script
+  bat "@echo off\r\n\"%SH_SHIM_DIR%\\sh\" \"${f}\""
+}
+
+def shwOut(String script) {
+  def safeName = (env.STAGE_NAME ?: 'step').replaceAll('[^A-Za-z0-9]+', '_')
+  def f = "jk-${safeName}-${Math.abs(script.hashCode())}.sh"
+  writeFile file: f, text: script
+  return bat(script: "@echo off\r\n\"%SH_SHIM_DIR%\\sh\" \"${f}\"", returnStdout: true).trim()
+}
 
 pipeline {
   agent any
@@ -35,19 +56,13 @@ pipeline {
     // Jenkins runs as LocalSystem, which does not inherit the interactive ADMIN user's PATH, so uv and the
     // fnm-managed Node 22 are not visible by default even though they're installed on this machine. Docker
     // is already on the machine-wide PATH. Git IS on the machine-wide PATH too, but only Git/cmd (git.exe
-    // itself) - Git/bin and Git/usr/bin, where sh.exe, bash.exe and the coreutils (awk, sed, grep, etc,
-    // used throughout this file) actually live, are NOT, which is why the very first sh step failed with
-    // "Cannot run program sh" until these were added here. (Note: deliberately using forward slashes in
-    // this comment, not backslashes - Groovy's unicode-escape prescan runs over raw source text, even
-    // inside comments, so an unescaped single backslash directly followed by the letter u and then
-    // anything that isn't 4 hex digits breaks the whole file's compilation.)
+    // itself) - Git/bin and Git/usr/bin, where bash.exe and the coreutils (awk, sed, grep, etc, used
+    // throughout this file) actually live, are NOT.
     //
-    // Even with Git/bin on PATH, the sh step still failed the same way: Java's ProcessBuilder on
-    // Windows resolves an explicit command name like "sh" by exact filename match only, and does not
-    // itself append ".exe" the way cmd.exe does - so it needs a file literally named "sh" with no
-    // extension, not just "sh.exe". SH_SHIM_DIR holds a byte-identical copy of Git's sh.exe under that
-    // exact extension-less name. Deliberately placed under the user profile, not inside the shared
-    // Git install those other tools on this machine also use.
+    // (Deliberately using forward slashes in this comment, not backslashes - Groovy's unicode-escape
+    // prescan runs over raw source text, even inside comments, so an unescaped single backslash directly
+    // followed by the letter u and then anything that isn't 4 hex digits breaks the whole file's
+    // compilation.)
     UV_HOME     = 'C:\\Users\\ADMIN\\AppData\\Local\\Microsoft\\WinGet\\Packages\\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe'
     NODE22_HOME = 'C:\\Users\\ADMIN\\AppData\\Roaming\\fnm\\node-versions\\v22.23.5\\installation'
     GIT_BIN     = 'C:\\Program Files\\Git\\bin'
@@ -66,20 +81,16 @@ pipeline {
     stage('Checkout') {
       steps {
         checkout scm
-        // TEMP DIAGNOSTIC - remove once root-caused.
-        bat 'echo PATH=%PATH%'
-        bat 'dir "%SH_SHIM_DIR%"'
-        bat 'where sh'
         // Scoped to this checkout, not --global: this machine also hosts the team's live WSL checkout
         // with its own git expectations.
-        sh 'git config core.longpaths true'
-        sh 'git config core.autocrlf false'
+        shw 'git config core.longpaths true'
+        shw 'git config core.autocrlf false'
       }
     }
 
     stage('Toolchain check') {
       steps {
-        sh '''
+        shw '''
           set -e
           echo "node:   $(node --version)"
           echo "npm:    $(npm --version)"
@@ -94,8 +105,8 @@ pipeline {
 
     stage('Install') {
       parallel {
-        stage('Server install') { steps { sh 'cd server && uv sync --locked' } }
-        stage('Client install') { steps { sh 'pnpm --dir client install --frozen-lockfile' } }
+        stage('Server install') { steps { shw 'cd server && uv sync --locked' } }
+        stage('Client install') { steps { shw 'pnpm --dir client install --frozen-lockfile' } }
       }
     }
 
@@ -103,7 +114,7 @@ pipeline {
       parallel {
         stage('Server lint') {
           steps {
-            sh '''
+            shw '''
               set -e
               cd server
               uv run ruff check .
@@ -114,7 +125,7 @@ pipeline {
         }
         stage('Client lint') {
           steps {
-            sh '''
+            shw '''
               set -e
               pnpm --dir client lint
               pnpm --dir client format:check
@@ -126,15 +137,15 @@ pipeline {
 
     stage('Typecheck') {
       parallel {
-        stage('Server typecheck') { steps { sh 'cd server && uv run mypy' } }
-        stage('Client typecheck') { steps { sh 'pnpm --dir client typecheck' } }
+        stage('Server typecheck') { steps { shw 'cd server && uv run mypy' } }
+        stage('Client typecheck') { steps { shw 'pnpm --dir client typecheck' } }
       }
     }
 
     // contracts.yml: generated JSON Schemas + client/src/contracts/index.ts must equal a fresh generation.
     stage('Contracts') {
       steps {
-        sh '''
+        shw '''
           set -e
           cd server
           uv run python -m sbam_contracts.gen --check
@@ -146,7 +157,7 @@ pipeline {
     // Makefile migrations-check: exactly one Alembic head.
     stage('Migrations check') {
       steps {
-        sh '''
+        shw '''
           set -e
           cd server
           test "$(uv run python -m sbam_api.db.migrate heads | grep -c '(head)')" -eq 1
@@ -159,8 +170,8 @@ pipeline {
     // history fixtures themselves.
     stage('Temporal replay') {
       steps {
-        sh 'cd server && uv run pytest tests/temporal/test_replay_histories.py -v'
-        sh '''
+        shw 'cd server && uv run pytest tests/temporal/test_replay_histories.py -v'
+        shw '''
           docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
             dir --redact --no-banner --exit-code 1 server/tests/temporal/histories
         '''
@@ -169,7 +180,7 @@ pipeline {
 
     stage('Server API tests') {
       steps {
-        sh 'cd server && uv run pytest tests/api --junitxml=../reports/server-api.xml'
+        shw 'cd server && uv run pytest tests/api --junitxml=../reports/server-api.xml'
       }
     }
 
@@ -180,7 +191,7 @@ pipeline {
     // skip. That skip is surfaced explicitly below rather than silently passing.
     stage('Unit tests') {
       steps {
-        sh '''
+        shw '''
           set -e
           docker rm -f bam-ci-scratch-pg-${BUILD_NUMBER} >/dev/null 2>&1 || true
           docker run -d --name bam-ci-scratch-pg-${BUILD_NUMBER} \
@@ -207,11 +218,11 @@ pipeline {
             test_419_budget_postgres
           uv run scripts/ci_assert_ran.py ../reports/server-fastmcp.xml test_codegen_templates_contract
         '''
-        sh 'pnpm --dir client test'
+        shw 'pnpm --dir client test'
       }
       post {
         always {
-          sh '''
+          shw '''
             docker rm -f bam-ci-scratch-pg-${BUILD_NUMBER} >/dev/null 2>&1 || true
             if [ -f reports/server-unit.xml ]; then
               echo "--- Known gap: tests skipped on this Windows box (Pango/WeasyPrint not installed) ---"
@@ -229,7 +240,7 @@ pipeline {
         // production tree, both judged against the reviewed allowlist.
         stage('Dependency audit') {
           steps {
-            sh '''
+            shw '''
               set -e
               mkdir -p reports
               cd server
@@ -237,18 +248,18 @@ pipeline {
               uvx --from pip-audit==2.10.1 pip-audit -r ../reports/req.txt --no-deps --disable-pip \
                 -f json -o ../reports/py.json || test -s ../reports/py.json
             '''
-            sh '''
+            shw '''
               set -e
               cd client
               pnpm audit --prod --json > ../reports/node.json || test -s ../reports/node.json
             '''
-            sh 'python3 scripts/dependency_audit.py --python reports/py.json --node reports/node.json'
+            shw 'python3 scripts/dependency_audit.py --python reports/py.json --node reports/node.json'
           }
         }
         // sast.yml: Bandit - report every level (artifact), then the real gate (fails on HIGH/HIGH).
         stage('SAST - Bandit') {
           steps {
-            sh '''
+            shw '''
               set -e
               mkdir -p reports
               cd server
@@ -261,13 +272,13 @@ pipeline {
         // Keycloak/Temporal per the workflow's own comment.
         stage('RBAC / IDOR') {
           steps {
-            sh 'cd server && uv run pytest tests/security --junitxml=../reports/rbac-idor.xml'
+            shw 'cd server && uv run pytest tests/security --junitxml=../reports/rbac-idor.xml'
           }
         }
         // ci.yml secret-scan: full git history, not just the Temporal fixtures scanned above.
         stage('Secret scan (gitleaks)') {
           steps {
-            sh '''
+            shw '''
               docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
                 git --redact --no-banner --exit-code 1 .
             '''
@@ -275,7 +286,7 @@ pipeline {
         }
         stage('Hadolint') {
           steps {
-            sh '''
+            shw '''
               set -e
               rc=0
               for f in compose/docker/*.Dockerfile; do
@@ -293,7 +304,7 @@ pipeline {
     }
 
     stage('Client build') {
-      steps { sh 'pnpm --dir client build' }
+      steps { shw 'pnpm --dir client build' }
     }
 
     // ci.yml image-scan: build + Trivy + SBOM + size budget for all 9 images. GHCR push is
@@ -325,8 +336,8 @@ pipeline {
               def buildArgs = i.args.collect { "--build-arg ${it}" }.join(' ')
               def targetFlag = i.target ? "--target ${i.target}" : ''
               def tag = "bam-ci/${i.name}:${env.BUILD_NUMBER}"
-              sh "docker build -q ${targetFlag} ${buildArgs} -f compose/docker/${i.file} -t ${tag} ."
-              sh """
+              shw "docker build -q ${targetFlag} ${buildArgs} -f compose/docker/${i.file} -t ${tag} ."
+              shw """
                 mkdir -p reports
                 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "\$PWD/reports:/reports" "${env.TRIVY_IMAGE}" \
                   image --scanners vuln --format json --output /reports/trivy-${i.name}.json ${tag}
@@ -335,13 +346,13 @@ pipeline {
                 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "${env.SYFT_IMAGE}" \
                   ${tag} -o spdx-json > reports/sbom-${i.name}.spdx.json
               """
-              def sizeBytes = sh(script: "docker image inspect --format '{{.Size}}' ${tag}", returnStdout: true).trim()
+              def sizeBytes = shwOut("docker image inspect --format '{{.Size}}' ${tag}")
               def mb = (sizeBytes as long) / 1000000 as int
               echo "${i.name}: ${mb} MB (budget ${maxMb[i.name]} MB)"
               if (mb > maxMb[i.name]) {
                 error "${i.name} is ${mb} MB, over its ${maxMb[i.name]} MB budget"
               }
-              sh "docker rmi -f ${tag} || true"
+              shw "docker rmi -f ${tag} || true"
             }
           }
           parallel tasks
@@ -358,7 +369,7 @@ pipeline {
     // live backend.
     stage('Playwright smoke') {
       steps {
-        sh '''
+        shw '''
           set -e
           pnpm --dir client exec playwright install --with-deps chromium
           pnpm --dir client e2e
