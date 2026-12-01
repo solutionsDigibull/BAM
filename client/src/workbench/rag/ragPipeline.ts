@@ -33,6 +33,8 @@ export interface RagState {
   steps: RagStep[]
   /** The knowledge graph of the version (entities and their relations). */
   graphData?: KnowledgeGraph
+  /** The FDE asked to stop this BUILDING version (#1199); cleared once it leaves BUILDING. */
+  stopping?: boolean
 }
 
 const STEP_LABELS: Record<RagStepKey, string> = { chunk: 'Chunk + embed', extract: 'Entity extraction', graph: 'Graph build' }
@@ -81,6 +83,9 @@ export interface RagActions {
   retry?: () => void | Promise<void>
   /** Downloads the version's OKF bundle (GET knowledge/{id}/okf-bundle). */
   downloadBundle?: () => void | Promise<void>
+  /** Asks the running build to stop (POST knowledge/{id}/cancel, #1199): 'accepted' when it will stop,
+   *  'finished' when it had already ended (409). Other failures reject with a plain message. */
+  stop?: (versionId: string) => Promise<'accepted' | 'finished'>
 }
 
 export interface RagPipelineService {
@@ -90,6 +95,10 @@ export interface RagPipelineService {
   retry(step?: RagStepKey): void
   /** True when the host can start or retry a build. */
   canStart(): boolean
+  /** True while the shown version is BUILDING and the host can stop it (#1199). */
+  canStop(): boolean
+  /** Stops the running build; marks it `stopping` once the backend accepted. */
+  stop(): Promise<'accepted' | 'finished'>
 }
 
 let state: RagState = empty()
@@ -101,6 +110,8 @@ const emit = () => subs.forEach(f => f())
 export function setRagState(next: Partial<RagState> & { loaded: boolean }): void {
   const merged: RagState = { ...empty(), ...next }
   merged.steps = next.steps ?? stepsOf(merged.status, merged.counts, merged.error, merged.lastSyncAt, merged.startedAt)
+  // A stop stays shown until the worker ends the version (about 30-40 s after the request).
+  merged.stopping = !!(state.stopping && merged.status === 'BUILDING' && merged.runId === state.runId)
   state = merged
   emit()
 }
@@ -127,6 +138,17 @@ export const ragPipeline: RagPipelineService = {
     void (actions.retry ?? actions.start)?.()
   },
   canStart: () => !!(actions.start ?? actions.retry),
+  canStop: () => !!actions.stop && !!state.runId && state.status === 'BUILDING',
+  async stop() {
+    if (!actions.stop || !state.runId) return 'finished'
+    const runId = state.runId
+    const outcome = await actions.stop(runId)
+    if (outcome === 'accepted' && state.runId === runId && state.status === 'BUILDING') {
+      state = { ...state, stopping: true }
+      emit()
+    }
+    return outcome
+  },
 }
 
 const serverState = empty()

@@ -15,6 +15,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.knowledge import (
@@ -55,6 +56,8 @@ from sbam_api.temporal.service import PipelineRunning, StartSpec, start_run
 log = logging.getLogger("sbam_api.knowledge")
 REBUILD_STARTED = "KNOWLEDGE_REBUILD_STARTED"
 KEY_PREFIX = "knowledge-rebuild:"
+CANCEL_REQUESTED = "KNOWLEDGE_CANCEL_REQUESTED"  # #1199
+CANCEL_KEY_PREFIX = "knowledge-cancel:"
 # The pipeline's own knowledge stage is (about to be) running: a rebuild would race it.
 PIPELINE_BUILDING = frozenset({P.INGESTING, P.KNOWLEDGE_BUILDING})
 
@@ -320,6 +323,60 @@ async def start_rebuild(
         except BaseException:
             await asyncio.to_thread(session.rollback)
             raise
+
+
+# --- POST P/knowledge/{kv_id}/cancel (#1199) ------------------------------------------------------
+
+
+def _not_running(state: str) -> ApiError:
+    return ApiError(
+        409,
+        ErrorCode.INVALID_TRANSITION,
+        "Knowledge build is not running",
+        f"The knowledge build is not running (status {state}); only a BUILDING version can be "
+        "stopped.",
+    )
+
+
+def request_cancel(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    kv_id: uuid.UUID,
+    *,
+    idempotency_key: str | None = None,
+) -> KnowledgeVersionOut:
+    """Ask the running build of `kv_id` to stop: its heartbeat sees the request and ends it FAILED
+    `KnowledgeBuildCancelled` (the worker moves the state, never this). Set once; a repeat is a
+    no-op, and a repeated `Idempotency-Key` answers the version as it is now."""
+    ctx = user.context(project_id)
+    version = KnowledgeVersionRepository(session, ctx).get(kv_id)
+    if version is None:
+        raise not_found()
+    if idempotency_key:
+        prior = find_by_key(
+            session, ctx.tenant_id, "project", str(project_id), CANCEL_KEY_PREFIX + idempotency_key
+        )
+        if prior is not None and prior.action == CANCEL_REQUESTED:
+            return to_out(version)
+    if version.state != KnowledgeVersionState.BUILDING.value:
+        raise _not_running(version.state)
+    if version.cancel_requested_at is None:
+        version.cancel_requested_at = datetime.now(UTC)
+        version.cancel_requested_by = str(user.user_id)
+        record(
+            session,
+            tenant_id=ctx.tenant_id,
+            actor_id=str(user.user_id),
+            action=CANCEL_REQUESTED,
+            entity_type="project",
+            entity_id=str(project_id),
+            correlation_id=correlation_id_var.get() or str(uuid7()),
+            after={"knowledge_version_id": str(kv_id), "knowledge_version": version.version},
+            idempotency_key=CANCEL_KEY_PREFIX + idempotency_key if idempotency_key else None,
+        )
+        session.commit()
+    return to_out(version)
 
 
 # --- OKF bundle reads (E5.3) ----------------------------------------------------------------------
