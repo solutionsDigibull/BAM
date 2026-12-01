@@ -282,10 +282,10 @@ pipeline {
           uv run --with "$FASTMCP" python -m pytest tests/contract/test_codegen_templates_contract.py \
             --junitxml=../reports/server-fastmcp.xml
 
-          uv run scripts/ci_assert_ran.py ../reports/server-unit.xml test_e9_4_schema_sql \
+          uv run ../scripts/ci_assert_ran.py ../reports/server-unit.xml test_e9_4_schema_sql \
             test_a30_db_timeouts test_llm_derivatives_postgres test_419_llm_inflight_postgres \
             test_419_budget_postgres
-          uv run scripts/ci_assert_ran.py ../reports/server-fastmcp.xml test_codegen_templates_contract
+          uv run ../scripts/ci_assert_ran.py ../reports/server-fastmcp.xml test_codegen_templates_contract
         '''
         shw 'pnpm --dir client test'
       }
