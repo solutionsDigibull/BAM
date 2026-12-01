@@ -37,8 +37,6 @@ into phases → 128 GitHub story issues → a dependency graph. Every session do
 
 ## Commands
 
-These targets are **created by the M0 issues with exactly these names**: #32 E1.1 scaffold (done),
-#38 E1.9 + #39 E1.10 Docker stack, #33 E1.2 contracts, #43 E1.12 CI. Until they merge, follow the issue text.
 
 - Stack: `make up` · `make ps` · `make down` · `make logs s=<service>` · `make seed` · `make reset CONFIRM=yes`
 - One backend test: `cd server && uv run pytest tests/unit/test_x.py -k name`. Prefer this while iterating.
@@ -148,6 +146,10 @@ These targets are **created by the M0 issues with exactly these names**: #32 E1.
 - PR title = the issue title (`[E4.2] …`). The body uses `.github/pull_request_template.md` and starts
   with `Closes #N`. Squash merge.
 - Never mark a PR ready while CI is red.
+- `dev` and `main` are protected: 23 required checks, admins included (#205). Never turn protection off to get a merge
+  through. If Actions is down (billing, outage), wait for it to come back. On 2026-11-30 protection was off for a few
+  hours, two PRs that each passed alone merged together, and `dev` went red (#1297).
+- A check that was *cancelled* is not re-run by `gh run rerun --failed`; re-run the whole run.
 
 ## Definition of Done
 
@@ -192,5 +194,7 @@ These targets are **created by the M0 issues with exactly these names**: #32 E1.
   right before merge, after merging `upstream/dev`. Never use `alembic merge`.
 - Lockfile conflict on merge: take `upstream/dev`'s lockfile and re-run `uv lock` / `pnpm install`.
 - CubeSandbox is not available on laptops. Use the `sandbox-local` profile, which is non-certifying.
+- `secret-scan` scans every fetched ref (checkout uses `fetch-depth: 0`), so a stray branch can turn `dev` red. Fix
+  false positives with an anchored allowlist in `.gitleaks.toml`, never by weakening a rule (#1300).
 - Fixtures (ISATVON 1.4 sample MS01.1, masters workbook, EICAR file) live in `server/tests/fixtures`.
 - On Windows use Git Bash or WSL2 for `make` and the scripts.

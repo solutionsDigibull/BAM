@@ -206,6 +206,11 @@
   background: linear-gradient(180deg, #ffa63a 0%, #ec6f26 100%);
   box-shadow: 0 10px 24px rgba(236, 111, 38, 0.3);
 }
+/* #1221: the global Ant Design a:hover colour would win and hide the label on the orange button. */
+.pl-open:hover,
+.pl-open:focus-visible {
+  color: #161008;
+}
 .pl-open:hover {
   filter: brightness(1.05);
 }

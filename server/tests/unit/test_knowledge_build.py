@@ -1,7 +1,9 @@
 """E5.2 `build_knowledge`: the real adapter and DB guard over a fake Cognee, SQLite, storage."""
 
+import asyncio
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,7 @@ from knowledge_db import (
     versions,
 )
 from sbam_api.ingest.models import DocumentVersion
+from sbam_api.knowledge.models import KnowledgeVersion
 from sbam_contracts.knowledge import KnowledgeCoverage
 from sbam_contracts.state_machines import DocumentVersionState
 from sbam_workers.knowledge.build import (
@@ -24,6 +27,7 @@ from sbam_workers.knowledge.build import (
 )
 from sbam_workers.knowledge.cognee_adapter import ItemCounts, Principal
 from sbam_workers.pipeline.project_pipeline import PLAN
+from sqlalchemy import update
 from temporalio.exceptions import ApplicationError
 
 
@@ -426,3 +430,51 @@ def test_a_reset_that_failed_is_tried_again_by_the_retry(
     assert not outage[0] and w.cognee.calls.count("delete_dataset") == 1  # reset ran on the retry
     w.build(inp, attempt=3)
     assert w.cognee.calls.count("delete_dataset") == 1  # and only once
+
+
+# --- #1199: the FDE stops a running build ---------------------------------------------------------
+
+
+def request_cancel(w: World) -> None:
+    with w.sessions() as session:
+        session.execute(update(KnowledgeVersion).values(cancel_requested_at=datetime.now(UTC)))
+        session.commit()
+
+
+def test_1199_the_heartbeat_sees_the_request_and_stops_cognify(w: World) -> None:
+    w.docs("RFQ ZEBRA-7731")
+    ended: list[str] = []
+
+    async def long_cognify(who: Principal, dataset: str) -> ItemCounts:
+        request_cancel(w)  # the FDE presses Stop while cognify runs
+        try:
+            await asyncio.sleep(60)  # minutes of graph extraction
+        except asyncio.CancelledError:
+            ended.append("cancelled")
+            raise
+        return ItemCounts(processed=1, skipped=0)
+
+    w.cognee.cognify = long_cognify  # type: ignore[method-assign]
+    with pytest.raises(ApplicationError) as err:
+        w.build(w.run_input())
+    assert err.value.type == "KnowledgeBuildCancelled" and err.value.non_retryable
+    assert ended == ["cancelled"]  # cognify itself was ended, not waited out
+    (v1,) = versions(w.sessions, w.project)
+    assert (v1.state, v1.error_reason) == ("FAILED", "KnowledgeBuildCancelled")
+
+
+def test_1199_a_request_before_cognify_stops_the_build_between_documents(w: World) -> None:
+    w.docs("RFQ", "BOM", "SOP")
+    added = w.cognee.add
+
+    async def add_then_stop(who: Principal, dataset: str, name: str, data: bytes) -> None:
+        await added(who, dataset, name, data)
+        request_cancel(w)  # pressed during the first document's add
+
+    w.cognee.add = add_then_stop  # type: ignore[method-assign]
+    with pytest.raises(ApplicationError) as err:
+        w.build(w.run_input())
+    assert err.value.type == "KnowledgeBuildCancelled" and err.value.non_retryable
+    assert "cognify" not in w.cognee.calls  # never reached
+    (v1,) = versions(w.sessions, w.project)
+    assert (v1.state, v1.error_reason) == ("FAILED", "KnowledgeBuildCancelled")

@@ -164,7 +164,7 @@ def test_1277_t04_the_index_is_partial_unique_on_the_model_and_in_the_migration(
     assert index.unique and [c.name for c in index.columns] == ["tenant_id", "email"]
     where = index.dialect_options["postgresql"]["where"]
     assert "state = 'PENDING'" in str(where.compile(compile_kwargs={"literal_binds": True}))
-    source = (MIGRATIONS / "0075_email_outbox_invitations.py").read_text(encoding="utf-8")
+    source = (MIGRATIONS / "0077_email_outbox_invitations.py").read_text(encoding="utf-8")
     assert source.count('op.create_index(\n        "uq_invitations_tenant_id_email_pending"') == 1
     assert 'op.drop_index("uq_invitations_tenant_id_email_pending"' in source
     assert "state = 'PENDING'" in source

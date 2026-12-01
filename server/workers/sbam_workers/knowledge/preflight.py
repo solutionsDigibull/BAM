@@ -13,6 +13,7 @@ Everything else is `COGNEE_MISCONFIGURED`. Messages name variables, never their 
 
 import os
 from collections.abc import Mapping
+from importlib.util import find_spec
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
@@ -59,4 +60,10 @@ def check_cognee_env(env: Mapping[str, str]) -> None:
 
 @preflight_for(TaskQueue.KNOWLEDGE)
 def cognee_preflight() -> None:
+    # Cognee is the `knowledge` extra: the lean worker image (EXTRAS="") lacks it.
+    if find_spec("cognee") is None:
+        raise PreflightError(
+            MISCONFIGURED,
+            "cognee is not installed: sbam-knowledge needs the image built with EXTRAS=knowledge",
+        )
     check_cognee_env(os.environ)

@@ -81,7 +81,7 @@ export function ProjectsLanding({ user, signOut }: { user: string; signOut: () =
                   <Link
                     href={workbenchHref(p.id)}
                     className="pl-open"
-                    aria-label={`Open ${p.name}`}
+                    aria-label={`${actionLabel(p.pipeline_state)} ${p.name}`}
                   >
                     {actionLabel(p.pipeline_state)}
                   </Link>

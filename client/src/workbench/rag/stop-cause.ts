@@ -1,5 +1,6 @@
 // Why a knowledge build was ended at once (#777): the codes the worker writes to `error_reason` when the model account
-// is out of credit or the knowledge token cap is reached (server `StopCause`). Anything else is shown as it came.
+// is out of credit, the knowledge token cap is reached, or the FDE stopped it (#1199), the server's `StopCause`.
+// Anything else is shown as it came.
 
 export interface KnowledgeFailure { title: string; hint: string }
 
@@ -11,6 +12,10 @@ const CAUSES: Record<string, KnowledgeFailure> = {
   KnowledgeTokenCap: {
     title: 'The knowledge build reached its token limit and was stopped.',
     hint: 'Ask an Admin to raise the limit, then retry the build.',
+  },
+  KnowledgeBuildCancelled: {
+    title: 'You stopped this build.',
+    hint: 'Rebuild to try again.',
   },
 }
 
