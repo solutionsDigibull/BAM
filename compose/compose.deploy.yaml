@@ -38,7 +38,9 @@ x-worker-deploy-env: &worker-deploy-env
   LLM_PROVIDER: ${LLM_PROVIDER:-bifrost}
 
 x-worker-deploy: &worker-deploy
-  image: ${SBAM_WORKER_IMAGE:?set in the release env file (ghcr.io/solutionsdigibull/sbam-worker@sha256:...)}
+  # SBAM_WORKER_LEAN_IMAGE (optional): the worker without Cognee (EXTRAS=""), for the five non-knowledge
+  # workers. Unset = every worker runs the full SBAM_WORKER_IMAGE, as before. worker-knowledge always does.
+  image: ${SBAM_WORKER_LEAN_IMAGE:-${SBAM_WORKER_IMAGE:?set in the release env file (ghcr.io/solutionsdigibull/sbam-worker@sha256:...)}}
   entrypoint: *wrapper
   command: *server-command
   volumes: [*wrapper-mount]
@@ -251,6 +253,7 @@ services:
 
   worker-knowledge:
     <<: *worker-deploy
+    image: ${SBAM_WORKER_IMAGE:?set in the release env file (ghcr.io/solutionsdigibull/sbam-worker@sha256:...)}
     build: !reset null
     environment:
       <<: *worker-deploy-env
