@@ -11,7 +11,7 @@ x-worker: &worker
     context: ..
     dockerfile: compose/docker/server.Dockerfile
     target: prod
-    args: { PACKAGE: sbam-workers, ROLE: worker }
+    args: { PACKAGE: sbam-workers, ROLE: worker, EXTRAS: "" } # lean: no Cognee (only worker-knowledge has it)
   # Temporal worker (#40): `python -m sbam_workers.bootstrap --queues $SBAM_QUEUES`. Variables are passed
   # one by one, never an env_file (the OpenRouter key must not reach workers, ADR 0001).
   environment: &worker-env
@@ -541,6 +541,13 @@ services:
     # LLM and embedding calls go to Bifrost only. The worker refuses to start (health FAILED) when access
     # control is off or any of these is missing (E5.1-T04). No OpenRouter key, no internet route.
     <<: *worker
+    # Its own image: the only worker with the Cognee stack (EXTRAS=knowledge, about 1 GB the others skip).
+    image: sbam-worker-knowledge:local
+    build:
+      context: ..
+      dockerfile: compose/docker/server.Dockerfile
+      target: prod
+      args: { PACKAGE: sbam-workers, ROLE: worker, EXTRAS: knowledge }
     environment:
       <<: *worker-env
       SBAM_QUEUES: sbam-knowledge

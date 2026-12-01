@@ -6,6 +6,7 @@ import { Copy, GateButton, Icon, Time } from '../components/ui'
 import { tips } from '../lib/actionTips'
 import { COUNTS_AT_END, StillWorking } from './Elapsed'
 import { KnowledgeDiffPanel } from './KnowledgeDiffPanel'
+import { StopBuild } from './StopBuild'
 import { ragPipeline, stepStatus, useRag } from './ragPipeline'
 
 const Foot = ({ title, line, children }: { title: string; line?: ReactNode; children?: ReactNode }) => (
@@ -50,6 +51,7 @@ export function SyncView() {
               <li key={x.key}>
                 <Icon name={x.key === 'graph' ? 'graph' : 'tb-file-code'} size={15} />
                 <div><strong>{x.label}</strong><span className={`xs ${x.status === 'failed' ? 'tone-err' : 'muted'}`}>{x.status === 'failed' ? x.error ?? 'No reason reported' : x.status === 'running' ? <StillWorking since={x.since} /> : x.detail ?? ''}</span></div>
+                {x.status === 'running' && <StopBuild />}
                 <span className={`dc-pill ${STEP_PILL[x.status]?.[1] ?? ''}`}>{x.status === 'running' && <Icon name="spinner" size={11} spin />}{STEP_PILL[x.status]?.[0] ?? x.status}</span>
               </li>
             ))}
