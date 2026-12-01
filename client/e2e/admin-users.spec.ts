@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-// E2.6 Users & Roles. Like admin-projects.spec.ts: the default project runs `next dev` with the dev role
+// E2.6 Users & Roles, now User Management in the UI team grid (#1237). Like admin-projects.spec.ts: the default project runs `next dev` with the dev role
 // cookie and no sbam-api, so the API is faked at the proxy (`/api/proxy/api/v1/**`).
 
 const signInAs = async (page: Page, roles: string, baseURL: string) => {
@@ -27,7 +27,7 @@ test("e2_6_t06 FDE on /admin/users gets Forbidden and no data request", async ({
   page.on("request", (r) => r.url().includes("/api/proxy/") && apiCalls.push(r.url()));
   await page.goto("/admin/users");
   await expect(page.getByText("Forbidden")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Invite user/ })).toHaveCount(0);
+  await expect(page.locator(".adm-sheet")).toHaveCount(0);
   expect(apiCalls).toEqual([]);
 });
 
@@ -64,17 +64,16 @@ test("e2_6_t03 admin invites fde3@acme.com as FDE and the row shows INVITED", as
   });
 
   await page.goto("/admin/users");
-  await expect(page.getByText("Invite your first FDE")).toBeVisible();
-  await page
-    .getByRole("button", { name: /Invite user/ })
-    .first()
-    .click();
+  await expect(page.getByText("1 of 1 users")).toBeVisible();
+  // Right-click the table, then "Add row": a user is invited (Keycloak e-mail), not typed in (#1237).
+  await page.locator(`.ag-row[row-id="${ADMIN_A.id}"]`).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Add row/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Email").fill("fde3@acme.com");
   await dialog.getByRole("button", { name: "Send invite" }).click();
 
   await expect(page.getByText("Invite sent to fde3@acme.com")).toBeVisible();
-  const row = page.getByRole("row", { name: /fde3@acme\.com/ });
-  await expect(row.locator('[data-status="INVITED"]')).toBeVisible();
+  const row = page.locator('.ag-row[row-id="0190f3a2-7b1c-7d4e-8f00-0000000000f3"]').first();
+  await expect(row.locator(".status-chip", { hasText: "Invited" })).toBeVisible();
   expect(invite).toEqual({ email: "fde3@acme.com", roles: ["sbam-fde"] });
 });
