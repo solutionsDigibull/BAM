@@ -240,6 +240,7 @@ def test_e16_3_t04_cli_passes_on_repo_and_fails_on_placeholder_release(
             for key, name in (
                 ("SBAM_API_IMAGE", "sbam-api"),
                 ("SBAM_WORKER_IMAGE", "sbam-worker"),
+                ("SBAM_WORKER_LEAN_IMAGE", "sbam-worker-lean"),
                 ("SBAM_WEB_IMAGE", "sbam-web"),
                 ("SBAM_PROXY_IMAGE", "sbam-proxy"),
                 ("SBAM_MOCK_API_IMAGE", "sbam-mock-api"),
