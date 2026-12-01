@@ -14,6 +14,7 @@ import { AssistantRuntimeProvider, AttachmentPrimitive, AuiIf, ComposerPrimitive
 import { createDictation, fmtClock, stopDictation, useDictate } from './dictation'
 import type { Snapshot } from '../api/types'
 import { STARTER_CHIPS, attachmentReply, reply, screenNote, type AssistantFacts } from '../lib/assistant'
+import { loadServerThread, saveServerThread, toServer } from '../lib/assistantThread'
 import { prerequisite } from '../lib/prereq'
 import { activeScreen } from '../lib/route'
 import { setUi, useUi } from '../lib/store'
@@ -38,19 +39,9 @@ const chatFiles: AttachmentAdapter = {
 
 // ---- one persistent thread per project ------------------------------------------------------------------------
 // The runtime lives in AssistantPane, which the shell mounts once for the session (never keyed by screen), so navigating
-// never resets the thread. History is text only, kept in memory and in sessionStorage so a reload keeps it too.
+// never resets the thread. History is text only, kept in memory and on the server per user (lib/assistantThread.ts), so
+// a reload or another device signed in to the same account shows the same chat.
 const projectOf = () => (typeof window === 'undefined' ? undefined : /\/projects\/([^/]+)/.exec(window.location.pathname)?.[1]) ?? 'default'
-const THREAD_KEY = (project: string) => `bam-chat-thread:${project}`
-/** Text-only copy of the thread (attachments hold File objects and are not saved). */
-function saveThread(project: string, exp: ExportedMessageRepository) {
-  try {
-    const messages = exp.messages.map(m => ({ ...m, message: { ...m.message, attachments: [] } }))
-    sessionStorage.setItem(THREAD_KEY(project), JSON.stringify({ ...exp, messages }))
-  } catch { /* storage blocked or full: the in-memory copy still holds */ }
-}
-function loadThread(project: string): ExportedMessageRepository | null {
-  try { const raw = sessionStorage.getItem(THREAD_KEY(project)); return raw ? JSON.parse(raw, (k, v) => (k === 'createdAt' && typeof v === 'string' ? new Date(v) : v)) as ExportedMessageRepository : null } catch { return null }
-}
 const threads = new Map<string, ExportedMessageRepository>()
 
 export function AssistantPane({ snap, screenId, locked }: { snap: Snapshot; screenId?: string; locked?: string }) {
@@ -109,17 +100,27 @@ export function AssistantPane({ snap, screenId, locked }: { snap: Snapshot; scre
   const project = projectOf()
   // The pane unmounts whenever the shell shows its loading / error / redirect screen (snapshot refetch, route redirect),
   // which would throw the runtime and the whole chat away. The thread is therefore restored from the module store on
-  // mount and saved there after every change (not while a reply streams), and also kept in sessionStorage.
+  // mount and saved there after every change (not while a reply streams), and on the server a moment later.
   useEffect(() => {
-    const saved = threads.get(project) ?? loadThread(project)
-    if (saved?.messages.length && runtime.thread.getState().messages.length === 0) { try { runtime.thread.import(saved) } catch { /* unreadable saved thread: start empty */ } }
-    return runtime.thread.subscribe(() => {
+    const restore = (saved: ExportedMessageRepository | null | undefined) => {
+      if (saved?.messages.length && runtime.thread.getState().messages.length === 0) { try { runtime.thread.import(saved) } catch { /* unreadable saved thread: start empty */ } }
+    }
+    const local = threads.get(project)
+    if (local) restore(local)
+    else if (project !== 'default') void loadServerThread(project).then(restore)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let sent = JSON.stringify(local ? toServer(local) : [])
+    const off = runtime.thread.subscribe(() => {
       if (runtime.thread.getState().isRunning) return
       const exp = runtime.thread.export()
       if (!exp.messages.length) return // an empty thread never replaces a saved one (a cleared chat is not an unmount)
       threads.set(project, exp)
-      saveThread(project, exp)
+      const next = JSON.stringify(toServer(exp))
+      if (next === sent || project === 'default') return
+      clearTimeout(timer)
+      timer = setTimeout(() => { sent = next; void saveServerThread(project, exp).catch(() => { sent = '' }) }, 800)
     })
+    return () => { clearTimeout(timer); off() }
   }, [runtime]) // eslint-disable-line react-hooks/exhaustive-deps
   const note = screenNote(facts)
   const toggle = () => setUi(s => ({ shell: { ...s.shell, assistant: !s.shell.assistant } }))

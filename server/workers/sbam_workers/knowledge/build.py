@@ -79,7 +79,7 @@ from sbam_workers import mirror
 from sbam_workers.knowledge.cognee_adapter import CogneeAdapter, CogneeUnavailable, item_key
 from sbam_workers.knowledge.derivatives import DOC_MD, Derivative, derivatives_of
 from sbam_workers.knowledge.embedding_probe import EmbeddingProviderRejected, probe_embeddings
-from sbam_workers.llm.meter import CogneeStopped
+from sbam_workers.llm.meter import CogneeStopped, Stop, StopCause
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 
@@ -87,6 +87,7 @@ log = logging.getLogger("sbam_workers.knowledge.build")
 
 BUILD_KNOWLEDGE_ATTEMPTS = 5  # TD §13.3; ProjectPipeline's PLAN uses the same (a test checks)
 HEARTBEAT_SECONDS = 30.0  # the activity's heartbeat timeout is 2 minutes
+CANCELLED_DETAIL = "cancelled by the FDE"
 EMPTY_CORPUS = "EmptyCorpus"
 COGNEE_UNAVAILABLE = "CogneeUnavailable"
 EMBEDDING_PROVIDER_REJECTED = "EmbeddingProviderRejected"
@@ -330,17 +331,41 @@ def _save_coverage(
         session.commit()
 
 
-async def _heartbeating[R](deps: BuildDeps, work: Awaitable[R]) -> R:
-    """Run `work` while a separate task heartbeats, so a minutes-long cognify stays alive."""
+def cancel_requested(sessions: sessionmaker[Session], ctx: TenantContext, kv_id: uuid.UUID) -> bool:
+    """The FDE asked to stop this build (#1199: `POST P/knowledge/{kv_id}/cancel`)."""
+    with sessions() as session:
+        row = KnowledgeVersionRepository(session, ctx).get(kv_id)
+        return row is not None and row.cancel_requested_at is not None
+
+
+async def _stop_if_cancelled(deps: BuildDeps, inp: RunInput, kv_id: uuid.UUID) -> None:
+    """Between the steps before cognify (they have no heartbeat task): end the build now."""
+    if await asyncio.to_thread(cancel_requested, deps.sessions, _ctx(inp), kv_id):
+        raise CogneeStopped(StopCause.CANCELLED, CANCELLED_DETAIL)
+
+
+async def _heartbeating[R](
+    deps: BuildDeps, work: Awaitable[R], inp: RunInput, kv_id: uuid.UUID
+) -> R:
+    """Run `work` while a separate task heartbeats, so a minutes-long cognify stays alive. After
+    each beat it reads the version's cancel request (#1199): one makes `stop.run` cancel `work`
+    and raise `CogneeStopped(CANCELLED)`, the way #777 ends a build (the same `Stop` object)."""
+    stop = Stop()
 
     async def beat() -> None:
         while True:
             deps.heartbeat()
+            try:
+                if await asyncio.to_thread(cancel_requested, deps.sessions, _ctx(inp), kv_id):
+                    stop.trigger(StopCause.CANCELLED, CANCELLED_DETAIL)
+                    return
+            except Exception:  # a failed read must never stop the heartbeats
+                log.exception("could not read the knowledge build's cancel request")
             await asyncio.sleep(deps.heartbeat_seconds)
 
     beater = asyncio.create_task(beat())
     try:
-        return await work
+        return await stop.run(work)
     finally:
         beater.cancel()
 
@@ -373,6 +398,7 @@ async def build_version(deps: BuildDeps, inp: RunInput, *, attempt: int = 1) -> 
             await deps.adapter.ensure_dataset(scope)  # the dataset may go with its data
         await asyncio.to_thread(_stamp_extraction, deps, inp, version.id, extraction)
         for item in items:
+            await _stop_if_cancelled(deps, inp, version.id)
             entries.append(await _add_one(deps.adapter, scope, item))
         if included and not await _add_masters(deps.adapter, scope, masters):
             included = 0
@@ -391,8 +417,9 @@ async def build_version(deps: BuildDeps, inp: RunInput, *, attempt: int = 1) -> 
         await asyncio.to_thread(_record, deps, inp, version.id, coverage.documents, sha)
         if not any(e.status is SourceStatus.ADDED for e in entries):
             raise EmptyCorpus("no document could be added")
+        await _stop_if_cancelled(deps, inp, version.id)
         await deps.adapter.prune(scope, {item_key(i) for i in (*items, *context)})
-        await _heartbeating(deps, deps.adapter.cognify(scope))
+        await _heartbeating(deps, deps.adapter.cognify(scope), inp, version.id)
         page = await deps.adapter.graph_page(scope, None, 1)
         coverage = coverage.model_copy(update={"entities": page.total_nodes})
         if page.total_nodes == 0:
@@ -407,7 +434,7 @@ async def build_version(deps: BuildDeps, inp: RunInput, *, attempt: int = 1) -> 
         raise ApplicationError(
             str(exc), type=EMBEDDING_PROVIDER_REJECTED, non_retryable=True
         ) from None
-    except CogneeStopped as exc:  # no model credit or the token cap: stays so, do not retry (#777)
+    except CogneeStopped as exc:  # no credit, the token cap (#777), or the FDE's stop (#1199)
         await asyncio.to_thread(_finish, deps, inp, version.id, coverage, exc.cause.value)
         raise ApplicationError(str(exc), type=exc.cause.value, non_retryable=True) from None
     except CogneeUnavailable as exc:
