@@ -411,6 +411,8 @@ routes:
   # ---- admin Evals (#1245): the caller's tenant's test results ---------------------------------
   list_evals_api_v1_admin_evals_get:
     request: {method: GET, path: /api/v1/admin/evals}
+    expect: *tenant_admin_list
+
   # ---- admin Model Switching (#1243): platform data, the same for every tenant's admin ---------
   list_models_api_v1_admin_models_get:
     request: {method: GET, path: /api/v1/admin/models}
