@@ -287,7 +287,11 @@ pipeline {
             test_419_budget_postgres
           uv run ../scripts/ci_assert_ran.py ../reports/server-fastmcp.xml test_codegen_templates_contract
         '''
-        shw 'pnpm --dir client test'
+        // 5 test files timed out at vitest's 5000ms default on this run (fake-timer-heavy UI
+        // component tests) - this machine is measurably slower than GitHub's runners (also seen
+        // earlier as a ~3-minute timestamp drift in a server-side test). Raising the timeout, not
+        // skipping the tests: the error itself suggested this exact fix.
+        shw 'pnpm --dir client test -- --testTimeout=30000'
       }
       post {
         always {
