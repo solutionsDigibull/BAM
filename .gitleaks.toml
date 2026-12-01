@@ -30,6 +30,13 @@ regexTarget = "line"
 # 2. a name with PLACEHOLDER in it is a deliberate dummy (a client library insists on some key); the one
 #    in history is a constant in a file that no longer exists.
 # 3. `*dev1:`: the documented dev-only SECRETS_KEYS sample (key id `dev1`), never a deployed value.
-regexes = ['''change-me-''', '''PLACEHOLDER''', '''dev1:''']
-# 4. Test fixtures and audit proofs of concept: values there are fake on purpose.
+# 4. a browser-storage key name (`*_KEY = "sbam-<words>-v<n>"`, #1300): a versioned name, not a secret. Anchored to the
+#    whole quoted value, so a random value on a `*_KEY` line is still a finding.
+regexes = ['''change-me-''', '''PLACEHOLDER''', '''dev1:''', '''_KEY[ \t]*=[ \t]*["']sbam(?:-[a-z]+)+-v[0-9]+["']''']
+# 5. Test fixtures and audit proofs of concept: values there are fake on purpose.
 paths = ['''^server/tests/''', '''^docs/audit/poc/''', '''^client/e2e/''']
+
+[[allowlists]]
+description = "Sample-project master lists (#1300): the `key` field is a master-entry id such as OR-MC-POLICY-01, not a secret"
+targetRules = ["generic-api-key"]
+paths = ['''^SBAM_Sample_Projects/.*/masters\.jsonl$''']
