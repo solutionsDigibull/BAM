@@ -22,9 +22,8 @@ RUN set -eux; \
     npm pack cross-spawn@7.1.0 --pack-destination /tmp >/dev/null; \
     mkdir /tmp/cross-spawn-patched; \
     tar -xzf /tmp/cross-spawn-7.1.0.tgz -C /tmp/cross-spawn-patched --strip-components=1; \
-    find "$NM" -type d -name cross-spawn | while read -r d; do \
-      rm -rf "$d"/*; cp -a /tmp/cross-spawn-patched/. "$d"/; \
-    done; \
+    find "$NM" -type d -name cross-spawn \
+      -exec sh -c 'rm -rf "${1:?}"/*; cp -a /tmp/cross-spawn-patched/. "$1"/' _ {} \; ; \
     rm -rf /tmp/cross-spawn-7.1.0.tgz /tmp/cross-spawn-patched
 
 # --- runtime -----------------------------------------------------------------------------------
