@@ -4,6 +4,10 @@
   unassigned or other tenant; 409 KNOWLEDGE_BUILDING while a version is being built (or the
   pipeline is about to build one), PROJECT_ARCHIVED; 503 TEMPORAL_UNAVAILABLE. A repeated
   `Idempotency-Key` answers the same run.
+* `POST P/knowledge/{kv_id}/cancel`: 202 `KnowledgeVersionOut`; asks the BUILDING version's build
+  to stop (it ends FAILED `KnowledgeBuildCancelled`). 404 unassigned, other tenant or unknown;
+  409 INVALID_TRANSITION when it is not BUILDING. A repeat, or a repeated `Idempotency-Key`, is a
+  no-op (#1199).
 * `GET P/knowledge`: the project's versions, newest first (E5.4).
 * `GET P/knowledge/{kv_id}/graph?cursor&limit&type&q`: a page of the version's graph, from its OKF
   bundle. 409 KNOWLEDGE_NOT_READY while BUILDING / FAILED; OUTDATED stays readable. 400
@@ -27,6 +31,7 @@ from sbam_contracts.knowledge import (
     KnowledgeGraphPage,
     KnowledgeNodeDetail,
     KnowledgeVersionList,
+    KnowledgeVersionOut,
 )
 from sbam_contracts.runs import RunAccepted
 from sqlalchemy.orm import Session
@@ -38,7 +43,7 @@ from sbam_api.core.settings import Settings
 from sbam_api.db.session import app_sessions
 from sbam_api.knowledge import graph
 from sbam_api.knowledge.repository import KnowledgeVersionRepository
-from sbam_api.knowledge.service import start_rebuild
+from sbam_api.knowledge.service import request_cancel, start_rebuild
 from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.router import backend
@@ -80,6 +85,23 @@ async def rebuild(
         with_search_attributes=settings.temporal_search_attributes,
     )
     return RunAccepted(run=run)
+
+
+@router.post(
+    "/projects/{project_id}/knowledge/{kv_id}/cancel",
+    status_code=202,
+    response_model=KnowledgeVersionOut,
+)
+def cancel(
+    project_id: Project,
+    kv_id: UUID,
+    user: User,
+    session: Db,
+    idempotency_key: IdempotencyKey = None,
+) -> KnowledgeVersionOut:
+    """#1199: ask the running build to stop. No If-Match: the version has no row_version on the
+    wire, and the write is idempotent (set once, a repeat changes nothing)."""
+    return request_cancel(session, user, project_id, kv_id, idempotency_key=idempotency_key)
 
 
 OKF_URL_TTL = 300
