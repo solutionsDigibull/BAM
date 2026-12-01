@@ -3,7 +3,8 @@ name = "sbam-server"
 version = "0.1.0"
 description = "SBAM server workspace: api, workers, contracts"
 requires-python = "==3.12.*"
-dependencies = ["sbam-api", "sbam-workers", "sbam-contracts"]
+# The dev/CI environment carries the knowledge extra (Cognee) so every test runs; images pick their own extras.
+dependencies = ["sbam-api", "sbam-workers[knowledge]", "sbam-contracts"]
 
 [tool.uv]
 package = false
