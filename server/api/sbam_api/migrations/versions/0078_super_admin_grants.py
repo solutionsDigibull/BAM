@@ -24,8 +24,8 @@ from alembic import op
 
 log = logging.getLogger("alembic.runtime.migration")
 
-revision: str = "0075_super_admin_grants"
-down_revision: str | Sequence[str] | None = "0074_tenant_system_settings"
+revision: str = "0078_super_admin_grants"
+down_revision: str | Sequence[str] | None = "0077_email_outbox_invitations"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
