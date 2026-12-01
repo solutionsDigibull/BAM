@@ -21,6 +21,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
@@ -46,6 +47,7 @@ from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.service import SqlUserDirectory
 from sbam_api.ingest import access as document_access
 from sbam_api.ingest.models import Document, DocumentVersion
+from sbam_api.invitations.models import Invitation
 from sbam_api.knowledge.models import KnowledgeVersion
 from sbam_api.main import create_app
 from sbam_api.masters.models import MasterDocument, MasterEntry, MasterSnapshot
@@ -375,6 +377,7 @@ class World:
         self.sow_a, self.sow_a_tiptap = self._seed_sow()
         self._seed_export()
         self._seed_workflow()
+        self._seed_invitation()
 
     def _create_project(self, role: str, name: str) -> uuid.UUID:
         res = self.call("POST", "/admin/projects", role, json={"name": name})
@@ -552,6 +555,23 @@ class World:
         )
         export_version(ExportDeps(self.sessions, LocalDiskBackend(self.tmp)), inp)
 
+    def _seed_invitation(self) -> None:
+        """One PENDING invitation in tenant A (#1262): its raw token is never needed here."""
+        self.invitation_a = uuid.uuid4()
+        with self.sessions() as s:
+            s.add(
+                Invitation(
+                    id=self.invitation_a,
+                    tenant_id=self.tenant_a,
+                    email="pending.hire@alpha-industries.test",
+                    roles=["sbam-fde"],
+                    token_hash=hashlib.sha256(uuid.uuid4().bytes).hexdigest(),
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                    created_by="SYSTEM",
+                )
+            )
+            s.commit()
+
     def _seed_workflow(self) -> None:
         """Workflow 1.0.0 of project A as SBAM created it from SOW v1 (E8.1), id `@workflow_a`."""
         with self.sessions() as s:
@@ -591,6 +611,7 @@ class World:
             "run_a": self.runs["a"],
             "run_b": self.runs["b"],
             "workflow_a": self.workflow_a,
+            "invitation_a": self.invitation_a,
             "sub_a": self.sub_a,
             "doc_a": self.docs["a"],
             "file_key": self.file_key,
@@ -631,6 +652,8 @@ class World:
                 row = s.get(Sow, uuid.UUID(self.value(what)))
             elif what.startswith("workflow_"):
                 row = s.get(Workflow, uuid.UUID(self.value(what)))
+            elif what.startswith("invitation_"):
+                row = s.get(Invitation, uuid.UUID(self.value(what)))
             else:
                 row = s.get(Project, uuid.UUID(self.value(what)))
             assert row is not None
