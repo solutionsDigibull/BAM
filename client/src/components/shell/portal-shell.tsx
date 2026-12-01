@@ -8,6 +8,7 @@ import {
   IconMenu2,
   IconMoon,
   IconPackages,
+  IconPlugConnected,
   IconSearch,
   IconSettings,
   IconSun,
@@ -104,6 +105,7 @@ const ICONS: Record<string, typeof IconFolders> = {
   "/admin/settings": IconSettings,
   "/admin/users": IconUsers,
   "/admin/registry": IconPackages,
+  "/admin/integrations": IconPlugConnected,
   "/admin/masters": IconFolders,
   "/admin/masters/tenant": IconDatabase,
 };

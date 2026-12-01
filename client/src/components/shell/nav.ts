@@ -5,6 +5,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/settings", label: "Settings" }, // System Settings (#1235)
   { href: "/admin/users", label: "Users & Roles" },
   { href: "/admin/registry", label: "Registry" },
+  { href: "/admin/integrations", label: "Tool Setup" }, // Tool Setup & Integrations (#1242)
 ];
 
 // Admin Masters mode (#869): its own sidebar. Projects is the project list, Tenant masters the tenant-level masters.
