@@ -6,7 +6,6 @@ requires-python = "==3.12.*"
 dependencies = [
     "bandit==1.9.4",
     "black==26.10.1",
-    "cognee==1.6.5",
     "cubesandbox==0.7.3",
     "defusedxml>=0.7.1",
     "jinja2>=3.1.6,<4",
@@ -30,6 +29,10 @@ dependencies = [
     "temporalio[opentelemetry]>=1.35,<1.36",
     "weasyprint>=66",
 ]
+
+[project.optional-dependencies]
+# Only worker-knowledge runs Cognee: the sbam-worker-knowledge image installs this extra (EXTRAS=knowledge).
+knowledge = ["cognee==1.6.5"]
 
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]

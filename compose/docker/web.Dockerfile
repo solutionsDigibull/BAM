@@ -16,7 +16,7 @@ RUN corepack enable \
 WORKDIR /app/client
 
 FROM base AS deps
-COPY client/package.json client/pnpm-lock.yaml client/.npmrc ./
+COPY client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml client/.npmrc ./
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile
 

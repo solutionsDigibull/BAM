@@ -505,6 +505,27 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "200"
 
+  # The FDE's own assistant thread, per user and project (cross-device memory).
+  get_assistant_thread_api_v1_projects__project_id__assistant_thread_get:
+    request:
+      method: GET
+      path: /api/v1/projects/{project_id}/assistant-thread
+      params: {project_id: "@project_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "200"
+
+  put_assistant_thread_api_v1_projects__project_id__assistant_thread_put:
+    request:
+      method: PUT
+      path: /api/v1/projects/{project_id}/assistant-thread
+      params: {project_id: "@project_a"}
+      headers: {if-match: '"0"'}
+      json: {messages: [{id: "m1", role: "user", text: "What blocks the SOW?"}]}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "200"
+
   list_documents_api_v1_projects__project_id__documents_get:
     request:
       method: GET
@@ -634,6 +655,15 @@ routes:
     expect:
       <<: *fde_project_resource
       fde_a_assigned: "202"
+
+  cancel_api_v1_projects__project_id__knowledge__kv_id__cancel_post:
+    request:
+      method: POST
+      path: /api/v1/projects/{project_id}/knowledge/{kv_id}/cancel
+      params: {project_id: "@project_a", kv_id: "@kv_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "409 INVALID_TRANSITION"  # kv_a is READY: nothing running to stop (#1199)
 
   # ---- Repo catalog (WG-6) ----------------------------------------------------------------
   repo_catalog_api_v1_projects__project_id__repo_catalog_get:
