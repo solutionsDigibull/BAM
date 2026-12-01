@@ -30,7 +30,14 @@ test("tc20_t02 clicking the workbench logo opens Your projects", async ({ page, 
     return json(route, { type: "about:blank", title: "Not found", status: 404 }, 404);
   });
   await page.goto(`/projects/${PROJECT}/workbench`);
-  await page.getByRole("link", { name: "Your projects" }).click({ timeout: 30_000 });
+  // The logo is the link that wraps the brand image. The boot-error page has a second link with the same
+  // name (the "Your projects" button). That is intentional, not a bug to rename away: both go to /projects,
+  // and links to the same target should share one accessible name (modern-web-guidance, accessibility:
+  // "Avoid inconsistent link text"). So look the logo up structurally, never by name alone.
+  await page
+    .getByRole("link", { name: "Your projects" })
+    .filter({ has: page.getByRole("img") })
+    .click({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/projects$/);
   await expect(page.getByRole("heading", { name: "Your projects" })).toBeVisible({
     timeout: 30_000,
