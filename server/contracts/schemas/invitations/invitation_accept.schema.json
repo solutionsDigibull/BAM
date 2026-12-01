@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:invitations/invitation_accept:0.1.0",
+  "additionalProperties": false,
+  "description": "`POST .../invitations/accept`: the raw token from the email link. Write-only — the only model\nhere that carries a token, and it never appears in a response.",
+  "properties": {
+    "token": {
+      "pattern": "^[A-Za-z0-9_-]{32,128}$",
+      "title": "Token",
+      "type": "string",
+      "writeOnly": true
+    }
+  },
+  "required": [
+    "token"
+  ],
+  "title": "InvitationAccept",
+  "type": "object"
+}

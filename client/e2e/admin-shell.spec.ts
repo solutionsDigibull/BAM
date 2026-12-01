@@ -96,8 +96,9 @@ const asAdminWithPages = async (page: Page, baseURL: string) => {
 const PAGES = [
   ["/admin/projects", "Projects"],
   ["/admin/settings", "System Settings"],
-  ["/admin/users", "Users & Roles"],
+  ["/admin/users", "User Management"],
   ["/admin/registry", "Runtime registry"],
+  ["/admin/integrations", "Tool Setup & Integrations"],
   ["/admin/srim-defaults", "SRIM runtime defaults"],
   ["/admin/token-caps", "Token caps"],
 ] as const;
@@ -244,9 +245,6 @@ const DIALOGS = [
   ["/admin/projects", "Projects", { name: `Edit ${PROJECT.name}` }],
   ["/admin/projects", "Projects", { name: `FDEs of ${PROJECT.name}` }],
   ["/admin/projects", "Projects", { name: `Archive ${PROJECT.name}` }],
-  ["/admin/users", "Users & Roles", { name: "Invite user" }],
-  ["/admin/users", "Users & Roles", { name: "Change roles of fde-A1" }],
-  ["/admin/users", "Users & Roles", { name: "Deactivate fde-A1" }],
 ] as const;
 
 // Every open admin dialog: the Workbench surface (radius 14 or the drawer's 14px left edge, a blurred backdrop)

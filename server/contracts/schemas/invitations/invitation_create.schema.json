@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:invitations/invitation_create:0.1.0",
+  "additionalProperties": false,
+  "description": "`POST .../invitations`: invite `email` into the caller's tenant with `roles`.",
+  "properties": {
+    "email": {
+      "format": "email",
+      "maxLength": 254,
+      "title": "Email",
+      "type": "string"
+    },
+    "roles": {
+      "items": {
+        "enum": [
+          "sbam-admin",
+          "sbam-fde"
+        ],
+        "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+    }
+  },
+  "required": [
+    "email",
+    "roles"
+  ],
+  "title": "InvitationCreate",
+  "type": "object"
+}

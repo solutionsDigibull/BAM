@@ -95,6 +95,18 @@ export function createSbamApi(projectId: string): BamApi {
       const id = ragPipeline.getState().runId;
       if (id) window.location.assign(okfBundleUrl(projectId, id));
     },
+    // #1199: the worker ends the version FAILED KnowledgeBuildCancelled; a 409 means it had already finished.
+    stop: async (versionId) => {
+      try {
+        await postJson(`projects/${projectId}/knowledge/${versionId}/cancel`, undefined, {
+          "Idempotency-Key": idempotencyKey(),
+        });
+        return "accepted";
+      } catch (e) {
+        if (e instanceof ApiFailure && e.statusCode === 409) return "finished";
+        throw new Error(problemMessage(e));
+      }
+    },
   });
 
   return {
