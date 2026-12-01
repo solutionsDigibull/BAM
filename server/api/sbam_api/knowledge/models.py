@@ -8,10 +8,20 @@ allocating another. `knowledge_sources` lists the document versions a build used
 """
 
 import uuid
+from datetime import datetime
 
 from sbam_contracts.knowledge import SourceStatus
 from sbam_contracts.state_machines import KnowledgeVersionState, MachineName
-from sqlalchemy import JSON, ForeignKey, Index, Integer, String, UniqueConstraint, Uuid
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,6 +53,9 @@ class KnowledgeVersion(Stateful, ProjectOwned, Base):
     okf_sha256: Mapped[str | None] = mapped_column(String(64))  # E5.3
     coverage: Mapped[dict[str, object]] = mapped_column(Json, default=dict)  # KnowledgeCoverage
     error_reason: Mapped[str | None] = mapped_column(String(300))  # a code, never document text
+    # #1199: the FDE asked to stop this BUILDING version; the build's heartbeat ends it FAILED
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_by: Mapped[str | None] = mapped_column(String(255))
 
 
 class KnowledgeSource(ProjectOwned, Base):
