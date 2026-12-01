@@ -3,8 +3,9 @@ ARG JAVA_BUILD_IMAGE=eclipse-temurin:21-jdk-jammy@sha256:d8f38a1b0dd10ea48bfdd16
 FROM ${KEYCLOAK_IMAGE} AS keycloak-libraries
 
 FROM ${JAVA_BUILD_IMAGE} AS provider-build
-USER root
 WORKDIR /provider
+RUN chown 1000:1000 /provider
+USER 1000:1000
 COPY --from=keycloak-libraries /opt/keycloak/lib/lib/main/ /keycloak-libraries/
 COPY src/ src/
 COPY resources/ resources/
