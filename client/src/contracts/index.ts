@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:5a4e7813008921fb7d0c7d82af59e91dbe800ae96f2d9a945b1d6ef6afb626f8
+// source-sha256:1c17a416d63457a7e7b2bb5cfd11523195112b838f7419fde51d832f87e4f6cc
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -780,6 +780,15 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  ObservabilitySignal?: ObservabilitySignal;
+  ObservabilityView?: ObservabilityView;
+  LicenseRow?: LicenseRow;
+  Licenses?: Licenses;
+  LicensesView?: LicensesView;
+  EvalSuite?: EvalSuite;
+  EvalsView?: EvalsView;
+  LlmSlotModel?: LlmSlotModel;
+  LlmSlotsView?: LlmSlotsView;
   SettingRow?: SettingRow;
   SystemSettings?: SystemSettings;
   SystemSettingsView?: SystemSettingsView;
@@ -3011,6 +3020,130 @@ export interface SrimDefaultsView {
    * true while the tenant has not set its own values
    */
   is_default: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ObservabilitySignal".
+ */
+export interface ObservabilitySignal {
+  /**
+   * Pattern: `^OBS-\d{2,3}$`
+   */
+  id: string;
+  signal: string;
+  configuration: string;
+  scope: string;
+  owner: string;
+  updated: string;
+  status: "Enabled" | "Off";
+}
+/**
+ * `GET /admin/observability`: the signals, then the token usage rows.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ObservabilityView".
+ */
+export interface ObservabilityView {
+  rows: ObservabilitySignal[];
+}
+/**
+ * One row of the table. `id` is the row's own key (stable across edits), not "License ID".
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LicenseRow".
+ */
+export interface LicenseRow {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,64}$`
+   */
+  id: string;
+  license_id?: string;
+  plan?: string;
+  seats?: string;
+  renewal?: string;
+  amount?: string;
+  billing_contact?: string;
+  status?: string;
+}
+/**
+ * `PUT /admin/licenses`: every row, in table order. A row left out is deleted.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Licenses".
+ */
+export interface Licenses {
+  /**
+   * @maxItems 200
+   */
+  rows: LicenseRow[];
+}
+/**
+ * `GET/PUT /admin/licenses`: the tenant's rows (the defaults until it saves its own).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LicensesView".
+ */
+export interface LicensesView {
+  rows: LicenseRow[];
+  /**
+   * true while the tenant has not saved its own rows
+   */
+  is_default: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvalSuite".
+ */
+export interface EvalSuite {
+  /**
+   * Pattern: `^EVAL-\d{2,3}$`
+   */
+  id: string;
+  suite: string;
+  dataset: string;
+  trigger: string;
+  score: string;
+  owner: string;
+  updated: string;
+  status: "Passing" | "Failing" | "Non-certifying" | "Blocked";
+}
+/**
+ * `GET /admin/evals`: one suite per project with test runs, newest run first.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvalsView".
+ */
+export interface EvalsView {
+  rows: EvalSuite[];
+}
+/**
+ * One model of one slot: the primary (the default) or the fallback.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LlmSlotModel".
+ */
+export interface LlmSlotModel {
+  /**
+   * Pattern: `^MDL-\d{2,3}$`
+   */
+  id: string;
+  slot: string;
+  use: string;
+  model: string;
+  provider: string;
+  tier: "Premium" | "Standard";
+  role: "primary" | "fallback";
+  status: "Active" | "Mock";
+}
+/**
+ * `GET /admin/models`: every slot's two models under the current provider mode.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LlmSlotsView".
+ */
+export interface LlmSlotsView {
+  mode: "mock" | "bifrost" | "openai";
+  rows: LlmSlotModel[];
 }
 /**
  * One row of the table. `id` is the row's own key (stable across edits), not "Setting ID".

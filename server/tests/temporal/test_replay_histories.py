@@ -91,6 +91,7 @@ def workflow_id(path: Path) -> str:
         MASTERS_SCAN_IMPORT: lambda: masters_scan_workflow_id(anyone),
         WORKFLOW_COMMIT: lambda: workflow_commit_id(anyone),
         EXPORT_VERSION: lambda: export_workflow_id(anyone),
+        "RelayEmailOutbox": lambda: "relay-email-outbox",  # started by its schedule (#1264)
         "PingWorkflow": lambda: ping_workflow_id(
             TaskQueue(started(path)["taskQueue"]["name"]), anyone
         ),

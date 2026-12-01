@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:observability/observability_signal:0.1.0",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^OBS-\\d{2,3}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "signal": {
+      "title": "Signal",
+      "type": "string"
+    },
+    "configuration": {
+      "title": "Configuration",
+      "type": "string"
+    },
+    "scope": {
+      "title": "Scope",
+      "type": "string"
+    },
+    "owner": {
+      "title": "Owner",
+      "type": "string"
+    },
+    "updated": {
+      "title": "Updated",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "Enabled",
+        "Off"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "signal",
+    "configuration",
+    "scope",
+    "owner",
+    "updated",
+    "status"
+  ],
+  "title": "ObservabilitySignal",
+  "type": "object"
+}

@@ -44,8 +44,8 @@ def real(world: World, **more: Any) -> dict[str, Any]:
     return {"build_knowledge": real_build(world), "build_okf_bundle": real_bundle(world), **more}
 
 
-def knowledge_world(tmp_path: Path, project: uuid.UUID) -> World:
-    world = World(tmp_path)
+def knowledge_world(tmp_path: Path, project: uuid.UUID, threaded: bool = False) -> World:
+    world = World(tmp_path, threaded)
     world.project = add_project(world.sessions, TENANT, project_id=project)
     return world
 
@@ -212,7 +212,7 @@ def test_1199_stop_t01_cancel_mid_build_pipeline_goes_knowledge_failed_and_rebui
 ) -> None:
     async def scenario(sessions: Any) -> None:
         project = new_project(sessions, TENANT)
-        world = knowledge_world(tmp_path, project)
+        world = knowledge_world(tmp_path, project, threaded=True)  # beats read on a thread
         docs(world, "RFQ ZEBRA-7731")
         cancel_during_cognify(world)
         async with environment(real(world)) as env:
@@ -233,7 +233,7 @@ def test_1199_stop_t01_cancel_mid_build_pipeline_goes_knowledge_failed_and_rebui
 def test_1199_stop_t01_cancel_mid_rebuild_is_rebuild_failed(tmp_path: Path) -> None:
     async def scenario(sessions: Any) -> None:
         project = new_project(sessions, TENANT)
-        world = knowledge_world(tmp_path, project)
+        world = knowledge_world(tmp_path, project, threaded=True)  # beats read on a thread
         docs(world, "RFQ")
         cancel_during_cognify(world)
         async with environment(real(world)) as env:
