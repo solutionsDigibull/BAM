@@ -148,6 +148,8 @@ from sbam_contracts.okf import (
 )
 from sbam_contracts.preflight import Preflight, PreflightCheck
 from sbam_contracts.projects import (
+    AssistantThread,
+    AssistantThreadPut,
     PipelineTimeline,
     Project,
     ProjectCreate,
@@ -303,6 +305,8 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("projects/project_patch", ProjectPatch),
     ("projects/project_goal_put", ProjectGoalPut),
     ("projects/project_goal", ProjectGoalOut),
+    ("projects/assistant_thread_put", AssistantThreadPut),
+    ("projects/assistant_thread", AssistantThread),
     ("projects/project_members_put", ProjectMembersPut),
     ("projects/project_members", ProjectMembers),
     ("projects/pipeline_timeline", PipelineTimeline),

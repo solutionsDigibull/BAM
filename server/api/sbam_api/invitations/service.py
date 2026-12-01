@@ -16,6 +16,7 @@ from typing import Any
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.email_outbox import EmailKind, EmailMessage
 from sbam_contracts.invitations import InvitationAccept, InvitationCreate, InvitationState
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
@@ -34,6 +35,7 @@ from sbam_api.invitations.repository import EmailOutboxRepository, InvitationRep
 ENTITY = "invitation"
 SUBJECT = "You have been invited to SBAM"
 TEMPLATE = "invitation"
+PENDING_DETAIL = "An invitation for this address is already pending."
 
 
 def _now() -> datetime:
@@ -146,21 +148,27 @@ def create(
     live = repo.live_for(email)
     if live is not None:
         if _aware(live.expires_at) > now:
-            raise _conflict("An invitation for this address is already pending.")
+            raise _conflict(PENDING_DETAIL)
         _expire_row(session, live, now)
     token = tokens.new_token()
-    row = repo.add(
-        Invitation(
-            email=email,
-            roles=sorted(map(str, body.roles)),
-            state=InvitationState.PENDING.value,
-            token_hash=tokens.hash_token(token),
-            expires_at=now + timedelta(seconds=config.ttl_seconds),
-            last_sent_at=now,
-            resend_count=0,
-            created_by=actor.keycloak_sub,
+    try:
+        row = repo.add(
+            Invitation(
+                email=email,
+                roles=sorted(map(str, body.roles)),
+                state=InvitationState.PENDING.value,
+                token_hash=tokens.hash_token(token),
+                expires_at=now + timedelta(seconds=config.ttl_seconds),
+                last_sent_at=now,
+                resend_count=0,
+                created_by=actor.keycloak_sub,
+            )
         )
-    )
+    except IntegrityError:
+        # A concurrent create got in between the check and this insert: the partial unique
+        # index (tenant, email WHERE PENDING, #1277) refused the second row. Same answer.
+        session.rollback()
+        raise _conflict(PENDING_DETAIL) from None
     _queue_email(session, actor, tenant, row, token, config, f"invitation:{row.id}:send:0")
     _audit(
         session,

@@ -485,8 +485,9 @@ export function Dialog({ open, title, onClose, children, footer, className = 'di
     }
   }, [open])
   return (
-    <dialog ref={ref} className={className} onClose={onClose} aria-labelledby={titleId}>
-      <h2 id={titleId}>{title}</h2>
+    <dialog ref={ref} className={className} onClose={onClose} aria-labelledby={title ? titleId : undefined}>
+      {/* #1226: a closed placeholder dialog has no title; it never leaves an empty heading behind. */}
+      {title && <h2 id={titleId}>{title}</h2>}
       <div className="dialog-body">{children}</div>
       <div className="dialog-foot">{footer}</div>
     </dialog>
