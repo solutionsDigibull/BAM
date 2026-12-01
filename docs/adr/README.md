@@ -53,6 +53,7 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0045](0045-keycloak-single-node-no-acr-no-tenant-idps-for-mvp.md) | Keycloak runs as one node for the MVP, with HA triggers; no `acr` step-up check on `/admin/*`; no per-tenant identity providers (#795) | Accepted | |
 | [0046](0046-embedding-relevance.md) | Document relevance by embedding similarity: best-chunk cosine to the goal (HIGH ≥ 0.45, MEDIUM ≥ 0.40), evidence, a tenant-scoped vector cache in Postgres, behind `RELEVANCE_METHOD` (default `llm`) (#1016) | Accepted | refines #802 |
 | [0047](0047-langgraph-langchain-over-bifrost.md) | LangChain/LangGraph sit over Bifrost, never beside it: `BifrostChatModel` names an `sbam-*` alias, provider swap stays a Bifrost config change, LangGraph runs only inside activities (#1122) | Accepted | extends the Bifrost-only rule |
+| [0048](0048-provider-independent-smtp-and-account-provisioning.md) | BAM owns the invitation email (hash-only token, atomic single-use accept) and sends it through a generic SMTP transport from a Postgres outbox drained by a Temporal Schedule; Keycloak keeps its credential mail; no dev mail catcher, Google relay verified (E-SMTP, #1259, #1266) | Accepted | extends ADR 0045 |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 

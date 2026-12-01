@@ -9,6 +9,7 @@ from typing import Final
 
 from pydantic import BaseModel
 
+from sbam_contracts.admin_licenses import LicenseRow, Licenses, LicensesView
 from sbam_contracts.admin_settings import SettingRow, SystemSettings, SystemSettingsView
 from sbam_contracts.api import ProblemDetail
 from sbam_contracts.audit import AuditEntry
@@ -53,6 +54,7 @@ from sbam_contracts.documents import (
     UploadRequest,
     UploadToken,
 )
+from sbam_contracts.evals import EvalSuite, EvalsView
 from sbam_contracts.exports import ExportAccepted
 from sbam_contracts.harness import TestRunTraces
 from sbam_contracts.held_patch import HeldPatchResponse, PatchDecided, PatchDecision
@@ -91,6 +93,7 @@ from sbam_contracts.knowledge import (
     KnowledgeVersionList,
 )
 from sbam_contracts.llm_cache import LlmCacheInvalidate, LlmCacheInvalidated
+from sbam_contracts.llm_slots import LlmSlotModel, LlmSlotsView
 from sbam_contracts.llm_usage import LlmUsage, LlmUsageStage
 from sbam_contracts.manifest import (
     Isa14Manifest,
@@ -139,6 +142,7 @@ from sbam_contracts.masters_v03 import (
 )
 from sbam_contracts.mocks import MockDefinition, MockJournal, MockRunSetup
 from sbam_contracts.notifications import Notification
+from sbam_contracts.observability import ObservabilitySignal, ObservabilityView
 from sbam_contracts.okf import (
     BundleCoverage,
     BundleManifest,
@@ -256,6 +260,15 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("manifest/loop_spec", LoopSpec),
     ("manifest/srim_runtime_defaults", SrimRuntimeDefaults),
     ("manifest/srim_defaults_view", SrimDefaultsView),
+    ("observability/observability_signal", ObservabilitySignal),
+    ("observability/observability_view", ObservabilityView),
+    ("admin_licenses/license_row", LicenseRow),
+    ("admin_licenses/licenses", Licenses),
+    ("admin_licenses/licenses_view", LicensesView),
+    ("evals/eval_suite", EvalSuite),
+    ("evals/evals_view", EvalsView),
+    ("llm_slots/llm_slot_model", LlmSlotModel),
+    ("llm_slots/llm_slots_view", LlmSlotsView),
     ("admin_settings/setting_row", SettingRow),
     ("admin_settings/system_settings", SystemSettings),
     ("admin_settings/system_settings_view", SystemSettingsView),

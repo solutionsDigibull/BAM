@@ -17,7 +17,8 @@ import {
 } from "./stack";
 
 const OUT = "walkthrough-out/flow";
-const MAILPIT = process.env.MAILPIT_URL ?? "http://127.0.0.1:8025";
+// Dev has no mail catcher (ADR 0048). To run step 2, point E2E_MAIL_API at a Mailpit-compatible API (a catcher started by hand).
+const MAILPIT = process.env.E2E_MAIL_API ?? "";
 const steps: { step: string; ok: boolean; detail: string }[] = [];
 const issues: { who: string; kind: string; detail: string }[] = [];
 let shotN = 0;
@@ -80,7 +81,7 @@ async function poll<T>(
   return v;
 }
 
-/** The invite email's action link (Keycloak execute-actions), from Mailpit. */
+/** The invite email's action link (Keycloak execute-actions), from the catcher at E2E_MAIL_API. */
 async function inviteLink(page: Page, email: string): Promise<string> {
   const msg = await poll(
     async () =>
@@ -113,6 +114,7 @@ test.afterAll(() =>
 test("business flow: admin project + invite + assign + project masters -> FDE runs the flow", async ({
   browser,
 }) => {
+  test.skip(!MAILPIT, "needs an invite-mail catcher: set E2E_MAIL_API (dev has none, ADR 0048)");
   test.setTimeout(90 * 60_000);
   const admin = await signedIn(browser, "admin", USERS.adminA);
   watch(admin, "admin-a");
