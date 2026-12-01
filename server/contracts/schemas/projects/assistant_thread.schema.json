@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:projects/assistant_thread:0.1.0",
+  "$defs": {
+    "AssistantMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/AssistantRole"
+        },
+        "text": {
+          "maxLength": 16000,
+          "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]*$",
+          "title": "Text",
+          "type": "string"
+        },
+        "created_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "text"
+      ],
+      "title": "AssistantMessage",
+      "type": "object"
+    },
+    "AssistantRole": {
+      "enum": [
+        "user",
+        "assistant"
+      ],
+      "title": "AssistantRole",
+      "type": "string"
+    }
+  },
+  "description": "`GET` / `PUT /projects/{id}/assistant-thread`: the caller's own thread for the project\n(empty before the first save). The ETag is the thread's version, `\"0\"` before the first save.",
+  "properties": {
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "messages": {
+      "items": {
+        "$ref": "#/$defs/AssistantMessage"
+      },
+      "title": "Messages",
+      "type": "array"
+    }
+  },
+  "required": [
+    "project_id",
+    "messages"
+  ],
+  "title": "AssistantThread",
+  "type": "object"
+}

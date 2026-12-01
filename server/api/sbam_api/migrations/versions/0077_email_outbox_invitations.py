@@ -1,7 +1,7 @@
 """email_outbox and invitations: the SMTP outbox and BAM-owned account invitations (ADR 0048, #1261)
 
-Revision ID: 0075_email_outbox_invitations
-Revises: 0074_tenant_system_settings
+Revision ID: 0077_email_outbox_invitations
+Revises: 0076_assistant_threads
 Create Date: 2026-11-28
 
 Rules (.claude/rules/shared-files.md): one revision per PR, generated after rebasing on dev; touch
@@ -22,8 +22,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0075_email_outbox_invitations"
-down_revision: str | Sequence[str] | None = "0074_tenant_system_settings"
+revision: str = "0077_email_outbox_invitations"
+down_revision: str | Sequence[str] | None = "0076_assistant_threads"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

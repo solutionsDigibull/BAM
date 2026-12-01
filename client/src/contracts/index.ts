@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:c8dfea0dbda2295299ba1dac22bda3561d02447cfc9f96dd54c6516c6d4ca5dc
+// source-sha256:5a4e7813008921fb7d0c7d82af59e91dbe800ae96f2d9a945b1d6ef6afb626f8
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -402,6 +402,11 @@ export type ProjectStatus = "ACTIVE" | "ARCHIVED";
  * via the `definition` "IsatvonKey".
  */
 export type IsatvonKey = "I" | "S" | "A" | "T" | "V" | "O" | "N";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AssistantRole".
+ */
+export type AssistantRole = "user" | "assistant";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "PipelineStepStatus".
@@ -824,6 +829,8 @@ export interface SbamContracts {
   ProjectPatch?: ProjectPatch;
   ProjectGoalPut?: ProjectGoalPut;
   ProjectGoalOut?: ProjectGoalOut;
+  AssistantThreadPut?: AssistantThreadPut;
+  AssistantThread?: AssistantThread;
   ProjectMembersPut?: ProjectMembersPut;
   ProjectMembers?: ProjectMembers;
   PipelineTimeline?: PipelineTimeline;
@@ -4142,6 +4149,46 @@ export interface GoalIsatvonSection {
   key: IsatvonKey;
   label: string;
   text: string;
+}
+/**
+ * `PUT /projects/{id}/assistant-thread` with `If-Match`: the whole thread, oldest first. An
+ * empty list clears it.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AssistantThreadPut".
+ */
+export interface AssistantThreadPut {
+  /**
+   * @maxItems 500
+   */
+  messages: AssistantMessage[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AssistantMessage".
+ */
+export interface AssistantMessage {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,64}$`
+   */
+  id: string;
+  role: AssistantRole;
+  /**
+   * Pattern: `^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$`
+   */
+  text: string;
+  created_at?: string | null;
+}
+/**
+ * `GET` / `PUT /projects/{id}/assistant-thread`: the caller's own thread for the project
+ * (empty before the first save). The ETag is the thread's version, `"0"` before the first save.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AssistantThread".
+ */
+export interface AssistantThread {
+  project_id: string;
+  messages: AssistantMessage[];
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema

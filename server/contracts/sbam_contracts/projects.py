@@ -253,6 +253,50 @@ class ProjectMembers(BaseModel):
     members: list[TenantUser]
 
 
+# The FDE's assistant thread, kept on the server per (tenant, user, project) so the same account
+# sees it on every device and browser. Text only: attachments stay in the browser that added them.
+ASSISTANT_THREAD_MAX_MESSAGES: Final = 500
+ASSISTANT_THREAD_MAX_CHARS: Final = 256_000
+# Chat text keeps tab and newlines; every other control character is refused.
+_CHAT_TEXT = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$"
+
+
+class AssistantRole(StrEnum):
+    USER = "user"
+    ASSISTANT = "assistant"
+
+
+class AssistantMessage(_Request):
+    id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+    role: AssistantRole
+    text: Annotated[str, StringConstraints(max_length=16_000, pattern=_CHAT_TEXT)]
+    created_at: datetime | None = None
+
+
+class AssistantThreadPut(_Request):
+    """`PUT /projects/{id}/assistant-thread` with `If-Match`: the whole thread, oldest first. An
+    empty list clears it."""
+
+    messages: list[AssistantMessage] = Field(max_length=ASSISTANT_THREAD_MAX_MESSAGES)
+
+    @field_validator("messages")
+    @classmethod
+    def _size(cls, value: list[AssistantMessage]) -> list[AssistantMessage]:
+        if sum(len(m.text) for m in value) > ASSISTANT_THREAD_MAX_CHARS:
+            raise ValueError(f"the thread holds at most {ASSISTANT_THREAD_MAX_CHARS} characters")
+        if len({m.id for m in value}) != len(value):
+            raise ValueError("message ids must be unique")
+        return value
+
+
+class AssistantThread(BaseModel):
+    """`GET` / `PUT /projects/{id}/assistant-thread`: the caller's own thread for the project
+    (empty before the first save). The ETag is the thread's version, `"0"` before the first save."""
+
+    project_id: UUID
+    messages: list[AssistantMessage]
+
+
 class PipelineStepStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
@@ -322,6 +366,8 @@ def schemas() -> dict[str, dict[str, Any]]:
         "project_goal": ProjectGoalOut,
         "project_members_put": ProjectMembersPut,
         "project_members": ProjectMembers,
+        "assistant_thread_put": AssistantThreadPut,
+        "assistant_thread": AssistantThread,
         "pipeline_timeline": PipelineTimeline,
         "workflow_summary": WorkflowSummary,
         "workflow_rename": WorkflowRename,
