@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Finish the current SBAM issue - verify the issue's acceptance criteria, test cases and safety checks, run make check, rebase on upstream/main, self-review the diff, push to the fork, open a PR against solutionsDigibull/BAM with "Closes #N", and move the issue to status:in-review. Use when the user says "ship it", "open the PR", "I'm done", or all acceptance criteria are met.
+description: Finish the current SBAM issue - verify the issue's acceptance criteria, test cases and safety checks, run make check, merge upstream/dev into the branch, self-review the diff, push to the fork, open a PR against solutionsDigibull/BAM with "Closes #N", and move the issue to status:in-review. Use when the user says "ship it", "open the PR", "I'm done", or all acceptance criteria are met.
 ---
 
 # Ship the current issue as one PR
@@ -20,11 +20,13 @@ Run `gh issue view <N> -R solutionsDigibull/BAM` and walk through, against the d
 
 If anything is missing, finish it first or tell the user.
 
-## 2. Rebase on the latest main
+## 2. Merge the latest dev
+
+PRs target `dev` (`main` is the release branch). Merge, never rebase: the branch may already be pushed.
 
 ```bash
 git fetch upstream
-git rebase upstream/main
+git merge upstream/dev
 ```
 
 Resolve conflicts by keeping both sides' intent. Special cases:
@@ -36,13 +38,13 @@ Resolve conflicts by keeping both sides' intent. Special cases:
 
 ## 3. Run the full checks
 
-`make check`. Everything must pass. Never use `--no-verify`. Rerun after any rebase that pulled in changes.
+`make check`. Everything must pass. Never use `--no-verify`. Rerun after any merge that pulled in changes.
 
 ## 4. Self-review the diff
 
 ```bash
-git diff upstream/main...HEAD --stat
-git diff upstream/main...HEAD
+git diff upstream/dev...HEAD --stat
+git diff upstream/dev...HEAD
 ```
 
 - Remove anything unrelated to the issue: formatting churn, debug code, unrelated renames.
@@ -64,7 +66,7 @@ gh issue list -R solutionsDigibull/BAM --state open --search "\"#<N>\" in:body" 
 Fill `.github/pull_request_template.md` into a temp file, then:
 
 ```bash
-gh pr create -R solutionsDigibull/BAM --base main --head <your-login>:<branch> \
+gh pr create -R solutionsDigibull/BAM --base dev --head <your-login>:<branch> \
   --title "<issue title, e.g. [E4.2] tusd service + hooks + upload token + limits>" --body-file <file>
 ```
 
