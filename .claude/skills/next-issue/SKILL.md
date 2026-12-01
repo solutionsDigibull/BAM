@@ -61,11 +61,11 @@ gh issue view <N> -R solutionsDigibull/BAM --comments
 
 ## 5. Isolate
 
-The session must work in its own worktree, on branch `<N>-<short-slug>` based on a fresh `upstream/main`.
+The session must work in its own worktree, on branch `<N>-<short-slug>` based on a fresh `upstream/dev` (PRs target `dev`; `main` is the release branch).
 
 - If the session is in the main checkout, enter a worktree named `<N>-<short-slug>` with the EnterWorktree
   tool (or the user restarts with `claude --worktree <N>-<short-slug>`). Then run
-  `git switch -C <N>-<short-slug> upstream/main`.
+  `git switch -C <N>-<short-slug> upstream/dev`.
 - If the session is already in a worktree on another issue's branch, stop and tell the user: one issue per worktree.
 - Install dependencies in the new worktree once they exist: `cd server && uv sync` and `pnpm --dir client install`.
 
