@@ -66,7 +66,9 @@ def test_e1_17_t03_no_watcher_in_deployed_overlays_or_the_prod_image() -> None:
 def test_807_one_worker_builds_the_image_and_api_migrate_and_seed_build_nothing() -> None:
     services = override()["services"]
     builders = [q for q in WORKERS if services[f"worker-{q}"].get("build")]
-    assert builders == ["build"]  # one build of sbam-worker:local, shared by the six workers
+    # sbam-worker:local (lean) is built once and shared by five workers; worker-knowledge builds
+    # its own sbam-worker-knowledge:local (the Cognee extra).
+    assert builders == ["knowledge", "build"]
     for name in ("api-migrate", "api-seed"):
         assert services[name]["build"] is None, name  # they use sbam-api's dev image
         # They mount the source, so `up` runs the checkout's migrations and seed.
