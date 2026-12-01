@@ -136,10 +136,10 @@ ensure_web_clients() { # the portals' sign-in URIs follow WEB_PORT (#795); the r
   done
 }
 
-ensure_smtp() { # invite and reset emails (#50, #795) go to Mailpit locally; deployed realms: harden_realm.py
-  "$kc" update "realms/$realm" -s smtpServer.host=mailpit -s smtpServer.port=1025 \
-    -s smtpServer.from=no-reply@sbam.test -s smtpServer.fromDisplayName=SBAM \
-    -s resetPasswordAllowed=true
+ensure_smtp() { # No mail catcher in dev (ADR 0048): Keycloak's own mail stays off and so does self-service reset.
+  # BAM sends invitations itself (email_outbox); deployed realms get the mail server from harden_realm.py.
+  "$kc" update "realms/$realm" -s 'smtpServer={}' -s resetPasswordAllowed=false # {} also clears a Mailpit left by an older seed
+  echo "keycloak mail: off (dev has no mail server; deployed realms: harden_realm.py)"
 }
 
 # Local sign-in (#719): the BuLLM login theme, and email and password on one page. Keycloak's default browser flow

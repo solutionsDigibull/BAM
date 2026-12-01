@@ -98,6 +98,7 @@ const PAGES = [
   ["/admin/settings", "System Settings"],
   ["/admin/users", "User Management"],
   ["/admin/evals", "Evals"],
+  ["/admin/models", "Model Switching"],
   ["/admin/registry", "Runtime registry"],
   ["/admin/integrations", "Tool Setup & Integrations"],
   ["/admin/srim-defaults", "SRIM runtime defaults"],

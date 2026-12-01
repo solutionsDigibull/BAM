@@ -487,6 +487,13 @@ services:
       RATE_LIMIT_WRITES_PER_MINUTE: ${RATE_LIMIT_WRITES_PER_MINUTE:-120}
       RATE_LIMIT_LLM_PER_MINUTE: ${RATE_LIMIT_LLM_PER_MINUTE:-10}
       AUDIT_DENIED_PER_MINUTE: ${AUDIT_DENIED_PER_MINUTE:-30}
+      # Account invitations (ADR 0048, E-SMTP.3); defaults match sbam_api/invitations/config.py.
+      SBAM_INVITATION_TTL_SECONDS: ${SBAM_INVITATION_TTL_SECONDS:-604800}
+      SBAM_INVITATION_RESEND_COOLDOWN_SECONDS: ${SBAM_INVITATION_RESEND_COOLDOWN_SECONDS:-60}
+      SBAM_INVITATION_RESEND_MAX_PER_DAY: ${SBAM_INVITATION_RESEND_MAX_PER_DAY:-5}
+      SBAM_INVITATION_CREATE_PER_HOUR: ${SBAM_INVITATION_CREATE_PER_HOUR:-20}
+      SBAM_INVITATION_ACCEPT_PER_MINUTE: ${SBAM_INVITATION_ACCEPT_PER_MINUTE:-120}
+      SBAM_INVITATION_ACCEPT_URL: ${SBAM_INVITATION_ACCEPT_URL:-http://localhost:${WEB_PORT:-3000}/accept-invitation}
       DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
       DATABASE_MAX_OVERFLOW: ${DATABASE_MAX_OVERFLOW:-20}
       AUTH_STATE_CACHE_SECONDS: ${AUTH_STATE_CACHE_SECONDS:-0}
@@ -532,6 +539,23 @@ services:
       # (view-events). Empty secret = the import does nothing.
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/bullm
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-}
+      # The email relay (ADR 0048, #1264) runs on this queue and is the only place that opens SMTP and holds
+      # the credentials; the API only enqueues. Empty SBAM_SMTP_HOST = the relay holds, nothing is sent (dev).
+      # Names and meaning: sbam_workers/mail/config.py and compose/.env.example.
+      SBAM_SMTP_HOST: ${SBAM_SMTP_HOST:-}
+      SBAM_SMTP_PORT: ${SBAM_SMTP_PORT:-}
+      SBAM_SMTP_FROM: ${SBAM_SMTP_FROM:-}
+      SBAM_SMTP_FROM_NAME: ${SBAM_SMTP_FROM_NAME:-SBAM}
+      SBAM_SMTP_USER: ${SBAM_SMTP_USER:-}
+      SBAM_SMTP_PASSWORD: ${SBAM_SMTP_PASSWORD:-}
+      # Empty STARTTLS/SSL/PORT/TIMEOUT = the relay's own defaults (STARTTLS on 587, 30 s); setting both
+      # STARTTLS and SSL true is refused at startup.
+      SBAM_SMTP_STARTTLS: ${SBAM_SMTP_STARTTLS:-}
+      SBAM_SMTP_SSL: ${SBAM_SMTP_SSL:-}
+      SBAM_SMTP_SECURITY: ${SBAM_SMTP_SECURITY:-}
+      SBAM_SMTP_RELAY: ${SBAM_SMTP_RELAY:-false}
+      SBAM_SMTP_TIMEOUT_SECONDS: ${SBAM_SMTP_TIMEOUT_SECONDS:-}
+      SBAM_OUTBOX_RETENTION_DAYS: ${SBAM_OUTBOX_RETENTION_DAYS:-30}
     volumes: [storage:/data/storage] # only this worker writes/removes stored files
     depends_on:
       <<: *worker-depends

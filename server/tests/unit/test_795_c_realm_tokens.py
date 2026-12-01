@@ -77,8 +77,9 @@ def test_795_c_t01_the_realm_file_sets_both_flags_explicitly_and_a_fresh_deploy_
 ):
     raw = json.loads(REALM_TEXT)
     # Invites carry their own VERIFY_EMAIL + UPDATE_PASSWORD actions (INVITE_ACTIONS).
-    # Self-service reset is on where there is a mail server (#795 item 8: Mailpit locally); a
-    # deployed realm without SBAM_SMTP_HOST gets it off (test_795_c_t14).
+    # Self-service reset is on where there is a mail server (#795 item 8; dev has no mail
+    # server, so keycloak-seed turns it off there); a deployed realm without SBAM_SMTP_HOST
+    # gets it off (test_795_c_t14).
     assert raw["verifyEmail"] is False
     assert raw["resetPasswordAllowed"] is True
     assert render_realm.realm_flags() == {"verifyEmail": False, "resetPasswordAllowed": True}
