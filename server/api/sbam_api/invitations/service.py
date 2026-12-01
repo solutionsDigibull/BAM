@@ -1,0 +1,323 @@
+"""Invitation service (ADR 0048, E-SMTP.3): create, resend, accept, expire, revoke.
+
+The raw token exists only in the email link (queued into `email_outbox`, nulled once sent) and in
+the accept request; the row keeps its SHA-256 hash. Accept is one atomic UPDATE: single-use, and an
+unknown, expired, consumed, revoked or wrong-tenant token all answer the same 404.
+
+Accept activates the tenant membership: an INVITED row of the users mirror for that address in the
+invitation's tenant becomes ACTIVE. Creating the Keycloak account and setting `emailVerified` is
+`invite_user` wiring (E-SMTP.6, #1265), not done here.
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sbam_contracts.api import ErrorCode
+from sbam_contracts.email_outbox import EmailKind, EmailMessage
+from sbam_contracts.invitations import InvitationAccept, InvitationCreate, InvitationState
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from sbam_api.audit.repository import record
+from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conventions import ApiError, check_if_match, not_found
+from sbam_api.core.logging import correlation_id_var
+from sbam_api.identity import repository as identity_repository
+from sbam_api.identity.keycloak_admin import user_exists
+from sbam_api.identity.models import Tenant, User
+from sbam_api.invitations import repository, tokens
+from sbam_api.invitations.config import DAY_SECONDS, InvitationConfig
+from sbam_api.invitations.models import Invitation
+from sbam_api.invitations.outbox import enqueue
+from sbam_api.invitations.repository import EmailOutboxRepository, InvitationRepository
+
+ENTITY = "invitation"
+SUBJECT = "You have been invited to SBAM"
+TEMPLATE = "invitation"
+PENDING_DETAIL = "An invitation for this address is already pending."
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _audit(
+    session: Session,
+    tenant_id: uuid.UUID,
+    actor: str,
+    action: str,
+    invitation_id: uuid.UUID,
+    after: dict[str, Any],
+) -> None:
+    """Never carries the token or its hash."""
+    record(
+        session,
+        tenant_id=tenant_id,
+        actor_id=actor,
+        action=action,
+        entity_type=ENTITY,
+        entity_id=str(invitation_id),
+        before=None,
+        after=after,
+        correlation_id=correlation_id_var.get() or "unknown",
+    )
+
+
+def _rate_limited(seconds: float, what: str) -> ApiError:
+    wait = str(max(1, int(seconds + 0.999)))
+    return ApiError(
+        429,
+        ErrorCode.RATE_LIMITED,
+        "Too many requests",
+        f"{what} Try again in {wait} s.",
+        headers={"Retry-After": wait},
+    )
+
+
+def _conflict(detail: str) -> ApiError:
+    return ApiError(409, ErrorCode.CONFLICT, "Conflict", detail)
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)  # SQLite drops the zone
+
+
+def _queue_email(
+    session: Session,
+    actor: CurrentUser,
+    tenant: Tenant,
+    row: Invitation,
+    token: str,
+    config: InvitationConfig,
+    key: str,
+) -> None:
+    inviter = session.get(User, actor.user_id)
+    inviter_name = (inviter.display_name or inviter.email) if inviter else None
+    enqueue(
+        EmailOutboxRepository(session, actor.context()),
+        EmailMessage(
+            kind=EmailKind.INVITATION,
+            to=row.email,
+            subject=SUBJECT,
+            template=TEMPLATE,
+            context={
+                "tenant_name": tenant.name,
+                "inviter_name": inviter_name or "An administrator",
+                "accept_url": f"{config.accept_url_base}?token={token}",
+                "expires_at": _aware(row.expires_at).strftime("%Y-%m-%d %H:%M UTC"),
+                "roles": list(row.roles),
+            },
+            idempotency_key=key,
+        ),
+        created_by=actor.keycloak_sub,
+    )
+
+
+def _expire_row(session: Session, row: Invitation, now: datetime) -> None:
+    expired = repository.expire_where(session, Invitation.id == row.id, now=now)
+    for hit in expired:
+        _audit(
+            session,
+            hit["tenant_id"],
+            "system",
+            "INVITATION_EXPIRED",
+            hit["id"],
+            {"state": "EXPIRED"},
+        )
+    session.refresh(row)
+
+
+# --- admin side ---------------------------------------------------------------------------------
+
+
+def create(
+    session: Session, actor: CurrentUser, body: InvitationCreate, config: InvitationConfig
+) -> Invitation:
+    tenant = session.get(Tenant, actor.tenant_id)
+    if tenant is None:
+        raise not_found()
+    email = body.email.lower()
+    repo = InvitationRepository(session, actor.context())
+    now = _now()
+    if identity_repository.email_in_tenant(session, tenant.id, email):
+        raise user_exists()
+    made = repo.created_since(actor.keycloak_sub, now - timedelta(hours=1))
+    if made >= config.create_per_hour:
+        raise _rate_limited(3600, "Too many invitations created.")
+    live = repo.live_for(email)
+    if live is not None:
+        if _aware(live.expires_at) > now:
+            raise _conflict(PENDING_DETAIL)
+        _expire_row(session, live, now)
+    token = tokens.new_token()
+    try:
+        row = repo.add(
+            Invitation(
+                email=email,
+                roles=sorted(map(str, body.roles)),
+                state=InvitationState.PENDING.value,
+                token_hash=tokens.hash_token(token),
+                expires_at=now + timedelta(seconds=config.ttl_seconds),
+                last_sent_at=now,
+                resend_count=0,
+                created_by=actor.keycloak_sub,
+            )
+        )
+    except IntegrityError:
+        # A concurrent create got in between the check and this insert: the partial unique
+        # index (tenant, email WHERE PENDING, #1277) refused the second row. Same answer.
+        session.rollback()
+        raise _conflict(PENDING_DETAIL) from None
+    _queue_email(session, actor, tenant, row, token, config, f"invitation:{row.id}:send:0")
+    _audit(
+        session,
+        tenant.id,
+        str(actor.user_id),
+        "INVITATION_SENT",
+        row.id,
+        {"email": email, "roles": row.roles, "expires_at": row.expires_at.isoformat()},
+    )
+    session.commit()
+    return row
+
+
+def get(session: Session, actor: CurrentUser, invitation_id: uuid.UUID) -> Invitation:
+    row = InvitationRepository(session, actor.context()).get(invitation_id)
+    if row is None:
+        raise not_found()
+    return row
+
+
+def list_all(session: Session, actor: CurrentUser) -> list[Invitation]:
+    return InvitationRepository(session, actor.context()).all_rows()
+
+
+def resend(
+    session: Session,
+    actor: CurrentUser,
+    invitation_id: uuid.UUID,
+    if_match: str | None,
+    config: InvitationConfig,
+) -> Invitation:
+    """A fresh token (the old link stops working) and a fresh expiry, within the cooldown and the
+    daily cap."""
+    repo = InvitationRepository(session, actor.context())
+    row = repo.get(invitation_id)
+    if row is None:
+        raise not_found()
+    tenant = session.get(Tenant, actor.tenant_id)
+    if tenant is None:
+        raise not_found()
+    check_if_match(if_match, row.row_version)
+    now = _now()
+    if row.state != InvitationState.PENDING.value:
+        raise _conflict("Only a pending invitation can be resent.")
+    if _aware(row.expires_at) <= now:
+        _expire_row(session, row, now)
+        session.commit()
+        raise _conflict("This invitation has expired. Create a new one.")
+    if row.last_sent_at is not None:
+        wait = _aware(row.last_sent_at) + timedelta(seconds=config.resend_cooldown_seconds) - now
+        if wait.total_seconds() > 0:
+            raise _rate_limited(wait.total_seconds(), "This invitation was just sent.")
+    outbox = EmailOutboxRepository(session, actor.context())
+    since = now - timedelta(seconds=DAY_SECONDS)
+    if outbox.count_keys_since(f"invitation:{row.id}:resend:", since) >= config.resend_max_per_day:
+        raise _rate_limited(DAY_SECONDS, "Resend limit reached for today.")
+    token = tokens.new_token()
+    row.token_hash = tokens.hash_token(token)
+    row.last_sent_at = now
+    row.resend_count += 1
+    row.expires_at = now + timedelta(seconds=config.ttl_seconds)
+    repo.update(row, row.row_version)
+    _queue_email(
+        session, actor, tenant, row, token, config, f"invitation:{row.id}:resend:{row.resend_count}"
+    )
+    _audit(
+        session,
+        tenant.id,
+        str(actor.user_id),
+        "INVITATION_SENT",
+        row.id,
+        {"email": row.email, "resend": row.resend_count, "expires_at": row.expires_at.isoformat()},
+    )
+    session.commit()
+    return row
+
+
+def revoke(
+    session: Session, actor: CurrentUser, invitation_id: uuid.UUID, if_match: str | None
+) -> Invitation:
+    repo = InvitationRepository(session, actor.context())
+    row = repo.get(invitation_id)
+    if row is None:
+        raise not_found()
+    check_if_match(if_match, row.row_version)
+    if row.state != InvitationState.PENDING.value:
+        raise _conflict("Only a pending invitation can be revoked.")
+    row.state = InvitationState.REVOKED.value
+    repo.update(row, row.row_version)
+    _audit(
+        session,
+        row.tenant_id,
+        str(actor.user_id),
+        "INVITATION_REVOKED",
+        row.id,
+        {"email": row.email},
+    )
+    session.commit()
+    return row
+
+
+# --- the recipient and the sweep ----------------------------------------------------------------
+
+
+def accept(session: Session, body: InvitationAccept, now: datetime | None = None) -> None:
+    """Consume the token. Raises the one 404 unless this call flipped a live PENDING row."""
+    now = now or _now()
+    token_hash = tokens.hash_token(body.token)
+    hit = repository.accept_by_hash(session, token_hash, now)
+    if hit is None:
+        # The same work as a hit, so timing does not separate "unknown" from "expired"; an expired
+        # PENDING row is also flipped to EXPIRED here.
+        tokens.matches(body.token, tokens.DUMMY_HASH)
+        for gone in repository.expire_where(session, Invitation.token_hash == token_hash, now=now):
+            _audit(
+                session,
+                gone["tenant_id"],
+                "system",
+                "INVITATION_EXPIRED",
+                gone["id"],
+                {"state": "EXPIRED"},
+            )
+        session.commit()
+        raise not_found()
+    email = hit["email"]
+    repository.activate_invited(session, hit["tenant_id"], email, now)
+    _audit(
+        session,
+        hit["tenant_id"],
+        f"invitee:{hit['id']}",
+        "INVITATION_ACCEPTED",
+        hit["id"],
+        {"email": email, "roles": list(hit["roles"])},
+    )
+    session.commit()
+
+
+def expire_due(session: Session, now: datetime | None = None) -> int:
+    """Sweep: every PENDING invitation past its expiry becomes EXPIRED (audited). Returns how many.
+    For a scheduled job; across tenants by design."""
+    gone = repository.expire_where(session, now=now or _now())
+    for hit in gone:
+        _audit(
+            session,
+            hit["tenant_id"],
+            "system",
+            "INVITATION_EXPIRED",
+            hit["id"],
+            {"state": "EXPIRED"},
+        )
+    session.commit()
+    return len(gone)

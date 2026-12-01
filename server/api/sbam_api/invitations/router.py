@@ -1,0 +1,145 @@
+"""Invitation API (ADR 0048, E-SMTP.3).
+
+`/admin/invitations*` is the caller's tenant only (another tenant's invitation: 404).
+`POST /invitations/accept` has no user token: the invitation token is the credential, so it carries
+the `internal` policy (the route authenticates the caller itself) and its own per-address budget.
+"""
+
+import threading
+import time
+import uuid
+from collections.abc import Iterator
+from typing import Annotated
+
+import anyio.to_thread
+from fastapi import APIRouter, Depends, Header, Request, Response
+from pydantic import ValidationError
+from sbam_contracts.api import ErrorCode
+from sbam_contracts.invitations import (
+    Invitation as InvitationOut,
+)
+from sbam_contracts.invitations import (
+    InvitationAccept,
+    InvitationAccepted,
+    InvitationCreate,
+    InvitationList,
+    InvitationState,
+)
+from sqlalchemy.orm import Session
+
+from sbam_api.core.auth import CurrentUser, admin, internal
+from sbam_api.core.conventions import ApiError, etag, not_found
+from sbam_api.core.ratelimit import SlidingWindow
+from sbam_api.core.request_session import request_scoped
+from sbam_api.db.session import app_sessions
+from sbam_api.invitations import service
+from sbam_api.invitations.config import InvitationConfig
+from sbam_api.invitations.models import Invitation
+
+router = APIRouter(tags=["invitations"])
+
+Admin = Annotated[CurrentUser, Depends(admin)]
+_lock = threading.Lock()
+
+
+def db(request: Request) -> Iterator[Session]:
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+Db = Annotated[Session, Depends(db)]
+
+
+def _config(request: Request) -> InvitationConfig:
+    """Read once per app, from the environment (tests set `app.state.invitation_config`)."""
+    with _lock:
+        state = request.app.state
+        if getattr(state, "invitation_config", None) is None:
+            state.invitation_config = InvitationConfig.from_env()
+        config: InvitationConfig = state.invitation_config
+        return config
+
+
+def _out(row: Invitation, response: Response | None = None) -> InvitationOut:
+    if response is not None:
+        response.headers["ETag"] = etag(row.row_version)
+    return InvitationOut.model_validate(row, from_attributes=True)
+
+
+@router.post("/admin/invitations", status_code=201)
+def create_invitation(
+    body: InvitationCreate, user: Admin, session: Db, request: Request, response: Response
+) -> InvitationOut:
+    return _out(service.create(session, user, body, _config(request)), response)
+
+
+@router.get("/admin/invitations")
+def list_invitations(user: Admin, session: Db) -> InvitationList:
+    return InvitationList(invitations=[_out(r) for r in service.list_all(session, user)])
+
+
+@router.get("/admin/invitations/{invitation_id}")
+def get_invitation(
+    invitation_id: uuid.UUID, user: Admin, session: Db, response: Response
+) -> InvitationOut:
+    return _out(service.get(session, user, invitation_id), response)
+
+
+@router.post("/admin/invitations/{invitation_id}/resend")
+def resend_invitation(
+    invitation_id: uuid.UUID,
+    user: Admin,
+    session: Db,
+    request: Request,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> InvitationOut:
+    row = service.resend(session, user, invitation_id, if_match, _config(request))
+    return _out(row, response)
+
+
+@router.post("/admin/invitations/{invitation_id}/revoke")
+def revoke_invitation(
+    invitation_id: uuid.UUID,
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> InvitationOut:
+    return _out(service.revoke(session, user, invitation_id, if_match), response)
+
+
+def _accept_budget(request: Request, config: InvitationConfig) -> None:
+    """Attempts per source IP per minute, hits and misses alike. Behind a proxy the source is the
+    proxy, so this is one shared bucket: a flood guard, not per-user (the 256-bit token is what
+    stops guessing). X-Forwarded-For is not trusted here: a client could spoof it."""
+    with _lock:
+        window = getattr(request.app.state, "invitation_accept_window", None)
+        if window is None:
+            window = request.app.state.invitation_accept_window = SlidingWindow(
+                config.accept_per_minute
+            )
+    host = request.client.host if request.client else "unknown"
+    wait = window.hit(host, time.monotonic())
+    if wait:
+        seconds = str(max(1, int(wait + 0.999)))
+        raise ApiError(
+            429,
+            ErrorCode.RATE_LIMITED,
+            "Too many requests",
+            f"Too many attempts. Try again in {seconds} s.",
+            headers={"Retry-After": seconds},
+        )
+
+
+@router.post("/invitations/accept", dependencies=[Depends(internal)])
+async def accept_invitation(request: Request, session: Db) -> InvitationAccepted:
+    """Single-use. Unknown, expired, consumed, revoked, wrong-tenant and malformed tokens are all
+    the same 404 (the body is parsed here, not by FastAPI, so a malformed one is not a 422)."""
+    _accept_budget(request, _config(request))
+    try:
+        body = InvitationAccept.model_validate_json(await request.body())
+    except ValidationError:
+        raise not_found() from None
+    await anyio.to_thread.run_sync(service.accept, session, body)
+    return InvitationAccepted(state=InvitationState.ACCEPTED, continue_url=None)
