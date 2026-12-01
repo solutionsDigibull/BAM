@@ -222,12 +222,15 @@ function WorkbenchBody() {
   // One primary action, pinned below the body; a footer that renders nothing (Review while waiting) draws no bar.
   const foot = !staging && screen && FOOT[screen.id] && (info?.state !== 'locked' || templateReady) ? FOOT[screen.id]!({ snap, info }) : null
   // Back goes to the previous screen in the rail order; hidden detail views go back to the screen they belong to.
+  const skipTo = screen?.id !== '1.1' ? 'ws-title' : goalSaved ? 'center-title' : 'goal-title'
   const prev = !screen ? undefined
     : screen.item.hidden && screen.item.navAs ? NAV_ORDER.find(s => s.id === screen.item.navAs)
     : NAV_ORDER[NAV_ORDER.findIndex(s => s.id === screen.id) - 1]
   return (
     <div className="bam-wb app" data-env={env} ref={root}>
-      <a className="skip" href="#ws-title">Skip to screen content</a>
+      {/* #1227: on Upload the Outputs pane is hidden until files are added, so skip to the visible main heading. The hash
+          is the screen's route, so the link moves focus itself instead of changing it. */}
+      <a className="skip" href={`#${skipTo}`} onClick={e => { e.preventDefault(); document.getElementById(skipTo)?.focus() }}>Skip to screen content</a>
       <TopBar snap={snap} syncedAt={syncedAt} offline={!!error} />
       {/* #1226: one H1 per screen. It names the screen; on Upload before a goal is saved, the goal heading is the H1. */}
       {!(screen?.id === '1.1' && !goalSaved) && <h1 className="sr-only">{title}</h1>}

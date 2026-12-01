@@ -126,7 +126,7 @@ export function GoalCapture() {
     flyCard(boxRef.current, value, go)
   }
   return <div className={`goal${exit ? ' goal-exit' : ''}`}>
-    <h1 className="goal-head">Name the agent and let the <img src={bull.src} alt="BuLLM" className="goal-bull" /> build it</h1>
+    <h1 id="goal-title" className="goal-head" tabIndex={-1}>Name the agent and let the <img src={bull.src} alt="BuLLM" className="goal-bull" /> build it</h1>
     <p className="goal-lede">Type the goal. BuLL does the rest.</p>
     <div className="goal-box" ref={boxRef}>
       {value === GOAL_PREFIX && <div className="goal-ghost" aria-hidden><span className="goal-ghost-pre">{GOAL_PREFIX}</span><span className="goal-ghost-tail">{example}</span></div>}

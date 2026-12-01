@@ -87,6 +87,23 @@ def test_e5_1_t04_worker_with_acl_off_exits_before_polling(
     assert "health FAILED COGNEE_ACL_DISABLED" in capsys.readouterr().err
 
 
+def test_lean_worker_t01_knowledge_queue_without_cognee_fails_fast(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in GOOD.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("TEMPORAL_HOST", "temporal:7233")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://x@localhost/x")
+    monkeypatch.setattr("sbam_workers.knowledge.preflight.find_spec", lambda name: None)
+
+    async def never(*_: object, **__: object) -> None:
+        raise AssertionError("must not reach Temporal")
+
+    monkeypatch.setattr("sbam_workers.bootstrap.serve", never)
+    assert main(["--queues", "sbam-knowledge"]) == 3
+    assert "EXTRAS=knowledge" in capsys.readouterr().err
+
+
 def test_e5_1_other_queues_do_not_need_cognee(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENABLE_BACKEND_ACCESS_CONTROL", "false")
     # their own (Langfuse) check reads the worker settings
