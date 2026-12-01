@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:f0edd5a3274ec02c9275e4e1d9b03dd6aa2940e76f18c075191ce82bf808429f
+// source-sha256:b6cd7d0a2d8270b040d9b44ada0b0217c20c9966d8394a9a5a047ddc83ce365b
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -783,6 +783,10 @@ export interface SbamContracts {
   LicenseRow?: LicenseRow;
   Licenses?: Licenses;
   LicensesView?: LicensesView;
+  EvalSuite?: EvalSuite;
+  EvalsView?: EvalsView;
+  LlmSlotModel?: LlmSlotModel;
+  LlmSlotsView?: LlmSlotsView;
   SettingRow?: SettingRow;
   SystemSettings?: SystemSettings;
   SystemSettingsView?: SystemSettingsView;
@@ -3058,6 +3062,61 @@ export interface LicensesView {
    * true while the tenant has not saved its own rows
    */
   is_default: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvalSuite".
+ */
+export interface EvalSuite {
+  /**
+   * Pattern: `^EVAL-\d{2,3}$`
+   */
+  id: string;
+  suite: string;
+  dataset: string;
+  trigger: string;
+  score: string;
+  owner: string;
+  updated: string;
+  status: "Passing" | "Failing" | "Non-certifying" | "Blocked";
+}
+/**
+ * `GET /admin/evals`: one suite per project with test runs, newest run first.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvalsView".
+ */
+export interface EvalsView {
+  rows: EvalSuite[];
+}
+/**
+ * One model of one slot: the primary (the default) or the fallback.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LlmSlotModel".
+ */
+export interface LlmSlotModel {
+  /**
+   * Pattern: `^MDL-\d{2,3}$`
+   */
+  id: string;
+  slot: string;
+  use: string;
+  model: string;
+  provider: string;
+  tier: "Premium" | "Standard";
+  role: "primary" | "fallback";
+  status: "Active" | "Mock";
+}
+/**
+ * `GET /admin/models`: every slot's two models under the current provider mode.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LlmSlotsView".
+ */
+export interface LlmSlotsView {
+  mode: "mock" | "bifrost" | "openai";
+  rows: LlmSlotModel[];
 }
 /**
  * One row of the table. `id` is the row's own key (stable across edits), not "Setting ID".
