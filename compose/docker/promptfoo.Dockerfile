@@ -10,10 +10,15 @@ ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 # Lazily imported by promptfoo, so removable: the Codex CLI (`@openai`, not the `openai` chat client
 # the grader uses), Azure, Bedrock (`@aws-sdk`/`@smithy`), fal.ai and the SQL parser. `@anthropic-ai`
 # must stay: the bundled providers chunk imports it statically and the CLI will not start without it.
+# `@opencode-ai/sdk` pins cross-spawn 7.0.6 (CVE-2026-137199, CRITICAL, fixed in 7.1.0) in its own
+# node_modules; promptfoo's top-level copy already resolves to a fixed 7.1.x, so the nested copy is replaced
+# by it. Drop that line once a promptfoo upgrade no longer ships 7.0.6.
 ARG NM=/usr/local/lib/node_modules/promptfoo/node_modules
 RUN npm install --global --no-audit --no-fund promptfoo@0.124.0 \
  && rm -rf "$NM/@openai" "$NM/@azure" "$NM/@aws-sdk" "$NM/@smithy" "$NM/@fal-ai" \
-      "$NM/node-sql-parser"
+      "$NM/node-sql-parser" \
+ && rm -rf "$NM/@opencode-ai/sdk/node_modules/cross-spawn" \
+ && cp -r "$NM/cross-spawn" "$NM/@opencode-ai/sdk/node_modules/cross-spawn"
 
 # --- runtime -----------------------------------------------------------------------------------
 FROM node:22.23-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
