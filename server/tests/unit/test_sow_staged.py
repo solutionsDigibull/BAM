@@ -130,7 +130,7 @@ class Router(FakeBifrost):
 
 @pytest.fixture
 def g(tmp_path: Path) -> Iterator[Gen]:
-    yield Gen(World(tmp_path))
+    yield Gen(World(tmp_path, threaded=True))
 
 
 def run(g: Gen, bifrost: FakeBifrost) -> uuid.UUID:
@@ -182,6 +182,7 @@ def test_staged_t04_an_in_scope_item_no_module_covers_is_reasked(g: Gen) -> None
     [second] = [r for r in bifrost.asked(OUTLINE_HEAD) if len(r["messages"]) > 2]
     assert "in_scope.2: UNCOVERED_SCOPE" in second["messages"][-1]["content"]
     [v] = g.versions()
+    assert v.structured is not None
     assert [m["id"] for m in v.structured["modules"]] == ["M-ACCESS", "M-QUALITY"]
 
 
@@ -190,6 +191,7 @@ def test_staged_t05_an_outline_that_keeps_failing_keeps_the_plans_modules(g: Gen
     run(g, bifrost)
     [v] = g.versions()
     assert v.state == "GENERATED"
+    assert v.structured is not None
     assert [m["id"] for m in v.structured["modules"]] == ["M-ACCESS", "M-QUALITY"]  # the plan's
     asked = bifrost.asked(OUTLINE_HEAD)[-1]["messages"][-1]["content"]
     assert "UNKNOWN_SCOPE_ITEM" in asked and "UNCOVERED_SCOPE" in asked
