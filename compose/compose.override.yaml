@@ -108,14 +108,13 @@ services:
       - web_next:/app/client/.next
 
   # The bootstrap (#40) runs from the mounted source and restarts on change (x-worker-dev above).
-  # One image for all six (#807): worker-build builds `sbam-worker:local`, the others only use it. Building it
-  # six times meant six exports and unpacks of the same 5.9 GB image (about 14 minutes).
+  # Two images, each built once (#807): worker-build builds the lean `sbam-worker:local` the other four use,
+  # worker-knowledge its own `sbam-worker-knowledge:local` (Cognee). Building per worker meant six exports and
+  # unpacks of the same 5.9 GB image (about 14 minutes).
   worker-ingest:
     <<: *worker-dev-run
     build: !reset null
-  worker-knowledge:
-    <<: *worker-dev-run
-    build: !reset null
+  worker-knowledge: *worker-dev # builds its own sbam-worker-knowledge:local (Cognee extra)
   worker-llm:
     <<: *worker-dev-run
     build: !reset null
