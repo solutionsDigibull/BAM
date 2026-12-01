@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:b5cc1fdf7d5892bc6d07675503256dc2f3c37e2888e86914f58d9a9a2541a0f1
+// source-sha256:a7fc9462a12e178e52f8077efea5b16fabe561f8b6385eb4f2efe529fbc85ea0
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -387,6 +387,11 @@ export type TenantStatus = "ACTIVE" | "SUSPENDED";
  * via the `definition` "UserStatus".
  */
 export type UserStatus = "INVITED" | "ACTIVE" | "DEACTIVATED";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationState".
+ */
+export type InvitationState = "PENDING" | "ACCEPTED" | "EXPIRED" | "REVOKED";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ProjectStatus".
@@ -811,6 +816,11 @@ export interface SbamContracts {
   UserInvite?: UserInvite;
   UserPatch?: UserPatch;
   TenantUser?: TenantUser;
+  Invitation?: Invitation;
+  InvitationCreate?: InvitationCreate;
+  InvitationAccept?: InvitationAccept;
+  InvitationList?: InvitationList;
+  InvitationAccepted?: InvitationAccepted;
   Project?: Project;
   ProjectCreate?: ProjectCreate;
   ProjectPatch?: ProjectPatch;
@@ -4019,6 +4029,68 @@ export interface TenantUser {
   last_login_at: string | null;
   created_at: string;
   row_version: number;
+}
+/**
+ * An invitation as the admin sees it. The ETag header carries `row_version`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Invitation".
+ */
+export interface Invitation {
+  id: string;
+  email: string;
+  roles: string[];
+  state: InvitationState;
+  created_at: string;
+  expires_at: string;
+  last_sent_at: string | null;
+  resend_count: number;
+  accepted_at: string | null;
+  row_version: number;
+}
+/**
+ * `POST .../invitations`: invite `email` into the caller's tenant with `roles`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationCreate".
+ */
+export interface InvitationCreate {
+  email: string;
+  roles: ("sbam-admin" | "sbam-fde")[];
+}
+/**
+ * `POST .../invitations/accept`: the raw token from the email link. Write-only — the only model
+ * here that carries a token, and it never appears in a response.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationAccept".
+ */
+export interface InvitationAccept {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{32,128}$`
+   */
+  token: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationList".
+ */
+export interface InvitationList {
+  /**
+   * @maxItems 500
+   */
+  invitations?: Invitation[];
+}
+/**
+ * What `accept` answers: the final state and where to continue for credential setup. Keycloak
+ * owns the password/MFA step; `continue_url` is that location, or null when the client decides.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationAccepted".
+ */
+export interface InvitationAccepted {
+  state: InvitationState;
+  continue_url?: string | null;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema

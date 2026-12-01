@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:invitations/invitation_list:0.1.0",
+  "$defs": {
+    "Invitation": {
+      "description": "An invitation as the admin sees it. The ETag header carries `row_version`.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "email": {
+          "title": "Email",
+          "type": "string"
+        },
+        "roles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Roles",
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/InvitationState"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "last_sent_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Sent At"
+        },
+        "resend_count": {
+          "minimum": 0,
+          "title": "Resend Count",
+          "type": "integer"
+        },
+        "accepted_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Accepted At"
+        },
+        "row_version": {
+          "minimum": 0,
+          "title": "Row Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "roles",
+        "state",
+        "created_at",
+        "expires_at",
+        "last_sent_at",
+        "resend_count",
+        "accepted_at",
+        "row_version"
+      ],
+      "title": "Invitation",
+      "type": "object"
+    },
+    "InvitationState": {
+      "enum": [
+        "PENDING",
+        "ACCEPTED",
+        "EXPIRED",
+        "REVOKED"
+      ],
+      "title": "InvitationState",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "invitations": {
+      "items": {
+        "$ref": "#/$defs/Invitation"
+      },
+      "maxItems": 500,
+      "title": "Invitations",
+      "type": "array"
+    }
+  },
+  "title": "InvitationList",
+  "type": "object"
+}
