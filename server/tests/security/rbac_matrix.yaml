@@ -411,6 +411,12 @@ routes:
   # ---- admin Observability (#1244): the caller's tenant's usage and the platform's signals -----
   observability_api_v1_admin_observability_get:
     request: {method: GET, path: /api/v1/admin/observability}
+  # ---- admin Evals (#1245): the caller's tenant's test results ---------------------------------
+  list_evals_api_v1_admin_evals_get:
+    request: {method: GET, path: /api/v1/admin/evals}
+  # ---- admin Model Switching (#1243): platform data, the same for every tenant's admin ---------
+  list_models_api_v1_admin_models_get:
+    request: {method: GET, path: /api/v1/admin/models}
     expect: *tenant_admin_list
 
   # ---- tenant SRIM runtime defaults (E9.1b): the tenant's own row, so another tenant's admin
@@ -451,6 +457,19 @@ routes:
       path: /api/v1/admin/settings
       headers: {if-match: '"0"'}
       json: {rows: [{id: row-1, setting_id: SET-01, setting: Instance name, value: Acme}]}
+    expect: *tenant_admin_list
+
+  # ---- admin License & Payments (#1246): the tenant's own table, like System Settings ----------
+  get_licenses_api_v1_admin_licenses_get:
+    request: {method: GET, path: /api/v1/admin/licenses}
+    expect: *tenant_admin_list
+
+  put_licenses_api_v1_admin_licenses_put:
+    request:
+      method: PUT
+      path: /api/v1/admin/licenses
+      headers: {if-match: '"0"'}
+      json: {rows: [{id: row-1, license_id: LIC-01, plan: Team, seats: "5"}]}
     expect: *tenant_admin_list
 
   # ---- runtime registry -------------------------------------------------------------------

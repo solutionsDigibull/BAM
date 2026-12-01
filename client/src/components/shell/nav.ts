@@ -5,10 +5,13 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/settings", label: "Settings" }, // System Settings (#1235)
   { href: "/admin/users", label: "Users & Roles" },
   { href: "/admin/observability", label: "Observability" }, // #1244
+  { href: "/admin/evals", label: "Evals" }, // #1245
+  { href: "/admin/models", label: "Models" }, // Model Switching (#1243)
   { href: "/admin/registry", label: "Registry" },
   { href: "/admin/integrations", label: "Tool Setup" }, // Tool Setup & Integrations (#1242)
   { href: "/admin/srim-defaults", label: "SRIM defaults" },
   { href: "/admin/token-caps", label: "Token caps" },
+  { href: "/admin/licenses", label: "Licenses" }, // License & Payments (#1246)
 ];
 
 // Admin Masters mode (#869): its own sidebar. Projects is the project list, Tenant masters the tenant-level masters.

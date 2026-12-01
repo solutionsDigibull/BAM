@@ -16,6 +16,7 @@ from fixtures import fixture_path
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel
 from sbam_contracts import (
+    admin_licenses,
     admin_settings,
     audit,
     budget,
@@ -24,6 +25,7 @@ from sbam_contracts import (
     code_view,
     connections,
     documents,
+    evals,
     exports,
     harness,
     held_patch,
@@ -35,6 +37,7 @@ from sbam_contracts import (
     isatvon_workbench,
     knowledge,
     llm_cache,
+    llm_slots,
     llm_usage,
     manifest,
     manifest_api,
@@ -253,6 +256,7 @@ def test_e1_2_registry_covers_every_module_schema() -> None:
     from_modules = {
         f"{folder}/{stem}"
         for folder, module in (
+            ("admin_licenses", admin_licenses),
             ("admin_settings", admin_settings),
             ("audit", audit),
             ("budget", budget),
@@ -261,6 +265,7 @@ def test_e1_2_registry_covers_every_module_schema() -> None:
             ("build", schema_sql),
             ("code", code_view),
             ("documents", documents),
+            ("evals", evals),
             ("identity", identity),
             ("invitations", invitations),
             ("isatvon", isatvon14),
@@ -289,6 +294,7 @@ def test_e1_2_registry_covers_every_module_schema() -> None:
             ("promptfoo", harness),
             ("held_patch", held_patch),
             ("llm_cache", llm_cache),
+            ("llm_slots", llm_slots),
             ("llm_usage", llm_usage),
             ("preflight", preflight),
             ("repo", repo_catalog),
