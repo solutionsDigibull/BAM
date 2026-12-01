@@ -90,3 +90,17 @@ def test_719_t09_the_realm_file_is_not_changed_by_the_theme() -> None:
     # the seed locally and through the realm settings in staging and production
     realm = (COMPOSE / "keycloak" / "realm-bullm.json").read_text(encoding="utf-8")
     assert "loginTheme" not in realm
+
+
+def test_1282_the_sign_in_password_input_is_required_and_only_field_ftl_is_overridden() -> None:
+    # keycloak.v2's field.password puts `required` only on the label (an asterisk), never on the
+    # <input>; the copied field.ftl adds it for the sign-in password (combined and two-step pages)
+    field = (THEME / "field.ftl").read_text(encoding="utf-8")
+    start = field.index("<#macro password")
+    password = field[start : field.index("</#macro>", start)]
+    (line,) = [x for x in password.splitlines() if 'type="password"' in x]
+    assert '<#if required || autocomplete == "current-password">required</#if>' in line
+    assert 'autocomplete="${autocomplete}"' in line
+    # the login pages themselves stay keycloak.v2's own
+    assert not (THEME / "login.ftl").exists()
+    assert not (THEME / "login-password.ftl").exists()

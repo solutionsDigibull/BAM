@@ -699,7 +699,8 @@ export function SowScreen({
           </Card>
         </Col>
         <Col xs={24} lg={8}>
-          <Card size="small">
+          {/* Sticky: a citation clicked deep in a long SOW opens beside it, not at the top of the page. */}
+          <Card size="small" style={{ position: "sticky", top: 16 }}>
             <Tabs
               activeKey={tab}
               onChange={setTab}

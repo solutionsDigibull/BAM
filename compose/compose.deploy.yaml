@@ -18,7 +18,7 @@
 #     port. The two ops UIs that need one (Temporal UI, Keycloak) bind to ${SBAM_OPS_BIND}, the VM's Netbird
 #     address (TD §20.5). The Keycloak admin console is therefore never routed by the proxy.
 #   - Keycloak runs `start` (production mode) behind the proxy; the web app and API use the public URLs.
-#   - the dev tools of compose.override.yaml (source mounts, seed jobs, mailpit) are absent.
+#   - the dev tools of compose.override.yaml (source mounts, seed jobs) are absent.
 
 x-secrets-wrapper: &wrapper-mount ./secrets/with-secrets.sh:/sbam/with-secrets.sh:ro
 x-wrapper: &wrapper ["/bin/sh", "/sbam/with-secrets.sh"]

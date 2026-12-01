@@ -1,380 +1,471 @@
 "use client";
 
-// Layout follows the UI team's admin reference (docs/reference/ui/README.md, "Shared patterns"), like
-// Admin Projects: title + description with the primary action on the right, tabs with count badges,
-// search + "n of m rows", a bordered grid with small upper-case headers, and a footer line.
+// Admin · User Management (#1237): the UI team's wireframe table (BuLLM Admin, User Management) on BAM's real users
+// API. Role and Status are edited in the grid, listed in "Apply N changes" (old → new) and sent one PATCH per user with
+// If-Match; the last-admin and self rules refuse before sending, and the API refuses too. Right-click: Add row invites
+// a user (Keycloak e-mail), Delete row deactivates or reactivates one. ▸ by a User ID opens Profile and Activity.
 
-import { PlusOutlined, StopOutlined, UndoOutlined, UserSwitchOutlined } from "@ant-design/icons";
-import { useCustom, useList } from "@refinedev/core";
+import { useCustom, useCustomMutation, useList } from "@refinedev/core";
+import type { CellEditRequestEvent, ColDef, ICellRendererParams } from "ag-grid-community";
+import { AgGridReact } from "ag-grid-react";
+import { useCallback, useMemo, useState } from "react";
+
 import {
-  App,
-  Button,
-  ConfigProvider,
-  Flex,
-  Input,
-  Space,
-  Table,
-  Tabs,
-  Tag,
-  Tooltip,
-  Typography,
-} from "antd";
-import dayjs from "dayjs";
-import { useMemo, useState } from "react";
-
+  ContextMenu,
+  Drawer,
+  HEADER_HEIGHT,
+  Notice,
+  PreviewDialog,
+  ROW_HEIGHT,
+  SaveBar,
+  SheetFooter,
+  SheetSearch,
+  StatusChip,
+  menuAt,
+  rowMatches,
+  searchWords,
+  sheetDark,
+  sheetLight,
+  stamp,
+  type MenuAt,
+  type SheetRow,
+} from "@/components/admin-sheet";
+import { useAdminTheme } from "@/components/shell/admin-theme";
 import { PageHead } from "@/components/shell/page-head";
-import {
-  ApiErrorState,
-  CountBadge,
-  EmptyState,
-  GRID_STYLE,
-  GRID_THEME,
-  head,
-  LoadingState,
-  Meta,
-  StatusPill,
-  type Tone,
-} from "@/components/ui-kit";
-import type { Me, TenantUser, UserStatus } from "@/contracts";
+import { ApiErrorState, LoadingState } from "@/components/ui-kit";
+import type { AuditEntry, Me, TenantUser } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
+
+import { SortFilter } from "../masters/sort-filter";
 
 import { DeactivateDialog } from "./deactivate-dialog";
 import { InviteDialog } from "./invite-dialog";
-import { RolesDialog } from "./roles-dialog";
 import {
-  EMPTY_MESSAGE,
-  LAST_ADMIN_MESSAGE,
   PAGE_SIZE,
-  SELF_DEACTIVATE_MESSAGE,
   USERS,
+  ifMatch,
   isActiveAdmin,
-  roleLabel,
+  problemCode,
   userLabel,
+  userPath,
 } from "./user-api";
+import {
+  COLUMNS,
+  HEADERS,
+  NOUN,
+  ROLE_OPTIONS,
+  SECTION,
+  SUMMARY,
+  cells,
+  changes,
+  patchOf,
+  refusal,
+  rolesOf,
+  statusOptions,
+  type ColumnKey,
+  type Edit,
+} from "./users-sheet";
 
-type Tab = "ALL" | UserStatus;
-const TABS: { key: Tab; label: string }[] = [
-  { key: "ALL", label: "All users" },
-  { key: "ACTIVE", label: "Active" },
-  { key: "INVITED", label: "Invited" },
-  { key: "DEACTIVATED", label: "Deactivated" },
-];
-const STATUS_TONE: Record<UserStatus, Tone> = {
-  ACTIVE: "ok",
-  INVITED: "warn",
-  DEACTIVATED: "muted",
-};
+type Row = { user: TenantUser; cells: Record<ColumnKey, string> };
+type Toast = { text: string; error?: boolean };
+const TABS = ["Profile", "Activity"];
 
-type Action = { kind: "roles" | "active"; user: TenantUser };
+function IdCell(p: ICellRendererParams<Row, string> & { onOpen: (u: TenantUser) => void }) {
+  if (!p.data) return null;
+  const u = p.data.user;
+  return (
+    <span>
+      <button
+        type="button"
+        className="row-open"
+        aria-label={`Details for ${userLabel(u)}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          p.onOpen(u);
+        }}
+      >
+        ▸
+      </button>
+      {p.value}
+    </span>
+  );
+}
+
+const StatusCell = (p: ICellRendererParams<Row, string>) => <StatusChip value={p.value} />;
 
 export function UsersScreen() {
-  const { message } = App.useApp();
-  const [tab, setTab] = useState<Tab>("ALL");
+  const isDark = useAdminTheme() === "dark";
   const [search, setSearch] = useState("");
-  const [inviting, setInviting] = useState(false);
-  const [action, setAction] = useState<Action | null>(null);
-  // Cursor pages of 100, oldest first. ponytail: Previous/Next over a cursor stack; tabs and search
-  // work on the page shown, which is the whole tenant until it has more than 100 users.
   const [cursors, setCursors] = useState<string[]>([]);
+  const [edits, setEdits] = useState<Map<string, Edit>>(new Map());
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [inviting, setInviting] = useState(false);
+  const [toggling, setToggling] = useState<TenantUser | null>(null);
+  const [detail, setDetail] = useState<{ user: TenantUser; tab: string } | null>(null);
+  const { mutateAsync } = useCustomMutation<TenantUser, ApiError>();
 
+  // Cursor pages of 100, oldest first; search works on the page shown (the whole tenant up to 100 users).
   const { result, query } = useList<TenantUser, ApiError>({
     resource: USERS,
     pagination: { mode: "server", pageSize: PAGE_SIZE },
     meta: { cursor: cursors.at(-1) },
   });
-  // The last-admin guard needs the tenant-wide count, not just this page's.
   const admins = useCustom<{ items: TenantUser[] }, ApiError>({
     url: USERS,
     method: "get",
     config: { query: { role: "sbam-admin", active: "true", limit: "2" } },
   });
-  // Who is signed in (#1135): their own row can't be deactivated. The API refuses it too (409).
   const me = useCustom<Me, ApiError>({ url: "me", method: "get", errorNotification: false });
   const myId = me.result.data?.user?.id;
+  const workspace = me.result.data?.tenant?.name ?? "";
   const users = useMemo(() => result.data ?? [], [result.data]);
   const nextCursor = query.data?.cursor?.next as string | undefined;
-  // Filtered again here, so the guard holds even if the API ignored the query.
   const soleAdmin = (admins.result.data?.items ?? []).filter(isActiveAdmin).length <= 1;
-  const isLastAdmin = (u: TenantUser) => isActiveAdmin(u) && soleAdmin;
 
+  const rows = useMemo<Row[]>(
+    () => users.map((u) => ({ user: u, cells: cells(u, workspace, edits.get(u.id)) })),
+    [users, workspace, edits],
+  );
+  const sheetRows = useMemo<SheetRow[]>(
+    () => rows.map((r) => ({ id: r.user.id, values: COLUMNS.map((c) => r.cells[c.key]) })),
+    [rows],
+  );
+  const words = searchWords(search);
+  const filtered = useMemo(() => {
+    const w = searchWords(search);
+    return w.length ? rows.filter((_, i) => rowMatches(sheetRows[i]!, w)) : rows;
+  }, [rows, sheetRows, search]);
+  const pending = useMemo(() => changes(users, edits, workspace), [users, edits, workspace]);
+  const notify = useCallback((text: string, error?: boolean) => setToast({ text, error }), []);
+  const closeToast = useCallback(() => setToast(null), []);
   const refresh = () => {
     void query.refetch();
     void admins.query.refetch();
   };
 
-  const counts = useMemo(() => {
-    const by = (s: UserStatus) => users.filter((u) => u.status === s).length;
-    return {
-      ALL: users.length,
-      ACTIVE: by("ACTIVE"),
-      INVITED: by("INVITED"),
-      DEACTIVATED: by("DEACTIVATED"),
-    };
-  }, [users]);
-  const rows = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return users
-      .filter((u) => tab === "ALL" || u.status === tab)
-      .filter(
-        (u) =>
-          !needle ||
-          (u.email ?? "").toLowerCase().includes(needle) ||
-          (u.display_name ?? "").toLowerCase().includes(needle),
-      );
-  }, [users, tab, search]);
-
-  const inviteButton = (
-    <Button type="primary" icon={<PlusOutlined />} onClick={() => setInviting(true)}>
-      Invite user
-    </Button>
+  const openDetail = useCallback((u: TenantUser) => setDetail({ user: u, tab: "Profile" }), []);
+  const columns = useMemo<ColDef<Row>[]>(
+    () =>
+      COLUMNS.map((c, i) => ({
+        colId: c.key,
+        headerName: c.header,
+        headerTooltip: c.description,
+        valueGetter: (p) => p.data?.cells[c.key] ?? "",
+        editable: c.key === "role" || c.key === "status",
+        cellEditor: "agSelectCellEditor",
+        cellEditorParams:
+          c.key === "role"
+            ? { values: [...ROLE_OPTIONS] }
+            : (p: { data?: Row }) => ({ values: p.data ? statusOptions(p.data.user) : [] }),
+        cellRenderer: c.key === "id" ? IdCell : c.key === "status" ? StatusCell : undefined,
+        cellRendererParams: c.key === "id" ? { onOpen: openDetail } : undefined,
+        tooltipValueGetter: (p) => p.data?.cells[c.key] ?? "",
+        filter: SortFilter,
+        sortable: false,
+        resizable: true,
+        suppressMovable: true,
+        wrapText: true,
+        autoHeight: true,
+        minWidth: c.key === "email" ? 220 : 130,
+        flex: c.key === "email" || c.key === "name" ? 2 : 1,
+        pinned: i === 0 ? ("left" as const) : undefined,
+      })),
+    [openDetail],
   );
 
-  const actions = (u: TenantUser) => {
-    const last = isLastAdmin(u);
-    const deactivated = u.status === "DEACTIVATED";
-    const self = u.id === myId;
-    const blocked = !deactivated && (self || last);
-    return (
-      <Flex gap={2} justify="flex-end">
-        <Button
-          size="small"
-          type="text"
-          icon={<UserSwitchOutlined />}
-          aria-label={`Change roles of ${userLabel(u)}`}
-          onClick={() => setAction({ kind: "roles", user: u })}
-        >
-          Roles
-        </Button>
-        <Tooltip
-          title={blocked ? (self ? SELF_DEACTIVATE_MESSAGE : `${LAST_ADMIN_MESSAGE}.`) : undefined}
-        >
-          {/* A disabled button gets no mouse events in browsers: the span carries the hover for the tooltip. */}
-          <span style={{ display: "inline-block" }}>
-            <Button
-              size="small"
-              type="text"
-              danger={!deactivated}
-              disabled={blocked}
-              icon={deactivated ? <UndoOutlined /> : <StopOutlined />}
-              aria-label={`${deactivated ? "Reactivate" : "Deactivate"} ${userLabel(u)}`}
-              onClick={() => setAction({ kind: "active", user: u })}
-            >
-              {deactivated ? "Reactivate" : "Deactivate"}
-            </Button>
-          </span>
-        </Tooltip>
-      </Flex>
-    );
+  if (query.isLoading) return <LoadingState />;
+  if (query.error && !users.length)
+    return <ApiErrorState error={query.error} onRetry={() => query.refetch()} />;
+
+  const edit = (e: CellEditRequestEvent<Row>) => {
+    if (!e.data) return;
+    const u = e.data.user;
+    const text = String(e.newValue ?? "");
+    const next: Edit = { ...edits.get(u.id) };
+    if (e.colDef.colId === "role") next.roles = rolesOf(text);
+    else next.active = text !== "Deactivated";
+    const why = refusal(u, next, { myId, soleAdmin });
+    if (why) return notify(`${userLabel(u)}: ${why}`, true);
+    setEdits((m) => {
+      const out = new Map(m);
+      if (patchOf(u, next)) out.set(u.id, next);
+      else out.delete(u.id);
+      return out;
+    });
   };
-
-  const grid = (
-    <>
-      <Flex justify="space-between" align="center" wrap gap={12} style={{ margin: "16px 0" }}>
-        <Input
-          allowClear
-          placeholder="Search by name or email..."
-          aria-label="Search users"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ width: 340, maxWidth: "100%" }}
-        />
-        <Meta>
-          {rows.length} of {counts[tab]} rows
-        </Meta>
-      </Flex>
-      <ConfigProvider theme={GRID_THEME}>
-        <Table<TenantUser>
-          rowKey="id"
-          bordered={false}
-          dataSource={rows}
-          pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false}
-          scroll={{ x: 900 }}
-          style={GRID_STYLE}
-          locale={{
-            emptyText: (
-              <EmptyState message={search ? "No users match your search." : "No users here."} />
-            ),
-          }}
-          columns={[
-            {
-              title: head("User"),
-              key: "user",
-              render: (_, u) => (
-                // Plain text nodes only: names and emails can't inject markup (E2.6-T07).
-                <Flex vertical style={{ maxWidth: 340 }}>
-                  <Typography.Text strong ellipsis={{ tooltip: u.display_name ?? undefined }}>
-                    {u.display_name || "—"}
-                  </Typography.Text>
-                  <Typography.Text
-                    type="secondary"
-                    style={{ fontSize: 12 }}
-                    ellipsis={{ tooltip: u.email ?? undefined }}
-                  >
-                    {u.email ?? "—"}
-                  </Typography.Text>
-                </Flex>
-              ),
-            },
-            {
-              title: head("Roles"),
-              key: "roles",
-              width: 200,
-              render: (_, u) => (
-                <Space size={4} wrap data-testid={`roles-${u.id}`}>
-                  {u.portal_roles.map((r) => (
-                    <Tag key={r} color={r === "sbam-admin" ? "blue" : "cyan"}>
-                      {roleLabel(r)}
-                    </Tag>
-                  ))}
-                </Space>
-              ),
-            },
-            {
-              title: head("Status"),
-              key: "status",
-              width: 140,
-              render: (_, u) => (
-                <StatusPill tone={STATUS_TONE[u.status]} status={u.status}>
-                  {u.status.charAt(0) + u.status.slice(1).toLowerCase()}
-                </StatusPill>
-              ),
-            },
-            {
-              title: head("Last login"),
-              key: "last_login",
-              width: 170,
-              render: (_, u) =>
-                u.last_login_at ? (
-                  <Tooltip title={dayjs(u.last_login_at).format("YYYY-MM-DD HH:mm:ss")}>
-                    <Meta>{dayjs(u.last_login_at).format("D MMM YYYY, HH:mm")}</Meta>
-                  </Tooltip>
-                ) : (
-                  <Meta>Never</Meta>
-                ),
-            },
-            {
-              title: head("Actions"),
-              key: "actions",
-              width: 230,
-              align: "right",
-              // #1137: the table scrolls sideways below 900 px; the actions stay in view at the right edge.
-              fixed: "right",
-              render: (_, u) => actions(u),
-            },
-          ]}
-        />
-      </ConfigProvider>
-      <Flex justify="space-between" wrap gap={8} style={{ marginTop: 12 }}>
-        <Meta>Oldest first · invited users become active at their first sign-in</Meta>
-        {(cursors.length > 0 || nextCursor) && (
-          <Space>
-            <Button
-              size="small"
-              disabled={!cursors.length}
-              onClick={() => setCursors((c) => c.slice(0, -1))}
-            >
-              Previous {PAGE_SIZE}
-            </Button>
-            <Button
-              size="small"
-              disabled={!nextCursor}
-              onClick={() => nextCursor && setCursors((c) => [...c, nextCursor])}
-            >
-              Next {PAGE_SIZE}
-            </Button>
-          </Space>
-        )}
-      </Flex>
-    </>
-  );
-
-  let body;
-  if (query.isLoading) body = <LoadingState />;
-  else if (query.isError) body = <ApiErrorState error={query.error} onRetry={refresh} />;
-  else
-    body = (
-      <>
-        {/* Only the signed-in admin so far: the table still shows, with the next step called out. */}
-        {users.length <= 1 && cursors.length === 0 && (
-          <EmptyState message={EMPTY_MESSAGE} action={inviteButton} />
-        )}
-        <Tabs
-          activeKey={tab}
-          destroyOnHidden
-          onChange={(key) => setTab(key as Tab)}
-          items={TABS.map(({ key, label }) => ({
-            key,
-            label: (
-              <span>
-                {label}
-                <CountBadge n={counts[key]} active={tab === key} />
-              </span>
-            ),
-            children: grid,
-          }))}
-        />
-      </>
-    );
+  const apply = async () => {
+    setApplying(true);
+    const failed = new Map<string, Edit>();
+    const reasons: string[] = [];
+    for (const u of users) {
+      const ed = edits.get(u.id);
+      const body = ed && patchOf(u, ed);
+      if (!ed || !body) continue;
+      try {
+        await mutateAsync({
+          url: userPath(u.id),
+          method: "patch",
+          values: body,
+          config: { headers: ifMatch(u) },
+          successNotification: false,
+          errorNotification: false,
+        });
+      } catch (err) {
+        failed.set(u.id, ed);
+        const code = problemCode(err as ApiError);
+        reasons.push(
+          `${userLabel(u)}: ${
+            code === "LAST_ADMIN"
+              ? "at least one active admin is required"
+              : (err as ApiError).statusCode === 412
+                ? "changed by someone else, reload and try again"
+                : ((err as ApiError).message ?? "not saved")
+          }`,
+        );
+      }
+    }
+    setApplying(false);
+    setPreview(false);
+    setEdits(failed);
+    refresh();
+    if (reasons.length) notify(`Not saved - ${reasons.join("; ")}`, true);
+    else notify(`${pending.length} change${pending.length > 1 ? "s" : ""} applied.`);
+  };
+  const contextMenu = (e: React.MouseEvent) => {
+    const at = menuAt(e);
+    if (!at) return;
+    e.preventDefault();
+    setMenu(at);
+  };
+  const menuUser = menu?.rowId ? users.find((u) => u.id === menu.rowId) : undefined;
+  const menuBlocked =
+    menuUser && menuUser.status !== "DEACTIVATED"
+      ? refusal(menuUser, { active: false }, { myId, soleAdmin })
+      : null;
 
   return (
-    <PageHead
-      kicker="Admin"
-      title="Users & Roles"
-      hint="Invite admins and FDEs to your tenant, change their roles, or deactivate them"
-      // No count until the list has loaded (#1139): "0 users" while loading was wrong, then jumped.
-      footer={{
-        status:
-          query.isLoading || query.isError
-            ? undefined
-            : `${users.length} ${users.length === 1 ? "user" : "users"}`,
-        action: inviteButton,
-      }}
-    >
-      {body}
-
+    <PageHead kicker="Admin" title={SECTION} hint={SUMMARY}>
+      <div className="adm-sheet" onClick={() => setMenu(null)}>
+        <div className="toolbar">
+          <SheetSearch
+            section={SECTION}
+            headers={HEADERS}
+            rows={sheetRows}
+            query={search}
+            onQuery={setSearch}
+          />
+        </div>
+        <SaveBar
+          count={pending.length}
+          section={SECTION}
+          onSave={() => setPreview(true)}
+          onDiscard={() => setEdits(new Map())}
+        />
+        <div className="tools">
+          <span>
+            {filtered.length} of {rows.length} {NOUN}
+          </span>
+          {(cursors.length > 0 || nextCursor) && (
+            <>
+              <button
+                type="button"
+                className="adm-btn"
+                disabled={!cursors.length}
+                onClick={() => setCursors((c) => c.slice(0, -1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="adm-btn"
+                disabled={!nextCursor}
+                onClick={() => nextCursor && setCursors((c) => [...c, nextCursor])}
+              >
+                Next
+              </button>
+            </>
+          )}
+        </div>
+        <div className="table-note">
+          <span>
+            ✎ Double-click Role or Status to edit · Click ▸ by a User ID for the detail panel
+          </span>
+          <span>{COLUMNS.length} fixed columns</span>
+        </div>
+        <div className="grid" onContextMenu={contextMenu}>
+          <AgGridReact<Row>
+            theme={isDark ? sheetDark : sheetLight}
+            rowData={filtered}
+            columnDefs={columns}
+            getRowId={(p) => p.data.user.id}
+            readOnlyEdit
+            onCellEditRequest={edit}
+            stopEditingWhenCellsLoseFocus
+            rowHeight={ROW_HEIGHT}
+            headerHeight={HEADER_HEIGHT}
+            tooltipShowDelay={300}
+            animateRows={false}
+            defaultColDef={{ suppressMovable: true }}
+            overlayNoRowsTemplate={
+              words.length
+                ? `No matching ${NOUN} - try different words, or clear the search to see everything.`
+                : `No ${NOUN} yet. ${SUMMARY} Right-click the table and choose "Add row" to invite the first one.`
+            }
+          />
+        </div>
+        {menu && (
+          <ContextMenu
+            at={menu}
+            onAdd={() => {
+              setMenu(null);
+              setInviting(true);
+            }}
+            rowItems={
+              menuUser &&
+              (menuBlocked ? (
+                <p>{menuBlocked}</p>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`adm-btn${menuUser.status === "DEACTIVATED" ? "" : " danger"}`}
+                  onClick={() => {
+                    setMenu(null);
+                    setToggling(menuUser);
+                  }}
+                >
+                  {menuUser.status === "DEACTIVATED"
+                    ? "Reactivate user"
+                    : "Delete row (deactivate)"}
+                </button>
+              ))
+            }
+            onClose={() => setMenu(null)}
+          />
+        )}
+        <SheetFooter right="Saved for the whole tenant · Invites and sign-in through Keycloak" />
+        {preview && (
+          <PreviewDialog
+            changes={pending}
+            section={SECTION}
+            busy={applying}
+            onApply={() => void apply()}
+            onCancel={() => setPreview(false)}
+          />
+        )}
+        {detail && (
+          <UserDrawer
+            user={detail.user}
+            workspace={workspace}
+            tab={detail.tab}
+            onTab={(t) => setDetail({ ...detail, tab: t })}
+            onClose={() => setDetail(null)}
+          />
+        )}
+        {toast && <Notice text={toast.text} error={toast.error} onClose={closeToast} />}
+      </div>
       {inviting && (
         <InviteDialog
           onClose={() => setInviting(false)}
           onInvited={(u) => {
             setInviting(false);
             refresh();
-            message.success(`Invite sent to ${u.email}`);
+            notify(`Invite sent to ${u.email}`);
           }}
         />
       )}
-      {action?.kind === "roles" && (
-        <RolesDialog
-          user={action.user}
-          lastAdmin={isLastAdmin(action.user)}
-          onClose={() => setAction(null)}
-          onReload={() => {
-            setAction(null);
-            refresh();
-          }}
-          onSaved={(u) => {
-            setAction(null);
-            refresh();
-            message.success(`Saved roles of ${userLabel(u)}`);
-          }}
-        />
-      )}
-      {action?.kind === "active" && (
+      {toggling && (
         <DeactivateDialog
-          user={action.user}
-          onClose={() => setAction(null)}
+          user={toggling}
+          onClose={() => setToggling(null)}
           onReload={() => {
-            setAction(null);
+            setToggling(null);
             refresh();
           }}
           onSaved={(u) => {
-            setAction(null);
+            setToggling(null);
             refresh();
-            message.success(
-              `${u.status === "DEACTIVATED" ? "Deactivated" : "Reactivated"} ${userLabel(u)}`,
-            );
+            notify(`${u.status === "DEACTIVATED" ? "Deactivated" : "Reactivated"} ${userLabel(u)}`);
           }}
         />
       )}
     </PageHead>
   );
 }
+
+function UserDrawer({
+  user,
+  workspace,
+  tab,
+  onTab,
+  onClose,
+}: {
+  user: TenantUser;
+  workspace: string;
+  tab: string;
+  onTab: (t: string) => void;
+  onClose: () => void;
+}) {
+  const c = cells(user, workspace);
+  const audit = useCustom<{ items: AuditEntry[] }, ApiError>({
+    url: "admin/audit",
+    method: "get",
+    config: { query: { entity_id: user.id, limit: "20" } },
+    queryOptions: { enabled: tab === "Activity" },
+    errorNotification: false,
+  });
+  const acts = audit.result.data?.items ?? [];
+  return (
+    <Drawer
+      title={userLabel(user)}
+      subtitle={`${c.id} · ${c.role}`}
+      tabs={TABS}
+      tab={tab}
+      onTab={onTab}
+      foot="From the users API and the audit log"
+      onClose={onClose}
+    >
+      {tab === "Profile" && (
+        <dl className="profile-list">
+          {COLUMNS.map((col) => (
+            <div key={col.key}>
+              <dt>{col.header}</dt>
+              <dd>{c[col.key] || "(empty)"}</dd>
+            </div>
+          ))}
+          <div>
+            <dt>Invited</dt>
+            <dd>{stamp(user.created_at)}</dd>
+          </div>
+        </dl>
+      )}
+      {tab === "Activity" &&
+        (audit.query.isLoading ? (
+          <p className="drawer-note">Loading…</p>
+        ) : acts.length ? (
+          acts.map((a) => (
+            <div className="drawer-card" key={a.id}>
+              <b>{a.action}</b>
+              <span>
+                {stamp(a.created_at)} · {summary(a.before)} → {summary(a.after)}
+              </span>
+            </div>
+          ))
+        ) : (
+          <p className="drawer-note">
+            No changes recorded for this user yet. Role and status changes appear here.
+          </p>
+        ))}
+    </Drawer>
+  );
+}
+
+const summary = (v: AuditEntry["before"]) =>
+  v
+    ? Object.entries(v)
+        .map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(", ") : String(x)}`)
+        .join(" · ") || "-"
+    : "-";
