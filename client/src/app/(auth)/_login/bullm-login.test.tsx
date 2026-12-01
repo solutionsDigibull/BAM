@@ -34,9 +34,7 @@ describe("the FDE login in the BuLLM look (#719)", () => {
     const { container } = render(<BullmLogin portal="fde" enabled={false} keycloak />);
     const input = screen.getByLabelText("Username or email") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "fde-a1" } });
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Sign in" }).closest("form")!,
-    );
+    fireEvent.submit(screen.getByRole("button", { name: "Sign in" }).closest("form")!);
     expect(input.value).toBe("fde-a1");
     expect(input.name).toBe("username"); // the name the sign-in action reads
     expect(container.querySelector('[aria-invalid="true"]')).toBeNull();
@@ -47,9 +45,7 @@ describe("the FDE login in the BuLLM look (#719)", () => {
     const { container } = render(<BullmLogin portal="fde" enabled={false} keycloak />);
     const input = screen.getByLabelText("Username or email") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "fde-a1@sbam.test" } });
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Sign in" }).closest("form")!,
-    );
+    fireEvent.submit(screen.getByRole("button", { name: "Sign in" }).closest("form")!);
     expect(input.value).toBe("fde-a1@sbam.test");
     expect(container.querySelector('[aria-invalid="true"]')).toBeNull();
     expect(screen.queryByText(/enter a valid/i)).toBeNull();
@@ -181,9 +177,7 @@ describe("a blank username is refused on the card (#1109)", () => {
   afterEach(() => vi.mocked(keycloakSignIn).mockClear());
 
   const submitForm = () =>
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Sign in" }).closest("form")!,
-    );
+    fireEvent.submit(screen.getByRole("button", { name: "Sign in" }).closest("form")!);
 
   const submit = (portal: "fde" | "admin", value: string) => {
     render(<BullmLogin portal={portal} enabled={false} keycloak />);
