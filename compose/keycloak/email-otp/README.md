@@ -10,15 +10,8 @@ docker build -t bam-keycloak-email-otp:local compose/keycloak/email-otp
 
 Supply a dedicated 32-byte random key encoded as 64 hexadecimal characters at `/run/secrets/login_otp_hmac_key`. The Keycloak runtime user must be able to read the file. The identity provisioning API uses a separate key. The authenticator requires a verified email address and realm SMTP configuration.
 
-The following integration rehearsal starts disposable PostgreSQL, Mailpit and Keycloak containers. It uses synthetic credentials on a private Docker network, ephemeral published loopback ports, and a temporary HTTPS certificate. It removes its containers, network and temporary files on exit. Python must provide httpx, PyJWT with cryptography, FastAPI, psycopg and the FastAPI test dependencies, as provided by the server environment.
+The image build runs the provider tests against the pinned Keycloak interfaces. The tested boundaries include code expiry, resend cooldown, replay, email/user/session binding, recipient dispatch limits, and rejection of an unverified inbox.
 
-```sh
-BAM_KEYCLOAK_TEST_IMAGE=bam-keycloak-email-otp:local \
-  bash compose/keycloak/email-otp/verify/run-login-rehearsal.sh "$PWD/server/.venv/bin/python"
-```
+A real disposable Keycloak/PostgreSQL/Mailpit rehearsal has verified browser authorization using PKCE, admin TOTP and signed assurance, tenant claims, and same-browser session recovery. The reusable realm/API integration runner is tracked in issue #1330 and preserved on the local branch 1328-assurance-verification-preserved.
 
-Use an absolute path to the Python interpreter because the script changes its working directory.
-
-The rehearsal upgrades an initialized fixture realm twice and verifies that the second application performs zero writes. Admin login requires password, Email OTP and TOTP and produces a signed ACR 2 token. FDE login requires password and Email OTP and produces signed ACR 1. Both clients disable direct password grants. The tests also exercise invalid email codes, session attempt exhaustion, login recovery, organization tenant claims and a fixture FastAPI endpoint that rechecks PostgreSQL grants and tenant status.
-
-The files under `verify/` are an integration fixture. Production realm rollout, API authorization wiring, profile-specific secret delivery and release publishing require follow-up integration. The existing-realm updater must run during a maintenance window because it binds the verified realm browser flow before changing client assurance requirements.
+Production realm rollout, API authorization wiring, profile-specific secret delivery and release publishing remain separate integration work.
