@@ -21,6 +21,7 @@ import {
   SheetFooter,
   SheetSearch,
   logChanges,
+  useActivityOwner,
   StatusChip,
   menuAt,
   rowMatches,
@@ -120,6 +121,7 @@ export function UsersScreen() {
     config: { query: { role: "sbam-admin", active: "true", limit: "2" } },
   });
   const me = useCustom<Me, ApiError>({ url: "me", method: "get", errorNotification: false });
+  const activityOwner = useActivityOwner();
   const myId = me.result.data?.user?.id;
   const workspace = me.result.data?.tenant?.name ?? "";
   const users = useMemo(() => result.data ?? [], [result.data]);
@@ -232,7 +234,7 @@ export function UsersScreen() {
     setPreview(false);
     // The wireframe's browser-only Activity log (#1253): only what was saved.
     const savedEdits = new Map([...edits].filter(([id]) => !failed.has(id)));
-    logChanges(SECTION, changes(users, savedEdits, workspace));
+    logChanges(activityOwner, SECTION, changes(users, savedEdits, workspace));
     setEdits(failed);
     refresh();
     if (reasons.length) notify(`Not saved - ${reasons.join("; ")}`, true);

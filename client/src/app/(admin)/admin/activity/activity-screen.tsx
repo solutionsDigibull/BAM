@@ -10,16 +10,17 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   ACTIVITY_HEADERS,
-  ACTIVITY_KEY,
   HEADER_HEIGHT,
   ROW_HEIGHT,
   SheetFooter,
   SheetSearch,
+  activityKey,
   loadActivity,
   rowMatches,
   searchWords,
   sheetDark,
   sheetLight,
+  useActivityOwner,
   type ActivityEntry,
 } from "@/components/admin-sheet";
 import { useAdminTheme } from "@/components/shell/admin-theme";
@@ -46,18 +47,19 @@ export function ActivityScreen() {
   const isDark = useAdminTheme() === "dark";
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<ActivityEntry[]>([]);
+  const owner = useActivityOwner();
   // Read after mount (storage is browser-only), and again when another tab logs a change.
   useEffect(() => {
-    const read = () => setRows(loadActivity());
+    const read = () => setRows(loadActivity(owner));
     read();
-    const onStorage = (e: StorageEvent) => e.key === ACTIVITY_KEY && read();
+    const onStorage = (e: StorageEvent) => owner && e.key === activityKey(owner) && read();
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", read);
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", read);
     };
-  }, []);
+  }, [owner]);
   const shown = useMemo(() => {
     const w = searchWords(search);
     return w.length ? rows.filter((r) => rowMatches(r, w)) : rows;

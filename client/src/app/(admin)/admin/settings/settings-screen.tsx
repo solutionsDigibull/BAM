@@ -20,6 +20,7 @@ import {
   SheetFooter,
   SheetSearch,
   logChanges,
+  useActivityOwner,
   StatusChip,
   menuAt,
   sheetDark,
@@ -62,6 +63,7 @@ export function SettingsScreen() {
     id: ID,
   });
   const { mutateAsync, mutation } = useCustomMutation<SystemSettingsView, ApiError>();
+  const activityOwner = useActivityOwner();
   const saved = useMemo(() => view?.rows ?? [], [view]);
   // Pending edits; null = none, so the table shows the server rows (and every reload of them).
   const [edits, setEdits] = useState<SettingRow[] | null>(null);
@@ -147,7 +149,7 @@ export function SettingsScreen() {
         errorNotification: false,
       });
       setPreview(false);
-      logChanges(SECTION, pending); // the wireframe's browser-only Activity log (#1253)
+      logChanges(activityOwner, SECTION, pending); // the wireframe's browser-only Activity log (#1253)
       await query.refetch(); // renews the ETag and the server's Updated dates
       setEdits(null); // the table shows the saved rows again
       setToast({ text: `${pending.length} change${pending.length > 1 ? "s" : ""} applied.` });
