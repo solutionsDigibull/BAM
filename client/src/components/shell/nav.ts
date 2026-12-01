@@ -4,6 +4,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/projects", label: "Projects" },
   { href: "/admin/settings", label: "Settings" }, // System Settings (#1235)
   { href: "/admin/users", label: "Users & Roles" },
+  { href: "/admin/models", label: "Models" }, // Model Switching (#1243)
   { href: "/admin/registry", label: "Registry" },
   { href: "/admin/integrations", label: "Tool Setup" }, // Tool Setup & Integrations (#1242)
   { href: "/admin/srim-defaults", label: "SRIM defaults" },

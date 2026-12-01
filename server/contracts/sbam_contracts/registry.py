@@ -93,6 +93,7 @@ from sbam_contracts.knowledge import (
     KnowledgeVersionList,
 )
 from sbam_contracts.llm_cache import LlmCacheInvalidate, LlmCacheInvalidated
+from sbam_contracts.llm_slots import LlmSlotModel, LlmSlotsView
 from sbam_contracts.llm_usage import LlmUsage, LlmUsageStage
 from sbam_contracts.manifest import (
     Isa14Manifest,
@@ -258,6 +259,8 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("manifest/loop_spec", LoopSpec),
     ("manifest/srim_runtime_defaults", SrimRuntimeDefaults),
     ("manifest/srim_defaults_view", SrimDefaultsView),
+    ("llm_slots/llm_slot_model", LlmSlotModel),
+    ("llm_slots/llm_slots_view", LlmSlotsView),
     ("admin_settings/setting_row", SettingRow),
     ("admin_settings/system_settings", SystemSettings),
     ("admin_settings/system_settings_view", SystemSettingsView),

@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:1fe5f346aeadcf52c767458de6aea950ab36905b3e0b70b6b13653d1aa876a87
+// source-sha256:05dd74a32daddc66832009ddba3c93b89ec2093d7599f2e71493bb95393678ef
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -780,6 +780,8 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  LlmSlotModel?: LlmSlotModel;
+  LlmSlotsView?: LlmSlotsView;
   SettingRow?: SettingRow;
   SystemSettings?: SystemSettings;
   SystemSettingsView?: SystemSettingsView;
@@ -3013,6 +3015,35 @@ export interface SrimDefaultsView {
    * true while the tenant has not set its own values
    */
   is_default: boolean;
+}
+/**
+ * One model of one slot: the primary (the default) or the fallback.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LlmSlotModel".
+ */
+export interface LlmSlotModel {
+  /**
+   * Pattern: `^MDL-\d{2,3}$`
+   */
+  id: string;
+  slot: string;
+  use: string;
+  model: string;
+  provider: string;
+  tier: "Premium" | "Standard";
+  role: "primary" | "fallback";
+  status: "Active" | "Mock";
+}
+/**
+ * `GET /admin/models`: every slot's two models under the current provider mode.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LlmSlotsView".
+ */
+export interface LlmSlotsView {
+  mode: "mock" | "bifrost" | "openai";
+  rows: LlmSlotModel[];
 }
 /**
  * One row of the table. `id` is the row's own key (stable across edits), not "Setting ID".

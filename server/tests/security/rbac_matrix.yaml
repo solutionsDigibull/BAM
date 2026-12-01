@@ -432,6 +432,11 @@ routes:
       <<: *super_admin_only
       super_admin: "422 VALIDATION_ERROR"
 
+  # ---- admin Model Switching (#1243): platform data, the same for every tenant's admin ---------
+  list_models_api_v1_admin_models_get:
+    request: {method: GET, path: /api/v1/admin/models}
+    expect: *tenant_admin_list
+
   # ---- tenant SRIM runtime defaults (E9.1b): the tenant's own row, so another tenant's admin
   # reads and writes ITS OWN values (200), never this tenant's; a tenant-less super-admin has none --
   get_srim_defaults_api_v1_admin_srim_defaults_get:
