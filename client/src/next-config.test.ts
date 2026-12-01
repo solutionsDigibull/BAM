@@ -7,6 +7,15 @@ describe("the dev server configuration (#719)", () => {
     expect(config.experimental?.turbopackFileSystemCacheForDev).toBe(false);
   });
 
+  test("optimizePackageImports lists the heavy barrels", () => {
+    expect(config.experimental?.optimizePackageImports).toEqual([
+      "@tabler/icons-react",
+      "@xyflow/react",
+      "ag-grid-react",
+      "@tiptap/react",
+    ]);
+  });
+
   test("test_719_the_production_build_keeps_its_standalone_output_and_hidden_powered_by_header", () => {
     expect(config.output).toBe("standalone");
     expect(config.poweredByHeader).toBe(false);

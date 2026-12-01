@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:1d7378827a148a4f79c128488d085c4d4ab3750941a079f656aea69095654d91
+// source-sha256:1fe5f346aeadcf52c767458de6aea950ab36905b3e0b70b6b13653d1aa876a87
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -389,6 +389,11 @@ export type TenantStatus = "ACTIVE" | "SUSPENDED";
 export type UserStatus = "INVITED" | "ACTIVE" | "DEACTIVATED";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationState".
+ */
+export type InvitationState = "PENDING" | "ACCEPTED" | "EXPIRED" | "REVOKED";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ProjectStatus".
  */
 export type ProjectStatus = "ACTIVE" | "ARCHIVED";
@@ -397,6 +402,11 @@ export type ProjectStatus = "ACTIVE" | "ARCHIVED";
  * via the `definition` "IsatvonKey".
  */
 export type IsatvonKey = "I" | "S" | "A" | "T" | "V" | "O" | "N";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AssistantRole".
+ */
+export type AssistantRole = "user" | "assistant";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "PipelineStepStatus".
@@ -811,11 +821,18 @@ export interface SbamContracts {
   TenantUser?: TenantUser;
   TenantCreate?: TenantCreate;
   TenantPatch?: TenantPatch;
+  Invitation?: Invitation;
+  InvitationCreate?: InvitationCreate;
+  InvitationAccept?: InvitationAccept;
+  InvitationList?: InvitationList;
+  InvitationAccepted?: InvitationAccepted;
   Project?: Project;
   ProjectCreate?: ProjectCreate;
   ProjectPatch?: ProjectPatch;
   ProjectGoalPut?: ProjectGoalPut;
   ProjectGoalOut?: ProjectGoalOut;
+  AssistantThreadPut?: AssistantThreadPut;
+  AssistantThread?: AssistantThread;
   ProjectMembersPut?: ProjectMembersPut;
   ProjectMembers?: ProjectMembers;
   PipelineTimeline?: PipelineTimeline;
@@ -4013,6 +4030,68 @@ export interface TenantPatch {
   status: TenantStatus;
 }
 /**
+ * An invitation as the admin sees it. The ETag header carries `row_version`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Invitation".
+ */
+export interface Invitation {
+  id: string;
+  email: string;
+  roles: string[];
+  state: InvitationState;
+  created_at: string;
+  expires_at: string;
+  last_sent_at: string | null;
+  resend_count: number;
+  accepted_at: string | null;
+  row_version: number;
+}
+/**
+ * `POST .../invitations`: invite `email` into the caller's tenant with `roles`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationCreate".
+ */
+export interface InvitationCreate {
+  email: string;
+  roles: ("sbam-admin" | "sbam-fde")[];
+}
+/**
+ * `POST .../invitations/accept`: the raw token from the email link. Write-only — the only model
+ * here that carries a token, and it never appears in a response.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationAccept".
+ */
+export interface InvitationAccept {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{32,128}$`
+   */
+  token: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationList".
+ */
+export interface InvitationList {
+  /**
+   * @maxItems 500
+   */
+  invitations?: Invitation[];
+}
+/**
+ * What `accept` answers: the final state and where to continue for credential setup. Keycloak
+ * owns the password/MFA step; `continue_url` is that location, or null when the client decides.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationAccepted".
+ */
+export interface InvitationAccepted {
+  state: InvitationState;
+  continue_url?: string | null;
+}
+/**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "Project".
  */
@@ -4089,6 +4168,46 @@ export interface GoalIsatvonSection {
   key: IsatvonKey;
   label: string;
   text: string;
+}
+/**
+ * `PUT /projects/{id}/assistant-thread` with `If-Match`: the whole thread, oldest first. An
+ * empty list clears it.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AssistantThreadPut".
+ */
+export interface AssistantThreadPut {
+  /**
+   * @maxItems 500
+   */
+  messages: AssistantMessage[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AssistantMessage".
+ */
+export interface AssistantMessage {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,64}$`
+   */
+  id: string;
+  role: AssistantRole;
+  /**
+   * Pattern: `^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$`
+   */
+  text: string;
+  created_at?: string | null;
+}
+/**
+ * `GET` / `PUT /projects/{id}/assistant-thread`: the caller's own thread for the project
+ * (empty before the first save). The ETag is the thread's version, `"0"` before the first save.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AssistantThread".
+ */
+export interface AssistantThread {
+  project_id: string;
+  messages: AssistantMessage[];
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema

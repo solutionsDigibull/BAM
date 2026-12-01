@@ -65,6 +65,13 @@ from sbam_contracts.identity import (
     UserInvite,
     UserPatch,
 )
+from sbam_contracts.invitations import (
+    Invitation,
+    InvitationAccept,
+    InvitationAccepted,
+    InvitationCreate,
+    InvitationList,
+)
 from sbam_contracts.isatvon14 import Agent, RuleViolation, SubSkill
 from sbam_contracts.isatvon_grid import IsatvonSchemaResponse
 from sbam_contracts.isatvon_macros import MacroExtraction, MacroSkillOut, SubSkillExtraction
@@ -143,6 +150,8 @@ from sbam_contracts.okf import (
 )
 from sbam_contracts.preflight import Preflight, PreflightCheck
 from sbam_contracts.projects import (
+    AssistantThread,
+    AssistantThreadPut,
     PipelineTimeline,
     Project,
     ProjectCreate,
@@ -290,11 +299,18 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("identity/tenant_user", TenantUser),
     ("identity/tenant_create", TenantCreate),
     ("identity/tenant_patch", TenantPatch),
+    ("invitations/invitation", Invitation),
+    ("invitations/invitation_create", InvitationCreate),
+    ("invitations/invitation_accept", InvitationAccept),
+    ("invitations/invitation_list", InvitationList),
+    ("invitations/invitation_accepted", InvitationAccepted),
     ("projects/project", Project),
     ("projects/project_create", ProjectCreate),
     ("projects/project_patch", ProjectPatch),
     ("projects/project_goal_put", ProjectGoalPut),
     ("projects/project_goal", ProjectGoalOut),
+    ("projects/assistant_thread_put", AssistantThreadPut),
+    ("projects/assistant_thread", AssistantThread),
     ("projects/project_members_put", ProjectMembersPut),
     ("projects/project_members", ProjectMembers),
     ("projects/pipeline_timeline", PipelineTimeline),

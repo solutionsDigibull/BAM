@@ -1,33 +1,42 @@
 "use client";
 
-// Admin · System Settings (#1235): the UI team's wireframe table, saved for the whole tenant through the API
-// instead of browser storage. Seven fixed columns with a field-guide tooltip on each header, search, double-click
-// to edit, right-click to add or delete rows, a save bar and an "Apply N changes" dialog that lists old → new.
-// Nothing is stored until Apply; Discard drops every pending change. Values are stored and shown, never acted on.
+// Admin · System Settings (#1235): the UI team's wireframe table, saved for the whole tenant through the API instead
+// of browser storage. Built on the shared admin sheet kit (#1237), so it looks exactly like the wireframe: field-guide
+// header tooltips, the search panel, double-click to edit, right-click to add or delete rows, a save bar and an
+// "Apply N changes" dialog that lists old → new. Nothing is stored until Apply; Discard drops every pending change.
 
 import { useCustomMutation, useOne } from "@refinedev/core";
-import {
-  AllCommunityModule,
-  ModuleRegistry,
-  colorSchemeDark,
-  themeQuartz,
-  type CellEditRequestEvent,
-  type ColDef,
-} from "ag-grid-community";
+import type { CellEditRequestEvent, ColDef, ICellRendererParams } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
-import { Button, Flex, Input, InputNumber, Modal, Typography, message } from "antd";
-import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useMemo, useState } from "react";
 
+import {
+  ContextMenu,
+  HEADER_HEIGHT,
+  Notice,
+  PreviewDialog,
+  ROW_HEIGHT,
+  SaveBar,
+  SheetFooter,
+  SheetSearch,
+  StatusChip,
+  menuAt,
+  sheetDark,
+  sheetLight,
+  type MenuAt,
+  type SheetRow,
+} from "@/components/admin-sheet";
 import { useAdminTheme } from "@/components/shell/admin-theme";
 import { PageHead } from "@/components/shell/page-head";
 import { ApiErrorState, Banner, LoadingState } from "@/components/ui-kit";
 import type { SettingRow, SystemSettingsView } from "@/contracts";
 import { ifMatch, type ApiError } from "@/providers/data-provider";
 
+import { SortFilter } from "../masters/sort-filter";
+
 import {
   COLUMNS,
   ID,
-  MAX_ADD,
   MAX_ROWS,
   NOUN,
   PATH,
@@ -40,38 +49,13 @@ import {
   newRow,
   type Field,
 } from "./settings-api";
-import "./settings.css";
 
-ModuleRegistry.registerModules([AllCommunityModule]);
-
-const BASE = {
-  fontSize: 13,
-  headerFontSize: 12,
-  headerFontWeight: 600,
-  rowVerticalPaddingScale: 1.2,
-};
-const light = themeQuartz.withParams({
-  ...BASE,
-  accentColor: "#006c99",
-  backgroundColor: "#ffffff",
-  headerBackgroundColor: "#f5f8fd",
-  borderColor: "#dce3ee",
-});
-const dark = themeQuartz.withPart(colorSchemeDark).withParams({
-  ...BASE,
-  accentColor: "#5b83f2",
-  backgroundColor: "#101e32",
-  foregroundColor: "#e6edf7",
-  headerBackgroundColor: "#142540",
-  chromeBackgroundColor: "#142540",
-  borderColor: "#22395c",
-});
-
-type Menu = { x: number; y: number; row?: SettingRow; header?: boolean };
+const HEADERS = COLUMNS.map((c) => c.header);
+const StatusCell = (p: ICellRendererParams<SettingRow, string>) => <StatusChip value={p.value} />;
+type Toast = { text: string; error?: boolean };
 
 export function SettingsScreen() {
   const isDark = useAdminTheme() === "dark";
-  const [messages, holder] = message.useMessage();
   const { result: view, query } = useOne<SystemSettingsView, ApiError>({
     resource: RESOURCE,
     id: ID,
@@ -82,15 +66,19 @@ export function SettingsScreen() {
   const [edits, setEdits] = useState<SettingRow[] | null>(null);
   const draft = edits ?? saved;
   const [search, setSearch] = useState("");
-  const [menu, setMenu] = useState<Menu | null>(null);
-  const [addCount, setAddCount] = useState(1);
+  const [menu, setMenu] = useState<MenuAt | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [preview, setPreview] = useState(false);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
-  const grid = useRef<AgGridReact<SettingRow>>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
 
   const pending = useMemo(() => changes(saved, draft), [saved, draft]);
   const shown = useMemo(() => draft.filter((r) => matches(r, search)), [draft, search]);
+  const sheetRows = useMemo<SheetRow[]>(
+    () => draft.map((r) => ({ id: r.id, values: COLUMNS.map((c) => r[c.field] ?? "") })),
+    [draft],
+  );
 
   const columns = useMemo<ColDef<SettingRow>[]>(
     () =>
@@ -102,14 +90,16 @@ export function SettingsScreen() {
         editable: c.editable,
         cellEditor: "agLargeTextCellEditor",
         cellEditorPopup: true,
-        cellEditorParams: { maxLength: c.field === "value" ? 2000 : 200, rows: 6, cols: 40 },
+        cellEditorParams: { maxLength: c.field === "value" ? 2000 : 200, rows: 8, cols: 45 },
+        cellRenderer: c.field === "status" ? StatusCell : undefined,
         tooltipField: c.field,
+        filter: SortFilter,
         wrapText: true,
         autoHeight: true,
         sortable: false,
         resizable: true,
         suppressMovable: true,
-        minWidth: i === 0 ? 120 : 110,
+        minWidth: i === 0 ? 130 : 120,
         flex: c.field === "value" || c.field === "setting" ? 2 : 1,
         pinned: i === 0 ? ("left" as const) : undefined,
       })),
@@ -130,19 +120,18 @@ export function SettingsScreen() {
   };
   const add = (n: number) => {
     setMenu(null);
-    const count = Math.max(1, Math.min(MAX_ADD, Math.floor(n) || 1, MAX_ROWS - draft.length));
-    if (draft.length >= MAX_ROWS) return void messages.error(`At most ${MAX_ROWS} ${NOUN}`);
+    if (draft.length >= MAX_ROWS)
+      return setToast({ text: `At most ${MAX_ROWS} ${NOUN}`, error: true });
+    const count = Math.min(n, MAX_ROWS - draft.length);
     setSearch("");
     setEdits((current) => [...(current ?? saved), ...Array.from({ length: count }, newRow)]);
-    messages.info(`${count} row${count > 1 ? "s" : ""} added. Double-click a cell to fill it.`);
+    setToast({
+      text: `${count} row${count > 1 ? "s" : ""} added. Double-click a cell to fill it.`,
+    });
   };
   const remove = (ids: string[]) => {
     setMenu(null);
     setEdits((current) => (current ?? saved).filter((r) => !ids.includes(r.id)));
-    setSelected([]);
-  };
-  const discard = () => {
-    setEdits(null);
     setSelected([]);
   };
   const apply = async () => {
@@ -159,39 +148,23 @@ export function SettingsScreen() {
       setPreview(false);
       await query.refetch(); // renews the ETag and the server's Updated dates
       setEdits(null); // the table shows the saved rows again
-      messages.success(`${pending.length} change${pending.length > 1 ? "s" : ""} applied.`);
+      setToast({ text: `${pending.length} change${pending.length > 1 ? "s" : ""} applied.` });
     } catch (e) {
       setPreview(false);
       setSaveError(e as ApiError);
     }
   };
-  const contextMenu = (e: ReactMouseEvent) => {
-    const target = e.target as HTMLElement;
-    const rowId = target.closest(".ag-row")?.getAttribute("row-id");
-    const onHeader = !!target.closest(".ag-header-cell");
-    if (!rowId && !onHeader && !target.closest(".ag-root")) return;
+  const contextMenu = (e: React.MouseEvent) => {
+    const at = menuAt(e);
+    if (!at) return;
     e.preventDefault();
-    setAddCount(1);
-    setMenu({
-      x: Math.min(e.clientX, window.innerWidth - 230),
-      y: Math.min(e.clientY, window.innerHeight - 140),
-      row: rowId ? draft.find((r) => r.id === rowId) : undefined,
-      header: onHeader && !rowId,
-    });
+    setMenu(at);
   };
+  const menuRow = menu?.rowId ? draft.find((r) => r.id === menu.rowId) : undefined;
 
   return (
-    <PageHead
-      kicker="Admin"
-      title={SECTION}
-      hint={SUMMARY}
-      footer={{
-        status: view.is_default ? "Default settings · not saved yet" : "Saved for this tenant",
-        action: null,
-      }}
-    >
-      <Flex vertical gap={12} className="set-screen" onClick={() => setMenu(null)}>
-        {holder}
+    <PageHead kicker="Admin" title={SECTION} hint={SUMMARY}>
+      <div className="adm-sheet" onClick={() => setMenu(null)}>
         {saveError?.statusCode === 412 && (
           <Banner
             type="info"
@@ -199,9 +172,9 @@ export function SettingsScreen() {
             message="These settings were changed by someone else"
             description="Reload to see the current settings, then make your change again."
             action={
-              <Button
-                size="small"
-                type="primary"
+              <button
+                type="button"
+                className="adm-btn primary"
                 onClick={() => {
                   setSaveError(null);
                   setEdits(null); // drop the stale edits; the current rows load
@@ -209,50 +182,43 @@ export function SettingsScreen() {
                 }}
               >
                 Reload
-              </Button>
+              </button>
             }
           />
         )}
         {saveError && saveError.statusCode !== 412 && <ApiErrorState error={saveError} />}
-        <Input.Search
-          allowClear
-          placeholder={`Search ${NOUN}…`}
-          aria-label={`Search ${NOUN}`}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ maxWidth: 420 }}
+        <div className="toolbar">
+          <SheetSearch
+            section={SECTION}
+            headers={HEADERS}
+            rows={sheetRows}
+            query={search}
+            onQuery={setSearch}
+          />
+        </div>
+        <SaveBar
+          count={pending.length}
+          section={SECTION}
+          onSave={() => setPreview(true)}
+          onDiscard={() => setEdits(null)}
         />
-        {pending.length > 0 && (
-          <div className="set-savebar" role="status">
-            <span>
-              {pending.length} unsaved change{pending.length > 1 ? "s" : ""} in {SECTION}
-            </span>
-            <Button type="primary" size="small" onClick={() => setPreview(true)}>
-              Save
-            </Button>
-            <Button size="small" onClick={discard}>
-              Discard
-            </Button>
-          </div>
-        )}
-        <div className="set-tools">
+        <div className="tools">
           <span>
             {shown.length} of {draft.length} {NOUN}
           </span>
           {selected.length > 0 && (
-            <Button danger size="small" onClick={() => remove(selected)}>
+            <button type="button" className="adm-btn danger" onClick={() => remove(selected)}>
               Delete selected ({selected.length})
-            </Button>
+            </button>
           )}
         </div>
-        <div className="set-note">
+        <div className="table-note">
           <span>✎ Double-click to edit · Changes apply to the whole workspace</span>
           <span>{COLUMNS.length} fixed columns</span>
         </div>
-        <div className="set-grid" onContextMenu={contextMenu}>
+        <div className="grid" onContextMenu={contextMenu}>
           <AgGridReact<SettingRow>
-            ref={grid}
-            theme={isDark ? dark : light}
+            theme={isDark ? sheetDark : sheetLight}
             rowData={shown}
             columnDefs={columns}
             getRowId={(p) => p.data.id}
@@ -268,71 +234,46 @@ export function SettingsScreen() {
               resizable: false,
             }}
             onSelectionChanged={(e) => setSelected(e.api.getSelectedRows().map((r) => r.id))}
+            rowHeight={ROW_HEIGHT}
+            headerHeight={HEADER_HEIGHT}
             tooltipShowDelay={300}
-            domLayout="autoHeight"
+            animateRows={false}
+            defaultColDef={{ suppressMovable: true }}
             overlayNoRowsTemplate={emptyText(search, true)}
           />
         </div>
         {menu && (
-          <div
-            className="set-menu"
-            role="menu"
-            style={{ left: menu.x, top: menu.y }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {!menu.header && (
-              <div className="set-menu-add">
-                <InputNumber
-                  min={1}
-                  max={MAX_ADD}
-                  size="small"
-                  aria-label="Rows to add"
-                  value={addCount}
-                  onChange={(v) => setAddCount(Number(v) || 1)}
-                  onPressEnter={() => add(addCount)}
-                />
-                <Button type="primary" size="small" role="menuitem" onClick={() => add(addCount)}>
-                  Add {addCount > 1 ? `${addCount} rows` : "row"}
-                </Button>
-              </div>
-            )}
-            {menu.row && (
-              <Button danger size="small" role="menuitem" onClick={() => remove([menu.row!.id])}>
-                Delete row
-              </Button>
-            )}
-            {menu.header && (
-              <Typography.Text type="secondary">
-                Fixed column. Can&apos;t be deleted.
-              </Typography.Text>
-            )}
-          </div>
+          <ContextMenu
+            at={menu}
+            addLabel={(n) => `Add ${n > 1 ? `${n} rows` : "row"}`}
+            onAdd={add}
+            rowItems={
+              menuRow && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="adm-btn danger"
+                  onClick={() => remove([menuRow.id])}
+                >
+                  Delete row
+                </button>
+              )
+            }
+            onClose={() => setMenu(null)}
+          />
         )}
-        <div className="set-footer">
-          <span>Hover a header for its description.</span>
-          <span>Saved for the whole tenant · Apply to store</span>
-        </div>
-      </Flex>
-      <Modal
-        open={preview}
-        title={`Apply ${pending.length} change${pending.length > 1 ? "s" : ""} to ${SECTION}?`}
-        okText="Apply changes"
-        onOk={() => void apply()}
-        onCancel={() => setPreview(false)}
-        confirmLoading={mutation.isPending}
-      >
-        <div className="set-preview" aria-label="Changes to apply">
-          {pending.map((d, i) => (
-            <div className="set-preview-row" key={i}>
-              <b>{d.row}</b>
-              <span className="set-preview-col">{d.col}</span>
-              <span className="set-preview-old">{d.oldV || "(empty)"}</span>
-              <span aria-hidden>→</span>
-              <span className="set-preview-new">{d.newV || "(empty)"}</span>
-            </div>
-          ))}
-        </div>
-      </Modal>
+        <SheetFooter right="Saved for the whole tenant · Apply to store" />
+        {preview && (
+          <PreviewDialog
+            changes={pending}
+            section={SECTION}
+            busy={mutation.isPending}
+            onApply={() => void apply()}
+            onCancel={() => setPreview(false)}
+          />
+        )}
+        {toast && <Notice text={toast.text} error={toast.error} onClose={closeToast} />}
+      </div>
     </PageHead>
   );
 }
