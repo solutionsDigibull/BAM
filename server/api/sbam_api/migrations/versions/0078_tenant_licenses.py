@@ -1,7 +1,7 @@
 """tenant_licenses: the admin License & Payments table, one row per tenant (#1246)
 
-Revision ID: 0075_tenant_licenses
-Revises: 0074_tenant_system_settings
+Revision ID: 0078_tenant_licenses
+Revises: 0077_email_outbox_invitations
 Create Date: 2026-11-27
 
 Rules (.claude/rules/shared-files.md): one revision per PR, generated after rebasing on dev; touch
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0075_tenant_licenses"
-down_revision: str | Sequence[str] | None = "0074_tenant_system_settings"
+revision: str = "0078_tenant_licenses"
+down_revision: str | Sequence[str] | None = "0077_email_outbox_invitations"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
