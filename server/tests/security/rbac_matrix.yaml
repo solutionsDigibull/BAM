@@ -451,6 +451,27 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "200"
 
+  # The FDE's own assistant thread, per user and project (cross-device memory).
+  get_assistant_thread_api_v1_projects__project_id__assistant_thread_get:
+    request:
+      method: GET
+      path: /api/v1/projects/{project_id}/assistant-thread
+      params: {project_id: "@project_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "200"
+
+  put_assistant_thread_api_v1_projects__project_id__assistant_thread_put:
+    request:
+      method: PUT
+      path: /api/v1/projects/{project_id}/assistant-thread
+      params: {project_id: "@project_a"}
+      headers: {if-match: '"0"'}
+      json: {messages: [{id: "m1", role: "user", text: "What blocks the SOW?"}]}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "200"
+
   list_documents_api_v1_projects__project_id__documents_get:
     request:
       method: GET
