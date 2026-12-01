@@ -3326,7 +3326,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "sbam-api" },
     { name = "sbam-contracts" },
-    { name = "sbam-workers" },
+    { name = "sbam-workers", extra = ["knowledge"] },
 ]
 
 [package.dev-dependencies]
@@ -3353,7 +3353,7 @@ dev = [
 requires-dist = [
     { name = "sbam-api", editable = "api" },
     { name = "sbam-contracts", editable = "contracts" },
-    { name = "sbam-workers", editable = "workers" },
+    { name = "sbam-workers", extras = ["knowledge"], editable = "workers" },
 ]
 
 [package.metadata.requires-dev]
@@ -3383,7 +3383,6 @@ source = { editable = "workers" }
 dependencies = [
     { name = "bandit" },
     { name = "black" },
-    { name = "cognee" },
     { name = "cubesandbox" },
     { name = "defusedxml" },
     { name = "jinja2" },
@@ -3408,11 +3407,16 @@ dependencies = [
     { name = "weasyprint" },
 ]
 
+[package.optional-dependencies]
+knowledge = [
+    { name = "cognee" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "bandit", specifier = "==1.9.4" },
     { name = "black", specifier = "==26.10.1" },
-    { name = "cognee", specifier = "==1.6.5" },
+    { name = "cognee", marker = "extra == 'knowledge'", specifier = "==1.6.5" },
     { name = "cubesandbox", specifier = "==0.7.3" },
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "jinja2", specifier = ">=3.1.6,<4" },
@@ -3436,6 +3440,7 @@ requires-dist = [
     { name = "temporalio", extras = ["opentelemetry"], specifier = ">=1.35,<1.36" },
     { name = "weasyprint", specifier = ">=66" },
 ]
+provides-extras = ["knowledge"]
 
 [[package]]
 name = "semver"

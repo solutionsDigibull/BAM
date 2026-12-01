@@ -38,6 +38,7 @@ import { prerequisite } from './lib/prereq'
 import { getDrafts } from './lib/drafts'
 import { projectIdOfPath } from './lib/evidence'
 import { CertEvidence } from './steps/CertEvidence'
+import type { ApiFailure } from './http/http'
 import { StagingCenter } from './steps/Staging'
 
 export interface StepProps { snap: Snapshot; info: StepInfo }
@@ -166,11 +167,17 @@ function WorkbenchBody() {
     else if (snap) navigate(SCREEN_ROUTES[activeScreen(snap)]!.path, { replace: true })
   }, [snap, screen, path])
 
+  // #1223: a 404 is the API's answer for a project that is missing or not assigned (never 403), not an outage.
+  const missing = (error as Partial<ApiFailure> | null)?.statusCode === 404
   if (!snap || !screen || screen?.item.internal) return (
     <div className="bam-wb app" data-env={env} ref={root}>
-      <TopBar syncedAt={syncedAt} offline={!!error} />
+      <TopBar syncedAt={syncedAt} offline={!!error && !missing} />
       <main className="boot">
-        {error
+        {missing
+          ? <ErrorState title="Project not found or not available" action={<a className="btn btn-primary" href="/projects">Your projects</a>}>
+              It does not exist, or it is not assigned to you.
+            </ErrorState>
+          : error
           ? <ErrorState title="Could not load the workflow" action={<button className="btn btn-primary" onClick={() => refetch()}><Icon name="refresh" />Retry</button>}>
               The backend did not respond ({error.message}). Nothing has been changed.
             </ErrorState>
@@ -215,13 +222,18 @@ function WorkbenchBody() {
   // One primary action, pinned below the body; a footer that renders nothing (Review while waiting) draws no bar.
   const foot = !staging && screen && FOOT[screen.id] && (info?.state !== 'locked' || templateReady) ? FOOT[screen.id]!({ snap, info }) : null
   // Back goes to the previous screen in the rail order; hidden detail views go back to the screen they belong to.
+  const skipTo = screen?.id !== '1.1' ? 'ws-title' : goalSaved ? 'center-title' : 'goal-title'
   const prev = !screen ? undefined
     : screen.item.hidden && screen.item.navAs ? NAV_ORDER.find(s => s.id === screen.item.navAs)
     : NAV_ORDER[NAV_ORDER.findIndex(s => s.id === screen.id) - 1]
   return (
     <div className="bam-wb app" data-env={env} ref={root}>
-      <a className="skip" href="#ws-title">Skip to screen content</a>
+      {/* #1227: on Upload the Outputs pane is hidden until files are added, so skip to the visible main heading. The hash
+          is the screen's route, so the link moves focus itself instead of changing it. */}
+      <a className="skip" href={`#${skipTo}`} onClick={e => { e.preventDefault(); document.getElementById(skipTo)?.focus() }}>Skip to screen content</a>
       <TopBar snap={snap} syncedAt={syncedAt} offline={!!error} />
+      {/* #1226: one H1 per screen. It names the screen; on Upload before a goal is saved, the goal heading is the H1. */}
+      {!(screen?.id === '1.1' && !goalSaved) && <h1 className="sr-only">{title}</h1>}
       <UploadStage snap={snap} on={screen?.id === '1.1'} />
       <PaneLayout className="shell" data-screen={screen?.id} data-nav={shell.nav ? 'collapsed' : undefined} data-assist={shell.assistant ? 'collapsed' : undefined} data-drawer={drawer ?? undefined}>
         <div className="shell-slot slot-nav" data-layout-pane="nav"><NavRail snap={snap} /></div>

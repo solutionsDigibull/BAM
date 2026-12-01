@@ -55,7 +55,7 @@ describe("Admin · System Settings (#1235)", { timeout: 30_000 }, () => {
     expect(await screen.findByText("Session timeout", {}, { timeout: 15_000 })).toBeDefined();
     expect(screen.getByText("3 of 3 settings")).toBeDefined();
     expect(screen.getByText("Hover a header for its description.")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("Search settings"), {
+    fireEvent.change(screen.getByLabelText("Search System Settings"), {
       target: { value: "maintenance" },
     });
     expect(await screen.findByText("1 of 3 settings")).toBeDefined();

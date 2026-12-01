@@ -1,7 +1,7 @@
 """email_outbox and invitations: the SMTP outbox and BAM-owned account invitations (ADR 0048, #1261)
 
-Revision ID: 0075_email_outbox_invitations
-Revises: 0074_tenant_system_settings
+Revision ID: 0077_email_outbox_invitations
+Revises: 0076_assistant_threads
 Create Date: 2026-11-28
 
 Rules (.claude/rules/shared-files.md): one revision per PR, generated after rebasing on dev; touch
@@ -11,7 +11,9 @@ Two new tenant-owned tables for the provider-independent SMTP + provisioning epi
   * email_outbox: one row per message the API enqueues and the worker dispatcher drains. `context`
     and `rendered_body` are nulled on SENT/DEAD; `idempotency_key` is unique per tenant.
   * invitations: one row per invitation; only the token's SHA-256 hash is stored (`token_hash`,
-    globally unique). The one-live-invite-per-address rule is enforced in the service, not here.
+    globally unique). One live (PENDING) invitation per address per tenant is enforced here by the
+    partial unique index `uq_invitations_tenant_id_email_pending` (F-003, #1277); a re-invite after
+    expiry, revocation or acceptance is still allowed.
 """
 
 from collections.abc import Sequence
@@ -20,8 +22,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0075_email_outbox_invitations"
-down_revision: str | Sequence[str] | None = "0074_tenant_system_settings"
+revision: str = "0077_email_outbox_invitations"
+down_revision: str | Sequence[str] | None = "0076_assistant_threads"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -143,9 +145,18 @@ def upgrade() -> None:
         unique=False,
         schema="sbam",
     )
+    op.create_index(
+        "uq_invitations_tenant_id_email_pending",
+        "invitations",
+        ["tenant_id", "email"],
+        unique=True,
+        schema="sbam",
+        postgresql_where=sa.text("state = 'PENDING'"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index("uq_invitations_tenant_id_email_pending", table_name="invitations", schema="sbam")
     op.drop_index("ix_invitations_tenant_id_state", table_name="invitations", schema="sbam")
     op.drop_index("ix_invitations_tenant_id_email", table_name="invitations", schema="sbam")
     op.drop_index(op.f("ix_invitations_tenant_id"), table_name="invitations", schema="sbam")

@@ -55,6 +55,7 @@ class StopCause(StrEnum):
 
     CREDIT_EXHAUSTED = "ModelCreditExhausted"
     TOKEN_CAP = "KnowledgeTokenCap"  # noqa: S105 - a code, not a secret
+    CANCELLED = "KnowledgeBuildCancelled"  # the FDE stopped the build (#1199)
 
 
 class CogneeStopped(Exception):  # noqa: N818

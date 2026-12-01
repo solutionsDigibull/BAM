@@ -62,7 +62,7 @@ describe("the admin shell in the Workbench frame (#972)", () => {
     const { container } = shell();
     const nav = container.querySelector("#portal-nav") as HTMLElement;
     const search = within(nav).getByRole("searchbox", { name: "Search pages" });
-    fireEvent.change(search, { target: { value: "to" } });
+    fireEvent.change(search, { target: { value: "tok" } });
     expect(
       within(nav)
         .getAllByRole("link")
@@ -81,7 +81,7 @@ describe("the admin shell in the Workbench frame (#972)", () => {
       "searchbox",
       { name: "Search pages" },
     );
-    fireEvent.change(search, { target: { value: "to" } });
+    fireEvent.change(search, { target: { value: "tok" } });
     push.mockClear();
     fireEvent.keyDown(search, { key: "Enter", isComposing: true });
     fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
@@ -94,7 +94,7 @@ describe("the admin shell in the Workbench frame (#972)", () => {
       "searchbox",
       { name: "Search pages" },
     );
-    fireEvent.change(search, { target: { value: "to" } });
+    fireEvent.change(search, { target: { value: "tok" } });
     push.mockClear();
     fireEvent.keyDown(search, { key: "Enter" });
     expect(push).toHaveBeenCalledWith("/admin/token-caps");
