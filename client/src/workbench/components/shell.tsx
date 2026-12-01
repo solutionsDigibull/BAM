@@ -28,7 +28,8 @@ export function TopBar({ syncedAt, offline }: { snap?: Snapshot; syncedAt: numbe
     <header className="topbar">
       <div className="brand">
         <button className="icon-btn nav-drawer-btn" onClick={() => setUi(s => ({ drawer: s.drawer === 'nav' ? null : 'nav' }))} aria-label="Open navigation" title="Navigation"><Icon name="menu" /></button>
-        <BrandLockup />
+        {/* #1225: the way back to the FDE's project list (a full page load: /projects is outside the workbench). */}
+        <a href="/projects" aria-label="Your projects"><BrandLockup /></a>
         {/* Each crumb can shrink and ellipsize; the full text is in its tooltip. The screen name keeps priority. */}
         {/* The goal screen (#/goal) is the start of the work, not a step of Ingestion: no breadcrumb there. */}
         {path !== GOAL_PATH && <nav aria-label="Breadcrumb" className="crumbs">

@@ -30,7 +30,7 @@ describe("the FDE project landing (#719)", () => {
     const a = project();
     fakeApi({ [LIST]: { body: { items: [a] } } });
     show();
-    expect(await screen.findByRole("link", { name: `Open ${a.name}` })).toBeDefined();
+    expect(await screen.findByRole("link", { name: `Start ${a.name}` })).toBeDefined();
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
   });
 
@@ -44,10 +44,10 @@ describe("the FDE project landing (#719)", () => {
     });
     fakeApi({ [LIST]: { body: { items: [fresh, busy] } } });
     show();
-    const first = await screen.findByRole("link", { name: "Open Brand new" });
+    const first = await screen.findByRole("link", { name: "Start Brand new" });
     expect(first.getAttribute("href")).toBe(`/projects/${fresh.id}/workbench`);
     expect(first.textContent).toBe("Start");
-    const second = screen.getByRole("link", { name: "Open Cable assembly quote" });
+    const second = screen.getByRole("link", { name: "Resume Cable assembly quote" });
     expect(second.getAttribute("href")).toBe(`/projects/${busy.id}/workbench`);
     expect(second.textContent).toBe("Resume");
     expect(screen.getByText("Not started")).toBeDefined();
@@ -82,5 +82,21 @@ describe("the FDE project landing (#719)", () => {
     show();
     expect(await screen.findByText("fde@example.com")).toBeDefined();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeDefined();
+  });
+
+  test("tc06_t01 an idle project's link is named Start and its name, as its label reads", async () => {
+    fakeApi({ [LIST]: { body: { items: [project({ name: "Test project for FDE" })] } } });
+    show();
+    const link = await screen.findByRole("link", { name: "Start Test project for FDE" });
+    expect(link.textContent).toBe("Start");
+  });
+
+  test("tc06_t02 a project with work has its link named Resume and its name", async () => {
+    fakeApi({
+      [LIST]: { body: { items: [project({ name: "Quote", pipeline_state: "INGESTING" })] } },
+    });
+    show();
+    const link = await screen.findByRole("link", { name: "Resume Quote" });
+    expect(link.textContent).toBe("Resume");
   });
 });

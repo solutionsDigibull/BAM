@@ -30,6 +30,20 @@ class Harness(WorkspaceHarness):
             headers=headers,
         )
 
+    def cancel(self, kv_id: uuid.UUID, token: str | None = None, **headers: str) -> Any:
+        return self.call(
+            "POST",
+            f"/projects/{self.project}/knowledge/{kv_id}/cancel",
+            token or self.fde(),
+            headers=headers,
+        )
+
+    def cancel_request(self, kv_id: uuid.UUID) -> tuple[Any, Any]:
+        with self.sessions() as s:
+            row = s.get(KnowledgeVersion, kv_id)
+            assert row is not None
+            return row.cancel_requested_at, row.cancel_requested_by
+
     def add_version(self, number: int, state: str) -> uuid.UUID:
         with self.sessions() as s:
             row = KnowledgeVersion(
@@ -142,3 +156,61 @@ def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harne
     assert h.rebuild().status_code == 202
     h.members.assigned[FDE_A1] = set()
     problem(h.rebuild(), 404, "NOT_FOUND")
+
+
+# --- #1199: POST P/knowledge/{kv_id}/cancel -------------------------------------------------------
+
+
+def test_1199_stop_t03_other_tenant_404(h: Harness) -> None:
+    kv = h.add_version(1, "BUILDING")
+    other_tenant = h.realm.token(uuid.uuid4(), tenant_id=[str(TENANT_B)])
+    problem(h.cancel(kv, token=other_tenant), 404, "NOT_FOUND")
+    assert h.cancel_request(kv) == (None, None)
+
+
+def test_1199_stop_t03_unassigned_fde_404(h: Harness) -> None:
+    kv = h.add_version(1, "BUILDING")
+    problem(h.cancel(kv, token=h.realm.token(FDE_A2)), 404, "NOT_FOUND")
+    problem(h.cancel(uuid.uuid4()), 404, "NOT_FOUND")  # an unknown version, too
+    assert h.cancel_request(kv) == (None, None)
+
+
+@pytest.mark.parametrize("state", ["READY", "FAILED"])
+def test_1199_stop_t02_cancel_finished_build_409(h: Harness, state: str) -> None:
+    kv = h.add_version(1, state)
+    body = problem(h.cancel(kv), 409, "INVALID_TRANSITION")
+    assert f"status {state}" in body["detail"]
+    assert h.cancel_request(kv) == (None, None)
+    assert h.trail("project", "KNOWLEDGE_CANCEL_REQUESTED") == []
+
+
+def test_1199_cancel_building_202_sets_request_and_audits(h: Harness) -> None:
+    kv = h.add_version(1, "BUILDING")
+    res = h.cancel(kv)
+    assert res.status_code == 202, res.text
+    assert (res.json()["id"], res.json()["status"]) == (str(kv), "BUILDING")  # the worker ends it
+    at, by = h.cancel_request(kv)
+    assert at is not None and by is not None
+    [audit] = h.trail("project", "KNOWLEDGE_CANCEL_REQUESTED")
+    assert audit.after == {"knowledge_version_id": str(kv), "knowledge_version": 1}
+
+
+def test_1199_cancel_idempotency_key_replays(h: Harness) -> None:
+    kv = h.add_version(1, "BUILDING")
+    first = h.cancel(kv, **{"Idempotency-Key": "c-1"})
+    with h.sessions() as s:  # the build has ended since: the replay still answers 202
+        s.execute(update(KnowledgeVersion).values(state="FAILED"))
+        s.commit()
+    second = h.cancel(kv, **{"Idempotency-Key": "c-1"})
+    assert first.status_code == second.status_code == 202
+    assert second.json()["status"] == "FAILED"
+    assert len(h.trail("project", "KNOWLEDGE_CANCEL_REQUESTED")) == 1
+
+
+def test_1199_second_cancel_is_noop_202(h: Harness) -> None:
+    kv = h.add_version(1, "BUILDING")
+    assert h.cancel(kv).status_code == 202
+    first = h.cancel_request(kv)
+    assert h.cancel(kv).status_code == 202
+    assert h.cancel_request(kv) == first  # set once: the first request's time and actor stay
+    assert len(h.trail("project", "KNOWLEDGE_CANCEL_REQUESTED")) == 1
