@@ -9,6 +9,7 @@ from typing import Final
 
 from pydantic import BaseModel
 
+from sbam_contracts.admin_settings import SettingRow, SystemSettings, SystemSettingsView
 from sbam_contracts.api import ProblemDetail
 from sbam_contracts.audit import AuditEntry
 from sbam_contracts.budget import (
@@ -58,11 +59,16 @@ from sbam_contracts.held_patch import HeldPatchResponse, PatchDecided, PatchDeci
 from sbam_contracts.identity import (
     Me,
     Tenant,
-    TenantCreate,
-    TenantPatch,
     TenantUser,
     UserInvite,
     UserPatch,
+)
+from sbam_contracts.invitations import (
+    Invitation,
+    InvitationAccept,
+    InvitationAccepted,
+    InvitationCreate,
+    InvitationList,
 )
 from sbam_contracts.isatvon14 import Agent, RuleViolation, SubSkill
 from sbam_contracts.isatvon_grid import IsatvonSchemaResponse
@@ -248,6 +254,9 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("manifest/loop_spec", LoopSpec),
     ("manifest/srim_runtime_defaults", SrimRuntimeDefaults),
     ("manifest/srim_defaults_view", SrimDefaultsView),
+    ("admin_settings/setting_row", SettingRow),
+    ("admin_settings/system_settings", SystemSettings),
+    ("admin_settings/system_settings_view", SystemSettingsView),
     ("manifest/manifest_version_list", ManifestVersionList),
     ("manifest/manifest_view", ManifestView),
     ("masters/readme", ReadmeTab),
@@ -280,12 +289,15 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("runtime_registry/runtime_registry", RuntimeRegistry),
     ("state_machines/states", StateMachineStates),
     ("identity/tenant", Tenant),
-    ("identity/tenant_create", TenantCreate),
-    ("identity/tenant_patch", TenantPatch),
     ("identity/me", Me),
     ("identity/user_invite", UserInvite),
     ("identity/user_patch", UserPatch),
     ("identity/tenant_user", TenantUser),
+    ("invitations/invitation", Invitation),
+    ("invitations/invitation_create", InvitationCreate),
+    ("invitations/invitation_accept", InvitationAccept),
+    ("invitations/invitation_list", InvitationList),
+    ("invitations/invitation_accepted", InvitationAccepted),
     ("projects/project", Project),
     ("projects/project_create", ProjectCreate),
     ("projects/project_patch", ProjectPatch),

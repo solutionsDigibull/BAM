@@ -246,12 +246,6 @@ def test_e2_7_t07_admin_user_list_holds_only_the_admins_tenant(world: World) -> 
     assert theirs == tenant_b
 
 
-def test_e2_7_t07_tenant_list_is_for_the_platform_operator_alone(world: World) -> None:
-    assert len(ids(world.call("GET", "/admin/tenants", "super_admin"))) == 2
-    for role in ("admin_a", "fde_b"):
-        assert world.call("GET", "/admin/tenants", role).status_code == 403
-
-
 # --- E2.7-T08: the internal hook ------------------------------------------------------------
 
 

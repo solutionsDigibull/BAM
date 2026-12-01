@@ -4,7 +4,7 @@ const signInAs = async (page: Page, roles: string, baseURL: string) => {
   await page.context().addCookies([{ name: "sbam_dev_roles", value: roles, url: baseURL }]);
 };
 
-test("e1_13_t01 admin shell shows projects, users, registry, tenants and the Admin Masters switch", async ({
+test("e1_13_t01 admin shell shows projects, settings, users, registry and the Admin Masters switch", async ({
   page,
   baseURL,
 }) => {
@@ -12,9 +12,10 @@ test("e1_13_t01 admin shell shows projects, users, registry, tenants and the Adm
   await page.goto("/");
   await expect(page).toHaveURL(/\/admin\/projects$/);
   const nav = page.getByRole("complementary", { name: "Navigate" }); // the Workbench frame (#972)
-  for (const item of ["Projects", "Users & Roles", "Registry", "Tenants"]) {
+  for (const item of ["Projects", "Settings", "Users & Roles", "Registry"]) {
     await expect(nav.getByRole("link", { name: item })).toBeVisible();
   }
+  await expect(nav.getByRole("link", { name: "Tenants" })).toHaveCount(0); // removed (#1235)
   // Masters moved to its own mode (#869): the switch in the header, not a sidebar item
   await expect(nav.getByRole("link", { name: "Masters" })).toHaveCount(0);
   await expect(

@@ -2,7 +2,6 @@
 
 import { MenuOutlined } from "@ant-design/icons";
 import {
-  IconBuilding,
   IconChevronRight,
   IconDatabase,
   IconFolders,
@@ -10,6 +9,7 @@ import {
   IconMoon,
   IconPackages,
   IconSearch,
+  IconSettings,
   IconSun,
   IconUsers,
 } from "@tabler/icons-react";
@@ -101,9 +101,9 @@ export function adminTheme(dark: boolean, font?: string): ThemeConfig {
 
 const ICONS: Record<string, typeof IconFolders> = {
   "/admin/projects": IconFolders,
+  "/admin/settings": IconSettings,
   "/admin/users": IconUsers,
   "/admin/registry": IconPackages,
-  "/admin/tenants": IconBuilding,
   "/admin/masters": IconFolders,
   "/admin/masters/tenant": IconDatabase,
 };

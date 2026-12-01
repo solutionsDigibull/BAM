@@ -52,7 +52,10 @@ UNSCOPED: dict[tuple[str, str], str] = {
     # Signed document link (#895): the HMAC over (tenant, project, document, exp) is the
     # credential, and the document is re-checked, tenant and project scoped, on every download
     # (test_895_document_access_api.py: other tenant / project / tampering are 404 / 403).
-    ("GET", f"{API}/document-access/{{document_id}}"): "signed link, authorised by its signature",
+    (
+        "GET",
+        f"{API}/document-access/{{document_id}}",
+    ): "signed link, authorised by its signature",
     # A notification belongs to its recipient (filtered by user id), not to a tenant id in the
     # path; the matrix holds it to 404 for everyone else.
     ("POST", f"{API}/notifications/{{notification_id}}/read"): "user-scoped",
@@ -60,11 +63,16 @@ UNSCOPED: dict[tuple[str, str], str] = {
     ("GET", f"{API}/schemas/isatvon/{{version}}"): "static platform schema",
     ("GET", f"{API}/schemas/manifest/{{name}}"): "static platform schema",
     # The platform operator's API (super-admin only); a tenant admin is 403 WRONG_PORTAL.
-    ("PATCH", f"{API}/admin/tenants/{{tenant_id}}"): "super-admin platform route",
     # master_type is an enum (RULES, SKILLS, ...), not an id: list and create act on the
     # caller's own tenant. Cross-tenant entries are .../{master_type}/{entry_id}, scoped below.
-    ("GET", f"{API}/admin/masters/{{master_type}}"): "enum parameter, caller's own tenant",
-    ("POST", f"{API}/admin/masters/{{master_type}}"): "enum parameter, caller's own tenant",
+    (
+        "GET",
+        f"{API}/admin/masters/{{master_type}}",
+    ): "enum parameter, caller's own tenant",
+    (
+        "POST",
+        f"{API}/admin/masters/{{master_type}}",
+    ): "enum parameter, caller's own tenant",
     # key is an enum (employees, customers, assets, systems): one row per (tenant, key), the
     # caller's own tenant (#782). Their RBAC rows are in rbac_matrix.yaml.
     ("GET", f"{API}/admin/master-lists/{{key}}"): "enum parameter, caller's own tenant",
@@ -73,7 +81,14 @@ UNSCOPED: dict[tuple[str, str], str] = {
 
 # Placeholders (World.value) that name another tenant's or the caller's own data: a cross-tenant
 # request built from them would not be an IDOR probe.
-NOT_TENANT_A = ("@project_b", "@run_b", "@master_b", "@tenant_b", "@user_admin_b", "@user_fde_b")
+NOT_TENANT_A = (
+    "@project_b",
+    "@run_b",
+    "@master_b",
+    "@tenant_b",
+    "@user_admin_b",
+    "@user_fde_b",
+)
 
 MATRIX = load_matrix()
 

@@ -9,19 +9,16 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 from sbam_api.core.auth import Auth, CurrentUser, TokenVerifier, idp_unavailable
 from sbam_api.db.session import make_engine, make_sessionmaker
-from sbam_api.identity import service
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.service import SqlUserDirectory
 from sbam_api.main import create_app
 from sbam_contracts.api import API_BASE
 from sqlalchemy import Engine, pool
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from test_auth import (
     ADMIN_A,
@@ -143,90 +140,6 @@ def h(tmp_path: Path) -> Iterator[Harness]:
 # --- Tenants -----------------------------------------------------------------------------------
 
 
-def test_e2_3_t01_create_tenant(h: Harness) -> None:
-    res = h.call("POST", "/admin/tenants", h.root(), json={"name": "Acme EMS"})
-    assert res.status_code == 201, res.text
-    body = res.json()
-    assert body["name"] == "Acme EMS" and body["status"] == "ACTIVE"
-    assert res.headers["etag"] == '"1"'
-    assert h.orgs.created[body["keycloak_org_id"]] == (uuid.UUID(body["id"]), "Acme EMS")
-    assert "TENANT_CREATED" in h.audit.actions()
-    listed = h.call("GET", "/admin/tenants", h.root()).json()["items"]
-    assert body["id"] in [t["id"] for t in listed]
-
-
-def test_e2_3_t02_duplicate_name_ignores_case_and_spaces(h: Harness) -> None:
-    assert h.call("POST", "/admin/tenants", h.root(), json={"name": "Acme EMS"}).status_code == 201
-    res = h.call("POST", "/admin/tenants", h.root(), json={"name": " acme ems "})
-    problem(res, 409, "DUPLICATE_NAME")
-    assert len(h.orgs.created) == 1  # Keycloak never called for the duplicate
-
-
-@pytest.mark.parametrize("name", ["A", "x" * 121, "bad\x07name", "   "])
-def test_e2_3_t03_invalid_name(h: Harness, name: str) -> None:
-    body = problem(
-        h.call("POST", "/admin/tenants", h.root(), json={"name": name}), 422, "VALIDATION_ERROR"
-    )
-    assert [e["path"] for e in body["errors"]] == ["name"]
-
-
-def test_e2_3_t04_non_super_admin_is_refused(h: Harness) -> None:
-    admin = h.realm.token(ADMIN_A, realm_access={"roles": ["sbam-admin"]})
-    problem(h.call("POST", "/admin/tenants", admin, json={"name": "Acme EMS"}), 403, "WRONG_PORTAL")
-    problem(h.call("GET", "/admin/tenants", admin), 403, "WRONG_PORTAL")
-    assert {t.name for t in h.tenants()} == {"Tenant A", "Tenant B"} and not h.orgs.created
-
-
-def test_e2_3_t07_keycloak_down_leaves_no_tenant(h: Harness) -> None:
-    h.orgs.down = True
-    problem(
-        h.call("POST", "/admin/tenants", h.root(), json={"name": "Acme EMS"}),
-        503,
-        "IDP_UNAVAILABLE",
-    )
-    assert "Acme EMS" not in {t.name for t in h.tenants()}
-
-
-def test_e2_3_commit_failure_deletes_the_organization(h: Harness) -> None:
-    with (
-        h.sessions() as s,
-        mock.patch.object(
-            s, "commit", side_effect=IntegrityError("insert", {}, Exception("unique"))
-        ),
-    ):
-        with pytest.raises(Exception) as exc:
-            service.create_tenant(s, h.orgs, h.audit, "root", "Racing Co")
-    assert getattr(exc.value, "code", None) == "DUPLICATE_NAME"
-    assert h.orgs.deleted == list(h.orgs.created)  # the org created for the lost race is removed
-
-
-def test_e2_3_patch_status_needs_if_match(h: Harness) -> None:
-    path = f"/admin/tenants/{TENANT_A}"
-    problem(
-        h.call("PATCH", path, h.root(), json={"status": "SUSPENDED"}), 428, "PRECONDITION_REQUIRED"
-    )
-    stale = {"if-match": '"7"'}
-    problem(
-        h.call("PATCH", path, h.root(), json={"status": "SUSPENDED"}, headers=stale),
-        412,
-        "PRECONDITION_FAILED",
-    )
-    problem(
-        h.call("PATCH", path, h.root(), json={"status": "GONE"}, headers={"if-match": '"1"'}),
-        422,
-        "VALIDATION_ERROR",
-    )
-    res = h.call("PATCH", path, h.root(), json={"status": "SUSPENDED"}, headers={"if-match": '"1"'})
-    assert res.status_code == 200 and res.json()["status"] == "SUSPENDED"
-    assert res.headers["etag"] == '"2"'
-    unknown = f"/admin/tenants/{uuid.uuid4()}"
-    problem(
-        h.call("PATCH", unknown, h.root(), json={"status": "ACTIVE"}, headers={"if-match": '"1"'}),
-        404,
-        "NOT_FOUND",
-    )
-
-
 # --- The users mirror and /me --------------------------------------------------------------------
 
 
@@ -260,13 +173,11 @@ def test_e2_3_t06_repeated_first_requests_make_one_row(h: Harness) -> None:
 def test_e2_3_t08_suspended_tenant_is_refused(h: Harness) -> None:
     token = h.realm.token(FDE_A1)
     assert h.call("GET", "/me", token).status_code == 200
-    h.call(
-        "PATCH",
-        f"/admin/tenants/{TENANT_A}",
-        h.root(),
-        json={"status": "SUSPENDED"},
-        headers={"if-match": '"1"'},
-    )
+    with h.sessions() as s:  # the tenant API is gone (#1235); suspension is set in the database
+        tenant = s.get(Tenant, TENANT_A)
+        assert tenant is not None
+        tenant.status = "SUSPENDED"
+        s.commit()
     problem(h.call("GET", "/me", token), 403, "TENANT_SUSPENDED")
 
 
@@ -374,7 +285,6 @@ def test_a04_t03_other_realm_roles_pass_through_untouched() -> None:
 
 def test_a04_t04_a_super_admin_without_a_tenant_is_unaffected(h: Harness) -> None:
     assert h.call("GET", "/me", h.root()).json()["roles"] == ["super-admin"]
-    assert h.call("GET", "/admin/tenants", h.root()).status_code == 200
 
 
 def test_a04_t05_a_new_login_takes_the_roles_of_the_new_token(h: Harness) -> None:
@@ -403,23 +313,3 @@ def test_a04_t07_a_deactivated_user_is_still_401(h: Harness) -> None:
         row.status = "DEACTIVATED"
         s.commit()
     assert h.call("GET", "/admin/users", token).status_code == 401
-
-
-def test_a15b_t06_tenants_page_and_the_cursor_is_bound_to_the_caller(h: Harness) -> None:
-    for i in range(3):
-        h.add_tenant(uuid.uuid4(), f"Extra {i}")  # five tenants in all
-    seen: list[str] = []
-    cursor = ""
-    while True:
-        res = h.call("GET", f"/admin/tenants?limit=2&cursor={cursor}", h.root())
-        assert res.status_code == 200, res.text
-        seen += [t["id"] for t in res.json()["items"]]
-        cursor = res.json()["next_cursor"] or ""
-        if not cursor:
-            break
-    assert len(seen) == 5 == len(set(seen))
-    first = h.call("GET", "/admin/tenants?limit=2", h.root()).json()["next_cursor"]
-    other_root = h.realm.token(uuid.uuid4(), **SUPER)
-    problem(h.call("GET", f"/admin/tenants?cursor={first}", other_root), 400, "INVALID_CURSOR")
-    problem(h.call("GET", "/admin/tenants?cursor=junk", h.root()), 400, "INVALID_CURSOR")
-    assert h.call("GET", "/admin/tenants?limit=0", h.root()).status_code == 400

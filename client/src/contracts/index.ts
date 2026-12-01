@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:701f47628233c4dcb30abfe9fc5e41e140ffbdf2c91d2f496c67a57b500dc03f
+// source-sha256:c8dfea0dbda2295299ba1dac22bda3561d02447cfc9f96dd54c6516c6d4ca5dc
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -389,6 +389,11 @@ export type TenantStatus = "ACTIVE" | "SUSPENDED";
 export type UserStatus = "INVITED" | "ACTIVE" | "DEACTIVATED";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationState".
+ */
+export type InvitationState = "PENDING" | "ACCEPTED" | "EXPIRED" | "REVOKED";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ProjectStatus".
  */
 export type ProjectStatus = "ACTIVE" | "ARCHIVED";
@@ -770,6 +775,9 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  SettingRow?: SettingRow;
+  SystemSettings?: SystemSettings;
+  SystemSettingsView?: SystemSettingsView;
   ManifestVersionList?: ManifestVersionList;
   ManifestView?: ManifestView;
   ReadmeTab?: ReadmeTab;
@@ -802,12 +810,15 @@ export interface SbamContracts {
   RuntimeRegistry?: RuntimeRegistry;
   StateMachineStates?: StateMachineStates;
   Tenant?: Tenant;
-  TenantCreate?: TenantCreate;
-  TenantPatch?: TenantPatch;
   Me?: Me;
   UserInvite?: UserInvite;
   UserPatch?: UserPatch;
   TenantUser?: TenantUser;
+  Invitation?: Invitation;
+  InvitationCreate?: InvitationCreate;
+  InvitationAccept?: InvitationAccept;
+  InvitationList?: InvitationList;
+  InvitationAccepted?: InvitationAccepted;
   Project?: Project;
   ProjectCreate?: ProjectCreate;
   ProjectPatch?: ProjectPatch;
@@ -2995,6 +3006,50 @@ export interface SrimDefaultsView {
   is_default: boolean;
 }
 /**
+ * One row of the table. `id` is the row's own key (stable across edits), not "Setting ID".
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SettingRow".
+ */
+export interface SettingRow {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,64}$`
+   */
+  id: string;
+  setting_id?: string;
+  setting?: string;
+  value?: string;
+  scope?: string;
+  owner?: string;
+  updated?: string;
+  status?: string;
+}
+/**
+ * `PUT /admin/settings`: every row, in table order. A row left out is deleted.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SystemSettings".
+ */
+export interface SystemSettings {
+  /**
+   * @maxItems 200
+   */
+  rows: SettingRow[];
+}
+/**
+ * `GET/PUT /admin/settings`: the tenant's rows (the defaults until it saves its own).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SystemSettingsView".
+ */
+export interface SystemSettingsView {
+  rows: SettingRow[];
+  /**
+   * true while the tenant has not saved its own rows
+   */
+  is_default: boolean;
+}
+/**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ManifestVersionList".
  */
@@ -3888,23 +3943,6 @@ export interface Tenant {
   created_at: string;
 }
 /**
- * This interface was referenced by `SbamContracts`'s JSON-Schema
- * via the `definition` "TenantCreate".
- */
-export interface TenantCreate {
-  /**
-   * Pattern: `^[^\x00-\x1f\x7f-\x9f]+$`
-   */
-  name: string;
-}
-/**
- * This interface was referenced by `SbamContracts`'s JSON-Schema
- * via the `definition` "TenantPatch".
- */
-export interface TenantPatch {
-  status: TenantStatus;
-}
-/**
  * GET /me. `user` and `tenant` are null for a platform super-admin, who has no tenant.
  *
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -3964,6 +4002,68 @@ export interface TenantUser {
   last_login_at: string | null;
   created_at: string;
   row_version: number;
+}
+/**
+ * An invitation as the admin sees it. The ETag header carries `row_version`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Invitation".
+ */
+export interface Invitation {
+  id: string;
+  email: string;
+  roles: string[];
+  state: InvitationState;
+  created_at: string;
+  expires_at: string;
+  last_sent_at: string | null;
+  resend_count: number;
+  accepted_at: string | null;
+  row_version: number;
+}
+/**
+ * `POST .../invitations`: invite `email` into the caller's tenant with `roles`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationCreate".
+ */
+export interface InvitationCreate {
+  email: string;
+  roles: ("sbam-admin" | "sbam-fde")[];
+}
+/**
+ * `POST .../invitations/accept`: the raw token from the email link. Write-only — the only model
+ * here that carries a token, and it never appears in a response.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationAccept".
+ */
+export interface InvitationAccept {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{32,128}$`
+   */
+  token: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationList".
+ */
+export interface InvitationList {
+  /**
+   * @maxItems 500
+   */
+  invitations?: Invitation[];
+}
+/**
+ * What `accept` answers: the final state and where to continue for credential setup. Keycloak
+ * owns the password/MFA step; `continue_url` is that location, or null when the client decides.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "InvitationAccepted".
+ */
+export interface InvitationAccepted {
+  state: InvitationState;
+  continue_url?: string | null;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema

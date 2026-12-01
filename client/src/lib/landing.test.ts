@@ -5,7 +5,7 @@ import { landing, safeCallback } from "./landing";
 describe("role landing (E2.5)", () => {
   it("sends each role to its portal home", () => {
     expect(landing("admin", ["sbam-admin"])).toBe("/admin/projects");
-    expect(landing("admin", ["super-admin"])).toBe("/admin/tenants");
+    expect(landing("admin", ["super-admin"])).toBe("/admin/projects"); // no Tenants page (#1235)
     expect(landing("admin", ["super-admin", "sbam-admin"])).toBe("/admin/projects");
     expect(landing("fde", ["sbam-fde"])).toBe("/projects");
     expect(landing("fde", ["sbam-admin", "sbam-fde"])).toBe("/projects"); // portal decides

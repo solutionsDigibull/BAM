@@ -24,13 +24,9 @@ from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.identity.models import RevokedSession, Tenant, User
 
 
-def tenant_name_taken(session: Session, name: str) -> bool:
-    found = session.scalar(select(Tenant.id).where(func.lower(Tenant.name) == name.lower()))
-    return found is not None
-
-
 def list_tenants(session: Session, after: uuid.UUID | None, limit: int) -> list[Tenant]:
-    """Oldest first, after the previous page's last id; `limit + 1` rows say another page exists."""
+    """Oldest first, after the previous page's last id; `limit + 1` rows say another page exists.
+    Used by the perf seed tool; the portal's tenant API is gone (#1235)."""
     query = select(Tenant).order_by(Tenant.id).limit(limit + 1)
     if after is not None:
         query = query.where(Tenant.id > after)
@@ -110,33 +106,6 @@ def clear_idp_sync(session: Session, user_id: uuid.UUID, stamp: datetime) -> Non
         .where(User.id == user_id, User.idp_sync_pending_at == stamp)
         .values(idp_sync_pending_at=None, idp_synced_roles=None)
     )
-
-
-def mark_tenant_for_idp_sync(
-    session: Session, tenant_id: uuid.UUID, now: datetime
-) -> list[uuid.UUID]:
-    """A suspended tenant (#795): mark each of its ACTIVE or INVITED users for Keycloak convergence
-    (the A-13 mark), so their sessions are ended after the commit and the relay retries a failure.
-    A user already pending keeps its mark and its held roles; a newly marked one holds its current
-    roles (Keycloak has them). Bulk UPDATEs leave `row_version` (the ETag) alone. Returns their ids,
-    oldest mark first, as the relay takes them."""
-    live = (
-        User.tenant_id == tenant_id,
-        User.status.in_([UserStatus.ACTIVE.value, UserStatus.INVITED.value]),
-    )
-    session.execute(
-        update(User)
-        .where(*live, User.idp_sync_pending_at.is_(None))
-        .values(idp_sync_pending_at=now, idp_synced_roles=User.portal_roles)
-    )
-    return list(
-        session.scalars(select(User.id).where(*live).order_by(User.idp_sync_pending_at, User.id))
-    )
-
-
-def subs_of(session: Session, user_ids: list[uuid.UUID]) -> list[str]:
-    """The Keycloak subjects of these users (the auth-state cache's key)."""
-    return list(session.scalars(select(User.keycloak_sub).where(User.id.in_(user_ids))))
 
 
 class UserRepository(TenantScopedRepository[User]):
