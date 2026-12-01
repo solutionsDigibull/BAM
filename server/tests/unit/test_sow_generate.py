@@ -42,6 +42,13 @@ DOCS = (
     "Scope: quoting and capacity check for the Harness line. Out of scope: invoicing.",
     "The ERP system holds Parts and Prices. The Quote table stores answers.",
 )
+# What the canned answer (the MS01.1 SOW) states, so it passes the grounding check (#1300): a world
+# whose documents do not say it would rightly refuse that answer as invented.
+GROUNDING_DOC = (
+    "A Retail investor signs in with an OTP; Platform operations runs the portal. "
+    "At most 3 active devices per investor, locked after 3 failed OTP attempts."
+)
+DOCS = (*DOCS, GROUNDING_DOC)
 
 
 def vector(text: str, size: int = 64) -> list[float]:
