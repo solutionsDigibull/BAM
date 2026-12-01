@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:evals/evals_view:0.1.0",
+  "$defs": {
+    "EvalSuite": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^EVAL-\\d{2,3}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "suite": {
+          "title": "Suite",
+          "type": "string"
+        },
+        "dataset": {
+          "title": "Dataset",
+          "type": "string"
+        },
+        "trigger": {
+          "title": "Trigger",
+          "type": "string"
+        },
+        "score": {
+          "title": "Score",
+          "type": "string"
+        },
+        "owner": {
+          "title": "Owner",
+          "type": "string"
+        },
+        "updated": {
+          "title": "Updated",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "Passing",
+            "Failing",
+            "Non-certifying",
+            "Blocked"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "suite",
+        "dataset",
+        "trigger",
+        "score",
+        "owner",
+        "updated",
+        "status"
+      ],
+      "title": "EvalSuite",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`GET /admin/evals`: one suite per project with test runs, newest run first.",
+  "properties": {
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/EvalSuite"
+      },
+      "title": "Rows",
+      "type": "array"
+    }
+  },
+  "required": [
+    "rows"
+  ],
+  "title": "EvalsView",
+  "type": "object"
+}
