@@ -14,6 +14,18 @@ ARG NM=/usr/local/lib/node_modules/promptfoo/node_modules
 RUN npm install --global --no-audit --no-fund promptfoo@0.124.0 \
  && rm -rf "$NM/@openai" "$NM/@azure" "$NM/@aws-sdk" "$NM/@smithy" "$NM/@fal-ai" \
       "$NM/node-sql-parser"
+# CVE-2026-137199 (#1322): promptfoo 0.124.0 bundles cross-spawn 7.0.6, which has a CRITICAL
+# command injection on Windows when spawning batch files, fixed in 7.1.0. Overwrite every bundled
+# copy with the patched release so the image gate stays honest (a fix exists, so no .trivyignore).
+# cross-spawn's API is unchanged across the patch and promptfoo stays pinned at 0.124.0.
+RUN set -eux; \
+    npm pack cross-spawn@7.1.0 --pack-destination /tmp >/dev/null; \
+    mkdir /tmp/cross-spawn-patched; \
+    tar -xzf /tmp/cross-spawn-7.1.0.tgz -C /tmp/cross-spawn-patched --strip-components=1; \
+    find "$NM" -type d -name cross-spawn | while read -r d; do \
+      rm -rf "$d"/*; cp -a /tmp/cross-spawn-patched/. "$d"/; \
+    done; \
+    rm -rf /tmp/cross-spawn-7.1.0.tgz /tmp/cross-spawn-patched
 
 # --- runtime -----------------------------------------------------------------------------------
 FROM node:22.23-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
