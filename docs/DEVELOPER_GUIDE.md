@@ -254,7 +254,6 @@ make down                                 # stop (data kept);  make reset CONFIR
 | http://localhost:8000/health/ready | API readiness (db, storage, temporal, keycloak) and `prerequisites.runtime_registry` (`ok` / `missing`) |
 | http://localhost:8080 | Keycloak admin (realm `bullm`) |
 | http://localhost:8233 | Temporal UI |
-| http://localhost:8025 | Mailpit: catches Keycloak invite and password emails (dev only) |
 | http://localhost:3001 / :3002 | Langfuse / Grafana (profile `obs`) |
 
 **A fresh stack must load the skill-runtime registry before any build (#925).** Every Sub-Skill build pins the active

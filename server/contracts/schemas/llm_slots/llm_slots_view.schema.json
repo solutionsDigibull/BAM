@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:llm_slots/llm_slots_view:0.1.0",
+  "$defs": {
+    "LlmSlotModel": {
+      "additionalProperties": false,
+      "description": "One model of one slot: the primary (the default) or the fallback.",
+      "properties": {
+        "id": {
+          "pattern": "^MDL-\\d{2,3}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "slot": {
+          "title": "Slot",
+          "type": "string"
+        },
+        "use": {
+          "title": "Use",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "tier": {
+          "enum": [
+            "Premium",
+            "Standard"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "primary",
+            "fallback"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "Active",
+            "Mock"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "slot",
+        "use",
+        "model",
+        "provider",
+        "tier",
+        "role",
+        "status"
+      ],
+      "title": "LlmSlotModel",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`GET /admin/models`: every slot's two models under the current provider mode.",
+  "properties": {
+    "mode": {
+      "enum": [
+        "mock",
+        "bifrost",
+        "openai"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/LlmSlotModel"
+      },
+      "title": "Rows",
+      "type": "array"
+    }
+  },
+  "required": [
+    "mode",
+    "rows"
+  ],
+  "title": "LlmSlotsView",
+  "type": "object"
+}
