@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <h1>You have been invited to {{ tenant_name }} on SBAM</h1>
+    <p>{{ inviter_name }} invited you{% if roles %} as {{ roles | join(", ") }}{% endif %}.</p>
+    <p><a href="{{ accept_url }}">Accept the invitation</a></p>
+    <p>
+      This link works once and expires on {{ expires_at }}. If you were not expecting it, ignore this
+      email: nothing happens until the link is opened.
+    </p>
+  </body>
+</html>
