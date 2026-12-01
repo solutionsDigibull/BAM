@@ -133,6 +133,8 @@ export function VersionsPanel({
   onOpen: (version: number) => void;
 }) {
   return (
+    // Two columns, not four: the panel sits in a narrow side column, so the version and when it was saved
+    // stack, and the status and where it came from stack, instead of squeezing four columns side by side.
     <Table<SowVersionSummary>
       data-testid="sow-versions"
       size="small"
@@ -146,18 +148,37 @@ export function VersionsPanel({
         style: { cursor: "pointer", background: row.version === shown ? "#e6f4ff" : undefined },
       })}
       columns={[
-        { title: "Version", dataIndex: "version", width: 80, render: (v: number) => `v${v}` },
+        {
+          title: "Version",
+          dataIndex: "version",
+          render: (v: number, row) => (
+            <div>
+              <Typography.Text strong>v{v}</Typography.Text>
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {new Date(row.created_at).toLocaleString(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}
+                </Typography.Text>
+              </div>
+            </div>
+          ),
+        },
         {
           title: "Status",
           dataIndex: "status",
-          width: 130,
-          render: (s: string) => <StatusBadge status={s} />,
-        },
-        { title: "Source", dataIndex: "source", width: 100 },
-        {
-          title: "Saved",
-          dataIndex: "created_at",
-          render: (t: string) => new Date(t).toLocaleString(),
+          width: 140,
+          render: (s: string, row) => (
+            <div>
+              <StatusBadge status={s} />
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {row.source}
+                </Typography.Text>
+              </div>
+            </div>
+          ),
         },
       ]}
     />

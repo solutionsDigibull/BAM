@@ -184,6 +184,7 @@ jobs:
         include:
           - { name: sbam-api, file: server.Dockerfile, target: prod, args: "PACKAGE=sbam-api\nROLE=api" }
           - { name: sbam-worker, file: server.Dockerfile, target: prod, args: "PACKAGE=sbam-workers\nROLE=worker" }
+          - { name: sbam-worker-lean, file: server.Dockerfile, target: prod, args: "PACKAGE=sbam-workers\nROLE=worker\nEXTRAS=" } # no Cognee: the five non-knowledge workers (#1306)
           - { name: sbam-web, file: web.Dockerfile, target: prod, args: "" }
           - { name: sbam-mock-api, file: mock-api.Dockerfile, target: "", args: "" }
           - { name: sbam-proxy, file: proxy.Dockerfile, target: "", args: "" } # Caddy + rate limiting (A-08b)
@@ -220,7 +221,7 @@ jobs:
       - name: Image size budget
         env:
           MAX_MB: >-
-            ${{ fromJSON('{"sbam-api":700,"sbam-worker":3300,"sbam-web":380,"sbam-mock-api":250,
+            ${{ fromJSON('{"sbam-api":700,"sbam-worker":3300,"sbam-worker-lean":1500,"sbam-web":380,"sbam-mock-api":250,
             "sbam-proxy":220,"skill-runtime":1000,"sbam-llm-mock":250,"sbam-toolchain":420,
             "sbam-promptfoo":1500}')[matrix.name] }}
         run: |
@@ -313,7 +314,7 @@ jobs:
           {
             if [ "$PUBLISH" != "true" ]; then echo "# DRY RUN: image IDs, not registry digests. Never deploy this file."; fi
             echo "# release ${{ github.sha }} (${{ github.ref_name }})"
-            for name in sbam-api sbam-worker sbam-web sbam-proxy sbam-mock-api sbam-llm-mock sbam-toolchain sbam-promptfoo; do
+            for name in sbam-api sbam-worker sbam-worker-lean sbam-web sbam-proxy sbam-mock-api sbam-llm-mock sbam-toolchain sbam-promptfoo; do
               var="$(echo "${name#sbam-}" | tr 'a-z-' 'A-Z_')"
               echo "SBAM_${var}_IMAGE=$(cat "digest/$name")"
             done
