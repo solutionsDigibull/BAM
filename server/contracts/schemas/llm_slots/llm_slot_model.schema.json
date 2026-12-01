@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:llm_slots/llm_slot_model:0.1.0",
+  "additionalProperties": false,
+  "description": "One model of one slot: the primary (the default) or the fallback.",
+  "properties": {
+    "id": {
+      "pattern": "^MDL-\\d{2,3}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "slot": {
+      "title": "Slot",
+      "type": "string"
+    },
+    "use": {
+      "title": "Use",
+      "type": "string"
+    },
+    "model": {
+      "title": "Model",
+      "type": "string"
+    },
+    "provider": {
+      "title": "Provider",
+      "type": "string"
+    },
+    "tier": {
+      "enum": [
+        "Premium",
+        "Standard"
+      ],
+      "title": "Tier",
+      "type": "string"
+    },
+    "role": {
+      "enum": [
+        "primary",
+        "fallback"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "Active",
+        "Mock"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "slot",
+    "use",
+    "model",
+    "provider",
+    "tier",
+    "role",
+    "status"
+  ],
+  "title": "LlmSlotModel",
+  "type": "object"
+}

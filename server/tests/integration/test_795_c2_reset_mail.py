@@ -1,33 +1,29 @@
-"""#795 phase C2, item 8, against the real stack: Keycloak and Mailpit (TD §19.3).
+"""#795 phase C2, item 8, against a stack that has a mail server (TD §19.3). Deployed realms only.
 
-The sign-in page offers "Forgot password?" (resetPasswordAllowed, set by keycloak-seed next to the
-Mailpit mail server), and asking for a reset sends the reset email. The invite email is
+The sign-in page offers "Forgot password?" (resetPasswordAllowed) when Keycloak has a mail server,
+and asking for a reset is accepted. Dev has no mail server (ADR 0048: no catcher, Keycloak mail off,
+self-service reset off), so this test skips there. Delivery itself is not asserted: it goes through
+the real relay, whose inbox the suite cannot read. The invite email is
 test_rbac_keycloak.test_e2_4_t01. Nothing changes a password: the link in the email is not followed.
 """
 
 import html
 import re
-import time
 
-import httpx
 import pytest
 
 from .test_keycloak_realm import Browser, authorize, pkce
-from .test_rbac_keycloak import MAILPIT
+from .test_rbac_keycloak import mail_server_configured
 
 pytestmark = pytest.mark.integration
 
-USER = "fde-a2"  # a seed user; the email only offers a reset, it changes nothing
-ADDRESS = f"{USER}@sbam.test"
+USER = "fde-a2"  # a seed user; the form only offers a reset, it changes nothing
 
 
-def reset_mails() -> int:
-    found = httpx.get(f"{MAILPIT}/search", params={"query": f"to:{ADDRESS}"}, timeout=10).json()
-    return int(found["messages_count"])
-
-
-def test_795_c_t20_forgot_password_on_the_sign_in_page_sends_the_reset_email() -> None:
-    before = reset_mails()
+@pytest.mark.skipif(
+    not mail_server_configured(), reason="deployed only: dev has no mail server (ADR 0048)"
+)
+def test_795_c_t20_forgot_password_on_the_sign_in_page_accepts_a_reset_request() -> None:
     _, challenge = pkce()
     with Browser() as http:
         page = authorize(http, "sbam-fde", code_challenge=challenge, code_challenge_method="S256")
@@ -40,9 +36,3 @@ def test_795_c_t20_forgot_password_on_the_sign_in_page_sends_the_reset_email() -
         assert form, "no reset form"
         sent = http.post(html.unescape(form[1]), data={"username": USER})
         assert sent.status_code in (200, 302), sent.text[:300]
-
-    for _ in range(20):  # Keycloak sends the email right after the form; allow Mailpit a moment
-        if reset_mails() > before:
-            break
-        time.sleep(0.5)
-    assert reset_mails() > before
