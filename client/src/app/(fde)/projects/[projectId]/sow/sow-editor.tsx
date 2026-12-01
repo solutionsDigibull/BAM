@@ -23,6 +23,8 @@ const STYLE = `
 .sow-editor .sow-field::before { content: attr(data-label); display: block; font-size: 12px;
   font-weight: 600; color: #8c8c8c; text-transform: uppercase; margin-top: 6px; }
 .sow-editor .sow-field .sow-field { margin-left: 12px; }
+.sow-editor .sow-field:empty::after { content: "Not stated in the documents"; display: block;
+  color: #bfbfbf; font-style: italic; margin: 2px 0; }
 .sow-editor .sow-record { border-top: 1px dashed #f0f0f0; padding-top: 4px; }
 .sow-editor .sow-field p { margin: 2px 0; }
 .sow-editor .sow-citations { font-size: 12px; color: #8c8c8c; margin: 4px 0; }
