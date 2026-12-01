@@ -30,7 +30,8 @@ def test_795_c_t20_forgot_password_on_the_sign_in_page_accepts_a_reset_request()
         assert page.status_code == 200, page.text[:300]
         link = re.search(r'href="([^"]*login-actions/reset-credentials[^"]*)"', page.text)
         assert link, "the sign-in page offers no 'Forgot password?' (resetPasswordAllowed off)"
-        form_page = http.get(html.unescape(link[1]))
+        # keycloak.v2 renders this href path-relative ("/realms/..."); resolve it like a browser
+        form_page = http.get(str(page.url.join(html.unescape(link[1]))))
         assert form_page.status_code == 200, form_page.text[:300]
         form = re.search(r'<form[^>]*action="([^"]+)"', form_page.text)
         assert form, "no reset form"

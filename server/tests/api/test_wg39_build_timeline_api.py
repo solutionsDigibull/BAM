@@ -26,6 +26,9 @@ class Harness(DashHarness):
         super().__init__(tmp_path)
         for table in (LlmCall.__table__, AuditLog.__table__):
             table.create(self.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
+        # After the code attempt a test writes "now". Taken per test, not at import: a clock jump
+        # between import and the test (a suspended CI box) must not move it before that attempt.
+        self.later = datetime.now(UTC) + timedelta(minutes=10)
 
     def build_id(self, build_no: int = 1, sub: uuid.UUID | None = None) -> str:
         return f"build-{sub or self.sub}-{build_no}"
@@ -218,8 +221,6 @@ def test_wg39_t09_a_request_without_a_valid_token_is_refused(h: Harness) -> None
 
 # --- #1012 (E15.4b): gate and testing stage timings --------------------------------------------
 
-LATER = datetime.now(UTC) + timedelta(minutes=10)  # after the code attempt a test writes "now"
-
 
 def put_gate_at(h: Harness, gate: str, status: str, minute: int, attempt: int = 0) -> None:
     from sbam_api.manifests.models import GateResultRow
@@ -237,7 +238,7 @@ def put_gate_at(h: Harness, gate: str, status: str, minute: int, attempt: int = 
                 build_no=1,
                 cycle=0,
                 attempt=attempt,
-                created_at=LATER + timedelta(minutes=minute),
+                created_at=h.later + timedelta(minutes=minute),
             )
         )
         s.commit()
@@ -254,10 +255,10 @@ def test_e15_4b_t01_passed_gates_have_start_and_end_timestamps(h: Harness) -> No
     row = h.one()
     by = {t.stage.value: t for t in row.stages}
     assert list(by) == ["ast_gate", "static_gate", "import_gate", "compliance_gates"]
-    assert by["ast_gate"].finished_at == LATER + timedelta(minutes=2)  # its last result
+    assert by["ast_gate"].finished_at == h.later + timedelta(minutes=2)  # its last result
     assert by["static_gate"].started_at == by["ast_gate"].finished_at  # chained
-    assert by["static_gate"].finished_at == LATER + timedelta(minutes=4)
-    assert by["compliance_gates"].finished_at == LATER + timedelta(minutes=6)
+    assert by["static_gate"].finished_at == h.later + timedelta(minutes=4)
+    assert by["compliance_gates"].finished_at == h.later + timedelta(minutes=6)
     attempt = next(s for s in row.steps if s.kind is StepKind.CODE_ATTEMPT)
     assert by["ast_gate"].started_at == attempt.started_at  # the first stage starts at assembly
     assert all(t.status.value == "OK" and t.started_at <= t.finished_at for t in row.stages)  # type: ignore[operator]

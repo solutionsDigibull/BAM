@@ -12,7 +12,7 @@ afterEach(cleanup);
 describe("the FDE login in the BuLLM look (#719)", () => {
   test("test_719_keycloak_sign_in_asks_for_a_username_or_email_but_never_a_password", () => {
     const { container } = render(<BullmLogin portal="fde" enabled={false} keycloak />);
-    expect(screen.getByRole("button", { name: "Sign in with Keycloak" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
     expect(screen.getByLabelText("Username or email")).toBeTruthy();
     // the password is typed on Keycloak's own page: no field here can collect or accept one
     expect(container.querySelector('input[type="password"]')).toBeNull();
@@ -34,9 +34,7 @@ describe("the FDE login in the BuLLM look (#719)", () => {
     const { container } = render(<BullmLogin portal="fde" enabled={false} keycloak />);
     const input = screen.getByLabelText("Username or email") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "fde-a1" } });
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Sign in with Keycloak" }).closest("form")!,
-    );
+    fireEvent.submit(screen.getByRole("button", { name: "Sign in" }).closest("form")!);
     expect(input.value).toBe("fde-a1");
     expect(input.name).toBe("username"); // the name the sign-in action reads
     expect(container.querySelector('[aria-invalid="true"]')).toBeNull();
@@ -47,9 +45,7 @@ describe("the FDE login in the BuLLM look (#719)", () => {
     const { container } = render(<BullmLogin portal="fde" enabled={false} keycloak />);
     const input = screen.getByLabelText("Username or email") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "fde-a1@sbam.test" } });
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Sign in with Keycloak" }).closest("form")!,
-    );
+    fireEvent.submit(screen.getByRole("button", { name: "Sign in" }).closest("form")!);
     expect(input.value).toBe("fde-a1@sbam.test");
     expect(container.querySelector('[aria-invalid="true"]')).toBeNull();
     expect(screen.queryByText(/enter a valid/i)).toBeNull();
@@ -87,7 +83,7 @@ describe("the FDE login in the BuLLM look (#719)", () => {
     // dev sign-in on AND Keycloak on: the shortcut would end in a 401 from the API, so it is not offered
     rerender(<BullmLogin portal="fde" enabled keycloak />);
     expect(screen.queryByRole("button", { name: "Sign in as FDE" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Sign in with Keycloak" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
     // neither on: nothing to click, and the page says so
     rerender(<BullmLogin portal="fde" enabled={false} keycloak={false} />);
     expect(screen.queryByRole("button", { name: "Sign in as FDE" })).toBeNull();
@@ -110,7 +106,7 @@ describe("the Admin login uses the same BuLLM login (#785)", () => {
     const { container } = render(
       <BullmLogin portal="admin" enabled={false} keycloak callbackUrl="/admin/masters" />,
     );
-    expect(screen.getByRole("button", { name: "Sign in with Keycloak" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
     expect((container.querySelector('input[name="portal"]') as HTMLInputElement).value).toBe(
       "admin",
     );
@@ -165,7 +161,7 @@ describe("the sign-in form comes first in tab order (#1127)", () => {
       ).toBeNull();
       const order = tabbable(container);
       const username = order.indexOf(screen.getByLabelText("Username or email"));
-      const signIn = order.indexOf(screen.getByRole("button", { name: "Sign in with Keycloak" }));
+      const signIn = order.indexOf(screen.getByRole("button", { name: "Sign in" }));
       const panel = container.querySelector(".login-panel")!;
       const carousel = order.filter((el) => panel.contains(el)).map((el) => order.indexOf(el));
       expect(username).toBe(0);
@@ -181,9 +177,7 @@ describe("a blank username is refused on the card (#1109)", () => {
   afterEach(() => vi.mocked(keycloakSignIn).mockClear());
 
   const submitForm = () =>
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Sign in with Keycloak" }).closest("form")!,
-    );
+    fireEvent.submit(screen.getByRole("button", { name: "Sign in" }).closest("form")!);
 
   const submit = (portal: "fde" | "admin", value: string) => {
     render(<BullmLogin portal={portal} enabled={false} keycloak />);

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 TAG=check
 HADOLINT=hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
 TRIVY=aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
-IMAGES=(sbam-api sbam-worker sbam-web sbam-toolchain sbam-promptfoo skill-runtime sbam-mock-api sbam-proxy)
+IMAGES=(sbam-api sbam-worker sbam-worker-lean sbam-web sbam-toolchain sbam-promptfoo skill-runtime sbam-mock-api sbam-proxy)
 fail=0
 pass() { printf 'PASS  %s\n' "$1"; }
 bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
@@ -20,6 +20,7 @@ build() { # name dockerfile [extra docker build args...]
 if [[ "${1:-}" != "--no-build" ]]; then
   build sbam-api server.Dockerfile --target prod --build-arg PACKAGE=sbam-api --build-arg ROLE=api
   build sbam-worker server.Dockerfile --target prod --build-arg PACKAGE=sbam-workers --build-arg ROLE=worker
+  build sbam-worker-lean server.Dockerfile --target prod --build-arg PACKAGE=sbam-workers --build-arg ROLE=worker --build-arg EXTRAS=
   build sbam-web web.Dockerfile --target prod
   build sbam-toolchain toolchain.Dockerfile
   build sbam-promptfoo promptfoo.Dockerfile
@@ -60,7 +61,7 @@ done
 docker rm -f "$cid" >/dev/null
 
 # Worker stub and mock-api become healthy too
-for img in sbam-worker sbam-mock-api; do
+for img in sbam-worker sbam-worker-lean sbam-mock-api; do
   cid=$(docker run -d "$img:$TAG"); state=starting
   for _ in $(seq 1 45); do state=$(docker inspect -f '{{.State.Health.Status}}' "$cid"); [[ $state == healthy ]] && break; sleep 1; done
   [[ $state == healthy ]] && pass "$img healthy" || bad "$img health=$state"
