@@ -20,7 +20,13 @@ describe("the workbench boot error (#1223)", () => {
   test("tc11_t01 a 404 on load says the project is not found, links to /projects and offers no retry", async () => {
     boot(new ApiFailure("Not found", 404));
     expect(await screen.findByText("Project not found or not available")).toBeDefined();
-    expect(screen.getByRole("link", { name: "Your projects" }).getAttribute("href")).toBe("/projects");
+    // The top-bar logo (#1225) and this page's button are both links to /projects named "Your projects" on
+    // purpose: same target, same accessible name (modern-web-guidance, accessibility: "Avoid inconsistent
+    // link text"). Do not rename one to dodge a test; pick the button structurally (no image inside).
+    const links = screen.getAllByRole("link", { name: "Your projects" });
+    const own = links.filter((a) => a.querySelector("img") === null);
+    expect(own).toHaveLength(1);
+    expect(own[0]?.getAttribute("href")).toBe("/projects");
     expect(screen.queryByText(/Backend unreachable/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
   });
