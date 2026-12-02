@@ -14,6 +14,18 @@ Every environment (dev, staging, prod VM) is deployed by `scripts/deploy.sh`, ru
 
 The Compose project is always `sbam` (`name:` in `compose.yaml`), so every release uses the same data volumes.
 
+## Runtime database credentials
+
+Keep database passwords in their secret files. The runtime wrapper loads them and percent-encodes
+only the password component when expanding `DATABASE_URL_TEMPLATE`, preserving the configured
+host, database, driver and options. Reserved URL characters and Unicode passwords therefore
+reach the database driver unchanged after URL decoding. Do not pre-encode the secret file.
+
+The Python API/worker images using URL templates must provide `python3` and its standard library.
+The encoder receives the password over stdin; neither the raw nor encoded value is passed as an
+argument or logged. Encoding failure stops startup with a fixed diagnostic before the original
+entrypoint runs. The wrapper still removes the consumed `*_FILE` pointers and template variable.
+
 ## The pipeline (`.github/workflows/deploy.yml`)
 
 - **`main`, CI green → dev, automatic.** CI's `release-manifest` job writes `release.env`, one digest per image of that commit. The deploy runs with id `main-<sha>`.
