@@ -25,6 +25,13 @@ if [ -n "${DATABASE_URL_TEMPLATE:-}" ]; then
     *__SBAM_APP_DB_PASSWORD__*) ph=__SBAM_APP_DB_PASSWORD__; pw=${SBAM_APP_DB_PASSWORD:?DATABASE_URL_TEMPLATE needs SBAM_APP_DB_PASSWORD_FILE} ;;
     *) ph=__SBAM_DB_PASSWORD__; pw=${SBAM_DB_PASSWORD:?DATABASE_URL_TEMPLATE needs SBAM_DB_PASSWORD_FILE} ;;
   esac
+  # The Python API/worker images using URL templates provide python3. Encode only
+  # userinfo's password component; stdin keeps it out of argv, and safe="" also
+  # escapes '/', '@', '?' and '#'. Never fall back to a raw URL on encoder failure.
+  if ! pw=$(printf '%s' "$pw" | python3 -c 'import sys; from urllib.parse import quote; sys.stdout.write(quote(sys.stdin.read(), safe=""))' 2>/dev/null); then
+    echo "with-secrets: database password encoding failed" >&2
+    exit 78
+  fi
   head=${DATABASE_URL_TEMPLATE%%"$ph"*}
   tail=${DATABASE_URL_TEMPLATE#*"$ph"}
   export DATABASE_URL="$head$pw$tail"
