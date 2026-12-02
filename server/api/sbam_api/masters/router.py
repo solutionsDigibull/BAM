@@ -40,7 +40,16 @@ from sbam_contracts.masters_v03 import (
     MasterList,
 )
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
-from sbam_contracts.rules_workspace import RuleHistory, RuleRejectRequest, RuleSummary
+from sbam_contracts.rules_workspace import (
+    DuplicateDismissRequest,
+    RuleCounts,
+    RuleHistory,
+    RuleHygiene,
+    RuleMergeRequest,
+    RuleRejectRequest,
+    RuleReview,
+    RuleSummary,
+)
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, admin
@@ -58,6 +67,7 @@ from sbam_api.masters import (
     lists,
     models,
     parse,
+    rules_hygiene,
     rules_service,
     scans,
     service,
@@ -343,6 +353,47 @@ def reject_rule(
 ) -> MasterEntry:
     """Draft or Active -> Retired with the reason kept on the rule: a new version, audited."""
     entry, version = rules_service.reject(session, user, entry_id, body.reason, if_match)
+    return _out(entry, version, response)
+
+
+@router.get("/admin/rules/review")
+def rules_review(user: Admin, session: Db, project_id: uuid.UUID | None = None) -> RuleReview:
+    """The drafts waiting for a decision, oldest first, with near-duplicates and checks (#1352)."""
+    return rules_hygiene.review(session, user, project_id, datetime.now(UTC).date())
+
+
+@router.get("/admin/rules/hygiene")
+def rules_hygiene_report(
+    user: Admin, session: Db, project_id: uuid.UUID | None = None
+) -> RuleHygiene:
+    """Due for review, duplicates, never used, no source or owner, dangling references (#1352)."""
+    return rules_hygiene.hygiene(session, user, project_id, datetime.now(UTC).date())
+
+
+@router.get("/admin/rules/counts")
+def rules_counts(user: Admin, session: Db, project_id: uuid.UUID | None = None) -> RuleCounts:
+    """The status chips and the nav badge (#1352)."""
+    return rules_hygiene.counts(session, user, project_id, datetime.now(UTC).date())
+
+
+@router.post("/admin/rules/duplicates/dismiss", status_code=204)
+def dismiss_duplicate(body: DuplicateDismissRequest, user: Admin, session: Db) -> Response:
+    """Keep both rules of a near-duplicate pair (#1352)."""
+    rules_hygiene.dismiss(session, user, body.a, body.b)
+    return Response(status_code=204)
+
+
+@router.post("/admin/rules/{entry_id}/merge")
+def merge_rule(
+    entry_id: uuid.UUID,
+    body: RuleMergeRequest,
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> MasterEntry:
+    """Retire a draft as merged into another live rule: a new version, audited (#1352)."""
+    entry, version = rules_hygiene.merge(session, user, entry_id, body.into, if_match)
     return _out(entry, version, response)
 
 

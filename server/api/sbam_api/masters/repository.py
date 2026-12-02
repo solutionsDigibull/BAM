@@ -31,6 +31,11 @@ class MasterEntryRepository(TenantScopedRepository[MasterEntry]):
             )
         return list(self.session.scalars(query.order_by(MasterEntry.id)))
 
+    def all_of_type(self, master_type: str) -> list[MasterEntry]:
+        """Every entry of a type in the tenant: tenant-level and every project's own."""
+        query = self._scoped().where(MasterEntry.master_type == master_type)
+        return list(self.session.scalars(query.order_by(MasterEntry.id)))
+
     def for_project(self, project_id: uuid.UUID) -> list[MasterEntry]:
         """Every live entry a project's snapshot can see: the tenant's and the project's own."""
         query = self._scoped().where(

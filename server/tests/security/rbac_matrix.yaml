@@ -317,6 +317,42 @@ routes:
       json: {reason: "RBAC suite: not needed"}
     expect: *tenant_admin_a_resource
 
+  # ---- Rules review, duplicates and hygiene (#1352) ---------------------------------------------
+  rules_review_api_v1_admin_rules_review_get:
+    request: {method: GET, path: /api/v1/admin/rules/review}
+    expect: *tenant_admin_list
+
+  rules_hygiene_report_api_v1_admin_rules_hygiene_get:
+    request: {method: GET, path: /api/v1/admin/rules/hygiene}
+    expect: *tenant_admin_list
+
+  rules_counts_api_v1_admin_rules_counts_get:
+    request: {method: GET, path: /api/v1/admin/rules/counts}
+    expect: *tenant_admin_list
+
+  # Only RULE-BOM exists, so a pair with a second id is unknown: 404 for every tenant admin.
+  dismiss_duplicate_api_v1_admin_rules_duplicates_dismiss_post:
+    request:
+      method: POST
+      path: /api/v1/admin/rules/duplicates/dismiss
+      json: {a: RULE-BOM, b: RULE-NONE}
+    expect:
+      <<: *tenant_admin_list
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+
+  # RULE-BOM is the scope's only rule, so it has nothing live to merge into: 422.
+  merge_rule_api_v1_admin_rules__entry_id__merge_post:
+    request:
+      method: POST
+      path: /api/v1/admin/rules/{entry_id}/merge
+      params: {entry_id: "@master_a"}
+      headers: {if-match: "@etag_master_a"}
+      json: {into: RULE-NONE}
+    expect:
+      <<: *tenant_admin_a_resource
+      admin_a: "422 VALIDATION_ERROR"
+
   rule_history_api_v1_admin_rules__entry_id__history_get:
     request:
       method: GET
