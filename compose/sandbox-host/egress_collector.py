@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 FIELDS = {
-    "at": ("time", "ts", "timestamp"),
+    "at": ("time", "ts", "timestamp", "at"),  # "at": the tap list's own key
     "ip": ("src_ip", "client_ip", "src"),
     "host": ("host", "dst_host", "domain"),
     "port": ("port", "dst_port"),
