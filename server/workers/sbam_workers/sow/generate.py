@@ -29,7 +29,7 @@ import hashlib
 import logging
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Final
@@ -69,8 +69,17 @@ from sbam_workers.llm.store import LlmScope, SqlCallStore
 from sbam_workers.llm.trace import LangfuseTracer
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
-from sbam_workers.sow.context import Bundle, Embed, SowContext, build_context, prompt_budget
+from sbam_workers.sow.context import (
+    Bundle,
+    Embed,
+    SowContext,
+    build_context,
+    prompt_budget,
+    sow_masters,
+)
+from sbam_workers.sow.grounding import check_grounding
 from sbam_workers.sow.mapreduce import run_map_reduce
+from sbam_workers.sow.staged import run_staged
 
 log = logging.getLogger("sbam_workers.sow.generate")
 
@@ -103,6 +112,7 @@ class SowDeps:
     # embedded at ingestion is not embedded again. None: `embed` (no cache), as before.
     embed_for: Callable[[uuid.UUID], Embed] | None = None
     # #884: `single` (today's one call) | `map_reduce` (a digest per document, then one reduce call)
+    # | `staged` (#1300 follow-up: one SOW call, then one call per module for its features)
     mode: str = "single"
 
 
@@ -123,24 +133,26 @@ def _citations(doc: SowDocument) -> list[tuple[str, AnyCitation]]:
     return out
 
 
-def check_citations(context: SowContext) -> Callable[[SowDocument], tuple[str, ...]]:
+def citation_errors(
+    context: SowContext, citations: Sequence[tuple[str, AnyCitation]]
+) -> tuple[str, ...]:
     """Every citation names an id that was sent, with a document version that id belongs to."""
+    errors: list[str] = []
+    for path, c in citations:
+        if isinstance(c, FdeCitation):  # only an FDE can author one; the model never may
+            errors.append(f"{path}: FDE_CITATION_NOT_ALLOWED")
+            continue
+        ref = c.okf_ref_id if _SAFE_ID.match(c.okf_ref_id) else "<id>"
+        docs = context.citable.get(context.resolve(c.okf_ref_id))
+        if docs is None:
+            errors.append(f"{path}: UNKNOWN_CITATION {ref}")
+        elif c.document_version_id not in docs:
+            errors.append(f"{path}: CITATION_DOCUMENT_MISMATCH {ref}")
+    return tuple(dict.fromkeys(errors))  # once each, in order
 
-    def check(doc: SowDocument) -> tuple[str, ...]:
-        errors: list[str] = []
-        for path, c in _citations(doc):
-            if isinstance(c, FdeCitation):  # only an FDE can author one; the model never may
-                errors.append(f"{path}: FDE_CITATION_NOT_ALLOWED")
-                continue
-            ref = c.okf_ref_id if _SAFE_ID.match(c.okf_ref_id) else "<id>"
-            docs = context.citable.get(context.resolve(c.okf_ref_id))
-            if docs is None:
-                errors.append(f"{path}: UNKNOWN_CITATION {ref}")
-            elif c.document_version_id not in docs:
-                errors.append(f"{path}: CITATION_DOCUMENT_MISMATCH {ref}")
-        return tuple(dict.fromkeys(errors))  # once each, in order
 
-    return check
+def check_citations(context: SowContext) -> Callable[[SowDocument], tuple[str, ...]]:
+    return lambda doc: citation_errors(context, _citations(doc))
 
 
 def check_rule_refs(context: SowContext) -> Callable[[SowDocument], tuple[str, ...]]:
@@ -164,8 +176,10 @@ def check_rule_refs(context: SowContext) -> Callable[[SowDocument], tuple[str, .
 
 
 def check_document(context: SowContext) -> Callable[[SowDocument], tuple[str, ...]]:
+    """Citations, rule ids, and (#1300 follow-up) no number or role the documents do not state."""
     citations, rules = check_citations(context), check_rule_refs(context)
-    return lambda doc: (*citations(doc), *rules(doc))
+    grounded = check_grounding(context.blocks)
+    return lambda doc: (*citations(doc), *rules(doc), *grounded(doc))
 
 
 def finalize(doc: SowDocument, context: SowContext) -> dict[str, Any]:
@@ -235,7 +249,10 @@ def _bundle(deps: SowDeps, inp: StageRef) -> Bundle:
     manifest = BundleManifest.model_validate_json(head)
     masters = manifest.parts.get("masters.jsonl")
     text = read_okf_part(deps.storage, masters.storage_key).decode("utf-8") if masters else ""
-    return Bundle(list(loaded.chunks.values()), loaded.entities, loaded.relations, text, goal)
+    # B: only the master data a SOW uses, so the documents get the room (ISATVON keeps it whole)
+    return Bundle(
+        list(loaded.chunks.values()), loaded.entities, loaded.relations, sow_masters(text), goal
+    )
 
 
 def _record(deps: SowDeps, inp: StageRef, gen: Generation) -> uuid.UUID:
@@ -281,10 +298,23 @@ async def generate_version(
     bundle = await asyncio.to_thread(_bundle, deps, inp)
     embed = deps.embed if deps.embed_for is None else deps.embed_for(inp.tenant_id)
     map_reduce = deps.mode == "map_reduce"
-    if not map_reduce:
+    staged = deps.mode == "staged"
+    if not map_reduce and not staged:
         context = await build_context(bundle, embed, budget_tokens=deps.budget_tokens, hint=hint)
     try:
-        if map_reduce:
+        if staged:  # a plan pass, then one call per module that writes its features in full
+            result, context = await run_staged(
+                deps.llm,
+                bundle,
+                embed,
+                scope,
+                budget_tokens=deps.budget_tokens,
+                check_document=check_document,
+                citation_errors=citation_errors,
+                hint=hint,
+                fresh=fresh,
+            )
+        elif map_reduce:
             result, context = await run_map_reduce(
                 deps.llm,
                 bundle,

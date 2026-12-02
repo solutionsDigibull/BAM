@@ -1,0 +1,2 @@
+alias: sbam-sow
+description: Outline step of the staged SOW (#1300 follow-up). The planned SOW in, its modules out, each naming the in-scope items it covers (SowOutline).

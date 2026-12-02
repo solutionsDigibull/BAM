@@ -255,4 +255,4 @@ def test_884_t09_single_is_the_default_and_still_one_call(g: Gen) -> None:
     bifrost = FakeBifrost([completion(g.answer())])
     asyncio.run(generate_version(g.deps(bifrost), g.ref, g.scope()))  # SowDeps' own default mode
     assert len(bifrost.requests) == 1
-    assert bifrost.requests[0]["messages"][0]["content"].startswith("You write the Statement")
+    assert bifrost.requests[0]["messages"][0]["content"].startswith("You are the SOW Generator")

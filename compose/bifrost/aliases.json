@@ -6,9 +6,9 @@
     "mock": "ocr"
   },
   "sbam-sow": {
-    "use": "One-shot SOW (SowDocument)",
-    "primary": "openai/gpt-4o",
-    "fallback": "openai/gpt-4o-mini",
+    "use": "Staged SOW (SowDocument): plan, outline, per-module features",
+    "primary": "openai/gpt-4.1",
+    "fallback": "openai/gpt-4o",
     "mock": "sow"
   },
   "sbam-isatvon": {

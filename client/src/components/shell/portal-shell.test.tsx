@@ -62,14 +62,14 @@ describe("the admin shell in the Workbench frame (#972)", () => {
     const { container } = shell();
     const nav = container.querySelector("#portal-nav") as HTMLElement;
     const search = within(nav).getByRole("searchbox", { name: "Search pages" });
-    fireEvent.change(search, { target: { value: "tok" } });
+    fireEvent.change(search, { target: { value: "reg" } });
     expect(
       within(nav)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["Token caps"]);
+    ).toEqual(["Registry"]);
     fireEvent.keyDown(search, { key: "Enter" });
-    expect(push).toHaveBeenCalledWith("/admin/token-caps");
+    expect(push).toHaveBeenCalledWith("/admin/registry");
     fireEvent.change(search, { target: { value: "zzz" } });
     expect(within(nav).queryAllByRole("link")).toHaveLength(0);
     expect(within(nav).getByText(/No page matches/)).toBeTruthy();
@@ -81,7 +81,7 @@ describe("the admin shell in the Workbench frame (#972)", () => {
       "searchbox",
       { name: "Search pages" },
     );
-    fireEvent.change(search, { target: { value: "tok" } });
+    fireEvent.change(search, { target: { value: "reg" } });
     push.mockClear();
     fireEvent.keyDown(search, { key: "Enter", isComposing: true });
     fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
@@ -94,10 +94,10 @@ describe("the admin shell in the Workbench frame (#972)", () => {
       "searchbox",
       { name: "Search pages" },
     );
-    fireEvent.change(search, { target: { value: "tok" } });
+    fireEvent.change(search, { target: { value: "reg" } });
     push.mockClear();
     fireEvent.keyDown(search, { key: "Enter" });
-    expect(push).toHaveBeenCalledWith("/admin/token-caps");
+    expect(push).toHaveBeenCalledWith("/admin/registry");
   });
 
   test("mui_9_t02 theme toggle switches data-theme on .bam-admin, persists, survives storage that throws", () => {

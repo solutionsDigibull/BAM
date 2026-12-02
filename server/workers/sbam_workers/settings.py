@@ -68,8 +68,9 @@ class WorkerSettings(BaseSettings):
     # the reserve, with room to spare. 0 turns the cap off (only `llm_max_context_tokens` applies).
     sow_context_max_tokens: int = Field(default=80_000, ge=0)
     # #884: `single` = one call over the whole bundle; `map_reduce` = one cached digest call per
-    # document, then one call over the digests (an unchanged document is a derivative-cache hit).
-    sow_generation_mode: Literal["single", "map_reduce"] = "single"
+    # document, then one call over the digests (an unchanged document is a derivative-cache hit);
+    # `staged` = the one call, then one call per module that writes its features in full.
+    sow_generation_mode: Literal["single", "map_reduce", "staged"] = "single"
     # Cost control. Identical input (same prompt, schema, documents, alias) is answered from
     # `llm_derivatives` for the whole tenant instead of being billed again. The budgets are opt-in
     # (C-41: no limit by default): once the recorded spend of a project or tenant reaches one, the
