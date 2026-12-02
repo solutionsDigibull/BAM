@@ -4,6 +4,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/projects", label: "Projects" },
   { href: "/admin/settings", label: "Settings" }, // System Settings (#1235)
   { href: "/admin/users", label: "Users & Roles" },
+  { href: "/admin/activity", label: "Activity" }, // #1253, browser-only
   { href: "/admin/filetypes", label: "File Type" }, // File Type & Standardization (#1252)
   { href: "/admin/observability", label: "Observability" }, // #1244
   { href: "/admin/evals", label: "Evals" }, // #1245
