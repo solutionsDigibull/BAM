@@ -53,3 +53,11 @@ no additional queue or cache service. Keep current behavior until each coupled b
 The primitive assumes callers hold the intent row lock and persist its outcome atomically. Delivery
 cooldowns, actor/mailbox budgets and live privilege checks belong in that transactional service and
 must be tested before exposing intent/confirm routes. A digest primitive alone is not that service.
+
+## Persistent storage boundary
+
+The storage foundation (#1375, part of #1339) keeps immutable request snapshots separate from
+mutable approval decisions and provisioning checkpoints. NULL tenant rows belong only to internal
+operator scope; tenant repositories must never interpret NULL as a wildcard. Database RLS and
+immutable-binding triggers complement repository checks. Scoped claims, fencing and transactional
+approval consumption follow in #1339/#1265; creating these tables enables no endpoint or worker.
