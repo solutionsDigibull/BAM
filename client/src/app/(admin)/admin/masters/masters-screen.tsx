@@ -19,6 +19,7 @@ import type { ApiError } from "@/providers/data-provider";
 import { DocumentsPanel } from "./documents-panel";
 import { ImportButton } from "./import-rows";
 import { ImportWizard } from "./import-wizard";
+import { LoadSamplesButton } from "./load-samples";
 import { MasterGridPanel } from "./master-grid-panel";
 import { MastersNav } from "./masters-nav";
 import { ruleOfOrg } from "./rules-tools";
@@ -157,6 +158,7 @@ export function MastersScreen({
             <Button icon={<UploadOutlined />} onClick={() => setImporting(true)}>
               Import workbook
             </Button>
+            {!projectId && <LoadSamplesButton />}
           </div>
         }
       >

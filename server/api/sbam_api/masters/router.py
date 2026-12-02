@@ -38,6 +38,7 @@ from sbam_contracts.masters_v03 import (
     MasterBulkReport,
     MasterBulkRequest,
     MasterList,
+    MasterSamplesReport,
 )
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
 from sbam_contracts.rules_workspace import (
@@ -71,6 +72,7 @@ from sbam_api.masters import (
     rule_settings,
     rules_hygiene,
     rules_service,
+    samples,
     scans,
     service,
 )
@@ -241,6 +243,13 @@ def _xlsx(name: str, data: bytes) -> Response:
         "Cache-Control": "no-store",
     }
     return Response(content=data, media_type=exporter.XLSX, headers=headers)
+
+
+@router.post("/admin/masters/samples")
+def load_samples(user: Admin, session: Db) -> MasterSamplesReport:
+    """Load BuLLM samples (#1355): the reference workbook rows for this tenant; existing ids are
+    skipped, never overwritten, so a second load writes nothing. Rules arrive as drafts."""
+    return samples.load_samples(session, user)
 
 
 @router.post("/admin/masters/{master_type}", status_code=201)
