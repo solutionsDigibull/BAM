@@ -9,9 +9,9 @@ import asyncio
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Form, Header, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, Form, Header, Query, Request, Response, UploadFile
 from sbam_contracts.api import Page
 from sbam_contracts.documents import MAX_FILE_BYTES
 from sbam_contracts.masters import MasterStatus, MasterType, SourceKind
@@ -48,6 +48,7 @@ from sbam_contracts.rules_workspace import (
     RuleMergeRequest,
     RuleRejectRequest,
     RuleReview,
+    RuleSettingDoc,
     RuleSummary,
 )
 from sqlalchemy.orm import Session
@@ -67,6 +68,7 @@ from sbam_api.masters import (
     lists,
     models,
     parse,
+    rule_settings,
     rules_hygiene,
     rules_service,
     scans,
@@ -441,6 +443,33 @@ def put_master_list(
 ) -> MasterList:
     """Replace the whole list; `If-Match: "0"` for its first save."""
     saved, row_version = lists.put_list(session, user, key, body, if_match)
+    response.headers["ETag"] = etag(row_version)
+    return saved
+
+
+# --- Rules workspace settings (#1353) ---------------------------------------------------------
+
+
+@router.get("/admin/rule-settings/{key}", response_model=RuleSettingDoc)
+def get_rule_setting(key: str, user: Admin, session: Db, response: Response) -> RuleSettingDoc:
+    """RBAC matrix, guardrails, guardrail lists or costing tables; the defaults, ETag "0", until
+    the first save."""
+    doc, row_version = rule_settings.get_setting(session, user, key)
+    response.headers["ETag"] = etag(row_version)
+    return doc
+
+
+@router.put("/admin/rule-settings/{key}", response_model=RuleSettingDoc)
+def put_rule_setting(
+    key: str,
+    body: Annotated[dict[str, Any], Body()],
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> RuleSettingDoc:
+    """Replace the whole document; `If-Match: "0"` for its first save."""
+    saved, row_version = rule_settings.put_setting(session, user, key, body, if_match)
     response.headers["ETag"] = etag(row_version)
     return saved
 

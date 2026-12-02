@@ -377,6 +377,24 @@ routes:
       json: {headers: [Employee], rows: [[Asha]]}
     expect: *tenant_admin_list
 
+  # Rules workspace settings (#1353): one document per tenant, so another tenant reads its own
+  # defaults and makes its own first save.
+  get_rule_setting_api_v1_admin_rule_settings__key__get:
+    request:
+      method: GET
+      path: /api/v1/admin/rule-settings/{key}
+      params: {key: guardrail_lists}
+    expect: *tenant_admin_list
+
+  put_rule_setting_api_v1_admin_rule_settings__key__put:
+    request:
+      method: PUT
+      path: /api/v1/admin/rule-settings/{key}
+      params: {key: guardrail_lists}
+      headers: {if-match: '"0"'}
+      json: {lists: {}}
+    expect: *tenant_admin_list
+
   import_workbook_api_v1_admin_masters_import_post:  # E3.3; no file = 422 once the role passes
     request: {method: POST, path: /api/v1/admin/masters/import}
     expect:

@@ -7,6 +7,8 @@
 * `master_documents`: context files an Admin attaches to a master (E3.8), routed by Filetype.
 * `master_lists`: the tenant's template lists (Employees, Customers, Assets, Systems; #782), one row
   per list, replaced as a whole.
+* `rule_settings`: the tenant's Rules workspace documents (RBAC matrix, guardrails, guardrail
+  lists, costing tables; #1353), one per key, replaced as a whole.
 
 The append-only guard is a trigger on both tables. Postgres gets it from the migration; the DDL
 hooks below add the same guard wherever the tables are created with `create_all` (the SQLite test
@@ -15,11 +17,13 @@ databases), so the rule is tested without Docker too.
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sbam_contracts.documents import ScanStatus
 from sbam_contracts.masters import MasterStatus, MasterType, SourceKind
 from sbam_contracts.masters_api import ParseStatus, RouteSource
 from sbam_contracts.masters_v03 import MasterListKey
+from sbam_contracts.rules_workspace import RuleSettingKey
 from sqlalchemy import (
     JSON,
     Connection,
@@ -194,6 +198,45 @@ class MasterListRow(TenantOwned, Base):
     key: Mapped[str] = mapped_column(String(20))
     headers: Mapped[list[str]] = mapped_column(Json)
     rows: Mapped[list[list[str]]] = mapped_column(Json)
+
+
+class RuleSettingRow(TenantOwned, Base):
+    """One Rules workspace document of a tenant (#1353): the RBAC matrix, the guardrails, the
+    guardrail lists or the costing tables, replaced as a whole.
+
+    Tenant-level today (`project_id` NULL). The column and the project-scoped unique index are
+    there so a project override can be added later without a migration that rewrites data.
+    """
+
+    __tablename__ = "rule_settings"
+    __table_args__ = (status_check(RuleSettingKey, "key"),)
+
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey(f"{SCHEMA}.projects.id"), index=True
+    )
+    key: Mapped[str] = mapped_column(String(32))
+    doc: Mapped[dict[str, Any]] = mapped_column(Json)
+
+
+_SETTING_TENANT_SCOPE = RuleSettingRow.project_id.is_(None)
+_SETTING_PROJECT_SCOPE = RuleSettingRow.project_id.is_not(None)
+Index(
+    "uq_rule_settings_tenant_key",
+    RuleSettingRow.tenant_id,
+    RuleSettingRow.key,
+    unique=True,
+    postgresql_where=_SETTING_TENANT_SCOPE,
+    sqlite_where=_SETTING_TENANT_SCOPE,
+)
+Index(
+    "uq_rule_settings_project_key",
+    RuleSettingRow.tenant_id,
+    RuleSettingRow.project_id,
+    RuleSettingRow.key,
+    unique=True,
+    postgresql_where=_SETTING_PROJECT_SCOPE,
+    sqlite_where=_SETTING_PROJECT_SCOPE,
+)
 
 
 # --- Append-only guard (Postgres: migration, see sql.py) -------------------------------------
