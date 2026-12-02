@@ -18,6 +18,7 @@ from sbam_api.audit.outbox import dispatch_pending
 from sbam_api.audit.repository import enqueue, find_by_key, record
 from sbam_api.core.conventions import ApiError
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.tenant_guc import bind_tenant
 from sbam_api.notifications.sink import InAppSink
 from sbam_api.state_machine import TransitionCommand, apply_create, apply_transition
 from sbam_api.state_machine.registry import entity_model
@@ -41,6 +42,7 @@ def apply_pipeline_transition(req: TransitionRequest) -> TransitionOutcome:
         return TransitionOutcome(applied=False)
     ctx = TenantContext(req.tenant_id, req.project_id)
     with sessions()() as session:
+        bind_tenant(session, req.tenant_id)  # #440: the `get` below runs before any repository
         try:
             existing = session.get(model, req.entity_id) if req.create else None
             if existing is not None and existing.tenant_id == req.tenant_id:
