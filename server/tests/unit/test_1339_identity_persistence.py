@@ -252,3 +252,54 @@ def test_model_t02_database_rejects_inconsistent_retained_checkpoint(
     session.add(operation(**values))
     with pytest.raises(IntegrityError):
         session.flush()
+
+
+@pytest.mark.parametrize(
+    "other", [InternalOperatorContext(ACTOR, "other"), InternalOperatorContext(uuid4(), "session")]
+)
+def test_model_t03_cross_operator_update_is_404_without_incidental_flush(
+    session: Session,
+    other: InternalOperatorContext,
+) -> None:
+    with platform_scope(session, "MODEL-T03 borrowed operator entity"):
+        owner = ApprovalRepository(session, other)
+        row = owner.add(approval(None, actor_id=other.actor_id, session_id=other.session_id))
+        session.commit()
+        identifier, version = row.id, row.row_version
+        session.expire(row, ["actor_id", "session_id"])
+        row.attempts = 1
+        mine = ApprovalRepository(session, InternalOperatorContext(ACTOR, "session"))
+        with pytest.raises(ApiError) as error:
+            mine.update(row, version)
+        assert error.value.status == 404
+        session.commit()
+        original = owner.get(identifier)
+        assert original is not None and original.attempts == 0
+
+
+@pytest.mark.parametrize(
+    "source_context,target_context",
+    [
+        (TenantContext(TENANT), InternalOperatorContext(ACTOR, "session")),
+        (InternalOperatorContext(ACTOR, "session"), TenantContext(TENANT)),
+        (TenantContext(uuid4()), TenantContext(TENANT)),
+    ],
+)
+def test_model_t03_cross_scope_borrowed_update_does_not_flush_after_refusal(
+    session: Session,
+    source_context: TenantContext | InternalOperatorContext,
+    target_context: TenantContext | InternalOperatorContext,
+) -> None:
+    tenant = source_context.tenant_id if isinstance(source_context, TenantContext) else None
+    with platform_scope(session, "MODEL-T03 borrowed cross-scope entity"):
+        source = ApprovalRepository(session, source_context)
+        row = source.add(approval(tenant))
+        session.commit()
+        identifier, version = row.id, row.row_version
+        row.attempts = 1
+        with pytest.raises(ApiError) as error:
+            ApprovalRepository(session, target_context).update(row, version)
+        assert error.value.status == 404
+        session.commit()
+        original = source.get(identifier)
+        assert original is not None and original.attempts == 0

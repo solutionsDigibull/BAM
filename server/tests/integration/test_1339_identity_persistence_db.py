@@ -104,7 +104,7 @@ def test_model_t01_ambiguous_failed_upgrade_requires_explicit_reconciliation(
 
     with Session(database) as session:
         row = ProvisioningRepository(session, TenantContext(TENANT)).add(
-            operation(state="FAILED", checkpoint="ACTIVE", idp_subject="owned")
+            operation(state="ACTIVE", checkpoint="ACTIVE", idp_subject="owned")
         )
         identifier = row.id
         session.commit()
@@ -113,6 +113,11 @@ def test_model_t01_ambiguous_failed_upgrade_requires_explicit_reconciliation(
         "sqlalchemy.url", database.url.render_as_string(hide_password=False).replace("%", "%%")
     )
     command.downgrade(cfg, "0079_account_provisioning")
+    with database.begin() as connection:
+        connection.execute(
+            text("UPDATE sbam.identity_provisioning_operations SET state='FAILED' WHERE id=:id"),
+            {"id": identifier},
+        )
     with pytest.raises(RuntimeError, match="reconcile failed"):
         command.upgrade(cfg, "head")
     with database.begin() as connection:
@@ -127,5 +132,31 @@ def test_model_t01_ambiguous_failed_upgrade_requires_explicit_reconciliation(
         )
     command.upgrade(cfg, "head")
     with Session(database) as session:
+        restored = ProvisioningRepository(session, TenantContext(TENANT)).get(identifier)
+        assert restored is not None and restored.checkpoint == "ACTIVE"
+
+
+def test_model_t01_downgrade_cannot_discard_failed_checkpoint(database: Engine) -> None:
+    from alembic import command
+    from sbam_api.db.migrate import config
+    from sqlalchemy import text
+
+    with Session(database) as session:
+        row = ProvisioningRepository(session, TenantContext(TENANT)).add(
+            operation(state="FAILED", checkpoint="ACTIVE", idp_subject="owned")
+        )
+        identifier = row.id
+        session.commit()
+    cfg = config()
+    cfg.set_main_option(
+        "sqlalchemy.url", database.url.render_as_string(hide_password=False).replace("%", "%%")
+    )
+    with pytest.raises(RuntimeError, match="before downgrade"):
+        command.downgrade(cfg, "0079_account_provisioning")
+    with Session(database) as session:
+        assert (
+            session.scalar(text("SELECT version_num FROM sbam.alembic_version"))
+            == "0080_provisioning_checkpoint"
+        )
         restored = ProvisioningRepository(session, TenantContext(TENANT)).get(identifier)
         assert restored is not None and restored.checkpoint == "ACTIVE"

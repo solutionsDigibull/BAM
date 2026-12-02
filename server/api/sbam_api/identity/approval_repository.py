@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import Select
 from sqlalchemy.orm import Session
 
-from sbam_api.core.conventions import not_found
+from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.db.repository import TenantContext, TenantScopedRepository
 from sbam_api.db.tenant_guc import BYPASS_KEY
 from sbam_api.identity.approval_models import AccountApproval, IdentityRecord
@@ -83,12 +83,26 @@ class ApprovalRepository(IdentityRepository[AccountApproval]):
             )
         return query
 
+    def _check_owned(self, entity: AccountApproval) -> None:
+        # Authorization may load expired ownership fields; never autoflush an untrusted
+        # mutable change while checking ownership.
+        try:
+            with self.session.no_autoflush:
+                super()._check_owned(entity)
+                if self.operator is not None and (
+                    entity.actor_id != self.operator.actor_id
+                    or entity.session_id != self.operator.session_id
+                ):
+                    raise not_found()
+        except (ApiError, PermissionError):
+            # A caught refusal must not leak a foreign pending change through a later
+            # flush in this same unit of work. Never touch another session.
+            if entity in self.session:
+                self.session.expunge(entity)
+            raise
+
     def add(self, entity: AccountApproval) -> AccountApproval:
-        if self.operator is not None and (
-            entity.actor_id != self.operator.actor_id
-            or entity.session_id != self.operator.session_id
-        ):
-            raise not_found()
+        self._check_owned(entity)
         return super().add(entity)
 
     def locked(self, approval_id: UUID, actor_id: UUID, session_id: str) -> AccountApproval | None:

@@ -16,17 +16,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    connection = op.get_bind()
-    connection.execute(
-        sa.text("LOCK TABLE sbam.identity_provisioning_operations IN ACCESS EXCLUSIVE MODE")
-    )
-    if connection.scalar(
-        sa.text(
-            "SELECT EXISTS (SELECT 1 FROM sbam.identity_provisioning_operations "
-            "WHERE state = 'FAILED')"
-        )
-    ):
-        raise RuntimeError("reconcile failed provisioning checkpoints before upgrade")
+    _preflight("upgrade")
     op.add_column(
         "identity_provisioning_operations", sa.Column("checkpoint", sa.String(24)), schema="sbam"
     )
@@ -60,6 +50,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    _preflight("downgrade")
     for name in ("checkpoint_subject_retained", "state_checkpoint", "checkpoint_valid"):
         op.drop_constraint(
             op.f("ck_identity_provisioning_operations_" + name),
@@ -92,3 +83,17 @@ def _binding_function(*, checkpoint: bool) -> None:
         END IF;
         RETURN NEW;
     END $$""")
+
+
+def _preflight(direction: str) -> None:
+    connection = op.get_bind()
+    connection.execute(
+        sa.text("LOCK TABLE sbam.identity_provisioning_operations IN ACCESS EXCLUSIVE MODE")
+    )
+    if connection.scalar(
+        sa.text(
+            "SELECT EXISTS (SELECT 1 FROM sbam.identity_provisioning_operations "
+            "WHERE state = 'FAILED')"
+        )
+    ):
+        raise RuntimeError(f"reconcile failed provisioning checkpoints before {direction}")

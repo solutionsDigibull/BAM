@@ -73,3 +73,7 @@ identity was prepared or activated. The ten-attempt budget applies per checkpoin
 on forward progress; expired exhausted claims are explicitly surfaced for audit/recovery. Migration
 0080 refuses legacy FAILED rows whose lost checkpoint needs operator reconciliation rather than
 guessing external state. This storage boundary does not enable account endpoints or workers.
+
+0080 also refuses downgrade while FAILED operations retain checkpoint information: dropping that
+column would make a later upgrade ambiguous. Reconcile failed operations against authoritative
+provider/audit state before either direction; neither migration guesses or silently discards it.
