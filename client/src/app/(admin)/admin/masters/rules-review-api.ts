@@ -2,7 +2,14 @@
 // queue and the hygiene report share one react-query key family, so a single invalidate after approve / reject /
 // merge / dismiss refreshes all of them.
 
-import type { MasterEntry, RuleCounts, RuleFamily, RuleHygiene, RuleReview } from "@/contracts";
+import type {
+  MasterEntry,
+  RuleCounts,
+  RuleFamily,
+  RuleHygiene,
+  RuleReview,
+  RuleSummary,
+} from "@/contracts";
 import { API_BASE, toApiError } from "@/providers/data-provider";
 
 import { entriesResource } from "./masters-api";
@@ -22,6 +29,10 @@ async function getJson<T>(path: string, projectId?: string): Promise<T> {
 export const countsQuery = (projectId?: string) => ({
   queryKey: [RULES_WS, "counts", scope(projectId)],
   queryFn: () => getJson<RuleCounts>("admin/rules/counts", projectId),
+});
+export const rulesQuery = (projectId?: string) => ({
+  queryKey: [RULES_WS, "list", scope(projectId)],
+  queryFn: () => getJson<{ items: RuleSummary[] }>("admin/rules", projectId),
 });
 export const reviewQuery = (projectId?: string) => ({
   queryKey: [RULES_WS, "review", scope(projectId)],

@@ -70,6 +70,8 @@ const ENTRY = (id: string) => ({
 
 const render = (routes: Parameters<typeof fakeApi>[0] = {}) => {
   const api = fakeApi({
+    "GET /admin/rules": { body: { items: [] } },
+    "GET /admin/masters/RULES": { body: { items: [] } },
     "GET /admin/rules/counts": { body: { draft: 2, active: 0, retired: 0, hygiene_issues: 5 } },
     "GET /admin/rules/review": REVIEW,
     "GET /admin/rules/hygiene": HYGIENE,
@@ -77,7 +79,7 @@ const render = (routes: Parameters<typeof fakeApi>[0] = {}) => {
     "GET /admin/masters/RULES/e-RULE-B": ENTRY("RULE-B"),
     ...routes,
   });
-  renderWithRefine(<RulesWorkspace info={LAYOUT.types[1]!} rules={<p>rules grid</p>} />);
+  renderWithRefine(<RulesWorkspace info={LAYOUT.types[1]!} base="/admin/masters/tenant" />);
   return api;
 };
 const open = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));

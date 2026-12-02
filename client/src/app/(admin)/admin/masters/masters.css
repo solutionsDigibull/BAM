@@ -1445,3 +1445,219 @@
   border-left-color: #2e4a73;
   color: #93a6c2;
 }
+
+/* Rules › Rules grid (#1354): the BuLLM Masters rm-* grid as a table with Family › Category group rows. */
+.rm-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 8px;
+  color: #55667f;
+  font-size: 13px;
+}
+.rm-search {
+  margin-left: auto;
+}
+.rm-note {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 6px;
+}
+.rm-gridcard {
+  background: var(--surface, #fff);
+  border: 1px solid #dce3ee;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.rm-scroll {
+  overflow: auto;
+  max-height: calc(100vh - 255px);
+  min-height: 240px;
+}
+.rm-t {
+  min-width: 1300px;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.rm-t thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f5f8fd;
+  color: #55667f;
+  text-align: left;
+  font-weight: 600;
+  padding: 9px 10px;
+  border-bottom: 1px solid #dce3ee;
+  white-space: nowrap;
+}
+.rm-t td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #edf1f7;
+  vertical-align: top;
+}
+.rm-g1 td,
+.rm-g2 td {
+  padding: 0;
+}
+.rm-g1 button,
+.rm-g2 button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.rm-g1 button {
+  height: 42px;
+  padding: 0 12px;
+  background: #f8fafd;
+}
+.rm-g2 button {
+  height: 34px;
+  padding: 0 12px 0 34px;
+  color: #33445c;
+}
+.rm-g2 i {
+  font-style: normal;
+  font-weight: 400;
+  color: #7b8ba3;
+}
+.rm-id {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: #006c99;
+  cursor: pointer;
+}
+.rm-pill {
+  display: inline-block;
+  border-radius: 10px;
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rm-pill-active {
+  background: #e4f6ee;
+  color: #0f7a54;
+}
+.rm-pill-draft {
+  background: #fdf1df;
+  color: #b4690a;
+}
+.rm-pill-retired {
+  background: #eceff3;
+  color: #6c7b90;
+}
+.rm-act {
+  display: inline-block;
+  font-size: 12px;
+  background: #f2f9fd;
+  color: #0b5a7e;
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+.rm-orphan {
+  display: inline-block;
+  color: #b4690a;
+  background: #fdf1df;
+  border-radius: 6px;
+  padding: 1px 7px;
+  font-size: 12px;
+}
+.rm-warn {
+  display: inline-block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #b4690a;
+  background: #fdf1df;
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.rm-sk {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f2f9fd;
+  color: #006c99;
+  font-size: 11px;
+  margin: 1px 3px 1px 0;
+  white-space: nowrap;
+}
+.rm-sk:hover {
+  background: #e6f2fa;
+}
+.rm-t td small {
+  display: block;
+  font-size: 12px;
+}
+.rm-ver {
+  color: #7b8ba3;
+}
+.rm-ret td {
+  opacity: 0.55;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(108, 123, 144, 0.06) 6px,
+    rgba(108, 123, 144, 0.06) 12px
+  );
+}
+.rm-ret .rm-name b {
+  text-decoration: line-through;
+}
+.bam-admin[data-theme="dark"] .rm-gridcard {
+  background: #101e32;
+  border-color: #22395c;
+}
+.bam-admin[data-theme="dark"] .rm-t thead th,
+.bam-admin[data-theme="dark"] .rm-g1 button {
+  background: #142540;
+  color: #93a6c2;
+  border-color: #22395c;
+}
+.bam-admin[data-theme="dark"] .rm-t td {
+  border-color: #1a2e4d;
+}
+.bam-admin[data-theme="dark"] .rm-g2 button {
+  color: #c7d4e6;
+}
+.bam-admin[data-theme="dark"] .rm-opts {
+  color: #93a6c2;
+}
+.bam-admin[data-theme="dark"] .rm-pill-active {
+  background: #12392b;
+  color: #4cc38a;
+}
+.bam-admin[data-theme="dark"] .rm-pill-draft,
+.bam-admin[data-theme="dark"] .rm-orphan,
+.bam-admin[data-theme="dark"] .rm-warn {
+  background: #3b2c12;
+  color: #f0b35a;
+}
+.bam-admin[data-theme="dark"] .rm-pill-retired {
+  background: #22304a;
+  color: #93a6c2;
+}
+.bam-admin[data-theme="dark"] .rm-act,
+.bam-admin[data-theme="dark"] .rm-sk {
+  background: #1c2e51;
+  color: #8fb0ff;
+}
+.bam-admin[data-theme="dark"] .rm-id {
+  color: #8fb0ff;
+}

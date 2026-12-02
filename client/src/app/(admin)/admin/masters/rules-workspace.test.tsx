@@ -42,11 +42,13 @@ const COUNTS = { body: { draft: 4, active: 2, retired: 1, hygiene_issues: 3 } };
 const REVIEW = { body: { items: [] } };
 const render = (routes: Parameters<typeof fakeApi>[0] = {}) => {
   const api = fakeApi({
+    "GET /admin/rules": { body: { items: [] } },
+    "GET /admin/masters/RULES": { body: { items: [] } },
     "GET /admin/rules/counts": COUNTS,
     "GET /admin/rules/review": REVIEW,
     ...routes,
   });
-  renderWithRefine(<RulesWorkspace info={LAYOUT.types[1]!} rules={<p>rules grid</p>} />);
+  renderWithRefine(<RulesWorkspace info={LAYOUT.types[1]!} base="/admin/masters/tenant" />);
   return api;
 };
 const tab = (name: RegExp) => screen.getByRole("tab", { name });
@@ -64,7 +66,7 @@ describe("Rules workspace (#1354)", () => {
     expect(tab(/^Review/).querySelector(".rm-cnt2")?.textContent).toBe("4");
     expect(tab(/^Hygiene/).textContent).toBe("Hygiene3");
     expect(tab(/^Rules/).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByText("rules grid")).toBeDefined();
+    expect(await screen.findByText("No rules yet. Right-click to add one.")).toBeDefined();
     fireEvent.click(tab(/^Review/));
     expect(await screen.findByText(/No drafts waiting. New rules from Add files/)).toBeDefined();
     expect(

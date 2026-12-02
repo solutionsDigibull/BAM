@@ -21,7 +21,6 @@ import { ImportButton } from "./import-rows";
 import { ImportWizard } from "./import-wizard";
 import { MasterGridPanel } from "./master-grid-panel";
 import { MastersNav } from "./masters-nav";
-import { RulesEngine } from "./rules-engine";
 import { ruleOfOrg } from "./rules-tools";
 import { RulesWorkspace } from "./rules-workspace";
 import { ToolFactory } from "./tool-factory";
@@ -93,11 +92,7 @@ export function MastersScreen({
     body = orgInfo ? <OrgPanel info={orgInfo} projectId={projectId} base={base} /> : missing;
   else if (master === "rules")
     body = rules ? (
-      <RulesWorkspace
-        info={rules}
-        projectId={projectId}
-        rules={<RulesEngine info={rules} projectId={projectId} org={org ?? undefined} />}
-      />
+      <RulesWorkspace info={rules} base={base} projectId={projectId} org={org ?? undefined} />
     ) : (
       missing
     );
@@ -165,13 +160,16 @@ export function MastersScreen({
           </div>
         }
       >
-        {/* Under the header, so the kicker, the title and the buttons keep one uncrowded row */}
-        <p className="ms-note">
-          {master === "documents"
-            ? "Uploads are scanned, parsed and routed to a master"
-            : HINT(master === "skills" ? "Click" : "Double-click")}
-          {fixed !== undefined && ` · ${fixed} fixed columns`}
-        </p>
+        {/* Under the header, so the kicker, the title and the buttons keep one uncrowded row; the Rules grid
+            has its own note line (BuLLM Masters) */}
+        {master !== "rules" && (
+          <p className="ms-note">
+            {master === "documents"
+              ? "Uploads are scanned, parsed and routed to a master"
+              : HINT(master === "skills" ? "Click" : "Double-click")}
+            {fixed !== undefined && ` · ${fixed} fixed columns`}
+          </p>
+        )}
         {downloadError && (
           <div style={{ marginBottom: 16 }}>
             <ApiErrorState error={downloadError} onRetry={() => setDownloadError(null)} />

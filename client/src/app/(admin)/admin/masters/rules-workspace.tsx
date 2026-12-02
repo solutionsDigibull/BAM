@@ -13,6 +13,7 @@ import type { ApiError } from "@/providers/data-provider";
 
 import { entriesResource } from "./masters-api";
 import { RuleDrawer } from "./rule-drawer";
+import { RulesGrid } from "./rules-grid";
 import { countsQuery, RULES_WS } from "./rules-review-api";
 import { RulesHygiene, RulesReview } from "./rules-review";
 import { CostingTab, GuardrailsTab, RbacTab } from "./rules-settings-tabs";
@@ -21,17 +22,20 @@ export type RulesTab = "rules" | "rbac" | "guardrails" | "costing" | "review" | 
 
 export function RulesWorkspace({
   info,
-  rules,
+  base,
   projectId,
+  org,
 }: {
   info: MasterTypeInfo;
-  /** The Rules tab: the rules grid. */
-  rules: ReactNode;
+  /** The masters base path (tenant or project), for the Used by links to Skills. */
+  base: string;
   projectId?: string;
+  /** From the Organisations "N rules" button (?org=): the Rules tab shows only that org's rules. */
+  org?: string;
 }) {
   const [tab, setTab] = useState<RulesTab>("rules");
   const [draft, setDraft] = useState<string>(); // the draft selected in Review
-  const [editing, setEditing] = useState<string | null>(null); // a rule open in the drawer
+  const [editing, setEditing] = useState<{ id?: string } | null>(null); // the rule in the drawer
   const client = useQueryClient();
   const invalidate = useInvalidate();
   const counts = useQuery<RuleCounts, ApiError>(countsQuery(projectId)).data;
@@ -82,7 +86,15 @@ export function RulesWorkspace({
         <span className="rm-right">{right}</span>
       </div>
       <div id="rm-panel" role="tabpanel" aria-labelledby={`rm-tab-${tab}`}>
-        {tab === "rules" && rules}
+        {tab === "rules" && (
+          <RulesGrid
+            projectId={projectId}
+            base={base}
+            org={org}
+            onOpen={(id) => setEditing({ id })}
+            onAdd={() => setEditing({})}
+          />
+        )}
         {tab === "rbac" && <RbacTab />}
         {tab === "guardrails" && <GuardrailsTab />}
         {tab === "costing" && <CostingTab />}
@@ -91,13 +103,13 @@ export function RulesWorkspace({
             projectId={projectId}
             selected={draft}
             onSelect={setDraft}
-            onEdit={setEditing}
+            onEdit={(id) => setEditing({ id })}
           />
         )}
         {tab === "hygiene" && (
           <RulesHygiene
             projectId={projectId}
-            onOpen={setEditing}
+            onOpen={(id) => setEditing({ id })}
             onCompare={(id) => {
               setDraft(id);
               setTab("review");
@@ -109,7 +121,7 @@ export function RulesWorkspace({
         <RuleDrawer
           info={info}
           projectId={projectId}
-          entryId={editing}
+          entryId={editing.id}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
