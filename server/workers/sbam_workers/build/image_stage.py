@@ -62,7 +62,6 @@ from sbam_workers.settings import WorkerSettings
 
 STAGE: Final = "build_workflow_image"
 IDS_MISMATCH: Final = "BuildIdsMismatch"
-MAX_FILE_BYTES: Final = 64 * 1024 * 1024
 
 
 class ImageInput(NamedTuple):
@@ -96,7 +95,7 @@ def _context(storage: StorageBackend, server: WorkflowServerRecord) -> dict[str,
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
         for member in tar.getmembers():
             handle = tar.extractfile(member) if member.isfile() else None
-            if handle is None or member.size > MAX_FILE_BYTES:
+            if handle is None:
                 return None
             files[member.name] = handle.read()
     sums = {p: hashlib.sha256(d).hexdigest() for p, d in files.items()}

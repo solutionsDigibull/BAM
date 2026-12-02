@@ -106,6 +106,10 @@ class WorkerSettings(BaseSettings):
     # Transport errors, 5xx and 429s are tried this many times inside the wrapper, then surface as a
     # retryable `LlmTransportError` (the Temporal retry policy takes over).
     llm_transport_attempts: int = Field(default=3, ge=1, le=10)
+    # Aliases answered by the Claude Code CLI sidecar instead of Bifrost, comma separated (local
+    # agent mode only; needs AGENT_RUNNER_URL and AGENT_RUNNER_SECRET). Empty: every alias uses
+    # Bifrost, as before. Compose passes "" when unset.
+    llm_cli_aliases: str = ""
     llm_backoff_seconds: float = Field(default=1.0, ge=0)
     # Langfuse (E6.1): traces over its REST API. Unset keys = no export; the trace id is still made.
     # One project per environment (E16.2), checked before polling by `llm.preflight`.

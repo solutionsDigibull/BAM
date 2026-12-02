@@ -1,0 +1,44 @@
+# Agent package mode, local only (never part of CI or a deployment). Load after compose.yaml and its overlays:
+#   AGENT_RUNNER_SECRET=<random> CLAUDE_CODE_OAUTH_TOKEN=<token from `claude setup-token`> \
+#     docker compose ... -f compose/compose.agent-runner.yaml up -d agent-runner worker-llm worker-build
+# Both values come from YOUR shell, never a file. The sidecar is the only holder of the Claude seat token and has
+# the only outbound route (sbam_edge); the workers reach it over sbam_internal and send it a shared secret.
+services:
+  agent-runner:
+    image: sbam-agent-runner:local
+    build:
+      context: ./agent-runner
+      args: { BASE: "${AGENT_RUNNER_BASE_IMAGE:-claude-runner:pilot2}" }
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?export it in your shell first}
+      AGENT_RUNNER_SECRET: ${AGENT_RUNNER_SECRET:?export it in your shell first}
+      AGENT_RUNNER_MODEL: ${AGENT_RUNNER_MODEL:-claude-sonnet-5-5}
+      # generate_bodies and correct time out after 15 minutes: the CLI must finish inside that
+      AGENT_RUNNER_TIMEOUT_S: ${AGENT_RUNNER_TIMEOUT_S:-780}
+    networks: [sbam_internal, sbam_edge]
+    read_only: true
+    tmpfs: ["/tmp", "/home/node:uid=1000,gid=1000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    cpus: 1
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8099/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  worker-llm:
+    environment:
+      SBAM_CODEGEN_MODE: agent
+      AGENT_RUNNER_URL: http://agent-runner:8099
+      AGENT_RUNNER_SECRET: ${AGENT_RUNNER_SECRET:?export it in your shell first}
+      # These aliases are answered by the Claude Code CLI sidecar, not by Bifrost/OpenAI (the reviewer, the
+      # test generator and the diagnosis, which uses the reviewer alias). Set it empty to use Bifrost again.
+      LLM_CLI_ALIASES: ${LLM_CLI_ALIASES-sbam-reviewer,sbam-testgen}
+
+  worker-build:
+    environment:
+      SBAM_CODEGEN_MODE: agent
