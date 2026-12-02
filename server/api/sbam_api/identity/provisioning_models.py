@@ -39,7 +39,7 @@ class ProvisioningOperation(IdentityRecord, Base):
     source_id: Mapped[UUID] = mapped_column(Uuid)
     request_snapshot: Mapped[dict[str, object]] = mapped_column(JSON)
     ownership_marker: Mapped[UUID] = mapped_column(Uuid)
-    idp_subject: Mapped[str | None] = mapped_column(String(255))
+    idp_subject: Mapped[str | None] = mapped_column(String(255), active_history=True)
     state: Mapped[str] = mapped_column(
         String(24), default=ProvisioningState.AWAITING_ACCEPTANCE.value
     )

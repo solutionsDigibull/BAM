@@ -126,3 +126,26 @@ def test_model_t05_subject_cannot_be_replaced(session: Session) -> None:
     row.idp_subject = "unrelated"
     with pytest.raises(ValueError, match="immutable"):
         session.flush()
+
+
+@pytest.mark.parametrize("loading", ["expired", "deferred"])
+def test_model_t05_subject_guard_loads_previous_value(session: Session, loading: str) -> None:
+    from sqlalchemy.orm import load_only
+
+    with Session(session.get_bind()) as writer:
+        row = operation(state="PREPARED", idp_subject="original")
+        writer.add(row)
+        writer.flush()
+        identifier = row.id
+        writer.commit()
+        if loading == "deferred":
+            writer.expunge_all()
+            loaded = writer.get(
+                ProvisioningOperation, identifier, options=[load_only(ProvisioningOperation.id)]
+            )
+            assert loaded is not None
+            row = loaded
+        assert "idp_subject" not in row.__dict__
+        row.idp_subject = "replacement"
+        with pytest.raises(ValueError, match="immutable"):
+            writer.flush()
