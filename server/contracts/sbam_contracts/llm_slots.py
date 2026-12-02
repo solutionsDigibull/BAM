@@ -21,9 +21,9 @@ LLM_SLOTS: Final[dict[str, dict[str, Any]]] = {
         "fallback": "openai/gpt-4o",
     },
     "sbam-sow": {
-        "use": "One-shot SOW (SowDocument)",
-        "primary": "openai/gpt-4o",
-        "fallback": "openai/gpt-4o-mini",
+        "use": "Staged SOW (SowDocument): plan, outline, per-module features",
+        "primary": "openai/gpt-4.1",
+        "fallback": "openai/gpt-4o",
     },
     "sbam-isatvon": {
         "use": "Macro and Sub-Skill extraction",

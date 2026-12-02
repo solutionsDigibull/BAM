@@ -13,6 +13,7 @@
           "models": [
             "openai/gpt-4o-mini",
             "openai/gpt-4o",
+            "openai/gpt-4.1",
             "google/gemini-3.8-flash",
             "anthropic/claude-haiku-5.5",
             "openai/text-embedding-3-small"
@@ -51,12 +52,12 @@
         "targets": [
           {
             "provider": "openrouter",
-            "model": "openai/gpt-4o",
+            "model": "openai/gpt-4.1",
             "weight": 1
           }
         ],
         "fallbacks": [
-          "openrouter/openai/gpt-4o-mini"
+          "openrouter/openai/gpt-4o"
         ],
         "enabled": true,
         "priority": 2

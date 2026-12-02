@@ -69,7 +69,7 @@ def test_135_a_two_chunk_prompt_gets_a_sow_that_passes_the_citation_checks(mock:
     doc = SowDocument.model_validate_json(text)
     context = SowContext(
         mode="FULL",
-        blocks={},
+        blocks={"chunks": chunks},  # what was sent: the grounding check reads it (#1300)
         citable={"c1": frozenset({DOC_A}), "c2": frozenset({DOC_B})},
         locations={},
     )
