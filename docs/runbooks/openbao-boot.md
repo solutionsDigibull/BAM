@@ -1,6 +1,6 @@
 # OpenBao runtime delivery
 
-Status: client foundation only (#1345). Protected publication (#1348) and complete boot/rotation (#1346) must land and pass rehearsal before enabling a stack service. Keep the existing hosting NO-GO until full release acceptance.
+Status: client foundation (#1345) and protected publication (#1348). Complete boot/rotation (#1346) must land and pass rehearsal before enabling a stack service. Keep the existing hosting NO-GO until full release acceptance.
 
 ## Bundle and operator prerequisites
 
@@ -26,3 +26,29 @@ Provision the new coherent document and scoped reader policy without deleting th
 Focused check from the checkout: `cd server && uv run pytest -q tests/unit/test_openbao_delivery.py`. It uses synthetic loopback servers and verifies zero redirected requests, policy rejection, immutable snapshots and revocation failures. No real vault credentials or mail are needed. Do not interpret this component check as complete Debian boot/rotation acceptance.
 
 Diagnostics are fixed error codes. `vault_redirect` indicates an unexpected redirect; `vault_http_403` requires a policy/auth review; `invalid_token_ttl` requires the role lifetime to be corrected; `inventory_mismatch` requires the approved document/names to agree. Inspect server audit records privately; never print a raw response body or credential for troubleshooting.
+
+## Protected staging component
+
+This is a Linux host component, not a command to run inside an application container. Install `sbam-sync-secrets.py` and `openbao_runtime.py` together in a root-owned directory that other users cannot modify. The command requires root. It does not start Docker or create a readiness marker.
+
+The supplied `compose/hosting/run-sbam.mount` defines `/run/sbam` as a root:root 0700, bounded 16MiB tmpfs with noswap/nodev/nosuid/noexec. Unsupported `noswap` must fail; never remove that protection to bypass an error. Staging compares the process and host PID 1 mount tables, device identity and actual capacity. A mount visible only in a private service namespace fails preflight. Full controller acceptance must also prove Docker consumers see the files.
+
+Before installation, from the repository root, check the unit without enabling it:
+
+```sh
+systemd-analyze verify compose/hosting/run-sbam.mount
+cd server
+uv run pytest -q tests/unit/test_openbao_delivery.py tests/unit/test_openbao_publication.py
+```
+
+Do not enable this mount or an incomplete stack unit as part of the component check. The complete installation sequence belongs to #1346. It must supply root-owned inventory files `/etc/sbam/secret-inventory` and `/etc/sbam/compose-setting-inventory`, each containing approved names separated by whitespace. They may be 0644 but must not be group/other writable. The service's `CREDENTIALS_DIRECTORY` must contain root-owned regular files `openbao-role-id` and `openbao-secret-id`, readable only by root. Encrypted systemd bootstrap delivery is wired with the controller; never pass credential values as arguments. The loader opens each final path without following symlinks, checks and reads the same descriptor, and bounds input to 64KiB.
+
+When that controller is available, the staging interface is `python3 /opt/sbam/hosting/sbam-sync-secrets.py --environment staging --address https://127.0.0.1:8200` with trusted certificate configuration and service-provided credentials. This is an interface example, not a complete startup command. TLS policy and a deadline for the entire operation are activation prerequisites; a socket timeout alone is not that deadline.
+
+After successful validation and token revocation, staging reports `STAGED`, the KV version, an immutable generation path and that generation's `.compose.env` path. Secret files are root:41000 mode 0440; settings are root:root 0400; each generation directory is 0700. Mount only declared individual secret files into consumers, never the full directory. Group membership alone cannot traverse the host's protected directories.
+
+The shared `.activation.lock` rejects competing preparation. The controller must hold this same lock across fetch/staging, model validation, recreation and readiness, using the internal staging functions; invoking the standalone staging CLI and releasing its lock is not full activation. Bind both settings and secret files to the returned generation path. `current` is only a managed publication pointer, never an activation input. A later staging operation must not change an already selected generation.
+
+An error before publication retains the prior pointer. A post-rename or uncertain publication error conservatively retains the possible live generation. Prior generations are not removed by this component: automatic cleanup waits until #1346 proves consumers were recreated and recovery files are no longer needed. The bounded filesystem fails closed when full. Do not manually delete a generation used by any consumer.
+
+File-backed noswap does not cover copies in process memory. The controller must apply and verify process/consumer swap limits, including actual cgroup-v2 `memory.swap.max=0`, and preserve release image pins. These component tests do not establish full Debian boot, rotation, rollback or release acceptance.
