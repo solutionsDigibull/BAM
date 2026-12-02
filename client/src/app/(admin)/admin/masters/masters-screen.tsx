@@ -23,6 +23,7 @@ import { MasterGridPanel } from "./master-grid-panel";
 import { MastersNav } from "./masters-nav";
 import { RulesEngine } from "./rules-engine";
 import { ruleOfOrg } from "./rules-tools";
+import { RulesWorkspace } from "./rules-workspace";
 import { ToolFactory } from "./tool-factory";
 import {
   cellText,
@@ -92,7 +93,10 @@ export function MastersScreen({
     body = orgInfo ? <OrgPanel info={orgInfo} projectId={projectId} base={base} /> : missing;
   else if (master === "rules")
     body = rules ? (
-      <RulesEngine info={rules} projectId={projectId} org={org ?? undefined} />
+      <RulesWorkspace
+        projectId={projectId}
+        rules={<RulesEngine info={rules} projectId={projectId} org={org ?? undefined} />}
+      />
     ) : (
       missing
     );
