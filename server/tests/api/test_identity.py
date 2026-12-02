@@ -313,3 +313,39 @@ def test_a04_t07_a_deactivated_user_is_still_401(h: Harness) -> None:
         row.status = "DEACTIVATED"
         s.commit()
     assert h.call("GET", "/admin/users", token).status_code == 401
+
+
+@pytest.mark.parametrize("session", ["unseen-session", "older-session"])
+def test_grant_t01_t02_stale_session_cannot_restore_a_local_demotion(
+    h: Harness, session: str
+) -> None:
+    old = _admin_token(h, "sbam-admin", sid="older-session")
+    assert h.call("GET", "/me", old).status_code == 200
+    _set_portal_roles(h, ADMIN_A, ["sbam-fde"])
+    fresh = _admin_token(h, "sbam-fde", sid="current-session")
+    assert h.call("GET", "/me", fresh).json()["roles"] == ["sbam-fde"]
+    stale = _admin_token(h, "sbam-admin", sid=session)
+    for _ in range(3):
+        problem(h.call("GET", "/admin/users", stale), 403, "WRONG_PORTAL")
+        row = next(u for u in h.users() if u.keycloak_sub == str(ADMIN_A))
+        assert row.portal_roles == ["sbam-fde"]
+
+
+def test_grant_t03_new_token_cannot_add_a_database_permission(h: Harness) -> None:
+    initial = _admin_token(h, "sbam-fde", sid="initial")
+    assert h.call("GET", "/me", initial).status_code == 200
+    extra = _admin_token(h, "sbam-fde", "sbam-admin", sid="extra-role")
+    for _ in range(3):
+        assert h.call("GET", "/me", extra).json()["roles"] == ["sbam-fde"]
+        problem(h.call("GET", "/admin/users", extra), 403, "WRONG_PORTAL")
+    row = next(u for u in h.users() if u.keycloak_sub == str(ADMIN_A))
+    assert row.portal_roles == ["sbam-fde"]
+
+
+def test_grant_t03_token_without_a_role_cannot_use_or_remove_the_database_grant(h: Harness) -> None:
+    assert h.call("GET", "/me", _admin_token(h, "sbam-admin", sid="initial")).status_code == 200
+    token = _admin_token(h, "sbam-fde", sid="narrower-token")
+    assert h.call("GET", "/me", token).json()["roles"] == []
+    problem(h.call("GET", "/admin/users", token), 403, "WRONG_PORTAL")
+    row = next(u for u in h.users() if u.keycloak_sub == str(ADMIN_A))
+    assert row.portal_roles == ["sbam-admin"]
