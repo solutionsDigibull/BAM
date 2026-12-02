@@ -1,4 +1,4 @@
-/* Admin Masters NAVIGATE tree, ⓘ popovers and home cards (#972 PR 2), after Admin_Masters style.css. */
+/* Admin Masters NAVIGATE tree and ⓘ popovers (#972 PR 2, #1354), after the BuLLM Masters style.css. */
 .mt {
   display: flex;
   flex-direction: column;
@@ -132,8 +132,25 @@
 .mt-branch.on .mt-count {
   opacity: 1;
 }
-.mt-nested {
-  margin-left: 28px;
+/* The draft-rule badge on Rules: always visible, orange like the BuLLM Masters .navb (#1354). */
+.mt-badge {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #e4572e;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.mt-count + .mt-badge {
+  margin-left: 4px;
+}
+.mt-section {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--faint);
 }
 
 .master-info {
@@ -197,57 +214,6 @@
   flex: 0 0 40%;
 }
 
-/* Masters home: the tenant masters card pinned first, then the projects as Workbench list cards. */
-.mh-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.mh-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.mh-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 56px;
-  padding: 10px 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text);
-}
-.mh-card:hover {
-  border-color: var(--border-strong);
-  background: var(--hover);
-}
-.mh-card:focus-visible {
-  outline: none;
-  box-shadow: var(--focus);
-}
-.mh-pinned {
-  margin-bottom: 12px;
-  background: var(--surface-2);
-}
-.mh-main {
-  flex: 1;
-  min-width: 0;
-}
-.mh-name {
-  display: block;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .ms-note {
   margin: -4px 0 12px;
   font-size: 12px;

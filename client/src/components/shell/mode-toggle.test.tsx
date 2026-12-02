@@ -65,9 +65,9 @@ describe("Admin | Admin Masters mode (#869)", () => {
     path.current = "/admin/masters/tenant";
     const masters = render(shell());
     expect(labels(masters.container)).toEqual(MASTERS_NAV.map((i) => i.label));
-    expect(labels(masters.container)).toEqual(["Projects", "Tenant masters"]);
+    expect(labels(masters.container)).toEqual(["Masters"]);
     expect(within(side(masters.container)).getByRole("link", { current: "page" }).textContent).toBe(
-      "Tenant masters",
+      "Masters",
     );
   });
 });

@@ -125,7 +125,7 @@ export function MastersScreen({
     ?.columns.length;
   return (
     <>
-      <ShellCrumbs crumbs={[projectName ?? "Tenant masters", MASTERS[master]]} />
+      <ShellCrumbs crumbs={[projectName ?? "Masters", MASTERS[master]]} />
       <ShellNav>
         <MastersNav
           base={base}
