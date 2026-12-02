@@ -77,6 +77,10 @@ UNSCOPED: dict[tuple[str, str], str] = {
     # caller's own tenant (#782). Their RBAC rows are in rbac_matrix.yaml.
     ("GET", f"{API}/admin/master-lists/{{key}}"): "enum parameter, caller's own tenant",
     ("PUT", f"{API}/admin/master-lists/{{key}}"): "enum parameter, caller's own tenant",
+    # key is an enum (rbac_matrix, guardrails, guardrail_lists, costing_tables): one tenant-level
+    # document per (tenant, key), the caller's own tenant (#1353). RBAC rows in rbac_matrix.yaml.
+    ("GET", f"{API}/admin/rule-settings/{{key}}"): "enum parameter, caller's own tenant",
+    ("PUT", f"{API}/admin/rule-settings/{{key}}"): "enum parameter, caller's own tenant",
 }
 
 # Placeholders (World.value) that name another tenant's or the caller's own data: a cross-tenant
