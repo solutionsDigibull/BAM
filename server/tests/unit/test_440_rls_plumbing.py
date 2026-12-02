@@ -118,3 +118,61 @@ def test_440_list_stops_at_the_page_size_unless_asked_for_all(session: Session) 
         repo.add(Gadget(name=f"g{i}"))
     assert len(repo.list()) == 100
     assert len(repo.list(limit=None)) == 105
+
+
+# --- #440 part B: the sites that read or write without a repository ---------------------------
+
+
+def test_440b_bind_if_unset_never_switches_a_bound_session(session: Session) -> None:
+    tenant_guc.bind_tenant_if_unset(session, None)
+    assert "tenant_id" not in session.info
+    tenant_guc.bind_tenant_if_unset(session, TENANT_A)
+    tenant_guc.bind_tenant_if_unset(session, TENANT_B)
+    assert session.info["tenant_id"] == TENANT_A
+
+
+def test_440b_the_audit_repository_binds_the_tenant_it_is_given(session: Session) -> None:
+    from sbam_api.audit import repository as audit
+
+    # SQLite has no audit_log here; the bind happens before the query, so the query error is fine.
+    for call in (
+        lambda: audit.find_by_key(session, TENANT_A, "x", "1", "k"),
+        lambda: audit.entity_history(session, TENANT_A, "x", "1"),
+        lambda: audit.search(session, TENANT_A, limit=1),
+    ):
+        session.info.clear()
+        with pytest.raises(Exception):  # noqa: B017 - no audit_log table in this SQLite schema
+            call()
+        session.rollback()
+        assert session.info["tenant_id"] == TENANT_A
+
+
+def test_440b_the_idp_relay_runs_in_a_platform_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime
+
+    from sbam_api.identity import idp_sync
+
+    reasons: list[str] = []
+    seen: list[bool] = []
+
+    class FakeSession:
+        def __enter__(self) -> "FakeSession":
+            return self
+
+        def __exit__(self, *a: object) -> None:
+            return None
+
+    def fake_scope(session: Any, reason: str) -> Any:
+        from contextlib import nullcontext
+
+        reasons.append(reason)
+        return nullcontext()
+
+    monkeypatch.setattr(idp_sync, "platform_scope", fake_scope)
+    monkeypatch.setattr(
+        idp_sync,
+        "pending_idp_sync",
+        lambda s, c, n: seen.append(True) or [],  # type: ignore[func-returns-value]
+    )
+    assert idp_sync.converge_pending(lambda: FakeSession(), None, datetime.now(UTC)) == (0, 0)  # type: ignore[arg-type]
+    assert reasons == ["idp sync relay"] and seen == [True]
