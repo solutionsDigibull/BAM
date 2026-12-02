@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/rule_counts:0.1.0",
+  "additionalProperties": false,
+  "description": "`GET /admin/rules/counts`: the nav badge and the status chips.",
+  "properties": {
+    "draft": {
+      "minimum": 0,
+      "title": "Draft",
+      "type": "integer"
+    },
+    "active": {
+      "minimum": 0,
+      "title": "Active",
+      "type": "integer"
+    },
+    "retired": {
+      "minimum": 0,
+      "title": "Retired",
+      "type": "integer"
+    },
+    "hygiene_issues": {
+      "minimum": 0,
+      "title": "Hygiene Issues",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "draft",
+    "active",
+    "retired",
+    "hygiene_issues"
+  ],
+  "title": "RuleCounts",
+  "type": "object"
+}

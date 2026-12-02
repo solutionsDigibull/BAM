@@ -74,6 +74,47 @@ class RulePrompts(_Strict):
     micro: Annotated[list[MicroPrompt], Field(max_length=MAX_MICRO_PROMPTS)] = []
 
 
+class RuleFamily(StrEnum):
+    """The five rule families of the Rules master (BuLLM Rules Master SOP, #1350)."""
+
+    BUSINESS = "Business"
+    POLICY_AND_ACCESS = "Policy and access"
+    VALIDATION = "Validation"
+    OPTIMIZATION = "Optimization"
+    RUNTIME = "Runtime"
+
+
+class ConditionJoin(StrEnum):
+    IF = "IF"
+    AND = "AND"
+    OR = "OR"
+
+
+class ConditionOp(StrEnum):
+    LT = "<"
+    LE = "<="
+    EQ = "="
+    GE = ">="
+    GT = ">"
+    NE = "!="
+    CONTAINS = "contains"
+
+
+MAX_CONDITION_ROWS: Final = 20  # the UI asks to split a rule above 2 rows; this is the hard cap
+
+
+class ConditionRow(_Strict):
+    """One `IF/AND/OR field op value` row of a rule's structured condition."""
+
+    join: ConditionJoin = ConditionJoin.IF
+    field: Short = ""
+    op: ConditionOp = ConditionOp.EQ
+    value: Text = ""
+
+
+ReviewDate = Annotated[str, Field(strict=True, pattern=r"^(\d{4}-\d{2}-\d{2})?$")]
+
+
 class RulesPayloadV03(_Strict):
     rule_id: Text = ""
     rule_type_description: Text = ""
@@ -90,6 +131,16 @@ class RulesPayloadV03(_Strict):
     client_use: Text = ""
     acts_on: Text = ""
     prompts: RulePrompts = RulePrompts()
+    # Rules template fields (#1350), not workbook columns. Optional: a row without them is still
+    # valid, and the family/category are derived from its type when left blank.
+    intent: Text = ""
+    condition: Annotated[list[ConditionRow], Field(max_length=MAX_CONDITION_ROWS)] = []
+    action: Text = ""
+    source_link: Text = ""  # a link or path to the source document; never fetched
+    review_date: ReviewDate = ""  # YYYY-MM-DD, or blank
+    family: RuleFamily | Literal[""] = ""  # blank: derived from the type (`rule_family`)
+    category: Short = ""  # blank: derived from the type path or name (`rule_category`)
+    retired_reason: Text = ""  # set by a reject or a merge
     legacy_0_2: dict[str, Text] | None = None  # BAM 0.2 values with no 0.3 column (#781)
 
 

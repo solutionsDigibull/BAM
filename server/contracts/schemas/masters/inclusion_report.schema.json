@@ -15,7 +15,8 @@
           "enum": [
             "RESTRICTED",
             "ILLUSTRATIVE",
-            "RETIRED"
+            "RETIRED",
+            "DRAFT_RULE"
           ],
           "title": "Reason",
           "type": "string"

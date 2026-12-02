@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/guardrail_lists:0.1.0",
+  "additionalProperties": false,
+  "description": "Editable keyword lists per Guardrails chip (`GUARDRAIL_LIST_NAMES`).",
+  "properties": {
+    "lists": {
+      "additionalProperties": {
+        "items": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "maxItems": 5000,
+        "type": "array"
+      },
+      "default": {},
+      "propertyNames": {
+        "enum": [
+          "Templates",
+          "Negative Words",
+          "Financial Keywords",
+          "Fortune 500",
+          "Customer list",
+          "Supplier list",
+          "PII/Secrets",
+          "HR Policy",
+          "IT Policy"
+        ]
+      },
+      "title": "Lists",
+      "type": "object"
+    }
+  },
+  "title": "GuardrailLists",
+  "type": "object"
+}

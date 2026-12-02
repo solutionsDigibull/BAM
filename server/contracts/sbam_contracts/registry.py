@@ -185,6 +185,20 @@ from sbam_contracts.request_change import (
     RequestChangeCreate,
 )
 from sbam_contracts.review import ReviewAnswer
+from sbam_contracts.rules_workspace import (
+    CostingTables,
+    DuplicateDismissRequest,
+    GuardrailLists,
+    Guardrails,
+    RbacMatrix,
+    RuleCounts,
+    RuleHistory,
+    RuleHygiene,
+    RuleMergeRequest,
+    RuleRejectRequest,
+    RuleReview,
+    RuleSummary,
+)
 from sbam_contracts.runs import Run, RunAccepted
 from sbam_contracts.runtime_registry import RuntimeRegistry
 from sbam_contracts.sandbox import (
@@ -368,6 +382,18 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("masters_v03/master_list", MasterList),
     ("masters_v03/bulk_request", MasterBulkRequest),
     ("masters_v03/bulk_report", MasterBulkReport),
+    ("rules_workspace/rule_reject_request", RuleRejectRequest),
+    ("rules_workspace/rule_merge_request", RuleMergeRequest),
+    ("rules_workspace/duplicate_dismiss_request", DuplicateDismissRequest),
+    ("rules_workspace/rule_summary", RuleSummary),
+    ("rules_workspace/rule_history", RuleHistory),
+    ("rules_workspace/rule_review", RuleReview),
+    ("rules_workspace/rule_hygiene", RuleHygiene),
+    ("rules_workspace/rule_counts", RuleCounts),
+    ("rules_workspace/rbac_matrix", RbacMatrix),
+    ("rules_workspace/guardrails", Guardrails),
+    ("rules_workspace/guardrail_lists", GuardrailLists),
+    ("rules_workspace/costing_tables", CostingTables),
     ("documents/document", DocumentOut),
     ("documents/document_access", DocumentAccess),
     ("documents/purge_target", PurgeTarget),

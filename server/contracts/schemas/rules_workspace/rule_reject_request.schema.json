@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/rule_reject_request:0.1.0",
+  "additionalProperties": false,
+  "description": "`POST /admin/rules/{id}/reject`: a rejected rule is Retired with this reason.",
+  "properties": {
+    "reason": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "reason"
+  ],
+  "title": "RuleRejectRequest",
+  "type": "object"
+}
