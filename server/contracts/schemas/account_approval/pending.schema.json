@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:account_approval/pending:0.1.0",
+  "properties": {
+    "intent_id": {
+      "format": "uuid",
+      "title": "Intent Id",
+      "type": "string"
+    },
+    "state": {
+      "const": "PENDING",
+      "default": "PENDING",
+      "title": "State",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "intent_id",
+    "expires_at"
+  ],
+  "title": "AccountApprovalPending",
+  "type": "object"
+}

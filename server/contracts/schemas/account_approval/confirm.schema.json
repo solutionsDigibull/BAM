@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:account_approval/confirm:0.1.0",
+  "additionalProperties": false,
+  "properties": {
+    "intent_id": {
+      "format": "uuid",
+      "title": "Intent Id",
+      "type": "string"
+    },
+    "code": {
+      "format": "password",
+      "pattern": "^[0-9]{6}$",
+      "title": "Code",
+      "type": "string",
+      "writeOnly": true
+    }
+  },
+  "required": [
+    "intent_id",
+    "code"
+  ],
+  "title": "AccountApprovalConfirm",
+  "type": "object"
+}
