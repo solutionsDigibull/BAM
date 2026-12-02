@@ -77,16 +77,30 @@ def test_realm_t06_real_policy_rejects_unproven_or_old_claims(
         assert response.status_code == 401
 
 
-def test_realm_t07_refresh_does_not_extend_authentication_age(
-    helper: ModuleType,
-) -> None:
+def test_realm_t07_refresh_does_not_extend_authentication_age(helper: ModuleType) -> None:
     realm = Realm()
-    token = signed(realm)
-    helper.check_refreshed_authentication(ISSUER, realm.jwks(), token, token)
+    now = int(time.time())
+    original = signed(realm, iat=now - 2, auth_time=now - 20)
+    refreshed = signed(realm, iat=now - 1, auth_time=now - 20)
+    helper.check_refreshed_authentication(ISSUER, realm.jwks(), original, refreshed)
     with pytest.raises(RuntimeError, match="preserve"):
         helper.check_refreshed_authentication(
-            ISSUER, realm.jwks(), token, signed(realm, auth_time=int(time.time()) - 10)
+            ISSUER, realm.jwks(), original, signed(realm, iat=now - 1, auth_time=now - 10)
         )
+
+
+@pytest.mark.parametrize("same_token", [False, True])
+def test_realm_t07_same_or_nonadvancing_issuance_is_not_refresh_proof(
+    helper: ModuleType, same_token: bool
+) -> None:
+    realm = Realm()
+    now = int(time.time())
+    original = signed(realm, iat=now - 2, auth_time=now - 20)
+    after = (
+        original if same_token else signed(realm, iat=now - 2, auth_time=now - 20, jti="distinct")
+    )
+    with pytest.raises(RuntimeError, match="issuance"):
+        helper.check_refreshed_authentication(ISSUER, realm.jwks(), original, after)
 
 
 def test_realm_t08_optimized_python_is_refused_before_writing(tmp_path: Path) -> None:

@@ -8,7 +8,7 @@ from uuid import UUID
 import jwt
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sbam_api.core.auth import Jwks, TokenVerifier
+from sbam_api.core.auth import ALLOWED_ALGORITHMS, Jwks, TokenVerifier
 from sbam_api.core.conventions import ApiError
 from sbam_api.identity.assurance import require_assurance
 
@@ -76,6 +76,20 @@ def check_refreshed_authentication(
     """A later issuance timestamp must not refresh the original authentication age."""
     verifier = token_verifier(issuer, keys)
     before, after = verifier.verify(original), verifier.verify(refreshed)
+    if original == refreshed:
+        raise RuntimeError("Fixture refresh did not produce a new issuance")
+    issued = [
+        jwt.decode(
+            token,
+            verifier.jwks.key_for(token).key,
+            algorithms=ALLOWED_ALGORITHMS,
+            issuer=verifier.issuer,
+            audience=verifier.audience,
+        )["iat"]
+        for token in (original, refreshed)
+    ]
+    if any(type(value) is not int for value in issued) or issued[1] <= issued[0]:
+        raise RuntimeError("Fixture refresh issuance time did not advance")
     if before.auth_time is None or after.auth_time != before.auth_time:
         raise RuntimeError("Fixture refresh did not preserve authentication time")
     try:
