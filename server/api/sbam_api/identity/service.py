@@ -7,11 +7,11 @@ the unique name (or fails otherwise) deletes the organization again.
 The mirror runs on every tenant user's request (`core.auth.current_user`): the tenant must exist and
 be ACTIVE, the user's row is created on first sight (`ON CONFLICT DO NOTHING`, so two tabs make one
 row) and refreshed from the token when something changed. A user never moves to another tenant.
-`portal_roles` is taken from the token only on a new login: an admin's role change (E2.4) is
-written here first, and a still-valid older token must not write the old roles back. `sync` returns
-them and `core.auth.current_user` intersects them with the token's roles, so a demotion applies on
-the next request (A-04) and a role only the database has is never granted. An INVITED
-user becomes ACTIVE on first sight; a DEACTIVATED one gets 401 even with an unexpired token.
+`portal_roles` is initialized from the token only for a new subject. Existing users keep the
+database grants across all sessions: a signed token must never undo a local role change (E2.4).
+`sync` returns them and `core.auth.current_user` intersects them with the token's roles. A demotion
+applies on the next request (A-04); a role only the database has is never granted. An INVITED user
+becomes ACTIVE on first sight; a DEACTIVATED one gets 401 even with an unexpired token.
 """
 
 import re
@@ -444,7 +444,6 @@ class SqlUserDirectory:
             {
                 "last_session_id": user.session_id,
                 "last_login_at": datetime.now(UTC),
-                "portal_roles": sorted(user.roles & set(PORTAL_ROLES)),
             },
             User.last_session_id.is_distinct_from(user.session_id),
         )
