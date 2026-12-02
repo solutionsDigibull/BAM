@@ -20,7 +20,9 @@ from sqlalchemy import String, Table
 INVITATIONS = cast(Table, Invitation.__table__)
 OUTBOX = cast(Table, EmailOutbox.__table__)
 MIGRATION = next(
-    (Path(__file__).parents[2] / "api/sbam_api/migrations/versions").glob("0075_*.py")
+    (Path(__file__).parents[2] / "api/sbam_api/migrations/versions").glob(
+        "*_email_outbox_invitations.py"
+    )
 ).read_text()
 
 BASE = {
@@ -90,15 +92,17 @@ def test_e9_t12_unicode_lookalikes_are_refused_not_folded(raw: str) -> None:
         InvitationCreate(email=raw, roles=["sbam-fde"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="F-003: no DB uniqueness for one live invite per (tenant, email); a concurrent double "
-    "create can insert two PENDING rows (the rule is service-only, see migration 0075)",
-)
 def test_e9_t12_the_database_enforces_one_live_invite_per_address() -> None:
-    names = " ".join(str(i.name) for i in INVITATIONS.indexes)
-    partial = [i for i in INVITATIONS.indexes if getattr(i, "unique", False)]
-    assert partial and "email" in names
+    idx = {str(i.name): i for i in INVITATIONS.indexes}
+    unique = idx["uq_invitations_tenant_id_email_pending"]
+    assert unique.unique
+    assert [c.name for c in unique.columns] == ["tenant_id", "email"]
+    for dialect in ("postgresql", "sqlite"):
+        predicate = unique.dialect_options[dialect]["where"]
+        assert predicate is not None
+        assert str(predicate.compile(compile_kwargs={"literal_binds": True})) == (
+            "sbam.invitations.state = 'PENDING'"
+        )
 
 
 # --- T06: only the hash is stored; the token is write-only ---
