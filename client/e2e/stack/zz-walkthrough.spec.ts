@@ -85,7 +85,7 @@ test("walkthrough: admin -> FDE pipeline -> negatives", async ({ browser }) => {
 
   const project = await newProject(admin, "walkthrough", USERS.fdeA);
   try {
-    for (const p of ["tenants", "projects", "users", "masters", "registry", "srim-defaults"])
+    for (const p of ["tenants", "projects", "users", "masters", "registry"])
       await visit(admin, "admin-a", `/admin/${p}`, `admin-${p}`);
     await visit(fde, "fde-a", "/projects", "fde-projects");
     await visit(fde, "fde-a", `/projects/${project}/workbench`, "fde-workbench-empty");

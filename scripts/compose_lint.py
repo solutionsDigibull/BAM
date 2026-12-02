@@ -81,7 +81,7 @@ IMAGE_HEALTHCHECK = {
     "sbam-web": "web.Dockerfile",
     "sbam-llm-mock": "llm-mock.Dockerfile",
 }
-DEV_ONLY_SERVICES = {"keycloak-seed", "api-seed", "mailpit"}
+DEV_ONLY_SERVICES = {"keycloak-seed", "api-seed"}
 ALLOWED_SOURCE_BINDS = ("/tests/llm-mock",)  # fixtures of the dev mock upstream, read-only
 
 
@@ -460,6 +460,7 @@ def check_release_file(path: Path) -> list[Finding]:
     for key in (
         "SBAM_API_IMAGE",
         "SBAM_WORKER_IMAGE",
+        "SBAM_WORKER_LEAN_IMAGE",
         "SBAM_WEB_IMAGE",
         "SBAM_PROXY_IMAGE",
         "SBAM_MOCK_API_IMAGE",

@@ -356,6 +356,33 @@ class DocumentDigest(_Strict):
     points: list[DigestPoint] = Field(min_length=1, max_length=300)
 
 
+# --- Staged SOW: one module's features (#1300 follow-up) -----------------------------------------
+
+
+class ModuleFeatures(_Strict):
+    """The second pass of staged SOW generation: one module's features, written in full.
+
+    Worker-internal (the answer of one `sbam-sow` call), so it is not an exported root contract.
+    The features replace that module's draft features in the first pass's SowDocument, and the
+    merged document is validated as a SowDocument again.
+    """
+
+    features: list[FeatureItem] = Field(min_length=1, max_length=12)
+
+
+class OutlineModule(Module):
+    """A module of the staged SOW's outline, with the in-scope items it delivers."""
+
+    covers: list[int] = Field(min_length=1, max_length=50)  # 1-based numbers of scope.in_scope
+
+
+class SowOutline(_Strict):
+    """The outline step of staged SOW generation: the modules, each naming the in-scope items it
+    covers, so that no in-scope item is left without a module. Worker-internal, not exported."""
+
+    modules: list[OutlineModule] = Field(min_length=1, max_length=12)
+
+
 # --- JSON Schema ----------------------------------------------------------------------------------
 
 

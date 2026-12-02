@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:admin_licenses/license_row:0.1.0",
+  "additionalProperties": false,
+  "description": "One row of the table. `id` is the row's own key (stable across edits), not \"License ID\".",
+  "properties": {
+    "id": {
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "license_id": {
+      "default": "",
+      "maxLength": 200,
+      "title": "License Id",
+      "type": "string"
+    },
+    "plan": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Plan",
+      "type": "string"
+    },
+    "seats": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Seats",
+      "type": "string"
+    },
+    "renewal": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Renewal",
+      "type": "string"
+    },
+    "amount": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Amount",
+      "type": "string"
+    },
+    "billing_contact": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Billing Contact",
+      "type": "string"
+    },
+    "status": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "title": "LicenseRow",
+  "type": "object"
+}

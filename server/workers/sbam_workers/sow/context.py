@@ -13,6 +13,7 @@ holds exactly those ids, so a citation of anything not sent is refused (`UNKNOWN
 Pure apart from `embed`, which the caller passes (Bifrost `sbam-embed`; a fake in tests).
 """
 
+import ast
 import hashlib
 import heapq
 import json
@@ -110,6 +111,53 @@ def rule_ids_of(masters: str) -> frozenset[str]:
         if isinstance(node, dict) and node.get("master_type") == "RULES":
             found |= {v for k in ("node_id", "stable_id") if isinstance(v := node.get(k), str)}
     return frozenset(found)
+
+
+# Master data a SOW never uses: the file types SBAM accepts for upload (#1300 follow-up: they were
+# 41% of one tenant's masters, sent whole on every SOW call ahead of the documents).
+SOW_SKIP_MASTERS: Final = frozenset({"FILETYPE"})
+# Bookkeeping a model reads but never needs: the store's ids and versions.
+_MASTER_BOOKKEEPING: Final = ("entry_id", "version", "parent_id")
+
+
+def _payload(raw: Any) -> Any:
+    """A master payload as data: stored as a dict, a JSON string or a Python-literal string."""
+    if not isinstance(raw, str):
+        return raw
+    for parse in (json.loads, ast.literal_eval):
+        try:
+            return parse(raw)
+        except (ValueError, SyntaxError):
+            continue
+    return raw
+
+
+def sow_masters(masters: str) -> str:
+    """`masters.jsonl` as the SOW reads it: still one JSON object per line (so `rule_ids_of` and the
+    prompt's `RULE-*` ids keep working), without the master types a SOW never uses, without the
+    store's bookkeeping, and without empty payload fields. A line that is not JSON is kept as is."""
+    out: list[str] = []
+    for line in masters.splitlines():
+        try:
+            node = json.loads(line)
+        except ValueError:
+            if line.strip():
+                out.append(line)
+            continue
+        if not isinstance(node, dict):
+            out.append(line)
+            continue
+        if node.get("master_type") in SOW_SKIP_MASTERS:
+            continue
+        slim = {k: v for k, v in node.items() if k not in _MASTER_BOOKKEEPING}
+        if slim.get("stable_id") == slim.get("node_id"):
+            slim.pop("stable_id", None)
+        payload = _payload(slim.get("payload"))
+        if isinstance(payload, dict):
+            payload = {k: v for k, v in payload.items() if v not in (None, "", [], {}, "None")}
+        slim["payload"] = payload
+        out.append(json.dumps(slim, ensure_ascii=False, separators=(",", ":"), default=str))
+    return "\n".join(out)
 
 
 def tokens(text: str) -> int:

@@ -59,6 +59,14 @@ def bind_tenant(session: Session, tenant_id: uuid.UUID) -> None:
     apply_now(session)
 
 
+def bind_tenant_if_unset(session: Session, tenant_id: uuid.UUID | None) -> None:
+    """For code that is handed a session and a tenant id (the audit repository): bind the tenant
+    only when the session has none, so a request already bound to its tenant is never switched. A
+    different tenant then fails closed at the database (`WITH CHECK`) instead of rebinding."""
+    if tenant_id is not None and session.info.get(TENANT_KEY) is None:
+        bind_tenant(session, tenant_id)
+
+
 @contextmanager
 def platform_scope(session: Session, reason: str) -> Iterator[None]:
     """An explicit, logged RLS bypass for a platform job that legitimately reads across tenants."""

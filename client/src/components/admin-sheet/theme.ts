@@ -36,9 +36,9 @@ export const ROW_HEIGHT = 64;
 export const HEADER_HEIGHT = 46;
 
 // Status cells render as pills: positive states green, paused amber, scheduled blue, everything else neutral.
-const STATUS_ON = /^(active|on|connected|enabled|paid|current)$/i;
-const STATUS_WARN = /^(paused|invited)$/i;
-const STATUS_INFO = /^scheduled$/i;
+const STATUS_ON = /^(active|on|connected|enabled|paid|current|passing)$/i;
+const STATUS_WARN = /^(paused|invited|failing|blocked|degraded)$/i;
+const STATUS_INFO = /^(scheduled|non-certifying|mock.*)$/i;
 export type ChipTone = "on" | "warn" | "info" | "off";
 export const chipTone = (value: string): ChipTone => {
   const v = value.trim();

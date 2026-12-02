@@ -201,7 +201,7 @@ def test_e16_3_t04_env_flag_rules(configs: dict[str, dict[str, Any]]) -> None:
     cfg["services"]["sbam-api"]["environment"]["LLM_PROVIDER"] = "mock"
     cfg["services"]["sbam-web"]["environment"]["SBAM_DEV_AUTH"] = "1"
     cfg["services"]["keycloak"]["environment"]["SEED_USER_PASSWORD"] = ""
-    cfg["services"]["mailpit"] = {
+    cfg["services"]["api-seed"] = {
         "image": "x@sha256:" + "ab" * 32,
         "networks": {"sbam_internal": None},
     }
@@ -240,6 +240,7 @@ def test_e16_3_t04_cli_passes_on_repo_and_fails_on_placeholder_release(
             for key, name in (
                 ("SBAM_API_IMAGE", "sbam-api"),
                 ("SBAM_WORKER_IMAGE", "sbam-worker"),
+                ("SBAM_WORKER_LEAN_IMAGE", "sbam-worker-lean"),
                 ("SBAM_WEB_IMAGE", "sbam-web"),
                 ("SBAM_PROXY_IMAGE", "sbam-proxy"),
                 ("SBAM_MOCK_API_IMAGE", "sbam-mock-api"),
