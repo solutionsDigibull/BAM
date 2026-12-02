@@ -17,16 +17,13 @@ import hmac
 import io
 import tarfile
 from collections.abc import Mapping
-from typing import Final
 
 from sbam_contracts.sandbox import InfraReason
 
 from sbam_workers.build.codegen.bundle import make_bundle
 from sbam_workers.sandbox.backend import SandboxInfraError
 
-MAX_BUNDLE_FILES: Final = 64
-MAX_FILE_BYTES: Final = 1024 * 1024
-MAX_BUNDLE_BYTES: Final = 8 * 1024 * 1024
+# No cap on a bundle's bytes or file count (agent package mode; product owner, 2026-11-30).
 
 
 class HashMismatch(SandboxInfraError):  # noqa: N818 - the name the E13.2 issue and TD §13.3 use
@@ -51,27 +48,19 @@ def verify_sha(data: bytes, expected: str, what: str) -> None:
 
 def read_bundle_tar(tar_bytes: bytes) -> dict[str, bytes]:
     """The files of a bundle tar, or `HashMismatch("bundle")` for anything but a plain one."""
-    if len(tar_bytes) > MAX_BUNDLE_BYTES + 64 * 1024:
-        raise HashMismatch("bundle")
     files: dict[str, bytes] = {}
-    total = 0
     try:
         with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tar:
             members = tar.getmembers()
-            if len(members) > MAX_BUNDLE_FILES:
-                raise HashMismatch("bundle")
             for member in members:
                 # a duplicate would let a later entry replace the one that was hashed
                 if member.name in files or not member.isreg():
                     raise HashMismatch("bundle")
-                if member.size > MAX_FILE_BYTES:
-                    raise HashMismatch("bundle")
                 stream = tar.extractfile(member)
                 if stream is None:
                     raise HashMismatch("bundle")
-                data = stream.read(MAX_FILE_BYTES + 1)
-                total += len(data)
-                if len(data) != member.size or total > MAX_BUNDLE_BYTES:
+                data = stream.read()
+                if len(data) != member.size:
                     raise HashMismatch("bundle")
                 files[member.name] = data
     except (tarfile.TarError, EOFError, OSError, ValueError) as exc:

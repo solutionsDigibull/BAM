@@ -63,6 +63,7 @@ from sbam_workers import mirror
 from sbam_workers.build import assemble as assemble_stage
 from sbam_workers.build import bodies as bodies_stage
 from sbam_workers.build import correct as correct_stage
+from sbam_workers.build.agent_stage import AgentContext, AgentRunner, agent_mode
 from sbam_workers.build.assemble import Assemble, AssembleInputs, SqlBundleStore
 from sbam_workers.build.bodies import BodiesInputs, GenerateBodies, SqlAttemptStore
 from sbam_workers.build.codegen.params import (
@@ -80,6 +81,7 @@ from sbam_workers.build.correct import (
     CorrectionInputs,
     SqlCorrectionStore,
 )
+from sbam_workers.build.diagnose import Diagnoser
 from sbam_workers.build.gates import ast_gate as ast_gate_stage_module
 from sbam_workers.build.gates import compliance as compliance_stage_module
 from sbam_workers.build.gates import import_gate as import_gate_stage_module
@@ -107,6 +109,7 @@ from sbam_workers.sandbox.factory import make_sandbox
 from sbam_workers.settings import WorkerSettings
 from sbam_workers.test import promptfoo_suite as suite_stage
 from sbam_workers.test import testgen as testgen_stage
+from sbam_workers.test.input_format import InputFormats
 from sbam_workers.test.promptfoo_suite import BuildPromptfooSuite
 from sbam_workers.test.testgen import GenerateTests, SqlDatasetStore
 
@@ -370,10 +373,12 @@ def _llm(settings: WorkerSettings, sessions: sessionmaker[Session]) -> LlmClient
 @lru_cache(maxsize=1)
 def _generate() -> GenerateBodies:
     settings, sessions = WorkerSettings(), mirror.sessions()  # type: ignore[call-arg]
+    storage = make_backend(settings)
     return GenerateBodies(
-        SqlBuildInputs(sessions, make_backend(settings)).bodies,
+        SqlBuildInputs(sessions, storage).bodies,
         _llm(settings, sessions),
         SqlAttemptStore(sessions),
+        AgentRunner(None, AgentContext(sessions, storage)) if agent_mode() else None,
     )
 
 
@@ -388,10 +393,14 @@ def _assemble() -> Assemble:
 @lru_cache(maxsize=1)
 def _correct() -> Correct:
     settings, sessions = WorkerSettings(), mirror.sessions()  # type: ignore[call-arg]
+    storage = make_backend(settings)
+    client = _llm(settings, sessions)
     return Correct(
-        SqlBuildInputs(sessions, make_backend(settings)).correction,
-        _llm(settings, sessions),
+        SqlBuildInputs(sessions, storage).correction,
+        client,
         SqlCorrectionStore(sessions),
+        AgentRunner(None, AgentContext(sessions, storage)) if agent_mode() else None,
+        Diagnoser(client) if agent_mode() else None,
     )
 
 
@@ -413,7 +422,15 @@ def _choose_repo() -> ChooseRepo:
 def _review_stage() -> Review:
     settings, sessions = WorkerSettings(), mirror.sessions()  # type: ignore[call-arg]
     storage = make_backend(settings)
-    return Review(SqlBuildInputs(sessions).review, storage, sessions, _llm(settings, sessions))
+    context = AgentContext(sessions, storage)
+    return Review(
+        SqlBuildInputs(sessions).review,
+        storage,
+        sessions,
+        _llm(settings, sessions),
+        context.sow_text if agent_mode() else None,
+        context.documents_text if agent_mode() else None,
+    )
 
 
 @activity_for(TaskQueue.LLM)
@@ -491,12 +508,14 @@ def _compliance_gates() -> ComplianceGates:
 @lru_cache(maxsize=1)
 def _generate_tests() -> GenerateTests:
     settings, sessions = WorkerSettings(), mirror.sessions()  # type: ignore[call-arg]
+    client = _llm(settings, sessions)
     return GenerateTests(
         SqlBuildInputs(sessions).tests_sub_skill,
-        _llm(settings, sessions),
+        client,
         SqlDatasetStore(sessions, make_backend(settings)),
         SqlBuildInputs(sessions, make_backend(settings)).schema_text,
         rubric_grading=bool(settings.promptfoo_jobs_dir),
+        formats=InputFormats(sessions, make_backend(settings), client) if agent_mode() else None,
     )
 
 

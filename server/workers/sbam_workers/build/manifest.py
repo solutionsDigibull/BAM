@@ -29,6 +29,7 @@ attempt); a retried activity returns the row it already wrote.
 import asyncio
 import copy
 import hashlib
+import os
 import unicodedata
 import uuid
 from collections.abc import Mapping
@@ -92,6 +93,7 @@ MANIFEST_INVALID: Final = "ManifestInvalid"
 IDS_MISMATCH: Final = "BuildIdsMismatch"  # the run's tenant / project / workflow ≠ the Sub-Skill's
 PROVENANCE_MISSING: Final = "ProvenanceMissing"
 TEMPLATE: Final = ("fastmcp-loopy", "1.0.1")
+AGENT_TEMPLATE: Final = ("fastmcp-loopy", "1.1.0")  # SBAM_CODEGEN_MODE=agent
 SKILL_TYPE: Final = "Deterministic_Loopy_MCP"  # O-15
 PLATFORM_OWNER: Final = "SBAM Platform"
 FIRST_VERSION: Final = (1, 0, 0)  # C-32; MAJOR / PATCH bumps come with re-certification (E14)
@@ -246,7 +248,8 @@ def _failure(kind: str, message: str) -> ApplicationError:
 
 @lru_cache(maxsize=1)
 def _template() -> TemplateRef:
-    template = load_template(*TEMPLATE)
+    agent = os.environ.get("SBAM_CODEGEN_MODE", "") == "agent"  # template 1.1.0: package modules
+    template = load_template(*(AGENT_TEMPLATE if agent else TEMPLATE))
     if FRAMEWORK_VERSION not in template.supports_isatvon:
         raise _failure(PROVENANCE_MISSING, f"{template.name} {template.version} lacks ISATVON 1.4")
     return template.ref

@@ -46,6 +46,9 @@ COPY --from=harness /tmp/harness/ /opt/sbam/harness/
 RUN test -n "${RUNTIME_DIGEST}" \
  && printf '%s\n' "${RUNTIME_DIGEST}" > /etc/sbam-runtime \
  && chmod 0444 /etc/sbam-runtime \
+ && test -n "${TEMPLATE_HASH}" \
+ && printf '%s\n' "${TEMPLATE_HASH}" > /etc/sbam-template \
+ && chmod 0444 /etc/sbam-template \
  && chown -R root:root /opt/sbam \
  && chmod -R go-w /opt/sbam \
  && install -d -o 10001 -g 10001 -m 0755 /work

@@ -24,8 +24,8 @@
     "mock": "codegen"
   },
   "sbam-testgen": {
-    "use": "Test scenarios + data (TestSuiteSpec)",
-    "primary": "openai/gpt-4o-mini",
+    "use": "Test scenarios + data (TestSuiteSpec); also the input formats read from a code package. A strong model: the small one wrote placeholder inputs no code could score.",
+    "primary": "openai/gpt-5.4",
     "fallback": "openai/gpt-4o",
     "mock": "testgen"
   },
@@ -36,8 +36,8 @@
     "mock": "corrector"
   },
   "sbam-reviewer": {
-    "use": "Reviews the generated diff against the Sub-Skill spec after all gates pass (WG-11). Cheap model, different from the coder.",
-    "primary": "openai/gpt-4o-mini",
+    "use": "Reviews the generated diff against the Sub-Skill spec after all gates pass (WG-11). A strong model from another family than the coder: a small model filed false findings on correct code.",
+    "primary": "openai/gpt-5.4",
     "fallback": "openai/gpt-4o",
     "mock": "reviewer"
   },

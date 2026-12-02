@@ -16,9 +16,6 @@ from sbam_contracts.sandbox import InfraReason
 from sbam_workers.build.codegen.bundle import make_bundle
 from sbam_workers.sandbox.backend import SandboxInfraError
 from sbam_workers.sandbox.verify import (
-    MAX_BUNDLE_BYTES,
-    MAX_BUNDLE_FILES,
-    MAX_FILE_BYTES,
     HashMismatch,
     read_bundle_tar,
     same_hash,
@@ -196,15 +193,6 @@ def test_e13_2_pax_and_gnu_extended_headers_do_not_smuggle_a_name() -> None:
         refused(tar_of([reg(long_name, b"x = 1\n")], fmt))
 
 
-def test_e13_2_a_member_that_claims_to_be_huge_is_refused_before_it_is_read() -> None:
-    info, _ = reg("skill_server.py", b"")
-    info.size = MAX_FILE_BYTES + 1  # header only: the data that follows is missing
-    out = io.BytesIO()
-    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as tar:
-        tar.addfile(info, io.BytesIO(b"x" * (MAX_FILE_BYTES + 1)))
-    refused(out.getvalue())
-
-
 @pytest.mark.parametrize("cut", [100, 512, 700, 1024, 1500, 2048, 3000])
 def test_e13_2_a_tar_cut_anywhere_inside_its_data_is_refused(cut: int) -> None:
     """Cutting only the zero padding at the end leaves a valid tar, so the cuts are inside members
@@ -229,27 +217,13 @@ def test_e13_2_things_that_are_not_a_plain_tar_are_refused(blob: bytes) -> None:
     refused(blob)
 
 
-def test_e13_2_too_many_members_is_refused() -> None:
-    entries = [reg(f"m{i}.py", b"x\n") for i in range(MAX_BUNDLE_FILES + 1)]
-    refused(tar_of(entries))
-
-
-def test_e13_2_too_many_bytes_in_total_is_refused() -> None:
-    chunk = b"#" * (MAX_FILE_BYTES - 1)
-    entries = [reg(f"m{i}.py", chunk) for i in range(MAX_BUNDLE_BYTES // len(chunk) + 2)]
-    refused(tar_of(entries))
-
-
-def test_e13_2_a_tar_larger_than_any_bundle_is_refused_without_parsing_it() -> None:
-    refused(b"\x00" * (MAX_BUNDLE_BYTES + 128 * 1024))
-
-
-def test_e13_2_a_tar_of_many_empty_headers_is_refused_quickly() -> None:
-    """Thousands of header-only members must cost a count check, not memory."""
-    entries = [reg(f"m{i}.py", b"") for i in range(15_000)]
-    blob = tar_of(entries)
-    assert len(blob) < MAX_BUNDLE_BYTES
-    refused(blob)
+def test_e13_2_no_cap_on_member_count_or_bytes() -> None:
+    """Agent package mode: a bundle is not limited by file count or size (product owner,
+    2026-11-30)."""
+    many = [reg(f"m{i}.py", b"#") for i in range(500)]
+    assert len(read_bundle_tar(tar_of(many))) == 500
+    big = b"#" * (3 * 1024 * 1024)
+    assert len(read_bundle_tar(tar_of([reg("big.py", big)]))["big.py"]) == len(big)
 
 
 def test_e13_2_read_bundle_tar_alone_does_not_trust_names_it_only_returns_files() -> None:

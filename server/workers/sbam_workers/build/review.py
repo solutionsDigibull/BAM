@@ -63,6 +63,25 @@ CONFIG_SHA256: Final = sha256_of(
 DIFF_CONTEXT_LINES: Final = 6  # lines around each change, enough to read a condition in place
 MAX_DIFF_CHARS: Final = 60_000
 TRUNCATED: Final = "\n[diff truncated]\n"
+PACKAGE_ENTRY: Final = "pkg_action_main.py"
+MAX_SOW_CHARS: Final = 60_000
+MAX_DOCS_CHARS: Final = 80_000
+PACKAGE_MODE_NOTE: Final = (
+    "This Sub-Skill is a code package. The platform wrote action_tool.py and check_tool.py and "
+    "left them out of the diff on purpose: they write the handoff row from the dictionary "
+    "returned by pkg_action_main.run and set the handoff id. Judge the handoff by the values that "
+    "pkg_action_main.run returns for every outcome. Messages, calls to other systems, timers and "
+    "retries are done by the platform outside the package. The package cannot call a CRM or any "
+    "other system, so a handoff field that records the result of such a call (for example a CRM "
+    "update status) can only hold a neutral value that leaves the call to the platform: do not "
+    "file a finding because that value is not 'updated' or 'done', or because it is 'pending'. "
+    "Judge what the package decides itself against the Sub-Skill spec, and treat a rule the "
+    "package adds beyond the spec as a finding. The platform's loop, not the package, evaluates "
+    "no_op_condition, success_gate, escalation_condition and max_iterations on the outputs the "
+    "package returns: never file a finding because the package does not implement, test for or "
+    "enforce one of them."
+)
+PLATFORM_FILES: Final = frozenset({"action_tool.py", "check_tool.py"})  # glue, never the model's
 
 
 class Reviewer(Protocol):
@@ -127,13 +146,49 @@ def unified_diff(skeleton: Mapping[str, str], files: Mapping[str, str]) -> str:
 
 
 def review_context(
-    sub_skill: Mapping[str, Any], skeleton: Mapping[str, str], files: Mapping[str, str]
+    sub_skill: Mapping[str, Any],
+    skeleton: Mapping[str, str],
+    files: Mapping[str, str],
+    sow: str = "",
+    documents: str = "",
+    earlier: str = "",
 ) -> dict[str, str]:
     """The `<data>` blocks of the request."""
-    return {
+    package = PACKAGE_ENTRY in files  # a code package: the glue writes the handoff (prompt 1.1.0)
+    judged = {n: t for n, t in files.items() if n not in PLATFORM_FILES} if package else files
+    context = {
         "spec": json.dumps(sub_skill, indent=1, sort_keys=True, ensure_ascii=False),
-        "diff": unified_diff(skeleton, files),
+        "diff": unified_diff(skeleton, judged),
     }
+    if package:
+        context["package_mode"] = PACKAGE_MODE_NOTE
+        if sow:  # the exact values behind the spec: without it a value from the SOW looks invented
+            context["approved_sow"] = sow[:MAX_SOW_CHARS]
+        if documents:  # the same parsed documents the coder read: master data, tables, definitions
+            context["source_documents"] = documents[:MAX_DOCS_CHARS]
+        if earlier:  # this cycle's earlier verdicts: a reversal needs a stated reason
+            context["earlier_findings"] = earlier
+    return context
+
+
+def earlier_review_findings(
+    sessions: sessionmaker[Session], inp: BuildStageInput, limit: int = 30
+) -> str:
+    """What the earlier passes of this cycle failed on (any gate), oldest first, as JSON text."""
+    out: list[dict[str, Any]] = []
+    with sessions() as session:
+        gates = GateResultRepository(session, TenantContext(inp.tenant_id, inp.project_id))
+        for number in range(inp.attempt):
+            for gate in gates.failed_for_pass(inp.sub_skill_id, inp.build_no, inp.cycle, number):
+                for finding in gate.findings:
+                    out.append(
+                        {
+                            "pass": number,
+                            "gate": gate.gate,
+                            "message": str(finding.get("message", ""))[:300],
+                        }
+                    )
+    return json.dumps(out[-limit:], ensure_ascii=False) if out else ""
 
 
 def to_findings(answer: ReviewAnswer) -> list[dict[str, Any]]:
@@ -165,11 +220,15 @@ class Review:
         storage: StorageBackend,
         sessions: sessionmaker[Session],
         reviewer: Reviewer,
+        sow: Callable[[BuildStageInput], Awaitable[str]] | None = None,
+        documents: Callable[[BuildStageInput], Awaitable[str]] | None = None,
     ) -> None:
+        self.documents = documents  # agent mode: the parsed documents the coder also reads
         self.inputs = inputs
         self.storage = storage
         self.sessions = sessions
         self.reviewer = reviewer
+        self.sow = sow  # agent mode: the approved SOW as text, for the values behind the spec
 
     def _recorded(self, inp: BuildStageInput) -> tuple[str, uuid.UUID | None, str | None] | None:
         """(status, code attempt, bundle sha) of the REVIEW row this stage key already has."""
@@ -209,7 +268,18 @@ class Review:
             ALIAS,
             PROMPT,
             ReviewAnswer,
-            review_context(given.sub_skill, given.skeleton.files, files),
+            review_context(
+                given.sub_skill,
+                given.skeleton.files,
+                files,
+                await self.sow(inp) if self.sow is not None else "",
+                await self.documents(inp) if self.documents is not None else "",
+                (
+                    await asyncio.to_thread(earlier_review_findings, self.sessions, inp)
+                    if self.sow is not None
+                    else ""
+                ),
+            ),
             stage_scope(inp, workflow_id),
             subject={"sub_skill_id": str(inp.sub_skill_id)},
         )

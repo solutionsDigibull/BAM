@@ -47,6 +47,21 @@ LOCK_FILE: Final = "requirements.lock"
 MANIFEST_FILE: Final = "manifest.json"
 DOCKERFILE: Final = "Dockerfile"
 PORT: Final = 8000
+# Agent package mode: how the server gets its database. With WORKFLOW_DATABASE_URL set it connects
+# there; otherwise it starts the runtime image's own PostgreSQL 16 (`sbam-pg-start`, listening on
+# 127.0.0.1 only, data thrown away with the container) and applies the Workflow's schema.sql. One
+# autocommit connection is shared by the tools (psycopg serialises its use across threads).
+DATABASE_SOURCE: Final = '''
+def _database() -> psycopg.Connection[Any]:
+    """The Workflow's database, with schema.sql applied when the server started it itself."""
+    dsn = os.environ.get("WORKFLOW_DATABASE_URL", "")
+    if not dsn:
+        subprocess.run(["sbam-pg-start"], check=True)  # noqa: S603, S607
+        dsn = "host=127.0.0.1 user=postgres dbname=postgres"
+        with psycopg.connect(dsn, autocommit=True) as boot:
+            boot.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+    return psycopg.connect(dsn, autocommit=True)
+'''
 # Files a Sub-Skill's bundle must hold for the aggregate server to import and call it.
 REQUIRED_SKILL_FILES: Final = ("models.py", "action_tool.py", "check_tool.py", LOOP_SPEC_FILE)
 _SKILL_ID: Final = re.compile(r"^MS(\d{2})\.(\d+)_")
@@ -84,6 +99,8 @@ class WorkflowServerInput:
     requirements_lock: str = ""  # hashed lock of the libraries beyond the runtime's own
     vendor: Mapping[str, bytes] | None = None  # `vendor/<repo>@<commit>/...` (#757), untouched
     manifest_json: bytes | None = None  # the Workflow manifest draft (it has no digest yet)
+    # Agent package mode: the server opens the Workflow's database and configures every skill.
+    database: bool = False
 
 
 @dataclass(frozen=True)
@@ -205,11 +222,18 @@ def _tool_source(
     )
 
 
-def render_server(parts: Sequence[SkillPart], workflow_name: str) -> str:
-    """The aggregate `server.py`, Black-formatted: no loop and no model call."""
+def render_server(parts: Sequence[SkillPart], workflow_name: str, *, database: bool = False) -> str:
+    """The aggregate `server.py`, Black-formatted: no loop and no model call.
+
+    With `database` (agent package mode) the server also opens the Workflow's database at start-up
+    and hands the one connection to every Sub-Skill's `state` and `state_handoff`
+    (`configure(conn)`). Nothing did that before: a tool that reads or writes state could not run
+    in the image.
+    """
     typing_names: set[str] = {"Any"}
     imports: list[str] = []
     sources: list[str] = []
+    configures: list[str] = []
     for part in sorted(parts, key=lambda p: p.skill_id):
         pkg = package_name(part.skill_id)
         params = params_from_manifest(part.manifest)
@@ -220,6 +244,15 @@ def render_server(parts: Sequence[SkillPart], workflow_name: str) -> str:
             f"from skills.{pkg} import check_tool as {pkg}_check_tool",
             f"from skills.{pkg} import models as {pkg}_models",
         ]
+        if database:
+            imports += [
+                f"from skills.{pkg} import state as {pkg}_state",
+                f"from skills.{pkg} import state_handoff as {pkg}_state_handoff",
+            ]
+            configures += [
+                f"{pkg}_state.configure(_CONN)",
+                f"{pkg}_state_handoff.configure(_CONN)",
+            ]
         sources.append(
             _tool_source(
                 pkg,
@@ -250,6 +283,14 @@ def render_server(parts: Sequence[SkillPart], workflow_name: str) -> str:
         f"SERVER_NAME = {python_literal(server_name(workflow_name))}\n\n"
         "mcp = FastMCP(SERVER_NAME)\n\n\n"
     )
+    if database:
+        header = header.replace(
+            "from fastmcp import FastMCP\n",
+            "import os\nimport subprocess\nfrom pathlib import Path\n\n"
+            "import psycopg\nfrom fastmcp import FastMCP\n",
+            1,
+        )
+        header += DATABASE_SOURCE + "\n\n_CONN = _database()\n" + "\n".join(configures) + "\n\n\n"
     footer = (
         '\nif __name__ == "__main__":\n'
         f'    mcp.run(transport="http", host="0.0.0.0", port={PORT})\n'
@@ -354,7 +395,7 @@ def build_bundle(inp: WorkflowServerInput) -> WorkflowServerBundle:
             top[f"skills/{pkg}/{_safe_path(fname, part.skill_id)}"] = data
         top[f"loop_specs/{pkg}.json"] = part.files[LOOP_SPEC_FILE]
     tools = _tool_entries(inp.skills)
-    top[SERVER_FILE] = render_server(inp.skills, inp.workflow_name).encode()
+    top[SERVER_FILE] = render_server(inp.skills, inp.workflow_name, database=inp.database).encode()
     top[TOOLS_FILE] = canonical_json([t.dump() for t in tools])
     top[SCHEMA_FILE] = inp.schema_sql.encode()
     if inp.manifest_json is not None:
