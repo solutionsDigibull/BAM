@@ -12,11 +12,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from pydantic import SecretStr
+from pydantic import SecretStr, TypeAdapter
 from sbam_contracts.account_approval import ApprovalState, PrivilegedAccountIntent
+from sbam_contracts.identity import Email
 
 TTL = timedelta(minutes=5)
 MAX_ATTEMPTS = 3
+_EMAIL: TypeAdapter[str] = TypeAdapter(Email)
 
 
 def _aware(value: datetime) -> datetime:
@@ -30,6 +32,7 @@ class ApprovalBinding:
     intent_id: UUID
     actor_sub: str
     actor_session_id: str
+    approval_email: str
     operation: PrivilegedAccountIntent
     expires_at: datetime
 
@@ -67,6 +70,7 @@ def _digest(key: bytes, binding: ApprovalBinding, code: str) -> bytes:
             str(binding.intent_id),
             binding.actor_sub,
             binding.actor_session_id,
+            binding.approval_email,
             operation.purpose,
             str(operation.tenant_id) if operation.tenant_id else None,
             operation.target_email,
@@ -89,8 +93,17 @@ def issue(
     actor_session_id: str,
     operation: PrivilegedAccountIntent,
     now: datetime,
+    *,
+    approval_email: str,
 ) -> IssuedApproval:
-    binding = ApprovalBinding(intent_id, actor_sub, actor_session_id, operation, _aware(now) + TTL)
+    binding = ApprovalBinding(
+        intent_id,
+        actor_sub,
+        actor_session_id,
+        _EMAIL.validate_python(approval_email),
+        operation,
+        _aware(now) + TTL,
+    )
     code = f"{secrets.randbelow(1_000_000):06d}"
     return IssuedApproval(binding, SecretStr(code), _digest(key, binding, code))
 
@@ -103,6 +116,7 @@ def verify(
     *,
     actor_sub: str,
     actor_session_id: str,
+    approval_email: str,
     code: SecretStr,
     now: datetime,
 ) -> ApprovalDecision | None:
@@ -112,7 +126,11 @@ def verify(
     consumed decision always return accepted=False. Persist state/attempts and the provisioning
     job/audit together; perform external calls only after committing that transaction.
     """
-    if actor_sub != binding.actor_sub or actor_session_id != binding.actor_session_id:
+    if (
+        actor_sub != binding.actor_sub
+        or actor_session_id != binding.actor_session_id
+        or _EMAIL.validate_python(approval_email) != binding.approval_email
+    ):
         return None
     if current.state != ApprovalState.PENDING:
         return ApprovalDecision(current.state, current.attempts)

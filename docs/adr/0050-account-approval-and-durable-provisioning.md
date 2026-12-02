@@ -20,17 +20,19 @@ operation, including its tenant and initiating session.
    admins coordinate a five-minute OTP exchange. Public self-registration stays disabled.
 2. Privileged creation/promotion requires a five-minute, six-digit approval sent to the initiating
    operator's verified mailbox, authorized against current grants. Super-admin remains an internal
-   operations role without portal UI. Target accounts separately prove their own mailbox.
+   operations role without portal UI. Approval never marks the target mailbox verified. A new target
+   must accept its own asynchronous invitation before the operation leaves AWAITING_ACCEPTANCE;
+   existing promotion targets require verified identity/mailbox matching the immutable request.
 3. Generate codes with Python `secrets.randbelow(1_000_000)` (Keycloak login uses `SecureRandom`).
    Store an HMAC-SHA256 digest under a separate 32-byte approval key. Sign a versioned canonical
-   array containing intent, actor, session, purpose, tenant, target email/subject/role, sorted project
+   array containing intent, actor, session, verified approval mailbox, purpose, tenant, target email/subject/role, sorted project
    IDs, precise expiry and code. Use constant-time comparison. Three failed attempts lock the intent,
    never the account; expired/consumed intents cannot authorize another operation.
 4. Under a PostgreSQL row lock, revalidate current permissions, consume approval/acceptance and
    insert its unique durable provisioning operation with its audit event. Commit before remote I/O.
    The activity input contains only the operation ID; no OTP or credentials enter Temporal history.
 5. Provision in checkpoints: reserve/configure disabled identity, persist the returned subject,
-   activate after authorized membership/verification is durable, then deliver credential setup.
+   activate after target acceptance and authorized membership are durable, then deliver credential setup.
    Stable operation ownership markers prevent taking over an unrelated pre-existing account.
    Retries reconcile partial success. SMTP is at-least-once; action tokens remain single-use.
 6. Login OTP stays in Keycloak before tokens are minted. Password-reset/setup and direct grants

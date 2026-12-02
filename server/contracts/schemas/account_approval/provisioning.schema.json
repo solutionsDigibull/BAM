@@ -4,6 +4,7 @@
   "$defs": {
     "ProvisioningState": {
       "enum": [
+        "AWAITING_ACCEPTANCE",
         "PENDING",
         "PREPARED",
         "ACTIVE",

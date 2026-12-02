@@ -1,12 +1,12 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:dc16cd82fdc184e28f2ac3b5b22b6ba752fbcf26c52a5ffcb205d078d6aac40b
+// source-sha256:26e95be3c744d5c1a747447e8b88b56627175704fddfd0aca5639a9ae3067408
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ProvisioningState".
  */
-export type ProvisioningState = "PENDING" | "PREPARED" | "ACTIVE" | "COMPLETE" | "FAILED";
+export type ProvisioningState = "AWAITING_ACCEPTANCE" | "PENDING" | "PREPARED" | "ACTIVE" | "COMPLETE" | "FAILED";
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
  *

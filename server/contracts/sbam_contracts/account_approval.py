@@ -30,6 +30,7 @@ class ApprovalState(StrEnum):
 
 
 class ProvisioningState(StrEnum):
+    AWAITING_ACCEPTANCE = "AWAITING_ACCEPTANCE"
     PENDING = "PENDING"
     PREPARED = "PREPARED"
     ACTIVE = "ACTIVE"

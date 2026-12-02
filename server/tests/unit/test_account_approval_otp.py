@@ -28,8 +28,19 @@ def operation(**changes: Any) -> PrivilegedAccountIntent:
     )
 
 
-def issued() -> otp.IssuedApproval:
-    return otp.issue(KEY, uuid4(), "operator", "login-session", operation(), NOW)
+def issued(**changes: Any) -> otp.IssuedApproval:
+    return otp.issue(
+        **{
+            "key": KEY,
+            "intent_id": uuid4(),
+            "actor_sub": "operator",
+            "actor_session_id": "login-session",
+            "operation": operation(),
+            "now": NOW,
+            "approval_email": "operator@example.test",
+            **changes,
+        }
+    )
 
 
 def verify(challenge: otp.IssuedApproval, **changes: Any) -> otp.ApprovalDecision | None:
@@ -41,6 +52,7 @@ def verify(challenge: otp.IssuedApproval, **changes: Any) -> otp.ApprovalDecisio
         **{
             "actor_sub": "operator",
             "actor_session_id": "login-session",
+            "approval_email": "operator@example.test",
             "code": challenge.code,
             "now": NOW,
             **changes,
@@ -80,6 +92,7 @@ def test_id_t03_changing_binding_fields_invalidates_approval(field: str) -> None
         otp.ApprovalDecision(),
         actor_sub=binding.actor_sub,
         actor_session_id=binding.actor_session_id,
+        approval_email="operator@example.test",
         code=challenge.code,
         now=NOW,
     )
@@ -107,14 +120,7 @@ def test_id_t03_changing_operation_invalidates_approval(field: str) -> None:
 
 
 def test_id_t03_changing_promotion_subject_invalidates_approval() -> None:
-    challenge = otp.issue(
-        KEY,
-        uuid4(),
-        "operator",
-        "login-session",
-        operation(purpose="PROMOTE", target_user_id=uuid4()),
-        NOW,
-    )
+    challenge = issued(operation=operation(purpose="PROMOTE", target_user_id=uuid4()))
     altered = challenge.binding.operation.model_copy(update={"target_user_id": uuid4()})
     result = verify(replace(challenge, binding=replace(challenge.binding, operation=altered)))
     assert result is not None and not result.accepted
@@ -181,14 +187,26 @@ def test_id_t04_comparison_uses_constant_time_primitive(monkeypatch: pytest.Monk
     assert calls == [(32, 32)]
 
 
-def test_id_t04_keys_and_timestamps_fail_closed() -> None:
-    with pytest.raises(ValueError, match="32 bytes"):
-        otp.issue(b"short", uuid4(), "operator", "session", operation(), NOW)
-    with pytest.raises(ValueError, match="time zone"):
-        otp.issue(KEY, uuid4(), "operator", "session", operation(), NOW.replace(tzinfo=None))
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"key": b"short"}, "32 bytes"),
+        ({"now": NOW.replace(tzinfo=None)}, "time zone"),
+        ({"actor_session_id": ""}, "authenticated actor"),
+    ],
+)
+def test_id_t04_keys_and_timestamps_fail_closed(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        issued(**changes)
     with pytest.raises(ValueError, match="negative"):
         otp.ApprovalDecision(attempts=-1)
     with pytest.raises(ValueError, match="only consumed"):
         otp.ApprovalDecision(accepted=True)
-    with pytest.raises(ValueError, match="authenticated actor"):
-        otp.issue(KEY, uuid4(), "operator", "", operation(), NOW)
+
+
+def test_id_t03_changed_verified_approval_mailbox_cannot_confirm() -> None:
+    challenge = issued()
+    assert verify(challenge, approval_email="changed@example.test") is None
+    changed = replace(challenge.binding, approval_email="changed@example.test")
+    result = verify(replace(challenge, binding=changed), approval_email="changed@example.test")
+    assert result is not None and not result.accepted
