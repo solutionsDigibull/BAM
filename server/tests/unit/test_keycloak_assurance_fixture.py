@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from copy import deepcopy
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 from urllib.parse import unquote
 
 import pytest
@@ -11,15 +13,16 @@ import pytest
 KEYCLOAK = Path(__file__).resolve().parents[3] / "compose/keycloak"
 
 
-def load(path, name):
+def load(path: Path, name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 @pytest.fixture
-def modules(monkeypatch):
+def modules(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, ModuleType, ModuleType]:
     realm = load(KEYCLOAK / "email-otp/verify/realm_assurance.py", "fixture_realm")
     monkeypatch.setitem(sys.modules, "realm_assurance", realm)
     upgrade = load(KEYCLOAK / "email-otp/verify/apply_assurance.py", "fixture_upgrade")
@@ -27,7 +30,7 @@ def modules(monkeypatch):
     return realm, upgrade, harden
 
 
-def clients():
+def clients() -> list[dict[str, Any]]:
     return [
         {
             "id": name,
@@ -42,15 +45,15 @@ def clients():
 class FixtureAdmin:
     """Small Keycloak admin protocol emulator, used with the actual existing flow builder."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.realm = {"browserFlow": "previous", "unrelated": True}
         self.clients = {c["id"]: c for c in clients()}
         self.flows = {"previous": {"id": "old-flow", "alias": "previous"}}
-        self.executions = {"previous": []}
-        self.configs = {}
-        self.writes = []
+        self.executions: dict[str, list[dict[str, Any]]] = {"previous": []}
+        self.configs: dict[str, dict[str, Any]] = {}
+        self.writes: list[tuple[str, str]] = []
 
-    def api(self, method, path, body=None):
+    def api(self, method: str, path: str, body: Any = None) -> Any:
         if method != "GET":
             self.writes.append((method, path))
         parts = [unquote(part) for part in path.strip("/").split("/")]
@@ -102,9 +105,11 @@ class FixtureAdmin:
         raise AssertionError((method, path))
 
 
-def test_realm_t01_t02_offline_policy_is_idempotent_and_preserves_unrelated(modules):
+def test_realm_t01_t02_offline_policy_is_idempotent_and_preserves_unrelated(
+    modules: tuple[ModuleType, ModuleType, ModuleType],
+) -> None:
     configure = modules[0].configure
-    realm = {
+    realm: dict[str, Any] = {
         "clients": clients(),
         "authenticationFlows": [{"alias": "previous"}],
         "keep": True,
@@ -145,23 +150,29 @@ def test_realm_t01_t02_offline_policy_is_idempotent_and_preserves_unrelated(modu
         {"sbam-fde": 3},
     ],
 )
-def test_realm_t02_bad_policy_fails_before_mutation(modules, levels):
-    realm = {"clients": clients()}
+def test_realm_t02_bad_policy_fails_before_mutation(
+    modules: tuple[ModuleType, ModuleType, ModuleType], levels: dict[str, Any]
+) -> None:
+    realm: dict[str, Any] = {"clients": clients()}
     before = deepcopy(realm)
     with pytest.raises(ValueError):
         modules[0].configure(realm, levels)
     assert realm == before
 
 
-def test_realm_t02_duplicate_clients_rejected_before_mutation(modules):
-    realm = {"clients": [*clients(), clients()[0]]}
+def test_realm_t02_duplicate_clients_rejected_before_mutation(
+    modules: tuple[ModuleType, ModuleType, ModuleType],
+) -> None:
+    realm: dict[str, Any] = {"clients": [*clients(), clients()[0]]}
     before = deepcopy(realm)
     with pytest.raises(ValueError, match="Duplicate"):
         modules[0].configure(realm, {"sbam-admin": 2})
     assert realm == before
 
 
-def test_realm_t03_upgrade_is_idempotent_and_preserves_old_flow(modules):
+def test_realm_t03_upgrade_is_idempotent_and_preserves_old_flow(
+    modules: tuple[ModuleType, ModuleType, ModuleType],
+) -> None:
     kc = FixtureAdmin()
     modules[1].apply(kc, modules[2])
     assert kc.realm["browserFlow"] == "bullm-browser-otp"
@@ -173,7 +184,9 @@ def test_realm_t03_upgrade_is_idempotent_and_preserves_old_flow(modules):
 
 
 @pytest.mark.parametrize("drift", ["alias", "execution", "config"])
-def test_realm_t04_conflicts_do_not_rebind_or_mutate_clients(modules, drift):
+def test_realm_t04_conflicts_do_not_rebind_or_mutate_clients(
+    modules: tuple[ModuleType, ModuleType, ModuleType], drift: str
+) -> None:
     kc = FixtureAdmin()
     if drift == "alias":
         kc.flows["bullm-admin-assurance"] = {
