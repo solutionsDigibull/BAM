@@ -14,7 +14,7 @@ from sbam_contracts.sow import SowDocument
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.sow.context import rule_ids_of
 from sbam_workers.sow.generate import check_rule_refs
-from test_sow_generate import Gen
+from test_sow_generate import GROUNDING_DOC, Gen
 
 GOLDEN = json.loads(
     (Path(__file__).resolve().parents[2] / "evals" / "golden" / "sow-rule-labels.json").read_text(
@@ -26,7 +26,7 @@ EXPECT = GOLDEN["expect"]
 
 @pytest.fixture
 def g(tmp_path: Path) -> Gen:
-    return Gen(World(tmp_path), *GOLDEN["documents"])
+    return Gen(World(tmp_path), *GOLDEN["documents"], GROUNDING_DOC)
 
 
 def answer(g: Gen, rule_refs: list[str], constraints: list[str] | None = None) -> str:
@@ -46,7 +46,7 @@ def feedback(bifrost: FakeBifrost, n: int) -> str:
 
 def test_wg37_t01_the_prompt_states_both_kinds_of_rule_id_with_examples() -> None:
     newest = PromptRegistry().get("sow-generate")
-    assert newest.version == "1.4.0"
+    assert newest.version == "1.5.0"
     text = newest.text
     assert "`RULE-<NAME>`" in text and "`masters`" in text
     assert "`R-01`" in text and "never rewrite one into a `RULE-*` id" in text

@@ -214,3 +214,43 @@ def test_e6_4_tampered_content_is_refused(g: Gen) -> None:
     with pytest.raises(ApplicationError) as caught:
         export_version(ExportDeps(g.w.sessions, g.w.storage), export_input(g, ExportFormat.DOCX))
     assert caught.value.type == "HASH_MISMATCH"
+
+
+# --- readable layout: the contract's field order, compact feature lines ---
+
+
+def jsonb_order(value: Any) -> Any:
+    """What a jsonb column hands back: keys by length, then bytewise (not insertion order)."""
+    if isinstance(value, dict):
+        return {k: jsonb_order(value[k]) for k in sorted(value, key=lambda k: (len(k), k))}
+    if isinstance(value, list):
+        return [jsonb_order(v) for v in value]
+    return value
+
+
+def test_sow_export_fields_follow_the_contract_order_not_the_jsonb_order() -> None:
+    md = build_markdown(jsonb_order(DATA), META, {})
+    overview = md.split("## 1. Overview", 1)[1].split("## 2.", 1)[0]
+    found = [f for f in ("Client", "Objective", "Background", "Topic") if f"**{f}:**" in overview]
+    assert found == ["Client", "Objective", "Background", "Topic"]
+    assert [overview.index(f"**{f}:**") for f in found] == sorted(
+        overview.index(f"**{f}:**") for f in found
+    )
+    feature = md.split("## 5. Features", 1)[1].split("## 6.", 1)[0]
+    trigger, action = feature.index("**Trigger:**"), feature.index("**Action:**")
+    assert trigger < action < feature.index("**Check:**")
+    assert feature.index("**Check:**") < feature.index("**Retry limit:**")
+
+
+def test_sow_export_a_feature_reads_as_compact_lines_and_skips_empty_optional_fields() -> None:
+    data = json.loads(json.dumps(DATA))
+    first = data["features"][0]
+    first["tables"], first["external_data"] = [], []
+    first["bound"] = {"max_attempts": 3, "on_exhaustion": "Escalate to the QA Manager"}
+    md = build_markdown(data, META, {})
+    feature = md.split("## 5. Features", 1)[1].split("### ", 2)[1]
+    assert "**Retry limit:** up to 3 attempts, then: Escalate to the QA Manager" in feature
+    assert "**Tools:** action: " in feature and "; check: " in feature
+    assert "**Tables" not in feature and "**External data" not in feature
+    roles = md.split("## 2. Users and authority", 1)[1].split("## 3.", 1)[0]
+    assert all(f"- **{r['role']}**: " in roles for r in DATA["users_authority"]["roles"])

@@ -72,7 +72,7 @@ ALIASES = (
 # them equal). A reply from any other model came from Bifrost's fallback: allowed, never silent.
 PRIMARY_MODEL: Mapping[str, str] = {
     "sbam-ocr": "openai/gpt-4o-mini",
-    "sbam-sow": "openai/gpt-4o",
+    "sbam-sow": "openai/gpt-4.1",
     "sbam-isatvon": "openai/gpt-4o",
     "sbam-codegen": "openai/gpt-4o",
     "sbam-testgen": "openai/gpt-4o-mini",
@@ -91,7 +91,10 @@ def is_fallback(alias: str, model: str) -> bool:
         return False
     if model.endswith("-fallback"):
         return True
-    return _DATED.sub("", model.removeprefix("openrouter/")) != PRIMARY_MODEL[alias]
+    # The provider may name the model without its vendor prefix (`gpt-4o-2024-08-06` for the
+    # primary `openai/gpt-4o`), so only the model's own name is compared.
+    name = _DATED.sub("", model).rsplit("/", 1)[-1]
+    return name != PRIMARY_MODEL[alias].rsplit("/", 1)[-1]
 
 
 # Output cap per alias, sent as `max_tokens` (gpt-4o and gpt-4o-mini allow 16k). Generous on
