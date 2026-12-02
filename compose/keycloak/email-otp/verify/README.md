@@ -53,3 +53,6 @@ The runtime scenarios cover admin email OTP+TOTP/ACR2, FDE email OTP/ACR1, wrong
 three-attempt recovery, idempotent realm upgrade, password-grant and ID-token refusal, plus live
 tenant/membership revocation. Offline harness checks run with
 `uv run pytest tests/api/test_1330_login_rehearsal.py` from `server`.
+Resource names are reserved before Docker creation, and cleanup verifies the per-run ownership
+label before removal. An interrupted creation or an unrelated name collision must not authorize
+removing another task's resources.
