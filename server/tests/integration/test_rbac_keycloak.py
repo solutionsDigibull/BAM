@@ -28,7 +28,11 @@ def mail_server_configured() -> bool:
     """True where Keycloak has a mail server (a deployed realm, `SBAM_SMTP_HOST` set for the stack).
     Dev has none: Keycloak mail is off and the relay holds, so nothing is ever delivered."""
     value = os.environ.get("SBAM_SMTP_HOST", "")
-    for line in Path(ENV_FILE).read_text(encoding="utf-8").splitlines():
+    try:
+        lines = Path(ENV_FILE).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        lines = []  # clean worktrees collect integration tests without private stack settings
+    for line in lines:
         if not value and line.startswith("SBAM_SMTP_HOST="):
             value = line.split("=", 1)[1].strip()
     return bool(value)

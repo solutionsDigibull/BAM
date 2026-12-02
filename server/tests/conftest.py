@@ -6,7 +6,9 @@ Shared pytest fixtures go here only when more than one test directory needs them
 
 # --- invitation fixtures (E-SMTP.3, #1262): the attack suite in tests/security and the API tests
 # share one in-process world; they are here because two test directories use them. -------------
+import logging
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -50,3 +52,32 @@ def consume_invitation(invitation_world: "InvitationWorld") -> Callable[["Invite
 @pytest.fixture
 def membership_count(invitation_world: "InvitationWorld") -> Callable[..., int]:
     return invitation_world.membership_count
+
+
+@contextmanager
+def application_logging_state() -> Iterator[None]:
+    """App factories configure process loggers with pytest's temporary stdout.
+
+    Restore their state before that capture stream closes, keeping pytest's own handlers and
+    each caller's logging assertions intact. No production logger is disabled for the tests.
+    """
+    loggers = [
+        logging.getLogger(name) for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access")
+    ]
+    states = [
+        (logger.handlers[:], logger.level, logger.disabled, logger.propagate) for logger in loggers
+    ]
+    try:
+        yield
+    finally:
+        for logger, (handlers, level, disabled, propagate) in zip(loggers, states, strict=True):
+            logger.handlers = handlers
+            logger.setLevel(level)
+            logger.disabled = disabled
+            logger.propagate = propagate
+
+
+@pytest.fixture(autouse=True)
+def restore_application_logging() -> Iterator[None]:
+    with application_logging_state():
+        yield
