@@ -1,17 +1,14 @@
 """Disposable PostgreSQL migration, immutability and RLS proof (#1375)."""
 
-import importlib.util
 import os
 from collections.abc import Iterator
-from pathlib import Path
-from types import ModuleType
 from typing import cast
 from uuid import uuid4
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from identity_persistence import TENANT, approval
 from sbam_api.db.base import Base
@@ -25,21 +22,6 @@ from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.integration
 TABLES = (cast(Table, AccountApproval.__table__), cast(Table, ProvisioningOperation.__table__))
-
-
-def revision() -> ModuleType:
-    path = (
-        Path(__file__).parents[2]
-        / "api/sbam_api/migrations/versions"
-        / "0079_account_provisioning.py"
-    )
-    spec = importlib.util.spec_from_file_location("identity_revision", path)
-    assert spec is not None and spec.loader is not None
-    from importlib.util import module_from_spec
-
-    module = module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -69,10 +51,11 @@ def database() -> Iterator[Engine]:
         connection.execute(text(f'CREATE DATABASE "{name}"'))
     engine = create_engine(url.set(database=name), pool_size=3)
     try:
-        with engine.begin() as connection:
-            connection.execute(text("CREATE SCHEMA sbam"))
-            with Operations.context(MigrationContext.configure(connection)):
-                revision().upgrade()
+        cfg = config()
+        cfg.set_main_option(
+            "sqlalchemy.url", engine.url.render_as_string(hide_password=False).replace("%", "%%")
+        )
+        command.upgrade(cfg, "head")
         yield engine
     finally:
         engine.dispose()
@@ -82,22 +65,39 @@ def database() -> Iterator[Engine]:
 
 
 def test_model_t01_upgrade_downgrade_upgrade_and_model_drift(database: Engine) -> None:
-    assert ScriptDirectory.from_config(config()).get_heads() == ["0079_account_provisioning"]
+    script = ScriptDirectory.from_config(config())
+    assert len(script.get_heads()) == 1
+    assert script.get_revision("0079_account_provisioning") is not None
     metadata = MetaData(schema="sbam", naming_convention=Base.metadata.naming_convention)
     for table in TABLES:
         table.to_metadata(metadata)
-    with database.begin() as connection:
-        context = MigrationContext.configure(connection, opts={"include_schemas": True})
-        assert compare_metadata(context, metadata) == []
-        with Operations.context(context):
-            revision().downgrade()
-            assert connection.scalar(text("SELECT to_regclass('sbam.account_approvals')")) is None
-            assert (
-                connection.scalar(text("SELECT to_regprocedure('sbam.protect_identity_binding()')"))
-                is None
+
+    def include_name(name: str | None, type_: str, _parent: object) -> bool:
+        if type_ == "schema":
+            return name == "sbam"
+        return type_ != "table" or name in {table.name for table in TABLES}
+
+    def assert_clean() -> None:
+        with database.connect() as connection:
+            context = MigrationContext.configure(
+                connection, opts={"include_schemas": True, "include_name": include_name}
             )
-            revision().upgrade()
-        assert compare_metadata(context, metadata) == []
+            assert compare_metadata(context, metadata) == []
+
+    assert_clean()
+    cfg = config()
+    cfg.set_main_option(
+        "sqlalchemy.url", database.url.render_as_string(hide_password=False).replace("%", "%%")
+    )
+    command.downgrade(cfg, "0078_tenant_licenses")
+    with database.connect() as connection:
+        assert connection.scalar(text("SELECT to_regclass('sbam.account_approvals')")) is None
+        assert (
+            connection.scalar(text("SELECT to_regprocedure('sbam.protect_identity_binding()')"))
+            is None
+        )
+    command.upgrade(cfg, "head")
+    assert_clean()
 
 
 def test_model_t02_raw_sql_binding_changes_are_rejected(database: Engine) -> None:

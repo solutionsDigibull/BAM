@@ -83,6 +83,7 @@ def immutable_binding(mapper: object, connection: object, row: IdentityRecord) -
 
     mutable = {
         "state",
+        "checkpoint",
         "attempts",
         "updated_at",
         "row_version",

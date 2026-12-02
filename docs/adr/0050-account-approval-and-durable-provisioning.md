@@ -61,3 +61,15 @@ mutable approval decisions and provisioning checkpoints. NULL tenant rows belong
 operator scope; tenant repositories must never interpret NULL as a wildcard. Database RLS and
 immutable-binding triggers complement repository checks. Scoped claims, fencing and transactional
 approval consumption follow in #1339/#1265; creating these tables enables no endpoint or worker.
+
+Scoped storage repositories (#1339) require a trusted tenant context, or an explicit internal
+operator context inside the logged platform scope. Operator intents are also actor/session-bound.
+Claims use PostgreSQL `FOR UPDATE SKIP LOCKED`; checkpoint/retry writes require the current,
+unexpired owner and monotonic lease fence. Repositories flush but never commit or call providers.
+Callers commit approval consumption, operation and audit together before remote work.
+
+Keep `checkpoint` independently of terminal `FAILED`: a failed delivery must retain whether the
+identity was prepared or activated. The ten-attempt budget applies per checkpoint and resets only
+on forward progress; expired exhausted claims are explicitly surfaced for audit/recovery. Migration
+0080 refuses legacy FAILED rows whose lost checkpoint needs operator reconciliation rather than
+guessing external state. This storage boundary does not enable account endpoints or workers.

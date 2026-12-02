@@ -15,6 +15,16 @@ class ProvisioningOperation(IdentityRecord, Base):
     __tablename__ = "identity_provisioning_operations"
     __table_args__ = (
         status_check(ProvisioningState, "state"),
+        CheckConstraint(
+            "checkpoint IN ('AWAITING_ACCEPTANCE','PENDING','PREPARED','ACTIVE','COMPLETE')",
+            name="checkpoint_valid",
+        ),
+        CheckConstraint("state = 'FAILED' OR state = checkpoint", name="state_checkpoint"),
+        CheckConstraint(
+            "(checkpoint IN ('AWAITING_ACCEPTANCE','PENDING') AND idp_subject IS NULL) OR "
+            "(checkpoint IN ('PREPARED','ACTIVE','COMPLETE') AND idp_subject IS NOT NULL)",
+            name="checkpoint_subject_retained",
+        ),
         CheckConstraint("source_kind IN ('APPROVAL', 'INVITATION')", name="source_kind_valid"),
         CheckConstraint("attempts BETWEEN 0 AND 10", name="attempts_range"),
         CheckConstraint("lease_fence >= 0", name="lease_fence_nonnegative"),
@@ -43,6 +53,7 @@ class ProvisioningOperation(IdentityRecord, Base):
     state: Mapped[str] = mapped_column(
         String(24), default=ProvisioningState.AWAITING_ACCEPTANCE.value
     )
+    checkpoint: Mapped[str] = mapped_column(String(24))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     lease_fence: Mapped[int] = mapped_column(Integer, default=0)
     lease_owner: Mapped[UUID | None] = mapped_column(Uuid)
@@ -56,6 +67,10 @@ def validate_operation(mapper: object, connection: object, row: ProvisioningOper
     from sbam_contracts.account_approval import PrivilegedAccountIntent
     from sbam_contracts.invitations import InvitationCreate
 
+    if row.checkpoint is None:
+        if row.state == "FAILED":
+            raise ValueError("failed operation requires an explicit checkpoint")
+        row.checkpoint = row.state or ProvisioningState.AWAITING_ACCEPTANCE.value
     if row.source_kind == "APPROVAL":
         intent = PrivilegedAccountIntent.model_validate(row.request_snapshot)
         if intent.tenant_id != row.tenant_id:
