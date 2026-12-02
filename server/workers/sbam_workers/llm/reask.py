@@ -136,6 +136,19 @@ CODE_HINTS: dict[str, str] = {
         "none; a document's own rule label such as R-01 goes in constraints as text, never in "
         "rule_refs and never rewritten into RULE-*"
     ),
+    "UNGROUNDED_NUMBER": (
+        "this number is in no passage you were given; use the figure the documents state, or "
+        "remove it and add an open point that asks for it"
+    ),
+    "UNGROUNDED_ROLE": (
+        "this role is not named in the documents; use the role name as the documents write it"
+    ),
+    "UNCOVERED_SCOPE": (
+        "this in-scope item is covered by no module; add it to the covers of the module that "
+        "delivers it, or add a module for it"
+    ),
+    "UNKNOWN_SCOPE_ITEM": "covers lists only the numbers of the in_scope items given",
+    "MODULE_MISMATCH": "every feature's module_id is the id of the module you were asked about",
 }
 
 

@@ -295,7 +295,7 @@ def test_llm_fallback_t01_primary_map_matches_aliases_json() -> None:
     assert dict(PRIMARY_MODEL) == {a: aliases[a]["primary"] for a in ALIASES}
 
 
-@pytest.mark.parametrize("model", ["sbam-sow-fallback", "openai/gpt-4o-mini"])
+@pytest.mark.parametrize("model", ["sbam-sow-fallback", "openai/gpt-4o-mini", "gpt-4o-mini"])
 def test_llm_fallback_t02_fallback_reply_is_flagged_and_logged(
     model: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -309,7 +309,11 @@ def test_llm_fallback_t02_fallback_reply_is_flagged_and_logged(
     assert "Quote 12 cables" not in caplog.text  # never the content
 
 
-@pytest.mark.parametrize("model", ["sbam-sow-primary", "openai/gpt-4o", "openai/gpt-4o-2024-08-06"])
+# a reply that names the model without its vendor ("gpt-4.1-2025-04-14") is still the primary
+@pytest.mark.parametrize(
+    "model",
+    ["sbam-sow-primary", "openai/gpt-4.1", "openai/gpt-4.1-2025-04-14", "gpt-4.1-2025-04-14"],
+)
 def test_llm_fallback_t03_primary_reply_is_not_flagged(
     model: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -519,6 +523,8 @@ def test_e6_1_shipped_prompts_match_their_manifest() -> None:
         "smoke",
         "sow-digest",
         "sow-generate",
+        "sow-module-features",
+        "sow-outline",
         "sow-reduce",
         "testgen",
         "ui-copy",

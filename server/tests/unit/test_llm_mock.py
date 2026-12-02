@@ -124,7 +124,7 @@ def test_1082_openai_mode_uses_the_override_for_non_openai_models() -> None:
     assert not aliases["sbam-knowledge"]["primary"].startswith("openai/")  # Gemini on OpenRouter
     knowledge = gen.model_ids("sbam-knowledge", aliases["sbam-knowledge"], "openai")
     assert knowledge == ("gpt-4o-mini", "gpt-4o")
-    assert gen.model_ids("sbam-sow", aliases["sbam-sow"], "openai") == ("gpt-4o", "gpt-4o-mini")
+    assert gen.model_ids("sbam-sow", aliases["sbam-sow"], "openai") == ("gpt-4.1", "gpt-4o")
     # the override is ignored outside the openai mode
     routed = gen.model_ids("sbam-knowledge", aliases["sbam-knowledge"], "bifrost")
     assert routed[0].startswith("google/")

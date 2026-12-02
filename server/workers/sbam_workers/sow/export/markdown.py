@@ -6,7 +6,8 @@ characters backslash-escaped, so `<img src=...>`, `[link](...)` or `**` stay lit
 renderers also read the Markdown with raw HTML and TeX turned off.
 
 Layout: a cover (project, version, status, sha256, generated_at; a SUPERSEDED version says so),
-then the nine sections as `## ` headings in template order, then the citations as numbered
+then the nine sections as `## ` headings in template order (fields in the contract's order, one
+line each; empty optional feature fields left out), then the citations as numbered
 footnotes, one per citation: the document's title and the location.
 """
 
@@ -17,6 +18,18 @@ from datetime import datetime
 from typing import Any, Final
 from uuid import UUID
 
+from pydantic import BaseModel
+from sbam_contracts.sow import (
+    AssumptionsOpenPoints,
+    DataIntegrations,
+    DeliverablesAcceptance,
+    FeatureItem,
+    Module,
+    Overview,
+    RulesConstraints,
+    Scope,
+    UsersAuthority,
+)
 from sbam_contracts.sow_api import SECTION_TITLES
 
 # Pandoc's Markdown with every way to smuggle markup in turned off (used by the renderers), and
@@ -55,8 +68,17 @@ def _escape_line(line: str) -> str:
     return _NUMBERED.sub(r"\1\\\2", line)
 
 
+# Labels that read better than the field name ("Sources" would clash with the citations line).
+LABELS: Final = {
+    "sources": "Data sources",
+    "apis": "APIs",
+    "inputs_state": "Inputs",
+    "rule_refs": "Master rule ids",
+}
+
+
 def label(field: str) -> str:
-    return field.replace("_", " ").capitalize()
+    return LABELS.get(field) or field.replace("_", " ").capitalize()
 
 
 def where(location: Mapping[str, Any]) -> str:
@@ -108,12 +130,70 @@ def _inline(value: Any) -> str:
     return escape(str(value)).replace("\\\n", " ")
 
 
-def _fields(data: Mapping[str, Any]) -> list[str]:
+# The contract's own field order. `structured` comes back from a jsonb column, which stores keys by
+# length, so reading the dict in order printed Topic before Client and Bound before Trigger.
+MODELS: Final[dict[str, type[BaseModel]]] = {
+    "overview": Overview,
+    "users_authority": UsersAuthority,
+    "scope": Scope,
+    "modules": Module,
+    "features": FeatureItem,
+    "data_integrations": DataIntegrations,
+    "rules_constraints": RulesConstraints,
+    "deliverables_acceptance": DeliverablesAcceptance,
+    "assumptions_open_points": AssumptionsOpenPoints,
+}
+# A feature field left empty says nothing worth a line of its own in the document (#1300 follow-up).
+OMIT_WHEN_EMPTY: Final = frozenset({"external_data", "tables", "notifications", "history"})
+
+
+def _ordered(data: Mapping[str, Any], model: type[BaseModel] | None) -> list[tuple[str, Any]]:
+    order = list(model.model_fields) if model else []
+    known = [(f, data[f]) for f in order if f in data]
+    return known + [(f, v) for f, v in data.items() if f not in order]
+
+
+def _empty(value: Any) -> bool:
+    return value is None or value == [] or value == {}
+
+
+def _feature_line(field: str, value: Any) -> list[str]:
+    """One compact line for a feature's bound and tools, which read as one sentence each."""
+    if field == "bound" and isinstance(value, dict):
+        attempts = escape(str(value.get("max_attempts", "")))
+        then = _inline(value.get("on_exhaustion", ""))
+        return [f"**Retry limit:** up to {attempts} attempts, then: {then}", ""]
+    if field == "tools" and isinstance(value, dict):
+        used = ", ".join(_inline(t) for t in value.get("action") or []) or "none"
+        checked = ", ".join(_inline(t) for t in value.get("check") or []) or "none"
+        return [f"**Tools:** action: {used}; check: {checked}", ""]
+    return []
+
+
+def _field(field: str, value: Any) -> list[str]:
+    head = f"**{escape(label(field))}:**"
+    if field == "roles" and isinstance(value, list):  # one line per role: who, what they decide
+        lines = [
+            f"- **{_inline(r.get('role', ''))}**: {_inline(r.get('decision_rights', ''))}"
+            for r in value
+            if isinstance(r, dict)
+        ]
+        return [f"**{escape(label(field))}**", "", *(lines or ["None identified"]), ""]
+    if isinstance(value, list) and len(value) > 1:
+        return [f"**{escape(label(field))}**", "", *_value(value), ""]
+    if isinstance(value, list):
+        return [f"{head} {_inline(value[0]) if value else 'None identified'}", ""]
+    if isinstance(value, dict):
+        return [f"**{escape(label(field))}**", "", *_value(value), ""]
+    return [f"{head} {_inline(value) if value is not None else 'None identified'}", ""]
+
+
+def _fields(data: Mapping[str, Any], model: type[BaseModel] | None = None) -> list[str]:
     out: list[str] = []
-    for field, value in data.items():
-        if field in SKIP:
+    for field, value in _ordered(data, model):
+        if field in SKIP or (field in OMIT_WHEN_EMPTY and _empty(value)):
             continue
-        out += [f"**{escape(label(field))}**", "", *_value(value), ""]
+        out += _feature_line(field, value) or _field(field, value)
     return out
 
 
@@ -142,10 +222,10 @@ def build_markdown(
                 lines += [f"### {head}", ""]
                 if section == "features":
                     lines += [f"*Module:* {escape(str(item.get('module_id', '')))}", ""]
-                lines += _fields(item)
+                lines += _fields(item, MODELS.get(section))
                 lines += [notes.refs(item.get("citations") or []), ""]
         else:
-            lines += _fields(value or {})
+            lines += _fields(value or {}, MODELS.get(section))
             lines += [notes.refs((value or {}).get("citations") or []), ""]
     lines += notes.lines
     return "\n".join(lines).rstrip() + "\n"
