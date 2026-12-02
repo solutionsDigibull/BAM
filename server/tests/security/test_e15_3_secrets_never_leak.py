@@ -23,14 +23,18 @@ import io
 import json
 import logging
 import sys
+import threading
 import uuid
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy import select
 
@@ -56,20 +60,47 @@ SECRET = wg16.SECRET  # a fixed test value; it is never a real key
 LEDGER = wg16.LEDGER
 
 
-@pytest.fixture(scope="module")
-def spans() -> InMemorySpanExporter:
-    exporter = InMemorySpanExporter()
-    return exporter
+class CaptureSpanProcessor(SimpleSpanProcessor):
+    """Drain exports before shutdown and ignore callbacks from stale SDK processor snapshots."""
+
+    def __init__(self, exporter: InMemorySpanExporter) -> None:
+        super().__init__(exporter)
+        self._capture_lock = threading.Lock()
+        self._capture_closed = False
+
+    def on_end(self, span: ReadableSpan) -> None:
+        with self._capture_lock:
+            if not self._capture_closed:
+                super().on_end(span)
+
+    def shutdown(self) -> None:
+        with self._capture_lock:
+            if not self._capture_closed:
+                self._capture_closed = True
+                super().shutdown()
+
+
+@contextmanager
+def capture_spans(provider: TracerProvider) -> Iterator[InMemorySpanExporter]:
+    spans = InMemorySpanExporter()
+    processor = CaptureSpanProcessor(spans)
+    provider.add_span_processor(processor)
+    # The SDK has no public remove_span_processor. Restore only this test's registration under
+    # the same lock used by add_span_processor; cached instrumentation tracers keep this object.
+    multi = provider._active_span_processor
+    try:
+        yield spans
+    finally:
+        with multi._lock:
+            multi._span_processors = tuple(p for p in multi._span_processors if p is not processor)
+        processor.shutdown()
 
 
 @pytest.fixture
-def traced(h: Harness, spans: InMemorySpanExporter) -> Iterator[InMemorySpanExporter]:
+def traced(h: Harness) -> Iterator[InMemorySpanExporter]:
     provider = tracer_provider(h.client.app.state.settings)  # type: ignore[attr-defined]
-    processor = SimpleSpanProcessor(spans)
-    provider.add_span_processor(processor)
-    spans.clear()
-    yield spans
-    processor.shutdown()
+    with capture_spans(provider) as spans:
+        yield spans
 
 
 def rows_json(h: Harness, model: type[Any], *columns: str) -> str:
@@ -163,3 +194,89 @@ def test_e15_3_a_secret_is_never_in_the_export_package(
     assert leaked == []
     env_example = archive.read(".env.example").decode()
     assert f"{LEDGER}=" in env_example.splitlines()  # the name, never the value
+
+
+def test_reg_t03_tracing_after_security_capture_keeps_working(
+    h: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    provider = tracer_provider(h.client.app.state.settings)  # type: ignore[attr-defined]
+    tracer = provider.get_tracer("regression")
+    with capture_spans(provider) as exporter:
+        with tracer.start_as_current_span("captured"):
+            pass
+        assert [span.name for span in exporter.get_finished_spans()] == ["captured"]
+    caplog.clear()
+    with tracer.start_as_current_span("after capture"):
+        pass
+    assert not caplog.records
+    assert [span.name for span in exporter.get_finished_spans()] == ["captured"]
+
+
+def test_reg_t03_late_span_callback_after_capture_shutdown_is_safe(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    entered, release = threading.Event(), threading.Event()
+
+    class BlockingProcessor(SpanProcessor):
+        def on_end(self, span: ReadableSpan) -> None:
+            entered.set()
+            if not release.wait(timeout=10):
+                raise RuntimeError("barrier was not released")
+
+    provider = TracerProvider(shutdown_on_exit=False)
+    provider.add_span_processor(BlockingProcessor())
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            try:
+                with capture_spans(provider) as exporter:
+                    span = provider.get_tracer("regression").start_span("late callback")
+                    pending = executor.submit(span.end)
+                    assert entered.wait(timeout=5)
+                    # on_end holds the old tuple, but has not reached the capture processor.
+                release.set()
+                pending.result(timeout=5)
+                assert not exporter.get_finished_spans()
+                assert not caplog.records
+            finally:
+                release.set()
+    finally:
+        provider.shutdown()
+
+
+def test_reg_t03_shutdown_drains_an_active_capture_export() -> None:
+    entered, release, closed = threading.Event(), threading.Event(), threading.Event()
+
+    class BlockingExporter(InMemorySpanExporter):
+        def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+            entered.set()
+            if not release.wait(timeout=10):
+                raise RuntimeError("export barrier was not released")
+            assert not closed.is_set()
+            return super().export(spans)
+
+        def shutdown(self) -> None:
+            closed.set()
+            super().shutdown()
+
+    exporter = BlockingExporter()
+    processor = CaptureSpanProcessor(exporter)
+    provider = TracerProvider(shutdown_on_exit=False)
+    provider.add_span_processor(processor)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            try:
+                pending = executor.submit(
+                    provider.get_tracer("regression").start_span("active").end
+                )
+                assert entered.wait(timeout=5)
+                shutdown = executor.submit(processor.shutdown)
+                assert not closed.is_set()
+                release.set()
+                pending.result(timeout=5)
+                shutdown.result(timeout=5)
+                assert closed.is_set()
+                assert [s.name for s in exporter.get_finished_spans()] == ["active"]
+            finally:
+                release.set()
+    finally:
+        provider.shutdown()

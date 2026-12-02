@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -18,12 +19,12 @@ from sbam_api.identity.keycloak_events import (
     ip_class,
 )
 from sbam_api.identity.models import Tenant, User
-from sqlalchemy import Engine, pool, select, update
+from sqlalchemy import Engine, event, pool, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-# The importer's cursor is the audit row's `at`, which the database stamps with the real clock, so
-# the events must hang off the real clock too: a fixed date goes stale and fails every later run.
-NOW = datetime.now(UTC).replace(microsecond=0)
+# Event times and persisted cursor times share a test-owned clock, independent of collection
+# duration and the wall clock. Production still uses the database/UTC timestamp defaults.
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
 TENANT = uuid.uuid4()
 SUB = str(uuid.uuid4())
 ADMIN_SUB = str(uuid.uuid4())
@@ -43,14 +44,26 @@ def engine() -> Engine:
 
 
 @pytest.fixture
-def sessions() -> sessionmaker[Session]:
-    made = make_sessionmaker(engine())
+def sessions() -> Iterator[sessionmaker[Session]]:
+    eng = engine()
+    made = make_sessionmaker(eng)
+
+    def stamp_audit(session: Session, *_: Any) -> None:
+        for row in session.new:
+            if isinstance(row, AuditLog) and row.at is None:
+                row.at = NOW
+
+    event.listen(made, "before_flush", stamp_audit)
     with made() as s:
         s.add(Tenant(id=TENANT, name="T"))
         s.flush()
         s.add(User(tenant_id=TENANT, keycloak_sub=SUB, email="u@x.test", portal_roles=["sbam-fde"]))
         s.commit()
-    return made
+    try:
+        yield made
+    finally:
+        event.remove(made, "before_flush", stamp_audit)
+        eng.dispose()
 
 
 class Feed:
@@ -114,9 +127,9 @@ def rows(s: sessionmaker[Session]) -> list[AuditLog]:
         return list(session.scalars(select(AuditLog).order_by(AuditLog.action, AuditLog.entity_id)))
 
 
-def run(s: sessionmaker[Session], feed: Any, now: datetime = NOW) -> Any:
+def run(s: sessionmaker[Session], feed: Any, now: datetime | None = None) -> Any:
     with s() as session:
-        return import_keycloak_events(session, feed, now, "c-test")
+        return import_keycloak_events(session, feed, now if now is not None else NOW, "c-test")
 
 
 def test_a18b_t01_a_failed_login_becomes_one_audit_row_with_the_tenant(
@@ -171,6 +184,7 @@ def test_a18b_t04_reading_the_same_window_twice_writes_each_event_once(
 ) -> None:
     feed = Feed([login_error(1), login_error(2)], [role_change()])
     assert run(sessions, feed).written == 3
+    assert all(row.at.replace(tzinfo=UTC) == NOW for row in rows(sessions))
     again = run(sessions, feed)
     assert (again.written, again.already) == (0, 3) and len(rows(sessions)) == 3
 
@@ -281,3 +295,15 @@ def test_a18b_t14_the_client_asks_for_the_security_event_types_only() -> None:
     assert "LOGIN_ERROR" in EVENT_TYPES and "REMOVE_TOTP" in EVENT_TYPES
     assert not {"LOGIN", "LOGOUT", "REFRESH_TOKEN"} & set(EVENT_TYPES)  # volume, not security
     assert isinstance(KeycloakEvents, type)
+
+
+@pytest.mark.parametrize("delay_minutes", [30, 90])
+def test_reg_t02_delayed_execution_keeps_the_repeat_import_window(
+    sessions: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, delay_minutes: int
+) -> None:
+    monkeypatch.setattr(f"{__name__}.NOW", datetime.now(UTC) - timedelta(minutes=delay_minutes))
+    feed = Feed([login_error(1), login_error(2)], [role_change()])
+    assert run(sessions, feed).written == 3
+    again = run(sessions, feed)
+    assert (again.written, again.already) == (0, 3)
+    assert len(rows(sessions)) == 3

@@ -19,5 +19,11 @@
 | Supply chain      | Pinned images by digest, Trivy scans, SBOM (Syft), Renovate/Dependabot.                                                                                                                                                     |
 | Network           | Only the reverse proxy is public; Temporal UI, Grafana, Langfuse, PostHog, Keycloak admin and the sandbox host are reachable only over Netbird.                                                                             |
 
+For existing tenant users, `users.portal_roles` is authoritative. Signed token roles intersect
+those grants on every request; a different or replayed Keycloak session ID cannot replace them.
+First-seen projection initializes a new subject once. Later logins refresh profile/session metadata
+and audit the login; grants change through the authorized user-management service. A role present
+only in the token or only in the database grants no additional access (#1340).
+
 ---
 [← §15](15-test-data-promptfoo-and-sandbox-design.md)   [Design index](README.md)   [§17 →](17-observability-and-notifications.md)
