@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!src/
+!src/**
+!resources/
+!resources/**
+!tests/
+!tests/**
