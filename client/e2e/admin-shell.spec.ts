@@ -97,6 +97,7 @@ const PAGES = [
   ["/admin/projects", "Projects"],
   ["/admin/settings", "System Settings"],
   ["/admin/users", "User Management"],
+  ["/admin/activity", "Activity"],
   ["/admin/filetypes", "File Type & Standardization"],
   ["/admin/observability", "Observability"],
   ["/admin/evals", "Evals"],
