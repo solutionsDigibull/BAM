@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/costing_tables:0.1.0",
+  "$defs": {
+    "CostTable": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "default": [],
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Cols",
+          "type": "array"
+        },
+        "rows": {
+          "default": [],
+          "items": {
+            "items": {
+              "maxLength": 32767,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxItems": 1000,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "title": "CostTable",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One editable table per costing area (Premium; always on for now, decision on #1356).",
+  "properties": {
+    "areas": {
+      "additionalProperties": {
+        "$ref": "#/$defs/CostTable"
+      },
+      "propertyNames": {
+        "enum": [
+          "Box Build",
+          "PCB",
+          "Components",
+          "DFM",
+          "QA",
+          "NRE",
+          "FAI",
+          "Packaging"
+        ]
+      },
+      "title": "Areas",
+      "type": "object"
+    }
+  },
+  "required": [
+    "areas"
+  ],
+  "title": "CostingTables",
+  "type": "object"
+}

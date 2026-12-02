@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/rule_summary:0.1.0",
+  "$defs": {
+    "ReviewState": {
+      "enum": [
+        "none",
+        "ok",
+        "due_soon",
+        "overdue"
+      ],
+      "title": "ReviewState",
+      "type": "string"
+    },
+    "RuleFamily": {
+      "description": "The five rule families of the Rules master (BuLLM Rules Master SOP, #1350).",
+      "enum": [
+        "Business",
+        "Policy and access",
+        "Validation",
+        "Optimization",
+        "Runtime"
+      ],
+      "title": "RuleFamily",
+      "type": "string"
+    },
+    "RuleLifecycle": {
+      "enum": [
+        "Draft",
+        "Active",
+        "Retired"
+      ],
+      "title": "RuleLifecycle",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A rule as the Rules workspace lists it (derived fields computed by the server).\n\n`entry_id` and `version` address the master entry (approve/reject, If-Match via its GET).",
+  "properties": {
+    "entry_id": {
+      "format": "uuid",
+      "title": "Entry Id",
+      "type": "string"
+    },
+    "project_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Project Id"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "stable_id": {
+      "maxLength": 200,
+      "title": "Stable Id",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 32767,
+      "title": "Name",
+      "type": "string"
+    },
+    "lifecycle": {
+      "$ref": "#/$defs/RuleLifecycle"
+    },
+    "family": {
+      "$ref": "#/$defs/RuleFamily"
+    },
+    "category": {
+      "maxLength": 200,
+      "title": "Category",
+      "type": "string"
+    },
+    "owner": {
+      "default": "",
+      "maxLength": 32767,
+      "title": "Owner",
+      "type": "string"
+    },
+    "version_label": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Version Label",
+      "type": "string"
+    },
+    "used_by": {
+      "default": [],
+      "items": {
+        "maxLength": 200,
+        "type": "string"
+      },
+      "title": "Used By",
+      "type": "array"
+    },
+    "review_state": {
+      "$ref": "#/$defs/ReviewState",
+      "default": "none"
+    },
+    "review_days": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Review Days"
+    }
+  },
+  "required": [
+    "entry_id",
+    "version",
+    "stable_id",
+    "name",
+    "lifecycle",
+    "family",
+    "category"
+  ],
+  "title": "RuleSummary",
+  "type": "object"
+}

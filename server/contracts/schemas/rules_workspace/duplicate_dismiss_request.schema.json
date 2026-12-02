@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/duplicate_dismiss_request:0.1.0",
+  "additionalProperties": false,
+  "description": "`POST /admin/rules/duplicates/dismiss`: keep both rules of a near-duplicate pair.",
+  "properties": {
+    "a": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "A",
+      "type": "string"
+    },
+    "b": {
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "B",
+      "type": "string"
+    }
+  },
+  "required": [
+    "a",
+    "b"
+  ],
+  "title": "DuplicateDismissRequest",
+  "type": "object"
+}

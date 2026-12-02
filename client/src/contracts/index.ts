@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:81986d71c4edd46d84aef1215c2aad9a426d113c8211baa78b1dbc63babfc34b
+// source-sha256:cb8c75996e87e1cac36f52189635f946b2a642589dbd8dc3a00ec21855b380aa
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -481,9 +481,51 @@ export type MastersScanKind = "IMPORT" | "DOCUMENT";
 export type MastersScanState = "QUEUED" | "RUNNING" | "DONE" | "FAILED";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ConditionJoin".
+ */
+export type ConditionJoin = "IF" | "AND" | "OR";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ConditionOp".
+ */
+export type ConditionOp = "<" | "<=" | "=" | ">=" | ">" | "!=" | "contains";
+/**
+ * The five rule families of the Rules master (BuLLM Rules Master SOP, #1350).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleFamily".
+ */
+export type RuleFamily = "Business" | "Policy and access" | "Validation" | "Optimization" | "Runtime";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "AgentKind".
  */
 export type AgentKind = "Agent" | "Assistant";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleLifecycle".
+ */
+export type RuleLifecycle = "Draft" | "Active" | "Retired";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ReviewState".
+ */
+export type ReviewState = "none" | "ok" | "due_soon" | "overdue";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RbacCell".
+ */
+export type RbacCell = "yes" | "limited" | "no";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "GuardrailType".
+ */
+export type GuardrailType = "Mask Specific Words" | "Abusive Words";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "GuardrailAction".
+ */
+export type GuardrailAction = "Block Prompt" | "Redact" | "Warn User" | "Send Notification";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "NotificationType".
@@ -886,6 +928,18 @@ export interface SbamContracts {
   MasterList?: MasterList;
   MasterBulkRequest?: MasterBulkRequest;
   MasterBulkReport?: MasterBulkReport;
+  RuleRejectRequest?: RuleRejectRequest;
+  RuleMergeRequest?: RuleMergeRequest;
+  DuplicateDismissRequest?: DuplicateDismissRequest;
+  RuleSummary?: RuleSummary;
+  RuleHistory?: RuleHistory;
+  RuleReview?: RuleReview;
+  RuleHygiene?: RuleHygiene;
+  RuleCounts?: RuleCounts;
+  RbacMatrix?: RbacMatrix;
+  Guardrails?: Guardrails;
+  GuardrailLists?: GuardrailLists;
+  CostingTables?: CostingTables;
   DocumentOut?: DocumentOut;
   DocumentAccess?: DocumentAccess;
   PurgeTarget?: PurgeTarget;
@@ -4993,7 +5047,7 @@ export interface InclusionReport {
 export interface ExcludedEntry {
   stable_id: string;
   master_type: MasterType;
-  reason: "RESTRICTED" | "ILLUSTRATIVE" | "RETIRED";
+  reason: "RESTRICTED" | "ILLUSTRATIVE" | "RETIRED" | "DRAFT_RULE";
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -5228,6 +5282,227 @@ export interface RulesPayloadV03 {
   client_use?: string;
   acts_on?: string;
   prompts?: RulePrompts;
+  intent?: string;
+  /**
+   * @maxItems 20
+   */
+  condition?:
+    | []
+    | [ConditionRow]
+    | [ConditionRow, ConditionRow]
+    | [ConditionRow, ConditionRow, ConditionRow]
+    | [ConditionRow, ConditionRow, ConditionRow, ConditionRow]
+    | [ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow]
+    | [ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow]
+    | [ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow]
+    | [ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow, ConditionRow]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ]
+    | [
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow,
+        ConditionRow
+      ];
+  action?: string;
+  source_link?: string;
+  /**
+   * Pattern: `^(\d{4}-\d{2}-\d{2})?$`
+   */
+  review_date?: string;
+  family?: RuleFamily | "";
+  category?: string;
+  retired_reason?: string;
   legacy_0_2?: {
     [k: string]: string | undefined;
   } | null;
@@ -5250,6 +5525,18 @@ export interface RulePrompts {
 export interface MicroPrompt {
   name?: string;
   text?: string;
+}
+/**
+ * One `IF/AND/OR field op value` row of a rule's structured condition.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ConditionRow".
+ */
+export interface ConditionRow {
+  join?: ConditionJoin;
+  field?: string;
+  op?: ConditionOp;
+  value?: string;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -5381,6 +5668,348 @@ export interface BulkRowError {
   field?: string | null;
   code: string;
   message: string;
+}
+/**
+ * `POST /admin/rules/{id}/reject`: a rejected rule is Retired with this reason.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleRejectRequest".
+ */
+export interface RuleRejectRequest {
+  /**
+   * Pattern: `\S`
+   */
+  reason: string;
+}
+/**
+ * `POST /admin/rules/{id}/merge`: the draft is retired as merged into `into`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleMergeRequest".
+ */
+export interface RuleMergeRequest {
+  /**
+   * Pattern: `\S`
+   */
+  into: string;
+}
+/**
+ * `POST /admin/rules/duplicates/dismiss`: keep both rules of a near-duplicate pair.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DuplicateDismissRequest".
+ */
+export interface DuplicateDismissRequest {
+  /**
+   * Pattern: `\S`
+   */
+  a: string;
+  /**
+   * Pattern: `\S`
+   */
+  b: string;
+}
+/**
+ * A rule as the Rules workspace lists it (derived fields computed by the server).
+ *
+ * `entry_id` and `version` address the master entry (approve/reject, If-Match via its GET).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleSummary".
+ */
+export interface RuleSummary {
+  entry_id: string;
+  project_id?: string | null;
+  version: number;
+  stable_id: string;
+  name: string;
+  lifecycle: RuleLifecycle;
+  family: RuleFamily;
+  category: string;
+  owner?: string;
+  version_label?: string;
+  used_by?: string[];
+  review_state?: ReviewState;
+  review_days?: number | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleHistory".
+ */
+export interface RuleHistory {
+  stable_id: string;
+  entries: RuleHistoryEntry[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleHistoryEntry".
+ */
+export interface RuleHistoryEntry {
+  version: number;
+  at: string;
+  by?: string;
+  lifecycle: RuleLifecycle;
+  note?: string;
+}
+/**
+ * `GET /admin/rules/review`: the drafts waiting for a decision, oldest first.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleReview".
+ */
+export interface RuleReview {
+  items: ReviewItem[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ReviewItem".
+ */
+export interface ReviewItem {
+  rule: RuleSummary;
+  duplicates?: DuplicateCandidate[];
+  has_source: boolean;
+  has_review_date: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DuplicateCandidate".
+ */
+export interface DuplicateCandidate {
+  stable_id: string;
+  name: string;
+  similarity: number;
+}
+/**
+ * `GET /admin/rules/hygiene`: the four Hygiene lists, plus references to nothing.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleHygiene".
+ */
+export interface RuleHygiene {
+  due_for_review: RuleSummary[];
+  duplicates: DuplicatePair[];
+  never_used: RuleSummary[];
+  no_source_or_owner: RuleSummary[];
+  dangling?: DanglingRef[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DuplicatePair".
+ */
+export interface DuplicatePair {
+  a: string;
+  b: string;
+  similarity: number;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DanglingRef".
+ */
+export interface DanglingRef {
+  stable_id: string;
+  kind: "skill" | "organization";
+  ref: string;
+}
+/**
+ * `GET /admin/rules/counts`: the nav badge and the status chips.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RuleCounts".
+ */
+export interface RuleCounts {
+  draft: number;
+  active: number;
+  retired: number;
+  hygiene_issues: number;
+}
+/**
+ * Roles x capabilities, one cell each: yes / limited / no. Overrides never bypass hard
+ * blocks such as the PII detector.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RbacMatrix".
+ */
+export interface RbacMatrix {
+  /**
+   * @minItems 8
+   * @maxItems 8
+   */
+  cells: [
+    [
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell
+    ],
+    [
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell
+    ],
+    [
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell
+    ],
+    [
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell
+    ],
+    [
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell
+    ],
+    [
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell
+    ],
+    [
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell
+    ],
+    [
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell,
+      RbacCell
+    ]
+  ];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Guardrails".
+ */
+export interface Guardrails {
+  /**
+   * @maxItems 500
+   */
+  items: Guardrail[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Guardrail".
+ */
+export interface Guardrail {
+  id: string;
+  name: string;
+  priority: number;
+  status?: string;
+  type: GuardrailType;
+  action: GuardrailAction;
+  keywords?: string;
+}
+/**
+ * Editable keyword lists per Guardrails chip (`GUARDRAIL_LIST_NAMES`).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "GuardrailLists".
+ */
+export interface GuardrailLists {
+  lists?: {
+    /**
+     * @maxItems 5000
+     */
+    [k: string]: string[] | undefined;
+  };
+}
+/**
+ * One editable table per costing area (Premium; always on for now, decision on #1356).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "CostingTables".
+ */
+export interface CostingTables {
+  areas: {
+    [k: string]: CostTable | undefined;
+  };
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "CostTable".
+ */
+export interface CostTable {
+  /**
+   * @maxItems 32
+   */
+  cols?: string[];
+  /**
+   * @maxItems 1000
+   */
+  rows?: string[][];
 }
 /**
  * A document with the state of its stored file (`GET`, `POST .../restore`).

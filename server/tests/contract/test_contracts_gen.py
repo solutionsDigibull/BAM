@@ -61,6 +61,7 @@ from sbam_contracts import (
     repo_scan,
     request_change,
     review,
+    rules_workspace,
     runs,
     runtime_registry,
     sandbox,
@@ -315,6 +316,7 @@ def test_e1_2_registry_covers_every_module_schema() -> None:
             ("staging", staging),
             ("workflow_versions", workflow_versions),
             ("exports", exports),
+            ("rules_workspace", rules_workspace),
         )
         for stem in module.schemas()
     }

@@ -105,7 +105,8 @@ class SnapshotEntry(BaseModel):
     restricted: bool = False
 
 
-ExclusionReason = Literal["RESTRICTED", "ILLUSTRATIVE", "RETIRED"]
+# DRAFT_RULE: a rule that is not Active (approved) never reaches the pipeline (#1356).
+ExclusionReason = Literal["RESTRICTED", "ILLUSTRATIVE", "RETIRED", "DRAFT_RULE"]
 
 
 class MasterNode(BaseModel):
