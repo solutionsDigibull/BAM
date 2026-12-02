@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/guardrails:0.1.0",
+  "$defs": {
+    "Guardrail": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 200,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        },
+        "priority": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "status": {
+          "default": "Active",
+          "maxLength": 200,
+          "title": "Status",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/GuardrailType"
+        },
+        "action": {
+          "$ref": "#/$defs/GuardrailAction"
+        },
+        "keywords": {
+          "default": "",
+          "maxLength": 32767,
+          "title": "Keywords",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "priority",
+        "type",
+        "action"
+      ],
+      "title": "Guardrail",
+      "type": "object"
+    },
+    "GuardrailAction": {
+      "enum": [
+        "Block Prompt",
+        "Redact",
+        "Warn User",
+        "Send Notification"
+      ],
+      "title": "GuardrailAction",
+      "type": "string"
+    },
+    "GuardrailType": {
+      "enum": [
+        "Mask Specific Words",
+        "Abusive Words"
+      ],
+      "title": "GuardrailType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/Guardrail"
+      },
+      "maxItems": 500,
+      "title": "Items",
+      "type": "array"
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "title": "Guardrails",
+  "type": "object"
+}

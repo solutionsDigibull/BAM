@@ -2,6 +2,57 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:sbam:contracts:masters_v03/rules:0.1.0",
   "$defs": {
+    "ConditionJoin": {
+      "enum": [
+        "IF",
+        "AND",
+        "OR"
+      ],
+      "title": "ConditionJoin",
+      "type": "string"
+    },
+    "ConditionOp": {
+      "enum": [
+        "<",
+        "<=",
+        "=",
+        ">=",
+        ">",
+        "!=",
+        "contains"
+      ],
+      "title": "ConditionOp",
+      "type": "string"
+    },
+    "ConditionRow": {
+      "additionalProperties": false,
+      "description": "One `IF/AND/OR field op value` row of a rule's structured condition.",
+      "properties": {
+        "join": {
+          "$ref": "#/$defs/ConditionJoin",
+          "default": "IF"
+        },
+        "field": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Field",
+          "type": "string"
+        },
+        "op": {
+          "$ref": "#/$defs/ConditionOp",
+          "default": "="
+        },
+        "value": {
+          "default": "",
+          "maxLength": 32767,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "structure_version": "Masters 0.3",
+      "title": "ConditionRow",
+      "type": "object"
+    },
     "MicroPrompt": {
       "additionalProperties": false,
       "properties": {
@@ -21,6 +72,18 @@
       "structure_version": "Masters 0.3",
       "title": "MicroPrompt",
       "type": "object"
+    },
+    "RuleFamily": {
+      "description": "The five rule families of the Rules master (BuLLM Rules Master SOP, #1350).",
+      "enum": [
+        "Business",
+        "Policy and access",
+        "Validation",
+        "Optimization",
+        "Runtime"
+      ],
+      "title": "RuleFamily",
+      "type": "string"
     },
     "RulePrompts": {
       "additionalProperties": false,
@@ -132,6 +195,64 @@
         "system": "",
         "micro": []
       }
+    },
+    "intent": {
+      "default": "",
+      "maxLength": 32767,
+      "title": "Intent",
+      "type": "string"
+    },
+    "condition": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ConditionRow"
+      },
+      "maxItems": 20,
+      "title": "Condition",
+      "type": "array"
+    },
+    "action": {
+      "default": "",
+      "maxLength": 32767,
+      "title": "Action",
+      "type": "string"
+    },
+    "source_link": {
+      "default": "",
+      "maxLength": 32767,
+      "title": "Source Link",
+      "type": "string"
+    },
+    "review_date": {
+      "default": "",
+      "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+      "title": "Review Date",
+      "type": "string"
+    },
+    "family": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RuleFamily"
+        },
+        {
+          "const": "",
+          "type": "string"
+        }
+      ],
+      "default": "",
+      "title": "Family"
+    },
+    "category": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Category",
+      "type": "string"
+    },
+    "retired_reason": {
+      "default": "",
+      "maxLength": 32767,
+      "title": "Retired Reason",
+      "type": "string"
     },
     "legacy_0_2": {
       "anyOf": [

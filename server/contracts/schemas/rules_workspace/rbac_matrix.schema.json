@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/rbac_matrix:0.1.0",
+  "$defs": {
+    "RbacCell": {
+      "enum": [
+        "yes",
+        "limited",
+        "no"
+      ],
+      "title": "RbacCell",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Roles x capabilities, one cell each: yes / limited / no. Overrides never bypass hard\nblocks such as the PII detector.",
+  "properties": {
+    "cells": {
+      "items": {
+        "items": {
+          "$ref": "#/$defs/RbacCell"
+        },
+        "maxItems": 12,
+        "minItems": 12,
+        "type": "array"
+      },
+      "maxItems": 8,
+      "minItems": 8,
+      "title": "Cells",
+      "type": "array"
+    }
+  },
+  "required": [
+    "cells"
+  ],
+  "title": "RbacMatrix",
+  "type": "object"
+}

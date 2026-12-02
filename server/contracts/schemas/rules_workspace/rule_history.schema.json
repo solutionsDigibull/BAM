@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:rules_workspace/rule_history:0.1.0",
+  "$defs": {
+    "RuleHistoryEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "by": {
+          "default": "",
+          "maxLength": 200,
+          "title": "By",
+          "type": "string"
+        },
+        "lifecycle": {
+          "$ref": "#/$defs/RuleLifecycle"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 32767,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "at",
+        "lifecycle"
+      ],
+      "title": "RuleHistoryEntry",
+      "type": "object"
+    },
+    "RuleLifecycle": {
+      "enum": [
+        "Draft",
+        "Active",
+        "Retired"
+      ],
+      "title": "RuleLifecycle",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "stable_id": {
+      "maxLength": 200,
+      "title": "Stable Id",
+      "type": "string"
+    },
+    "entries": {
+      "items": {
+        "$ref": "#/$defs/RuleHistoryEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+    }
+  },
+  "required": [
+    "stable_id",
+    "entries"
+  ],
+  "title": "RuleHistory",
+  "type": "object"
+}
