@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:account_approval/intent:0.1.0",
+  "additionalProperties": false,
+  "properties": {
+    "purpose": {
+      "enum": [
+        "CREATE",
+        "PROMOTE"
+      ],
+      "title": "Purpose",
+      "type": "string"
+    },
+    "target_email": {
+      "format": "email",
+      "maxLength": 254,
+      "title": "Target Email",
+      "type": "string"
+    },
+    "target_role": {
+      "enum": [
+        "sbam-admin",
+        "super-admin"
+      ],
+      "title": "Target Role",
+      "type": "string"
+    },
+    "tenant_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tenant Id"
+    },
+    "target_user_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target User Id"
+    },
+    "project_ids": {
+      "default": [],
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Project Ids",
+      "type": "array"
+    }
+  },
+  "required": [
+    "purpose",
+    "target_email",
+    "target_role"
+  ],
+  "title": "PrivilegedAccountIntent",
+  "type": "object"
+}

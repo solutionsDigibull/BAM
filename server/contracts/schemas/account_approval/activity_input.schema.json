@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:account_approval/activity_input:0.1.0",
+  "additionalProperties": false,
+  "description": "Temporal history holds this ID only. The activity loads protected state from PostgreSQL.",
+  "properties": {
+    "operation_id": {
+      "format": "uuid",
+      "title": "Operation Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "operation_id"
+  ],
+  "title": "ProvisionAccountInput",
+  "type": "object"
+}

@@ -14,6 +14,18 @@ Every environment (dev, staging, prod VM) is deployed by `scripts/deploy.sh`, ru
 
 The Compose project is always `sbam` (`name:` in `compose.yaml`), so every release uses the same data volumes.
 
+## Runtime database credentials
+
+Keep database passwords in their secret files. The runtime wrapper loads them and percent-encodes
+only the password component when expanding `DATABASE_URL_TEMPLATE`, preserving the configured
+host, database, driver and options. Reserved URL characters and Unicode passwords therefore
+reach the database driver unchanged after URL decoding. Do not pre-encode the secret file.
+
+The Python API/worker images using URL templates must provide `python3` and its standard library.
+The encoder receives the password over stdin; neither the raw nor encoded value is passed as an
+argument or logged. Encoding failure stops startup with a fixed diagnostic before the original
+entrypoint runs. The wrapper still removes the consumed `*_FILE` pointers and template variable.
+
 ## The pipeline (`.github/workflows/deploy.yml`)
 
 - **`main`, CI green → dev, automatic.** CI's `release-manifest` job writes `release.env`, one digest per image of that commit. The deploy runs with id `main-<sha>`.
@@ -61,10 +73,10 @@ SBAM_PROFILES=obs SBAM_DEPLOY_ACTOR=<who> SBAM_ALERT_WEBHOOK_URL=<operator webho
 ```
 
 What it does, in order:
-1. **Checks the digests.** Every `SBAM_*_IMAGE` must be `image@sha256:<64 hex>` and not the template's placeholder. If these digests are already running, it does nothing and exits 0. A re-run never recreates a container.
+1. **Checks the digests.** Every `SBAM_*_IMAGE` must be `image@sha256:<64 hex>` and not the template's placeholder. Registry references may include a numeric port, such as `registry.internal:5000/sbam/api@sha256:<64 hex>`; mutable tags are rejected. If these digests are already running, it does nothing and exits 0. A re-run never recreates a container.
 2. **Pulls, then runs `api-migrate`** with the new images. If the migration fails, it stops with exit 1. Nothing else has changed and the old version keeps serving.
 3. **Runs `up -d --wait`.** Workers get SIGTERM: they stop polling and give running activities 120 s to finish (`bootstrap.DRAIN`). After `stop_grace_period: 150s`, Docker kills the container. A cancelled activity is retried by the new worker, since activities are idempotent.
-4. **Watches the health for 5 min**, checking every 10 s (`WATCH_CHECKS` × `WATCH_INTERVAL`). A bad check is any service unhealthy or restarting, or any container that exited non-zero. Three bad checks in a row mean the release failed; one flap doesn't.
+4. **Watches the health for 5 min**, checking every 10 s (`WATCH_CHECKS` × `WATCH_INTERVAL`). Before rollout, it resolves the expected services and replica counts from the release Compose configuration and selected profiles. A bad check includes empty container output, a missing replica, a service that is starting, unhealthy or restarting, or a long-running service that exited even with code zero. Jobs referenced by a `service_completed_successfully` dependency may exit zero. Three bad checks in a row mean the release failed; one flap doesn't.
 5. **Records the result.**
    - **Healthy:** `current` moves to the new release and the attempt is recorded as `deployed`.
    - **Failed:** it redeploys the previous release with that release's own compose files, records `rolled_back`, posts to `SBAM_ALERT_WEBHOOK_URL` and exits 2.

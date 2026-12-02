@@ -1,7 +1,12 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:1c17a416d63457a7e7b2bb5cfd11523195112b838f7419fde51d832f87e4f6cc
+// source-sha256:81986d71c4edd46d84aef1215c2aad9a426d113c8211baa78b1dbc63babfc34b
 
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ProvisioningState".
+ */
+export type ProvisioningState = "AWAITING_ACCEPTANCE" | "PENDING" | "PREPARED" | "ACTIVE" | "COMPLETE" | "FAILED";
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
  *
@@ -744,6 +749,11 @@ export type CleanStep = "TRIMMED" | "UNQUOTED";
  * Every SBAM contract root model (sbam_contracts/registry.py).
  */
 export interface SbamContracts {
+  PrivilegedAccountIntent?: PrivilegedAccountIntent;
+  AccountApprovalConfirm?: AccountApprovalConfirm;
+  AccountApprovalPending?: AccountApprovalPending;
+  AccountProvisioning?: AccountProvisioning;
+  ProvisionAccountInput?: ProvisionAccountInput;
   ProblemDetail?: ProblemDetail;
   Agent?: Agent;
   SubSkill?: SubSkill;
@@ -951,6 +961,58 @@ export interface SbamContracts {
   ConnectionUpdate?: ConnectionUpdate;
   ConnectionTestResult?: ConnectionTestResult;
   Readiness?: Readiness;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "PrivilegedAccountIntent".
+ */
+export interface PrivilegedAccountIntent {
+  purpose: "CREATE" | "PROMOTE";
+  target_email: string;
+  target_role: "sbam-admin" | "super-admin";
+  tenant_id?: string | null;
+  target_user_id?: string | null;
+  /**
+   * @maxItems 100
+   */
+  project_ids?: string[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AccountApprovalConfirm".
+ */
+export interface AccountApprovalConfirm {
+  intent_id: string;
+  /**
+   * Pattern: `^[0-9]{6}$`
+   */
+  code: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AccountApprovalPending".
+ */
+export interface AccountApprovalPending {
+  intent_id: string;
+  state?: "PENDING";
+  expires_at: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "AccountProvisioning".
+ */
+export interface AccountProvisioning {
+  operation_id: string;
+  state: ProvisioningState;
+}
+/**
+ * Temporal history holds this ID only. The activity loads protected state from PostgreSQL.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ProvisionAccountInput".
+ */
+export interface ProvisionAccountInput {
+  operation_id: string;
 }
 /**
  * `application/problem+json` body returned for every 4xx/5xx response.

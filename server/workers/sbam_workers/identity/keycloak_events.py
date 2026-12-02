@@ -29,6 +29,7 @@ from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel
+    from sbam_api.db.tenant_guc import platform_scope
     from sbam_api.identity.keycloak_events import KeycloakEvents, import_keycloak_events
     from sbam_contracts.runs import TaskQueue
 
@@ -67,7 +68,7 @@ def import_events(as_of: datetime) -> ImportOutcome:
         log.info("keycloak events not imported: KEYCLOAK_ADMIN_CLIENT_SECRET / URL not set")
         return ImportOutcome(skipped="not configured")
     correlation = f"keycloak-events-{activity.info().workflow_run_id}"
-    with mirror.sessions()() as session:
+    with mirror.sessions()() as session, platform_scope(session, "keycloak events import"):
         done = import_keycloak_events(session, feed, as_of, correlation)
     if done.failed_sources:
         raise ApplicationError(
