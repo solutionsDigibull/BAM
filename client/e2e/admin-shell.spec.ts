@@ -74,23 +74,8 @@ test("mui_6_t10 /login-admin is the BuLLM login with the admin choices", async (
 const SHOTS = process.env.SHOTS_DIR;
 const slow = expect.configure({ timeout: 45_000 }); // next dev compiles each route on first visit
 
-const SRIM = {
-  defaults: {
-    orchestration: { router: "Temporal", trigger: "HTTP_POST_Payload_plus_Variables" },
-    execution: { engine: "FastMCP_Execution_Engine" },
-    gateway: { route_via: "MCP_Jungle_Gateway_Reverse_Proxy" },
-    persistence: { database: "PostgreSQL", action: "Execute_SQL_Queries_via_Postgres_MCP" },
-    audit: { telemetry: "PostgreSQL_Audit_Logs" },
-    ui: { target: "SRIM_UI_Canvas", method: "Embedded_iFrames_Widgets" },
-  },
-  is_default: true,
-};
-
 const asAdminWithPages = async (page: Page, baseURL: string) => {
-  await asAdmin(page, baseURL);
-  await page.route(/\/api\/proxy\/api\/v1\/admin\/srim-defaults/, (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify(SRIM) }),
-  );
+  await asAdmin(page, baseURL); // SRIM defaults and Token caps pages removed (#1255)
 };
 
 const PAGES = [
@@ -104,8 +89,6 @@ const PAGES = [
   ["/admin/models", "Model Switching"],
   ["/admin/registry", "Runtime registry"],
   ["/admin/integrations", "Tool Setup & Integrations"],
-  ["/admin/srim-defaults", "SRIM runtime defaults"],
-  ["/admin/token-caps", "Token caps"],
   ["/admin/licenses", "License & Payments"],
 ] as const;
 
