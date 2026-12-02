@@ -1151,3 +1151,297 @@
   background: #3b2c12;
   color: #f0b35a;
 }
+
+/* Rules › Review (three panes) and Hygiene (cards + lists), from the BuLLM Masters style.css (#1354). */
+.rm-fchip {
+  display: inline-block;
+  border: 1px solid;
+  border-radius: 14px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.rm-dup,
+.rm-pct {
+  background: #fdf1df;
+  color: #b4690a;
+  border-radius: 10px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rm-diff {
+  background: #fff0b8;
+  color: inherit;
+  padding: 0;
+}
+.rm-over {
+  color: #c0392b;
+}
+.rm-soon {
+  color: #b4690a;
+}
+.rm-exc {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid #dce3ee;
+  color: #55667f;
+  white-space: pre-wrap;
+}
+.rm-cond {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+.rv {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr) 330px;
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .rv {
+    grid-template-columns: 1fr;
+  }
+}
+.rv-pane,
+.hy-pane {
+  background: var(--surface, #fff);
+  border: 1px solid #dce3ee;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.rv-pane > header,
+.hy-pane > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #f5f8fd;
+  border-bottom: 1px solid #dce3ee;
+  font-weight: 600;
+  font-size: 13px;
+}
+.rv-pane > header small,
+.hy-pane > header small {
+  font-weight: 400;
+  color: #7b8ba3;
+}
+.rv-pane ul,
+.hy-pane ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rv-pane li > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid #eef2f8;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rv-pane li > button.on {
+  background: #f2f9fd;
+  border-left-color: #006c99;
+}
+.rv-pane li > button small {
+  color: #7b8ba3;
+}
+.rv-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+.rv-field > label {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #7b8ba3;
+}
+.rv-grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.rv-gate {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rv-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.rv-checks .ok {
+  color: #0f7a54;
+}
+.rv-checks .warn {
+  color: #b4690a;
+}
+.rv-dup {
+  border: 1px solid #eab96a;
+  border-radius: 8px;
+  padding: 10px;
+}
+.rv-dup-head {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+}
+.rv-dup-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+.rv-dup-cols small {
+  color: #7b8ba3;
+}
+.rv-dup-cols p {
+  margin: 2px 0 0;
+}
+.rv-actions-row,
+.rv-reject {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rv-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rv-hint {
+  margin: 0;
+  font-size: 12px;
+}
+.hy-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+@media (max-width: 900px) {
+  .hy-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.hy-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid #dce3ee;
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hy-card.on {
+  border-color: #006c99;
+  box-shadow: 0 0 0 2px rgba(0, 108, 153, 0.18);
+}
+.hy-card small {
+  color: #7b8ba3;
+}
+.hy-n {
+  font-size: 24px;
+  font-weight: 700;
+}
+.hy-card.red .hy-n {
+  color: #c0392b;
+}
+.hy-card.amb .hy-n {
+  color: #b4690a;
+}
+.hy-card.blu .hy-n {
+  color: #006c99;
+}
+.hy-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .hy-panes {
+    grid-template-columns: 1fr;
+  }
+}
+.hy-pane li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #eef2f8;
+  font-size: 13px;
+}
+.hy-pane li > div {
+  flex: 1;
+  min-width: 0;
+}
+.hy-pane li small {
+  display: block;
+  color: #7b8ba3;
+}
+.hy-pane > p {
+  margin: 0;
+  padding: 12px;
+}
+.hy-id {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.bam-admin[data-theme="dark"] .rv-pane,
+.bam-admin[data-theme="dark"] .hy-pane,
+.bam-admin[data-theme="dark"] .hy-card {
+  background: #101e32;
+  border-color: #22395c;
+}
+.bam-admin[data-theme="dark"] .rv-pane > header,
+.bam-admin[data-theme="dark"] .hy-pane > header {
+  background: #142540;
+  border-color: #22395c;
+}
+.bam-admin[data-theme="dark"] .rv-pane li > button,
+.bam-admin[data-theme="dark"] .hy-pane li {
+  border-bottom-color: #1a2e4d;
+}
+.bam-admin[data-theme="dark"] .rv-pane li > button.on {
+  background: #1c2e51;
+  border-left-color: #5b83f2;
+}
+.bam-admin[data-theme="dark"] .rm-dup,
+.bam-admin[data-theme="dark"] .rm-pct {
+  background: #3b2c12;
+  color: #f0b35a;
+}
+.bam-admin[data-theme="dark"] .rm-diff {
+  background: #5a4a12;
+}
+.bam-admin[data-theme="dark"] .rm-exc {
+  border-left-color: #2e4a73;
+  color: #93a6c2;
+}

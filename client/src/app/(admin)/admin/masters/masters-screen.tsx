@@ -94,6 +94,7 @@ export function MastersScreen({
   else if (master === "rules")
     body = rules ? (
       <RulesWorkspace
+        info={rules}
         projectId={projectId}
         rules={<RulesEngine info={rules} projectId={projectId} org={org ?? undefined} />}
       />

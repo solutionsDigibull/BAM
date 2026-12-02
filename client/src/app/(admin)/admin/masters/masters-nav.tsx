@@ -2,6 +2,7 @@
 
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useCustom, useList } from "@refinedev/core";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -16,10 +17,10 @@ import type { ApiError } from "@/providers/data-provider";
 
 import { AddFiles, AddTemplates } from "./add-entry-points";
 import { MasterInfo } from "./master-info";
+import { countsQuery } from "./rules-review-api";
 import {
   DOCUMENTS,
   entriesResource,
-  RULE_COUNTS,
   MASTERS,
   scopeQuery,
   TIPS,
@@ -74,11 +75,7 @@ export function MastersNav({
     TOOLING: useCount("TOOLING", projectId),
     AGENTS: useCount("AGENTS", projectId),
   };
-  const drafts = useCustom<RuleCounts, ApiError>({
-    url: RULE_COUNTS,
-    method: "get",
-    config: { query: scopeQuery(projectId) },
-  }).result.data?.draft;
+  const drafts = useQuery<RuleCounts, ApiError>(countsQuery(projectId)).data?.draft;
   const docs = useCustom<{ items: MasterDocumentOut[] }, ApiError>({
     url: DOCUMENTS,
     method: "get",

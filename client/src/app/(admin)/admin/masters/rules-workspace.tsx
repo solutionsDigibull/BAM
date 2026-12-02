@@ -4,37 +4,37 @@
 // Costing (PREMIUM badge; always on, decision on #1356) · Review · Hygiene. The counts come from
 // `GET /admin/rules/counts`, the same query as the Rules draft badge in the masters tree.
 
-import { useCustom } from "@refinedev/core";
+import { useInvalidate } from "@refinedev/core";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
-import type { RuleCounts } from "@/contracts";
+import type { MasterTypeInfo, RuleCounts } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
-import { RULE_COUNTS, scopeQuery } from "./masters-api";
+import { entriesResource } from "./masters-api";
+import { RuleDrawer } from "./rule-drawer";
+import { countsQuery, RULES_WS } from "./rules-review-api";
+import { RulesHygiene, RulesReview } from "./rules-review";
 import { CostingTab, GuardrailsTab, RbacTab } from "./rules-settings-tabs";
 
 export type RulesTab = "rules" | "rbac" | "guardrails" | "costing" | "review" | "hygiene";
 
 export function RulesWorkspace({
+  info,
   rules,
-  review,
-  hygiene,
   projectId,
 }: {
+  info: MasterTypeInfo;
   /** The Rules tab: the rules grid. */
   rules: ReactNode;
-  review?: ReactNode;
-  hygiene?: ReactNode;
   projectId?: string;
 }) {
   const [tab, setTab] = useState<RulesTab>("rules");
-  const loaded = useCustom<RuleCounts, ApiError>({
-    url: RULE_COUNTS,
-    method: "get",
-    config: { query: scopeQuery(projectId) },
-  }).result.data;
-  // Refine answers {} until the first response, so wait for the numbers.
-  const counts = typeof loaded?.draft === "number" ? loaded : undefined;
+  const [draft, setDraft] = useState<string>(); // the draft selected in Review
+  const [editing, setEditing] = useState<string | null>(null); // a rule open in the drawer
+  const client = useQueryClient();
+  const invalidate = useInvalidate();
+  const counts = useQuery<RuleCounts, ApiError>(countsQuery(projectId)).data;
   const all = counts ? counts.draft + counts.active + counts.retired : undefined;
   const drafts = counts?.draft;
 
@@ -43,19 +43,13 @@ export function RulesWorkspace({
     { id: "rbac", label: "RBAC" },
     { id: "guardrails", label: "Guardrails" },
     { id: "costing", label: "Costing", badge: <span className="rx-prem">PREMIUM</span> },
-  ];
-  if (review)
-    tabs.push({
+    {
       id: "review",
       label: "Review",
       badge: drafts ? <span className="rm-cnt2">{drafts}</span> : <i>{drafts ?? ""}</i>,
-    });
-  if (hygiene)
-    tabs.push({
-      id: "hygiene",
-      label: "Hygiene",
-      badge: counts && <i>{counts.hygiene_issues}</i>,
-    });
+    },
+    { id: "hygiene", label: "Hygiene", badge: counts && <i>{counts.hygiene_issues}</i> },
+  ];
 
   let right = "";
   if (tab === "review")
@@ -92,9 +86,41 @@ export function RulesWorkspace({
         {tab === "rbac" && <RbacTab />}
         {tab === "guardrails" && <GuardrailsTab />}
         {tab === "costing" && <CostingTab />}
-        {tab === "review" && review}
-        {tab === "hygiene" && hygiene}
+        {tab === "review" && (
+          <RulesReview
+            projectId={projectId}
+            selected={draft}
+            onSelect={setDraft}
+            onEdit={setEditing}
+          />
+        )}
+        {tab === "hygiene" && (
+          <RulesHygiene
+            projectId={projectId}
+            onOpen={setEditing}
+            onCompare={(id) => {
+              setDraft(id);
+              setTab("review");
+            }}
+          />
+        )}
       </div>
+      {editing && (
+        <RuleDrawer
+          info={info}
+          projectId={projectId}
+          entryId={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            void client.invalidateQueries({ queryKey: [RULES_WS] });
+            void invalidate({
+              resource: entriesResource("RULES"),
+              invalidates: ["list", "detail"],
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

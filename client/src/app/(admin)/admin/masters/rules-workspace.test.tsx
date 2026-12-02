@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { fakeApi, renderWithRefine } from "../projects/test-harness";
 import { RulesWorkspace } from "./rules-workspace";
+import { LAYOUT } from "./test-fixtures";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -38,15 +39,14 @@ const COSTING = {
 };
 const COUNTS = { body: { draft: 4, active: 2, retired: 1, hygiene_issues: 3 } };
 
+const REVIEW = { body: { items: [] } };
 const render = (routes: Parameters<typeof fakeApi>[0] = {}) => {
-  const api = fakeApi({ "GET /admin/rules/counts": COUNTS, ...routes });
-  renderWithRefine(
-    <RulesWorkspace
-      rules={<p>rules grid</p>}
-      review={<p>review queue</p>}
-      hygiene={<p>hygiene report</p>}
-    />,
-  );
+  const api = fakeApi({
+    "GET /admin/rules/counts": COUNTS,
+    "GET /admin/rules/review": REVIEW,
+    ...routes,
+  });
+  renderWithRefine(<RulesWorkspace info={LAYOUT.types[1]!} rules={<p>rules grid</p>} />);
   return api;
 };
 const tab = (name: RegExp) => screen.getByRole("tab", { name });
@@ -66,7 +66,7 @@ describe("Rules workspace (#1354)", () => {
     expect(tab(/^Rules/).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText("rules grid")).toBeDefined();
     fireEvent.click(tab(/^Review/));
-    expect(screen.getByText("review queue")).toBeDefined();
+    expect(await screen.findByText(/No drafts waiting. New rules from Add files/)).toBeDefined();
     expect(
       screen.getByText("4 drafts waiting · nothing is active until you approve it"),
     ).toBeDefined();

@@ -229,8 +229,6 @@ export async function importWorkbook(
 // --- master documents (E3.11) ----------------------------------------------------------------
 
 export const DOCUMENTS = "admin/master-documents";
-/** Draft / active / retired counts and hygiene issues (#1352): the Rules badge and tab counts. */
-export const RULE_COUNTS = "admin/rules/counts";
 export const ROUTED_TYPES = ["ORGANIZATION", "RULES", "AGENTS", "SKILLS"] as const;
 export const DOCUMENT_POLL_MS = 5_000;
 export const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024; // TD §7.3.2; the server answers 413 above it
