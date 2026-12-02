@@ -1,0 +1,305 @@
+{
+  "clientScopes": [
+    {
+      "attributes": {
+        "display.on.consent.screen": "false",
+        "include.in.token.scope": "false"
+      },
+      "description": "tenant_id claim from Organization membership",
+      "name": "organization",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "addOrganizationAttributes": "false",
+            "addOrganizationId": "false",
+            "claim.name": "tenant_id",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "multivalued": "true",
+            "userinfo.token.claim": "false"
+          },
+          "name": "tenant_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-organization-membership-mapper"
+        }
+      ]
+    },
+    {
+      "attributes": {
+        "display.on.consent.screen": "false",
+        "include.in.token.scope": "false"
+      },
+      "name": "roles",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "realm_access.roles",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          },
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper"
+        }
+      ]
+    },
+    {
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "name": "profile",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "preferred_username",
+            "id.token.claim": "true",
+            "jsonType.label": "String",
+            "user.attribute": "username"
+          },
+          "name": "username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper"
+        }
+      ]
+    },
+    {
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "name": "email",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "email",
+            "id.token.claim": "true",
+            "jsonType.label": "String",
+            "user.attribute": "email"
+          },
+          "name": "email",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "email_verified",
+            "id.token.claim": "true",
+            "jsonType.label": "boolean",
+            "user.attribute": "emailVerified"
+          },
+          "name": "email verified",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper"
+        }
+      ]
+    },
+    {
+      "attributes": {
+        "include.in.token.scope": "false"
+      },
+      "name": "basic",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          },
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "claim.name": "auth_time",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "jsonType.label": "long",
+            "user.session.note": "AUTH_TIME"
+          },
+          "name": "auth_time",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper"
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "clientId": "sbam-admin",
+      "defaultClientScopes": [
+        "organization",
+        "roles",
+        "profile",
+        "email",
+        "basic"
+      ],
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "sbam-api"
+          },
+          "name": "sbam-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          },
+          "name": "assurance",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-acr-mapper"
+        }
+      ],
+      "publicClient": true,
+      "redirectUris": [
+        "http://127.0.0.1:49999/callback"
+      ],
+      "standardFlowEnabled": true
+    },
+    {
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "clientId": "sbam-fde",
+      "defaultClientScopes": [
+        "organization",
+        "roles",
+        "profile",
+        "email",
+        "basic"
+      ],
+      "directAccessGrantsEnabled": false,
+      "enabled": true,
+      "protocolMappers": [
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "included.custom.audience": "sbam-api"
+          },
+          "name": "sbam-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper"
+        },
+        {
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          },
+          "name": "assurance",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-acr-mapper"
+        }
+      ],
+      "publicClient": true,
+      "redirectUris": [
+        "http://127.0.0.1:49999/callback"
+      ],
+      "standardFlowEnabled": true
+    }
+  ],
+  "enabled": true,
+  "organizations": [
+    {
+      "alias": "af283fb1-a1bb-44ce-9ee9-aa47eb430a4e",
+      "enabled": true,
+      "members": [
+        {
+          "id": "e8c6112b-3d70-47ae-b303-df9fd6588b40",
+          "membershipType": "UNMANAGED",
+          "username": "fixture"
+        },
+        {
+          "id": "569a77d2-8327-4aff-8c36-9f84758da5b7",
+          "membershipType": "UNMANAGED",
+          "username": "fde-fixture"
+        }
+      ],
+      "name": "Fixture Tenant"
+    }
+  ],
+  "organizationsEnabled": true,
+  "realm": "otp-drill",
+  "roles": {
+    "realm": [
+      {
+        "name": "sbam-admin"
+      },
+      {
+        "name": "sbam-fde"
+      }
+    ]
+  },
+  "smtpServer": {
+    "from": "sandbox@example.test",
+    "host": "fixture-mail",
+    "port": "1025"
+  },
+  "sslRequired": "none",
+  "users": [
+    {
+      "credentials": [
+        {
+          "temporary": false,
+          "type": "password",
+          "value": "synthetic-test-only"
+        },
+        {
+          "credentialData": "{\"subType\": \"totp\", \"digits\": 6, \"period\": 30, \"algorithm\": \"HmacSHA1\"}",
+          "secretData": "{\"value\": \"synthetic-totp-key\"}",
+          "type": "otp"
+        }
+      ],
+      "email": "fixture@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Fixture",
+      "id": "e8c6112b-3d70-47ae-b303-df9fd6588b40",
+      "lastName": "Account",
+      "realmRoles": [
+        "sbam-admin"
+      ],
+      "username": "fixture"
+    },
+    {
+      "credentials": [
+        {
+          "temporary": false,
+          "type": "password",
+          "value": "synthetic-test-only"
+        }
+      ],
+      "email": "fde@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Fixture",
+      "id": "569a77d2-8327-4aff-8c36-9f84758da5b7",
+      "lastName": "Account",
+      "realmRoles": [
+        "sbam-fde"
+      ],
+      "username": "fde-fixture"
+    }
+  ]
+}

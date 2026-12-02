@@ -24,3 +24,32 @@ separate runtime rehearsal in #1330. Client ACR policy alone does not establish 
 policy across clients, recovery, SSO or refresh flows; those cases must pass before enabling
 production enforcement. No account provisioning, target mailbox verification or Vault wiring
 is supplied here.
+
+## Disposable runtime rehearsal (#1330)
+
+Preload `postgres:16.15-alpine`, `axllent/mailpit:v1.30`, and a local provider image built from
+`compose/keycloak/email-otp/Dockerfile` with that directory as its build context. The runner
+uses cached images only (`--pull=never`). From the repository root, after `cd server && uv sync --locked`:
+
+```sh
+bash compose/keycloak/email-otp/verify/run-login-rehearsal.sh "$PWD/server/.venv/bin/python"
+```
+
+The default provider tag is `bam-keycloak-email-otp:issue1328`; override
+`BAM_KEYCLOAK_TEST_IMAGE` for another locally built provider image. The runner creates private
+PostgreSQL/Mailpit/Keycloak resources with bounded memory, loopback ephemeral host ports,
+synthetic accounts/keys and a short-lived trusted HTTPS certificate. It removes its own
+containers/network/tmpfs files on success or failure, and refuses optimized Python. Cleanup
+continues after an individual removal failure and reports failure rather than a clean exit.
+
+The fixture uses explicit standard mappers for signed boolean `email_verified` and original
+`auth_time`. The preserved base realm omitted these mappings; the real BAM assurance guard
+correctly rejected its tokens. Canonical realm rollout remains separate (#1279). This harness
+uses the actual `TokenVerifier` and `require_assurance`, tests refresh age against the original
+authentication, and performs live tenant/role/deactivation checks against synthetic PostgreSQL
+tables. It does not claim production repository, invitation, password-reset or Vault activation.
+
+The runtime scenarios cover admin email OTP+TOTP/ACR2, FDE email OTP/ACR1, wrong OTP and same-browser
+three-attempt recovery, idempotent realm upgrade, password-grant and ID-token refusal, plus live
+tenant/membership revocation. Offline harness checks run with
+`uv run pytest tests/api/test_1330_login_rehearsal.py` from `server`.
