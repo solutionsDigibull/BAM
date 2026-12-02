@@ -28,8 +28,8 @@ def test_1243_t01_the_slot_catalog_equals_aliases_json() -> None:
 @pytest.mark.parametrize(
     ("mode", "sow_primary", "provider"),
     [
-        ("bifrost", "openai/gpt-4o", "OpenRouter"),
-        ("openai", "gpt-4o", "OpenAI"),
+        ("bifrost", "openai/gpt-4.1", "OpenRouter"),
+        ("openai", "gpt-4.1", "OpenAI"),
         ("mock", "sbam-sow-primary", "Mock (sbam-llm-mock)"),
     ],
 )
@@ -51,8 +51,9 @@ def test_1243_t02_openai_mode_uses_the_openai_override() -> None:
 
 def test_1243_t02_the_tier_follows_the_model() -> None:
     tiers = {(r.slot, r.role): r.tier for r in slot_rows("bifrost")}
-    assert tiers[("sbam-sow", "primary")] == "Premium"  # gpt-4o
-    assert tiers[("sbam-sow", "fallback")] == "Standard"  # gpt-4o-mini
+    assert tiers[("sbam-isatvon", "primary")] == "Premium"  # gpt-4o
+    assert tiers[("sbam-isatvon", "fallback")] == "Standard"  # gpt-4o-mini
+    assert tiers[("sbam-sow", "primary")] == "Premium"  # gpt-4.1 (#1314)
 
 
 def test_1243_t03_an_admin_reads_the_slots_and_an_fde_is_refused(h: Harness) -> None:
