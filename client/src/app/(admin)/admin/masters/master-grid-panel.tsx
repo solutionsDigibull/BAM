@@ -14,7 +14,7 @@ import { EntryDrawer } from "./entry-drawer";
 import type MasterGridType from "./master-grid";
 import { GridSearch } from "./grid-search";
 import {
-  facetValues,
+  facetCounts,
   FACETS,
   matchesFacets,
   matchesSearch,
@@ -309,7 +309,10 @@ export function MasterGridPanel({
               aria-label={`Filter by ${f.label}`}
               value={facets[f.field] ?? []}
               onChange={(v: string[]) => setFacets((s) => ({ ...s, [f.field]: v }))}
-              options={facetValues(all, f.field).map((v) => ({ value: v, label: v }))}
+              options={facetCounts(all, f.field).map(([v, n]) => ({
+                value: v,
+                label: `${v} (${n})`,
+              }))}
             />
           ))}
         </Flex>
