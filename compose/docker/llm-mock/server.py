@@ -432,6 +432,11 @@ def sow_answer(messages: list[Any]) -> str:
         if isinstance(m, dict) and m.get("role") == "user"
     )
     chunks = list(dict.fromkeys(CHUNK_HEADER.findall(text)))
+    # SBAM refuses a role the documents do not name (#1300 follow-up): the mock's role is the first
+    # words of the first passage it was sent, so it is always in the documents.
+    first = re.search(r"\[chunk [^\]]*\]\n([^\n]*)", text)
+    words = re.findall(r"[A-Za-z]{3,}", first.group(1)) if first else []
+    role = " ".join(words[:2]) or "FDE"
 
     def cited(i: int) -> list[dict[str, Any]]:
         picked = [chunks[i % len(chunks)]] if chunks else []
@@ -450,7 +455,7 @@ def sow_answer(messages: list[Any]) -> str:
                 "citations": cited(0),
             },
             "users_authority": {
-                "roles": [{"role": "FDE", "decision_rights": "Reviews and approves the SOW"}],
+                "roles": [{"role": role, "decision_rights": "Reviews and approves the SOW"}],
                 "citations": cited(1),
             },
             "scope": {

@@ -13,6 +13,7 @@
           "models": [
             "gpt-4o-mini",
             "gpt-4o",
+            "gpt-4.1",
             "text-embedding-3-small"
           ],
           "weight": 1.0
@@ -49,12 +50,12 @@
         "targets": [
           {
             "provider": "openai",
-            "model": "gpt-4o",
+            "model": "gpt-4.1",
             "weight": 1
           }
         ],
         "fallbacks": [
-          "openai/gpt-4o-mini"
+          "openai/gpt-4o"
         ],
         "enabled": true,
         "priority": 2

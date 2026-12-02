@@ -2,9 +2,7 @@
 
 import { MenuOutlined } from "@ant-design/icons";
 import {
-  IconAdjustmentsHorizontal,
   IconChevronRight,
-  IconCoins,
   IconDatabase,
   IconFolders,
   IconMenu2,
@@ -119,8 +117,6 @@ const ICONS: Record<string, typeof IconFolders> = {
   "/admin/observability": IconActivityHeartbeat,
   "/admin/evals": IconChecklist,
   "/admin/integrations": IconPlugConnected,
-  "/admin/srim-defaults": IconAdjustmentsHorizontal,
-  "/admin/token-caps": IconCoins,
   "/admin/licenses": IconReceipt,
   "/admin/masters": IconFolders,
   "/admin/masters/tenant": IconDatabase,
