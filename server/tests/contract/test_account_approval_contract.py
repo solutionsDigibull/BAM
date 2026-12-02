@@ -93,3 +93,12 @@ def test_id_t01_temporal_input_is_only_a_durable_job_id() -> None:
     assert set(ProvisionAccountInput.model_fields) == {"operation_id"}
     with pytest.raises(ValidationError):
         ProvisionAccountInput.model_validate({"operation_id": str(uuid4()), "code": "000123"})
+
+
+def test_id_t01_invalid_code_is_not_echoed_by_validation_error_formatting() -> None:
+    invalid = "000123x"
+    with pytest.raises(ValidationError) as error:
+        AccountApprovalConfirm.model_validate({"intent_id": str(uuid4()), "code": invalid})
+    assert invalid not in str(error.value)
+    # Structured error consumers must omit input, as the API's problem+json handler does.
+    assert invalid not in json.dumps(error.value.errors(include_input=False, include_context=False))
