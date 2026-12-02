@@ -2,6 +2,10 @@ import { describe, expect, test } from "vitest";
 
 import {
   chips,
+  EMPTY,
+  FACETS,
+  facetCounts,
+  isHidden,
   facetValues,
   matchesFacets,
   matchesSearch,
@@ -53,5 +57,42 @@ describe("MUI-4 grid helpers", () => {
     expect(suppressEnter({ editing: true, event: ev("Enter", true) })).toBe(false);
     expect(suppressEnter({ editing: false, event: ev("Enter") })).toBe(false);
     expect(suppressEnter({ editing: true, event: ev("a") })).toBe(false);
+  });
+});
+
+describe("BuLLM Masters facets and hidden columns (#1354)", () => {
+  test("1354 facet counts per value, blank cells as (Empty) last and filterable", () => {
+    const blank = { ...rows[0]!, id: "x", payload: { ...rows[0]!.payload, location: "" } };
+    const all = [...rows, blank];
+    expect(facetCounts(all, "location")).toEqual([
+      ["Delhi", 1],
+      ["Hosur", 1],
+      ["Pune", 2],
+      [EMPTY, 1],
+    ]);
+    expect(all.filter((r) => matchesFacets(r, { location: [EMPTY] }))).toEqual([blank]);
+  });
+
+  test("1354 the facets and hidden columns of each master", () => {
+    expect(FACETS.ORGANIZATION!.map((f) => f.label)).toEqual([
+      "Company / Type",
+      "Location",
+      "Certifications",
+    ]);
+    expect(FACETS.SKILLS!.map((f) => f.label)).toEqual(["A · Automation", "O · Outcome"]);
+    expect(FACETS.TOOLING!.map((f) => f.label)).toEqual([
+      "Owner/access",
+      "Refresh Frequency",
+      "Status",
+      "Category",
+    ]);
+    expect(["documents", "artifacts", "location"].map((f) => isHidden("ORGANIZATION", f))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(
+      ["category", "bullm_badge", "source_tab", "tool_name"].map((f) => isHidden("TOOLING", f)),
+    ).toEqual([true, true, true, false]);
   });
 });

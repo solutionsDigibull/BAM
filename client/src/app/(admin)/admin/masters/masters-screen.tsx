@@ -17,6 +17,7 @@ import type { MasterEntry, MasterType, MasterTypeInfo, MasterTypes } from "@/con
 import type { ApiError } from "@/providers/data-provider";
 
 import { DocumentsPanel } from "./documents-panel";
+import { isHidden } from "./grid-tools";
 import { ImportButton } from "./import-rows";
 import { ImportWizard } from "./import-wizard";
 import { LoadSamplesButton } from "./load-samples";
@@ -122,8 +123,9 @@ export function MastersScreen({
         missing
       );
 
-  const fixed = { organization: orgInfo, rules, skills, tools, documents: undefined }[master]
-    ?.columns.length;
+  // the columns the grid shows (BuLLM Masters hides a few stored ones, #1354)
+  const shownInfo = { organization: orgInfo, rules, skills, tools, documents: undefined }[master];
+  const fixed = shownInfo?.columns.filter((c) => !isHidden(shownInfo.master_type, c.field)).length;
   return (
     <>
       <ShellCrumbs crumbs={[projectName ?? "Masters", MASTERS[master]]} />
