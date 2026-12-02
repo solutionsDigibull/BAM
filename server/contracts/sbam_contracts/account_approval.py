@@ -65,7 +65,14 @@ class AccountApprovalConfirm(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     intent_id: UUID
-    code: SecretStr = Field(json_schema_extra={"pattern": "^[0-9]{6}$", "writeOnly": True})
+    code: SecretStr = Field(
+        json_schema_extra={
+            "pattern": "^[0-9]{6}$",
+            "minLength": 6,
+            "maxLength": 6,
+            "writeOnly": True,
+        }
+    )
 
     @field_validator("code", mode="before")
     @classmethod

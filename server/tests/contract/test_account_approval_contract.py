@@ -78,6 +78,7 @@ def test_id_t01_code_is_masked_and_write_only() -> None:
     assert "000123" not in request.model_dump_json()
     schema = AccountApprovalConfirm.model_json_schema()["properties"]["code"]
     assert schema["writeOnly"] and schema["pattern"] == "^[0-9]{6}$"
+    assert schema["minLength"] == schema["maxLength"] == 6
 
 
 @pytest.mark.parametrize(

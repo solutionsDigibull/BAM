@@ -10,6 +10,8 @@
     },
     "code": {
       "format": "password",
+      "maxLength": 6,
+      "minLength": 6,
       "pattern": "^[0-9]{6}$",
       "title": "Code",
       "type": "string",
