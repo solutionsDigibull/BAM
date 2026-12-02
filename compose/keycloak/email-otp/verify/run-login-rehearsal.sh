@@ -33,7 +33,7 @@ trap 'exit 143' TERM
 temp=$(mktemp -d /dev/shm/bam-otp.XXXXXX)
 tag="bam-otp-${temp##*/}-$$"
 net="$tag"; pg="$tag-pg"; kc="$tag-kc"; mail="$tag-mail"
-docker network create --internal --label "sbam.rehearsal=$tag" "$net" >/dev/null
+docker network create --label "sbam.rehearsal=$tag" "$net" >/dev/null
 "$python_bin" login-rehearsal.py realm "$temp/otp-drill-realm.json"
 printf '%064d' 1 > "$temp/login_otp_hmac_key"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' \

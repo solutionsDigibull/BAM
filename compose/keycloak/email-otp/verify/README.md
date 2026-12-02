@@ -56,3 +56,5 @@ tenant/membership revocation. Offline harness checks run with
 Resource names are reserved before Docker creation, and cleanup verifies the per-run ownership
 label before removal. An interrupted creation or an unrelated name collision must not authorize
 removing another task's resources.
+
+The fixture uses a dedicated bridge with loopback port publication, not an egress-denied network. Docker 29 suppresses the required published ports on an internal bridge; the fixture must reach its services from the host. No LAN or Internet egress-isolation claim is made.
