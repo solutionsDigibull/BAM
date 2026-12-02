@@ -174,5 +174,5 @@ def test_440b_the_idp_relay_runs_in_a_platform_scope(monkeypatch: pytest.MonkeyP
         "pending_idp_sync",
         lambda s, c, n: seen.append(True) or [],  # type: ignore[func-returns-value]
     )
-    assert idp_sync.converge_pending(lambda: FakeSession(), None, datetime.now(UTC)) == (0, 0)  # type: ignore[arg-type,return-value]
+    assert idp_sync.converge_pending(lambda: FakeSession(), None, datetime.now(UTC)) == (0, 0)  # type: ignore[arg-type]
     assert reasons == ["idp sync relay"] and seen == [True]
