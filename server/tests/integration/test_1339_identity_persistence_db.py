@@ -160,3 +160,26 @@ def test_model_t01_downgrade_cannot_discard_failed_checkpoint(database: Engine) 
         )
         restored = ProvisioningRepository(session, TenantContext(TENANT)).get(identifier)
         assert restored is not None and restored.checkpoint == "ACTIVE"
+
+
+def test_model_t03_real_pg_borrowed_provisioning_update_cannot_flush(database: Engine) -> None:
+    from identity_persistence import ACTOR
+    from sbam_api.core.conventions import ApiError
+    from sbam_api.db.tenant_guc import platform_scope
+    from sbam_api.identity.approval_repository import InternalOperatorContext
+
+    with Session(database, expire_on_commit=False) as session:
+        with platform_scope(session, "MODEL-T03 synthetic borrowed owner"):
+            source = ProvisioningRepository(session, TenantContext(TENANT))
+            row = source.add(operation())
+            session.commit()
+            identifier, version = row.id, row.row_version
+            session.expire(row, ["tenant_id"])
+            row.attempts = 1
+            operator = ProvisioningRepository(session, InternalOperatorContext(ACTOR, "session"))
+            with pytest.raises(ApiError) as error:
+                operator.update(row, version)
+            assert error.value.status == 404
+            session.commit()
+            original = source.get(identifier)
+            assert original is not None and original.attempts == 0

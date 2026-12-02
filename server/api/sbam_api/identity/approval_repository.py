@@ -52,20 +52,27 @@ class IdentityRepository[M: IdentityRecord](TenantScopedRepository[M]):
         query: Select[tuple[M]] = select(self.model).where(self.model.tenant_id.is_(None))
         return query if include_deleted else query.where(self.model.deleted_at.is_(None))
 
+    def _discard_pending(self, entity: M) -> None:
+        if entity in self.session:
+            self.session.expunge(entity)
+
     def _check_owned(self, entity: M) -> None:
-        if self.operator is None:
-            super()._check_owned(entity)
-        else:
-            self._require_operator_scope()
-            if entity.tenant_id is not None:
-                raise not_found()
+        try:
+            with self.session.no_autoflush:
+                if self.operator is None:
+                    super()._check_owned(entity)
+                else:
+                    self._require_operator_scope()
+                    if entity.tenant_id is not None:
+                        raise not_found()
+        except (ApiError, PermissionError):
+            self._discard_pending(entity)
+            raise
 
     def add(self, entity: M) -> M:
-        if self.operator is None:
-            if entity.tenant_id != self.ctx.tenant_id:
-                raise not_found()
-            return super().add(entity)
         self._check_owned(entity)
+        if self.operator is None:
+            return super().add(entity)
         self.session.add(entity)
         self._flush()
         return entity
@@ -97,13 +104,8 @@ class ApprovalRepository(IdentityRepository[AccountApproval]):
         except (ApiError, PermissionError):
             # A caught refusal must not leak a foreign pending change through a later
             # flush in this same unit of work. Never touch another session.
-            if entity in self.session:
-                self.session.expunge(entity)
+            self._discard_pending(entity)
             raise
-
-    def add(self, entity: AccountApproval) -> AccountApproval:
-        self._check_owned(entity)
-        return super().add(entity)
 
     def locked(self, approval_id: UUID, actor_id: UUID, session_id: str) -> AccountApproval | None:
         return self.session.scalars(

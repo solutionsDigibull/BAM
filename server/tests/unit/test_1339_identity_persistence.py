@@ -303,3 +303,49 @@ def test_model_t03_cross_scope_borrowed_update_does_not_flush_after_refusal(
         session.commit()
         original = source.get(identifier)
         assert original is not None and original.attempts == 0
+
+
+@pytest.mark.parametrize(
+    "source_context,target_context",
+    [
+        (TenantContext(TENANT), InternalOperatorContext(ACTOR, "session")),
+        (InternalOperatorContext(ACTOR, "session"), TenantContext(TENANT)),
+        (TenantContext(uuid4()), TenantContext(TENANT)),
+    ],
+)
+@pytest.mark.parametrize("method", ["add", "update", "soft_delete"])
+def test_model_t03_provisioning_borrowed_update_is_404_and_commit_cannot_flush_it(
+    session: Session,
+    source_context: TenantContext | InternalOperatorContext,
+    target_context: TenantContext | InternalOperatorContext,
+    method: str,
+) -> None:
+    tenant = source_context.tenant_id if isinstance(source_context, TenantContext) else None
+    row = operation(tenant_id=tenant)
+    if tenant is None:
+        row.source_kind = "APPROVAL"
+        row.request_snapshot = {
+            "purpose": "CREATE",
+            "target_email": "target@example.test",
+            "target_role": "super-admin",
+            "tenant_id": None,
+        }
+    with platform_scope(session, "MODEL-T03 borrowed provisioning entity"):
+        source = ProvisioningRepository(session, source_context)
+        source.add(row)
+        session.commit()
+        identifier, version = row.id, row.row_version
+        session.expire(row, ["tenant_id"])
+        row.attempts = 1
+        with pytest.raises(ApiError) as error:
+            target = ProvisioningRepository(session, target_context)
+            if method == "update":
+                target.update(row, version)
+            elif method == "add":
+                target.add(row)
+            else:
+                target.soft_delete(row)
+        assert error.value.status == 404
+        session.commit()
+        original = source.get(identifier)
+        assert original is not None and original.attempts == 0
