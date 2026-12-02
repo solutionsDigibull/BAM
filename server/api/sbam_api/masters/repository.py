@@ -94,6 +94,19 @@ class MasterEntryRepository(TenantScopedRepository[MasterEntry]):
             )
         ).one_or_none()
 
+    def versions(self, entry: MasterEntry) -> list[MasterEntryVersion]:
+        """Every version of `entry`, newest first (rule history, #1351)."""
+        return list(
+            self.session.scalars(
+                select(MasterEntryVersion)
+                .where(
+                    MasterEntryVersion.tenant_id == self.ctx.tenant_id,
+                    MasterEntryVersion.entry_id == entry.id,
+                )
+                .order_by(MasterEntryVersion.version.desc())
+            )
+        )
+
     def current_versions(
         self, entries: Sequence[MasterEntry]
     ) -> dict[uuid.UUID, MasterEntryVersion]:

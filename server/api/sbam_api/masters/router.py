@@ -8,6 +8,7 @@ Snapshots are made by the modules that use the masters (SOW generation, knowledg
 import asyncio
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, Header, Query, Request, Response, UploadFile
@@ -39,6 +40,7 @@ from sbam_contracts.masters_v03 import (
     MasterList,
 )
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
+from sbam_contracts.rules_workspace import RuleHistory, RuleRejectRequest, RuleSummary
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, admin
@@ -56,6 +58,7 @@ from sbam_api.masters import (
     lists,
     models,
     parse,
+    rules_service,
     scans,
     service,
 )
@@ -297,6 +300,56 @@ def retire_entry(
     """Retire is the only delete: status RETIRED, every version kept (#782)."""
     entry, version = service.retire_entry(session, user, master_type, entry_id, if_match)
     return _out(entry, version, response)
+
+
+# --- Rules workspace lifecycle (#1351) ------------------------------------------------------
+
+
+@router.get("/admin/rules")
+def list_rules(
+    user: Admin,
+    session: Db,
+    project_id: uuid.UUID | None = None,
+    status: Literal["draft", "active", "retired", "all"] = "all",
+) -> Page[RuleSummary]:
+    """The Rules workspace rows of a scope, with family, category, used-by and review state."""
+    today = datetime.now(UTC).date()
+    return Page[RuleSummary](
+        items=rules_service.list_rules(session, user, project_id, status, today)
+    )
+
+
+@router.post("/admin/rules/{entry_id}/approve")
+def approve_rule(
+    entry_id: uuid.UUID,
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> MasterEntry:
+    """Draft -> Active: a new version, audited (409 INVALID_TRANSITION otherwise)."""
+    entry, version = rules_service.approve(session, user, entry_id, if_match)
+    return _out(entry, version, response)
+
+
+@router.post("/admin/rules/{entry_id}/reject")
+def reject_rule(
+    entry_id: uuid.UUID,
+    body: RuleRejectRequest,
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> MasterEntry:
+    """Draft or Active -> Retired with the reason kept on the rule: a new version, audited."""
+    entry, version = rules_service.reject(session, user, entry_id, body.reason, if_match)
+    return _out(entry, version, response)
+
+
+@router.get("/admin/rules/{entry_id}/history")
+def rule_history(entry_id: uuid.UUID, user: Admin, session: Db) -> RuleHistory:
+    """Every version of a rule, newest first."""
+    return rules_service.history(session, user, entry_id)
 
 
 # --- template lists (#782) ------------------------------------------------------------------

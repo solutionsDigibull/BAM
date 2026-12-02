@@ -295,6 +295,35 @@ routes:
       headers: {if-match: "@etag_master_a"}
     expect: *tenant_admin_a_resource
 
+  # ---- Rules workspace lifecycle (#1351): `master_a` is a draft rule of tenant A ----------------
+  list_rules_api_v1_admin_rules_get:
+    request: {method: GET, path: /api/v1/admin/rules}
+    expect: *tenant_admin_list
+
+  approve_rule_api_v1_admin_rules__entry_id__approve_post:
+    request:
+      method: POST
+      path: /api/v1/admin/rules/{entry_id}/approve
+      params: {entry_id: "@master_a"}
+      headers: {if-match: "@etag_master_a"}
+    expect: *tenant_admin_a_resource
+
+  reject_rule_api_v1_admin_rules__entry_id__reject_post:
+    request:
+      method: POST
+      path: /api/v1/admin/rules/{entry_id}/reject
+      params: {entry_id: "@master_a"}
+      headers: {if-match: "@etag_master_a"}
+      json: {reason: "RBAC suite: not needed"}
+    expect: *tenant_admin_a_resource
+
+  rule_history_api_v1_admin_rules__entry_id__history_get:
+    request:
+      method: GET
+      path: /api/v1/admin/rules/{entry_id}/history
+      params: {entry_id: "@master_a"}
+    expect: *tenant_admin_a_resource
+
   # Template lists (#782): one per tenant, so another tenant reads its own (default) list.
   get_master_list_api_v1_admin_master_lists__key__get:
     request:
