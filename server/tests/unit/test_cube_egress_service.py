@@ -1,6 +1,6 @@
 """The shared host's egress evidence service: attribution, verdicts and the fail-closed answers.
 
-Packet lines below follow real `tcpdump -nn -t -e -i any` output from the host's guest (one sandbox probing a
+Packet lines follow real `tcpdump -nn -t -e -i any` output from the host's guest (one sandbox probing a
 refused address, an allow-listed address and a DNS resolver).
 """
 
@@ -224,7 +224,7 @@ def test_wg14_unparseable_lines_are_ignored(line: str) -> None:
 
 
 def test_wg14_t12_inout_capture_labels_the_vm_direction_in() -> None:
-    """`tcpdump -Q inout` prints In where P was printed: the first live run missed every flow on it."""
+    """`tcpdump -Q inout` prints In where P was printed: the first live run missed every flow."""
     tr, clock = make()
     tr.vmm_line(VMM_A, clock.t)
     clock.t += 1
