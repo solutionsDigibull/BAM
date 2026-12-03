@@ -31,6 +31,11 @@ class MasterEntryRepository(TenantScopedRepository[MasterEntry]):
             )
         return list(self.session.scalars(query.order_by(MasterEntry.id)))
 
+    def all_of_type(self, master_type: str) -> list[MasterEntry]:
+        """Every entry of a type in the tenant: tenant-level and every project's own."""
+        query = self._scoped().where(MasterEntry.master_type == master_type)
+        return list(self.session.scalars(query.order_by(MasterEntry.id)))
+
     def for_project(self, project_id: uuid.UUID) -> list[MasterEntry]:
         """Every live entry a project's snapshot can see: the tenant's and the project's own."""
         query = self._scoped().where(
@@ -93,6 +98,19 @@ class MasterEntryRepository(TenantScopedRepository[MasterEntry]):
                 MasterEntryVersion.version == (number or entry.current_version),
             )
         ).one_or_none()
+
+    def versions(self, entry: MasterEntry) -> list[MasterEntryVersion]:
+        """Every version of `entry`, newest first (rule history, #1351)."""
+        return list(
+            self.session.scalars(
+                select(MasterEntryVersion)
+                .where(
+                    MasterEntryVersion.tenant_id == self.ctx.tenant_id,
+                    MasterEntryVersion.entry_id == entry.id,
+                )
+                .order_by(MasterEntryVersion.version.desc())
+            )
+        )
 
     def current_versions(
         self, entries: Sequence[MasterEntry]

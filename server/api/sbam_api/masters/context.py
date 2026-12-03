@@ -2,7 +2,8 @@
 
 Pure and deterministic: no I/O, no clock (the caller passes `now`), sorted output, canonical JSON.
 
-* Inclusion: ILLUSTRATIVE and RETIRED never; Restricted only with `allow_restricted`. Every pinned
+* Inclusion: ILLUSTRATIVE and RETIRED never, rules only when Active (approved, #1351); Restricted
+  only with `allow_restricted`. Every pinned
   entry is either included or listed in `excluded` with its reason.
 * A node per included entry, from its RAG Reference (Rules, Skills) where present:
     node_id   = ID Field, else the stable id; a duplicate gets `-<stable_id>` (+ warning)
@@ -79,6 +80,10 @@ def _excluded(entry: SnapshotEntry, allow_restricted: bool) -> ExclusionReason |
         return "ILLUSTRATIVE"
     if entry.status is MasterStatus.RETIRED:
         return "RETIRED"
+    # Only Active (approved) rules reach the pipeline (#1351, decision on #1356): a draft waits
+    # in Masters until a human approves it.
+    if entry.master_type is MasterType.RULES and entry.status is not MasterStatus.APPROVED:
+        return "DRAFT_RULE"
     if entry.restricted and not allow_restricted:
         return "RESTRICTED"
     return None

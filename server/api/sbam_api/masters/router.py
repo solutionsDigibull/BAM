@@ -8,9 +8,10 @@ Snapshots are made by the modules that use the masters (SOW generation, knowledg
 import asyncio
 import uuid
 from collections.abc import Iterator
-from typing import Annotated, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Form, Header, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, Form, Header, Query, Request, Response, UploadFile
 from sbam_contracts.api import Page
 from sbam_contracts.documents import MAX_FILE_BYTES
 from sbam_contracts.masters import MasterStatus, MasterType, SourceKind
@@ -37,8 +38,20 @@ from sbam_contracts.masters_v03 import (
     MasterBulkReport,
     MasterBulkRequest,
     MasterList,
+    MasterSamplesReport,
 )
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
+from sbam_contracts.rules_workspace import (
+    DuplicateDismissRequest,
+    RuleCounts,
+    RuleHistory,
+    RuleHygiene,
+    RuleMergeRequest,
+    RuleRejectRequest,
+    RuleReview,
+    RuleSettingDoc,
+    RuleSummary,
+)
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, admin
@@ -56,6 +69,10 @@ from sbam_api.masters import (
     lists,
     models,
     parse,
+    rule_settings,
+    rules_hygiene,
+    rules_service,
+    samples,
     scans,
     service,
 )
@@ -228,6 +245,13 @@ def _xlsx(name: str, data: bytes) -> Response:
     return Response(content=data, media_type=exporter.XLSX, headers=headers)
 
 
+@router.post("/admin/masters/samples")
+def load_samples(user: Admin, session: Db) -> MasterSamplesReport:
+    """Load BuLLM samples (#1355): the reference workbook rows for this tenant; existing ids are
+    skipped, never overwritten, so a second load writes nothing. Rules arrive as drafts."""
+    return samples.load_samples(session, user)
+
+
 @router.post("/admin/masters/{master_type}", status_code=201)
 def create_entry(
     master_type: MasterType,
@@ -299,6 +323,97 @@ def retire_entry(
     return _out(entry, version, response)
 
 
+# --- Rules workspace lifecycle (#1351) ------------------------------------------------------
+
+
+@router.get("/admin/rules")
+def list_rules(
+    user: Admin,
+    session: Db,
+    project_id: uuid.UUID | None = None,
+    status: Literal["draft", "active", "retired", "all"] = "all",
+) -> Page[RuleSummary]:
+    """The Rules workspace rows of a scope, with family, category, used-by and review state."""
+    today = datetime.now(UTC).date()
+    return Page[RuleSummary](
+        items=rules_service.list_rules(session, user, project_id, status, today)
+    )
+
+
+@router.post("/admin/rules/{entry_id}/approve")
+def approve_rule(
+    entry_id: uuid.UUID,
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> MasterEntry:
+    """Draft -> Active: a new version, audited (409 INVALID_TRANSITION otherwise)."""
+    entry, version = rules_service.approve(session, user, entry_id, if_match)
+    return _out(entry, version, response)
+
+
+@router.post("/admin/rules/{entry_id}/reject")
+def reject_rule(
+    entry_id: uuid.UUID,
+    body: RuleRejectRequest,
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> MasterEntry:
+    """Draft or Active -> Retired with the reason kept on the rule: a new version, audited."""
+    entry, version = rules_service.reject(session, user, entry_id, body.reason, if_match)
+    return _out(entry, version, response)
+
+
+@router.get("/admin/rules/review")
+def rules_review(user: Admin, session: Db, project_id: uuid.UUID | None = None) -> RuleReview:
+    """The drafts waiting for a decision, oldest first, with near-duplicates and checks (#1352)."""
+    return rules_hygiene.review(session, user, project_id, datetime.now(UTC).date())
+
+
+@router.get("/admin/rules/hygiene")
+def rules_hygiene_report(
+    user: Admin, session: Db, project_id: uuid.UUID | None = None
+) -> RuleHygiene:
+    """Due for review, duplicates, never used, no source or owner, dangling references (#1352)."""
+    return rules_hygiene.hygiene(session, user, project_id, datetime.now(UTC).date())
+
+
+@router.get("/admin/rules/counts")
+def rules_counts(user: Admin, session: Db, project_id: uuid.UUID | None = None) -> RuleCounts:
+    """The status chips and the nav badge (#1352)."""
+    return rules_hygiene.counts(session, user, project_id, datetime.now(UTC).date())
+
+
+@router.post("/admin/rules/duplicates/dismiss", status_code=204)
+def dismiss_duplicate(body: DuplicateDismissRequest, user: Admin, session: Db) -> Response:
+    """Keep both rules of a near-duplicate pair (#1352)."""
+    rules_hygiene.dismiss(session, user, body.a, body.b)
+    return Response(status_code=204)
+
+
+@router.post("/admin/rules/{entry_id}/merge")
+def merge_rule(
+    entry_id: uuid.UUID,
+    body: RuleMergeRequest,
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> MasterEntry:
+    """Retire a draft as merged into another live rule: a new version, audited (#1352)."""
+    entry, version = rules_hygiene.merge(session, user, entry_id, body.into, if_match)
+    return _out(entry, version, response)
+
+
+@router.get("/admin/rules/{entry_id}/history")
+def rule_history(entry_id: uuid.UUID, user: Admin, session: Db) -> RuleHistory:
+    """Every version of a rule, newest first."""
+    return rules_service.history(session, user, entry_id)
+
+
 # --- template lists (#782) ------------------------------------------------------------------
 
 
@@ -337,6 +452,33 @@ def put_master_list(
 ) -> MasterList:
     """Replace the whole list; `If-Match: "0"` for its first save."""
     saved, row_version = lists.put_list(session, user, key, body, if_match)
+    response.headers["ETag"] = etag(row_version)
+    return saved
+
+
+# --- Rules workspace settings (#1353) ---------------------------------------------------------
+
+
+@router.get("/admin/rule-settings/{key}", response_model=RuleSettingDoc)
+def get_rule_setting(key: str, user: Admin, session: Db, response: Response) -> RuleSettingDoc:
+    """RBAC matrix, guardrails, guardrail lists or costing tables; the defaults, ETag "0", until
+    the first save."""
+    doc, row_version = rule_settings.get_setting(session, user, key)
+    response.headers["ETag"] = etag(row_version)
+    return doc
+
+
+@router.put("/admin/rule-settings/{key}", response_model=RuleSettingDoc)
+def put_rule_setting(
+    key: str,
+    body: Annotated[dict[str, Any], Body()],
+    user: Admin,
+    session: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> RuleSettingDoc:
+    """Replace the whole document; `If-Match: "0"` for its first save."""
+    saved, row_version = rule_settings.put_setting(session, user, key, body, if_match)
     response.headers["ETag"] = etag(row_version)
     return saved
 

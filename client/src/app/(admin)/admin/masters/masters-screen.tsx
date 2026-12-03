@@ -4,6 +4,7 @@
 
 import { DownloadOutlined, FileExcelOutlined, UploadOutlined } from "@ant-design/icons";
 import { useCustom, useInvalidate, useList } from "@refinedev/core";
+import { useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
 import type { ColDef } from "ag-grid-community";
 import Link from "next/link";
@@ -17,12 +18,15 @@ import type { MasterEntry, MasterType, MasterTypeInfo, MasterTypes } from "@/con
 import type { ApiError } from "@/providers/data-provider";
 
 import { DocumentsPanel } from "./documents-panel";
+import { isHidden } from "./grid-tools";
 import { ImportButton } from "./import-rows";
 import { ImportWizard } from "./import-wizard";
+import { LoadSamplesButton } from "./load-samples";
 import { MasterGridPanel } from "./master-grid-panel";
 import { MastersNav } from "./masters-nav";
-import { RulesEngine } from "./rules-engine";
+import { RULES_WS } from "./rules-review-api";
 import { ruleOfOrg } from "./rules-tools";
+import { RulesWorkspace } from "./rules-workspace";
 import { ToolFactory } from "./tool-factory";
 import {
   cellText,
@@ -51,6 +55,7 @@ export function MastersScreen({
   const [downloadError, setDownloadError] = useState<ApiError | null>(null);
   const [importing, setImporting] = useState(false);
   const invalidate = useInvalidate();
+  const client = useQueryClient();
   const { result, query } = useCustom<MasterTypes, ApiError>({ url: LAYOUT_URL, method: "get" });
   const layout = result.data?.types ? result.data : undefined;
   const base = projectId ? `/admin/masters/projects/${projectId}` : "/admin/masters/tenant";
@@ -92,7 +97,7 @@ export function MastersScreen({
     body = orgInfo ? <OrgPanel info={orgInfo} projectId={projectId} base={base} /> : missing;
   else if (master === "rules")
     body = rules ? (
-      <RulesEngine info={rules} projectId={projectId} org={org ?? undefined} />
+      <RulesWorkspace info={rules} base={base} projectId={projectId} org={org ?? undefined} />
     ) : (
       missing
     );
@@ -121,11 +126,12 @@ export function MastersScreen({
         missing
       );
 
-  const fixed = { organization: orgInfo, rules, skills, tools, documents: undefined }[master]
-    ?.columns.length;
+  // the columns the grid shows (BuLLM Masters hides a few stored ones, #1354)
+  const shownInfo = { organization: orgInfo, rules, skills, tools, documents: undefined }[master];
+  const fixed = shownInfo?.columns.filter((c) => !isHidden(shownInfo.master_type, c.field)).length;
   return (
     <>
-      <ShellCrumbs crumbs={[projectName ?? "Tenant masters", MASTERS[master]]} />
+      <ShellCrumbs crumbs={[projectName ?? "Masters", MASTERS[master]]} />
       <ShellNav>
         <MastersNav
           base={base}
@@ -157,16 +163,20 @@ export function MastersScreen({
             <Button icon={<UploadOutlined />} onClick={() => setImporting(true)}>
               Import workbook
             </Button>
+            {!projectId && <LoadSamplesButton />}
           </div>
         }
       >
-        {/* Under the header, so the kicker, the title and the buttons keep one uncrowded row */}
-        <p className="ms-note">
-          {master === "documents"
-            ? "Uploads are scanned, parsed and routed to a master"
-            : HINT(master === "skills" ? "Click" : "Double-click")}
-          {fixed !== undefined && ` · ${fixed} fixed columns`}
-        </p>
+        {/* Under the header, so the kicker, the title and the buttons keep one uncrowded row; the Rules grid
+            has its own note line (BuLLM Masters) */}
+        {master !== "rules" && (
+          <p className="ms-note">
+            {master === "documents"
+              ? "Uploads are scanned, parsed and routed to a master"
+              : HINT(master === "skills" ? "Click" : "Double-click")}
+            {fixed !== undefined && ` · ${fixed} fixed columns`}
+          </p>
+        )}
         {downloadError && (
           <div style={{ marginBottom: 16 }}>
             <ApiErrorState error={downloadError} onRetry={() => setDownloadError(null)} />
@@ -185,6 +195,8 @@ export function MastersScreen({
             message.success(`Imported: ${created} created, ${updated} updated`);
             for (const t of SCREEN_TYPES)
               void invalidate({ resource: entriesResource(t), invalidates: ["list"] });
+            // the Rules workspace reads /admin/rules (and its counts) through its own query family
+            void client.invalidateQueries({ queryKey: [RULES_WS] });
           }}
         />
       )}

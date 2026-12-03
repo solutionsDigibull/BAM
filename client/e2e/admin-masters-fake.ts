@@ -118,6 +118,78 @@ const entryOut = (r: Row) => ({
   updated_at: "2026-10-22T10:00:00Z",
 });
 
+type RuleEntry = {
+  id: string;
+  stable_id: string;
+  status: string;
+  version: number;
+  payload: Record<string, unknown>;
+};
+const LIFECYCLE: Record<string, string> = {
+  APPROVED: "Active",
+  RETIRED: "Retired",
+  PROPOSED: "Draft",
+  ILLUSTRATIVE: "Draft",
+};
+/** A rule entry as the server's RuleSummary (#1351): what the Rules workspace grid lists. */
+export const ruleSummary = (r: RuleEntry) => {
+  const text = String(r.payload.rule_type_description ?? "");
+  return {
+    entry_id: r.id,
+    version: r.version,
+    stable_id: r.stable_id,
+    name: text.split(/[.;]/)[0]!.trim() || r.stable_id,
+    lifecycle: LIFECYCLE[r.status] ?? "Draft",
+    family: "Validation",
+    category: "General",
+    owner: "",
+    version_label: "v1",
+    used_by: String(r.payload.skill_ref ?? "")
+      .split(/[;,\s]+/)
+      .filter(Boolean),
+    review_state: "none",
+  };
+};
+
+/**
+ * The Rules workspace routes (#1351/#1352) over a fake's rule entries: the list, the counts, the review
+ * queue and the hygiene report. Returns false when `path` is not one of them.
+ */
+export async function fakeRulesApi(
+  route: Route,
+  path: string,
+  rules: RuleEntry[],
+  error = false,
+): Promise<boolean> {
+  if (!path.startsWith("/admin/rules")) return false;
+  const all = rules.map(ruleSummary);
+  if (error) await json(route, { title: "Boom", status: 500, detail: "The database is down" }, 500);
+  else if (path === "/admin/rules") await json(route, { items: all });
+  else if (path === "/admin/rules/counts")
+    await json(route, {
+      draft: all.filter((r) => r.lifecycle === "Draft").length,
+      active: all.filter((r) => r.lifecycle === "Active").length,
+      retired: all.filter((r) => r.lifecycle === "Retired").length,
+      hygiene_issues: 0,
+    });
+  else if (path === "/admin/rules/review")
+    await json(route, {
+      items: all
+        .filter((r) => r.lifecycle === "Draft")
+        .map((rule) => ({ rule, duplicates: [], has_source: false, has_review_date: false })),
+    });
+  else if (path === "/admin/rules/hygiene")
+    await json(route, {
+      due_for_review: [],
+      duplicates: [],
+      never_used: [],
+      no_source_or_owner: [],
+      dangling: [],
+    });
+  else await json(route, { title: "Not found", status: 404 }, 404);
+  return true;
+}
+
 export type Logged = { method: string; path: string; ifMatch?: string; body?: unknown };
 
 export async function fakeMasters(page: Page, opts: { error?: boolean; rows?: Row[] } = {}) {
@@ -130,6 +202,8 @@ export async function fakeMasters(page: Page, opts: { error?: boolean; rows?: Ro
     if (path === "/admin/master-types") return json(route, LAYOUT);
     if (path === "/admin/filetypes") return json(route, []);
     if (path.startsWith("/admin/master-documents")) return json(route, { items: [] });
+    const live = rows.filter((r) => r.master_type === "RULES");
+    if (await fakeRulesApi(route, path, live, opts.error)) return;
     const m = /^\/admin\/masters\/(\w+)(?:\/([\w-]+))?(?:\/(\w+))?$/.exec(path);
     if (!m) return json(route, { title: "Not found", status: 404 }, 404);
     const [type, id, action] = [m[1]!, m[2], m[3]];

@@ -31,16 +31,19 @@ def pin(
     master_type: MasterType,
     payload: dict[str, Any],
     *,
-    status: MasterStatus = MasterStatus.PROPOSED,
+    status: MasterStatus | None = None,
     restricted: bool = False,
     written: datetime = NOW,
 ) -> tuple[SnapshotEntry, Version]:
+    # A rule reaches the context only when Active (#1351): the default rule here is approved,
+    # the other masters keep their PROPOSED default.
+    default = MasterStatus.APPROVED if master_type is MasterType.RULES else MasterStatus.PROPOSED
     entry = SnapshotEntry(
         entry_id=uuid.uuid4(),
         master_type=master_type,
         stable_id=stable_id,
         version=1,
-        status=status,
+        status=status or default,
         restricted=restricted,
     )
     return entry, Version(payload=payload, created_at=written)
@@ -191,3 +194,14 @@ def test_e3_6_one_node_per_line_with_the_documented_fields() -> None:
         "parent_id",
         "payload",
     }
+
+
+def test_1351_a_draft_rule_is_excluded_with_its_reason() -> None:
+    draft = pin(
+        "RULE-DRAFT", MasterType.RULES, {"rule_id": "RULE-DRAFT"}, status=MasterStatus.PROPOSED
+    )
+    active = pin("RULE-LIVE", MasterType.RULES, {"rule_id": "RULE-LIVE"})
+    skill = pin("SK-01", MasterType.SKILLS, {"skill": "x"})  # other masters: PROPOSED still goes in
+    ctx = build(draft, active, skill)
+    assert {(e.stable_id, e.reason) for e in ctx.excluded} == {("RULE-DRAFT", "DRAFT_RULE")}
+    assert {n.node_id for n in ctx.nodes} >= {"RULE-LIVE", "SK-01"}

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
-import { openTab } from "./admin-masters-fake";
+import { fakeRulesApi, openTab } from "./admin-masters-fake";
 
 // MUI-4 (#783): the approved masters as AG Grid screens on the BAM API. Like admin-masters.spec.ts, the API is
 // faked at the proxy (`/api/proxy/api/v1/**`) on the default `next dev` project. The fake keeps real versions and
@@ -144,6 +144,8 @@ async function fakeMasters(page: Page, opts: { error?: boolean } = {}) {
     if (path === "/admin/master-types") return json(route, LAYOUT);
     if (path === "/admin/filetypes") return json(route, []);
     if (path.startsWith("/admin/master-documents")) return json(route, { items: [] });
+    const rules = rows.filter((r) => r.master_type === "RULES" && r.status !== "RETIRED");
+    if (await fakeRulesApi(route, path, rules, opts.error)) return;
     const m = /^\/admin\/masters\/(\w+)(?:\/([\w-]+))?(?:\/(\w+))?$/.exec(path);
     if (!m) return json(route, { title: "Not found", status: 404 }, 404);
     const [type, id, action] = [m[1]!, m[2], m[3]];
@@ -211,7 +213,7 @@ test("mui4_t13 each master renders as an AG Grid with its columns, chips and lin
   await page.goto("/admin/masters/tenant");
   // The NAVIGATE Masters tree replaced the tabs (#972 PR 2).
   await expect(page.locator("#masters-branches > li > .mt-branch .mt-label")).toHaveText(
-    ["Organisations", "Skills", "Tool Factory", "Documents"],
+    ["Organisations", "Rules", "Skills", "Tool Factory", "Documents"],
     { timeout: 45_000 },
   ); // the first visit compiles the route under next dev
   await openTab(page, "Organizations");
@@ -454,8 +456,10 @@ test("mui_9_t19 mui_9_t24b Tool Factory toggle row A-Z with counts, Import pinne
   await org1.getByRole("link").click();
   await expect(page).toHaveURL(/\/admin\/masters\/tenant\/rules\?org=ORG-1$/);
   await expect(page.getByText("Organisation ORG-1")).toBeVisible({ timeout: 45_000 });
-  await expect(page.locator(`.ag-row[row-id$="${rowId(rows, "RULE-1")}"]`)).toHaveCount(1);
-  await expect(page.locator(`.ag-row[row-id$="${rowId(rows, "RULE-2")}"]`)).toHaveCount(0);
+  // the Rules workspace grid (#1354) keeps the org filter
+  const grid = page.getByRole("table", { name: "Rules" });
+  await expect(grid.getByRole("button", { name: "RULE-1" })).toHaveCount(1);
+  await expect(grid.getByRole("button", { name: "RULE-2" })).toHaveCount(0);
 });
 
 test("mui4_t22 the grid shows the problem+json detail when the list fails", async ({ page }) => {

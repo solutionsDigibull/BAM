@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:cb8c75996e87e1cac36f52189635f946b2a642589dbd8dc3a00ec21855b380aa
+// source-sha256:0e2613c94e6c9f00bb8a0f286734e102b920382595afaeda853acb5762861d9c
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -928,6 +928,7 @@ export interface SbamContracts {
   MasterList?: MasterList;
   MasterBulkRequest?: MasterBulkRequest;
   MasterBulkReport?: MasterBulkReport;
+  MasterSamplesReport?: MasterSamplesReport;
   RuleRejectRequest?: RuleRejectRequest;
   RuleMergeRequest?: RuleMergeRequest;
   DuplicateDismissRequest?: DuplicateDismissRequest;
@@ -5668,6 +5669,18 @@ export interface BulkRowError {
   field?: string | null;
   code: string;
   message: string;
+}
+/**
+ * `POST /admin/masters/samples` (#1355): one bulk report per master of the BuLLM samples.
+ *
+ * Rows whose id already exists are skipped (or reported as conflicts), never overwritten, so a
+ * second load writes nothing.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "MasterSamplesReport".
+ */
+export interface MasterSamplesReport {
+  reports: MasterBulkReport[];
 }
 /**
  * `POST /admin/rules/{id}/reject`: a rejected rule is Retired with this reason.

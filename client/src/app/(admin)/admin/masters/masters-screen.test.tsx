@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
@@ -12,6 +12,46 @@ const routes = (over: Record<string, unknown> = {}) => ({
   "GET /admin/masters/RULES": { body: { items: [entry()] } },
   ...over,
 });
+
+const OTHER_ID = "0190f3a2-7b1c-7d4e-8f00-00000000e002";
+const summary = (entry_id: string, stable_id: string, name: string) => ({
+  entry_id,
+  version: 1,
+  stable_id,
+  name,
+  lifecycle: "Draft",
+  family: "Validation",
+  category: "BOM",
+  owner: "DigiBull",
+  version_label: "draft-1",
+  used_by: ["SK-01"],
+  review_state: "none",
+});
+const RULES_ROUTES = {
+  "GET /admin/rules/counts": { body: { draft: 2, active: 0, retired: 0, hygiene_issues: 0 } },
+  "GET /admin/rules": {
+    body: {
+      items: [
+        summary(entry().id, "RULE-BOM", "Scrub the BOM"),
+        summary(OTHER_ID, "RULE-OFFER", "Check the offer"),
+      ],
+    },
+  },
+  "GET /admin/masters/RULES": {
+    body: {
+      items: [
+        entry({
+          payload: {
+            intent: "Catch BOM lines that cannot be costed",
+            action: "Block the quote",
+            review_date: "2027-01-31",
+          },
+        }),
+        entry({ id: OTHER_ID, stable_id: "RULE-OFFER", row_label: "Rule #3" }),
+      ],
+    },
+  },
+};
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -32,13 +72,61 @@ describe("Admin Masters screen (E3.10)", () => {
     ).toBeDefined();
   });
 
-  test("e3_10_t03 the Rules page is the Rules Engine: workflow map, filters and the row count", async () => {
-    fakeApi(routes({ "GET /admin/masters/SKILLS": { body: { items: [] } } }));
+  test("e3_10_t03 1354 the Rules page is the Rules workspace: tabs, status chips, Family › Category groups", async () => {
+    fakeApi(routes(RULES_ROUTES));
     renderWithRefine(<MastersScreen master="rules" />);
-    expect(await screen.findByRole("group", { name: "Workflow map" })).toBeDefined();
-    expect(screen.getAllByLabelText("Filter by Category").length).toBeGreaterThan(0);
-    expect(screen.getAllByLabelText("Filter by Status").length).toBeGreaterThan(0);
-    expect(await screen.findByText("1 of 1 rows")).toBeDefined();
+    expect(await screen.findByRole("tablist", { name: "Rules workspace" })).toBeDefined();
+    const table = await screen.findByRole("table", { name: "Rules" });
+    expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
+      "Rule ID",
+      "Name",
+      "Status",
+      "Intent",
+      "Condition",
+      "Action",
+      "Source",
+      "Owner / version",
+      "Review date",
+      "Used by",
+    ]);
+    // no Active rule yet: the All chip is the default, drafts grouped Validation › BOM
+    expect(screen.getByRole("button", { name: "All2" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(table).getByRole("button", { name: /Validation 2 rules/ })).toBeDefined();
+    expect(within(table).getByRole("button", { name: /BOM 2/ })).toBeDefined();
+    expect(within(table).getByText("Catch BOM lines that cannot be costed")).toBeDefined();
+    expect(within(table).getByText("Block the quote")).toBeDefined();
+    expect(within(table).getByText("31 Jan 2027")).toBeDefined();
+    expect(screen.queryByText(/fixed columns$/)).toBeNull(); // the grid has its own note line
+  });
+
+  test("1354 search, the status chips and collapsing a family filter the grid", async () => {
+    fakeApi(routes(RULES_ROUTES));
+    renderWithRefine(<MastersScreen master="rules" />);
+    const table = await screen.findByRole("table", { name: "Rules" });
+    fireEvent.change(screen.getByLabelText("Search rules"), { target: { value: "offer" } });
+    expect(within(table).queryByText("RULE-BOM")).toBeNull();
+    expect(within(table).getByText("RULE-OFFER")).toBeDefined();
+    fireEvent.change(screen.getByLabelText("Search rules"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Active0" }));
+    expect(await screen.findByText("No active rules - 2 drafts wait in Review.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Draft2" }));
+    const family = await screen.findByRole("button", { name: /Validation 2 rules/ });
+    fireEvent.click(family);
+    expect(screen.queryByText("RULE-BOM")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(await screen.findByText("RULE-BOM")).toBeDefined();
+  });
+
+  test("1354 the Rule ID opens the rule editor", async () => {
+    fakeApi(
+      routes({
+        ...RULES_ROUTES,
+        "GET /admin/masters/RULES/0190f3a2-7b1c-7d4e-8f00-00000000e001": { body: entry() },
+      }),
+    );
+    renderWithRefine(<MastersScreen master="rules" />);
+    fireEvent.click(await screen.findByRole("button", { name: "RULE-BOM" }));
+    expect(await screen.findByRole("dialog")).toBeDefined();
   });
 
   test("a master with no entries shows its empty state", async () => {
@@ -46,23 +134,6 @@ describe("Admin Masters screen (E3.10)", () => {
     renderWithRefine(<MastersScreen master="organization" />);
     expect(await screen.findByText(emptyMessage("Organization"))).toBeDefined();
   });
-
-  test("search filters the rows", async () => {
-    const other = entry({
-      id: "0190f3a2-7b1c-7d4e-8f00-00000000e002",
-      stable_id: "RULE-OFFER",
-      row_label: "Rule #3",
-    });
-    fakeApi(routes({ "GET /admin/masters/RULES": { body: { items: [entry(), other] } } }));
-    renderWithRefine(<MastersScreen master="rules" />);
-    fireEvent.change(
-      (await screen.findAllByLabelText("Search Rules")).find((e) => e.tagName === "INPUT")!,
-      {
-        target: { value: "offer" },
-      },
-    );
-    expect(await screen.findByText("1 of 2 rows")).toBeDefined();
-  }, 30_000);
 
   test("layout error shows the problem detail with a retry", async () => {
     fakeApi(
