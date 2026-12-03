@@ -104,3 +104,18 @@ reconciliation. Synthetic HTTP tests prove adapter ordering and fault handling, 
 realm permissions or a completed invitation/login rollout. No consumer is wired by this slice.
 
 Provider endpoint reference: [Keycloak 26.8 Admin REST API](https://www.keycloak.org/docs-api/26.8.0/rest-api/index.html).
+
+## Operation-bound login guard
+
+The users mirror (#1386) looks up invitation creation bindings by verified tenant/subject before
+legacy insertion or INVITED autoactivation. A bound subject requires one creation binding with a
+durable ACTIVE/COMPLETE checkpoint and an existing ACTIVE local membership; an enabled provider
+account or valid signed token alone is insufficient. Missing/ambiguous/incomplete bindings deny
+login without creating or activating a mirror. A FAILED operation retains whether activation
+completed: setup-delivery failure after ACTIVE does not undo a valid membership, while FAILED
+PREPARED grants no access. Local deactivation and tenant mismatch checks remain authoritative.
+
+Legacy subjects without invitation provisioning bindings keep their existing behavior. A partial
+tenant/subject index supports this live lookup. The guard is a prerequisite for wiring the FDE
+executor, not proof that create/accept/worker flows or privileged approval are enabled. Privileged
+CREATE/PROMOTE consumers must enforce their separate approval and grant publication boundaries.

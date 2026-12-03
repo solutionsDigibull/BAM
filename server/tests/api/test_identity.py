@@ -89,7 +89,14 @@ def sqlite_engine() -> Engine:
         "sqlite://", poolclass=pool.StaticPool, connect_args={"check_same_thread": False}
     ).execution_options(schema_translate_map={"sbam": None})
     tables = Tenant.metadata.tables
-    Tenant.metadata.create_all(engine, tables=[tables["sbam.tenants"], tables["sbam.users"]])
+    Tenant.metadata.create_all(
+        engine,
+        tables=[
+            tables["sbam.tenants"],
+            tables["sbam.users"],
+            tables["sbam.identity_provisioning_operations"],
+        ],
+    )
     return engine
 
 

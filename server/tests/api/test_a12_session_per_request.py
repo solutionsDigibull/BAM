@@ -32,7 +32,12 @@ def sqlite_engine() -> Engine:
     t = Tenant.metadata.tables
     Tenant.metadata.create_all(
         engine,
-        tables=[t["sbam.tenants"], t["sbam.users"], ProjectMember.__table__],  # type: ignore[list-item]
+        tables=[
+            t["sbam.tenants"],
+            t["sbam.users"],
+            t["sbam.identity_provisioning_operations"],
+            ProjectMember.__table__,  # type: ignore[list-item]
+        ],
     )
     return engine
 
