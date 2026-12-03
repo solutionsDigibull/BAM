@@ -311,7 +311,7 @@ Load these files for detailed information:
 **Backend:** Node.js, Express, FastAPI, Go, GraphQL, REST
 **Databases:** PostgreSQL, MySQL, MongoDB, Redis, DynamoDB, Cassandra
 **Infrastructure:** Docker, Kubernetes, Terraform, AWS, GCP, Azure
-**CI/CD:** GitHub Actions, GitLab CI, CircleCI, Jenkins
+**CI/CD:** GitHub Actions (the sole CI system for this repository)
 
 ---
 
