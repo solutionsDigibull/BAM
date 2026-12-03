@@ -5,16 +5,16 @@ Wants=cubesandbox-guest.service
 
 [Service]
 Type=simple
-User=admin
+User=@SERVICE_USER@
 EnvironmentFile=/etc/digibull/cubesandbox.env
-ExecStart=/usr/bin/python3 -I /opt/digibull/cubesandbox/current/compose/sandbox-host/egress_service.py
+ExecStart=/usr/bin/python3 -I @INSTALL_ROOT@/current/compose/sandbox-host/egress_service.py
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
-ReadWritePaths=/srv/data/cubesandbox/egress
+ReadWritePaths=@HOST_ROOT@/egress
 RestrictAddressFamilies=AF_INET AF_UNIX
 
 [Install]

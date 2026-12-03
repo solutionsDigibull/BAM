@@ -7,11 +7,11 @@ Before=cubesandbox-host.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-User=admin
+User=@SERVICE_USER@
 EnvironmentFile=-/etc/digibull/cubesandbox.env
-ExecStart=/opt/digibull/cubesandbox/current/scripts/cubesandbox-host.sh start
+ExecStart=@INSTALL_ROOT@/current/scripts/cubesandbox-host.sh start
 # A clean guest poweroff: killing QEMU can corrupt the guest disk (upstream dev-env warning).
-ExecStop=/opt/digibull/cubesandbox/current/scripts/cubesandbox-host.sh stop
+ExecStop=@INSTALL_ROOT@/current/scripts/cubesandbox-host.sh stop
 TimeoutStartSec=600
 TimeoutStopSec=300
 

@@ -4,11 +4,11 @@ After=cubesandbox-gateway.service
 
 [Service]
 Type=oneshot
-User=admin
+User=@SERVICE_USER@
 EnvironmentFile=-/etc/digibull/cubesandbox.env
-ExecStart=/usr/bin/python3 -I /opt/digibull/cubesandbox/current/compose/sandbox-host/cube_gateway.py reconcile
+ExecStart=/usr/bin/python3 -I @INSTALL_ROOT@/current/compose/sandbox-host/cube_gateway.py reconcile
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/srv/data/cubesandbox/state
+ReadWritePaths=@HOST_ROOT@/state
 PrivateTmp=yes

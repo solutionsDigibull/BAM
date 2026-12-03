@@ -3,6 +3,7 @@
 # sandbox template for the pinned skill-runtime image is built inside that guest. Runbook:
 # docs/runbooks/cubesandbox-local-host.md. Decision record: docs/adr/0023-sandbox-adapter.md.
 #
+#   cubesandbox-host.sh preflight    read-only: does this machine have what the host needs (KVM, CPU, RAM, disk, tools, ports)
 #   cubesandbox-host.sh status       read-only: what is running and healthy (default)
 #   cubesandbox-host.sh ensure       what the timer runs: starts only what is missing, then stops
 #   cubesandbox-host.sh bootstrap    once: create the guest SSH key and install it in the guest
@@ -262,7 +263,47 @@ case "$CHANNEL" in *[!A-Za-z0-9_-]*) die "channel may contain letters, digits, -
 TPL_ENV="$STATE/template${CHANNEL:+.$CHANNEL}.env"
 TPL_PIN="$STATE/template${CHANNEL:+.$CHANNEL}.pin"
 
+# Hardware and environment this host needs, checked before anything is installed: for a new node, a dedicated machine or a
+# cloud VM. FAIL = cannot work, WARN = works with a caveat. Exit 1 on any FAIL. Read-only.
+preflight() {
+  local fail=0 ok=0
+  pf() { printf '  %-5s %s\n' "$1" "$2"; case "$1" in FAIL) fail=1 ;; esac; }
+  echo "CubeSandbox host preflight (guest: ${CUBE_VM_CPUS} vCPU, ${CUBE_VM_MEMORY_MB} MiB; root: $CUBE_HOST_ROOT)"
+  if [ -e /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then pf PASS "/dev/kvm is usable by $(id -un)"
+  elif [ -e /dev/kvm ]; then pf FAIL "/dev/kvm exists but $(id -un) cannot open it (add the user to the kvm group)"
+  else pf FAIL "no /dev/kvm: hardware virtualisation is off or this is a VM without nested virtualisation (cloud: pick a bare-metal or nested-capable type)"; fi
+  if grep -qE '\b(vmx|svm)\b' /proc/cpuinfo; then pf PASS "CPU virtualisation flag present ($(grep -m1 -oE '\b(vmx|svm)\b' /proc/cpuinfo))"
+  else pf FAIL "no vmx/svm flag in /proc/cpuinfo"; fi
+  if [ "$(systemd-detect-virt 2>/dev/null || true)" != none ]; then
+    for n in /sys/module/kvm_intel/parameters/nested /sys/module/kvm_amd/parameters/nested; do
+      [ -r "$n" ] && { case "$(cat "$n")" in Y|1) pf PASS "running under $(systemd-detect-virt): nested KVM is enabled" ;; *) pf FAIL "running under $(systemd-detect-virt) without nested KVM" ;; esac; }
+    done
+    pf WARN "this host is itself a VM: CubeSandbox is then nested twice (the guest runs inside it); expect lower I/O performance"
+  else pf PASS "bare metal (the CubeSandbox guest is the only nesting level)"; fi
+  local threads mem_free disk_free
+  threads="$(nproc)"; mem_free="$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)"
+  [ "$threads" -ge $((CUBE_VM_CPUS + 2)) ] && pf PASS "$threads CPU threads for a ${CUBE_VM_CPUS} vCPU guest" || pf WARN "only $threads CPU threads for a ${CUBE_VM_CPUS} vCPU guest: the host itself will be starved under load"
+  [ "$mem_free" -ge $((CUBE_VM_MEMORY_MB + 4096)) ] && pf PASS "${mem_free} MiB available for a ${CUBE_VM_MEMORY_MB} MiB guest" || pf FAIL "${mem_free} MiB available, the guest needs ${CUBE_VM_MEMORY_MB} MiB plus 4 GiB for the host"
+  mkdir -p "$CUBE_HOST_ROOT" 2>/dev/null || true
+  disk_free="$(df -Pm "$CUBE_HOST_ROOT" 2>/dev/null | awk 'NR==2 {print $4}')"
+  [ "${disk_free:-0}" -ge 61440 ] && pf PASS "$((disk_free / 1024)) GiB free under $CUBE_HOST_ROOT (guest image 13 GB, grows with templates; plan for 60 GiB)" || pf FAIL "${disk_free:-0} MiB free under $CUBE_HOST_ROOT: need 60 GiB"
+  for c in qemu-system-x86_64 qemu-img ssh curl docker python3 xfsprogs; do
+    [ "$c" = xfsprogs ] && continue
+    command -v "$c" >/dev/null 2>&1 && pf PASS "$c present" || pf FAIL "$c is missing"
+  done
+  [ -d "$CUBE_DEVENV_DIR" ] && pf PASS "upstream dev-env at $CUBE_DEVENV_DIR (commit $(git -C "$CUBE_DEVENV_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown))" || pf FAIL "upstream CubeSandbox checkout missing at $CUBE_DEVENV_DIR (the runbook, step 1)"
+  for port in "$CUBE_API_PORT" "$CUBE_PROXY_PORT" "$CUBE_SSH_PORT" "$CUBE_WEB_PORT" "$CUBE_TLS_PORT"; do
+    if guest_up; then break; fi
+    ss -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$port$" && pf FAIL "port $port is already in use" || ok=$((ok + 1))
+  done
+  [ "$ok" -ge 1 ] && pf PASS "loopback ports $CUBE_API_PORT/$CUBE_PROXY_PORT/$CUBE_SSH_PORT/$CUBE_WEB_PORT/$CUBE_TLS_PORT are free (or the guest is up)"
+  [ -r /etc/digibull/cubesandbox.env ] && pf PASS "settings file present" || pf WARN "no /etc/digibull/cubesandbox.env (defaults apply)"
+  [ "$fail" -eq 0 ] && echo "preflight: PASS" || echo "preflight: FAIL"
+  return "$fail"
+}
+
 case "$CMD" in
+  preflight) preflight ;;
   status)    status ;;
   ensure)    ensure ;;
   bootstrap) bootstrap ;;
@@ -272,6 +313,6 @@ case "$CMD" in
   template)  template "${POS[0]:-}" ;;
   rollback)  rollback "${POS[0]:-}" ;;
   unpin)     unpin ;;
-  -h|--help) sed -n '2,20p' "$0" ;;
-  *) die "unknown command: $CMD (status|ensure|bootstrap|start|stop|install|template|rollback|unpin)" ;;
+  -h|--help) sed -n '2,21p' "$0" ;;
+  *) die "unknown command: $CMD (preflight|status|ensure|bootstrap|start|stop|install|template|rollback|unpin)" ;;
 esac

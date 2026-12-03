@@ -17,15 +17,23 @@
 #   3. sudo ops/cubesandbox/install.sh    then   scripts/cubesandbox-host.sh unpin   if a hold is set
 # Until step 3 the old template stays registered; the new one is built by the next `ensure` (or `template --force`).
 #
+# Inputs (environment): SERVICE_USER (admin), CUBE_HOST_ROOT (/srv/data/cubesandbox), INSTALL_ROOT (/opt/digibull/cubesandbox),
+# CUBESANDBOX_ENV (/etc/digibull/cubesandbox.env). Each release carries release.json (ops/cubesandbox/manifest.py): the commit and
+# the template, worker, gateway and evidence versions it needs; a deploy of a commit whose workers and harness disagree is refused.
 # Layout: /opt/digibull/cubesandbox/releases/<12 hex of the commit>/ and `current` -> releases/<id>. Secrets are never
 # touched; the env file is created from the example only if it does not exist. Idempotent.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-ROOT=/opt/digibull/cubesandbox
+ROOT="${INSTALL_ROOT:-/opt/digibull/cubesandbox}"
 UNITDIR=/etc/systemd/system
-ENVFILE=/etc/digibull/cubesandbox.env
+ENVFILE="${CUBESANDBOX_ENV:-/etc/digibull/cubesandbox.env}"
+# Host-specific values are inputs, not edits to the units: the units carry @SERVICE_USER@, @HOST_ROOT@ and
+# @INSTALL_ROOT@, substituted here, so the same commit installs on this server, another node or a cloud VM.
+SERVICE_USER="${SERVICE_USER:-admin}"
+HOST_ROOT="${CUBE_HOST_ROOT:-/srv/data/cubesandbox}"
+SDK_VERSION="${CUBESANDBOX_SDK_VERSION:-0.7.3}"   # the SDK the canary and the tools use; the same pin as the developer docs
 PATHS=(scripts compose/docker/sandbox-template.Dockerfile compose/sandbox-runner/harness compose/sandbox-host
        server/contracts/sbam_contracts server/workers/sbam_workers ops/cubesandbox)
 SERVICES=(cubesandbox-gateway.service cubesandbox-egress.service)
@@ -36,7 +44,7 @@ KEEP=5
 
 die() { echo "install: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo)"
-git_() { sudo -u "${SUDO_USER:-admin}" git -C "$REPO" "$@"; }   # the checkout belongs to the login user
+git_() { sudo -u "${SUDO_USER:-$SERVICE_USER}" git -C "$REPO" "$@"; }   # the checkout belongs to the login user
 
 current_id() { [ -L "$ROOT/current" ] && basename "$(readlink "$ROOT/current")" || true; }
 previous_id() { ls -1t "$ROOT/releases" 2>/dev/null | grep -vx "$(current_id)" | head -1 || true; }
@@ -76,22 +84,30 @@ if [ ! -d "$ROOT/releases/$id" ]; then
   git_ archive --format=tar HEAD "${PATHS[@]}" | tar -x -C "$tmp" --no-same-owner
   chmod -R go+rX,go-w "$tmp"; chown -R root:root "$tmp"
   git_ rev-parse HEAD > "$tmp/SOURCE_COMMIT"
+  if ! python3 "$tmp/ops/cubesandbox/manifest.py" "$tmp" --host-root "$HOST_ROOT" --write >/dev/null; then
+    python3 "$tmp/ops/cubesandbox/manifest.py" "$tmp" --host-root "$HOST_ROOT" >/dev/null || true
+    rm -rf "$tmp"; die "this commit's workers and harness disagree about the template build hash (see INCOMPATIBLE above)"
+  fi
   mv -T "$tmp" "$ROOT/releases/$id"
-  echo "release $id created"
+  echo "release $id created ($(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['template_status'])" "$ROOT/releases/$id/release.json"))"
 else
   echo "release $id already installed"
 fi
 
+if [ ! -x "$ROOT/venv/bin/python" ]; then   # the SDK for the canary and tools: not the BAM checkout's venv
+  python3 -m venv "$ROOT/venv" && "$ROOT/venv/bin/pip" install -q "cubesandbox==$SDK_VERSION"
+fi
 install -d -m 0755 "$(dirname "$ENVFILE")"
 if [ ! -e "$ENVFILE" ]; then
-  install -m 0640 -o root -g admin "$ROOT/releases/$id/ops/cubesandbox/cubesandbox.env.example" "$ENVFILE"
+  install -m 0640 -o root -g "$SERVICE_USER" "$ROOT/releases/$id/ops/cubesandbox/cubesandbox.env.example" "$ENVFILE"
   echo "created $ENVFILE from the example: review it (it holds no secrets)"
 fi
 
+render() { sed -e "s#@SERVICE_USER@#$SERVICE_USER#g; s#@HOST_ROOT@#$HOST_ROOT#g; s#@INSTALL_ROOT@#$ROOT#g" "$1"; }
 changed=0
 for u in "${UNITS[@]}"; do
-  if ! cmp -s "$ROOT/releases/$id/ops/cubesandbox/$u" "$UNITDIR/$u"; then
-    install -m 0644 "$ROOT/releases/$id/ops/cubesandbox/$u" "$UNITDIR/$u"; changed=1
+  if ! render "$ROOT/releases/$id/ops/cubesandbox/$u" | cmp -s - "$UNITDIR/$u"; then
+    render "$ROOT/releases/$id/ops/cubesandbox/$u" > "$UNITDIR/$u"; chmod 0644 "$UNITDIR/$u"; changed=1
   fi
 done
 
