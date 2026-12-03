@@ -97,7 +97,7 @@ keep, plus the unused `DockerImportRunner`. It is blocked on a self-hosted KVM r
 - **Note on #1249:** its migration must become the next free number before it merges.
 - **Left on purpose:**
   - #1165 (`dev` → `main` release): an owner decision. It needs `sbam_app_db_password` on the dev VM.
-  - #1301 (Jenkinsfile): Prateek is setting up Jenkins himself.
+  - CI runs through GitHub Actions only; the alternative self-hosted pipeline proposal was discarded by the project owner (#1406).
 
 **Branch cleanup:** I deleted the 211 branches whose tip was exactly the merged PR head. The names and SHAs are kept
 for restore with `git push origin <sha>:refs/heads/<name>`. Kept: the 82 branches with no PR, the 2 with commits
