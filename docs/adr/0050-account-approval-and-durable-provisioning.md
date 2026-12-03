@@ -104,3 +104,20 @@ reconciliation. Synthetic HTTP tests prove adapter ordering and fault handling, 
 realm permissions or a completed invitation/login rollout. No consumer is wired by this slice.
 
 Provider endpoint reference: [Keycloak 26.8 Admin REST API](https://www.keycloak.org/docs-api/26.8.0/rest-api/index.html).
+
+## Accepted invitation executor
+
+The tenant FDE executor (#1384) advances one exact operation per leased call, committing its claim
+and closing the session before provider I/O. It revalidates accepted source binding, active tenant,
+current initiating admin and local mirror ownership on each stage. A prepared subject and INVITED
+mirror commit together before enablement; ACTIVE membership commits before setup delivery. It
+refuses operator/APPROVAL and privileged invitation targets rather than bypassing approval.
+
+If authority is revoked during activation while the claim is still current, the owned local mirror
+is deactivated and queued through the existing IdP-sync outbox; the operation retains its failed
+checkpoint. Expired/stale leases cannot publish a result. Provider-side fencing is not available:
+an expired remote call may still finish, so the coupled #1265 integration MUST deny login for
+operation-bound INVITED memberships until the ACTIVE checkpoint is durable, rather than applying
+the legacy first-login auto-activation rule. This executor registers no route or worker. Source
+acceptance/operation creation, activity discovery, login gating and end-to-end acceptance must land
+before enabling it; these component tests alone are not account-creation completion.

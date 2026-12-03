@@ -14,12 +14,16 @@ NEXT = {"PENDING": "PREPARED", "PREPARED": "ACTIVE", "ACTIVE": "COMPLETE"}
 class ProvisioningRepository(IdentityRepository[ProvisioningOperation]):
     model = ProvisioningOperation
 
-    def claim(self, now: datetime, owner: UUID, lease: timedelta) -> ProvisioningOperation | None:
+    def claim(
+        self, now: datetime, owner: UUID, lease: timedelta, *, operation_id: UUID | None = None
+    ) -> ProvisioningOperation | None:
         if now.utcoffset() is None or not timedelta(0) < lease <= timedelta(minutes=5):
             raise ValueError("aware clock and bounded positive lease required")
+        query = self._scoped()
+        if operation_id is not None:
+            query = query.where(ProvisioningOperation.id == operation_id)
         row = self.session.scalars(
-            self._scoped()
-            .where(
+            query.where(
                 ProvisioningOperation.state.in_(tuple(NEXT)),
                 ProvisioningOperation.attempts < 10,
                 or_(
