@@ -23,7 +23,7 @@ from sbam_api.identity.repository import UserRepository
 from sbam_api.invitations.models import Invitation
 from sbam_api.invitations.repository import InvitationRepository
 from sqlalchemy import Table, create_engine, event
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
 NOW = datetime(2026, 12, 3, tzinfo=UTC)
@@ -389,3 +389,69 @@ def test_exec_t14_hidden_foreign_subject_collision_preserves_foreign_row(world: 
     with world.sessions() as s:
         user = UserRepository(s, other).get(world.subject)
         assert user is not None and user.status == "ACTIVE" and user.email == "foreign@example.test"
+
+
+@pytest.mark.parametrize("publication", ["checkpoint", "retry", "reject"])
+def test_exec_t15_delayed_post_provider_validation_cannot_publish_expired_lease(
+    world: World, monkeypatch: pytest.MonkeyPatch, publication: str
+) -> None:
+    import sbam_api.identity.invitation_provisioning as execution
+
+    assert world.run() == "PREPARED"
+    source = execution._source
+    calls = 0
+
+    def delayed(*args: Any) -> ProvisioningTarget:
+        nonlocal calls
+        result = source(*args)
+        calls += 1
+        if calls == 2:
+            world.now += timedelta(minutes=3)
+            if publication == "reject":
+                raise execution.ExecutionRefusedError()
+        return result
+
+    monkeypatch.setattr(execution, "_source", delayed)
+    world.fail = "PREPARED" if publication == "retry" else None
+    assert world.run() == "LOST_LEASE"
+    row = world.row()
+    assert row.state == row.checkpoint == "PREPARED" and row.lease_owner is not None
+    with world.sessions() as s:
+        user = UserRepository(s, world.ctx).get(world.subject)
+        assert user is not None and user.status == "INVITED" and user.idp_sync_pending_at is None
+
+
+@pytest.mark.parametrize("blocking", ["mirror", "audit"])
+def test_exec_t16_delayed_final_writes_rollback_membership_and_checkpoint(
+    world: World, monkeypatch: pytest.MonkeyPatch, blocking: str
+) -> None:
+    import sbam_api.identity.invitation_provisioning as execution
+
+    assert world.run() == "PREPARED"
+    if blocking == "mirror":
+        mirror = execution._mirror
+        calls = 0
+
+        def delayed_mirror(*args: Any, **kwargs: Any) -> User:
+            nonlocal calls
+            result = mirror(*args, **kwargs)
+            calls += 1
+            if calls == 2:
+                world.now += timedelta(minutes=3)
+            return result
+
+        monkeypatch.setattr(execution, "_mirror", delayed_mirror)
+    else:
+        audit = execution._audit
+
+        def delayed_audit(session: Session, row: ProvisioningOperation, action: str) -> None:
+            audit(session, row, action)
+            if action == "PROVISIONING_ACTIVE":
+                world.now += timedelta(minutes=3)
+
+        monkeypatch.setattr(execution, "_audit", delayed_audit)
+    assert world.run() == "LOST_LEASE"
+    assert world.row().state == "PREPARED"
+    with world.sessions() as s:
+        user = UserRepository(s, world.ctx).get(world.subject)
+        assert user is not None and user.status == "INVITED"

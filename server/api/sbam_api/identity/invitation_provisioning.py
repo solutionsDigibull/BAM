@@ -159,7 +159,16 @@ def _reject(
     row.lease_owner = None
     row.lease_until = None
     _audit(session, row, "PROVISIONING_REFUSED")
+
+
+def _commit(session: Session, clock: Callable[[], datetime], deadline: datetime) -> bool:
+    # Flush any blocking writes first. The operation row lock stays held until commit/rollback;
+    # no stale timestamp captured before validation may authorize publication.
+    session.flush()
+    if clock() >= deadline:
+        return False
     session.commit()
+    return True
 
 
 def step(
@@ -195,7 +204,8 @@ def step(
             return "NO_WORK"
         stage, subject, fence = row.state, row.idp_subject, row.lease_fence
         _audit(session, row, "PROVISIONING_CLAIMED")
-        session.commit()
+        if not _commit(session, clock, claimed_at + LEASE):
+            return "LOST_LEASE"
     # No Session/connection remains checked out across token, provider or SMTP I/O.
     if clock() >= claimed_at + LEASE:
         return "LOST_LEASE"
@@ -215,8 +225,7 @@ def step(
         error = "DELIVERY_UNAVAILABLE" if stage == "ACTIVE" else "IDP_UNAVAILABLE"
     with sessions() as session:
         repo = ProvisioningRepository(session, ctx)
-        now = clock()
-        row = repo._leased(operation_id, owner=owner, fence=fence, now=now)
+        row = repo._leased(operation_id, owner=owner, fence=fence, now=clock())
         if row is None:
             return "LOST_LEASE"
         try:
@@ -226,32 +235,40 @@ def step(
                 user = _mirror(session, ctx, row, target, subject, create=stage == "PENDING")
                 if stage == "PREPARED":
                     user.status = "ACTIVE"
+                session.flush()
                 if not repo.checkpoint(
                     operation_id,
                     owner=owner,
                     fence=fence,
-                    now=now,
+                    now=clock(),
                     state=NEXT[stage],
                     subject=subject,
                 ):
                     return "LOST_LEASE"
                 _audit(session, row, "PROVISIONING_" + row.state)
-                session.commit()
+                if not _commit(session, clock, claimed_at + LEASE):
+                    return "LOST_LEASE"
                 return row.state
         except ExecutionRefusedError:
-            _reject(session, ctx, row, target, now)
-            return "REFUSED"
+            row = repo._leased(operation_id, owner=owner, fence=fence, now=clock())
+            if row is None:
+                return "LOST_LEASE"
+            _reject(session, ctx, row, target, clock())
+            return "REFUSED" if _commit(session, clock, claimed_at + LEASE) else "LOST_LEASE"
         except IntegrityError:
             session.rollback()
             # A foreign local mirror/unique subject race must not grant membership.
             error = "IDP_CONFLICT"
         if error is None:
             error = "IDP_UNAVAILABLE"
+        row = repo._leased(operation_id, owner=owner, fence=fence, now=clock())
+        if row is None:
+            return "LOST_LEASE"
         if not repo.retry(
             operation_id,
             owner=owner,
             fence=fence,
-            now=now,
+            now=clock(),
             delay=timedelta(seconds=min(3600, 5 * 2 ** min(row.attempts, 9))),
             error_code=error,
         ):
@@ -259,5 +276,6 @@ def step(
         _audit(
             session, row, "PROVISIONING_FAILED" if row.state == "FAILED" else "PROVISIONING_RETRY"
         )
-        session.commit()
+        if not _commit(session, clock, claimed_at + LEASE):
+            return "LOST_LEASE"
         return "FAILED" if row.state == "FAILED" else "RETRY"
