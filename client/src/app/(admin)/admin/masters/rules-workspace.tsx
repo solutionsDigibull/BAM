@@ -6,6 +6,7 @@
 
 import { useInvalidate } from "@refinedev/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { App } from "antd";
 import { useState, type ReactNode } from "react";
 
 import type { MasterTypeInfo, RuleCounts } from "@/contracts";
@@ -37,6 +38,7 @@ export function RulesWorkspace({
   const [draft, setDraft] = useState<string>(); // the draft selected in Review
   const [editing, setEditing] = useState<{ id?: string } | null>(null); // the rule in the drawer
   const client = useQueryClient();
+  const { message } = App.useApp();
   const invalidate = useInvalidate();
   const counts = useQuery<RuleCounts, ApiError>(countsQuery(projectId)).data;
   const all = counts ? counts.draft + counts.active + counts.retired : undefined;
@@ -123,7 +125,10 @@ export function RulesWorkspace({
           projectId={projectId}
           entryId={editing.id}
           onClose={() => setEditing(null)}
-          onSaved={() => {
+          onSaved={(e) => {
+            void message.success(
+              editing.id ? `Saved ${e.row_label} (version ${e.version})` : `Created ${e.row_label}`,
+            );
             setEditing(null);
             void client.invalidateQueries({ queryKey: [RULES_WS] });
             void invalidate({

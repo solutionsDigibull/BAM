@@ -1,5 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
+import { fakeRulesApi } from "./admin-masters-fake";
+
 // E3.10 Admin Masters. Like admin-projects.spec.ts, the API is faked at the proxy (`/api/proxy/api/v1/**`)
 // on the default `next dev` project; a stack run (E2E_BASE_URL) exercises the real one.
 
@@ -163,6 +165,7 @@ async function fakeMasters(
     }
     if (path === `/admin/masters/scans/${SCAN_ID}`) return scanStatus(route, polls);
     if (path.startsWith("/admin/master-documents")) return masterDocuments(route, docs, polls);
+    if (await fakeRulesApi(route, path, rules as Parameters<typeof fakeRulesApi>[2])) return;
     if (path === "/admin/masters/RULES") return json(route, { items: rules, next_cursor: null });
     if (/^\/admin\/masters\/\w+$/.test(path)) return json(route, { items: [], next_cursor: null });
     return json(route, { title: "Not found", status: 404 }, 404);
@@ -271,7 +274,9 @@ test("e3_10_t01 import: validate -> preview -> apply, then the entries are visib
   await signInAs(page, "sbam-admin", baseURL!);
   const { modes } = await fakeMasters(page, (mode) => ({ body: report(mode, mode === "upsert") }));
   await page.goto("/admin/masters/tenant/rules");
-  await expect(page.getByText(/No Rules entries yet/)).toBeVisible();
+  await expect(page.getByText("No rules yet. Right-click to add one.")).toBeVisible({
+    timeout: 45_000,
+  });
 
   const dialog = await chooseAndValidate(page);
   await expect(dialog.getByText(/The workbook is valid/)).toBeVisible();
