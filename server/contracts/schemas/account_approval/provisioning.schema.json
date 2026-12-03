@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:account_approval/provisioning:0.1.0",
+  "$defs": {
+    "ProvisioningState": {
+      "enum": [
+        "AWAITING_ACCEPTANCE",
+        "PENDING",
+        "PREPARED",
+        "ACTIVE",
+        "COMPLETE",
+        "FAILED"
+      ],
+      "title": "ProvisioningState",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "operation_id": {
+      "format": "uuid",
+      "title": "Operation Id",
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/ProvisioningState"
+    }
+  },
+  "required": [
+    "operation_id",
+    "state"
+  ],
+  "title": "AccountProvisioning",
+  "type": "object"
+}

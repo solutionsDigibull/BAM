@@ -77,8 +77,36 @@ One set per night, id `YYYYMMDDTHHMMSSZ` (UTC):
 
 ## Monthly restore drill
 
-Built with the second part of E16.5: `scripts/restore-drill.sh` and `python -m sbam_api.artifacts.verify`. Until then, restore by hand from the latest set:
-1. `restic restore`;
-2. `pg_restore` each dump into a fresh Postgres;
-3. untar the volumes into fresh volumes;
-4. start the stack.
+Run `scripts/restore-drill.sh` on a clean, isolated VM with the backup credentials, release digests
+and checkout for the release being recovered. Set `DRILL_FORBIDDEN_HOSTS` to the production endpoints
+that must be unreachable. The script refuses existing SBAM database volumes and reachable forbidden
+endpoints before restoring anything.
+
+`SMOKE_URLS` is required: supply space-separated application readiness or functional smoke URLs on
+the drill VM. An empty list aborts before Docker activity. HTTPS uses the system trust store; for an
+internal CA, set `SMOKE_CACERT` to its readable, nonempty PEM CA bundle. This is separate from
+`BACKUP_CACERT`, which authenticates the backup server. User curl configuration is ignored; use
+`SMOKE_CACERT` for a private CA. A missing CA file aborts before restore;
+an untrusted certificate, HTTP failure or curl error fails the smoke check, including a transport
+error after HTTP 200 headers arrived. Do not put credentials in smoke URLs.
+
+```bash
+SMOKE_URLS='https://drill.internal/health/ready' \
+SMOKE_CACERT=/etc/sbam/drill-ca.pem \
+DRILL_FORBIDDEN_HOSTS='production.internal:443' \
+  scripts/restore-drill.sh --env-file /etc/sbam/drill.env --release release.env \
+  --bundle /opt/sbam/recovery-checkout --set 20261026T023000Z \
+  --failure-at 2026-10-26T20:30:00Z
+```
+
+Use an eligible backup whose finish time is at or before the simulated failure. RPO is failure time
+minus backup finish time, so a backup ending after the failure produces a negative RPO and a failed
+verdict. A pass requires RPO from zero through 24 hours, RTO from zero through eight hours, successful
+artifact verification and direct HTTP 2xx smoke responses. A redirect alone does not prove the
+application is ready; configure the final HTTPS readiness URL. Select another set explicitly
+if `latest` is ineligible. The JSON report records the measured windows and matching verdict flags.
+
+The drill verifies the manifest, restores all five databases and both archives, starts the mock-LLM
+dev overlay, and rechecks frozen and all artifact hashes through `python -m sbam_api.artifacts.verify`.
+Keep the report and review the actual application behavior. Individual dump/archive hashes do not
+prove a common point-in-time boundary across databases and file storage.

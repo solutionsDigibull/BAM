@@ -124,6 +124,9 @@ class CurrentUser:
     display_name: str | None = None
     session_id: str | None = None  # Keycloak `sid`: a new value means a new login
     client_id: str | None = None  # `azp`: the Keycloak client the token was issued to
+    acr: str | None = None  # signed authentication context; only known realm values are assurance
+    auth_time: int | None = None  # active authentication time, independent of access-token `iat`
+    email_verified: bool = False
 
     def context(self, project_id: uuid.UUID | None = None) -> TenantContext:
         """For the tenant-scoped repository (#36). Only call on tenant routes."""
@@ -146,6 +149,13 @@ def _tenant(claims: dict[str, Any]) -> uuid.UUID | None:
 def _text(value: Any, limit: int = 254) -> str | None:
     """A short claim string (RFC 5321 caps an address at 254), else None."""
     return value if isinstance(value, str) and 0 < len(value) <= limit else None
+
+
+def _auth_time(value: Any) -> int | None:
+    # bool is an int subclass; strings/floats are not signed integer authentication timestamps.
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**63:
+        return value
+    return None
 
 
 class TokenVerifier:
@@ -197,6 +207,9 @@ class TokenVerifier:
             display_name=_text(claims.get("name")) or _text(claims.get("preferred_username")),
             session_id=_text(claims.get("sid"), 64),
             client_id=_text(claims.get("azp"), 255),
+            acr=_text(claims.get("acr"), 64),
+            auth_time=_auth_time(claims.get("auth_time")),
+            email_verified=claims.get("email_verified") is True,
         )
 
 
