@@ -1,7 +1,7 @@
 """Template channels: an alias namespace for builds of one runtime digest (ADR 0053, decision 6).
 
 Kept out of `sandbox.py` on purpose: the in-VM runner imports that module, so its bytes are part of
-the template build hash (`scripts/sandbox_template_hash.py`). A channel is host-side only, and adding
+the template build hash (`scripts/sandbox_template_hash.py`). A channel is host-side only, so adding
 it must not force every template to be rebuilt.
 """
 
