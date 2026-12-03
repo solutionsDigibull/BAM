@@ -44,17 +44,23 @@ Two secrets exist only on this server, in `/etc/sbam/secrets/` (root, 0400): `ba
 
 ## Offsite / independent copy: options (decision needed)
 
-Data now: ~20 MB per set (dedup makes nightly growth small) plus an 8 GiB vault image that compresses to ~230 MB. Plan for **≤ 5 GB** for months, ≤ 20 GB for a year on current volumes.
+**What exists in OCI (read-only `oci` CLI on this host, region ap-mumbai-1, 2026-12-04):** one running instance `bam-edge` (`VM.Standard.E2.1.Micro`, 1 OCPU, 1 GB, 50 GB boot volume), no block volumes, no buckets, 1 VCN, month-to-date cost 0.
+Always Free limits ([Oracle's reference](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm)): 200 GB of block storage shared with boot volumes (so ~150 GB is unused), 20 GiB of Object Storage (an older page lists 10 GB tiers: check the console), Ampere A1 up to 4 OCPU / 24 GB in total, and a second Micro.
+Always Free compute can be reclaimed when idle; confirm the account's policy before relying on a VM that does little else.
 
-| Option | Independence | Cost | Security | Recovery | Notes |
+Data now: ~20 MB per set (dedup keeps nightly growth small) plus an 8 GiB vault image that compresses to ~230 MB. Plan for ≤ 5 GB for months, ≤ 20 GB for a year at current volumes.
+
+| Option | Independent of this server? | Cost | Security | Recovery | Verdict |
 |---|---|---|---|---|---|
-| A. Second physical disk / USB drive on this server | none against fire, theft, power surge, root compromise; survives NVMe failure | hardware only | restic-encrypted; physically exposed | fast | cheapest; **not DR** |
-| B. The owner's laptop (`archlinux`, on the tailnet) as a second rest-server or `restic -r sftp:` | separate machine, probably separate place | none | encrypted client-side; depends on laptop being on | slow, ad hoc | capacity and uptime unknown; good as a stopgap |
-| C. OCI Object Storage through restic's S3 backend | separate provider/site | **free within [20 GiB Always Free Object Storage](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm)** (an older page lists 10 GB tiers; check the console) | client-side encryption; a key that can put but not delete; bucket retention rules for immutability | download over the internet | restic speaks S3; BAM's runbook already names S3 as the later option |
-| D. rest-server (the E16 design, `compose.backup-host.yaml`) on a free OCI VM with an [Always Free block volume (200 GB total, shared with boot volumes)](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm), reached over the existing WireGuard | separate provider/site, **append-only preserved** | free within limits | same tooling and threat model as today; private mesh only | fast over WireGuard | needs an OCI VM; the existing ingress VM (public 137.23.52.171) could host it but I cannot see its shape or disk from here; free-tier instances can be reclaimed if idle, so verify the account's policy |
+| A. Second disk / USB on this server | no (same chassis, power, host root) | hardware | restic-encrypted | fast | **not DR**; protects only against NVMe failure |
+| B. The owner's laptop (`archlinux`, tailnet) as another rest-server | yes, probably another place | none | client-side encrypted; depends on the laptop being on | ad hoc | stopgap |
+| C. OCI Object Storage via restic's S3 backend (new bucket, ap-mumbai-1) | yes (different provider, host and building) | free within 20 GiB | client-side encryption; **IAM user with create/read but no delete**, bucket retention rule for immutability; restic `prune` then needs a separate credential or lifecycle rules | internet download; nothing to operate | simplest to run, no VM; prune/immutability design needs care |
+| D. rest-server (the E16 design: `compose.backup-host.yaml`) on a **new** private Ampere A1 VM with a ≤150 GB free block volume, no public IP, reached over WireGuard | yes | free within limits | same append-only model as today; no internet exposure | fast over WireGuard | identical tooling and drill; needs a new VM, a WireGuard peer on the hub (`bam-edge`) and the reclaim policy check |
+| E. A volume on `bam-edge` itself | partly (a different site), but it is the **internet-facing** host | free | puts backups on the most exposed machine | fast | not recommended |
 
-**Recommendation:** D if an OCI VM with a few GB of block volume is available (identical tooling, append-only, nothing new to learn), otherwise C (no VM to run). B as an immediate stopgap. Whatever is chosen: a *second* restic repository
-configured the way `backup.sh` already supports (`BACKUP_HOST`/`BACKUP_USER`), run after the local one, and a restore proof from it (`verify-restore.sh` with that env). Owner-side needs: an OCI VM or bucket and credentials, and the offline copy of the restic key.
+**Recommendation: C if you want the least to operate, D if you want the same tooling and append-only guarantee as the local repository.** Both are free at this size. Either way: a second restic repository run after the local one
+(`backup.sh` already takes `BACKUP_HOST`/`BACKUP_USER`; S3 needs a small wrapper because `backup.sh` is written for rest-server), a restore proof from it, and an offline copy of the restic key.
+**Owner-side:** approve creating the OCI resource (bucket + IAM user, or a VM + volume) and its credentials; I did not create anything in OCI.
 
 ## Operations
 
