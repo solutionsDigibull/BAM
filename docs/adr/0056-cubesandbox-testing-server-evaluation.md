@@ -16,7 +16,7 @@ measured it says so. **Tier** means: **T** needed for the shared testing server,
 |---|---|---|
 | A sandbox's egress is visible and attributable per run | 4 flows of one probing VM came back with the right verdicts; a clean VM came back as an empty 200 | `egress_service.py`, `egress_live.py` run |
 | E13.1 host acceptance passes with that evidence | 8 passed (T01–T04, T06–T09; T05 is a manual network check) | `test_e13_1_cubesandbox_host.py` |
-| Gateway policy and isolation hold on the live host | 37/37 checks | `security_check.py` |
+| Gateway policy and isolation hold on the live host | 36/36 checks | `security_check.py` |
 | Admission capacity is 8 one-vCPU/1 GiB sandboxes | `cubemastercli listinventory`: CPU 8, memory 8642 MB; the 9th create was refused `no more resource` | `loadtest.py ramp` |
 | Nested KVM costs about 6 % CPU for this workload | 40 M loop steps: 4.8 s in the runtime container on the host, 5.1 s in a microVM | `loadtest.py ramp` baseline |
 | Guest restart recovers in 37 s | `systemctl restart cubesandbox-guest` to healthy CubeAPI and egress service | measured by hand |

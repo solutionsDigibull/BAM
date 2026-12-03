@@ -55,7 +55,7 @@ Hosted BAM's non-sandbox features are up before CubeSandbox; testing runs fail w
 
 1. `scripts/cubesandbox-host.sh status`; `systemctl is-active cubesandbox-guest cubesandbox-gateway cubesandbox-egress`.
 2. Evidence service up: `curl -H "Authorization: Bearer $(cat $CUBE_HOST_ROOT/secrets/egress-reader.token)" http://172.20.3.1:23090/healthz` → `up`.
-3. `compose/sandbox-host/dev_smoke.py` from a laptop, then `compose/sandbox-host/security_check.py` on the host (37 checks), then the E13.1 suite
+3. `compose/sandbox-host/dev_smoke.py` from a laptop, then `compose/sandbox-host/security_check.py` on the host (36 checks), then the E13.1 suite
    (command in the local-host runbook).
 4. A VM started before the evidence service was up gets a 409 evidence answer; that is correct, start a new one.
 5. If anything is wrong: `ops/cubesandbox/install.sh --rollback` for the programs, `scripts/cubesandbox-host.sh rollback` for the template.

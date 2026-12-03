@@ -18,10 +18,11 @@ REPO="$(cd "$HERE/../.." && pwd)"
 ROOT=/opt/digibull/cubesandbox
 UNITDIR=/etc/systemd/system
 ENVFILE=/etc/digibull/cubesandbox.env
-PROGRAMS=(cube_gateway.py cube_keys.py egress_service.py dev_smoke.py loadtest.py security_check.py)
+PROGRAMS=(cube_gateway.py cube_keys.py egress_service.py dev_smoke.py loadtest.py security_check.py canary.py)
 SERVICES=(cubesandbox-gateway.service cubesandbox-egress.service)
 UNITS=(cubesandbox-guest.service cubesandbox-gateway.service cubesandbox-egress.service cubesandbox-host.service
-       cubesandbox-host.timer cubesandbox-reconcile.service cubesandbox-reconcile.timer)
+       cubesandbox-host.timer cubesandbox-reconcile.service cubesandbox-reconcile.timer cubesandbox-canary.service
+       cubesandbox-canary.timer)
 KEEP=5
 
 die() { echo "install: $*" >&2; exit 1; }
@@ -87,6 +88,7 @@ was="$(current_id)"
 if [ "$was" != "$id" ] || [ "$changed" -eq 1 ]; then
   activate "$id"
   systemctl enable "${UNITS[@]}" >/dev/null 2>&1 || true
+  systemctl start cubesandbox-host.timer cubesandbox-reconcile.timer cubesandbox-canary.timer
   restart_services
   echo "active release: $(current_id) (was ${was:-none})"
 else

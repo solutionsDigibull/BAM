@@ -1,0 +1,14 @@
+[Unit]
+Description=CubeSandbox end-to-end canary (probing sandbox + egress evidence)
+After=cubesandbox-gateway.service cubesandbox-egress.service
+
+[Service]
+Type=oneshot
+User=admin
+EnvironmentFile=/etc/digibull/cubesandbox.env
+Environment=CUBE_GW=http://172.20.3.1:23000 CUBE_HOST_IP=172.20.3.1 CUBE_GW_PROXY_PORT=23080
+Environment=EGRESS_URL=http://172.20.3.1:23090
+Environment=CUBE_TOKEN_FILE=/srv/data/cubesandbox/secrets/canary.token
+Environment=EGRESS_TOKEN_FILE=/srv/data/cubesandbox/secrets/egress-reader.token
+ExecStart=/bin/sh -c 'CUBE_TEMPLATE_ALIAS=$(sed -n "s/^ALIAS=//p" /srv/data/cubesandbox/state/template.env) exec /home/admin/BAM/server/.venv/bin/python -W ignore /opt/digibull/cubesandbox/current/canary.py'
+NoNewPrivileges=true
