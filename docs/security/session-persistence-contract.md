@@ -125,6 +125,10 @@ Changing approval.session_id to an app lease ID would break its immutable IdP-se
 and canonical digest. Any future stored app-lease reference requires a separate additive field,
 versioned canonical contract, compatibility and D3 review; this story does not add one.
 
+Verify approval proof under the intent lock against the exact locked intent/revision, canonical
+payload, key generation and current attempt state. Never consume using a precomputed "OTP valid"
+boolean from before a lock wait; helper verification, attempt charge and consume stay atomic.
+
 Initiating approval mailbox proof and recipient invitation proof remain independent. Accepted
 async work need not keep its original browser session active forever, but must revalidate current
 initiating authority at each privileged publication. Confirm-time session freshness is distinct
