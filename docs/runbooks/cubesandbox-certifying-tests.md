@@ -29,7 +29,7 @@ and #129 stay open until a host owner records a run here.
    VM_BACKGROUND=1 VM_MEMORY_MB=4096 VM_CPUS=2 \
    EXTRA_FORWARDS="13000:3000 18080:18080 12088:12088 11443:443" ./run_vm.sh
    curl -s http://127.0.0.1:13000/health            # {"status":"ok",...}
-   ~/cubesandbox-host/g.sh "/usr/local/bin/cubemastercli tpl ls"   # sbam-rt-<56 hex> READY
+   ~/cubesandbox-host/g.sh "/usr/local/bin/cubemastercli tpl list"   # sbam-rt-<56 hex> READY
    ```
 
 2. Bring up the core stack from a checkout of the branch under test (Postgres is what the cases need):
