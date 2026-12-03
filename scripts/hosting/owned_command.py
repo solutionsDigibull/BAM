@@ -8,6 +8,7 @@ import subprocess
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 
 class CommandError(Exception):
@@ -16,19 +17,32 @@ class CommandError(Exception):
     def __init__(self, code: str, *, cleanup_complete: bool) -> None:
         super().__init__(code)
         self.cleanup_complete = cleanup_complete
+        self.containment_verified = False
 
 
 @dataclass(frozen=True)
 class CommandResult:
     stdout: bytes
     stderr: bytes
+    containment_verified: bool = False
 
 
 def _cleanup(child: subprocess.Popen[bytes], deadline: float) -> bool:
     # The leader is deliberately not reaped until group signalling completes: its PID
     # cannot be recycled as an unrelated process group while this owner signals it.
     try:
-        os.killpg(child.pid, signal.SIGKILL)
+        os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if os.getpgid(child.pid) != child.pid:
+            return False
+    except (OSError, ChildProcessError):
+        return False
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+        try:
+            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+        finally:
+            # Escalation still runs if the grace period itself is interrupted.
+            os.killpg(child.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
     except OSError:
@@ -50,6 +64,7 @@ def run_command(
     argv: tuple[str, ...],
     *,
     env: Mapping[str, str],
+    cwd: Path,
     deadline: float,
     cleanup_deadline: float,
     output_limit: int = 1024 * 1024,
@@ -67,6 +82,11 @@ def run_command(
         or len(argv) > 256
         or any(not isinstance(arg, str) or "\x00" in arg or len(arg) > 4096 for arg in argv)
         or not argv[0].startswith("/")
+        or not isinstance(cwd, Path)
+        or not cwd.is_absolute()
+        or str(cwd).startswith("//")
+        or ".." in cwd.parts
+        or not math.isfinite(now)
         or not isinstance(env, Mapping)
         or len(env) > 256
         or any(
@@ -80,7 +100,7 @@ def run_command(
             for key, value in env.items()
         )
         or any(
-            type(value) not in (int, float) or not math.isfinite(value)
+            type(value) not in (int, float) or (type(value) is float and not math.isfinite(value))
             for value in (deadline, cleanup_deadline)
         )
         or not now < deadline < cleanup_deadline <= now + 600
@@ -97,11 +117,13 @@ def run_command(
         child = subprocess.Popen(
             argv,
             env=dict(env),
+            cwd=cwd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
             close_fds=True,
+            shell=False,
         )
         for name, stream in (("stdout", child.stdout), ("stderr", child.stderr)):
             if stream is None:

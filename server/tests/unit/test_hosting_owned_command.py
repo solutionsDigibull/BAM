@@ -5,6 +5,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ def run(source: str, *, timeout: float = 3, **kwargs: Any) -> Any:
     return command.run_command(
         (sys.executable, "-c", source),
         env={"SYNTHETIC_ONLY": "yes"},
+        cwd=kwargs.pop("cwd", Path("/")),
         deadline=now + timeout,
         cleanup_deadline=now + timeout + 1,
         **kwargs,
@@ -31,6 +33,12 @@ def test_exec_t01_explicit_environment_and_capture() -> None:
     )
     assert result.stdout == b"out\n"
     assert result.stderr == b"err\n"
+    assert result.containment_verified is False
+
+
+def test_exec_t01_explicit_cwd(tmp_path: Path) -> None:
+    result = run("import os; print(os.getcwd())", cwd=tmp_path)
+    assert result.stdout.decode().strip() == str(tmp_path)
 
 
 def test_exec_t01_nonzero_redacted() -> None:
@@ -40,9 +48,21 @@ def test_exec_t01_nonzero_redacted() -> None:
     assert "synthetic-private" not in str(error.value)
 
 
-@pytest.mark.parametrize("field,value", [("deadline", float("nan")), ("output_limit", 0)])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("deadline", float("nan")),
+        ("deadline", float("inf")),
+        ("deadline", -1),
+        ("cleanup_deadline", float("nan")),
+        ("output_limit", 0),
+        ("cwd", Path("relative")),
+    ],
+)
 def test_exec_t01_bad_budget(field: str, value: Any) -> None:
-    params = dict(env={}, deadline=time.monotonic() + 1, cleanup_deadline=time.monotonic() + 2)
+    params = dict(
+        env={}, cwd=Path("/"), deadline=time.monotonic() + 1, cleanup_deadline=time.monotonic() + 2
+    )
     params[field] = value
     with pytest.raises(command.CommandError, match=r"^command_invalid_input$"):
         command.run_command((sys.executable, "-c", "pass"), **params)
@@ -52,7 +72,11 @@ def test_exec_t01_spawn_failure_redacted() -> None:
     now = time.monotonic()
     with pytest.raises(command.CommandError, match=r"^command_failed$") as error:
         command.run_command(
-            ("/nonexistent/synthetic-private",), env={}, deadline=now + 1, cleanup_deadline=now + 2
+            ("/nonexistent/synthetic-private",),
+            env={},
+            cwd=Path("/"),
+            deadline=now + 1,
+            cleanup_deadline=now + 2,
         )
     assert error.value.cleanup_complete
 
@@ -97,9 +121,40 @@ def test_exec_t03_descendant_does_not_keep_command_alive(tmp_path: Path) -> None
         assert stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
 
 
+def test_exec_t03_parent_exit_first_pipes_held(tmp_path: Path) -> None:
+    pidfile = tmp_path / "orphan.pid"
+    source = (
+        "import subprocess,sys,pathlib; "
+        "child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)']); "
+        f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))"
+    )
+    with pytest.raises(command.CommandError, match=r"^command_deadline$") as error:
+        run(source, timeout=0.3)
+    assert error.value.containment_verified is False
+    stat = Path(f"/proc/{int(pidfile.read_text())}/stat")
+    if stat.exists():
+        assert stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+
+
+def test_exec_t02_dual_stream_flood() -> None:
+    with pytest.raises(command.CommandError, match=r"^command_output_limit$") as error:
+        run(
+            "import os; " "[(os.write(1,b'x'*4096),os.write(2,b'y'*4096)) for _ in range(10000)]",
+            output_limit=8192,
+        )
+    assert error.value.cleanup_complete
+
+
 def test_exec_t04_interruption_cleans_owned_child(monkeypatch: pytest.MonkeyPatch) -> None:
-    def interrupt(*args: Any) -> None:
-        raise KeyboardInterrupt()
+    waitid = os.waitid
+    interrupted = False
+
+    def interrupt(*args: Any) -> Any:
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            raise KeyboardInterrupt()
+        return waitid(*args)
 
     monkeypatch.setattr(os, "waitid", interrupt)
     with pytest.raises(command.CommandError, match=r"^command_interrupted$") as error:
@@ -118,3 +173,28 @@ def test_exec_t04_uncertain_cleanup_not_success(monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(command.CommandError) as error:
         run("pass")
     assert error.value.cleanup_complete is False
+
+
+def test_exec_t04_cleanup_failure_preserves_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    cleanup = command._cleanup
+
+    def fail_after_cleanup(child: Any, deadline: float) -> bool:
+        assert cleanup(child, deadline)
+        raise OSError("synthetic-private")
+
+    monkeypatch.setattr(command, "_cleanup", fail_after_cleanup)
+    with pytest.raises(command.CommandError, match=r"^command_deadline$") as error:
+        run("import time;time.sleep(30)", timeout=0.15)
+    assert error.value.cleanup_complete is False
+
+
+def test_exec_t04_missing_child_ownership_never_signals(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(*args: Any) -> None:
+        raise ChildProcessError()
+
+    def forbidden(*args: Any) -> None:
+        pytest.fail("must not signal without owned child identity")
+
+    monkeypatch.setattr(os, "waitid", missing)
+    monkeypatch.setattr(os, "killpg", forbidden)
+    assert not command._cleanup(SimpleNamespace(pid=123), time.monotonic() + 1)
