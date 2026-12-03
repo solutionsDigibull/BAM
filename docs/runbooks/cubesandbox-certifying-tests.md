@@ -27,7 +27,7 @@ and #129 stay open until a host owner records a run here.
    ```bash
    cd ~/cubesandbox-host/CubeSandbox/dev-env
    VM_BACKGROUND=1 VM_MEMORY_MB=4096 VM_CPUS=2 \
-   EXTRA_FORWARDS="13000:3000 18080:18080 12088:12088 11443:443" ./run_vm.sh
+   EXTRA_FORWARDS="13000:3000 28080:80 12088:12088 11443:443" ./run_vm.sh  # CubeProxy listens on guest port 80; host 18080 is the BAM edge proxy
    curl -s http://127.0.0.1:13000/health            # {"status":"ok",...}
    ~/cubesandbox-host/g.sh "/usr/local/bin/cubemastercli tpl list"   # sbam-rt-<56 hex> READY
    ```
@@ -45,7 +45,7 @@ and #129 stay open until a host owner records a run here.
    ```bash
    cd server && \
    SANDBOX_MODE=CUBESANDBOX \
-   CUBE_API_URL=http://127.0.0.1:13000 CUBE_PROXY_NODE_IP=127.0.0.1 CUBE_PROXY_PORT_HTTP=18080 \
+   CUBE_API_URL=http://127.0.0.1:13000 CUBE_PROXY_NODE_IP=127.0.0.1 CUBE_PROXY_PORT_HTTP=28080 \
    CUBE_SANDBOX_DOMAIN=cube.app \
    SANDBOX_EGRESS_URL=<collector url> SANDBOX_EGRESS_TOKEN=<collector token> \
    SBAM_CUBE_RUNTIME_DIGEST=sha256:<64 hex> \

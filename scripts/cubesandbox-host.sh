@@ -23,12 +23,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${CUBE_BAM_ROOT:=$ROOT}"
 : "${CUBE_SSH_PORT:=10022}"
 : "${CUBE_API_PORT:=13000}"
-: "${CUBE_PROXY_PORT:=18080}"
+: "${CUBE_PROXY_PORT:=28080}"
 : "${CUBE_WEB_PORT:=12088}"
 : "${CUBE_TLS_PORT:=11443}"
 : "${CUBE_BIND_ADDR:=127.0.0.1}"
-: "${CUBE_VM_MEMORY_MB:=4096}"
-: "${CUBE_VM_CPUS:=2}"
+: "${CUBE_VM_MEMORY_MB:=8192}"
+: "${CUBE_VM_CPUS:=4}"
 : "${CUBE_GUEST_USER:=opencloudos}"
 : "${CUBE_GUEST_PASSWORD:=opencloudos}"   # dev-env default; used once, by bootstrap only
 : "${SKILL_RUNTIME_IMAGE:=skill-runtime:local}"
@@ -37,6 +37,8 @@ WORK="$CUBE_HOST_ROOT/.workdir"            # dev-env WORK_DIR: qcow2 disk, qemu.
 STATE="$CUBE_HOST_ROOT/state"              # host-side record: known_hosts, template.env
 KEY="$HOME/.ssh/cubesandbox_guest_ed25519"
 GUEST_BAM="/home/$CUBE_GUEST_USER/bam-template"
+# sudo in the guest resets PATH and drops /usr/local/bin, where the one-click install puts cubemastercli.
+GUEST_SUDO_PATH="PATH=/usr/local/bin:/usr/bin:/bin"
 ALIAS_PREFIX="sbam-rt-"
 SSH_OPTS=(-p "$CUBE_SSH_PORT" -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10
           -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$STATE/known_hosts")
@@ -51,6 +53,7 @@ guest_up() {
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF "$WORK"
 }
 ssh_ok()  { [ -r "$KEY" ] && ssh "${SSH_OPTS[@]}" "$CUBE_GUEST_USER@127.0.0.1" true 2>/dev/null; }
+ssh_port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$CUBE_SSH_PORT") 2>/dev/null; }
 api_ok()  { curl -fsS -m 5 "http://127.0.0.1:$CUBE_API_PORT/health" 2>/dev/null | grep -q '"status":"ok"'; }
 gssh()    { ssh "${SSH_OPTS[@]}" "$CUBE_GUEST_USER@127.0.0.1" "$@"; }
 
@@ -97,14 +100,13 @@ start() {
   [ -d "$CUBE_DEVENV_DIR" ] || die "dev-env not found at $CUBE_DEVENV_DIR"
   ls "$WORK"/*.qcow2 >/dev/null 2>&1 || die "no guest disk in $WORK: run create_vm.sh once (runbook, step 1)"
   # SSH is forwarded by run_vm.sh itself (SSH_PORT); EXTRA_FORWARDS takes only the CubeSandbox ports.
-  local extra="$CUBE_API_PORT:3000 $CUBE_PROXY_PORT:18080 $CUBE_WEB_PORT:12088 $CUBE_TLS_PORT:443"
+  local extra="$CUBE_API_PORT:3000 $CUBE_PROXY_PORT:80 $CUBE_WEB_PORT:12088 $CUBE_TLS_PORT:443"
   log "booting guest: ${CUBE_VM_CPUS} vCPU, ${CUBE_VM_MEMORY_MB} MB, forwards bound to $CUBE_BIND_ADDR"
   ( cd "$CUBE_DEVENV_DIR" && env WORK_DIR="$WORK" VM_BACKGROUND=1 VM_CPUS="$CUBE_VM_CPUS" \
       VM_MEMORY_MB="$CUBE_VM_MEMORY_MB" SSH_PORT="$CUBE_SSH_PORT" EXTRA_BIND="$CUBE_BIND_ADDR" \
       EXTRA_FORWARDS="$extra" ./run_vm.sh ) >/dev/null
-  wait_for 240 "guest ssh" ssh_ok
-  wait_for 240 "CubeAPI" api_ok
-  log "guest up, CubeAPI answering on 127.0.0.1:$CUBE_API_PORT"
+  wait_for 240 "guest sshd" ssh_port_open   # key auth comes later, with bootstrap
+  log "guest booted (CubeSandbox is installed and checked by install)"
 }
 
 stop() {
@@ -152,15 +154,17 @@ template() {
     log "copying the runtime image into the guest"
     docker save "$id" | gssh 'sudo docker load -q' >/dev/null
   fi
+  # A bare sha256 id is not a reliable FROM for the build: give the guest copy the same tag the host uses.
+  gssh "sudo docker tag $id $SKILL_RUNTIME_IMAGE"
   # 2. the repo subset sandbox-template.sh reads (the same paths the script tars), into the guest
   tar -C "$CUBE_BAM_ROOT" --exclude='__pycache__' --exclude='*.pyc' -cf - \
       scripts compose/docker/sandbox-template.Dockerfile compose/sandbox-runner/harness \
       server/contracts/sbam_contracts server/workers/sbam_workers \
-    | gssh "rm -rf '$GUEST_BAM' && mkdir -p '$GUEST_BAM' && tar -C '$GUEST_BAM' -xf -"
+    | gssh "sudo rm -rf '$GUEST_BAM' && mkdir -p '$GUEST_BAM' && tar -C '$GUEST_BAM' -xf -"
   # 3. the registry CubeMaster pulls from (the guest's own, loopback only)
   gssh 'sudo sh -c "docker inspect -f {{.State.Running}} sbam-registry 2>/dev/null | grep -q true || { docker rm -f sbam-registry >/dev/null 2>&1; docker run -d --name sbam-registry --restart=always -p 127.0.0.1:5000:5000 registry:2 >/dev/null; }"'
   # 4. build and register in the guest; sandbox-template.sh is idempotent and moves the alias only on success
-  gssh "sudo sh -c 'cd $GUEST_BAM && SKILL_RUNTIME_IMAGE=$id scripts/sandbox-template.sh --runtime-image $id'" \
+  gssh "sudo env $GUEST_SUDO_PATH sh -c 'cd $GUEST_BAM && SKILL_RUNTIME_IMAGE=$SKILL_RUNTIME_IMAGE bash scripts/sandbox-template.sh --runtime-image $SKILL_RUNTIME_IMAGE'" \
     || die "sandbox-template.sh failed in the guest; the alias was not moved"
   mkdir -p "$STATE"
   printf 'ALIAS=%s\nBUILD_HASH=%s\n' "$alias" "$want" > "$STATE/template.env"
@@ -172,7 +176,7 @@ template_current() { # runtime image id, build hash
   local alias; alias="$(alias_for "$1")"
   [ -r "$STATE/template.env" ] || return 1
   grep -qxF "ALIAS=$alias" "$STATE/template.env" && grep -qxF "BUILD_HASH=$2" "$STATE/template.env" || return 1
-  gssh "sudo cubemastercli tpl list 2>/dev/null" | awk -v a="$alias" '$2==a && $3=="READY" {f=1} END {exit !f}'
+  gssh "sudo env $GUEST_SUDO_PATH cubemastercli tpl list 2>/dev/null" | awk -v a="$alias" '$2==a && $3=="READY" {f=1} END {exit !f}'
 }
 
 status() {

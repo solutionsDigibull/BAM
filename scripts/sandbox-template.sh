@@ -80,12 +80,17 @@ echo "sandbox-template: ${DECISION#build: } -> building"
 BUILD_ARGS=(--build-arg "RUNTIME_IMAGE=$RUNTIME_IMAGE" --build-arg "RUNTIME_DIGEST=$DIGEST"
             --build-arg "TEMPLATE_HASH=$WANT")
 [ -n "$CUBE_BASE_IMAGE" ] && BUILD_ARGS+=(--build-arg "CUBE_BASE_IMAGE=$CUBE_BASE_IMAGE")
+# The context is extracted to a directory first: a tar piped to `docker build -` fails when an entry's parent
+# directory is not in the stream (compose/sandbox-runner is not listed, so harness/ cannot be created).
+CTX="$(mktemp -d)"
+trap 'rm -rf "$CTX"' EXIT
 tar -C "$ROOT" --exclude='__pycache__' --exclude='*.pyc' -cf - \
     compose/docker/sandbox-template.Dockerfile \
     compose/sandbox-runner/harness \
     server/contracts/sbam_contracts \
     server/workers/sbam_workers \
-  | docker build -q -f compose/docker/sandbox-template.Dockerfile "${BUILD_ARGS[@]}" -t "$IMAGE" - >/dev/null
+  | tar -C "$CTX" -xf -
+docker build -q -f "$CTX/compose/docker/sandbox-template.Dockerfile" "${BUILD_ARGS[@]}" -t "$IMAGE" "$CTX" >/dev/null
 docker push -q "$IMAGE" >/dev/null
 
 # `http://` makes CubeMaster pull from a plain-HTTP registry (the host's own, on loopback).
