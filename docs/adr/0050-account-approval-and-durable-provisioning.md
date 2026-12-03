@@ -127,8 +127,9 @@ before enabling it; these component tests alone are not account-creation complet
 Tenant invitation command and executor publication transactions acquire the tenant row before
 an operation row (#1394). The executor repeats this ordering after any rollback, re-reads the
 owned fence/state, and samples the clock after blocking tenant and operation acquisition. Source
-acceptance is read after tenant acquisition, preventing a cached pre-wait acceptance from
-authorizing provider preparation after revocation. Its
+acceptance and the scoped operation checkpoint are refreshed after tenant acquisition. A cached
+pre-wait PENDING/accepted snapshot must not skip a prepared mirror check or authorize a provider
+call after revocation. Its
 existing final flush/deadline check still controls commit. Provider RPCs occur only after the
 claim session closes; no tenant or operation lock crosses a provider call.
 

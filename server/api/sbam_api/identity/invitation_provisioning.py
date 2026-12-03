@@ -37,6 +37,16 @@ class ExecutionRefusedError(Exception):
 
 def _source(session: Session, ctx: TenantContext, row: ProvisioningOperation) -> ProvisioningTarget:
     tenant = session.get(Tenant, ctx.tenant_id, with_for_update=True)
+    # The initial scoped peek can predate a lock wait. Refresh its checkpoint before
+    # deciding whether this stage must validate an already prepared local mirror.
+    current = session.scalar(
+        ProvisioningRepository(session, ctx)
+        ._scoped()
+        .where(ProvisioningOperation.id == row.id)
+        .execution_options(populate_existing=True)
+    )
+    if current is None:
+        raise ExecutionRefusedError()
     invitation = InvitationRepository(session, ctx).get(row.source_id)
     try:
         body = InvitationCreate.model_validate(row.request_snapshot)

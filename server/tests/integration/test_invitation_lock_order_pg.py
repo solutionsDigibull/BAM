@@ -1,6 +1,7 @@
 """LOCK: ordered real PostgreSQL locks, not a Python-barrier deadlock (#1394)."""
 
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -10,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 from invitation_execution import NOW, World
-from sbam_api.identity.models import Tenant
+from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.repository import UserRepository
 from sqlalchemy import Engine, event, text
@@ -21,6 +22,46 @@ from .test_1375_identity_schema_db import _stack_up as _stack_up
 from .test_1375_identity_schema_db import database as database
 
 pytestmark = pytest.mark.integration
+
+
+def _tenant_wait_hook(
+    prefix: str,
+    arrived: Event,
+    pids: list[int],
+    *,
+    enabled: Event | None = None,
+    requested: Event | None = None,
+) -> Callable[..., None]:
+    def before_sql(_connection: Any, cursor: Any, statement: str, *_args: Any) -> None:
+        if (
+            current_thread().name.startswith(prefix)
+            and (enabled is None or enabled.is_set())
+            and "FROM sbam.tenants" in statement
+            and "FOR UPDATE" in statement
+        ):
+            cursor.execute("SET LOCAL lock_timeout = '4s'")
+            pids.append(cursor.connection.info.backend_pid)
+            arrived.set()
+            if requested is not None:
+                # Both SQL requests must reach PostgreSQL; never wait for caller completion.
+                assert requested.wait(5), "caller did not request operation"
+
+    return before_sql
+
+
+def _wait_for_lock(session: Session, pid: int) -> None:
+    limit = time.monotonic() + 3
+    while time.monotonic() < limit:
+        if (
+            session.scalar(
+                text("SELECT wait_event_type FROM pg_stat_activity WHERE pid=:pid"), {"pid": pid}
+            )
+            == "Lock"
+        ):
+            return
+        session.execute(text("SELECT pg_stat_clear_snapshot()"))
+        time.sleep(0.01)
+    raise AssertionError("worker did not reach PostgreSQL lock wait")
 
 
 @pytest.mark.parametrize("outcome", ["active", "expired", "replaced"])
@@ -38,25 +79,13 @@ def test_lock_t01_t02_tenant_first_caller_and_post_provider_publication(
 
     world.after = after_provider
 
-    def before_sql(
-        connection: Any,
-        cursor: Any,
-        statement: str,
-        parameters: Any,
-        context: Any,
-        executemany: bool,
-    ) -> None:
-        if (
-            current_thread().name.startswith("lock-worker")
-            and provider_entered.is_set()
-            and "FROM sbam.tenants" in statement
-            and "FOR UPDATE" in statement
-        ):
-            cursor.execute("SET LOCAL lock_timeout = '4s'")
-            worker_pid.append(cursor.connection.info.backend_pid)
-            worker_arrived.set()
-            # Announce the competing SQL request, never wait for its completion here.
-            assert caller_requested.wait(5), "caller did not request operation"
+    before_sql = _tenant_wait_hook(
+        "lock-worker",
+        worker_arrived,
+        worker_pid,
+        enabled=provider_entered,
+        requested=caller_requested,
+    )
 
     def caller() -> None:
         assert provider_entered.wait(5)
@@ -69,20 +98,7 @@ def test_lock_t01_t02_tenant_first_caller_and_post_provider_publication(
             row = session.get(ProvisioningOperation, world.operation, with_for_update=True)
             assert row is not None
             # Prove the worker actually waits on a database lock before the caller releases it.
-            limit = time.monotonic() + 3
-            while time.monotonic() < limit:
-                if (
-                    session.scalar(
-                        text("SELECT wait_event_type FROM pg_stat_activity WHERE pid=:pid"),
-                        {"pid": worker_pid[0]},
-                    )
-                    == "Lock"
-                ):
-                    break
-                session.execute(text("SELECT pg_stat_clear_snapshot()"))
-                time.sleep(0.01)
-            else:
-                raise AssertionError("worker did not reach PostgreSQL lock wait")
+            _wait_for_lock(session, worker_pid[0])
             if outcome == "expired":
                 world.now = NOW + timedelta(minutes=3)
             elif outcome == "replaced":
@@ -172,9 +188,11 @@ def test_lock_t03_integrity_retry_reacquires_tenant_after_rollback(
         event.remove(database, "checkin", world.checkin)
 
 
-def test_lock_t04_preclaim_source_is_read_after_blocking_tenant_lock(
+@pytest.mark.parametrize("change", ["revoked", "prepared_deactivated"])
+def test_lock_t04_t05_preclaim_source_and_state_follow_blocking_tenant_lock(
     database: Engine,
     tmp_path: Path,
+    change: str,
 ) -> None:
     from sbam_api.invitations.models import Invitation
 
@@ -182,22 +200,7 @@ def test_lock_t04_preclaim_source_is_read_after_blocking_tenant_lock(
     arrived = Event()
     worker_pid: list[int] = []
 
-    def before_sql(
-        connection: Any,
-        cursor: Any,
-        statement: str,
-        parameters: Any,
-        context: Any,
-        executemany: bool,
-    ) -> None:
-        if (
-            current_thread().name.startswith("preclaim-worker")
-            and "FROM sbam.tenants" in statement
-            and "FOR UPDATE" in statement
-        ):
-            cursor.execute("SET LOCAL lock_timeout = '4s'")
-            worker_pid.append(cursor.connection.info.backend_pid)
-            arrived.set()
+    before_sql = _tenant_wait_hook("preclaim-worker", arrived, worker_pid)
 
     event.listen(database, "before_cursor_execute", before_sql)
     try:
@@ -207,23 +210,25 @@ def test_lock_t04_preclaim_source_is_read_after_blocking_tenant_lock(
                 future = pool.submit(world.run)
                 try:
                     assert arrived.wait(5)
-                    limit = time.monotonic() + 3
-                    while time.monotonic() < limit:
-                        if (
-                            caller.scalar(
-                                text("SELECT wait_event_type FROM pg_stat_activity WHERE pid=:pid"),
-                                {"pid": worker_pid[0]},
-                            )
-                            == "Lock"
-                        ):
-                            break
-                        caller.execute(text("SELECT pg_stat_clear_snapshot()"))
-                        time.sleep(0.01)
+                    _wait_for_lock(caller, worker_pid[0])
+                    if change == "revoked":
+                        invitation = caller.get(Invitation, world.invitation)
+                        assert invitation is not None
+                        invitation.state = "REVOKED"
                     else:
-                        raise AssertionError("preclaim did not wait in PostgreSQL")
-                    invitation = caller.get(Invitation, world.invitation)
-                    assert invitation is not None
-                    invitation.state = "REVOKED"
+                        operation = caller.get(ProvisioningOperation, world.operation)
+                        assert operation is not None
+                        operation.state = operation.checkpoint = "PREPARED"
+                        operation.idp_subject = str(world.subject)
+                        UserRepository(caller, world.ctx).add(
+                            User(
+                                id=world.subject,
+                                keycloak_sub=str(world.subject),
+                                email="recipient@example.test",
+                                portal_roles=["sbam-fde"],
+                                status="DEACTIVATED",
+                            )
+                        )
                     caller.commit()
                     assert future.result(timeout=8) == "REFUSED"
                 finally:
