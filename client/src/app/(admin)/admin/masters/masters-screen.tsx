@@ -4,6 +4,7 @@
 
 import { DownloadOutlined, FileExcelOutlined, UploadOutlined } from "@ant-design/icons";
 import { useCustom, useInvalidate, useList } from "@refinedev/core";
+import { useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
 import type { ColDef } from "ag-grid-community";
 import Link from "next/link";
@@ -23,6 +24,7 @@ import { ImportWizard } from "./import-wizard";
 import { LoadSamplesButton } from "./load-samples";
 import { MasterGridPanel } from "./master-grid-panel";
 import { MastersNav } from "./masters-nav";
+import { RULES_WS } from "./rules-review-api";
 import { ruleOfOrg } from "./rules-tools";
 import { RulesWorkspace } from "./rules-workspace";
 import { ToolFactory } from "./tool-factory";
@@ -53,6 +55,7 @@ export function MastersScreen({
   const [downloadError, setDownloadError] = useState<ApiError | null>(null);
   const [importing, setImporting] = useState(false);
   const invalidate = useInvalidate();
+  const client = useQueryClient();
   const { result, query } = useCustom<MasterTypes, ApiError>({ url: LAYOUT_URL, method: "get" });
   const layout = result.data?.types ? result.data : undefined;
   const base = projectId ? `/admin/masters/projects/${projectId}` : "/admin/masters/tenant";
@@ -192,6 +195,8 @@ export function MastersScreen({
             message.success(`Imported: ${created} created, ${updated} updated`);
             for (const t of SCREEN_TYPES)
               void invalidate({ resource: entriesResource(t), invalidates: ["list"] });
+            // the Rules workspace reads /admin/rules (and its counts) through its own query family
+            void client.invalidateQueries({ queryKey: [RULES_WS] });
           }}
         />
       )}
