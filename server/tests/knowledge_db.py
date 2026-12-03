@@ -46,10 +46,9 @@ def derived(version: Any) -> dict[str, Derivative]:
 
 
 def knowledge_sessions(database: Path | None = None) -> sessionmaker[Session]:
-    """The tables of a knowledge build on SQLite. In memory by default: one connection, shared,
-    which is only safe while one thread uses it. `database` is a file instead, so that every
-    thread of a concurrent Temporal activity gets its own connection (as in
-    `workflows_db.workflow_sessions`).
+    """In-memory mode is only safe for serial callers (also the regression's unsafe control).
+    World always supplies a file: even one build has executor-backed heartbeat reads. Each
+    session then owns a connection, closed on return rather than retained until fixture GC.
     """
     if database is None:
         engine = make_engine(
@@ -57,7 +56,9 @@ def knowledge_sessions(database: Path | None = None) -> sessionmaker[Session]:
         )
     else:
         engine = make_engine(
-            f"sqlite:///{database}", connect_args={"check_same_thread": False, "timeout": 30}
+            f"sqlite:///{database}",
+            poolclass=pool.NullPool,
+            connect_args={"check_same_thread": False, "timeout": 30},
         )
     engine = engine.execution_options(schema_translate_map={"sbam": None})
     t = Tenant.metadata.tables
@@ -241,9 +242,12 @@ class Cognee(FakeCognee):
 
 class World:
     def __init__(self, root: Path, threaded: bool = False) -> None:
-        """`threaded`: for tests whose activities run on several threads at once (see above)."""
+        """The legacy threaded flag is accepted; polling needs isolation in all modes.
+        Separate Worlds sharing a storage root still get fresh databases, as in-memory mode did.
+        """
+        root.mkdir(parents=True, exist_ok=True)
         self.sessions: sessionmaker[Session] = knowledge_sessions(
-            root / "world.sqlite" if threaded else None
+            root / f"world-{uuid.uuid4().hex}.sqlite"
         )
         self.storage = LocalDiskBackend(root)
         self.cognee = Cognee()
