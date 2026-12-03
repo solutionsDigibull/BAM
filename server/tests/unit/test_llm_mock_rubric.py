@@ -169,3 +169,85 @@ def test_e13_6c_an_api_call_error_written_as_an_assertion_failure_is_still_infra
         'gradingResult: {pass: false, reason: "mock grader: rubric not met"}}]}}'
     )
     assert node(f'r.verdictsOf({unmet}, ["c1"])') == {"c1": False}
+
+
+def claim_job(tmp_path: Path) -> Path:
+    job = tmp_path / "job"
+    job.mkdir()
+    # Refused locally before any Promptfoo process or upstream request.
+    (job / "request.json").write_text(json.dumps({"alias": "not-allowed", "cases": []}))
+    (job / "READY").touch()
+    return job
+
+
+@pytest.mark.skipif(node_missing, reason="node is not installed")
+def test_claim_t02_real_cleanup_cannot_replay_finished_job(tmp_path: Path) -> None:
+    job = claim_job(tmp_path)
+    result = node(f"""await (async () => {{
+      const fs = await import("node:fs");
+      const job = {json.dumps(str(job))};
+      const first = r.take(job);
+      const consumed = !fs.existsSync(job + "/READY") && fs.existsSync(job + "/TAKEN");
+      fs.unlinkSync(job + "/DONE");
+      const afterDone = r.take(job);
+      fs.unlinkSync(job + "/TAKEN");
+      return {{first, consumed, afterDone, afterTaken: r.take(job)}};
+    }})()""")
+    assert result == {"first": True, "consumed": True, "afterDone": False, "afterTaken": False}
+
+
+@pytest.mark.skipif(node_missing, reason="node is not installed")
+def test_claim_t03_real_competing_claims_process_once(tmp_path: Path) -> None:
+    job = claim_job(tmp_path)
+    # Both workers reach rename AFTER their eligibility checks, then race the actual
+    # filesystem operation. No scheduling sleep or relaxed request count is involved.
+    worker = f"""
+      const {{ workerData, parentPort }} = require("node:worker_threads");
+      const fs = require("node:fs");
+      const rename = fs.renameSync;
+      const barrier = new Int32Array(workerData.barrier);
+      fs.renameSync = (...args) => {{
+        Atomics.add(barrier, 0, 1);
+        Atomics.notify(barrier, 0);
+        while (Atomics.load(barrier, 0) < 2) {{
+          if (Atomics.wait(barrier, 0, 1, 5000) === "timed-out") throw Error("claim barrier timed out");
+        }}
+        return rename(...args);
+      }};
+      require("node:module").syncBuiltinESMExports();
+      (async () => {{
+        const runner = await import({json.dumps(RUNNER.as_uri())});
+        parentPort.postMessage(runner.take(workerData.job));
+      }})().catch(error => {{ throw error; }});
+    """
+    results = node(f"""await (async () => {{
+      const {{ Worker }} = await import("node:worker_threads");
+      const barrier = new SharedArrayBuffer(4);
+      return await Promise.all([0, 1].map(() => new Promise((resolve, reject) => {{
+        const worker = new Worker({json.dumps(worker)}, {{eval: true, execArgv: [], workerData: {{
+          job: {json.dumps(str(job))}, barrier
+        }}}});
+        worker.once("message", resolve);
+        worker.once("error", reject);
+        worker.once("exit", code => {{ if (code !== 0) reject(Error("claim worker failed")); }});
+      }})));
+    }})()""")
+    assert sorted(results) == [False, True]
+    assert (job / "DONE").exists() and (job / "TAKEN").exists()
+    assert not (job / "READY").exists()
+
+
+@pytest.mark.skipif(node_missing, reason="node is not installed")
+@pytest.mark.parametrize("marker", ["TAKEN", "DONE"])
+def test_claim_t04_real_claimed_or_completed_job_is_not_requeued(
+    tmp_path: Path, marker: str
+) -> None:
+    job = claim_job(tmp_path)
+    (job / marker).touch()
+    assert node(f"r.take({json.dumps(str(job))})") is False
+    assert not (job / "result.json").exists()
+
+
+@pytest.mark.skipif(node_missing, reason="node is not installed")
+def test_claim_t03_real_removed_directory_is_skipped(tmp_path: Path) -> None:
+    assert node(f'r.take({json.dumps(str(tmp_path / "removed"))})') is False

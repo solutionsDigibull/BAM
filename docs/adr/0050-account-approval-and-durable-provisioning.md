@@ -136,3 +136,28 @@ Legacy subjects without invitation provisioning bindings keep their existing beh
 tenant/subject index supports this live lookup. The guard is a prerequisite for wiring the FDE
 executor, not proof that create/accept/worker flows or privileged approval are enabled. Privileged
 CREATE/PROMOTE consumers must enforce their separate approval and grant publication boundaries.
+
+## Tenant invitation transaction lock order
+
+Tenant invitation command and executor publication transactions acquire the tenant row before
+an operation row (#1394). The executor repeats this ordering after any rollback, re-reads the
+owned fence/state, and samples the clock after blocking tenant and operation acquisition. Source
+acceptance and the scoped operation checkpoint are refreshed after tenant acquisition. A cached
+pre-wait PENDING/accepted snapshot must not skip a prepared mirror check or authorize a provider
+call after revocation. Its
+existing final flush/deadline check still controls commit. Provider RPCs occur only after the
+claim session closes; no tenant or operation lock crosses a provider call.
+
+The ordered PostgreSQL barrier tests cover a tenant-first caller requesting the same operation,
+expiry while waiting for the tenant, a replaced fence, and tenant-lock reacquisition following
+an integrity rollback. The old executor ordering produces a PostgreSQL deadlock against that
+proposed caller; this is an integration proof, not a claim an enabled production route had
+already deadlocked. Future commands must use the same tenant-first protocol. Drain old consumers
+before enabling the coupled API/worker rollout so old operation-first transactions cannot mix
+with the new order. Internal operator/NULL-tenant approval needs its own explicit actor/scope
+locking protocol; a missing tenant is never a wildcard. This slice enables no route or worker.
+
+This follows PostgreSQL16's guidance to acquire locks in a consistent order. Read Committed
+uses statement snapshots, so authority/source reads must follow blocking lock acquisition.
+References: [explicit locking](https://www.postgresql.org/docs/16/explicit-locking.html),
+[transaction isolation](https://www.postgresql.org/docs/16/transaction-iso.html).
