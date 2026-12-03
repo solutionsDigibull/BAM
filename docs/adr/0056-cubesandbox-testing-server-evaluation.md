@@ -2,7 +2,7 @@
 
 - Status: Accepted for the testing server. Each decision says what staging and production would add.
 - Date: 2026-12-04
-- Related: [0023](0023-sandbox-adapter.md), [0052](0052-shared-cubesandbox-host-and-gateway.md),
+- Related: [0023](0023-sandbox-adapter.md), [0055](0055-shared-cubesandbox-host-and-gateway.md),
   [local-host runbook](../runbooks/cubesandbox-local-host.md), [reboot runbook](../runbooks/cubesandbox-reboot-recovery.md)
 
 Every number below was measured on this host (Intel i9-10900K, 20 threads, 64 GB; the CubeSandbox guest has 4 vCPU and

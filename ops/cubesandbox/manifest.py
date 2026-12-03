@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release manifest and compatibility check for the shared CubeSandbox host (ADR 0054).
+"""Release manifest and compatibility check for the shared CubeSandbox host (ADR 0057).
 
   manifest.py RELEASE_DIR [--host-root DIR] [--write]   print (or write RELEASE_DIR/release.json) and exit 1 on a break
 
