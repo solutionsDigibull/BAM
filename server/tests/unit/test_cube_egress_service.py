@@ -1,6 +1,6 @@
 """The shared host's egress evidence service: attribution, verdicts and the fail-closed answers.
 
-Packet lines below are real `tcpdump -nn -e -i any` output from the host's guest (one sandbox probing a
+Packet lines below follow real `tcpdump -nn -t -e -i any` output from the host's guest (one sandbox probing a
 refused address, an allow-listed address and a DNS resolver).
 """
 
@@ -9,6 +9,7 @@ import importlib.util
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -22,12 +23,18 @@ _spec.loader.exec_module(es)
 VM_A = "a" * 32
 VM_B = "b" * 32
 TAP = "192.168.0.2"
-VMM_A = f'{VM_A} --- 1 --- INFO --- <vmm> x.rs:1 -- cfg net: Some([NetConfig {{ tap: Some("{TAP}") }}])'
-VMM_B = f'{VM_B} --- 1 --- INFO --- <vmm> x.rs:1 -- cfg net: Some([NetConfig {{ tap: Some("{TAP}") }}])'
+VMM_A = (
+    f'{VM_A} --- 1 --- INFO --- <vmm> x.rs:1 -- cfg net: Some([NetConfig {{ tap: Some("{TAP}") }}])'
+)
+VMM_B = (
+    f'{VM_B} --- 1 --- INFO --- <vmm> x.rs:1 -- cfg net: Some([NetConfig {{ tap: Some("{TAP}") }}])'
+)
 
 
 def vm_sends(dst: str, dport: int, sport: int = 40100, tap: str = TAP, proto: str = "tcp") -> str:
-    rest = "Flags [S], seq 1, win 64240, length 0" if proto == "tcp" else "1234+ A? example.com. (29)"
+    rest = (
+        "Flags [S], seq 1, win 64240, length 0" if proto == "tcp" else "1234+ A? example.com. (29)"
+    )
     return (
         f"{tap} P   ifindex 4 20:90:6f:fc:fc:fc ethertype IPv4 (0x0800), length 80: "
         f"169.254.68.6.{sport} > {dst}.{dport}: {rest}"
@@ -57,7 +64,7 @@ class Clock:
         return self.t
 
 
-def make() -> tuple[object, Clock]:
+def make() -> tuple[Any, Clock]:
     clock = Clock()
     tr = es.Tracker(clock=clock)
     tr.streams(True, True)
@@ -65,16 +72,16 @@ def make() -> tuple[object, Clock]:
     return tr, clock
 
 
-def feed(tr: object, line: str, at: float) -> None:
+def feed(tr: Any, line: str, at: float) -> None:
     pkt = es.parse_packet(line)
     assert pkt is not None, line
-    tr.packet(pkt, at)  # type: ignore[attr-defined]
+    tr.packet(pkt, at)
 
 
-def verdicts(tr: object, vm: str, clock: Clock) -> dict[tuple[str, int], tuple[str, str]]:
+def verdicts(tr: Any, vm: str, clock: Clock) -> dict[tuple[str, int], tuple[str, str]]:
     clock.t += 5
-    tr.settle(clock.t)  # type: ignore[attr-defined]
-    status, events = tr.evidence(vm, clock.t)  # type: ignore[attr-defined]
+    tr.settle(clock.t)
+    status, events = tr.evidence(vm, clock.t)
     assert status == 200, events
     return {(e["dst_host"], e["dst_port"]): (e["verdict"], e["reason"]) for e in events}
 
@@ -186,7 +193,7 @@ def test_wg14_t10_an_unclaimed_tap_is_ignored() -> None:
 
 
 def test_wg14_t11_http_contract(tmp_path: Path) -> None:
-    tr, clock = make()
+    tr, _clock = make()
     tr.clock = __import__("time").time  # the server answers in real time
     tr.streams(False, False)
     tr.streams(True, True)
@@ -217,7 +224,7 @@ def test_wg14_unparseable_lines_are_ignored(line: str) -> None:
 
 
 def test_wg14_t12_inout_capture_labels_the_vm_direction_in() -> None:
-    """`tcpdump -Q inout` prints In for what P printed: the first live run missed every flow on this."""
+    """`tcpdump -Q inout` prints In where P was printed: the first live run missed every flow on it."""
     tr, clock = make()
     tr.vmm_line(VMM_A, clock.t)
     clock.t += 1

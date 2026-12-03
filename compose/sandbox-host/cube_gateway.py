@@ -417,7 +417,44 @@ class Gateway:
         self.max_live_shared = max_live_shared
 
 
+_COUNTS: dict[tuple[str, str], int] = {}
+_COUNTS_LOCK = threading.Lock()
+_STARTED = time.time()
+
+
+def render_metrics(gateway: Gateway, now: float) -> str:
+    """Prometheus text exposition: capacity, live sandboxes per owner and request counts by status class."""
+    rows = [r for r in gateway.ledger.live_rows() if r[2] > now]
+    per_owner: dict[str, int] = {}
+    for _sid, owner, _exp in rows:
+        per_owner[owner] = per_owner.get(owner, 0) + 1
+    out = [
+        "# HELP cube_gateway_up 1 while the gateway answers.",
+        "# TYPE cube_gateway_up gauge",
+        "cube_gateway_up 1",
+        "# TYPE cube_gateway_uptime_seconds gauge",
+        f"cube_gateway_uptime_seconds {now - _STARTED:.0f}",
+        "# TYPE cube_gateway_capacity_total gauge",
+        f"cube_gateway_capacity_total {gateway.max_live_total}",
+        "# TYPE cube_gateway_capacity_shared gauge",
+        f"cube_gateway_capacity_shared {gateway.max_live_shared if gateway.max_live_shared is not None else -1}",
+        "# TYPE cube_gateway_sandboxes_live gauge",
+        f"cube_gateway_sandboxes_live {len(rows)}",
+    ]
+    for owner, n in sorted(per_owner.items()):
+        out.append(f'cube_gateway_sandboxes_live_by_owner{{owner="{owner}"}} {n}')
+    out.append("# TYPE cube_gateway_requests_total counter")
+    with _COUNTS_LOCK:
+        for (plane, klass), n in sorted(_COUNTS.items()):
+            out.append(f'cube_gateway_requests_total{{plane="{plane}",status="{klass}"}} {n}')
+    return "\n".join(out) + "\n"
+
+
 def _log(principal: str, method: str, path: str, status: int, started: float) -> None:
+    with _COUNTS_LOCK:
+        plane = "data" if path.startswith("/data/") else "api"
+        key = (plane, f"{status // 100}xx")
+        _COUNTS[key] = _COUNTS.get(key, 0) + 1
     line = {
         "ts": round(time.time(), 3),
         "principal": principal,
@@ -496,6 +533,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_json(400, {"message": "malformed path"}, p.name, started)
         route = path[3:] if path.startswith("/v2/") else path  # /v2/sandboxes... follows the v1 policy
         now = time.time()
+        if route == "/metrics" and self.command == "GET" and p.role == "admin":
+            body = render_metrics(gw, now).encode()
+            return self._relay_buffered_raw(200, body, "text/plain; version=0.0.4", p.name, started)
         if route == "/sandboxes" and self.command == "POST":
             try:
                 obj = json.loads(body or b"{}")
@@ -581,6 +621,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
         resp = gw.api.request(self.command, self.path, self._fwd(None), body or None)
         return self._relay_stream(resp, p.name, started)
+
+    def _relay_buffered_raw(
+        self, status: int, body: bytes, ctype: str, who: str, started: float
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        _log(who, self.command, self.path, status, started)
 
     def _sanitize_network_update(self, body: bytes, p: Principal) -> bytes:
         try:

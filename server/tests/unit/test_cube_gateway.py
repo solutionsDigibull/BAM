@@ -597,3 +597,15 @@ def test_gw_a_new_token_works_without_a_restart(stack: Stack) -> None:
 def test_gw_a_corrupt_keys_file_keeps_the_last_good_set(stack: Stack) -> None:
     Path(stack.keys_path).write_text("{ not json")
     assert stack.api("GET", "/sandboxes", "alice")[0] == 200
+
+
+def test_gw_metrics_are_admin_only_and_count_live_sandboxes_and_requests(stack: Stack) -> None:
+    stack.create("alice")
+    stack.api("GET", "/sandboxes", None)  # a 401
+    assert stack.api("GET", "/metrics", "alice")[0] == 403
+    status, body = stack.api("GET", "/metrics", "root")
+    text = body.decode()
+    assert status == 200 and "cube_gateway_up 1" in text
+    assert 'cube_gateway_sandboxes_live_by_owner{owner="alice"} 1' in text
+    assert "cube_gateway_capacity_total 5" in text
+    assert 'cube_gateway_requests_total{plane="api",status="4xx"}' in text
