@@ -290,9 +290,10 @@ def test_boottx_t04_later_staging_does_not_change_pinned_activation() -> None:
     assert all(item.consumers.generation == GEN for item in fake.plans)
 
 
-def test_boottx_t02_delayed_lock_release_cannot_return_ready() -> None:
+@pytest.mark.parametrize("elapsed", [61, -1, float("nan"), float("inf")])
+def test_boottx_t02_invalid_lock_release_clock_cannot_return_ready(elapsed: float) -> None:
     fake = Fake()
-    fake.delay["unlock"] = 61
+    fake.delay["unlock"] = elapsed
     outcome = fake.run()
     assert outcome.state == "CLEANUP_REQUIRED" and outcome.error == "deadline_exceeded"
     assert outcome.cleanup_errors == ("final_deadline",) and outcome.publication_uncertain
