@@ -47,9 +47,7 @@ def release_plan(
         or environment not in {"dev", "staging", "prod"}
         or len(profiles) > 16
         or len(set(profiles)) != len(profiles)
-        or any(
-            re.fullmatch(r"[a-z][a-z0-9-]*", p) is None or p == "core" for p in profiles
-        )
+        or any(re.fullmatch(r"[a-z][a-z0-9-]*", p) is None or p == "core" for p in profiles)
         or not set(profiles) <= available_profiles
         or ("sandbox-local" in profiles and environment != "dev")
     ):
@@ -69,9 +67,7 @@ def release_plan(
             not separator
             or re.fullmatch(r"SBAM_[A-Z_]+_IMAGE", name) is None
             or name in images
-            or re.fullmatch(
-                r"(?:[a-z0-9.-]+:[0-9]+/)?[a-z0-9./_-]+@sha256:[0-9a-f]{64}", image
-            )
+            or re.fullmatch(r"(?:[a-z0-9.-]+:[0-9]+/)?[a-z0-9./_-]+@sha256:[0-9a-f]{64}", image)
             is None
             or image.endswith("sha256:" + "0" * 64)
         ):
@@ -112,9 +108,7 @@ class ConsumerPlan:
         object.__setattr__(self, "memory", MappingProxyType(dict(self.memory)))
 
 
-def selected(
-    model: dict[str, Any], profiles: tuple[str, ...]
-) -> dict[str, dict[str, Any]]:
+def selected(model: dict[str, Any], profiles: tuple[str, ...]) -> dict[str, dict[str, Any]]:
     services = object_map(object_map(model).get("services"))
     result = {}
     for name, raw in services.items():
@@ -155,9 +149,7 @@ def secret_bindings(service: dict[str, Any]) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(result))
 
 
-def reader_safety(
-    service: dict[str, Any], generation: Path, definitions: dict[str, Any]
-) -> None:
+def reader_safety(service: dict[str, Any], generation: Path, definitions: dict[str, Any]) -> None:
     if (
         service.get("privileged")
         or service.get("cap_add")
@@ -256,18 +248,16 @@ def consumer_plan(
         ):
             raise BootPolicyError("consumer_mounts_changed")
         groups = service.get("group_add", [])
-        if not isinstance(groups, list) or (
-            str(reader_gid) in {str(g) for g in groups}
-        ) != bool(bindings):
+        if not isinstance(groups, list) or (str(reader_gid) in {str(g) for g in groups}) != bool(
+            bindings
+        ):
             raise BootPolicyError("reader_group_mismatch")
         if not bindings:
             continue
         reader_safety(service, generation, object_map(resolved.get("volumes", {})))
         limit, swap = service.get("mem_limit"), service.get("memswap_limit")
         deploy_limit = object_map(
-            object_map(object_map(service.get("deploy", {})).get("resources", {})).get(
-                "limits", {}
-            )
+            object_map(object_map(service.get("deploy", {})).get("resources", {})).get("limits", {})
         ).get("memory")
         limit = deploy_limit if limit is None else limit
         if (
@@ -291,6 +281,4 @@ def consumer_plan(
                 or definition.get("environment")
             ):
                 raise BootPolicyError("unpinned_secret_mount")
-    return ConsumerPlan(
-        tuple(sorted(after)), tuple(sorted(memory)), images, memory, generation
-    )
+    return ConsumerPlan(tuple(sorted(after)), tuple(sorted(memory)), images, memory, generation)
