@@ -122,6 +122,21 @@ the legacy first-login auto-activation rule. This executor registers no route or
 acceptance/operation creation, activity discovery, login gating and end-to-end acceptance must land
 before enabling it; these component tests alone are not account-creation completion.
 
+## Operation-bound login guard
+
+The users mirror (#1386) looks up invitation creation bindings by verified tenant/subject before
+legacy insertion or INVITED autoactivation. A bound subject requires one creation binding with a
+durable ACTIVE/COMPLETE checkpoint and an existing ACTIVE local membership; an enabled provider
+account or valid signed token alone is insufficient. Missing/ambiguous/incomplete bindings deny
+login without creating or activating a mirror. A FAILED operation retains whether activation
+completed: setup-delivery failure after ACTIVE does not undo a valid membership, while FAILED
+PREPARED grants no access. Local deactivation and tenant mismatch checks remain authoritative.
+
+Legacy subjects without invitation provisioning bindings keep their existing behavior. A partial
+tenant/subject index supports this live lookup. The guard is a prerequisite for wiring the FDE
+executor, not proof that create/accept/worker flows or privileged approval are enabled. Privileged
+CREATE/PROMOTE consumers must enforce their separate approval and grant publication boundaries.
+
 ## Tenant invitation transaction lock order
 
 Tenant invitation command and executor publication transactions acquire the tenant row before

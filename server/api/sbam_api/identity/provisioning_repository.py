@@ -14,6 +14,19 @@ NEXT = {"PENDING": "PREPARED", "PREPARED": "ACTIVE", "ACTIVE": "COMPLETE"}
 class ProvisioningRepository(IdentityRepository[ProvisioningOperation]):
     model = ProvisioningOperation
 
+    def invitation_creations_for_subject(self, subject: str) -> list[ProvisioningOperation]:
+        """At most two scoped bindings: ambiguity denies login, never picks an arbitrary row."""
+        return list(
+            self.session.scalars(
+                self._scoped(include_deleted=True)
+                .where(
+                    ProvisioningOperation.source_kind == "INVITATION",
+                    ProvisioningOperation.idp_subject == subject,
+                )
+                .limit(2)
+            )
+        )
+
     def claim(
         self, now: datetime, owner: UUID, lease: timedelta, *, operation_id: UUID | None = None
     ) -> ProvisioningOperation | None:

@@ -52,6 +52,7 @@ from sbam_api.identity import repository
 from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.keycloak_admin import user_exists
 from sbam_api.identity.models import Tenant, User
+from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from sbam_api.identity.repository import UserRepository
 
 PORTAL_ROLES = (ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_FDE)
@@ -388,6 +389,20 @@ class SqlUserDirectory:
             if tenant.status != TenantStatus.ACTIVE:
                 raise tenant_suspended()
             row = repository.user_by_sub(session, user.keycloak_sub)
+            bindings = ProvisioningRepository(
+                session, user.context()
+            ).invitation_creations_for_subject(user.keycloak_sub)
+            if bindings and (
+                len(bindings) != 1
+                or bindings[0].checkpoint not in {"ACTIVE", "COMPLETE"}
+                or bindings[0].deleted_at is not None
+                or row is None
+                or row.tenant_id != tenant.id
+                or row.status != UserStatus.ACTIVE
+                or row.deleted_at is not None
+            ):
+                self._deny(user, "provisioning membership not active")
+                raise unauthenticated()
             created = False
             if row is None:
                 created = self._insert(session, user)

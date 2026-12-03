@@ -48,10 +48,9 @@ export function guard(baseURL: string | undefined): void {
 /** The real login: the portal's sign-in button, then Keycloak's identity-first pages. */
 export async function keycloakLogin(page: Page, portal: Portal, username: string, query = "") {
   await page.goto(`/login-${portal}${query}`);
-  // Both portals use the BuLLM login (#785). Since #1109 it asks for the username first and hands it to Keycloak
-  // as a login hint; its button is labelled "Sign in with Keycloak".
+  // The BuLLM form requires a username and passes it to Keycloak as a login hint.
   await page.getByLabel("Username or email").fill(username);
-  await page.getByRole("button", { name: "Sign in with Keycloak" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(/\/realms\/bullm\//);
   // Keycloak may show a username page first (identity-first) or username and password together.
   const password = page.locator("#password");

@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import pytest
+from keycloak_export import assert_subset
 
 from .conftest import REPO, port
 from .test_profiles import env_value
@@ -242,25 +243,3 @@ def test_e2_1_t03_realm_export_round_trip(tmp_path: Path) -> None:
 
 
 SEED_COMPOSE = (REPO / "compose/compose.override.yaml").read_text(encoding="utf-8")
-_IDENTITY = ("clientId", "name")
-
-
-def assert_subset(expected: Any, actual: Any, path: str) -> None:
-    """Every value in `expected` appears in `actual` (Keycloak adds ids and defaults on export)."""
-    if isinstance(expected, dict):
-        assert isinstance(actual, dict), path
-        for key, value in expected.items():
-            assert key in actual, f"{path}.{key} missing from export"
-            assert_subset(value, actual[key], f"{path}.{key}")
-    elif isinstance(expected, list):
-        assert isinstance(actual, list), path
-        for item in expected:
-            if isinstance(item, dict):
-                ident = next(k for k in _IDENTITY if k in item)
-                match = [a for a in actual if isinstance(a, dict) and a.get(ident) == item[ident]]
-                assert match, f"{path}: no {ident}={item[ident]} in export"
-                assert_subset(item, match[0], f"{path}[{item[ident]}]")
-            else:
-                assert item in actual, f"{path}: {item!r} missing from export"
-    else:
-        assert str(expected).lower() == str(actual).lower(), f"{path}: {expected!r} != {actual!r}"

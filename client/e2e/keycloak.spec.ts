@@ -91,7 +91,8 @@ test("e2_5 logout ends the Keycloak session too", async ({ page }) => {
   await page.waitForURL("**/projects");
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL("**/login-fde");
-  await page.getByRole("button", { name: "Sign in with Keycloak" }).click();
+  await page.getByLabel("Username or email").fill("fde-a2");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   // Without RP-initiated logout Keycloak would sign straight back in; it must ask again.
   await expect(page.locator("#username")).toBeVisible();
 });
@@ -136,7 +137,8 @@ test("e2_5_t08 Keycloak down: sign-in unavailable with a reference id", async ({
   compose("stop", "keycloak");
   try {
     await page.goto("/login-fde");
-    await page.getByRole("button", { name: "Sign in with Keycloak" }).click();
+    await page.getByLabel("Username or email").fill("fde-a1");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.waitForURL(/\/login-fde\?error=/);
     await expect(page.getByText("Sign-in is unavailable, try again later.")).toBeVisible();
     await expect(page.getByText(/^Reference: [0-9a-f-]{36}$/)).toBeVisible();

@@ -320,3 +320,35 @@ def test_exec_t16_delayed_final_writes_rollback_membership_and_checkpoint(
     with world.sessions() as s:
         user = UserRepository(s, world.ctx).get(world.subject)
         assert user is not None and user.status == "INVITED"
+
+
+def test_exec_login_gate_t01_late_remote_enable_requires_durable_active(world: World) -> None:
+    from sbam_api.core.auth import CurrentUser, LogSecurityAudit
+    from sbam_api.core.conventions import ApiError
+    from sbam_api.identity.service import SqlUserDirectory
+
+    assert world.run() == "PREPARED"
+    identity = CurrentUser(
+        world.subject,
+        str(world.subject),
+        world.ctx.tenant_id,
+        frozenset({"sbam-fde"}),
+        email="recipient@example.test",
+        email_verified=True,
+        session_id="synthetic-session",
+    )
+    directory = SqlUserDirectory(lambda: world.sessions, LogSecurityAudit())
+    # The provider finishes enabling after the claimant's two-minute lease.
+    world.after = lambda: setattr(world, "now", NOW + timedelta(minutes=3))
+    assert world.run() == "LOST_LEASE"
+    assert world.row().state == world.row().checkpoint == "PREPARED"
+    with pytest.raises(ApiError) as failure:
+        directory.sync(identity)
+    assert failure.value.status == 401
+    with world.sessions() as session:
+        mirror = UserRepository(session, world.ctx).get(world.subject)
+        assert mirror is not None and mirror.status == "INVITED"
+    # A current claim reconciles the same subject and commits ACTIVE first.
+    world.after = lambda: None
+    assert world.run() == "ACTIVE"
+    assert directory.sync(identity) == frozenset({"sbam-fde"})
