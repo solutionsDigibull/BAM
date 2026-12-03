@@ -140,8 +140,8 @@ def run_ask(job_id: str, messages: list[dict[str, Any]], model: str) -> dict[str
     job = Path(tempfile.mkdtemp(prefix="ask-", dir="/tmp"))
     try:
         command = [
-            "claude", "-p", "--model", model, "--output-format", "json", "--max-turns", "1",
-            "--allowedTools", "", "--disallowedTools", ASK_DENIED,
+            "claude", "-p", "--model", model, "--output-format", "json", "--max-turns", "3",
+            "--tools", "", "--allowedTools", "", "--disallowedTools", ASK_DENIED,
         ]  # fmt: skip
         if system:
             command += ["--system-prompt", system]
@@ -156,7 +156,13 @@ def run_ask(job_id: str, messages: list[dict[str, Any]], model: str) -> dict[str
         except ValueError:
             return {"status": "failed", "reason": f"the CLI answered with unreadable output (exit {done.returncode})"}
         if data.get("is_error") or done.returncode != 0 or not isinstance(data.get("result"), str):
-            return {"status": "failed", "reason": f"the CLI reported an error (exit {done.returncode})"}
+            # the CLI's own message (an auth, limit or prompt error), never the prompt we sent
+            detail = (data.get("result") if isinstance(data.get("result"), str) else "") or (done.stderr or "")[-300:]
+            if not detail:  # a tool-use stop has no result text; name why the CLI stopped
+                detail = f"stop_reason={data.get('stop_reason')} subtype={data.get('subtype')}"
+            detail = " ".join(str(detail).split())[:240]
+            log(f"ask {job_id}: failed, exit {done.returncode}: {detail}")
+            return {"status": "failed", "reason": f"the CLI reported an error (exit {done.returncode}): {detail}"}
         usage = data.get("usage") or {}
         tokens_in = sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
         return {
