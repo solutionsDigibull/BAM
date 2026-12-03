@@ -280,3 +280,37 @@ def test_bootpol_t04_malformed_or_external_configs_rejected(configs: Any) -> Non
     final["services"]["proxy"]["configs"] = configs
     with pytest.raises(BootPolicyError, match="unsupported_config_mount"):
         plan(final)
+
+
+@pytest.mark.parametrize("hook", ["pre_start", "post_start", "pre_stop"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        [{"command": "true", "privileged": True}],
+        [{"command": "true", "container": {"privileged": True}}],
+        [{"command": "true"}],
+        None,
+        {},
+        "synthetic-sensitive",
+    ],
+)
+def test_bootpol_t02_reader_lifecycle_hooks_rejected(hook: str, value: Any) -> None:
+    final = model()
+    final["services"]["api"][hook] = value
+    with pytest.raises(BootPolicyError, match="reader_escape"):
+        plan(final)
+
+
+@pytest.mark.parametrize("rules", [["a *:* rwm"], ["c 1:3 mr"], None, {}, "synthetic-sensitive"])
+def test_bootpol_t02_reader_device_cgroup_rules_rejected(rules: Any) -> None:
+    final = model()
+    final["services"]["api"]["device_cgroup_rules"] = rules
+    with pytest.raises(BootPolicyError, match="reader_escape"):
+        plan(final)
+
+
+def test_bootpol_t02_empty_optional_reader_hooks_permitted() -> None:
+    final = model()
+    for key in ("pre_start", "post_start", "pre_stop", "device_cgroup_rules"):
+        final["services"]["api"][key] = []
+    assert plan(final).readers == ("api",)

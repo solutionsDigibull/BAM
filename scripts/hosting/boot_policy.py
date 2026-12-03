@@ -156,6 +156,10 @@ def reader_safety(service: dict[str, Any], generation: Path, definitions: dict[s
         or service.get("devices")
         or service.get("volumes_from")
         or service.get("use_api_socket")
+        or any(
+            service.get(key, []) != []
+            for key in ("pre_start", "post_start", "pre_stop", "device_cgroup_rules")
+        )
         or service.get("pid") not in (None, "")
         or service.get("ipc") not in (None, "", "private")
         or service.get("cgroup") not in (None, "", "private")
