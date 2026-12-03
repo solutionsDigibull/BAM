@@ -82,3 +82,10 @@ class RevokedSession(Base):
     sid: Mapped[str] = mapped_column(String(64), primary_key=True)
     keycloak_sub: Mapped[str] = mapped_column(String(255))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+# Model discovery imports identity.models; keep the separate persistence slice discoverable.
+from sbam_api.identity.approval_models import AccountApproval as AccountApproval  # noqa: E402
+from sbam_api.identity.provisioning_models import (  # noqa: E402
+    ProvisioningOperation as ProvisioningOperation,
+)

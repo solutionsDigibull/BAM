@@ -1,0 +1,26 @@
+{
+  "case": "884-map-reduce",
+  "note": "#884: golden case for the map (digest) and reduce steps of SOW_GENERATION_MODE=map_reduce. Three small synthetic documents (a fourth, the grounding document, is added by the test). `digests` are accepted answers of the map step, by document and chunk index; `rejected_digests` and `rejected_reduce` are answers the citation rules (ADR 0001, ADR 0008) must refuse, with the code the re-ask quotes. Replayed without a model by tests/unit/test_884_golden_map_reduce.py.",
+  "documents": [
+    "Northwind Logistics wants delivery quotes answered within two hours.",
+    "Scope: quoting and slot booking for the Dispatch desk. Out of scope: billing.",
+    "The TMS system holds Routes and Rates. The Slot table stores bookings."
+  ],
+  "digests": [
+    {"document": 0, "points": [{"text": "Quotes must be answered within two hours.", "chunk": 0}]},
+    {"document": 1, "points": [
+      {"text": "In scope: quoting and slot booking for the Dispatch desk.", "chunk": 0},
+      {"text": "Billing is out of scope.", "chunk": 0}
+    ]},
+    {"document": 2, "points": [{"text": "Routes and Rates live in the TMS; bookings in the Slot table.", "chunk": 0}]}
+  ],
+  "rejected_digests": [
+    {"name": "ref_of_another_document", "document": 0, "refs": [{"document": 1, "chunk": 0}], "expect": "UNKNOWN_CITATION"},
+    {"name": "ref_not_sent", "document": 0, "refs": ["c999"], "expect": "UNKNOWN_CITATION"},
+    {"name": "digest_names_another_document", "document": 0, "claims_document": 1, "refs": [{"document": 0, "chunk": 0}], "expect": "CITATION_DOCUMENT_MISMATCH"}
+  ],
+  "rejected_reduce": [
+    {"name": "ref_in_no_original_document", "cite": "not-in-any-document", "as_document": null, "expect": "UNKNOWN_CITATION"},
+    {"name": "ref_of_one_document_cited_to_another", "cite": "r1", "as_document": 1, "expect": "CITATION_DOCUMENT_MISMATCH"}
+  ]
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=SBAM protected runtime secret storage
+Before=sbam-stack.service
+
+[Mount]
+What=tmpfs
+Where=/run/sbam
+Type=tmpfs
+Options=rw,nosuid,nodev,noexec,noswap,size=16M,mode=0700,uid=0,gid=0
+DirectoryMode=0700
+
+[Install]
+WantedBy=local-fs.target
