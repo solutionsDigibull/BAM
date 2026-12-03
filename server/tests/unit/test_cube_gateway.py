@@ -469,3 +469,98 @@ def test_gw_v2_paths_follow_the_same_policy(stack: Stack) -> None:
         a,
         b,
     }
+
+
+# ---- egress policy and path hardening ------------------------------------------------------
+@pytest.mark.parametrize(
+    "cidr",
+    [
+        "10.0.0.0/8",
+        "192.168.1.0/24",
+        "172.20.3.1/32",
+        "100.114.192.63/32",  # the host's tailnet address
+        "127.0.0.1/32",
+        "169.254.169.254/32",
+        "0.0.0.0/0",  # covers every private range
+        "100.64.0.0/10",
+    ],
+)
+def test_gw_service_allow_out_cannot_open_private_or_host_ranges(stack: Stack, cidr: str) -> None:
+    status, _ = stack.api(
+        "POST",
+        "/sandboxes",
+        "bam",
+        {"templateID": "sbam-rt-x", "network": {"allow_out": [cidr]}},
+    )
+    assert status == 400 and not stack.cube.requests
+
+
+def test_gw_service_cannot_pass_l7_rules_or_unknown_network_fields(stack: Stack) -> None:
+    nets: list[dict[str, Any]] = [{"rules": []}, {"allowPublicTraffic": True}, {"surprise": 1}]
+    for net in nets:
+        status, _ = stack.api(
+            "POST", "/sandboxes", "bam", {"templateID": "sbam-rt-x", "network": net}
+        )
+        assert status == 400, net
+
+
+def test_gw_operator_listed_private_exception_is_honoured(stack: Stack) -> None:
+    import ipaddress
+
+    stack.gateway.allowed_private = (ipaddress.ip_network("172.20.3.0/24"),)
+    stack.create("bam", {"templateID": "sbam-rt-x", "network": {"allow_out": ["172.20.3.9/32"]}})
+    status, _ = stack.api(
+        "POST",
+        "/sandboxes",
+        "bam",
+        {"templateID": "sbam-rt-x", "network": {"allow_out": ["172.21.0.1/32"]}},
+    )
+    assert status == 400
+
+
+def test_gw_service_network_update_is_sanitised_and_never_opens_internet(stack: Stack) -> None:
+    sid = stack.create("bam")
+    status, _ = stack.api(
+        "PUT",
+        f"/sandboxes/{sid}/network",
+        "bam",
+        {"allowInternetAccess": True, "allowOut": ["203.0.113.7/32"]},
+    )
+    assert status < 300
+    body = stack.cube.requests[-1][3]
+    assert json.loads(body) == {"allowOut": ["203.0.113.7/32"], "allowInternetAccess": False}
+    assert (
+        stack.api("PUT", f"/sandboxes/{sid}/network", "bam", {"allowOut": ["10.0.0.0/8"]})[0] == 400
+    )
+    assert stack.api("PUT", f"/sandboxes/{sid}/network", "bam", {"rules": []})[0] == 400
+
+
+def test_gw_admin_network_policy_is_not_restricted(stack: Stack) -> None:
+    stack.create("root", {"templateID": "sbam-rt-x", "network": {"allow_out": ["10.0.0.0/8"]}})
+
+
+@pytest.mark.parametrize(
+    "suffix", ["/%6eetwork", "/./network", "//network", "/network;x", "/..%2fnetwork", "\\network"]
+)
+def test_gw_developer_cannot_smuggle_a_forbidden_path_by_encoding(
+    stack: Stack, suffix: str
+) -> None:
+    sid = stack.create("alice")
+    n = len(stack.cube.requests)
+    status, _ = stack.api("PUT", f"/sandboxes/{sid}{suffix}", "alice", {"allowOut": ["1.1.1.1/32"]})
+    assert status in (400, 403, 404) and len(stack.cube.requests) == n
+
+
+def test_gw_developer_cannot_set_internet_or_network_at_create(stack: Stack) -> None:
+    stack.create(
+        "alice",
+        {
+            "templateID": "sbam-rt-x",
+            "allow_internet_access": True,
+            "network": {"allow_out": ["1.1.1.1/32"], "rules": []},
+            "volumeMounts": [{"name": "x", "path": "/h"}],
+        },
+    )
+    sent = json.loads(stack.cube.requests[-1][3])
+    assert sent["allow_internet_access"] is False
+    assert "network" not in sent and "volumeMounts" not in sent

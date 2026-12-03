@@ -29,6 +29,7 @@ import hashlib
 import hmac
 import http.client
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -60,6 +61,26 @@ CHUNK = 64 * 1024
 IP_FREEBIND = getattr(
     socket, "IP_FREEBIND", 15
 )  # Linux: bind before the tailnet address exists
+NETWORK_KEYS = {"allowOut", "allow_out", "denyOut", "deny_out"}
+MAX_CIDRS = 32
+# Everything an allow-list must never open for a non-admin principal: the host, its LAN, the tailnet, Docker
+# bridges, link-local/metadata and the sandbox pool itself. Public ranges only; an operator lists the few
+# private exceptions it needs (e.g. a mock API on the BAM bridge) in CUBE_GW_ALLOWED_PRIVATE.
+PRIVATE_NETS = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.0.0.0/24",
+        "192.168.0.0/16",
+        "198.18.0.0/15",
+        "224.0.0.0/3",
+    )
+)
 DEVELOPER_FORBIDDEN_SUBPATHS = ("/network", "/fork", "/snapshots", "/rollback")
 ROLES = ("developer", "service", "admin")
 
@@ -263,12 +284,58 @@ def forward_headers(incoming: dict[str, str], host: str | None) -> dict[str, str
     return out
 
 
-def rewrite_create(obj: dict[str, Any], principal: Principal) -> dict[str, Any]:
+def parse_networks(values: Any, label: str) -> list[ipaddress.IPv4Network]:
+    if not isinstance(values, list) or len(values) > MAX_CIDRS:
+        raise ValueError(f"{label} must be a list of at most {MAX_CIDRS} CIDRs")
+    nets = []
+    for v in values:
+        try:
+            net = ipaddress.ip_network(str(v), strict=False)
+        except ValueError as exc:
+            raise ValueError(f"{label}: {v!r} is not a CIDR") from exc
+        if net.version != 4:
+            raise ValueError(f"{label}: only IPv4 CIDRs are supported")
+        nets.append(net)
+    return nets  # type: ignore[return-value]
+
+
+def sanitize_network(
+    net: Any, principal: Principal, allowed_private: tuple[Any, ...] = ()
+) -> dict[str, Any]:
+    """Egress policy a non-admin principal may set: CIDR allow/deny lists only, public ranges only.
+    L7 `rules`, `maskRequestHost` and `allowPublicTraffic` are admin-only; a private/host range is refused
+    unless it lies inside an operator-listed exception."""
+    if principal.role == "admin":
+        return dict(net or {})
+    if net in (None, {}):
+        return {}
+    if not isinstance(net, dict):
+        raise ValueError("network must be an object")
+    extra = set(net) - NETWORK_KEYS
+    if extra:
+        raise ValueError(f"network field(s) not allowed: {', '.join(sorted(extra))}")
+    out: dict[str, Any] = {}
+    for key in NETWORK_KEYS & set(net):
+        nets = parse_networks(net[key], key)
+        if key.lower().startswith("allow"):
+            for n in nets:
+                bad = any(n.overlaps(b) for b in PRIVATE_NETS)
+                if bad and not any(n.subnet_of(a) for a in allowed_private):
+                    raise ValueError(f"{key}: {n} reaches a private or host range")
+        out[key] = [str(n) for n in nets]
+    return out
+
+
+def rewrite_create(
+    obj: dict[str, Any], principal: Principal, allowed_private: tuple[Any, ...] = ()
+) -> dict[str, Any]:
     """Apply the request policy to a create body. Returns a new object; raises ValueError on a bad shape."""
     body = dict(obj)
     if principal.role == "developer":
         body.pop("network", None)
         body.pop("volumeMounts", None)
+    elif "network" in body:
+        body["network"] = sanitize_network(body["network"], principal, allowed_private)
     body["allow_internet_access"] = False
     ttl = body.get("timeout")
     ttl = principal.default_ttl_s if ttl in (None, "") else int(ttl)
@@ -298,6 +365,7 @@ class Gateway:
         proxy: Upstream,
         domain: str,
         max_live_total: int,
+        allowed_private: tuple[Any, ...] = (),
     ) -> None:
         self.keyring = keyring
         self.ledger = ledger
@@ -305,6 +373,7 @@ class Gateway:
         self.proxy = proxy
         self.domain = domain
         self.max_live_total = max_live_total
+        self.allowed_private = allowed_private
 
 
 def _log(principal: str, method: str, path: str, status: int, started: float) -> None:
@@ -379,6 +448,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _api(self, p: Principal, body: bytes, started: float) -> None:
         gw = self.gateway
         path = self.path.split("?", 1)[0]  # forwarded as the caller sent it, including any query
+        if p.role != "admin" and (
+            "%" in path or ";" in path or "//" in path or "/." in path or "\\" in path
+        ):
+            # Routing here is on the raw path; refuse every spelling the upstream could decode differently.
+            return self._send_json(400, {"message": "malformed path"}, p.name, started)
         route = path[3:] if path.startswith("/v2/") else path  # /v2/sandboxes... follows the v1 policy
         now = time.time()
         if route == "/sandboxes" and self.command == "POST":
@@ -389,7 +463,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not isinstance(obj, dict):
                 raise ValueError("body must be an object")
             new_body = json.dumps(
-                rewrite_create(obj, p), separators=(",", ":")
+                rewrite_create(obj, p, gw.allowed_private), separators=(",", ":")
             ).encode()
             ttl = json.loads(new_body)["timeout"]
             rid = gw.ledger.reserve(
@@ -445,6 +519,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send_json(
                     403, {"message": "not allowed for this principal"}, p.name, started
                 )
+            if rest.startswith("/network") and p.role != "admin":
+                try:
+                    body = self._sanitize_network_update(body, p)
+                except ValueError as exc:
+                    return self._send_json(400, {"message": str(exc)}, p.name, started)
             resp = gw.api.request(self.command, self.path, self._fwd(None), body or None)
             if self.command == "DELETE" and resp.status in (200, 204, 404):
                 gw.ledger.mark_deleted(sid, now)
@@ -455,6 +534,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
         resp = gw.api.request(self.command, self.path, self._fwd(None), body or None)
         return self._relay_stream(resp, p.name, started)
+
+    def _sanitize_network_update(self, body: bytes, p: Principal) -> bytes:
+        try:
+            obj = json.loads(body or b"{}")
+        except json.JSONDecodeError as exc:
+            raise ValueError("body is not JSON") from exc
+        if not isinstance(obj, dict):
+            raise ValueError("body must be an object")
+        obj.pop("allowInternetAccess", None)
+        clean = sanitize_network(obj, p, self.gateway.allowed_private)
+        clean["allowInternetAccess"] = False
+        return json.dumps(clean, separators=(",", ":")).encode()
 
     def _filter_list(self, data: bytes, owner: str) -> bytes:
         try:
@@ -660,6 +751,11 @@ def build_from_env() -> Gateway:
         proxy=Upstream(os.environ.get("CUBE_GW_PROXY_UPSTREAM", "127.0.0.1:28080")),
         domain=os.environ.get("CUBE_SANDBOX_DOMAIN", "cube.app"),
         max_live_total=int(os.environ.get("CUBE_GW_MAX_LIVE_TOTAL", "12")),
+        allowed_private=tuple(
+            ipaddress.ip_network(c.strip(), strict=False)
+            for c in os.environ.get("CUBE_GW_ALLOWED_PRIVATE", "").split(",")
+            if c.strip()
+        ),
     )
 
 
