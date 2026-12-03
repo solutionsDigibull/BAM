@@ -144,7 +144,12 @@ def ui_updates(ev: Evidence, ctx: Context, value: Any) -> Verdict:
         if first is None:
             first = want[len(got)] if len(got) < len(want) else "an extra update"
         return False, f"ui_updates do not match, first difference at {first!r}"
-    if ev.trace.terminal is not None and len(ev.trace.ui_updates) <= len(got):
+    # A NO_OP case never entered the loop (the harness returns before pass 1): no pass to close.
+    if (
+        ev.trace.terminal is not None
+        and ev.trace.iterations > 0
+        and len(ev.trace.ui_updates) <= len(got)
+    ):
         return False, "no closing message after the last pass"
     return True, ""
 

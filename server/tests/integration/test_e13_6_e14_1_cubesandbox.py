@@ -153,6 +153,29 @@ class CubeBuild:
     digest: str
 
 
+# The recorded mock answer (tests/llm-mock/sbam-codegen/e11_2_ms01_1.json) returns `None` for
+# `jwt_token` and `state_handoff_id`. The suite's `output_schema` and `state_handoff_id`
+# assertions (E13.6) need both on a SUCCESS case, so that body can never be a 3-of-3 pass on
+# any host. This is the same action with the two outputs the contract asks for; the judge is
+# untouched. See ADR 0053 for the template/judge gap behind it.
+ACTION_BODY = """\
+otp_match = current.user_status == "active" and bool(otp_payload)
+allowed = otp_match and _within_device_limit(current)
+row = state_handoff.append(
+    iteration_pass=int(current.failed_login_attempts or 0) + 1,
+    device_fingerprint=device_fingerprint,
+    otp_match=otp_match,
+    access_scope="investor" if allowed else "none",
+)
+return {
+    "auth_status": "AUTHENTICATED" if allowed else "DENIED",
+    "user_role": "investor" if allowed else None,
+    "jwt_token": "jwt-" + str(row["iteration_pass"]) if allowed else None,
+    "state_handoff_id": "handoff-" + str(row["iteration_pass"]),
+}
+"""
+
+
 def seed_cube_build(
     sessions: sessionmaker[Session], storage: LocalDiskBackend, digest: str
 ) -> CubeBuild:
@@ -250,7 +273,7 @@ def seed_cube_build(
     assembled = assemble_bundle(
         template,
         render_skeleton(template, params),
-        ms01_bodies(),
+        ms01_bodies(action_body=ACTION_BODY),
         params.get("fresh_state", []),
         ms01_loop_spec(),
     )
