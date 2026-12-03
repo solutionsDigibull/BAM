@@ -318,6 +318,36 @@ def _schema_sha256(session: Session, ctx: TenantContext, workflow_id: uuid.UUID)
     return row.sha256 if row is not None and row.sha256 else EMPTY_SCHEMA_SQL_SHA256
 
 
+PASSED_TOOL: Final = "build_manifest"  # the stage that ran both checks; goes on the passing rows
+
+
+def passing_gate_rows(
+    inp: BuildStageInput, manifest_schema_sha256: str, passed_schema_sha256: str | None
+) -> list[dict[str, Any]]:
+    """The evidence the certifier requires for this build (`certify.checklist.REQUIRED_GATES`).
+
+    ISATVON_CONTRACT: this stage only reaches `save` when the TD 10.4 validator found nothing, so
+    the row is always PASSED. SCHEMA_SQL: PASSED only when the schema hash this manifest names is
+    the hash of a schema.sql that passed its own gate; otherwise no row is written and the
+    certifier reports the missing evidence, as it did before. A failure is never recorded here."""
+    stage = {
+        "sub_skill_id": inp.sub_skill_id,
+        "build_no": inp.build_no,
+        "cycle": inp.cycle,
+        "attempt": inp.attempt,
+        "status": GateStatus.PASSED.value,
+        "findings": [],
+        "tool_version": PASSED_TOOL,
+        "created_by": "SYSTEM",
+    }
+    rows = [{**stage, "gate": GateName.ISATVON_CONTRACT.value}]
+    if passed_schema_sha256 and manifest_schema_sha256.removeprefix("sha256:") == (
+        passed_schema_sha256.removeprefix("sha256:")
+    ):
+        rows.append({**stage, "gate": GateName.SCHEMA_SQL.value})
+    return rows
+
+
 class SqlManifestStore:
     def __init__(self, sessions: sessionmaker[Session]) -> None:
         self.sessions = sessions
@@ -383,6 +413,16 @@ class SqlManifestStore:
                     "created_by": "SYSTEM",
                 }
             )
+            passed_schema = WorkflowSchemaRepository(session, ctx).latest(
+                inp.workflow_id, status=GateStatus.PASSED
+            )
+            gates = GateResultRepository(session, ctx)
+            for gate_row in passing_gate_rows(
+                inp,
+                str(manifest.dump()["sbam_build_record"]["build"]["schema_sql_sha256"]),
+                None if passed_schema is None else passed_schema.sha256,
+            ):
+                gates.record_stage(gate_row)
             if rejected:
                 record(
                     session,

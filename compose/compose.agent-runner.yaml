@@ -38,7 +38,24 @@ services:
       # These aliases are answered by the Claude Code CLI sidecar, not by Bifrost/OpenAI (the reviewer, the
       # test generator and the diagnosis, which uses the reviewer alias). Set it empty to use Bifrost again.
       LLM_CLI_ALIASES: ${LLM_CLI_ALIASES-sbam-reviewer,sbam-testgen}
+      # BAM meters the CLI at its nominal price, so the CLI reviews and test generation count against the
+      # tenant's USD cap. Local development only: raised from the default 5 on 2026-12-02 at the owner's request.
+      LLM_TENANT_BUDGET_USD: ${LLM_TENANT_BUDGET_USD_LOCAL:-15}
 
   worker-build:
     environment:
       SBAM_CODEGEN_MODE: agent
+      # The schema.sql step (alias sbam-codegen) runs here, not in worker-llm: it needs the same CLI routing
+      # and budget, or its model call goes to the OpenAI account and the schema fails (2026-12-02).
+      AGENT_RUNNER_URL: http://agent-runner:8099
+      AGENT_RUNNER_SECRET: ${AGENT_RUNNER_SECRET:?export it in your shell first}
+      LLM_CLI_ALIASES: ${LLM_CLI_ALIASES_BUILD-sbam-codegen}
+      LLM_TENANT_BUDGET_USD: ${LLM_TENANT_BUDGET_USD_LOCAL:-15}
+      # The workflow server image is built on the host daemon through the docker-socket-proxy (ADR 0028, ADR 0038).
+      # Local development opt-in; without it the stage records BUILDER_DISABLED and Commit stays blocked.
+      IMAGE_BUILDER: docker
+
+  docker-socket-proxy:
+    environment:
+      # Lets the proxy pass `POST /build`, which the image builder needs. Local development opt-in (ADR 0038).
+      BUILD: "1"

@@ -40,11 +40,13 @@ from sbam_api.builds.workflow_ui import (
 )
 from sbam_api.db.repository import TenantContext
 from sbam_api.isatvon.repository import SubSkillRepository
-from sbam_api.manifests.repository import SubSkillManifestRepository
+from sbam_api.manifests.repository import GateResultRepository, SubSkillManifestRepository
+from sbam_api.manifests.ui_bundle import CONFIG_SHA256, GATE_VERSION
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope, StoredObject
 from sbam_api.storage.factory import make_backend
 from sbam_api.workflows.repository import WorkflowRepository
+from sbam_contracts.build_dashboard import GateName, GateStatus
 from sbam_contracts.manifest import SkillManifest
 from sbam_contracts.pipeline import IdResult, WorkflowRef
 from sbam_contracts.runs import TaskQueue
@@ -282,6 +284,22 @@ class SqlUiStore:
                 correlation_id=inp.correlation_id,
                 after=record.model_dump(mode="json"),
                 idempotency_key=self._key(record.digest),
+            )
+            # The stage only saves a bundle whose check passed (`check_ui_bundle_files` above), so the
+            # Workflow-level UI_BUNDLE evidence that Commit and certification read is written here.
+            ctx = self._ctx(inp)
+            GateResultRepository(session, ctx).record_workflow_gate(
+                {
+                    "workflow_id": inp.workflow_id,
+                    "project_id": ctx.project_id,
+                    "gate": GateName.UI_BUNDLE.value,
+                    "status": GateStatus.PASSED.value,
+                    "findings": [],
+                    "tool_version": GATE_VERSION,
+                    "config_sha256": CONFIG_SHA256,
+                    "bundle_sha256": record.entry.digest.removeprefix("sha256:"),
+                    "created_by": "SYSTEM",
+                }
             )
             session.commit()
             return row.id
