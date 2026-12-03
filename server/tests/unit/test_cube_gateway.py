@@ -564,3 +564,36 @@ def test_gw_developer_cannot_set_internet_or_network_at_create(stack: Stack) -> 
     sent = json.loads(stack.cube.requests[-1][3])
     assert sent["allow_internet_access"] is False
     assert "network" not in sent and "volumeMounts" not in sent
+
+
+# ---- capacity reserve and key hot-reload ---------------------------------------------------
+def test_gw_shared_cap_leaves_the_rest_to_the_service_principal(stack: Stack) -> None:
+    stack.gateway.max_live_shared = 2  # of max_live_total 5: BAM always has 3
+    stack.create("alice")
+    stack.create("bob")
+    assert stack.api("POST", "/sandboxes", "alice", {"templateID": "sbam-rt-x"})[0] == 429
+    assert stack.api("POST", "/sandboxes", "root", {"templateID": "sbam-rt-x"})[0] == 429
+    for _ in range(
+        3
+    ):  # developers have used their whole pool; BAM still gets every one of its slots
+        stack.create("bam")
+    assert (
+        stack.api("POST", "/sandboxes", "bam", {"templateID": "sbam-rt-x"})[0] == 429
+    )  # cluster full
+
+
+def test_gw_a_revoked_token_stops_working_without_a_restart(stack: Stack) -> None:
+    assert stack.api("GET", "/sandboxes", "bob")[0] == 200
+    keys.revoke(stack.keys_path, "bob")
+    assert stack.api("GET", "/sandboxes", "bob")[0] == 401
+    assert stack.api("GET", "/sandboxes", "alice")[0] == 200
+
+
+def test_gw_a_new_token_works_without_a_restart(stack: Stack) -> None:
+    token = keys.add(stack.keys_path, "carol", "developer", {})
+    assert stack.api("GET", "/sandboxes", token)[0] == 200
+
+
+def test_gw_a_corrupt_keys_file_keeps_the_last_good_set(stack: Stack) -> None:
+    Path(stack.keys_path).write_text("{ not json")
+    assert stack.api("GET", "/sandboxes", "alice")[0] == 200

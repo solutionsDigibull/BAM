@@ -11,6 +11,7 @@
 #   cubesandbox-host.sh template     build and register the template for SKILL_RUNTIME_IMAGE (skipped when current)
 #   cubesandbox-host.sh rollback [ID]  move the alias back to an earlier build (newest un-aliased one by default) and pin it
 #   cubesandbox-host.sh unpin        let ensure build and register templates again
+#   --channel NAME --image REF       with template/rollback/unpin/status: a second, independent runtime (own state)
 #
 # Settings: $CUBESANDBOX_ENV (default /etc/digibull/cubesandbox.env); names and defaults in
 # ops/cubesandbox/cubesandbox.env.example. Secrets are never printed. Exit 0 means healthy.
@@ -37,6 +38,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 WORK="$CUBE_HOST_ROOT/.workdir"            # dev-env WORK_DIR: qcow2 disk, qemu.pid, serial log
 STATE="$CUBE_HOST_ROOT/state"              # host-side record: known_hosts, template.env
+# A second, independently versioned runtime (e.g. a developer's dependencies, another digest) is built with
+# CUBE_CHANNEL=<name> SKILL_RUNTIME_IMAGE=<image>: its own state and pin files, so the default channel (the
+# one hosted BAM runs on) is never rebuilt, pinned or rolled back by it. The alias still comes from the digest.
+CHANNEL="${CUBE_CHANNEL:-}"
+TPL_ENV="$STATE/template${CHANNEL:+.$CHANNEL}.env"
+TPL_PIN="$STATE/template${CHANNEL:+.$CHANNEL}.pin"
 KEY="$HOME/.ssh/cubesandbox_guest_ed25519"
 GUEST_BAM="/home/$CUBE_GUEST_USER/bam-template"
 # sudo in the guest resets PATH and drops /usr/local/bin, where the one-click install puts cubemastercli.
@@ -139,8 +146,8 @@ install() {
 
 template() {
   api_ok || die "CubeAPI is not answering: start and install first"
-  if [ -r "$STATE/template.pin" ] && [ "${1:-}" != "--force" ]; then
-    log "template alias is pinned to $(sed -n 's/^PINNED=//p' "$STATE/template.pin") (rollback); 'unpin' resumes builds"
+  if [ -r "$TPL_PIN" ] && [ "${1:-}" != "--force" ]; then
+    log "template alias is pinned to $(sed -n 's/^PINNED=//p' "$TPL_PIN") (rollback); 'unpin' resumes builds"
     return 0
   fi
   local id want alias
@@ -173,15 +180,15 @@ template() {
   gssh "sudo env $GUEST_SUDO_PATH sh -c 'cd $GUEST_BAM && SKILL_RUNTIME_IMAGE=$SKILL_RUNTIME_IMAGE bash scripts/sandbox-template.sh --runtime-image $SKILL_RUNTIME_IMAGE'" \
     || die "sandbox-template.sh failed in the guest; the alias was not moved"
   mkdir -p "$STATE"
-  printf 'ALIAS=%s\nBUILD_HASH=%s\n' "$alias" "$want" > "$STATE/template.env"
+  printf 'ALIAS=%s\nBUILD_HASH=%s\n' "$alias" "$want" > "$TPL_ENV"
   template_current "$id" "$want" || die "template registered but not READY: check 'cubemastercli tpl list' in the guest"
   log "template $alias registered"
 }
 
 template_current() { # runtime image id, build hash
   local alias; alias="$(alias_for "$1")"
-  [ -r "$STATE/template.env" ] || return 1
-  grep -qxF "ALIAS=$alias" "$STATE/template.env" && grep -qxF "BUILD_HASH=$2" "$STATE/template.env" || return 1
+  [ -r "$TPL_ENV" ] || return 1
+  grep -qxF "ALIAS=$alias" "$TPL_ENV" && grep -qxF "BUILD_HASH=$2" "$TPL_ENV" || return 1
   gssh "sudo env $GUEST_SUDO_PATH cubemastercli tpl list 2>/dev/null" | awk -v a="$alias" '$2==a && $3=="READY" {f=1} END {exit !f}'
 }
 
@@ -199,12 +206,12 @@ rollback() {
   [ -n "$id" ] || die "no earlier build of this runtime to roll back to"
   gssh "sudo env $GUEST_SUDO_PATH cubemastercli tpl set-alias --template-id '$id' --alias '$alias'" >/dev/null \
     || die "could not move the alias to $id"
-  mkdir -p "$STATE"; printf 'PINNED=%s\nALIAS=%s\n' "$id" "$alias" > "$STATE/template.pin"
+  mkdir -p "$STATE"; printf 'PINNED=%s\nALIAS=%s\n' "$id" "$alias" > "$TPL_PIN"
   log "alias $alias now points at $id and is pinned: ensure will not rebuild it. 'unpin' resumes automatic builds"
 }
 
 unpin() {
-  rm -f "$STATE/template.pin" "$STATE/template.env"
+  rm -f "$TPL_PIN" "$TPL_ENV"
   log "unpinned: the next ensure checks the build hash and rebuilds if it differs"
 }
 
@@ -236,16 +243,31 @@ ensure() {
   status
 }
 
-case "${1:-status}" in
+# Options for template/rollback/unpin/status: --channel NAME (own state and pin files) and --image REF (the
+# runtime image to build from). They win over the environment file, which is sourced first.
+CMD="${1:-status}"; [ $# -gt 0 ] && shift
+POS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --channel) CHANNEL="${2:?--channel needs a name}"; shift 2 ;;
+    --image)   SKILL_RUNTIME_IMAGE="${2:?--image needs a reference}"; shift 2 ;;
+    *)         POS+=("$1"); shift ;;
+  esac
+done
+case "$CHANNEL" in *[!A-Za-z0-9_-]*) die "channel may contain letters, digits, - and _ only" ;; esac
+TPL_ENV="$STATE/template${CHANNEL:+.$CHANNEL}.env"
+TPL_PIN="$STATE/template${CHANNEL:+.$CHANNEL}.pin"
+
+case "$CMD" in
   status)    status ;;
   ensure)    ensure ;;
   bootstrap) bootstrap ;;
   start)     start ;;
   stop)      stop ;;
   install)   install ;;
-  template)  template "${2:-}" ;;
-  rollback)  rollback "${2:-}" ;;
+  template)  template "${POS[0]:-}" ;;
+  rollback)  rollback "${POS[0]:-}" ;;
   unpin)     unpin ;;
-  -h|--help) sed -n '2,17p' "$0" ;;
-  *) die "unknown command: $1 (status|ensure|bootstrap|start|stop|install|template|rollback|unpin)" ;;
+  -h|--help) sed -n '2,20p' "$0" ;;
+  *) die "unknown command: $CMD (status|ensure|bootstrap|start|stop|install|template|rollback|unpin)" ;;
 esac

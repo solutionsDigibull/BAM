@@ -20,7 +20,8 @@ logged; the access log has the principal, method, path and status only.
 
 Environment (all have safe defaults, see ops/cubesandbox/cubesandbox.env.example):
   CUBE_GW_KEYS, CUBE_GW_DB, CUBE_GW_API_UPSTREAM, CUBE_GW_PROXY_UPSTREAM, CUBE_GW_API_LISTEN,
-  CUBE_GW_PROXY_LISTEN, CUBE_SANDBOX_DOMAIN, CUBE_GW_MAX_LIVE_TOTAL, CUBE_GW_RECONCILE_GRACE_S
+  CUBE_GW_PROXY_LISTEN, CUBE_SANDBOX_DOMAIN, CUBE_GW_MAX_LIVE_TOTAL, CUBE_GW_MAX_LIVE_SHARED,
+  CUBE_GW_ALLOWED_PRIVATE, CUBE_GW_RECONCILE_GRACE_S
 """
 
 from __future__ import annotations
@@ -126,6 +127,8 @@ class Keyring:
         self._path = path
         self._digests: dict[str, tuple[str, str]] = {}
         self._principals: dict[str, Principal] = {}
+        self._stamp: tuple[float, int] | None = None
+        self._lock = threading.Lock()
         self.reload()
 
     def reload(self) -> None:
@@ -137,10 +140,28 @@ class Keyring:
             digests[p["sha256"]] = (name, p["role"])
         principals = load_keys(self._path)
         self._digests, self._principals = digests, principals
+        st = os.stat(self._path)
+        self._stamp = (st.st_mtime, st.st_ino)
+
+    def _refresh(self) -> None:
+        """Pick up `cube_keys.py add/revoke` without a restart: the keys file is replaced atomically, so a
+        changed (mtime, inode) means a new set. A file that cannot be read keeps the last good set."""
+        try:
+            st = os.stat(self._path)
+            if (st.st_mtime, st.st_ino) == self._stamp:
+                return
+            with self._lock:
+                self.reload()
+        except (OSError, ValueError, KeyError):
+            return
+
+    def service_names(self) -> tuple[str, ...]:
+        return tuple(n for n, p in self._principals.items() if p.role == "service")
 
     def authenticate(self, token: str) -> Principal | None:
         if not token:
             return None
+        self._refresh()
         digest = token_digest(token)
         for stored, (name, _role) in self._digests.items():
             if hmac.compare_digest(stored, digest):
@@ -169,7 +190,15 @@ class Ledger:
             )
 
     def reserve(
-        self, owner: str, now: float, max_live: int, max_total: int, hold_s: float
+        self,
+        owner: str,
+        now: float,
+        max_live: int,
+        max_total: int,
+        hold_s: float,
+        *,
+        shared_cap: int | None = None,
+        reserved_owners: tuple[str, ...] = (),
     ) -> str | None:
         """Check both quotas and take a slot in one step, so concurrent creates cannot all pass the check.
         Returns a reservation id, or None when a quota is full. The slot is held `hold_s` seconds.
@@ -186,6 +215,16 @@ class Ledger:
                 return None if total < max_total else "total"
             if total >= max_total:
                 return "total"
+            if shared_cap is not None and owner not in reserved_owners:
+                # Everyone but the service principals shares `shared_cap` slots: the rest is BAM's, always.
+                marks = ",".join("?" * len(reserved_owners)) or "NULL"
+                pool = self._db.execute(
+                    "SELECT COUNT(*) FROM sandboxes WHERE deleted_at IS NULL AND expires_at > ? "
+                    f"AND owner NOT IN ({marks})",
+                    (now, *reserved_owners),
+                ).fetchone()[0]
+                if pool >= shared_cap:
+                    return "total"
             rid = f"pending-{uuid.uuid4().hex}"
             self._db.execute(
                 "INSERT INTO sandboxes (id, owner, created_at, expires_at, deleted_at) VALUES (?, ?, ?, ?, NULL)",
@@ -366,6 +405,7 @@ class Gateway:
         domain: str,
         max_live_total: int,
         allowed_private: tuple[Any, ...] = (),
+        max_live_shared: int | None = None,
     ) -> None:
         self.keyring = keyring
         self.ledger = ledger
@@ -374,6 +414,7 @@ class Gateway:
         self.domain = domain
         self.max_live_total = max_live_total
         self.allowed_private = allowed_private
+        self.max_live_shared = max_live_shared
 
 
 def _log(principal: str, method: str, path: str, status: int, started: float) -> None:
@@ -467,7 +508,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ).encode()
             ttl = json.loads(new_body)["timeout"]
             rid = gw.ledger.reserve(
-                p.name, now, p.max_live, gw.max_live_total, hold_s=ttl + 120
+                p.name,
+                now,
+                p.max_live,
+                gw.max_live_total,
+                hold_s=ttl + 120,
+                shared_cap=gw.max_live_shared,
+                reserved_owners=gw.keyring.service_names(),
             )
             if rid is None:
                 return self._send_json(
@@ -750,7 +797,10 @@ def build_from_env() -> Gateway:
         api=Upstream(os.environ.get("CUBE_GW_API_UPSTREAM", "127.0.0.1:13000")),
         proxy=Upstream(os.environ.get("CUBE_GW_PROXY_UPSTREAM", "127.0.0.1:28080")),
         domain=os.environ.get("CUBE_SANDBOX_DOMAIN", "cube.app"),
-        max_live_total=int(os.environ.get("CUBE_GW_MAX_LIVE_TOTAL", "12")),
+        max_live_total=int(os.environ.get("CUBE_GW_MAX_LIVE_TOTAL", "8")),
+        max_live_shared=int(os.environ["CUBE_GW_MAX_LIVE_SHARED"])
+        if os.environ.get("CUBE_GW_MAX_LIVE_SHARED")
+        else None,
         allowed_private=tuple(
             ipaddress.ip_network(c.strip(), strict=False)
             for c in os.environ.get("CUBE_GW_ALLOWED_PRIVATE", "").split(",")
