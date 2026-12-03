@@ -1,5 +1,6 @@
 """#1382: pure synthetic boot-plan validation; no services or credentials."""
 
+import importlib
 import sys
 from collections.abc import Callable
 from copy import deepcopy
@@ -9,7 +10,10 @@ from typing import Any, cast
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts/hosting"))
-from boot_policy import BootPolicyError, consumer_plan, release_plan
+policy = importlib.import_module("boot_policy")
+BootPolicyError = policy.BootPolicyError
+consumer_plan = policy.consumer_plan
+release_plan = policy.release_plan
 
 GEN = Path("/run/sbam/v3-" + "a" * 32)
 IMAGE = "registry.test:5000/sbam/api@sha256:" + "a" * 64
