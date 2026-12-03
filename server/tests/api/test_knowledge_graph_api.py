@@ -9,6 +9,7 @@ import uuid
 import zipfile
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -324,10 +325,21 @@ def test_e5_4_okf_download_is_a_signed_zip_of_the_six_parts(h: Harness) -> None:
     assert urlsplit(again.headers["location"]).path == url.path  # same zip, same key
 
 
-def test_e5_4_rate_limit_is_429_after_20_per_second(h: Harness) -> None:
+def test_e5_4_rate_limit_is_429_after_20_per_second(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # RATECLOCK-T01/T03: only the limiter's module sees this clock; slow API calls
+    # cannot accidentally move the assertion into a fresh window. Other clocks run normally.
+    clock = [100.0]
+    monkeypatch.setattr(graph_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     graph_module.limiter = graph_module.RateLimiter(rate=3)
     codes = [h.get("").status_code for _ in range(4)]
     assert codes == [200, 200, 200, 429]
+    # RATECLOCK-T02: the oldest hit still counts before one second, then expires exactly.
+    clock[0] = 100.999
+    assert h.get("").status_code == 429
+    clock[0] = 101.0
+    assert h.get("").status_code == 200
 
 
 def test_e5_4_no_write_routes_on_nodes_or_edges(h: Harness) -> None:

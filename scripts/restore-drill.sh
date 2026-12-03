@@ -12,10 +12,11 @@
 #      Temporal resumes what was in flight at backup time
 #   5. re-hash every frozen artifact (python -m sbam_api.artifacts.verify, then --all), smoke-check
 #   6. report: RPO = failure time (default: now) - end of the set, RTO = start -> smoke green, hash
-#      counts; PASS only when RPO <= 24 h, RTO <= 8 h and 100% of frozen artifacts verify.
+#      counts; PASS only when 0 <= RPO <= 24 h, 0 <= RTO <= 8 h, smoke checks pass and all hashes verify.
 # The drill runs the dev overlay (mock LLM): it calls nothing outside the VM.
 # Env: BACKUP_HOST, BACKUP_USER, BACKUP_CACERT, SBAM_SECRETS_DIR (backup_repo_password,
-# backup_rest_password), DRILL_DIR (/var/lib/sbam-drill), DRILL_FORBIDDEN_HOSTS, SMOKE_URLS.
+# backup_rest_password), DRILL_DIR (/var/lib/sbam-drill), DRILL_FORBIDDEN_HOSTS, SMOKE_URLS (required),
+# SMOKE_CACERT (optional CA bundle for HTTPS smoke targets; system trust by default).
 set -euo pipefail
 
 RESTIC_IMAGE="restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
@@ -45,6 +46,13 @@ done
 secrets="${SBAM_SECRETS_DIR:-/etc/sbam/secrets}"
 drill="${DRILL_DIR:-/var/lib/sbam-drill}"
 : "${BACKUP_HOST:?}" "${BACKUP_USER:?}"
+[[ "${SMOKE_URLS:-}" =~ [^[:space:]] ]] || die "SMOKE_URLS must name at least one application smoke target"
+smoke_args=(-q -sS -o /dev/null -w '%{http_code}' -m 20) # ignore user curlrc settings
+if [[ -n "${SMOKE_CACERT:-}" ]]; then
+  [[ -f "$SMOKE_CACERT" && -r "$SMOKE_CACERT" && -s "$SMOKE_CACERT" ]] ||
+    die "SMOKE_CACERT must be a readable, nonempty CA bundle file"
+  smoke_args+=(--cacert "$SMOKE_CACERT")
+fi
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 t0="$(epoch "$started")"
 
@@ -105,8 +113,8 @@ frozen="$(compose exec -T sbam-api python -m sbam_api.artifacts.verify)" && froz
 every="$(compose exec -T sbam-api python -m sbam_api.artifacts.verify --all)" && all_ok=1 || all_ok=0
 smoke_ok=1
 for url in ${SMOKE_URLS:-}; do
-  code="$(curl -ksS -o /dev/null -w '%{http_code}' -m 20 "$url" || echo 000)"
-  [[ "$code" =~ ^[23] ]] || { say "smoke $url: $code"; smoke_ok=0; }
+  code="$(curl "${smoke_args[@]}" "$url")" || code=000
+  [[ "$code" =~ ^2[0-9]{2}$ ]] || { say "smoke $url: $code"; smoke_ok=0; }
 done
 green="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
@@ -114,11 +122,11 @@ green="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 rpo=$(($(epoch "${failure_at:-$started}") - $(epoch "$set_end")))
 rto=$(($(epoch "$green") - t0))
 result=PASS
-((rpo <= RPO_MAX && rto <= RTO_MAX && frozen_ok && all_ok && smoke_ok)) || result=FAIL
+((0 <= rpo && rpo <= RPO_MAX && 0 <= rto && rto <= RTO_MAX && frozen_ok && all_ok && smoke_ok)) || result=FAIL
 report="$drill/drill-$(date -u +%Y%m%dT%H%M%SZ).json"
 printf '{"result": "%s", "set": "%s", "set_end": "%s", "started": "%s", "smoke_green": "%s", "rpo_seconds": %s, "rto_seconds": %s, "rpo_ok": %s, "rto_ok": %s, "smoke_ok": %s, "frozen": %s, "all": %s}\n' \
   "$result" "$set_name" "$set_end" "$started" "$green" "$rpo" "$rto" \
-  "$( ((rpo <= RPO_MAX)) && echo true || echo false)" "$( ((rto <= RTO_MAX)) && echo true || echo false)" \
+  "$( ((0 <= rpo && rpo <= RPO_MAX)) && echo true || echo false)" "$( ((0 <= rto && rto <= RTO_MAX)) && echo true || echo false)" \
   "$( ((smoke_ok)) && echo true || echo false)" "${frozen:-null}" "${every:-null}" >"$report"
 cat "$report"
 say "$result: RPO $((rpo / 60)) min (max 24 h), RTO $((rto / 60)) min (max 8 h), report $report"

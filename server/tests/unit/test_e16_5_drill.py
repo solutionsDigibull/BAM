@@ -6,16 +6,25 @@ import json
 import os
 import shutil
 import socket
+import ssl
 import subprocess
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
 from pathlib import Path
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 
 REPO = Path(__file__).resolve().parents[3]
 DRILL = REPO / "scripts" / "restore-drill.sh"
 BASH = shutil.which("bash")
+CURL = shutil.which("curl")
 pytestmark = pytest.mark.skipif(BASH is None or os.name == "nt", reason="bash on Linux (CI)")
 FILES = [f"{d}.dump" for d in ("sbam", "temporal", "temporal_visibility", "keycloak", "langfuse")]
 FILES += ["storage.tar", "cognee_data.tar"]
@@ -36,6 +45,12 @@ case " $* " in
   *"sbam_api.artifacts.verify"*) echo "${FAKE_VERIFY}"; [[ $FAKE_VERIFY == *'"ok": true'* ]] ;;
 esac
 """
+FAKE_CURL = r"""#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_DIR/smoke-calls"
+if [[ -n ${REAL_CURL:-} ]]; then exec "$REAL_CURL" "$@"; fi
+printf '%s' "${FAKE_SMOKE_CODE:-200}"
+exit "${FAKE_CURL_RC:-0}"
+"""
 
 
 @pytest.fixture
@@ -54,6 +69,8 @@ class DrillVm:
         (self.fake / "set").mkdir(parents=True)
         (self.fake / "docker").write_text(FAKE_DOCKER, encoding="utf-8", newline="\n")
         (self.fake / "docker").chmod(0o755)
+        (self.fake / "curl").write_text(FAKE_CURL, encoding="utf-8", newline="\n")
+        (self.fake / "curl").chmod(0o755)
         bundle = tmp / "bundle"
         (bundle / "compose").mkdir(parents=True)
         (bundle / "compose" / "compose.yaml").write_text("name: sbam\n")
@@ -100,6 +117,8 @@ class DrillVm:
                 "SBAM_SECRETS_DIR": str(self.secrets),
                 "DRILL_DIR": str(self.tmp / "drill"),
                 "DRILL_FORBIDDEN_HOSTS": "127.0.0.1:9",  # nothing listens on port 9
+                "SMOKE_URLS": "http://restore.test/health/ready",
+                "SMOKE_CACERT": "",
                 **env,
             },
         )
@@ -195,3 +214,175 @@ def test_e16_5_a_failed_pg_restore_stops_the_drill(vm: DrillVm) -> None:
 
     assert out.returncode == 1 and "pg_restore keycloak" in out.stderr
     assert not any(c.startswith("deploy ") for c in vm.calls())
+
+
+@pytest.mark.parametrize("urls", ["", " \t\n "])
+def test_1329_restore_t01_empty_smoke_targets_abort_before_docker(vm: DrillVm, urls: str) -> None:
+    result = vm.drill(SMOKE_URLS=urls)
+    assert result.returncode == 1 and "SMOKE_URLS" in result.stderr
+    assert vm.calls() == []
+
+
+@pytest.mark.parametrize("rpo", [-1, 0, 86400, 86401])
+def test_1329_restore_t02_recovery_window_boundaries(vm: DrillVm, rpo: int) -> None:
+    finished = datetime(2026, 10, 26, 2, 30, tzinfo=UTC)
+    vm.backup_set(finished)
+    result = vm.drill("--failure-at", (finished + timedelta(seconds=rpo)).isoformat())
+    eligible = 0 <= rpo <= 86400
+    assert result.returncode == (0 if eligible else 1)
+    report = vm.report()
+    assert report["rpo_seconds"] == rpo and report["rpo_ok"] is eligible
+    assert report["result"] == ("PASS" if eligible else "FAIL")
+
+
+@pytest.mark.parametrize("rto", [-1, 0, 28800, 28801])
+def test_1329_restore_t02_recovery_duration_boundaries(vm: DrillVm, rto: int) -> None:
+    started = datetime(2026, 10, 26, 20, 30, tzinfo=UTC)
+    vm.backup_set(started - timedelta(hours=1))
+    (vm.fake / "date").write_text(r"""#!/usr/bin/env bash
+if [[ "$*" == "-u +%Y-%m-%dT%H:%M:%SZ" ]]; then
+  n=$(cat "$FAKE_DIR/clock-n" 2>/dev/null || echo 0)
+  echo $((n + 1)) >"$FAKE_DIR/clock-n"
+  if ((n == 0)); then echo "$CLOCK_STARTED"; else echo "$CLOCK_GREEN"; fi
+else
+  exec "$REAL_DATE" "$@"
+fi
+""")
+    (vm.fake / "date").chmod(0o755)
+    result = vm.drill(
+        REAL_DATE=shutil.which("date") or "date",
+        CLOCK_STARTED=started.isoformat(),
+        CLOCK_GREEN=(started + timedelta(seconds=rto)).isoformat(),
+    )
+    eligible = 0 <= rto <= 28800
+    assert result.returncode == (0 if eligible else 1), result.stderr
+    report = vm.report()
+    assert report["rto_seconds"] == rto and report["rto_ok"] is eligible
+    assert report["result"] == ("PASS" if eligible else "FAIL")
+
+
+@pytest.mark.parametrize("status,rc", [("302", "0"), ("503", "0"), ("000", "7"), ("200", "28")])
+def test_1329_restore_t03_t04_smoke_http_and_transport_failures(
+    vm: DrillVm, status: str, rc: str
+) -> None:
+    result = vm.drill(FAKE_SMOKE_CODE=status, FAKE_CURL_RC=rc)
+    assert result.returncode == 1
+    assert vm.report()["smoke_ok"] is False and vm.report()["result"] == "FAIL"
+
+
+@pytest.mark.parametrize("kind", ["missing", "empty", "directory"])
+def test_1329_restore_t05_invalid_ca_aborts_before_docker(vm: DrillVm, kind: str) -> None:
+    ca = vm.tmp / "invalid-ca.pem"
+    if kind == "empty":
+        ca.touch()
+    elif kind == "directory":
+        ca.mkdir()
+    result = vm.drill(SMOKE_CACERT=str(ca))
+    assert result.returncode == 1 and "SMOKE_CACERT" in result.stderr
+    assert vm.calls() == []
+
+
+@pytest.fixture
+def smoke_tls(tmp_path: Path) -> Iterator[tuple[str, Path]]:
+    """A real loopback TLS endpoint with an ephemeral self-signed test certificate."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "restore-smoke.test")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(datetime.now(UTC) - timedelta(minutes=1))
+        .not_valid_after(datetime.now(UTC) + timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ip_address("127.0.0.1"))]), False
+        )
+        .sign(key, hashes.SHA256())
+    )
+    ca, key_file = tmp_path / "smoke-ca.pem", tmp_path / "smoke-key.pem"
+    ca.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_file.touch(mode=0o600)
+    key_file.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            status = 302 if self.path == "/redirect" else 503 if self.path == "/unready" else 200
+            self.send_response(status)
+            if status == 302:
+                self.send_header("Location", "/unready")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(ca, key_file)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"https://127.0.0.1:{server.server_port}/health/ready", ca
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@pytest.mark.skipif(CURL is None, reason="needs curl for real TLS verification")
+@pytest.mark.parametrize("trusted", [False, True])
+def test_1329_restore_t03_loopback_tls_requires_trust(
+    vm: DrillVm, smoke_tls: tuple[str, Path], trusted: bool
+) -> None:
+    url, ca = smoke_tls
+    result = vm.drill(SMOKE_URLS=url, SMOKE_CACERT=str(ca) if trusted else "", REAL_CURL=CURL or "")
+    assert result.returncode == (0 if trusted else 1), result.stderr
+    assert vm.report()["smoke_ok"] is trusted
+
+
+@pytest.mark.skipif(CURL is None, reason="needs curl for real TLS verification")
+def test_1329_restore_t03_user_curlrc_cannot_disable_tls(
+    vm: DrillVm, smoke_tls: tuple[str, Path]
+) -> None:
+    url, _ = smoke_tls
+    config = vm.tmp / "curl-config"
+    config.mkdir()
+    (config / ".curlrc").write_text("insecure\n")
+    result = vm.drill(SMOKE_URLS=url, REAL_CURL=CURL or "", CURL_HOME=str(config))
+    assert result.returncode == 1
+    assert vm.report()["smoke_ok"] is False
+
+
+@pytest.mark.skipif(CURL is None, reason="needs curl for real TLS verification")
+def test_1329_restore_t04_redirect_to_unready_service_does_not_pass(
+    vm: DrillVm, smoke_tls: tuple[str, Path]
+) -> None:
+    url, ca = smoke_tls
+    origin = url.removesuffix("/health/ready")
+    status = subprocess.check_output(  # noqa: S603 - test-owned TLS endpoint
+        [
+            CURL or "curl",
+            "-q",
+            "-sS",
+            "--cacert",
+            str(ca),
+            "-o",
+            os.devnull,
+            "-w",
+            "%{http_code}",
+            f"{origin}/unready",
+        ],
+        text=True,
+    )
+    assert status == "503"
+    result = vm.drill(SMOKE_URLS=f"{origin}/redirect", SMOKE_CACERT=str(ca), REAL_CURL=CURL or "")
+    assert result.returncode == 1
+    assert vm.report()["smoke_ok"] is False

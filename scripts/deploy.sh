@@ -52,7 +52,7 @@ digests() { grep -E '^SBAM_[A-Z_]+_IMAGE=' "$1" | sort; }
 images="$(digests "$release")"
 [[ -n "$images" ]] || die "no SBAM_*_IMAGE lines in the release file"
 while IFS= read -r line; do
-  [[ "$line" =~ =[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]] || die "${line%%=*} is not an image@sha256 digest"
+  [[ "$line" =~ =([a-z0-9.-]+:[0-9]+/)?[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]] || die "${line%%=*} is not an image@sha256 digest"
   [[ "$line" == *@sha256:0000000000000000000000000000000000000000000000000000000000000000 ]] &&
     die "${line%%=*} is still the template's placeholder digest"
 done <<<"$images"
@@ -105,17 +105,69 @@ alert() {
     say "alert webhook failed"
 }
 
-# One health check: any service unhealthy or restarting, or a container that exited non-zero (one-off
-# jobs like api-migrate exit 0 and are fine).
+# Resolve the expected service inventory before rollout. Completed dependency jobs may exit 0.
+expected_services() {
+  compose "$dir" config --format json | python3 -c '
+import json
+import os
+import sys
+
+services = json.load(sys.stdin)["services"]
+profiles = set(os.environ.get("SBAM_PROFILES", "").split(","))
+jobs = {
+    name
+    for service in services.values()
+    for name, dependency in service.get("depends_on", {}).items()
+    if dependency.get("condition") == "service_completed_successfully"
+}
+for name, service in services.items():
+    selected = service.get("profiles", [])
+    if selected and not profiles.intersection(selected):
+        continue
+    replicas = service.get("scale", service.get("deploy", {}).get("replicas", 1))
+    kind = "job" if name in jobs else "service"
+    print(name, replicas, kind)
+'
+}
+
 healthy() {
   local out
   out="$(compose "$dir" ps -a --format '{{.Service}} {{.State}} {{.Health}} {{.ExitCode}}')" || return 1
-  # shellcheck disable=SC2016 # awk's $fields, not the shell's
-  local rule='$3 == "unhealthy" || $2 == "restarting" || $2 == "dead" || ($2 == "exited" && $NF != "0")'
-  ! awk "$rule"' { print "deploy: unhealthy " $1 " (" $2 " " $3 ")"; n++ } END { exit !n }' <<<"$out"
+  [[ -n "$out" ]] || return 1
+  awk -v expected="$expected" '
+    BEGIN {
+      count = split(expected, rows, "\n")
+      for (i = 1; i <= count; i++) {
+        split(rows[i], fields, " ")
+        wanted[fields[1]] = fields[2]
+        kinds[fields[1]] = fields[3]
+      }
+    }
+    {
+      if ($2 == "running" && $3 != "unhealthy" && $3 != "starting") {
+        good[$1]++
+      } else if ($2 == "exited" && $NF == "0" && kinds[$1] == "job") {
+        good[$1]++
+      } else {
+        print "deploy: unhealthy " $1 " (" $2 " " $3 ")"
+        failed = 1
+      }
+    }
+    END {
+      for (service in wanted) {
+        if (good[service] != wanted[service]) {
+          print "deploy: expected " wanted[service] " ready " service ", found " (good[service] + 0)
+          failed = 1
+        }
+      }
+      exit failed
+    }
+  ' <<<"$out"
 }
 
 say "release $id to $env_name (previous: ${previous:-none})"
+expected="$(expected_services)" || die "could not resolve expected services"
+[[ -n "$expected" ]] || die "release has no enabled services"
 compose "$dir" pull --quiet
 if ! compose "$dir" run --rm --no-deps api-migrate | tee "$dir/migrate.log"; then
   record migration_failed

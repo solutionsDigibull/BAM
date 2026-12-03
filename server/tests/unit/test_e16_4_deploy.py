@@ -24,6 +24,7 @@ CRASHED = "worker-llm exited  1\n"
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_DIR/calls"
 case "$*" in
+  *"config --format json"*) cat "$FAKE_DIR/config.json" ;;
   *" ps -a "*)
     n=$(cat "$FAKE_DIR/n" 2>/dev/null || echo 0); echo $((n + 1)) >"$FAKE_DIR/n"
     f="$FAKE_DIR/ps.$n"; [[ -f $f ]] && cat "$f" || cat "$FAKE_DIR/ps.last" ;;
@@ -48,6 +49,20 @@ class Vm:
         for name, body in (("docker", FAKE_DOCKER), ("curl", FAKE_CURL)):
             (self.fake / name).write_text(body, encoding="utf-8", newline="\n")
             (self.fake / name).chmod(0o755)
+        (self.fake / "config.json").write_text(
+            json.dumps(
+                {
+                    "services": {
+                        "sbam-api": {
+                            "depends_on": {
+                                "api-migrate": {"condition": "service_completed_successfully"}
+                            }
+                        },
+                        "api-migrate": {},
+                    }
+                }
+            )
+        )
         (tmp / "dev.env").write_text("SBAM_PORTAL_HOST=x\n", encoding="utf-8")
         (tmp / "bundle" / "compose").mkdir(parents=True)
         (tmp / "bundle" / "compose" / "compose.yaml").write_text("name: sbam\n", encoding="utf-8")
@@ -205,3 +220,67 @@ def test_e16_4_t07_workers_drain_before_the_container_is_killed() -> None:
     deploy = (REPO / "compose" / "compose.deploy.yaml").read_text(encoding="utf-8")
     grace = re.search(r"stop_grace_period: (\d+)s", deploy)
     assert grace and int(grace.group(1)) > bootstrap.DRAIN.total_seconds() >= 60
+
+
+@pytest.mark.parametrize("observation", ["", "sbam-api exited  0\n", "api-migrate exited  0\n"])
+def test_1327_deploy_t02_t03_t04_missing_or_exited_service_rolls_back(
+    vm: Vm, observation: str
+) -> None:
+    vm.running("old", "a")
+    result = vm.deploy("new", digest("b"), [observation] * 3)
+    assert result.returncode == 2
+    assert vm.current() == "old"
+    assert vm.log()[-1]["result"] == "rolled_back"
+
+
+def test_1327_deploy_t01_registry_port_digest(vm: Vm) -> None:
+    image = f"127.0.0.1:5000/sbam/api@sha256:{'a' * 64}"
+    assert vm.deploy("new", image, [OK]).returncode == 0
+
+
+def test_1327_deploy_t05_completed_job_is_accepted(vm: Vm) -> None:
+    assert vm.deploy("new", digest("a"), [OK]).returncode == 0
+
+
+def test_1327_deploy_t06_missing_replica_rolls_back(vm: Vm) -> None:
+    config = json.loads((vm.fake / "config.json").read_text())
+    config["services"]["sbam-api"]["deploy"] = {"replicas": 2}
+    (vm.fake / "config.json").write_text(json.dumps(config))
+    vm.running("old", "a")
+    assert vm.deploy("new", digest("b"), [OK] * 3).returncode == 2
+    assert vm.current() == "old"
+
+
+def test_1327_disabled_profile_does_not_require_a_container(vm: Vm) -> None:
+    config = json.loads((vm.fake / "config.json").read_text())
+    config["services"]["optional"] = {"profiles": ["obs"]}
+    (vm.fake / "config.json").write_text(json.dumps(config))
+    assert vm.deploy("new", digest("a"), [OK]).returncode == 0
+
+
+def test_1327_enabled_profile_requires_its_container(vm: Vm) -> None:
+    config = json.loads((vm.fake / "config.json").read_text())
+    config["services"]["optional"] = {"profiles": ["obs"]}
+    (vm.fake / "config.json").write_text(json.dumps(config))
+    vm.running("old", "a")
+    result = vm.deploy("new", digest("b"), [OK] * 3, SBAM_PROFILES="obs")
+    assert result.returncode == 2
+    assert vm.current() == "old"
+
+
+def test_1327_invalid_config_aborts_before_rollout(vm: Vm) -> None:
+    (vm.fake / "config.json").write_text("invalid json")
+    result = vm.deploy("new", digest("a"), [OK])
+    assert result.returncode == 1
+    assert vm.ups() == []
+    assert not (vm.root / "current").exists()
+
+
+def test_1327_no_restart_policy_does_not_make_api_a_job(vm: Vm) -> None:
+    config = json.loads((vm.fake / "config.json").read_text())
+    config["services"]["sbam-api"]["restart"] = "no"
+    (vm.fake / "config.json").write_text(json.dumps(config))
+    vm.running("old", "a")
+    observed = "sbam-api exited  0\napi-migrate exited  0\n"
+    assert vm.deploy("new", digest("b"), [observed] * 3).returncode == 2
+    assert vm.current() == "old"
