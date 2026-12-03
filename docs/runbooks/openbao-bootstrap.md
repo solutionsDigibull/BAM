@@ -7,19 +7,29 @@ The authentication demo and the application Compose files are unaffected.
 
 ## What goes where
 
-Use OpenBao 2.7.0 for this reviewed configuration. The executable is
+Use OpenBao 2.7.3 for this reviewed configuration. It contains the published
+2.7.x security fixes; the readiness gate deliberately refuses 2.7.0. Review a new
+patch release and its artifact identity before changing this exact pin. The executable is
 `/usr/local/bin/bao`; its independently approved SHA256 is the only text in
 `/etc/openbao/bao.sha256`. The readiness gate also verifies that the running
 executable is this installed file. A version string alone is not artifact identity.
 
-Download the matching architecture archive from the [official 2.7.0 release](https://github.com/openbao/openbao/releases/tag/v2.7.0).
-For Debian amd64 its name is `openbao_2.7.0_linux_amd64.tar.gz`; the release includes
+Download the matching architecture archive from the [official 2.7.3 release](https://github.com/openbao/openbao/releases/tag/v2.7.3).
+For Debian amd64 its name is `openbao_2.7.3_linux_amd64.tar.gz`; the release includes
 `checksums.txt`, its detached signature and the release signing public key. Verify
 the signature against the independently trusted OpenBao signing identity, then the
 archive against the signed checksums **before extracting or executing** it. Merely
 downloading a public key next to an archive does not independently establish trust.
 Retain the approved artifact, signing evidence, architecture and digest with the
-release record. This slice does not claim a tested Debian package installation;
+release record. Public Linux amd64 2.7.3 verification evidence:
+
+- Signed archive SHA256: `131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd`.
+- Extracted `bao` SHA256: `3bc86bbae4adaa1c79bb84670a09d4add3a4a4533d8f7eae95e23127a64a6ff8`.
+- Official primary signing-key fingerprint: `66D1 5FDD 8728 7219 C8E1 5478 D200 CD70 2853 E6D0`.
+
+The GPG signature and official website/release key equality were checked; the binary
+was not executed or installed. Operator signing-identity approval remains required.
+This slice does not claim a tested Debian package installation;
 using the archive avoids a package post-install script starting an unconfigured unit.
 
 On a disposable Debian 13 acceptance machine, use a dedicated system user/group
@@ -70,7 +80,7 @@ Use a disposable Debian 13 VM first; do not run them on the shared Arch laptop.
    or `OPENBAO_HOST_READY`. It verifies active daemon ownership, exact command and
    process identity, executable/configuration pins, actual cgroup-v2 swap maximum
    and current usage both zero, then normal HTTPS health with no redirects/proxy.
-   Only initialized/unsealed/active 2.7.0 passes. Missing controls fail closed.
+   Only initialized/unsealed/active 2.7.3 passes. Missing controls fail closed.
 6. Separately provision the reviewed scoped AppRole/runtime bundle from
    [openbao-boot.md](openbao-boot.md). Revoke the bootstrap administrative token via
    the approved operator procedure once setup is complete. The recurring reader
@@ -88,4 +98,4 @@ single Raft node is one failure domain and is not a high-availability deployment
 
 Sources: [official installation](https://openbao.org/docs/install/),
 [health status semantics](https://openbao.org/docs/api/system/health/),
-[pinned upstream service](https://github.com/openbao/openbao/blob/v2.7.0/.release/linux/package/usr/lib/systemd/system/openbao.service).
+[pinned upstream service](https://github.com/openbao/openbao/blob/v2.7.3/.release/linux/package/usr/lib/systemd/system/openbao.service).

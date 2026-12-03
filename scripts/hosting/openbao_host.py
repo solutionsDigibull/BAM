@@ -11,7 +11,7 @@ from typing import Any
 
 from openbao_runtime import DeliveryError, Vault
 
-VERSION = "2.7.0"
+VERSION = "2.7.3"
 BINARY = Path("/usr/local/bin/bao")
 CONFIG = Path("/etc/openbao/openbao.hcl")
 DIGEST = Path("/etc/openbao/bao.sha256")

@@ -153,6 +153,7 @@ def test_host_t03_swap_not_protected(synthetic: dict[str, Any], maximum: str, cu
         ("sealed", 0),
         ("standby", True),
         ("version", "2.6.0"),
+        ("version", "2.7.0"),
         ("version", None),
     ],
 )
