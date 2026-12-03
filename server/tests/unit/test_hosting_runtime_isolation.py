@@ -186,6 +186,36 @@ def test_isolation_t04_unsafe_inventory(source: str, target: str) -> None:
         iso.ApprovedMount("bind", source, target, True, "rprivate")
 
 
+@pytest.mark.parametrize(
+    "source,target",
+    [
+        ("//", "/data"),
+        ("//proc", "/data"),
+        ("//proc/self", "/data"),
+        ("//sys", "/data"),
+        ("//dev/mem", "/data"),
+        ("//etc/sbam/config", "/data"),
+        ("//var/run/docker.sock", "/data"),
+        ("//run/sbam", "/data"),
+        ("/" + GEN + "/key", "/data"),
+        ("//srv/public", "/data"),
+        ("/srv/public", "//"),
+        ("/srv/public", "//proc/custom"),
+        ("/srv/public", "//run/secrets"),
+        ("/srv/public", "//run/secrets/key"),
+    ],
+)
+def test_isolation_t04_double_slash_rejected(source: str, target: str) -> None:
+    with pytest.raises(iso.IsolationError, match=r"^isolation_invalid_inventory$"):
+        iso.ApprovedMount("bind", source, target, True, "rprivate")
+
+
+def test_isolation_t04_single_slash_bind_accepted() -> None:
+    mount = iso.ApprovedMount("bind", "/srv/public", "/data", True, "rprivate")
+    assert mount.source == "/srv/public"
+    assert mount.target == "/data"
+
+
 def test_isolation_t04_immutable_snapshot(sample: Any) -> None:
     plan, _ = sample
     incoming = list(plan.mounts)

@@ -16,6 +16,7 @@ def absolute(value: Any) -> bool:
         isinstance(value, str)
         and len(value) <= 4096
         and value.startswith("/")
+        and not value.startswith("//")
         and "\x00" not in value
         and str(PurePosixPath(value)) == value
         and ".." not in PurePosixPath(value).parts
