@@ -1,0 +1,41 @@
+[Unit]
+Description=SBAM OpenBao host prerequisite
+Documentation=https://openbao.org/docs/
+Wants=network-online.target
+After=network-online.target
+ConditionFileNotEmpty=/etc/openbao/openbao.hcl
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=openbao
+Group=openbao
+ExecStart=/usr/local/bin/bao server -config=/etc/openbao/openbao.hcl
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+KillSignal=SIGINT
+StateDirectory=openbao
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
+MemoryAccounting=yes
+MemoryHigh=768M
+MemoryMax=1G
+MemorySwapMax=0
+
+[Install]
+WantedBy=multi-user.target

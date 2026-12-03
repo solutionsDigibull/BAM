@@ -36,8 +36,18 @@ class ExecutionRefusedError(Exception):
 
 
 def _source(session: Session, ctx: TenantContext, row: ProvisioningOperation) -> ProvisioningTarget:
-    invitation = InvitationRepository(session, ctx).get(row.source_id)
     tenant = session.get(Tenant, ctx.tenant_id, with_for_update=True)
+    # The initial scoped peek can predate a lock wait. Refresh its checkpoint before
+    # deciding whether this stage must validate an already prepared local mirror.
+    current = session.scalar(
+        ProvisioningRepository(session, ctx)
+        ._scoped()
+        .where(ProvisioningOperation.id == row.id)
+        .execution_options(populate_existing=True)
+    )
+    if current is None:
+        raise ExecutionRefusedError()
+    invitation = InvitationRepository(session, ctx).get(row.source_id)
     try:
         body = InvitationCreate.model_validate(row.request_snapshot)
         actor = UserRepository(session, ctx).get(UUID(row.created_by or ""))
@@ -171,6 +181,28 @@ def _commit(session: Session, clock: Callable[[], datetime], deadline: datetime)
     return True
 
 
+def _lease_under_tenant(
+    session: Session,
+    ctx: TenantContext,
+    repo: ProvisioningRepository,
+    operation_id: UUID,
+    *,
+    owner: UUID,
+    fence: int,
+    clock: Callable[[], datetime],
+) -> ProvisioningOperation | None:
+    # Every fresh transaction, including after rollback, takes tenant before operation.
+    session.get(Tenant, ctx.tenant_id, with_for_update=True, populate_existing=True)
+    row = repo._leased(operation_id, owner=owner, fence=fence, now=clock())
+    if row is None or row.lease_until is None:
+        return None
+    # Operation acquisition can also block; recheck its deadline after that wait.
+    deadline = row.lease_until
+    if deadline.tzinfo is None:  # SQLite fixtures drop UTC's offset.
+        deadline = deadline.replace(tzinfo=UTC)
+    return row if clock() < deadline else None
+
+
 def step(
     sessions: sessionmaker[Session],
     ctx: TenantContext,
@@ -225,7 +257,9 @@ def step(
         error = "DELIVERY_UNAVAILABLE" if stage == "ACTIVE" else "IDP_UNAVAILABLE"
     with sessions() as session:
         repo = ProvisioningRepository(session, ctx)
-        row = repo._leased(operation_id, owner=owner, fence=fence, now=clock())
+        row = _lease_under_tenant(
+            session, ctx, repo, operation_id, owner=owner, fence=fence, clock=clock
+        )
         if row is None:
             return "LOST_LEASE"
         try:
@@ -250,7 +284,9 @@ def step(
                     return "LOST_LEASE"
                 return row.state
         except ExecutionRefusedError:
-            row = repo._leased(operation_id, owner=owner, fence=fence, now=clock())
+            row = _lease_under_tenant(
+                session, ctx, repo, operation_id, owner=owner, fence=fence, clock=clock
+            )
             if row is None:
                 return "LOST_LEASE"
             _reject(session, ctx, row, target, clock())
@@ -261,7 +297,9 @@ def step(
             error = "IDP_CONFLICT"
         if error is None:
             error = "IDP_UNAVAILABLE"
-        row = repo._leased(operation_id, owner=owner, fence=fence, now=clock())
+        row = _lease_under_tenant(
+            session, ctx, repo, operation_id, owner=owner, fence=fence, clock=clock
+        )
         if row is None:
             return "LOST_LEASE"
         if not repo.retry(

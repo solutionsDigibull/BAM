@@ -15,6 +15,11 @@ and nothing ran it. The rule "LLM calls go only through Bifrost with an alias" h
 1. **A sidecar with a job directory**, the pattern of `sbam-toolchain` (E12.4b): the worker writes
    `request.json` and `READY` (last) into a shared volume, the container writes `result.json` then `DONE`. No
    socket, no Docker socket. Read-only root, tmpfs scratch, uid 10001, no capabilities, resource limits.
+   Before processing, the runner atomically renames `READY` to `TAKEN` (#1390). A competing scanner
+   cannot claim it again, and removing `DONE` during recursive cleanup cannot make it eligible.
+   `TAKEN` is never automatically changed back to `READY`: a crash after claim remains incomplete;
+   the worker's bounded timeout and a new unique retry job handle that failure. The existing
+   `result.json` then `DONE` completion contract is unchanged.
 2. **Only through Bifrost, with one alias.** The container sits on the internal network (no internet route), is
    given `BIFROST_URL` and no provider key, and may ask for `sbam-rubric` only (the runner refuses any other alias).
    `sbam-rubric` is a normal alias in `aliases.json` (real and mock configs generated from it). The mock answers
