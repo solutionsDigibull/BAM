@@ -1,66 +1,94 @@
-# Full host reboot: plan, readiness and recovery (shared CubeSandbox host)
+# Full host reboot: plan, checklist, recovery (shared testing server)
 
-Status: **prepared, not yet executed.** A reboot of this server restarts every service on it, including things this change does not
-own, so it needs a person's go-ahead. Everything below was read from the host on 2026-12-04; re-check the "before" list on the day.
+Status 2026-12-04: **prepared, not executed.** Nothing here reboots the machine. It supersedes the first version of this page, which was wrong on two points (imbo is systemd-managed and does return; `bam-stack.service` was assumed running but is not, see "Known state").
 
-## What is already proven without rebooting
+## Inventory: what runs, and how it comes back
 
-- `systemctl restart cubesandbox-guest` (clean poweroff, boot, CubeSandbox start) is healthy again in **37 s**, including the egress
-  evidence service reconnecting and a developer smoke test passing afterwards.
-- Gateway restart: running sandboxes keep their owner (ledger in sqlite), other developers still get 404, quota is still counted.
-- Capture stream killed: evidence goes 503, recovers in ~1.5 s, a VM that lived through the gap is answered 409, never a false "clean".
-- Release upgrade and rollback of the service programs (`ops/cubesandbox/install.sh`, `--rollback`) with the services healthy after each.
-
-## Boot order after a reboot
-
-1. LVM volumes mount (`/home`, `/srv` is a bind of `/home/srv`). The CubeSandbox disk image (13 GB), tokens and ledger live under
-   `/srv/data/cubesandbox` — persistent.
-2. `docker`, `tailscaled`, `wg-quick@wg0`, `nftables`, `NetworkManager`/`wpa_supplicant` (enabled).
-3. `cubesandbox-guest` boots the guest (`Before=cubesandbox-host`), ~35 s to a healthy CubeAPI.
-4. `cubesandbox-gateway` and `cubesandbox-egress` start (they bind the tailnet and the BAM bridge address with `IP_FREEBIND`, so order
-   against Tailscale/Docker does not matter), `cubesandbox-host.timer` heals anything missing within 15 minutes, the reconcile timer runs every minute.
-5. BAM's compose stack: 27 containers are `unless-stopped` and return on their own; the one-shot init jobs are `no` by design.
-
-## Blockers found — resolve or accept before rebooting
-
-| # | Finding | Why it matters | Needed |
+| Component | Managed by | Comes back on its own? | Notes |
 |---|---|---|---|
-| 1 | `/srv/sbam-secure` is a **LUKS volume with no key file** (`/etc/crypttab`: `luks,nofail`). It holds `bam-openbao` (config, data, unseal). | After a reboot the volume stays locked until someone enters the passphrase; OpenBao cannot start, and a container that bind-mounts a missing directory may create an empty one on the root filesystem. BAM's Vault-backed features are down until it is unlocked and OpenBao restarted. | the person holding the passphrase, at the console or over ssh (`cryptsetup open` then `mount`, then `docker restart bam-openbao`) |
-| 2 | Three QEMU VMs (`digishell-vm-kde`, `-kde-clone`, `digishell-vm`) are running under `admin`, started by hand, not by systemd. | A reboot kills them without a clean guest shutdown and nothing restarts them. | their owners shut them down first, or accept the loss |
-| 3 | A graphical session is open on `seat0` and one ssh session (from the tailnet laptop). | The reboot ends both. | whoever is using them |
-| 4 | The `imbo` container has restart policy `no`. | It will not come back. | restart it by hand, or leave it |
-| 5 | The host is on Wi-Fi (`wlx2887bac7ea71`, the wired port is down); remote access after boot is over Tailscale. | If Wi-Fi does not join, the host is unreachable until someone is at it. | someone able to reach the console for the first 10 minutes |
+| ssh, Tailscale (`tailscaled`), WireGuard `wg-quick@wg0`, nftables, NetworkManager (Wi-Fi first, wired failover), fail2ban, Docker | systemd, enabled | yes | remote access path is Tailscale then LAN; the host is on Wi-Fi |
+| LUKS volume `sbam_secure` | **nothing** (crypttab is not processed: `cryptdisks*` masked, no `systemd-cryptsetup`) | **no, by design: a person unlocks it** | `sudo digibull-unlock-secure` |
+| OpenBao (`bam-openbao`) | `bam-vault.service` (`RequiresMountsFor=/srv/sbam-secure`); container restart policy `no` | after the unlock | cannot start against an empty directory |
+| BAM stack (30 containers) | **`bam-stack.service` is enabled but currently inactive: the containers were started by hand** | containers have `restart: unless-stopped`, so Docker brings them back; the unit then reconciles | one authoritative manager = `bam-stack.service`; reconcile once with `systemctl start bam-stack` (idempotent `up -d --wait`) in a quiet window |
+| edge Caddy `bam-edge-proxy`, monitoring stack, `registry` | Docker restart policy | yes | public TLS state is in `/home/admin/bam-edge/caddy-data` |
+| imbo | `imbo.service` (Restart=always) | yes | |
+| CubeSandbox: guest, gateway, evidence, canary, metrics, reconcile, ensure | systemd units/timers (`ops/cubesandbox`) | yes, in that order | guest ≈ 37 s to healthy |
+| BAM backups | `sbam-backup.timer` (nightly), `sbam-backup-prune.timer`, `sbam-vault-backup.timer` (weekly), rest-server container | yes | the repository server must be up before the first run |
+| DigiShell VMs (`digishell-vm`, `-kde`, `-kde-clone`) | `digibull-vms.service` (stops them gracefully via ACPI; **autostart off**) | **no** (on demand) | start with `digibull-vmctl start <name>`; set `AUTOSTART=yes` only with their owners' agreement |
+| Desktop session on seat0, ssh sessions | login | no | a reboot ends them |
 
-## Before (on the day)
+Classification: **automatic** = everything above marked yes. **On demand** = the three VMs. **Manual authorization** = the LUKS unlock and, after it, nothing else.
 
-1. `scripts/cubesandbox-host.sh status` healthy; `cubesandbox-gateway`, `-egress`, both timers active; template `READY`.
-2. No live sandboxes: `curl -H "Authorization: Bearer $(cat $CUBE_HOST_ROOT/secrets/ops-admin.token)" http://100.114.192.63:23000/metrics | grep sandboxes_live` is 0; no Temporal workflow mid-test.
-3. Back up what cannot be regenerated: `/srv/data/cubesandbox/secrets` (tokens: reissue is possible but every client breaks), `/srv/data/cubesandbox/state/gateway.db`,
-   `/etc/digibull/cubesandbox.env`, and BAM's own backup (`compose/backup`, `sbam-backup.timer`: confirm the last run). Copy to somewhere that is not `/srv`.
-4. Stop the guest cleanly yourself so the shutdown is not racing the reboot: `sudo systemctl stop cubesandbox-guest` (waits up to 300 s).
-5. Tell the other users of this host (blockers 2 and 3).
+## Startup dependency graph
 
-## Expected downtime
+```
+firmware → Wi-Fi/NetworkManager → tailscaled · wg0 · nftables · ssh ───────────────► remote admin is back (first)
+        → docker ─┬─► monitoring · registry · edge proxy · backup rest-server
+                  ├─► imbo
+                  └─► [LUKS unlock by a person] → bam-vault → bam-stack (30 containers; workers drain/ready) ─► public portal
+        → cubesandbox-guest (≈37 s) → gateway · evidence · reconcile · canary · metrics timers
+        → digibull-vms (adopts nothing; starts only AUTOSTART=yes VMs)
+```
 
-| What | Expected |
+## Known state (read from the host, 2026-12-04)
+
+- `/etc/crypttab`: `sbam_secure … none luks,nofail`; fstab entry `nofail`; a missing volume does not stop the boot.
+- Fail-closed when locked: `bam-vault` fails (`RequiresMountsFor`), `bam-stack` requires it and does not start, OpenBao is not started by Docker (restart policy `no`). Untested at boot; it is a design conclusion from the unit files plus Docker's bind-mount behaviour.
+- Backups before the reboot: BAM databases and volumes (nightly), encrypted vault image (weekly + on demand `sudo /opt/sbam/bin/vault-backup.sh`), host files. **All local**: they do not survive loss of this machine (see `backup-this-server.md`).
+
+## Pre-reboot checklist
+
+1. Tell the people using this host: the desktop session, the ssh session(s), the DigiShell owners (their VMs are powered off gracefully by `digibull-vms` at shutdown and **stay off** afterwards).
+2. `ops/hosted/post-reboot-acceptance.sh --after-unlock` is green now (the baseline; it is read-only).
+3. Quiet system: no live sandboxes (`curl -H "Authorization: Bearer …" <gateway>/metrics | grep sandboxes_live` is 0), no Temporal workflow mid-test, no e2e run, no backup running (`systemctl is-active sbam-backup` inactive).
+4. Fresh backups: `sudo systemctl start sbam-backup` (check `log.jsonl` says OK), `sudo /opt/sbam/bin/vault-backup.sh`, `sudo ops/backup/verify-restore.sh`.
+5. The restic repository key and the LUKS passphrase are available **to a person**, off this host (password manager). Without the passphrase the vault stays locked; without the key the backups are unreadable.
+6. Console or a second path to the machine for the first minutes (Wi-Fi may not rejoin): someone able to reach the keyboard, or the router/LAN address known. Fallback order: `ssh admin@digibullserver1.tail5c092b.ts.net` → LAN address of the Wi-Fi interface → console.
+7. Rollback arrangements: previous CubeSandbox release (`install.sh --rollback`), template rollback (`cubesandbox-host.sh rollback`), the BAM release (`deploy.sh` previous release once adopted; until then the working tree at the committed revision).
+
+## Graceful shutdown sequence (what `systemctl reboot` does, in order)
+
+1. `digibull-vms` stop → `digibull-vmctl stop-all`: ACPI power-off of each VM in parallel (measured 2 s for a test guest; guests that ignore it get a loud `quit` after 120 s).
+2. `cubesandbox-guest` stop → `cubesandbox-host.sh stop` (clean guest poweroff, up to 300 s); gateway/evidence stop (Restart=always is overridden by the stop).
+3. `bam-stack` is inactive today, so Docker stops containers at its own shutdown (`stop_grace_period`; workers drain on SIGTERM up to 120 s). After reconciliation `bam-stack` stops them in order first.
+4. `bam-vault` stop (`docker compose stop`), then the filesystems unmount; the LUKS mapping closes with them.
+
+Expected shutdown time: 2–5 minutes, dominated by the worker drain and the guest poweroff.
+
+## After the reboot
+
+1. Reach the host (Tailscale). Boot to ssh: expected 2–4 minutes (not measured; the last reboot on 2026-12-02 passed `post-reboot-check.sh`).
+2. `ops/hosted/post-reboot-acceptance.sh` (before the unlock): the locked state must fail closed (OpenBao not running, volume unmounted).
+3. The passphrase holder runs `sudo digibull-unlock-secure` (prompts; opens, mounts, restarts the vault, waits for OpenBao health 200, starts `bam-stack`).
+4. `ops/hosted/post-reboot-acceptance.sh --after-unlock`: network, vault, stack health, portal through the public edge, CubeSandbox acceptance, backups armed and current, VM manager, no failed units.
+5. Start the DigiShell VMs that are wanted: `digibull-vmctl start <name>`.
+6. Verify the first scheduled backup and canary ran (`log.jsonl`, `systemctl status cubesandbox-canary`).
+
+Expected downtime: remote access ≈ 3 min; CubeSandbox ≈ host-up + 40 s; **BAM as a whole = host-up + the time to reach the passphrase holder + 2–5 min** for the stack; public portal returns with it.
+
+## Recovery
+
+| Symptom | Action |
 |---|---|
-| Host reboot to ssh | 2–4 min (not measured: this has not been rebooted) |
-| LUKS unlock and OpenBao restart | as long as it takes to reach the passphrase holder |
-| BAM stack back | 2–5 min after docker starts (not measured) |
-| CubeSandbox usable | host up + ~40 s (the guest restart above, measured) |
+| no network after boot | console; `nmcli`; check the Wi-Fi profile priority (`50-digibull-wifi-first`); wired port is down by design |
+| volume locked, stack down | `sudo digibull-unlock-secure` |
+| OpenBao sealed after unlock | `docker logs bam-openbao`; the unseal material is in the encrypted volume; do not paste it anywhere |
+| BAM containers unhealthy | `docker compose … ps`; `bam-stack` logs; workers need Temporal and Postgres first |
+| CubeSandbox down | `cubesandbox-host.sh status`; `systemctl restart cubesandbox-guest`; template `READY`? else `cubesandbox-host.sh template` |
+| evidence 409 right after boot | expected for sandboxes created before the service was up; start a new one |
+| a VM did not return | `digibull-vmctl start <name>` (refuses if its disk is already open) |
+| data loss | `backup-this-server.md` restoration table |
 
-Hosted BAM's non-sandbox features are up before CubeSandbox; testing runs fail with `TESTING_BLOCKED`-class errors until the sandbox is back, never as passes.
+## Interrupted workloads and approvals
 
-## After
+| Workload | Interrupted by a reboot? | Needs approval from |
+|---|---|---|
+| Hosted BAM, public portal, Temporal workflows | yes, minutes (workflows resume) | the platform owner |
+| CubeSandbox runs in flight | yes (sandboxes are ephemeral) | owner; schedule outside test runs |
+| DigiShell VMs | powered off gracefully, stay off | their owners (Codex/other agents and users) |
+| Desktop and ssh sessions | yes | whoever is logged in |
+| Vault | unavailable until unlocked | the passphrase holder |
 
-1. `scripts/cubesandbox-host.sh status`; `systemctl is-active cubesandbox-guest cubesandbox-gateway cubesandbox-egress`.
-2. Evidence service up: `curl -H "Authorization: Bearer $(cat $CUBE_HOST_ROOT/secrets/egress-reader.token)" http://172.20.3.1:23090/healthz` → `up`.
-3. `compose/sandbox-host/dev_smoke.py` from a laptop, then `compose/sandbox-host/security_check.py` on the host (36 checks), then the E13.1 suite
-   (command in the local-host runbook).
-4. A VM started before the evidence service was up gets a 409 evidence answer; that is correct, start a new one.
-5. If anything is wrong: `ops/cubesandbox/install.sh --rollback` for the programs, `scripts/cubesandbox-host.sh rollback` for the template.
+## Remaining risks
 
-## Fallback access
-
-Tailscale (`ssh admin@100.114.192.63`), then the LAN address of the Wi-Fi interface, then the console. The ssh keys and Tailscale node key are on `/`, `/var` and
-`/home`, all of which persist.
+Boot-time behaviour of the fail-closed vault path is reasoned, not observed. Wi-Fi-only connectivity. All backups are local until an offsite destination is approved. `bam-stack.service` has never started this stack: its first real run will be at (or before) the reboot, so reconcile it beforehand.
