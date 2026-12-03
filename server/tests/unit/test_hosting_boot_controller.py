@@ -49,6 +49,7 @@ class Fake:
             yield
         finally:
             self.locked = False
+            self.now += self.delay.pop("unlock", 0)
             if "unlock" in self.fail:
                 raise RuntimeError("synthetic-sensitive")
 
@@ -191,7 +192,12 @@ def test_boottx_t02_total_budget_exhaustion_reports_cleanup_required() -> None:
     fake.delay["recreate"] = 61
     outcome = fake.run()
     assert outcome.state == "CLEANUP_REQUIRED" and outcome.error == "deadline_exceeded"
-    assert outcome.cleanup_errors == ("invalidate", "stop_owned", "record_failure")
+    assert outcome.cleanup_errors == (
+        "invalidate",
+        "stop_owned",
+        "record_failure",
+        "final_deadline",
+    )
     assert fake.running  # actual cleanup cannot be claimed when its budget is gone
 
 
@@ -282,3 +288,13 @@ def test_boottx_t04_later_staging_does_not_change_pinned_activation() -> None:
     assert outcome.state == "READY" and outcome.staged.generation == GEN
     assert all(item.publication.generation == GEN for item in fake.plans)
     assert all(item.consumers.generation == GEN for item in fake.plans)
+
+
+def test_boottx_t02_delayed_lock_release_cannot_return_ready() -> None:
+    fake = Fake()
+    fake.delay["unlock"] = 61
+    outcome = fake.run()
+    assert outcome.state == "CLEANUP_REQUIRED" and outcome.error == "deadline_exceeded"
+    assert outcome.cleanup_errors == ("final_deadline",) and outcome.publication_uncertain
+    assert outcome.staged == fake.publication and not fake.locked
+    assert fake.trace[-1] == "ready"  # never mutate resources after the lock is released

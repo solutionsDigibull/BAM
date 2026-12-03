@@ -52,7 +52,7 @@ class Outcome:
 class Adapter(Protocol):
     """Trusted implementation: bound/cancel each operation by its absolute monotonic deadline.
 
-    lock must be nonblocking and own the publisher lock. Metadata must come from policy
+    lock acquisition/release must be nonblocking and own the publisher lock. Metadata comes from policy
     validation, never raw settings. stop_owned preserves volumes and all generations.
     invalidate must remove readiness even after an uncertain receipt write. Concrete host
     file provenance, Docker ownership/cgroups and cancellation are separate acceptance.
@@ -223,22 +223,32 @@ def activate(
                         uncertain,
                         publication,
                     )
+        check(deadline)  # lock release is part of the total transaction budget too
     except (
         Exception,  # noqa: BLE001 - redact adapter diagnostics, retain cleanup outcome
         KeyboardInterrupt,
         SystemExit,
-    ):
+    ) as error:
         # A lock-exit error leaves ownership uncertain: do not mutate after losing the lock.
         return Outcome(
             "CLEANUP_REQUIRED" if acquired else "LOCK_UNAVAILABLE",
             (
                 result.error
                 if result and result.error
-                else ("lock_release_failed" if acquired else "lock_unavailable")
+                else (
+                    "deadline_exceeded"
+                    if isinstance(error, DeadlineError)
+                    else "lock_release_failed" if acquired else "lock_unavailable"
+                )
             ),
             tuple(history),
             activation,
-            (result.cleanup_errors if result else ()) + (("lock_release",) if acquired else ()),
+            (result.cleanup_errors if result else ())
+            + (
+                ("final_deadline" if isinstance(error, DeadlineError) else "lock_release",)
+                if acquired
+                else ()
+            ),
             publishing or staging_started,
             publication,
         )
