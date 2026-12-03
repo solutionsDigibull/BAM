@@ -1,66 +1,112 @@
-# CubeSandbox on this server (local KVM guest)
+# CubeSandbox on this server (shared KVM guest + access gateway)
 
-One local host runs CubeSandbox inside a KVM guest and builds the sandbox template for the pinned
-`skill-runtime` image inside that guest. The entry point is `scripts/cubesandbox-host.sh`; a systemd
-timer runs its `ensure` command every 15 minutes. Settings are in `ops/cubesandbox/cubesandbox.env.example`.
-This is the dev-env design proven by [docs/spikes/cubesandbox.md](../spikes/cubesandbox.md). It is
-**not** a production deployment (the upstream dev-env says so too). Certifying runs stay on
-`SANDBOX_MODE=CUBESANDBOX`; see [sandbox-host.md](sandbox-host.md) for the worker side.
+Decision record: [ADR 0055](../adr/0055-shared-cubesandbox-host-and-gateway.md). Certification evidence rules:
+[cubesandbox-certifying-tests.md](cubesandbox-certifying-tests.md).
 
-## What `ensure` does, in order
+## Architecture
 
-| Step | Runs when | Idempotent check |
+```
+ developer laptop ──tailnet──┐
+ (SDK + token only)          ▼
+                    gateway  100.114.192.63:23000 (API) / :23080 (data plane)
+ hosted BAM worker ─────────► 172.20.3.1:23000 / :23080   (Docker bridge address)
+                             │  hashed-token auth, owner ledger (sqlite), quotas, request rewriting
+                             ▼  loopback only
+ QEMU/KVM guest (OpenCloudOS 9.6, 4 vCPU / 8 GB)   API 13000→3000, proxy 28080→80
+   └─ CubeSandbox dev-env: CubeAPI, CubeMaster, CubeProxy, microVMs
+```
+
+- The guest is a nested-KVM dev-env. Upstream calls dev-env non-production and does not support nested compute nodes;
+  this is a known, accepted risk (ADR 0055). Bare-metal migration needs an XFS volume for `/data/cubelet` and a
+  root install, which is an owner decision.
+- Upstream CubeAPI/CubeProxy are bound to loopback. Only the gateway is reachable from the tailnet and the BAM bridge.
+- Systemd units (installed from `ops/cubesandbox/`): `cubesandbox-guest` (VM lifecycle, started at boot, clean stop),
+  `cubesandbox-gateway` (Restart=always), `cubesandbox-host.timer` (`ensure` every 15 min: heals guest, services,
+  template), `cubesandbox-reconcile.timer` (every minute: kills sandboxes missing from the ledger or past TTL and
+  frees quota). Configuration: `/etc/digibull/cubesandbox.env` (template in `ops/cubesandbox/cubesandbox.env.example`).
+
+## Operations (`scripts/cubesandbox-host.sh`)
+
+| Command | Purpose |
+|---|---|
+| `status` | guest, services, template alias and build hash |
+| `ensure` | idempotent: start guest, install/repair CubeSandbox, build template if the runtime digest changed |
+| `template [--force]` | rebuild and register the runtime template (copies the runtime image into the guest) |
+| `rollback` | re-point the alias at the previous template id and write `template.pin`; `ensure` will not rebuild while pinned |
+| `unpin` | remove the pin so the next `ensure` rebuilds the current template |
+| `stop` / `start` | clean guest shutdown / start |
+
+The template alias is `sbam-rt-<56 hex of the runtime image digest>`; the guest records the build hash in
+`/etc/sbam-template` and the worker refuses a template whose hash differs from `TEMPLATE_BUILD_HASH`.
+Current alias: see `/srv/data/cubesandbox/state/template.env`.
+
+## Principals and tokens (never commit tokens)
+
+```
+python3 compose/sandbox-host/cube_keys.py add <name> developer   # prints the token once; only its SHA-256 is stored
+python3 compose/sandbox-host/cube_keys.py list
+python3 compose/sandbox-host/cube_keys.py revoke <name>          # rotate = revoke, then add
+```
+
+Keys file: `/srv/data/cubesandbox/secrets/keys.json` (0600, hashes only); the secrets directory is 0700.
+
+| Role | Limits (defaults) | Notes |
 |---|---|---|
-| start | guest not running | QEMU pidfile alive and its command line names the guest disk |
-| wait ssh, CubeAPI | after start | `GET /health` on the loopback port answers `"status":"ok"` |
-| install | `cubemastercli` absent in guest | `command -v cubemastercli` in guest |
-| template | runtime image id or build hash changed | `$CUBE_HOST_ROOT/state/template.env` matches, and the alias is READY in guest |
+| developer | 2 live, ≤900 s TTL, 1 vCPU, 1 GB | own sandboxes only (others return 404); no network rules, volumes; internet always off |
+| service (BAM worker) | 6 live, ≤1800 s, 2 vCPU, 2 GB | may pass network allow-lists |
+| admin | 6 live, ≤3600 s | sees all sandboxes |
 
-`ensure` never kills QEMU and never force-removes a template. A template rebuild moves the alias only after
-`sandbox-template.sh` succeeds (the existing WG-1 behaviour).
+A global cap (`CUBE_GW_MAX_LIVE_TOTAL`) protects BAM from developer load.
 
-## One-time setup
+## Developer onboarding (no CubeSandbox install, no hosted BAM)
 
-1. **Upstream checkout and guest disk.** Clone `TencentCloud/CubeSandbox` to
-   `~/cubesandbox-host/src/CubeSandbox` and record its commit. Then, from `dev-env/`, run
-   `WORK_DIR=/srv/data/cubesandbox/.workdir ./create_vm.sh` once (about 10 min, downloads the OpenCloudOS 9.6 image).
-2. **Runtime image.** `make runtime-registry` in the BAM checkout builds `skill-runtime:local`.
-   The template step needs only the image. Registering it in the API database (the `--activate` step of that
-   target) is a separate step for real runs.
-3. **Config.** `sudo install -m 0640 ops/cubesandbox/cubesandbox.env.example /etc/digibull/cubesandbox.env`,
-   then edit it. Set `CUBE_GUEST_PASSWORD` for the bootstrap login only.
-4. **Bootstrap, then first ensure.** `scripts/cubesandbox-host.sh start`, then `scripts/cubesandbox-host.sh bootstrap`
-   (installs the host's dedicated key, `~/.ssh/cubesandbox_guest_ed25519`, into the guest; the password is used once),
-   then `scripts/cubesandbox-host.sh ensure`. The first install downloads the CubeSandbox release and takes a long time.
-5. **Timer.** `sudo cp ops/cubesandbox/cubesandbox-host.{service,timer} /etc/systemd/system/`,
-   `sudo systemctl daemon-reload`, `sudo systemctl enable --now cubesandbox-host.timer`.
-6. **Hardening after bootstrap.** Disable password auth in the guest's sshd, and change the dev-env password.
+1. Join the tailnet. Ask the platform owner for a token (`cube_keys.py add <you> developer`), delivered privately.
+2. `pip install cubesandbox==0.7.3`
+3. Set:
+   ```
+   CUBE_API_URL=http://100.114.192.63:23000
+   CUBE_API_KEY=<your token>
+   CUBE_PROXY_NODE_IP=100.114.192.63
+   CUBE_PROXY_PORT_HTTP=23080
+   CUBE_TEMPLATE_ALIAS=<alias from template.env>
+   ```
+4. `python compose/sandbox-host/dev_smoke.py` — exit 0 means create, upload, run as `sbam` (uid 10001), read result,
+   internet blocked, and cleanup all work. `DEV_JOB=my.py` runs your own code.
 
-## Daily use
+Developer runs are not certifying: only the hosted BAM worker in `SANDBOX_MODE=CUBESANDBOX` can certify.
 
-- `scripts/cubesandbox-host.sh status`: read-only. Exit 0 means guest, ssh, CubeAPI and template are all good.
-- `journalctl -u cubesandbox-host.service -n 100`: what the last ensure did.
-- `scripts/cubesandbox-host.sh stop`: clean `poweroff` of the guest. Wait for it; do not kill QEMU.
+## Recovery behaviour
 
-## Decisions the owner still has to make
+- Gateway crash: systemd restarts it; the sqlite ledger keeps ownership and quota state.
+- Guest crash or stop: the 15-minute `ensure` timer restarts it and CubeSandbox; `systemctl stop cubesandbox-guest`
+  does a clean guest shutdown (TimeoutStopSec=300).
+- Leaked sandboxes: the reconcile timer removes any sandbox not in the ledger (after a grace period) and any past TTL.
+- Bad template: `cubesandbox-host.sh rollback`; the worker's build-hash check blocks mismatched templates.
 
-1. **Bind address.** The default is `127.0.0.1`, so only this server can reach CubeAPI. The BAM worker runs in
-   a container and reaches the host through the docker bridge gateway. To let it reach CubeAPI, set
-   `CUBE_BIND_ADDR` to that gateway address. This exposes CubeAPI to other containers on that bridge, so it needs
-   a firewall rule (nftables default-deny is in place on this host) and a sign-off.
-2. **Pinned install.** `online-install.sh` in the checkout resolves the latest CubeSandbox release at install
-   time. For a reproducible host, pin the release, which the installer does not currently accept as an argument.
-3. **Egress evidence.** Certifying runs need the host collector `compose/sandbox-host/egress_collector.py` (WG-14, #762)
-   writing `SANDBOX_EGRESS_LOG_PATH`. Its access-log field names are a documented guess until checked against a real
-   CubeEgress line on this host (its own `ponytail` note). It is not yet started by `ensure`; this host is not
-   certification-ready until it is (see the WG-14 test cases).
+## Verified on this host
+
+Real worker container → gateway → microVM; developer path over the tailnet; two developers plus the worker running
+concurrently with isolation (cross-owner 404); atomic quota under 8 parallel creates (exactly 2 admitted at limit 2);
+template rollback with integrity guard; clean guest stop/start recovery; per-minute reconcile. Unit tests:
+`server/tests/unit/test_cube_gateway.py` (25 tests).
+
+## Known gaps (not claimed as done)
+
+- **Egress evidence:** CubeEgress audit is empty without L7 policy rules and L3/L4 traffic is not logged, so
+  `egress_collector.py` has no verified source. `sbam-worker-test` therefore stays out of `CUBESANDBOX` certifying
+  mode; enabling it with an empty evidence file would weaken certification.
+- E13.1 acceptance suite does not pass yet (its mock API fixture needs a hostname, not a bare IP).
+- Full host reboot recovery has not been tested (reboots a shared server; needs the owner's go-ahead).
+- No TLS on the gateway (tailnet/bridge only); tailnet ACLs restricting the gateway port need the tailnet owner.
+- No Prometheus/Grafana integration; stress, cancellation and failure-injection suites not yet run.
+- The one-click installer fetches the latest upstream release (unpinned).
 
 ## Failure table
 
-| Symptom | Look at |
-|---|---|
-| `guest DOWN` | `$CUBE_HOST_ROOT/.workdir/qemu.pid`, `$CUBE_HOST_ROOT/.workdir/qemu-serial.log`; `/dev/kvm` access |
-| `ssh no key` | `bootstrap` again, or the guest was recreated (its host key changed: delete `state/known_hosts`) |
-| `cubeapi not answering` after start | guest `systemctl --failed` and `cube-sandbox*` units (the spike saw about 40 s to healthy) |
-| `template not current` | `ensure` (or `template`) builds it; check the `sandbox-template.sh` output in the journal |
-| `/etc/digibull` env not read | the unit sets `CUBESANDBOX_ENV`; the script falls back to defaults silently when the file is unreadable, so check `status` |
+| Symptom | Likely cause | Action |
+|---|---|---|
+| 401 from gateway | wrong/revoked token | re-issue with `cube_keys.py` |
+| 429 quota | principal at `max_live` | wait for TTL or kill own sandboxes |
+| create hangs/5xx | guest down | `cubesandbox-host.sh status`, then `ensure` |
+| worker rejects template | build hash mismatch | `template --force`, or `rollback` |
+| sandbox runs as root | `Authorization: Basic` stripped | gateway must pass it through (covered by tests) |

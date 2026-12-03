@@ -1,0 +1,19 @@
+[Unit]
+Description=CubeSandbox KVM guest (boots at startup, clean poweroff on stop)
+After=network-online.target
+Wants=network-online.target
+Before=cubesandbox-host.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=admin
+EnvironmentFile=-/etc/digibull/cubesandbox.env
+ExecStart=/home/admin/BAM/scripts/cubesandbox-host.sh start
+# A clean guest poweroff: killing QEMU can corrupt the guest disk (upstream dev-env warning).
+ExecStop=/home/admin/BAM/scripts/cubesandbox-host.sh stop
+TimeoutStartSec=600
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target

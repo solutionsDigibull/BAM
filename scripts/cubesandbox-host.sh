@@ -9,6 +9,8 @@
 #   cubesandbox-host.sh start|stop   boot or power off the guest (stop never kills QEMU)
 #   cubesandbox-host.sh install      install CubeSandbox in the guest (skipped when cubemastercli exists)
 #   cubesandbox-host.sh template     build and register the template for SKILL_RUNTIME_IMAGE (skipped when current)
+#   cubesandbox-host.sh rollback [ID]  move the alias back to an earlier build (newest un-aliased one by default) and pin it
+#   cubesandbox-host.sh unpin        let ensure build and register templates again
 #
 # Settings: $CUBESANDBOX_ENV (default /etc/digibull/cubesandbox.env); names and defaults in
 # ops/cubesandbox/cubesandbox.env.example. Secrets are never printed. Exit 0 means healthy.
@@ -137,6 +139,10 @@ install() {
 
 template() {
   api_ok || die "CubeAPI is not answering: start and install first"
+  if [ -r "$STATE/template.pin" ] && [ "${1:-}" != "--force" ]; then
+    log "template alias is pinned to $(sed -n 's/^PINNED=//p' "$STATE/template.pin") (rollback); 'unpin' resumes builds"
+    return 0
+  fi
   local id want alias
   id="$(host_image_id)"
   [ -n "$id" ] || die "$SKILL_RUNTIME_IMAGE is not on this host: run 'make runtime-registry' in $CUBE_BAM_ROOT"
@@ -179,6 +185,29 @@ template_current() { # runtime image id, build hash
   gssh "sudo env $GUEST_SUDO_PATH cubemastercli tpl list 2>/dev/null" | awk -v a="$alias" '$2==a && $3=="READY" {f=1} END {exit !f}'
 }
 
+rollback() {
+  api_ok || die "CubeAPI is not answering"
+  local id="${1:-}" id_img alias hex
+  id_img="$(host_image_id)"; [ -n "$id_img" ] || die "$SKILL_RUNTIME_IMAGE is not on this host"
+  alias="$(alias_for "$id_img")"; hex="${alias#"$ALIAS_PREFIX"}"
+  if [ -z "$id" ]; then
+    # newest READY build of this runtime that no longer holds the alias (the one the last rebuild replaced)
+    id="$(gssh "sudo env $GUEST_SUDO_PATH cubemastercli tpl list 2>/dev/null" \
+      | awk -v h="$hex" '$2=="-" && $3=="READY" && index($0, "skill-runtime-vm:" h) {print $5, $1}' \
+      | sort | tail -1 | awk '{print $2}')"
+  fi
+  [ -n "$id" ] || die "no earlier build of this runtime to roll back to"
+  gssh "sudo env $GUEST_SUDO_PATH cubemastercli tpl set-alias --template-id '$id' --alias '$alias'" >/dev/null \
+    || die "could not move the alias to $id"
+  mkdir -p "$STATE"; printf 'PINNED=%s\nALIAS=%s\n' "$id" "$alias" > "$STATE/template.pin"
+  log "alias $alias now points at $id and is pinned: ensure will not rebuild it. 'unpin' resumes automatic builds"
+}
+
+unpin() {
+  rm -f "$STATE/template.pin" "$STATE/template.env"
+  log "unpinned: the next ensure checks the build hash and rebuilds if it differs"
+}
+
 status() {
   local rc=0 id alias
   if guest_up; then log "guest       running (pid $(guest_pid))"; else log "guest       DOWN"; rc=1; fi
@@ -214,7 +243,9 @@ case "${1:-status}" in
   start)     start ;;
   stop)      stop ;;
   install)   install ;;
-  template)  template ;;
-  -h|--help) sed -n '2,15p' "$0" ;;
-  *) die "unknown command: $1 (status|ensure|bootstrap|start|stop|install|template)" ;;
+  template)  template "${2:-}" ;;
+  rollback)  rollback "${2:-}" ;;
+  unpin)     unpin ;;
+  -h|--help) sed -n '2,17p' "$0" ;;
+  *) die "unknown command: $1 (status|ensure|bootstrap|start|stop|install|template|rollback|unpin)" ;;
 esac

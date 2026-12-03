@@ -60,6 +60,7 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0052](0052-claude-code-cli-agent.md) | Claude Code CLI as an optional local coding agent, with a documented exception to Bifrost-only LLM calls (#748) | Proposed | refines 0015, 0028 |
 | [0053](0053-unified-customer-identity-and-session-policy.md) | Unified customer identity and durable session policy (#1411) | Proposed | refines 0005, 0025, 0050 |
 | [0054](0054-authentication-invalidation-horizon.md) | Authentication-invalidation horizon alongside principal/family epochs | Proposed | refines 0053 |
+| [0055](0055-shared-cubesandbox-host-and-gateway.md) | One shared CubeSandbox KVM host behind an access gateway: loopback-only upstream, hashed-token auth, ledger-based ownership (404), atomic quotas, template rollback, systemd recovery; certifying mode stays off until real egress evidence exists | Accepted | refines ADR 0023 |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 
