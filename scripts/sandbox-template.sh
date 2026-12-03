@@ -47,6 +47,13 @@ fi
 HEX="${DIGEST#sha256:}"
 [[ "$HEX" =~ ^[0-9a-f]{64}$ ]] || { echo "sandbox-template: not a sha256 digest: $DIGEST" >&2; exit 1; }
 ALIAS="sbam-rt-${HEX:0:56}"   # 8 + 56 = 64, the host's alias limit; the in-VM check compares all 64 hex
+# A channel (SBAM_TEMPLATE_CHANNEL, 1-12 lowercase letters/digits) keeps a build of this digest from other harness or
+# worker code off hosted BAM's alias: sbam-rt-<channel>-<hex>. Same rule as sbam_contracts.sandbox.channel_alias.
+CHANNEL="${SBAM_TEMPLATE_CHANNEL:-}"
+if [ -n "$CHANNEL" ]; then
+  [[ "$CHANNEL" =~ ^[a-z0-9]{1,12}$ ]] || { echo "sandbox-template: SBAM_TEMPLATE_CHANNEL must be 1-12 lowercase letters/digits" >&2; exit 1; }
+  ALIAS="sbam-rt-${CHANNEL}-${HEX:0:$((56 - ${#CHANNEL} - 1))}"
+fi
 
 # The template build hash this checkout produces; the worker refuses a VM whose /etc/sbam-template differs.
 HASH_ARGS=(hash)
@@ -56,8 +63,8 @@ WANT_HEX="${WANT#sha256:}"
 [[ "$WANT_HEX" =~ ^[0-9a-f]{64}$ ]] || { echo "sandbox-template: bad template build hash: $WANT" >&2; exit 1; }
 # Each build gets its own tag; REGISTERED is moved to the image the alias points at only after registration
 # succeeded, so its label is the build hash of the alias's current template.
-IMAGE="$REGISTRY/sbam/skill-runtime-vm:${HEX:0:56}-${WANT_HEX:0:56}"
-REGISTERED="$REGISTRY/sbam/skill-runtime-vm:$HEX"
+IMAGE="$REGISTRY/sbam/skill-runtime-vm:${CHANNEL:+$CHANNEL-}${HEX:0:56}-${WANT_HEX:0:56}"
+REGISTERED="$REGISTRY/sbam/skill-runtime-vm:${CHANNEL:+$CHANNEL-}$HEX"
 
 READY=0
 if cubemastercli tpl list 2>/dev/null | awk -v a="$ALIAS" '$2==a && $3=="READY" {f=1} END {exit !f}'; then

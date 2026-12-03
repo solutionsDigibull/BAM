@@ -29,6 +29,7 @@ from typing import Any, Final, TypeVar
 
 import httpx
 from sbam_contracts.sandbox import InfraReason, SandboxMode
+from sbam_contracts.template_channel import channel_alias
 
 from sbam_workers.sandbox.backend import (
     ExecResult,
@@ -66,6 +67,7 @@ class CubeSettings:
     api_key: str | None = field(default=None, repr=False)
     # what /etc/sbam-template must say; only tests (and E13.1-T07) ever pass another value
     template_build_hash: str = TEMPLATE_BUILD_HASH
+    template_channel: str | None = None  # see `channel_alias`; None = hosted BAM's own aliases
 
 
 def _sdk() -> Any:
@@ -98,6 +100,7 @@ class CubeSandboxBackend:
             sandbox_domain=settings.sandbox_domain,
         )
         self._template_build_hash = settings.template_build_hash
+        self._settings = settings
         self._live: dict[str, Any] = {}
 
     # --- plumbing ------------------------------------------------------------------------------
@@ -157,7 +160,7 @@ class CubeSandboxBackend:
 
         def make() -> Any:
             return sdk.Sandbox.create(
-                spec.template_alias,
+                channel_alias(spec.template_alias, self._settings.template_channel),
                 timeout=spec.ttl_seconds,
                 metadata=metadata,
                 allow_internet_access=False,

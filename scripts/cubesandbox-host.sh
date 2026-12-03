@@ -78,7 +78,11 @@ wait_for() { # seconds, label, command...
 
 host_image_id() { docker image inspect --format '{{.Id}}' "$SKILL_RUNTIME_IMAGE" 2>/dev/null || true; }
 template_hash() { python3 -I "$CUBE_BAM_ROOT/scripts/sandbox_template_hash.py" hash; }
-alias_for() { local hex="${1#sha256:}"; printf '%s%s' "$ALIAS_PREFIX" "${hex:0:56}"; }
+alias_for() { # runtime image id -> alias; the channel (if any) is part of it, as in sbam_contracts.sandbox.channel_alias
+  local hex="${1#sha256:}"
+  if [ -n "$CHANNEL" ]; then printf '%s%s-%s' "$ALIAS_PREFIX" "$CHANNEL" "${hex:0:$((56 - ${#CHANNEL} - 1))}"
+  else printf '%s%s' "$ALIAS_PREFIX" "${hex:0:56}"; fi
+}
 
 bootstrap() {
   [ -d "$CUBE_DEVENV_DIR" ] || die "dev-env not found at $CUBE_DEVENV_DIR (see the runbook, step 1)"
@@ -177,7 +181,7 @@ template() {
   # 3. the registry CubeMaster pulls from (the guest's own, loopback only)
   gssh 'sudo sh -c "docker inspect -f {{.State.Running}} sbam-registry 2>/dev/null | grep -q true || { docker rm -f sbam-registry >/dev/null 2>&1; docker run -d --name sbam-registry --restart=always -p 127.0.0.1:5000:5000 registry:2 >/dev/null; }"'
   # 4. build and register in the guest; sandbox-template.sh is idempotent and moves the alias only on success
-  gssh "sudo env $GUEST_SUDO_PATH sh -c 'cd $GUEST_BAM && SKILL_RUNTIME_IMAGE=$SKILL_RUNTIME_IMAGE bash scripts/sandbox-template.sh --runtime-image $SKILL_RUNTIME_IMAGE'" \
+  gssh "sudo env $GUEST_SUDO_PATH sh -c 'cd $GUEST_BAM && SKILL_RUNTIME_IMAGE=$SKILL_RUNTIME_IMAGE SBAM_TEMPLATE_CHANNEL=$CHANNEL bash scripts/sandbox-template.sh --runtime-image $SKILL_RUNTIME_IMAGE'" \
     || die "sandbox-template.sh failed in the guest; the alias was not moved"
   mkdir -p "$STATE"
   printf 'ALIAS=%s\nBUILD_HASH=%s\n' "$alias" "$want" > "$TPL_ENV"
