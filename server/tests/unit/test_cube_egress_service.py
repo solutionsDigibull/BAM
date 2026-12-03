@@ -1,7 +1,7 @@
 """The shared host's egress evidence service: attribution, verdicts and the fail-closed answers.
 
-Packet lines follow real `tcpdump -nn -t -e -i any` output from the host's guest (one sandbox probing a
-refused address, an allow-listed address and a DNS resolver).
+Packet lines follow real `tcpdump -nn -t -e -i any` output from the host's guest (a sandbox probing
+a refused address, an allow-listed address and a DNS resolver).
 """
 
 import http.client
