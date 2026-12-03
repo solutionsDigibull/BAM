@@ -9,9 +9,9 @@ Type=oneshot
 RemainAfterExit=yes
 User=admin
 EnvironmentFile=-/etc/digibull/cubesandbox.env
-ExecStart=/home/admin/BAM/scripts/cubesandbox-host.sh start
+ExecStart=/opt/digibull/cubesandbox/current/scripts/cubesandbox-host.sh start
 # A clean guest poweroff: killing QEMU can corrupt the guest disk (upstream dev-env warning).
-ExecStop=/home/admin/BAM/scripts/cubesandbox-host.sh stop
+ExecStop=/opt/digibull/cubesandbox/current/scripts/cubesandbox-host.sh stop
 TimeoutStartSec=600
 TimeoutStopSec=300
 

@@ -6,9 +6,9 @@ After=docker.service network-online.target
 [Service]
 Type=oneshot
 User=admin
-WorkingDirectory=/home/admin/BAM
+WorkingDirectory=/opt/digibull/cubesandbox/current
 Environment=CUBESANDBOX_ENV=/etc/digibull/cubesandbox.env
-ExecStart=/home/admin/BAM/scripts/cubesandbox-host.sh ensure
+ExecStart=/opt/digibull/cubesandbox/current/scripts/cubesandbox-host.sh ensure
 TimeoutStartSec=2h
 
 [Install]

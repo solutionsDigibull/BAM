@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=admin
 EnvironmentFile=-/etc/digibull/cubesandbox.env
-ExecStart=/usr/bin/python3 -I /opt/digibull/cubesandbox/current/cube_gateway.py serve
+ExecStart=/usr/bin/python3 -I /opt/digibull/cubesandbox/current/compose/sandbox-host/cube_gateway.py serve
 Restart=always
 RestartSec=3
 # The gateway only needs the network and its own state; nothing else on the host.
