@@ -235,6 +235,9 @@ def consumer_plan(
     definitions = object_map(resolved.get("secrets", {}))
     for name, service in after.items():
         original = before[name]
+        # Compose configs are file mounts too; none are approved by this contract.
+        if service.get("configs", []) != [] or original.get("configs", []) != []:
+            raise BootPolicyError("unsupported_config_mount")
         image = service.get("image")
         if not isinstance(image, str) or not image or image != original.get("image"):
             raise BootPolicyError("release_image_changed")

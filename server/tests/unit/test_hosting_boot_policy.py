@@ -51,9 +51,7 @@ def plan(final: Any, baseline: dict[str, Any] | None = None) -> Any:
 
 
 def test_bootpol_t01_order_receipt_and_immutable_release() -> None:
-    result = release_plan(
-        "r1", "dev", ("sandbox-local",), {"sandbox-local"}, MANIFEST, receipt()
-    )
+    result = release_plan("r1", "dev", ("sandbox-local",), {"sandbox-local"}, MANIFEST, receipt())
     assert result.profiles == ("core", "sandbox-local")
     assert result.files == (
         "compose/compose.yaml",
@@ -100,9 +98,7 @@ def test_bootpol_t01_invalid_manifest_masked(manifest: str) -> None:
         ("r1", "dev", ("../escape",)),
     ],
 )
-def test_bootpol_t01_selection_rejected(
-    release: str, env: str, profiles: tuple[str, ...]
-) -> None:
+def test_bootpol_t01_selection_rejected(release: str, env: str, profiles: tuple[str, ...]) -> None:
     with pytest.raises(BootPolicyError, match="invalid_release_selection"):
         release_plan(release, env, profiles, {"sandbox-local"}, MANIFEST, receipt())
 
@@ -204,9 +200,7 @@ def test_bootpol_t02_exact_bindings_generation_and_inventory() -> None:
         (lambda m: m["services"].pop("proxy"), "service_inventory_changed"),
         (lambda m: m["services"]["api"].update(secrets=[]), "consumer_mounts_changed"),
         (
-            lambda m: m["secrets"]["db_password"].update(
-                file="/run/sbam/current/db_password"
-            ),
+            lambda m: m["secrets"]["db_password"].update(file="/run/sbam/current/db_password"),
             "unpinned_secret_mount",
         ),
         (
@@ -241,9 +235,7 @@ def test_bootpol_t04_malformed_and_traversal_fail_closed() -> None:
     with pytest.raises(BootPolicyError, match="invalid_secret_mount"):
         plan(final)
     with pytest.raises(BootPolicyError, match="invalid_generation"):
-        consumer_plan(
-            model(), model(), ("core",), Path("/outside/generation"), {"db_password"}
-        )
+        consumer_plan(model(), model(), ("core",), Path("/outside/generation"), {"db_password"})
 
 
 @pytest.mark.parametrize(
@@ -263,4 +255,28 @@ def test_bootpol_t02_secret_options_and_target_collisions(
     final = model()
     final["services"]["api"]["secrets"] = secrets
     with pytest.raises(BootPolicyError):
+        plan(final)
+
+
+@pytest.mark.parametrize("service", ["api", "proxy"])
+@pytest.mark.parametrize("filename", ["db_password", ".compose.env"])
+@pytest.mark.parametrize("in_baseline", [False, True])
+def test_bootpol_t02_configs_cannot_bypass_reader_policy(
+    service: str, filename: str, in_baseline: bool
+) -> None:
+    baseline = model()
+    final = deepcopy(baseline)
+    final["configs"] = {"hidden": {"file": str(GEN / filename)}}
+    final["services"][service]["configs"] = [{"source": "hidden", "target": "/hidden"}]
+    if in_baseline:
+        baseline = deepcopy(final)
+    with pytest.raises(BootPolicyError, match="unsupported_config_mount"):
+        plan(final, baseline)
+
+
+@pytest.mark.parametrize("configs", [None, {}, "synthetic-sensitive", ["external-config"]])
+def test_bootpol_t04_malformed_or_external_configs_rejected(configs: Any) -> None:
+    final = model()
+    final["services"]["proxy"]["configs"] = configs
+    with pytest.raises(BootPolicyError, match="unsupported_config_mount"):
         plan(final)
