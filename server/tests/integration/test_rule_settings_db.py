@@ -15,7 +15,7 @@ from .test_db import url
 
 pytestmark = pytest.mark.integration
 
-REVISION = "0079_rule_settings"
+REVISION = "0081_rule_settings"
 INSERT = (
     "INSERT INTO sbam.rule_settings (id, tenant_id, project_id, key, doc, row_version) "
     "VALUES (:id, :tenant, :project, :key, '{}', 1)"

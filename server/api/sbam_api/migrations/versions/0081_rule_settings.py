@@ -1,8 +1,8 @@
 """rule_settings: the tenant's Rules workspace documents (#1353)
 
-Revision ID: 0079_rule_settings
-Revises: 0078_tenant_licenses
-Create Date: 2026-12-02
+Revision ID: 0081_rule_settings
+Revises: 0080_provisioning_checkpoint
+Create Date: 2026-12-03
 
 Rules (.claude/rules/shared-files.md): one revision per PR, generated after rebasing on dev; touch
 only your module's tables; downgrade() undoes exactly this revision and nothing older.
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0079_rule_settings"
-down_revision: str | Sequence[str] | None = "0078_tenant_licenses"
+revision: str = "0081_rule_settings"
+down_revision: str | Sequence[str] | None = "0080_provisioning_checkpoint"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
