@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily SBAM backup retention
+
+[Timer]
+OnCalendar=*-*-* 04:10:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
