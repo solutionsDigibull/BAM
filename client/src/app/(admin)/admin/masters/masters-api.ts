@@ -269,10 +269,10 @@ export async function uploadDocument(
 
 // --- Admin Masters navigation (#972 PR 2) ----------------------------------------------------
 
-/** Each master is a route segment under the project or tenant masters page; Rules nests under Organisations. */
+/** Each master is a route segment under the tenant (or a project's) masters page, in the BuLLM Masters order. */
 export const MASTERS = {
   organization: "Organisations",
-  rules: "Rules Engine",
+  rules: "Rules",
   skills: "Skills",
   tools: "Tool Factory",
   documents: "Documents",
@@ -284,7 +284,8 @@ export const isMasterSlug = (s: string): s is MasterSlug => Object.hasOwn(MASTER
 export const TIPS: Record<MasterSlug | "masters", string> = {
   masters: "All master tables from the BuLLM source workbook.",
   organization: "Business units, locations, customers, systems and certifications.",
-  rules: "Domain rules and their prompts, per skill in the workflow.",
+  rules:
+    "Rules the agents follow, grouped by family: drafts wait in Review until a human approves them, Hygiene tracks review dates, unused rules, duplicates and orphans.",
   skills:
     "Workflow skills in ISATVON format: Instruction, Source data, Automation, Tech stack, Variables, Outcome, Next. Rules live inside Organisations.",
   tools:

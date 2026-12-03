@@ -35,7 +35,15 @@ import type { MasterEntry, MasterTypeInfo } from "@/contracts";
 
 import { GridMenu, type MenuAt } from "./grid-menu";
 import { SortFilter } from "./sort-filter";
-import { CHIPS, isUrl, LINK_ONLY, chips, splitTopLevel, suppressEnter } from "./grid-tools";
+import {
+  CHIPS,
+  isHidden,
+  isUrl,
+  LINK_ONLY,
+  chips,
+  splitTopLevel,
+  suppressEnter,
+} from "./grid-tools";
 import { cellText, STATUS_COLOR } from "./masters-api";
 import { downloadTemplate, templateForField, type Template } from "./templates";
 
@@ -323,6 +331,7 @@ export function columnDefs(
         },
       }),
       colId: c.field,
+      hide: isHidden(info.master_type, c.field), // not shown in the BuLLM Masters grid (#1354)
       headerName: c.header,
       headerTooltip: c.description || undefined,
       width: isId ? 220 : i === 1 ? 260 : 230,

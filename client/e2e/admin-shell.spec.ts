@@ -149,9 +149,10 @@ test("mui_9_t07 the Admin <-> Masters switch round-trip keeps the session", asyn
     "page",
   );
   await toggle.getByRole("link", { name: "Admin Masters" }).click();
-  await slow(page).toHaveURL(/\/admin\/masters$/);
+  // Admin Masters opens straight on the tenant Organisations, Projects hidden (#1354)
+  await slow(page).toHaveURL(/\/admin\/masters\/tenant\/organization$/);
   await slow(
-    page.locator("#portal-nav").getByRole("link", { name: "Tenant masters" }),
+    page.getByRole("navigation", { name: "Masters" }).getByRole("link", { name: /^Rules/ }),
   ).toBeVisible();
   await toggle.getByRole("link", { name: "Admin", exact: true }).click();
   await slow(page).toHaveURL(/\/admin\/projects$/); // never sent back to a login page

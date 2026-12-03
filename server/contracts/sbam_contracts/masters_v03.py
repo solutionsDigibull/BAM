@@ -563,6 +563,16 @@ class MasterBulkReport(BaseModel):
     errors: list[BulkRowError]
 
 
+class MasterSamplesReport(BaseModel):
+    """`POST /admin/masters/samples` (#1355): one bulk report per master of the BuLLM samples.
+
+    Rows whose id already exists are skipped (or reported as conflicts), never overwritten, so a
+    second load writes nothing.
+    """
+
+    reports: list[MasterBulkReport]
+
+
 def schemas() -> dict[str, dict[str, Any]]:
     """File stem -> JSON Schema, for the committed files under `schemas/masters_v03/`."""
     return {
@@ -576,5 +586,6 @@ def schemas() -> dict[str, dict[str, Any]]:
             ("master_list", MasterList),
             ("bulk_request", MasterBulkRequest),
             ("bulk_report", MasterBulkReport),
+            ("samples_report", MasterSamplesReport),
         )
     }

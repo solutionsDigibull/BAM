@@ -2,14 +2,22 @@
 
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useCustom, useList } from "@refinedev/core";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
-import type { MasterDocumentOut, MasterEntry, MasterType, MasterTypes } from "@/contracts";
+import type {
+  MasterDocumentOut,
+  MasterEntry,
+  MasterType,
+  MasterTypes,
+  RuleCounts,
+} from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import { AddFiles, AddTemplates } from "./add-entry-points";
 import { MasterInfo } from "./master-info";
+import { countsQuery } from "./rules-review-api";
 import {
   DOCUMENTS,
   entriesResource,
@@ -28,12 +36,8 @@ const TYPES: Record<MasterSlug, MasterType[]> = {
   tools: ["TOOLING", "AGENTS"],
   documents: [],
 };
-const TREE: { slug: MasterSlug; nested?: MasterSlug }[] = [
-  { slug: "organization", nested: "rules" },
-  { slug: "skills" },
-  { slug: "tools" },
-  { slug: "documents" },
-];
+/** The BuLLM Masters tree (#1354): Rules is its own branch; Documents stays as BAM's extra branch. */
+const TREE: MasterSlug[] = ["organization", "rules", "skills", "tools", "documents"];
 
 /** A list's row count, from the same query (and so the same cache) the master's grid uses. */
 function useCount(type: MasterType, projectId?: string): number | undefined {
@@ -46,8 +50,9 @@ function useCount(type: MasterType, projectId?: string): number | undefined {
 }
 
 /**
- * NAVIGATE in Admin Masters (#972 PR 2, after the approved Admin_Masters sidebar): back to the projects, Add files
- * and Add templates, and the Masters tree with a row count and an ⓘ field guide per master.
+ * NAVIGATE in Admin Masters, after the UI team's BuLLM Masters sidebar (#1354): WORKSPACE with Add files and
+ * Add templates, then the Masters tree with a row count, an ⓘ field guide per master and the draft-rule badge.
+ * A project's masters (reachable by URL only) add a way back to the tenant masters.
  */
 export function MastersNav({
   base,
@@ -70,6 +75,7 @@ export function MastersNav({
     TOOLING: useCount("TOOLING", projectId),
     AGENTS: useCount("AGENTS", projectId),
   };
+  const drafts = useQuery<RuleCounts, ApiError>(countsQuery(projectId)).data?.draft;
   const docs = useCustom<{ items: MasterDocumentOut[] }, ApiError>({
     url: DOCUMENTS,
     method: "get",
@@ -102,6 +108,11 @@ export function MastersNav({
               {n}
             </small>
           )}
+          {slug === "rules" && !!drafts && (
+            <small className="mt-badge" title="Draft rules waiting for review">
+              {drafts}
+            </small>
+          )}
         </Link>
         <MasterInfo
           name={MASTERS[slug]}
@@ -115,12 +126,17 @@ export function MastersNav({
 
   return (
     <nav aria-label="Masters" className="mt">
-      <Link href="/admin/masters" className="mt-back">
-        <IconArrowLeft size={14} aria-hidden /> All projects
-      </Link>
-      <strong className="mt-scope" title={projectName}>
-        {projectName ?? "Tenant masters"}
-      </strong>
+      {projectId && (
+        <>
+          <Link href="/admin/masters/tenant" className="mt-back">
+            <IconArrowLeft size={14} aria-hidden /> Tenant masters
+          </Link>
+          <strong className="mt-scope" title={projectName}>
+            {projectName}
+          </strong>
+        </>
+      )}
+      <span className="mt-section">WORKSPACE</span>
       <div className="mt-add">
         <AddFiles projectId={projectId} />
         <AddTemplates base={base} />
@@ -139,11 +155,8 @@ export function MastersNav({
       </div>
       {open && (
         <ul id="masters-branches" className="mt-branches">
-          {TREE.map(({ slug, nested }) => (
-            <li key={slug}>
-              {item(slug)}
-              {nested && <ul className="mt-branches mt-nested">{<li>{item(nested)}</li>}</ul>}
-            </li>
+          {TREE.map((slug) => (
+            <li key={slug}>{item(slug)}</li>
           ))}
         </ul>
       )}

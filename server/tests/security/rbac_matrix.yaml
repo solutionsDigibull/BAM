@@ -295,6 +295,71 @@ routes:
       headers: {if-match: "@etag_master_a"}
     expect: *tenant_admin_a_resource
 
+  # ---- Rules workspace lifecycle (#1351): `master_a` is a draft rule of tenant A ----------------
+  list_rules_api_v1_admin_rules_get:
+    request: {method: GET, path: /api/v1/admin/rules}
+    expect: *tenant_admin_list
+
+  approve_rule_api_v1_admin_rules__entry_id__approve_post:
+    request:
+      method: POST
+      path: /api/v1/admin/rules/{entry_id}/approve
+      params: {entry_id: "@master_a"}
+      headers: {if-match: "@etag_master_a"}
+    expect: *tenant_admin_a_resource
+
+  reject_rule_api_v1_admin_rules__entry_id__reject_post:
+    request:
+      method: POST
+      path: /api/v1/admin/rules/{entry_id}/reject
+      params: {entry_id: "@master_a"}
+      headers: {if-match: "@etag_master_a"}
+      json: {reason: "RBAC suite: not needed"}
+    expect: *tenant_admin_a_resource
+
+  # ---- Rules review, duplicates and hygiene (#1352) ---------------------------------------------
+  rules_review_api_v1_admin_rules_review_get:
+    request: {method: GET, path: /api/v1/admin/rules/review}
+    expect: *tenant_admin_list
+
+  rules_hygiene_report_api_v1_admin_rules_hygiene_get:
+    request: {method: GET, path: /api/v1/admin/rules/hygiene}
+    expect: *tenant_admin_list
+
+  rules_counts_api_v1_admin_rules_counts_get:
+    request: {method: GET, path: /api/v1/admin/rules/counts}
+    expect: *tenant_admin_list
+
+  # Only RULE-BOM exists, so a pair with a second id is unknown: 404 for every tenant admin.
+  dismiss_duplicate_api_v1_admin_rules_duplicates_dismiss_post:
+    request:
+      method: POST
+      path: /api/v1/admin/rules/duplicates/dismiss
+      json: {a: RULE-BOM, b: RULE-NONE}
+    expect:
+      <<: *tenant_admin_list
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+
+  # RULE-BOM is the scope's only rule, so it has nothing live to merge into: 422.
+  merge_rule_api_v1_admin_rules__entry_id__merge_post:
+    request:
+      method: POST
+      path: /api/v1/admin/rules/{entry_id}/merge
+      params: {entry_id: "@master_a"}
+      headers: {if-match: "@etag_master_a"}
+      json: {into: RULE-NONE}
+    expect:
+      <<: *tenant_admin_a_resource
+      admin_a: "422 VALIDATION_ERROR"
+
+  rule_history_api_v1_admin_rules__entry_id__history_get:
+    request:
+      method: GET
+      path: /api/v1/admin/rules/{entry_id}/history
+      params: {entry_id: "@master_a"}
+    expect: *tenant_admin_a_resource
+
   # Template lists (#782): one per tenant, so another tenant reads its own (default) list.
   get_master_list_api_v1_admin_master_lists__key__get:
     request:
@@ -310,6 +375,29 @@ routes:
       params: {key: employees}
       headers: {if-match: '"0"'}
       json: {headers: [Employee], rows: [[Asha]]}
+    expect: *tenant_admin_list
+
+  # Rules workspace settings (#1353): one document per tenant, so another tenant reads its own
+  # defaults and makes its own first save.
+  get_rule_setting_api_v1_admin_rule_settings__key__get:
+    request:
+      method: GET
+      path: /api/v1/admin/rule-settings/{key}
+      params: {key: guardrail_lists}
+    expect: *tenant_admin_list
+
+  put_rule_setting_api_v1_admin_rule_settings__key__put:
+    request:
+      method: PUT
+      path: /api/v1/admin/rule-settings/{key}
+      params: {key: guardrail_lists}
+      headers: {if-match: '"0"'}
+      json: {lists: {}}
+    expect: *tenant_admin_list
+
+  # Load BuLLM samples (#1355): each tenant admin loads its own tenant's samples.
+  load_samples_api_v1_admin_masters_samples_post:
+    request: {method: POST, path: /api/v1/admin/masters/samples}
     expect: *tenant_admin_list
 
   import_workbook_api_v1_admin_masters_import_post:  # E3.3; no file = 422 once the role passes

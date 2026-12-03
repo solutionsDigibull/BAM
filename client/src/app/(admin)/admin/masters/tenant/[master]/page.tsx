@@ -7,7 +7,7 @@ type Params = { params: Promise<{ master: string }> };
 
 export async function generateMetadata({ params }: Params) {
   const { master } = await params;
-  return { title: `Tenant masters: ${isMasterSlug(master) ? MASTERS[master] : "Not found"}` };
+  return { title: `Masters: ${isMasterSlug(master) ? MASTERS[master] : "Not found"}` };
 }
 
 // Admin-only: (admin)/layout.tsx renders Forbidden for non-admins before this page (or its requests) runs.

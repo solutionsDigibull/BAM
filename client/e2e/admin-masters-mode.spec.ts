@@ -1,5 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
+import { fakeRulesApi } from "./admin-masters-fake";
+
 // #869 Admin | Admin Masters mode. Like admin-masters.spec.ts the API is faked at the proxy on the default
 // `next dev` project (dev role cookie). Screenshots go to SHOTS_DIR when it is set.
 
@@ -66,6 +68,7 @@ async function fakeApi(page: Page, projects: unknown[] = PROJECTS) {
     if (path === "/admin/filetypes") return json(route, []);
     if (path.startsWith("/admin/master-documents")) return json(route, { items: [] });
     if (/^\/admin\/masters\/\w+$/.test(path)) return json(route, { items: [], next_cursor: null });
+    if (await fakeRulesApi(route, path, [])) return;
     return json(route, { title: "Not found", status: 404 }, 404);
   });
   return seen;
@@ -89,65 +92,37 @@ test("mui_8_t06 toggle round-trip: Admin -> Admin Masters -> Admin, same session
   await shot(page, "01-admin-mode");
 
   await toggle.getByRole("link", { name: "Admin Masters" }).click();
-  await slow(page).toHaveURL(/\/admin\/masters$/);
+  // Admin Masters opens straight on the tenant Organisations; Projects is hidden (#1354)
+  await slow(page).toHaveURL(/\/admin\/masters\/tenant\/organization$/);
   await slow(toggle.getByRole("link", { name: "Admin Masters" })).toHaveAttribute(
     "aria-current",
     "page",
   );
   const side = page.locator("#portal-nav");
-  await slow(side.getByRole("link", { name: "Projects" })).toBeVisible();
-  await slow(side.getByRole("link", { name: "Tenant masters" })).toBeVisible();
+  const tree = page.getByRole("navigation", { name: "Masters" });
+  await slow(tree.getByRole("link", { name: /^Rules/ })).toBeVisible();
   await slow(side.getByRole("link", { name: "Users & Roles" })).toHaveCount(0);
-  await slow(page.getByRole("link", { name: "Project 2" })).toBeVisible();
-  await shot(page, "02-masters-home");
-
-  await page.getByRole("link", { name: "Project 2" }).click();
-  await slow(page).toHaveURL(/\/admin\/masters\/projects\/0190f3a2/);
-  // On a masters page NAVIGATE is the Masters tree (#972 PR 2): back to all projects, then the tenant masters.
-  await slow(side.locator(".mt-scope")).toHaveText("Project 2");
-  await shot(page, "03-project-masters");
-
-  await side.getByRole("link", { name: "All projects" }).click();
-  await side.getByRole("link", { name: "Tenant masters" }).click();
-  await slow(page).toHaveURL(/\/admin\/masters\/tenant\/organization$/);
-  await slow(side.getByRole("link", { name: /^Rules Engine/ })).toBeVisible();
-  await shot(page, "04-tenant-masters");
+  await slow(side.getByRole("link", { name: /projects/i })).toHaveCount(0);
+  await shot(page, "02-tenant-masters");
 
   await toggle.getByRole("link", { name: "Admin", exact: true }).click();
   await slow(page).toHaveURL(/\/admin\/projects$/); // never sent back to a login page
   await slow(side.getByRole("link", { name: "Users & Roles" })).toBeVisible();
 });
 
-test("mui_8_t06 the list: archived filter, search, empty and error states", async ({
+test("1354 /admin/masters opens the tenant Organisations, with no projects list", async ({
   page,
   baseURL,
 }) => {
+  test.setTimeout(180_000);
   await signInAs(page, "sbam-admin", baseURL!);
-  await fakeApi(page);
+  const seen = await fakeApi(page);
   await page.goto("/admin/masters");
-  await slow(page.getByRole("list", { name: "Projects" }).getByRole("listitem")).toHaveCount(2);
-  await page.getByLabel("Show archived").check();
-  await slow(page.getByRole("list", { name: "Projects" }).getByRole("listitem")).toHaveCount(3);
-  await page.getByLabel("Search projects").fill("project 3");
-  await slow(page.getByRole("list", { name: "Projects" }).getByRole("listitem")).toHaveCount(1);
-  await page.getByLabel("Search projects").fill("zzz");
-  await slow(page.getByText("No projects match your search.")).toBeVisible();
-  await shot(page, "05-list-no-match");
-
-  const empty = await page.context().newPage();
-  await fakeApi(empty, []);
-  await empty.goto("/admin/masters");
-  await slow(empty.getByText(/No projects yet/)).toBeVisible();
-  await slow(empty.getByRole("link", { name: "Go to Admin: Projects" })).toBeVisible();
-  await shot(empty, "06-list-empty");
-
-  const bad = await page.context().newPage();
-  await bad.route("**/api/proxy/api/v1/**", (r) =>
-    json(r, { title: "Down", status: 500, detail: "The database is down" }, 500),
-  );
-  await bad.goto("/admin/masters");
-  await slow(bad.getByText(/The database is down/)).toBeVisible();
-  await shot(bad, "07-list-error");
+  await slow(page).toHaveURL(/\/admin\/masters\/tenant\/organization$/);
+  await slow(page.getByRole("heading", { level: 1 })).toContainText("Organisations");
+  await expect(page.getByLabel("Search projects")).toHaveCount(0);
+  await expect(page.locator(".mh-card")).toHaveCount(0);
+  expect(seen.some((p) => p.startsWith("/admin/projects"))).toBe(false);
 });
 
 test("mui_8_t06 a project's masters: non-UUID and cross-tenant ids are not-found", async ({
@@ -200,7 +175,6 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 800 });
     for (const [path, name] of [
       ["/admin/projects", "admin"],
-      ["/admin/masters", "masters-home"],
       [`/admin/masters/projects/${PROJECTS[0]!.id}/organization`, "project-masters"],
       ["/admin/masters/tenant/organization", "tenant-masters"],
     ] as const) {
@@ -242,48 +216,6 @@ test("mui_9_t11 a deep link opens its master; the back button returns to the pre
   await slow(page.getByRole("heading", { level: 1 })).toContainText("Skills");
 });
 
-test("mui_9_t14 masters home: Tenant masters card first, project cards, search, archived, loading and error", async ({
-  page,
-  baseURL,
-}) => {
-  await signInAs(page, "sbam-admin", baseURL!);
-  await fakeApi(page);
-  await page.goto("/admin/masters");
-  const cards = page.locator(".mh-card");
-  await slow(cards).toHaveCount(3); // the tenant card + 2 active projects
-  await expect(cards.first()).toContainText("Tenant masters");
-  await expect(cards.first()).toHaveAttribute("href", "/admin/masters/tenant");
-  await expect(cards.nth(1)).toContainText("Project 2"); // newest first
-  await expect(cards.nth(1).locator(".pill")).toHaveText("Active");
-  await page.getByLabel("Show archived").check();
-  await slow(cards).toHaveCount(4);
-  await expect(page.locator(".mh-card", { hasText: "Project 3" }).locator(".pill")).toHaveText(
-    "Archived",
-  );
-  await page.getByLabel("Search projects").fill("project 1");
-  await slow(cards).toHaveCount(2); // the tenant card stays pinned
-
-  const loading = await page.context().newPage();
-  let release = () => {};
-  const gate = new Promise<void>((r) => (release = r));
-  await loading.route("**/api/proxy/api/v1/**", async (r) => {
-    await gate;
-    return json(r, { items: [], next_cursor: null });
-  });
-  await loading.goto("/admin/masters");
-  await slow(loading.locator(".ant-skeleton").first()).toBeVisible();
-  release();
-  await slow(loading.getByText(/No projects yet/)).toBeVisible();
-
-  const bad = await page.context().newPage();
-  await bad.route("**/api/proxy/api/v1/**", (r) =>
-    json(r, { title: "Down", status: 500, detail: "The database is down" }, 500),
-  );
-  await bad.goto("/admin/masters");
-  await slow(bad.getByText(/The database is down/)).toBeVisible();
-  await expect(bad.locator(".mh-card").first()).toContainText("Tenant masters");
-});
-
 test("mui_9_t12 at 1440 the header title is never cut, and the breadcrumb names the project and the master", async ({
   page,
   baseURL,
@@ -295,7 +227,7 @@ test("mui_9_t12 at 1440 the header title is never cut, and the breadcrumb names 
   const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
   for (const [slug, label] of [
     ["organization", "Organisations"],
-    ["rules", "Rules Engine"],
+    ["rules", "Rules"],
     ["skills", "Skills"],
     ["tools", "Tool Factory"],
     ["documents", "Documents"],
@@ -316,7 +248,5 @@ test("mui_9_t12 at 1440 the header title is never cut, and the breadcrumb names 
     expect(kicker).toBeLessThanOrEqual(name! + 1);
   }
   await page.goto("/admin/masters/tenant/skills");
-  await slow(crumbs).toHaveText("Admin MastersTenant mastersSkills");
-  await page.goto("/admin/masters");
-  await slow(crumbs).toHaveText("Admin MastersProjects"); // the home keeps its own crumb
+  await slow(crumbs).toHaveText("Admin MastersMastersSkills");
 });

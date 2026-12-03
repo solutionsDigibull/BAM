@@ -81,7 +81,8 @@ test("a11_t04 portal screens run under the CSP without a violation", async ({ pa
     await page.waitForLoadState("networkidle");
   }
   await asRole(page, "sbam-admin", baseURL!);
-  for (const path of ["/admin/projects", "/admin/masters", "/admin/users"]) {
+  // /admin/masters redirects in the page (#1354): visit where it lands, so the next goto is not aborted
+  for (const path of ["/admin/projects", "/admin/masters/tenant/organization", "/admin/users"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
   }

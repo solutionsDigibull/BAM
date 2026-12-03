@@ -14,11 +14,9 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/licenses", label: "Licenses" }, // License & Payments (#1246)
 ];
 
-// Admin Masters mode (#869): its own sidebar. Projects is the project list, Tenant masters the tenant-level masters.
-export const MASTERS_NAV: NavItem[] = [
-  { href: "/admin/masters", label: "Projects" },
-  { href: "/admin/masters/tenant", label: "Tenant masters" },
-];
+// Admin Masters mode (#869): its own sidebar. Masters opens straight into the tenant masters, as in the UI
+// team's BuLLM Masters (#1354); project masters stay reachable by URL but are not listed.
+export const MASTERS_NAV: NavItem[] = [{ href: "/admin/masters", label: "Masters" }];
 
 export const MASTERS_PREFIX = "/admin/masters";
 

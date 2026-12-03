@@ -53,6 +53,7 @@ def seed(h: MastersHarness, project_id: str) -> None:
         payload={
             "rule_id": "RULE-BOM",
             "rule_type_description": "applies to BOM.",
+            "record_status": "Active",  # only an approved rule reaches the context (#1351)
             "legacy_0_2": {"rag_reference": json.dumps(legacy)},
         }
     )

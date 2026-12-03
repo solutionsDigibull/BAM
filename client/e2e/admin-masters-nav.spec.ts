@@ -57,8 +57,9 @@ test("mui_9 screenshots: home, the Masters tree, every master and an ⓘ, light 
         ["sbam-admin-theme", theme],
       );
       await page.setViewportSize({ width, height: 900 });
+      // Admin Masters opens straight on the tenant Organisations (#1354): no projects home
       await page.goto("/admin/masters");
-      await expect(page.locator(".mh-card").first()).toBeVisible({ timeout: 45_000 });
+      await expect(page).toHaveURL(/\/admin\/masters\/tenant\/organization$/, { timeout: 45_000 });
       await shot(`home-${tag}`);
 
       for (const [scope, base] of [

@@ -1,8 +1,7 @@
-import { MastersHome } from "./masters-home";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Admin Masters" };
-
-// Admin-only: (admin)/layout.tsx renders Forbidden for non-admins before this page (or its requests) runs.
+// Admin Masters opens straight into the tenant masters, Organisations first, like the UI team's
+// BuLLM Masters (#1354). Project masters are hidden from the UI (their routes still exist).
 export default function MastersHomePage() {
-  return <MastersHome />;
+  redirect("/admin/masters/tenant/organization");
 }

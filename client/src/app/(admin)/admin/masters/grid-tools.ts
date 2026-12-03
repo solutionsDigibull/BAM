@@ -3,9 +3,12 @@ import type { MasterEntry, MasterTypeInfo } from "@/contracts";
 
 import { cellText } from "./masters-api";
 
-/** Facet filters per master: OR inside one facet, AND across facets (the approved UI's rule). */
+/** Facet filters per master: OR inside one facet, AND across facets (the approved UI's rule). The BuLLM Masters
+ *  facets (#1354): Organisations by Company / Type, Location, Certifications; Skills by A and O; Tool Factory by
+ *  Owner / access, Refresh Frequency, Status and Category. */
 export const FACETS: Record<string, { field: string; label: string }[]> = {
   ORGANIZATION: [
+    { field: "company_type", label: "Company / Type" },
     { field: "location", label: "Location" },
     { field: "certifications", label: "Certifications" },
   ],
@@ -13,8 +16,27 @@ export const FACETS: Record<string, { field: string; label: string }[]> = {
     { field: "type", label: "Type" },
     { field: "source", label: "Source" },
   ],
-  TOOLING: [{ field: "record_status", label: "Status" }],
+  SKILLS: [
+    { field: "automation", label: "A · Automation" },
+    { field: "outcome", label: "O · Outcome" },
+  ],
+  TOOLING: [
+    { field: "owner_access", label: "Owner/access" },
+    { field: "refresh_frequency", label: "Refresh Frequency" },
+    { field: "record_status", label: "Status" },
+    { field: "category", label: "Category" },
+  ],
 };
+
+/** Stored columns the BuLLM Masters grids don't show (#1354); the drawer, export and import keep them. */
+export const HIDDEN: Record<string, ReadonlySet<string>> = {
+  ORGANIZATION: new Set(["documents", "artifacts"]),
+  TOOLING: new Set(["category", "bullm_badge", "source_tab"]),
+};
+export const isHidden = (type: string, field: string) => HIDDEN[type]?.has(field) ?? false;
+
+/** The facet value of a blank cell. */
+export const EMPTY = "(Empty)";
 
 /** Cells that only hold links: shown as links, never edited in the grid (the drawer still can). */
 export const LINK_ONLY = new Set(["data_sources", "customers_audience", "systems_tools", "assets"]);
@@ -41,19 +63,33 @@ export function matchesSearch(e: MasterEntry, search: string): boolean {
 
 export type Facets = Record<string, string[]>;
 
+/** A cell's facet values: its list items, or "(Empty)" for a blank cell. */
+const facetOf = (e: MasterEntry, field: string): string[] => {
+  const values = chips(cellText(e.payload[field]));
+  return values.length ? values : [EMPTY];
+};
+
 export function matchesFacets(e: MasterEntry, facets: Facets): boolean {
   return Object.entries(facets).every(([field, picked]) => {
     if (!picked.length) return true;
-    const values = chips(cellText(e.payload[field]));
+    const values = facetOf(e, field);
     return picked.some((p) => values.includes(p));
   });
 }
 
-/** The distinct values of a facet column across the loaded rows, sorted. */
+/** The distinct values of a facet column across the loaded rows, sorted, "(Empty)" last. */
 export const facetValues = (rows: MasterEntry[], field: string): string[] =>
-  [...new Set(rows.flatMap((e) => chips(cellText(e.payload[field]))))].sort((a, b) =>
-    a.localeCompare(b),
+  facetCounts(rows, field).map(([v]) => v);
+
+/** Each facet value with the number of rows holding it, sorted, "(Empty)" last. */
+export function facetCounts(rows: MasterEntry[], field: string): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const e of rows)
+    for (const v of new Set(facetOf(e, field))) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts.entries()].sort(([a], [b]) =>
+    a === EMPTY ? 1 : b === EMPTY ? -1 : a.localeCompare(b),
   );
+}
 
 // --- search history: a per-viewer convenience, so localStorage is fine (and optional) ------------
 
