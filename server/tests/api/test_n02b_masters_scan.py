@@ -163,8 +163,9 @@ def test_n02b_t01_the_request_answers_202_while_the_scan_would_take_seconds(
     h: ScanHarness, clamd: FakeClamd
 ) -> None:
     clamd.delay = 3.0
+    payload, token = workbook(), h.admin_a()
     started = time.monotonic()
-    res = h.go(workbook())
+    res = h.go(payload, token=token)
     assert time.monotonic() - started < 2.0 and res.status_code == 202, res.text
     body = res.json()
     assert res.headers["preference-applied"] == "respond-async"
@@ -174,7 +175,7 @@ def test_n02b_t01_the_request_answers_202_while_the_scan_would_take_seconds(
     assert clamd.scans == 0 and h.entries() == 0  # nothing was scanned or written by the request
     inp = h.started()
     assert str(inp.scan_id) == body["scan_id"] and inp.tenant_id == TENANT_A
-    assert h.pending(inp).read_bytes() == workbook()  # waits in the scan's own scope
+    assert h.pending(inp).read_bytes() == payload  # waits in the scan's own scope
     assert f"/{inp.scan_id}/uploads/" in inp.pending_key
     [accepted] = h.actions("MASTERS_SCAN_ACCEPTED")
     assert accepted.after is not None and accepted.after["sha256"] == inp.sha256
