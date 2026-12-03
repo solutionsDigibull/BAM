@@ -17,6 +17,10 @@ readiness. Orphan zombies may delay group disappearance and cannot be reaped her
 `cleanup_complete` concerns only that owned group; `containment_verified` always
 remains false. The caller must not install another child reaper or SIGCHLD auto-reaping
 policy while this primitive owns the child. Missing child ownership refuses signalling.
+Selector and both pipe closures are attempted independently. Close failures return a
+fixed structured error with `resources_closed=False` while retaining the original
+timeout/interruption and separate process-group `cleanup_complete` result. A close
+failure after an otherwise successful command refuses success too.
 
 This is cancellation, not a sandbox. Descendants that deliberately escape the process
 group, Docker-daemon-created containers, provider RPC side effects and blocked kernel

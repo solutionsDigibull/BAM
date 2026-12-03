@@ -198,3 +198,66 @@ def test_exec_t04_missing_child_ownership_never_signals(monkeypatch: pytest.Monk
     monkeypatch.setattr(os, "waitid", missing)
     monkeypatch.setattr(os, "killpg", forbidden)
     assert not command._cleanup(SimpleNamespace(pid=123), time.monotonic() + 1)
+
+
+@pytest.mark.parametrize("failing", ["selector", "stdout", "stderr", "all"])
+@pytest.mark.parametrize("initial", ["success", "deadline", "interrupted"])
+def test_exec_t04_close_faults_are_structured(
+    monkeypatch: pytest.MonkeyPatch, failing: str, initial: str
+) -> None:
+    closed: list[str] = []
+    selector_type = command.selectors.DefaultSelector
+    selector_close = selector_type.close
+    popen = command.subprocess.Popen
+
+    def selector_fault(self: Any) -> None:
+        selector_close(self)
+        closed.append("selector")
+        if failing in {"selector", "all"}:
+            raise OSError("synthetic-private-cleanup-detail")
+
+    class Stream:
+        def __init__(self, wrapped: Any, name: str) -> None:
+            self.wrapped = wrapped
+            self.name = name
+
+        def fileno(self) -> int:
+            return int(self.wrapped.fileno())
+
+        def close(self) -> None:
+            self.wrapped.close()
+            closed.append(self.name)
+            if failing in {self.name, "all"}:
+                raise OSError("synthetic-private-cleanup-detail")
+
+    def spawn(*args: Any, **kwargs: Any) -> Any:
+        child = popen(*args, **kwargs)
+        child.stdout = Stream(child.stdout, "stdout")
+        child.stderr = Stream(child.stderr, "stderr")
+        return child
+
+    monkeypatch.setattr(selector_type, "close", selector_fault)
+    monkeypatch.setattr(command.subprocess, "Popen", spawn)
+    if initial == "interrupted":
+        waitid = os.waitid
+        fired = False
+
+        def interrupt(*args: Any) -> Any:
+            nonlocal fired
+            if not fired:
+                fired = True
+                raise KeyboardInterrupt()
+            return waitid(*args)
+
+        monkeypatch.setattr(os, "waitid", interrupt)
+    expected = {
+        "success": "command_resource_close",
+        "deadline": "command_deadline",
+        "interrupted": "command_interrupted",
+    }[initial]
+    with pytest.raises(command.CommandError, match=f"^{expected}$") as error:
+        run("pass" if initial == "success" else "import time;time.sleep(30)", timeout=0.15)
+    assert error.value.cleanup_complete is True
+    assert error.value.resources_closed is False
+    assert "synthetic-private" not in str(error.value)
+    assert closed == ["selector", "stdout", "stderr"]

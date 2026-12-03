@@ -14,9 +14,10 @@ from pathlib import Path
 class CommandError(Exception):
     """Only fixed diagnostic codes; cleanup uncertainty must retain adapter ownership."""
 
-    def __init__(self, code: str, *, cleanup_complete: bool) -> None:
+    def __init__(self, code: str, *, cleanup_complete: bool, resources_closed: bool = True) -> None:
         super().__init__(code)
         self.cleanup_complete = cleanup_complete
+        self.resources_closed = resources_closed
         self.containment_verified = False
 
 
@@ -165,12 +166,25 @@ def run_command(
                 cleaned = _cleanup(child, cleanup_deadline)
             except BaseException:  # noqa: BLE001 - even interrupted cleanup is uncertain
                 cleaned = False
-        selector.close()
-        for stream in (child.stdout, child.stderr) if child is not None else ():
-            if stream is not None:
-                stream.close()
+        resources_closed = True
+        for resource in (
+            (selector, child.stdout, child.stderr) if child is not None else (selector,)
+        ):
+            if resource is not None:
+                try:
+                    resource.close()
+                except BaseException:  # noqa: BLE001 - attempt every close; fixed diagnostics only
+                    resources_closed = False
     if not cleaned:
-        raise CommandError(code, cleanup_complete=False) from None
+        raise CommandError(
+            code, cleanup_complete=False, resources_closed=resources_closed
+        ) from None
+    if not resources_closed:
+        raise CommandError(
+            "command_resource_close" if exited else code,
+            cleanup_complete=True,
+            resources_closed=False,
+        ) from None
     if not exited or time.monotonic() >= cleanup_deadline:
         raise CommandError(code, cleanup_complete=True) from None
     return CommandResult(bytes(captured["stdout"]), bytes(captured["stderr"]))
