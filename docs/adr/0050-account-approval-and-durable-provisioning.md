@@ -77,3 +77,30 @@ guessing external state. This storage boundary does not enable account endpoints
 0080 also refuses downgrade while FAILED operations retain checkpoint information: dropping that
 column would make a later upgrade ambiguous. Reconcile failed operations against authoritative
 provider/audit state before either direction; neither migration guesses or silently discards it.
+
+## Provider boundary and reconciliation
+
+The operation-owned provider port (#1380) reserves a disabled, unverified account without roles,
+organization invitation or mail. An operation UUID and canonical snapshot digest bind its email,
+tenant, organization and requested roles. A create timeout is an uncertain result: the next attempt
+looks up the exact email and accepts only the same binding. It never adopts an unrelated account,
+follows a create Location header, or compensates by deleting a possibly published identity.
+
+Activation requires the consumer to commit recipient acceptance, persist the prepared subject, and
+revalidate its current authority and lease first. The adapter checks the organization's tenant alias,
+full user binding, effective portal roles (including composites) and organization memberships,
+configures the disabled account, then enables it last with verified email and required credential
+actions. The ACTIVE checkpoint must be committed before credential setup mail is requested.
+Keycloak's execute-actions email is at-least-once: a lost response can cause another setup message;
+this adapter makes no exactly-once delivery claim. Only fixed conflict/unavailable errors cross the
+provider boundary. Existing-account promotions need their own authorized path; this create adapter
+does not adopt an existing unrelated identity.
+
+Before enabling a consumer, the realm must preserve these three administrative attributes and
+prohibit end-user writes: `sbam_provisioning_operation`, `sbam_provisioning_binding`, and
+`sbam_provisioning_tenant`. Verify this against the deployed user-profile permissions, the
+least-privilege service account and actual Keycloak version. Missing attributes fail closed during
+reconciliation. Synthetic HTTP tests prove adapter ordering and fault handling, not deployed
+realm permissions or a completed invitation/login rollout. No consumer is wired by this slice.
+
+Provider endpoint reference: [Keycloak 26.8 Admin REST API](https://www.keycloak.org/docs-api/26.8.0/rest-api/index.html).
