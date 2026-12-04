@@ -24,7 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.db.base import Base, TenantOwned, status_check
-from sbam_api.identity.session_transactions import RESULT_REASONS, TERMINAL_REASONS
+from sbam_api.identity.session_transactions import COMMITTED_DENIAL_REASONS, TERMINAL_REASONS
 
 
 class CustomerSecurityEpoch(TenantOwned, Base):
@@ -207,7 +207,12 @@ class CustomerSessionChallenge(TenantOwned, Base):
 class CustomerSessionOperation(TenantOwned, Base):
     __tablename__ = "customer_session_operations"
     __table_args__ = (
-        status_check(sorted(RESULT_REASONS), "result_reason"),
+        status_check(sorted(COMMITTED_DENIAL_REASONS | {"allowed"}), "result_reason"),
+        CheckConstraint(
+            "(result_outcome = 'allow' AND result_reason = 'allowed') OR "
+            "(result_outcome = 'deny' AND result_reason != 'allowed')",
+            name="outcome_reason_pair",
+        ),
         UniqueConstraint("tenant_id", "actor_id", "operation_id"),
         ForeignKeyConstraint(
             ["tenant_id", "actor_id"], ["users.tenant_id", "users.id"], ondelete="RESTRICT"

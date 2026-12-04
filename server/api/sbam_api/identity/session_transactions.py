@@ -33,7 +33,8 @@ TERMINAL_REASONS = {
     "admission_revoked",
     "recovery_changed",
 }
-RESULT_REASONS = TERMINAL_REASONS | {
+COMMITTED_DENIAL_REASONS = TERMINAL_REASONS | {"unknown_session"}
+RESULT_REASONS = COMMITTED_DENIAL_REASONS | {
     "allowed",
     "unknown_session",
     "security_state_unavailable",
@@ -202,6 +203,17 @@ class Result:
             or not isinstance(self.outcome, Outcome)
             or not isinstance(self.committed, Commit)
             or self.reason not in RESULT_REASONS
+            or (self.outcome == Outcome.ALLOW and self.reason != "allowed")
+            or (self.outcome == Outcome.DENY and self.reason not in COMMITTED_DENIAL_REASONS)
+            or (
+                self.outcome == Outcome.REPLAY
+                and self.reason not in COMMITTED_DENIAL_REASONS | {"allowed"}
+            )
+            or (self.outcome == Outcome.CONFLICT and self.reason != "operation_conflict")
+            or (
+                self.outcome == Outcome.UNAVAILABLE
+                and self.reason not in {"security_state_unavailable", "post_commit_expired"}
+            )
             or (self.revision is not None and (type(self.revision) is not int or self.revision < 1))
             or (
                 self.outcome == Outcome.ALLOW

@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 from sbam_api.identity.session_policy import Activity, Binding, Lease, SessionRole, defaults
 from sbam_api.identity.session_transactions import (
+    COMMITTED_DENIAL_REASONS,
+    TERMINAL_REASONS,
     Commit,
     Coordinator,
     CurrentAuthority,
@@ -17,6 +19,7 @@ from sbam_api.identity.session_transactions import (
     Outcome,
     RecoveryPermit,
     Request,
+    Result,
     SessionSnapshot,
 )
 
@@ -362,3 +365,34 @@ def test_session_tx_postflush_looser_policy_keeps_cumulative_caps() -> None:
     assert result.authorizes and result.effective_limits == ADMIN
     assert result.expires_at == START + ADMIN.idle
     assert world.state is not None and world.state.lease.limits == ADMIN
+
+
+@pytest.mark.parametrize(
+    "reason",
+    sorted(
+        TERMINAL_REASONS
+        | {
+            "unknown_session",
+            "security_state_unavailable",
+            "operation_conflict",
+            "post_commit_expired",
+        }
+    ),
+)
+def test_session_result_denial_reason_cannot_authorize(reason: str) -> None:
+    with pytest.raises(ValueError, match="invalid security result"):
+        Result("request", Outcome.ALLOW, reason, Commit.YES, 1, START + timedelta(minutes=1), FDE)
+
+
+@pytest.mark.parametrize(
+    "reason", ["allowed", "security_state_unavailable", "operation_conflict", "post_commit_expired"]
+)
+def test_session_result_uncommitted_reason_cannot_be_persisted_denial(reason: str) -> None:
+    with pytest.raises(ValueError, match="invalid security result"):
+        Result("request", Outcome.DENY, reason, Commit.YES)
+
+
+@pytest.mark.parametrize("reason", sorted(COMMITTED_DENIAL_REASONS))
+def test_session_result_committed_denial_remains_non_authorizing_on_replay(reason: str) -> None:
+    result = Result("request", Outcome.DENY, reason, Commit.YES)
+    assert not result.authorizes and not replace(result, outcome=Outcome.REPLAY).authorizes

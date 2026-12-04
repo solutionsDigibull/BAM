@@ -273,6 +273,10 @@ def test_session_challenge_window_and_binding(
         "missing_expiry",
         "retention",
         "replay_outcome",
+        "allow_revoked",
+        "allow_expired",
+        "deny_allowed",
+        "deny_unavailable",
     ],
 )
 def test_session_journal_incomplete_or_noncommitted_allow(
@@ -311,6 +315,13 @@ def test_session_journal_incomplete_or_noncommitted_allow(
         "missing_expiry": {"result_expires_at": None},
         "retention": {"deny_until": NOW},
         "replay_outcome": {"result_outcome": "replay"},
+        "allow_revoked": {"result_reason": "revoked"},
+        "allow_expired": {"result_reason": "idle_expired"},
+        "deny_allowed": {"result_outcome": "deny"},
+        "deny_unavailable": {
+            "result_outcome": "deny",
+            "result_reason": "security_state_unavailable",
+        },
     }
     row.update(changes[fault])
     if fault == "valid":
