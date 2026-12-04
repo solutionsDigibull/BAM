@@ -3,12 +3,12 @@
 Local-only, maintenance-only. Importing these modules grants, revokes and installs nothing.
 
 ## Catalogue (`tenancy/policy_catalog.py`)
-All 60 live `sbam` tables are classified with the scope columns the models actually declare
+The 60 canonical-source `sbam` model tables are classified with the scope columns the models actually declare
 (`tenant_id`, `project_id`, `user_id`; `tenants.id`; none for `rate_windows`, `revoked_sessions`
-and the three platform catalogs). `tests/unit/test_policy_catalog.py` fails if a live table is
-unclassified, a catalogued table is not live, a locator is not a real column, or a real
+and the three platform catalogs). `tests/unit/test_policy_catalog.py` fails if a discovered model table is
+unclassified, an expected table is not discovered, a locator is not a real column, or a real
 scope/owner column is undeclared. Unknown, non-`sbam` and frozen prototype relations
-(metering/expense/placement) raise `UnclassifiedRelationError`; prototypes are never live here.
+(metering/expense/placement) raise `UnclassifiedRelationError`; no prototype deployment is inferred here.
 
 | Class | Reviewed exposure purposes | Independent gates |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ targets. PUBLIC is touched only when `revoke_public` is set, only for listed rel
 * `apply_privilege_plan`: caller-owned maintenance transaction + savepoint. Refuses unsafe
   roles (super/BYPASSRLS/CREATEROLE/CREATEDB/REPLICATION, membership, owned objects), unregistered
   or wrong-purpose LOGINs, non-allowlisted owners, unclassified live relations, missing
-  `bam_fixed_scope`/`bam_fixed_identity` barrier, views that are not `security_barrier`, are
+  restrictive `bam_fixed_scope` barrier, views that are not `security_barrier`, are
   `security_invoker`, or depend on unreviewed relations, routines that are overloaded, not
   SECURITY DEFINER, lack an exact `pg_catalog,pg_temp` search_path, or read GUC/role-switch
   authority. It then revokes raw table/column/sequence rights, schema CREATE and default ACLs
@@ -52,7 +52,10 @@ targets. PUBLIC is touched only when `revoke_public` is set, only for listed rel
   `view_receipt`); a regex over source is no proof and no executable grant exists without it.
   Routine bases get the same barrier checks as view bases.
 * Barrier policies are compared by command/roles/USING/WITH CHECK with the text the reused
-  installer produces on a rolled-back probe schema, not by name.
+  installer produces on a rolled-back probe schema, not by name. The default restrictive
+  barrier may coexist with existing owner/project permissives. An exact positive identity
+  entry is optional and accepted only without any other permissive policy; a changed identity
+  predicate or identity beside another permissive refuses before privilege changes.
 * `projects` carries a project gate; audit_log, notification_outbox and the three derivative
   caches are redaction-gated and need a named redaction contract.
 * Effective schema CREATE (direct/PUBLIC/inherited) is revoked and audited for every role the
@@ -65,7 +68,7 @@ targets. PUBLIC is touched only when `revoke_public` is set, only for listed rel
 ## Remaining gates (not claimed)
 Actor/private authorization (auth owner); sequence grants beyond revokes; view/routine
 exposures do not exist yet and need per-table owner review; live apply/cutover; RLS barrier
-rollout on live tables; actual-PG evidence below.
+rollout on live tables; synthetic qualification is not a deployment claim.
 
 ## Auth interface disposition (69a986)
 * Reserved design IDs, not installed SQL contracts and not actor proof:
@@ -87,6 +90,11 @@ generic exposure: customer_security_epochs, customer_session_{admissions,challen
 operations}, tenant_principal_bindings (tenant/actor columns where present; leases also
 project), and global_principals, global_security_operations, global_session_families,
 identity_issuers, principal_identities (global rows: no tenant locator, no fake NULL tenant).
-They are NOT part of `CATALOG` (the 60 current tables). `coverage_gaps` expects them only when
+They are NOT part of `CATALOG` (the 60 canonical-source model tables). `coverage_gaps` expects them only when
 the tree actually discovers them, all-or-none (71 tables), so neither inventory is pretended
 live. No barrier target, view or routine exists for them; the SQL routine grant list is empty.
+
+The current local integration discovers all71 model tables. Its actual-PG qualification
+uses the corrected installer directly (including explicit positive_entry), rather than
+crediting the earlier stand-in as proof of this combined implementation. No real deployment
+or current production policy state was queried.

@@ -108,7 +108,7 @@ def install_barrier(conn: Connection, table: str) -> None:
     """Fresh synthetic table: restrictive barrier plus the explicit positive entry if offered."""
     target = TenantPolicyTarget(SCHEMA, table)
     if "positive_entry" in inspect.signature(install_fixed_tenant_policy).parameters:
-        install_fixed_tenant_policy(conn, target, positive_entry=True)  # type: ignore[call-arg]
+        install_fixed_tenant_policy(conn, target, positive_entry=True)
     else:  # legacy installer always added the positive entry
         install_fixed_tenant_policy(conn, target)
 
@@ -616,7 +616,7 @@ def test_priv23_probe_handles_installer_with_explicit_positive_entry_option(
         conn: Connection, target: TenantPolicyTarget, *, positive_entry: bool = False
     ) -> None:
         if "positive_entry" in inspect.signature(real).parameters:
-            real(conn, target, positive_entry=positive_entry)  # type: ignore[call-arg]
+            real(conn, target, positive_entry=positive_entry)
             return
         real(conn, target)
         if not positive_entry:
