@@ -22,7 +22,9 @@ from sbam_api.core.auth import Auth, TokenVerifier
 from sbam_api.db.migrate import config as alembic_config
 from sbam_api.db.routing import RoutedSessions, RoutingMode
 from sbam_api.db.session import make_engine
+from sbam_api.identity.repositories.session_leases import SessionEnforcer
 from sbam_api.identity.service import SqlUserDirectory
+from sbam_api.identity.session_gate import SqlSessionGate
 from sbam_api.main import create_app
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.tenancy.connection_budget import PrincipalConnectionBudget
@@ -49,6 +51,14 @@ TENANT_C = uuid.uuid4()  # a tenant with NO fixed-LOGIN binding
 ADMIN = {"realm_access": {"roles": ["sbam-admin"]}}
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.offset = timedelta(0)
+
+    def __call__(self) -> datetime:
+        return datetime.now(UTC) + self.offset
+
+
 @dataclass
 class World:
     dsn: str
@@ -58,6 +68,8 @@ class World:
     manager: PrincipalPoolManager
     bindings: dict[tuple[uuid.UUID, PrincipalPurpose], PrincipalBinding]
     budget: PrincipalConnectionBudget
+    gated: TestClient
+    clock: Clock
 
     def token(self, sub: uuid.UUID, tenant: uuid.UUID) -> str:
         return self.realm.token(sub, tenant_id=[str(tenant)], **ADMIN)
@@ -183,7 +195,21 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         app = create_app(make_settings(Path(tmp)), ALL_OK, auth)
         app.state.sessions = sessions
         client = TestClient(app, raise_server_exceptions=False)
-        yield World(maintenance, name, client, realm, manager, bindings, budget)
+        clock = Clock()
+        enforcer = SessionEnforcer(ISSUER, clock=clock)
+        app.state.session_enforcer = enforcer
+        gated_auth = Auth(
+            TokenVerifier(ISSUER, AUDIENCE, FakeJwks(realm)),
+            audit=audit,
+            directory=SqlUserDirectory(lambda: sessions, audit),
+            memberships=SqlMemberships(lambda: sessions),
+            sessions=SqlSessionGate(lambda: sessions, enforcer),
+        )
+        gated_app = create_app(make_settings(Path(tmp)), ALL_OK, gated_auth)
+        gated_app.state.sessions = sessions
+        gated_app.state.session_enforcer = enforcer
+        gated = TestClient(gated_app, raise_server_exceptions=False)
+        yield World(maintenance, name, client, realm, manager, bindings, budget, gated, clock)
     finally:
         if manager is not None:
             manager.close()
@@ -324,3 +350,81 @@ def test_on07_private_store_is_reachable_only_through_the_private_principal(worl
     with world.manager.session(TENANT_A, PrincipalPurpose.COMMAND) as session:
         with pytest.raises(Exception, match="permission denied"):
             session.execute(text("SELECT count(*) FROM sbam.notifications"))
+
+
+def _gated(world: World, method: str, path: str, token: str, **kw: Any) -> Any:
+    return world.gated.request(
+        method, f"{API_BASE}{path}", headers={"authorization": f"Bearer {token}"}, **kw
+    )
+
+
+def _sid_token(world: World, sub: uuid.UUID, sid: str) -> str:
+    return world.realm.token(
+        sub,
+        tenant_id=[str(TENANT_A)],
+        sid=sid,
+        auth_time=int(world.clock().timestamp()),
+        azp="sbam-admin",
+        **ADMIN,
+    )
+
+
+def test_on08_sessions_are_enforced_on_the_server_through_the_tenant_principal(
+    world: World,
+) -> None:
+    """Idle expiry (admin 10 min) with real PostgreSQL leases written by the COMMAND principal."""
+    token = _sid_token(world, ADMIN_A, "sess-idle")
+    assert _gated(world, "GET", "/admin/projects", token).status_code == 200  # enrolled
+    world.clock.offset += timedelta(minutes=6)
+    assert _gated(world, "GET", "/admin/projects", token).status_code == 200  # poll: no extension
+    world.clock.offset += timedelta(minutes=5)  # 11 min since enrollment, 5 since the poll
+    res = _gated(world, "GET", "/admin/projects", token)
+    assert res.status_code == 401 and res.headers["x-session-state"] == "expired"
+    with world.root() as root:
+        assert root.execute(
+            "SELECT revoked_reason FROM sbam.user_sessions WHERE keycloak_sid='sess-idle'"
+        ).fetchone() == ("idle_expired",)
+
+
+def test_on09_human_command_extends_and_logout_all_revokes_every_device(world: World) -> None:
+    one = _sid_token(world, ADMIN_A, "dev-1")
+    two = _sid_token(world, ADMIN_A, "dev-2")
+    assert _gated(world, "GET", "/admin/projects", one).status_code == 200
+    assert _gated(world, "GET", "/admin/projects", two).status_code == 200
+    world.clock.offset += timedelta(minutes=9)
+    made = _gated(world, "POST", "/admin/projects", one, json={"name": "Active"})
+    assert made.status_code == 201  # a human command moved the idle horizon of dev-1 only
+    world.clock.offset += timedelta(minutes=3)
+    assert _gated(world, "GET", "/admin/projects", one).status_code == 200
+    assert _gated(world, "GET", "/admin/projects", two).status_code == 401  # idle since 12 min
+    three = _sid_token(world, ADMIN_A, "dev-3")
+    assert _gated(world, "GET", "/admin/projects", three).status_code == 200
+    assert _gated(world, "POST", "/auth/logout-all", one).status_code == 204
+    for token in (one, three):
+        assert _gated(world, "GET", "/admin/projects", token).status_code == 401
+    stale = world.realm.token(
+        ADMIN_A,
+        tenant_id=[str(TENANT_A)],
+        sid="dev-4",
+        auth_time=int((world.clock() - timedelta(minutes=1)).timestamp()),
+        azp="sbam-admin",
+        **ADMIN,
+    )
+    assert _gated(world, "GET", "/admin/projects", stale).status_code == 401  # pre-horizon login
+    world.clock.offset += timedelta(seconds=2)
+    fresh = _sid_token(world, ADMIN_A, "dev-5")
+    assert _gated(world, "GET", "/admin/projects", fresh).status_code == 200
+
+
+def test_on10_explicit_continue_extends_and_reports_server_expiry_without_extending_on_read(
+    world: World,
+) -> None:
+    token = _sid_token(world, ADMIN_A, "cont-1")
+    state = _gated(world, "GET", "/auth/session", token)
+    assert state.status_code == 200 and state.json()["enforced"] is True
+    world.clock.offset += timedelta(minutes=8)
+    before = _gated(world, "GET", "/auth/session", token).json()["idle_expires_at"]
+    again = _gated(world, "GET", "/auth/session", token).json()["idle_expires_at"]
+    assert before == again  # reading the session state never extends it
+    cont = _gated(world, "POST", "/auth/session/continue", token)
+    assert cont.status_code == 200 and cont.json()["idle_expires_at"] > before

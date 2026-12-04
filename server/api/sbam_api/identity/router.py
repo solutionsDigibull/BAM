@@ -29,6 +29,7 @@ from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.identity import repository, service
 from sbam_api.identity.models import Tenant, User
+from sbam_api.identity.session_info import SessionInfo
 
 router = APIRouter(tags=["identity"])
 
@@ -95,8 +96,16 @@ def patch_user(
     if_match: Annotated[str | None, Header()] = None,
 ) -> TenantUser:
     auth = _auth(request)
+    enforcer = getattr(request.app.state, "session_enforcer", None)
     row = service.update_user(
-        session, auth.users, user, user_id, body, if_match, invalidate=auth.state_cache.invalidate
+        session,
+        auth.users,
+        user,
+        user_id,
+        body,
+        if_match,
+        invalidate=auth.state_cache.invalidate,
+        revoke_sessions=enforcer.revoke_subject if enforcer else None,
     )
     return tenant_user(row, response)
 
@@ -153,8 +162,51 @@ def logout(request: Request, user: Annotated[CurrentUser, Depends(authenticated)
     auth: Auth = request.app.state.auth
     if user.session_id is not None:
         auth.revocations.revoke(user.session_id, user.keycloak_sub)
+    auth.sessions.revoke_current(user)  # the server-side lease ends now (M6)
     auth.state_cache.invalidate(user.keycloak_sub)  # A-12: what a logout should drop
     return Response(status_code=204)
+
+
+@router.post("/auth/logout-all", status_code=204)
+def logout_all(request: Request, user: Annotated[CurrentUser, Depends(authenticated)]) -> Response:
+    """Sign the account out everywhere: every lease is revoked and tokens minted before now cannot
+    start a new one. The portal then ends the Keycloak session as for a normal logout."""
+    auth: Auth = request.app.state.auth
+    if user.session_id is not None:
+        auth.revocations.revoke(user.session_id, user.keycloak_sub)
+    auth.sessions.revoke_all(user)
+    auth.state_cache.invalidate(user.keycloak_sub)
+    return Response(status_code=204)
+
+
+@router.get("/auth/session")
+def session_state(
+    request: Request, user: Annotated[CurrentUser, Depends(authenticated)]
+) -> SessionInfo:
+    """Server time of expiry for the UI's warning. A read: it never extends the session."""
+    return _session_info(request)
+
+
+@router.post("/auth/session/continue")
+def session_continue(
+    request: Request, user: Annotated[CurrentUser, Depends(authenticated)]
+) -> SessionInfo:
+    """The one explicit "stay signed in" call: counted as activity by the session gate."""
+    return _session_info(request)
+
+
+def _session_info(request: Request) -> SessionInfo:
+    state = getattr(request.state, "session_state", None)
+    if state is None:  # enforcement off, or an account without tenant sessions
+        return SessionInfo(
+            enforced=False, expires_at=None, idle_expires_at=None, step_up_fresh=False
+        )
+    return SessionInfo(
+        enforced=True,
+        expires_at=state.expires_at,
+        idle_expires_at=state.idle_expires_at,
+        step_up_fresh=state.step_up_fresh,
+    )
 
 
 @router.get("/me")

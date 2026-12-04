@@ -40,9 +40,12 @@ INS = ("INSERT", "SELECT")
 
 # Tables whose rows are never changed after insert (history, evidence, versions).
 APPEND_ONLY = frozenset(
-    "audit_log master_entry_versions master_snapshots llm_calls sow_exports sow_impacts "
+    "audit_log notification_outbox master_entry_versions master_snapshots llm_calls sow_exports "
+    "sow_impacts "
     "sub_skill_edits test_runs gate_results".split()
 )
+# Evidence tables any principal of the tenant may append to (never update/delete).
+AUDIT_APPEND = frozenset({"audit_log", "notification_outbox"})
 # Reviewed hard-delete tables (everything else is soft-deleted through deleted_at).
 HARD_DELETE = frozenset(
     "upload_reservations llm_derivatives llm_inflight llm_budget_reservations embedding_cache "
@@ -52,7 +55,7 @@ HARD_DELETE = frozenset(
 TENANT_AUTHORITY = frozenset(
     "users project_members invitations email_outbox account_approvals "
     "identity_provisioning_operations "
-    "tenant_principal_bindings customer_security_epochs customer_session_admissions "
+    "tenant_principal_bindings user_sessions customer_security_epochs customer_session_admissions "
     "customer_session_challenges customer_session_leases customer_session_operations".split()
 )
 # Read-only for tenant principals: the tenant's own row; changes are platform operations.
@@ -105,6 +108,10 @@ def _spec(policy: RelationPolicy) -> TableExposure:
         privileges = {READ: SEL, COMMAND: INS, JOB: INS}
     if table in TENANT_AUTHORITY:
         privileges = {READ: SEL, COMMAND: write}  # jobs never write authority tables
+    if table in AUDIT_APPEND:
+        # Reads that are themselves audited (exports, denials) append evidence rows; append-only,
+        # confined to the caller's own tenant by the barrier's WITH CHECK.
+        privileges[READ] = INS
     # A handler over private stores also reads domain rows (project context, expected names): the
     # PRIVATE principal may SELECT what READ may (same tenant barrier) and append audit evidence;
     # it never writes domain tables, and no non-private principal ever reaches private stores.

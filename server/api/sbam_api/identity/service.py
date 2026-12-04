@@ -47,14 +47,13 @@ from sbam_api.core.conventions import (
 )
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
-from sbam_api.core.request_session import request_scoped, require_request_purpose
+from sbam_api.core.request_session import auth_scoped
 from sbam_api.identity import repository
 from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.keycloak_admin import user_exists
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from sbam_api.identity.repository import UserRepository
-from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 
 PORTAL_ROLES = (ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_FDE)
 
@@ -229,9 +228,12 @@ def update_user(
     body: UserPatch,
     if_match: str | None,
     invalidate: Callable[[str], None] | None = None,
+    revoke_sessions: Callable[..., int] | None = None,
 ) -> User:
     """`invalidate(keycloak_sub)` is called after a real role or status change commits: the caller
-    drops that user's auth-state cache entries (#670)."""
+    drops that user's auth-state cache entries (#670). `revoke_sessions` ends every server-side
+    session lease of the user in the SAME transaction as the change (M6): a demotion,
+    deactivation or role change never leaves an old session able to act."""
     repo = UserRepository(session, actor.context())
     repository.lock_tenant(session, repo.ctx.tenant_id)
     row = repo.get(user_id)
@@ -269,6 +271,13 @@ def update_user(
     if status_changed:
         action = "USER_DEACTIVATED" if status == UserStatus.DEACTIVATED else "USER_REACTIVATED"
         _audit(session, actor, action, row, {"status": old_status}, {"status": status})
+    if revoke_sessions is not None:
+        revoke_sessions(
+            session,
+            tenant_id=repo.ctx.tenant_id,
+            subject=row.keycloak_sub,
+            reason="deactivated" if status == UserStatus.DEACTIVATED else "roles_changed",
+        )
     session.commit()  # the tenant lock ends here, before any Keycloak call
     if invalidate is not None:  # roles_changed or status_changed: the no-op case returned above
         invalidate(row.keycloak_sub)
@@ -382,8 +391,7 @@ class SqlUserDirectory:
     def sync(self, user: CurrentUser) -> frozenset[str] | None:
         if user.tenant_id is None:  # current_user only syncs tenant users
             return None
-        require_request_purpose(PrincipalPurpose.COMMAND)  # the mirror may insert/refresh the user
-        with request_scoped(self.sessions()) as session:
+        with auth_scoped(self.sessions()) as session:  # the mirror may insert/refresh the user
             tenant = session.get(Tenant, user.tenant_id)
             if tenant is None:  # an organization SBAM doesn't know (or an orphan one)
                 self._deny(user, "unknown tenant")

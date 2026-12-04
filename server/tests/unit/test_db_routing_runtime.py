@@ -10,6 +10,7 @@ from sbam_api.core.request_session import RequestSession, current_route
 from sbam_api.db.routing import RoutedSessions, RoutingMode
 from sbam_api.tenancy.exposure_specs import (
     APPEND_ONLY,
+    AUDIT_APPEND,
     HARD_DELETE,
     all_exposures,
     exposure_for,
@@ -66,7 +67,8 @@ def test_exposure_private_stores_only_for_the_private_purpose() -> None:
 
 def test_exposure_read_purpose_never_writes_and_jobs_never_write_authority() -> None:
     for name, spec in all_exposures().items():
-        assert set(spec.for_purpose(PrincipalPurpose.READ)) <= {"SELECT"}, name
+        allowed = {"SELECT", "INSERT"} if name in AUDIT_APPEND else {"SELECT"}
+        assert set(spec.for_purpose(PrincipalPurpose.READ)) <= allowed, name
     for name in ("users", "project_members", "invitations"):
         assert not exposure_for(name).for_purpose(PrincipalPurpose.JOB)
 

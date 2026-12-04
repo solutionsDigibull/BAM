@@ -121,6 +121,30 @@ def request_scoped(factory: sessionmaker[Session], *, settle: bool = True) -> It
 
 
 @contextmanager
+def auth_scoped(factory: sessionmaker[Session]) -> Iterator[Session]:
+    """The authentication phase of a request (user mirror, session lease, grants).
+
+    It must write (first-sight mirror, session enrollment/activity), so under routing it runs on
+    the tenant's COMMAND principal in its OWN short session, leaving the handler's session on the
+    route's own purpose (a GET stays on the READ principal). Without routing: the request session.
+    """
+    from sbam_api.db.routing import RoutedSessions
+
+    if not isinstance(factory, RoutedSessions):
+        with request_scoped(factory) as session:
+            yield session
+        return
+    tenant, _ = current_route()
+    if tenant is None:
+        raise PrincipalUnavailableError("authentication needs a verified tenant")
+    session = factory.for_tenant(tenant, PrincipalPurpose.COMMAND)
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@contextmanager
 def private_scoped(factory: sessionmaker[Session]) -> Iterator[Session]:
     """Private actor stores (threads, notifications, connections) under fixed-LOGIN routing.
 

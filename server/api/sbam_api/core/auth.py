@@ -160,12 +160,18 @@ def _auth_time(value: Any) -> int | None:
 
 class TokenVerifier:
     def __init__(
-        self, issuer: str, audience: str, jwks: Jwks, clients: frozenset[str] | None = None
+        self,
+        issuer: str,
+        audience: str,
+        jwks: Jwks,
+        clients: frozenset[str] | None = None,
+        require_azp: bool = True,
     ) -> None:
         self.issuer = issuer
         self.audience = audience
         self.jwks = jwks
         self.clients = clients  # allowed `azp` values (#795); None: any client
+        self.require_azp = require_azp  # with an allowlist, a token naming no client is refused
 
     def verify(self, token: str) -> CurrentUser:
         """A user from a valid access token; raises 401/503 ApiErrors. Never logs the token."""
@@ -192,9 +198,11 @@ class TokenVerifier:
         except (jwt.PyJWTError, ValueError):
             raise unauthenticated() from None
         azp = claims.get("azp")
-        # ponytail: a token with no `azp` passes, as before (Keycloak always sets it; test tokens
-        # don't). A named client outside the allowlist is refused.
-        if self.clients is not None and azp is not None and azp not in self.clients:
+        # Keycloak always sets `azp`. With a client allowlist a missing or unlisted client is
+        # refused (A-14); there is no production bypass.
+        if self.clients is not None and (
+            azp not in self.clients if (azp is not None or self.require_azp) else False
+        ):
             raise unauthenticated()
         roles = claims.get("realm_access", {}).get("roles", [])
         return CurrentUser(
@@ -361,6 +369,29 @@ class SessionRevocations(Protocol):
     def revoke(self, sid: str, keycloak_sub: str) -> None: ...
 
 
+class SessionGate(Protocol):
+    """Server-authoritative session admission (M6): raise 401 when the session may not act."""
+
+    def admit(self, user: "CurrentUser", request: Request) -> object | None: ...
+
+    def revoke_current(self, user: "CurrentUser") -> None: ...
+
+    def revoke_all(self, user: "CurrentUser") -> int: ...
+
+
+class NoSessionGate:
+    """Session enforcement off (development/test default): behaviour is unchanged."""
+
+    def admit(self, user: "CurrentUser", request: Request) -> object | None:
+        return None
+
+    def revoke_current(self, user: "CurrentUser") -> None:
+        return None
+
+    def revoke_all(self, user: "CurrentUser") -> int:
+        return 0
+
+
 class NoRevocations:
     """No database behind the auth (unit tests of the verifier): nothing is revoked."""
 
@@ -381,6 +412,7 @@ class Auth:
     users: UserAdmin = field(default_factory=NoUserAdmin)
     state_cache: AuthStateCache = field(default_factory=lambda: AuthStateCache(0))  # off (A-12)
     revocations: SessionRevocations = field(default_factory=NoRevocations)
+    sessions: SessionGate = field(default_factory=NoSessionGate)
 
 
 # --- Dependencies ----------------------------------------------------------------------------
@@ -396,6 +428,8 @@ def current_user(request: Request) -> CurrentUser:
         bind_request_tenant(user.tenant_id)
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()  # signed out: the token is good until `exp`, the session is not
+    if user.tenant_id is not None:  # server-authoritative idle/absolute/revocation (M6)
+        request.state.session_state = auth.sessions.admit(user, request)
     # after verify: a forged token spends nobody's budget
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:

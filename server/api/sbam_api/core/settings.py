@@ -92,6 +92,12 @@ class Settings(BaseSettings):
     db_routing_connection_budget: int = Field(default=24, ge=1, le=32)  # process-wide sockets
     db_routing_pool_size: int = Field(default=1, ge=1, le=8)  # per principal
     db_routing_idle_seconds: float = Field(default=120.0, gt=0)
+    # Server-authoritative customer session enforcement (M6): idle/absolute limits per role, human
+    # activity only, logout-everywhere. `auto` = on whenever SBAM_ENV is a deployed environment.
+    session_enforcement: Literal["auto", "on", "off"] = "auto"
+    # Authorized-client enforcement: a token whose `azp` is absent is refused when the client
+    # allowlist is active. Only an explicit dev-environment opt-out disables it.
+    keycloak_require_azp: bool = True
     database_max_overflow: int = Field(default=20, ge=0, le=400)
     # Seconds "which projects, which granted roles" is kept per (user, session). 0 = off, the
     # default: a role or assignment taken away is then gone on the very next request (A-04).
