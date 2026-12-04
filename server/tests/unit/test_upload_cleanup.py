@@ -241,3 +241,29 @@ def test_e4_12_a_missing_staging_directory_is_not_an_error(tmp_path: Path) -> No
     harness = Harness(tmp_path / "uploads")
     harness.staging.rmdir()
     assert harness.run() == CleanupResult()
+
+
+def _orphan(h: Harness) -> None:
+    orphan = uuid.uuid4()
+    old = (AS_OF - UPLOAD_HOLD - ORPHAN_GRACE - timedelta(hours=2)).timestamp()
+    path = h.staging / str(orphan)
+    path.write_bytes(b"x")
+    os.utime(path, (old, old))
+
+
+def test_df15_cleanup_retried_after_it_committed_writes_one_audit_row(h: Harness) -> None:
+    """DF-15: orphans are reported, never deleted, so every attempt finds them again. An activity
+    retry of the same run (same correlation id) used to write a second UPLOADS_CLEANED row."""
+    _orphan(h)
+    first, again = h.run(), h.run()
+    assert first.orphans == again.orphans == 1
+    (entry,) = h.audit()
+    assert entry.after == first.model_dump()
+
+
+def test_df15_a_new_cleanup_run_still_writes_its_own_row(h: Harness) -> None:
+    _orphan(h)
+    h.run()
+    with h.sessions() as s:
+        cleanup_abandoned_uploads(s, h.staging, AS_OF, "cleanup-another-workflow-run")
+    assert len(h.audit()) == 2

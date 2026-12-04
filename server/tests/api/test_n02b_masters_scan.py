@@ -207,6 +207,33 @@ def test_n02b_t02_a_retried_activity_returns_the_stored_outcome(h: ScanHarness) 
     assert len(h.actions("MASTERS_IMPORTED")) == 1
 
 
+def test_df15_a_crash_before_the_outcome_rolls_the_import_back_and_the_retry_redoes_it(
+    h: ScanHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DF-15: the import used to commit before the DONE outcome. A crash between the two left the
+    entries in place, and the retry wrote a second MASTERS_IMPORTED row and a report saying
+    nothing was created. Now they commit together, so a crash keeps neither."""
+    from sbam_workers.ingest import masters_scan
+
+    scan_id = h.go(workbook()).json()["scan_id"]
+    real = masters_scan.record
+
+    def crash_at_outcome(session: Any, **kw: Any) -> Any:
+        if kw["action"] in scans.OUTCOMES:
+            raise RuntimeError("the worker died here")
+        return real(session, **kw)
+
+    monkeypatch.setattr(masters_scan, "record", crash_at_outcome)
+    with pytest.raises(RuntimeError):
+        h.work()
+    assert h.entries() == 0 and h.actions("MASTERS_IMPORTED") == []
+    monkeypatch.setattr(masters_scan, "record", real)
+    assert h.work().state is MastersScanState.DONE  # the activity retry
+    assert len(h.actions("MASTERS_IMPORTED")) == 1 and len(h.actions("MASTERS_SCAN_DONE")) == 1
+    report = h.status(scan_id).json()["import_report"]
+    assert sum(t["created"] for t in report["tabs"]) == h.entries() > 0  # the real counts
+
+
 # --- T03: infected ------------------------------------------------------------------------------
 
 
