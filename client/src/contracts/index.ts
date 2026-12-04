@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:0e2613c94e6c9f00bb8a0f286734e102b920382595afaeda853acb5762861d9c
+// source-sha256:dc4d884db2acb4eaeeb3aa39670e6ad7705c0acc89f78f586eb3e9c91954dfb2
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -3772,6 +3772,20 @@ export interface SowVersionSummary {
   created_at: string;
   approved_by?: string | null;
   approved_at?: string | null;
+  verification?: SowVerification | null;
+}
+/**
+ * How much of a generated SOW was checked (DF-30). Staged generation rewrites each module's
+ * features in a second call; a module whose answer kept failing its checks keeps the first pass's
+ * draft features, which nobody checked, and when the merged document fails its final check the
+ * first pass's SOW is used as it is. The FDE sees a warning; approval is not blocked.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SowVerification".
+ */
+export interface SowVerification {
+  unverified_modules?: string[];
+  first_pass_used?: boolean;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -3797,6 +3811,7 @@ export interface SowVersionDetail {
   created_at: string;
   approved_by?: string | null;
   approved_at?: string | null;
+  verification?: SowVerification | null;
   content_tiptap?: TipTapNode | null;
   structured?: {
     [k: string]: unknown | undefined;
