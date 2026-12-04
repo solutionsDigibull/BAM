@@ -63,6 +63,16 @@ class Fx:
             for statement in statements:
                 conn.exec_driver_sql(statement, execution_options={"no_parameters": True})
 
+    def ensure_view(self) -> None:
+        with self.world.engine.begin() as conn:
+            if conn.exec_driver_sql("SELECT to_regclass('sbam.projects_v')").scalar_one():
+                return
+        self.run(
+            "CREATE VIEW sbam.projects_v WITH (security_barrier=true) AS "
+            "SELECT id,name FROM sbam.projects",
+            f"ALTER VIEW sbam.projects_v OWNER TO {q(self.owner)}",
+        )
+
     def plan(self, **kw: object) -> PrivilegePlan:
         base: dict[str, object] = dict(
             owners=(self.owner,),
@@ -130,7 +140,14 @@ def fx(world: World) -> Iterator[Fx]:
                 f"GRANT SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON "
                 f"{SCHEMA}.projects,{SCHEMA}.assistant_threads TO {q(role)}"
             )
+        conn.exec_driver_sql(f"GRANT USAGE ON SCHEMA {SCHEMA} TO PUBLIC")
         conn.exec_driver_sql(f"GRANT SELECT ON {SCHEMA}.projects TO PUBLIC")
+        # The shared world deliberately grants this synthetic routine to the command login; this
+        # module owns its own world instance, so remove it to test only the plan's own grants.
+        conn.exec_driver_sql(
+            "REVOKE EXECUTE ON FUNCTION bam_guard.human_command(uuid) "
+            f"FROM {q(world.command.login)}"
+        )
         conn.exec_driver_sql(f"GRANT CREATE ON SCHEMA {SCHEMA} TO PUBLIC")
         conn.exec_driver_sql(
             f"ALTER DEFAULT PRIVILEGES FOR ROLE {q(owner)} IN SCHEMA {SCHEMA} "
@@ -138,11 +155,6 @@ def fx(world: World) -> Iterator[Fx]:
         )
         for table in ("projects", "assistant_threads"):
             install_fixed_tenant_policy(conn, TenantPolicyTarget(SCHEMA, table))
-        conn.exec_driver_sql(
-            f"CREATE VIEW {SCHEMA}.projects_v WITH (security_barrier=true) AS "
-            f"SELECT id,name FROM {SCHEMA}.projects"
-        )
-        conn.exec_driver_sql(f"ALTER VIEW {SCHEMA}.projects_v OWNER TO {q(owner)}")
         conn.exec_driver_sql(
             f"CREATE FUNCTION {SCHEMA}.project_count() RETURNS bigint LANGUAGE sql "
             "SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS "
@@ -164,6 +176,7 @@ def receipt(fx: Fx, kind: str, name: str) -> str:
 
 
 def reader_view(fx: Fx, *roles: str) -> ViewGrant:
+    fx.ensure_view()
     return ViewGrant(
         "projects_v",
         ("id", "name"),
@@ -294,6 +307,7 @@ def test_priv06_function_escape_cases_refused(fx: Fx, mutation: str) -> None:
     ],
 )
 def test_priv07_unsafe_view_cases_refused(fx: Fx, mutation: str) -> None:
+    fx.ensure_view()
     fx.run(mutation)
     with pytest.raises(PrivilegePlanError):
         fx.apply(fx.plan(views=(reader_view(fx),)))
@@ -318,6 +332,7 @@ def test_priv08_wrong_purpose_unbound_role_and_missing_contract_refused(fx: Fx) 
     # Runtime: contract named, but the registered purpose is READ, not PRIVATE.
     with pytest.raises(PrivilegePlanError, match="purpose"):
         fx.apply(fx.plan(views=(threads("joined.private_thread_read"),)))
+    fx.run("DROP VIEW sbam.threads_v")  # an unlisted live view is itself a refusal
     unbound = "unbound_" + uuid.uuid4().hex[:8]
     fx.run(f"CREATE ROLE {q(unbound)} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS")
     try:
@@ -352,7 +367,10 @@ def test_priv10_missing_barrier_and_regrant_drift_detected(fx: Fx) -> None:
         fx.apply(plan)
     fx.run(
         "CREATE POLICY bam_fixed_scope ON sbam.projects AS RESTRICTIVE FOR ALL TO PUBLIC "
-        "USING (tenant_id=(SELECT b.tenant_id FROM bam_guard.tenant_binding() b))"
+        "USING (tenant_id IS NOT NULL AND tenant_id=(SELECT b.tenant_id "
+        "FROM bam_guard.tenant_binding() b)) "
+        "WITH CHECK (tenant_id IS NOT NULL AND tenant_id=(SELECT b.tenant_id "
+        "FROM bam_guard.tenant_binding() b))"
     )
     fx.apply(plan)
     assert fx.audit(plan) == []
@@ -373,6 +391,7 @@ def test_priv11_registry_roles_gain_no_guard_authority(fx: Fx) -> None:
 
 
 def test_priv12_receipt_mismatch_refuses_changed_view_and_routine(fx: Fx) -> None:
+    fx.ensure_view()
     view = reader_view(fx)
     routine = command_routine(fx)
     fx.run(
@@ -392,6 +411,7 @@ def test_priv12_receipt_mismatch_refuses_changed_view_and_routine(fx: Fx) -> Non
 
 
 def test_priv13_cross_schema_view_dependencies_refused(fx: Fx) -> None:
+    fx.ensure_view()
     fx.run(
         "CREATE SCHEMA private_other",
         "CREATE TABLE private_other.secret(id uuid,v text)",
@@ -508,6 +528,7 @@ def test_priv17_database_owner_role_refused(fx: Fx) -> None:
 
 
 def test_priv18_project_data_only_through_actor_verified_command(fx: Fx) -> None:
+    fx.ensure_view()
     generic_read = RoutineGrant(
         f"{SCHEMA}.project_count()",
         ("projects",),

@@ -748,6 +748,25 @@ def _apply(
             ).scalars()
         )
         revoke += revoke_statements(sweep_roles, name, columns, public=plan.revoke_public)
+    # Existing routines keep the built-in PUBLIC EXECUTE until revoked; only within a schema whose
+    # every routine is owned by an allowlisted owner (reviewed exposures are re-granted below).
+    foreign_routine = conn.exec_driver_sql(
+        "SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace "
+        "JOIN pg_catalog.pg_roles r ON r.oid=p.proowner "
+        "WHERE n.nspname=%s AND NOT r.rolname=ANY(%s)",
+        (SCHEMA, sorted(owners)),
+    ).first()
+    if foreign_routine is not None:
+        raise PrivilegePlanError("schema routine has a non-allowlisted owner")
+    function_targets = [sql.Identifier(r) for r in sweep_roles] + (
+        [sql.SQL("PUBLIC")] if plan.revoke_public else []
+    )
+    if function_targets:
+        revoke.append(
+            sql.SQL("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA {} FROM {}")
+            .format(sql.Identifier(SCHEMA), sql.SQL(",").join(function_targets))
+            .as_string()
+        )
     revoke.append(
         sql.SQL("REVOKE CREATE ON SCHEMA {} FROM {}")
         .format(
