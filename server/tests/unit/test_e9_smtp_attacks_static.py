@@ -57,16 +57,12 @@ def test_e9_t10_recipient_header_injection_is_refused(to: str) -> None:
         _msg(to=to)
 
 
-@pytest.mark.xfail(strict=True, reason="F-001: EmailMessage.subject accepts CR/LF/U+2028")
 @pytest.mark.parametrize("subject", INJECTIONS)
 def test_e9_t10_subject_with_line_break_is_refused(subject: str) -> None:
     with pytest.raises(ValidationError):
         _msg(subject=subject)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F-002: EmailMessage.template accepts paths and control characters"
-)
 @pytest.mark.parametrize(
     "template", ["../../etc/passwd", "invitation\r\nX: 1", "/abs/path", "a/../b"]
 )
