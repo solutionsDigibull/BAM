@@ -9,6 +9,7 @@ from sbam_contracts.state_machines import DocumentVersionState as S
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session
 
+from sbam_api.audit.models import AuditLog
 from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.identity.models import Tenant
 from sbam_api.ingest.models import Document, DocumentVersion, ReservationStatus, UploadReservation
@@ -359,3 +360,30 @@ def derived_key_referenced(
         else MasterDocument.project_id == project_id
     )
     return session.scalars(master.limit(1)).first() is not None
+
+
+# --- system runs (DF-15) -------------------------------------------------------------------------
+
+SYSTEM_RUN_KEY = "result"  # the idempotency key of a system run's one audit row
+
+
+def system_run_id(correlation_id: str) -> str:
+    """The audit `entity_id` of one system run, the same for every attempt of that run: derived
+    from its correlation id (built from the Temporal workflow run id), never random."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"sbam:system-run:{correlation_id}"))
+
+
+def system_run_recorded(session: Session, entity_type: str, entity_id: str) -> bool:
+    """Whether an earlier attempt of this system run already wrote its audit row. System rows have
+    no tenant, and a unique index treats NULLs as distinct, so the check is explicit (DF-15)."""
+    query = (
+        select(AuditLog.id)
+        .where(
+            AuditLog.tenant_id.is_(None),
+            AuditLog.entity_type == entity_type,
+            AuditLog.entity_id == entity_id,
+            AuditLog.idempotency_key == SYSTEM_RUN_KEY,
+        )
+        .limit(1)
+    )
+    return session.scalar(query) is not None
