@@ -99,6 +99,7 @@ def test_cat05_barrier_targets_valid_for_reused_installer_target() -> None:
     assert pc.PURPOSES[Classification.PRIVATE_ACTOR] == {PrincipalPurpose.PRIVATE}
 
 
+R = "a" * 64
 BASE = dict(owners=("owner_x",), revoke_roles=("generic_a",), relations=("projects",))
 
 
@@ -132,57 +133,110 @@ def test_plan02_reserved_hostile_or_overlapping_roles_refused(kw: dict[str, obje
         validate_plan(_plan(**kw))
 
 
+def view_grant(name: str, cols: tuple[str, ...], bases: tuple[str, ...], roles: tuple[str, ...], **kw):  # type: ignore[no-untyped-def]  # noqa: E501
+    return ViewGrant(name, cols, bases, roles, **{"receipt_sha256": R, **kw})
+
+
+def routine_grant(sig: str, bases: tuple[str, ...], roles: tuple[str, ...], access: RoutineAccess, **kw):  # type: ignore[no-untyped-def]  # noqa: E501
+    return RoutineGrant(sig, bases, roles, access, **{"receipt_sha256": R, **kw})
+
+
 def test_plan03_view_requires_columns_bases_and_actor_contract() -> None:
-    ok = ViewGrant("projects_v", ("id",), ("projects",), ("reader_a",))
+    ok = view_grant("projects_v", ("id",), ("projects",), ("reader_a",))
     assert validate_plan(_plan(views=(ok,)))["view:projects_v"]
+    contract = dict(actor_contract="joined.private_thread_read")
     for bad in (
-        ViewGrant("projects_v", (), ("projects",), ("reader_a",)),
-        ViewGrant("projects_v", ("id",), (), ("reader_a",)),
-        ViewGrant("projects_v", ("id",), ("projects",), ()),
-        ViewGrant("projects_v", ("id;x",), ("projects",), ("reader_a",)),
-        ViewGrant("projects_v", ("id",), ("expense_events",), ("reader_a",)),
-        ViewGrant("users_v", ("id",), ("users",), ("reader_a",)),  # security: no purpose
-        ViewGrant("t_v", ("id",), ("assistant_threads",), ("reader_a",)),  # no actor contract
-        ViewGrant("t_v", ("id",), ("assistant_threads",), ("reader_a",), "x"),  # short contract
-        ViewGrant(
+        view_grant("projects_v", (), ("projects",), ("reader_a",)),
+        view_grant("projects_v", ("id",), (), ("reader_a",)),
+        view_grant("projects_v", ("id",), ("projects",), ()),
+        view_grant("projects_v", ("id;x",), ("projects",), ("reader_a",)),
+        view_grant("projects_v", ("id",), ("expense_events",), ("reader_a",)),
+        view_grant("users_v", ("id",), ("users",), ("reader_a",)),  # security: no purpose
+        view_grant("t_v", ("id",), ("assistant_threads",), ("reader_a",)),  # no actor contract
+        view_grant("t_v", ("id",), ("assistant_threads",), ("reader_a",), actor_contract="x"),
+        view_grant(
             "t_v",
             ("id",),
             ("assistant_threads",),
             ("reader_a",),
-            "00000000-0000-0000-0000-000000000001",
+            actor_contract="00000000-0000-0000-0000-000000000001",
         ),  # invented UUID
+        # redaction-gated bases never expose tenant-only
+        view_grant("a_v", ("id",), ("audit_log",), ("reader_a",)),
+        view_grant("n_v", ("id",), ("notification_outbox",), ("reader_a",)),
+        view_grant("d_v", ("id",), ("llm_derivatives",), ("job_a",)),
+        # missing / malformed owner-approved definition receipt
+        view_grant("projects_v", ("id",), ("projects",), ("reader_a",), receipt_sha256=""),
+        view_grant("projects_v", ("id",), ("projects",), ("reader_a",), receipt_sha256="AB" * 32),
+        view_grant(
+            "t_v", ("id",), ("assistant_threads",), ("priv_a",), **contract, receipt_sha256="z"
+        ),
     ):
         with pytest.raises((PrivilegePlanError, UnclassifiedRelationError)):
             validate_plan(_plan(views=(bad,)))
-    private = ViewGrant(
-        "t_v", ("id",), ("assistant_threads",), ("priv_a",), "joined.private_thread_read"
-    )
+    private = view_grant("t_v", ("id",), ("assistant_threads",), ("priv_a",), **contract)
     assert validate_plan(_plan(views=(private,)))["view:t_v"] == {PrincipalPurpose.PRIVATE}
+    audited = view_grant(
+        "a_v", ("id",), ("audit_log",), ("reader_a",), redaction_contract="audit.redacted"
+    )
+    assert validate_plan(_plan(views=(audited,)))["view:a_v"] == {PrincipalPurpose.READ}
 
 
 def test_plan04_routine_signature_access_and_contract_rules() -> None:
     sig = "sbam.read_projects(uuid)"
-    ok = RoutineGrant(sig, ("projects",), ("reader_a",), RoutineAccess.TENANT_READ)
+    access = RoutineAccess
+    ok = routine_grant(sig, ("projects",), ("reader_a",), access.TENANT_READ)
     assert validate_plan(_plan(routines=(ok,)))
     cases = [
-        RoutineGrant("read_projects(uuid)", ("projects",), ("r",), RoutineAccess.TENANT_READ),
-        RoutineGrant("public.f(uuid)", ("projects",), ("r",), RoutineAccess.TENANT_READ),
-        RoutineGrant("sbam.f(uuid);DROP", ("projects",), ("r",), RoutineAccess.TENANT_READ),
-        RoutineGrant(sig, ("projects",), ("r",), "admin"),  # type: ignore[arg-type]
-        RoutineGrant(sig, ("projects",), ("r",), RoutineAccess.TENANT_COMMAND),  # no contract
-        RoutineGrant(sig, ("assistant_threads",), ("r",), RoutineAccess.TENANT_READ),
-        # private base is never reachable through a generic read/job access kind
-        RoutineGrant(
-            sig, ("assistant_threads",), ("r",), RoutineAccess.TENANT_JOB, "joined.private_x"
+        routine_grant("read_projects(uuid)", ("projects",), ("r",), access.TENANT_READ),
+        routine_grant("public.f(uuid)", ("projects",), ("r",), access.TENANT_READ),
+        routine_grant("sbam.f(uuid);DROP", ("projects",), ("r",), access.TENANT_READ),
+        routine_grant(sig, ("projects",), ("r",), "admin"),  # type: ignore[arg-type]
+        routine_grant(sig, ("projects",), ("r",), access.TENANT_COMMAND),  # no contract
+        routine_grant(sig, ("assistant_threads",), ("r",), access.TENANT_READ),
+        routine_grant(
+            sig,
+            ("assistant_threads",),
+            ("r",),
+            access.TENANT_JOB,
+            actor_contract="joined.private_x",
         ),
+        routine_grant(
+            sig, ("projects",), ("r",), access.TENANT_READ, receipt_sha256=""
+        ),  # no receipt
     ]
     for bad in cases:
         with pytest.raises((PrivilegePlanError, UnclassifiedRelationError)):
             validate_plan(_plan(routines=(bad,)))
-    command = RoutineGrant(
-        sig, ("projects",), ("cmd",), RoutineAccess.TENANT_COMMAND, "joined.project_command"
+    command = routine_grant(
+        sig, ("projects",), ("cmd",), access.TENANT_COMMAND, actor_contract="joined.project_command"
     )
     assert validate_plan(_plan(routines=(command,)))["routine:" + sig] == {PrincipalPurpose.COMMAND}
+
+
+def test_plan06_public_revoke_requires_global_default_handling_per_owner() -> None:
+    with pytest.raises(PrivilegePlanError):
+        validate_plan(_plan(revoke_public=True))
+    with pytest.raises(PrivilegePlanError):
+        validate_plan(
+            _plan(
+                revoke_public=True, owners=("owner_x", "owner_y"), default_acl_owners=("owner_x",)
+            )
+        )
+    validate_plan(_plan(revoke_public=True, default_acl_owners=("owner_x",)))
+
+
+def test_cat06_projects_have_a_project_gate_and_redaction_gated_relations() -> None:
+    assert Gate.PROJECT_AUTHORIZATION in CATALOG["projects"].gates
+    redacted = {n for n, p in CATALOG.items() if p.redacted}
+    assert redacted == {
+        "audit_log",
+        "notification_outbox",
+        "embedding_cache",
+        "llm_derivatives",
+        "llm_inflight",
+    }
+    assert all(Gate.REDACTION_CONTRACT in CATALOG[n].gates for n in redacted)
 
 
 def test_plan05_revoke_sql_is_quoted_and_public_only_when_requested() -> None:

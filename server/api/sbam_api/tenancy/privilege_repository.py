@@ -27,10 +27,15 @@ from sbam_api.tenancy.policy_catalog import (
     policy_for,
 )
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
-from sbam_api.tenancy.tenant_policy_repository import TenantPolicyTarget
+from sbam_api.tenancy.tenant_policy_repository import (
+    TenantPolicyTarget,
+    install_fixed_tenant_policy,
+)
 from sqlalchemy import Connection
 
 _IDENT = re.compile(r"[a-z][a-z0-9_]{0,62}")
+_RECEIPT = re.compile(r"[0-9a-f]{64}")
+_PROBE_SCHEMA = "bam_policy_probe"
 _CONTRACT = re.compile(r"[a-z][a-z0-9_.:-]{2,95}")
 _SIGNATURE = re.compile(
     r"(?P<schema>[a-z][a-z0-9_]{0,62})\.(?P<name>[a-z][a-z0-9_]{0,62})"
@@ -78,6 +83,9 @@ class ViewGrant:
     roles: tuple[str, ...]
     actor_contract: str | None = None
     schema: str = SCHEMA
+    # SHA-256 receipt of the owner-approved immutable definition (see `view_receipt`).
+    receipt_sha256: str = ""
+    redaction_contract: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +95,9 @@ class RoutineGrant:
     roles: tuple[str, ...]
     access: RoutineAccess
     actor_contract: str | None = None
+    # SHA-256 receipt of the owner-approved immutable definition (see `routine_receipt`).
+    receipt_sha256: str = ""
+    redaction_contract: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +126,16 @@ def _contract(value: str | None) -> str:
     except ValueError:
         return value
     raise PrivilegePlanError("an invented UUID is not an actor contract")
+
+
+def _receipt(value: str) -> str:
+    if not isinstance(value, str) or _RECEIPT.fullmatch(value) is None:
+        raise PrivilegePlanError("owner-approved immutable definition receipt required")
+    return value
+
+
+def _needs_redaction(bases: list[RelationPolicy]) -> bool:
+    return any(Gate.REDACTION_CONTRACT in b.gates for b in bases)
 
 
 def _bases(names: tuple[str, ...]) -> list[RelationPolicy]:
@@ -164,6 +185,8 @@ def validate_plan(plan: PrivilegePlan) -> dict[str, frozenset[PrincipalPurpose]]
         raise PrivilegePlanError("an owner can neither be revoked nor receive grants")
     if set(plan.default_acl_owners) - owners:
         raise PrivilegePlanError("default ACL owner must be an allowlisted owner")
+    if plan.revoke_public and set(plan.default_acl_owners) != owners:
+        raise PrivilegePlanError("revoking PUBLIC requires global default handling per owner")
     for name in plan.relations:
         TenantPolicyTarget(SCHEMA, name)  # identifier/protected-schema validation, reused
         policy_for(SCHEMA, name)
@@ -178,8 +201,11 @@ def validate_plan(plan: PrivilegePlan) -> dict[str, frozenset[PrincipalPurpose]]
         if len(set(view.columns)) != len(view.columns) or not view.roles:
             raise PrivilegePlanError("duplicate column or empty role list")
         bases = _bases(view.bases)
+        _receipt(view.receipt_sha256)
         if _needs_actor(bases, None):
             _contract(view.actor_contract)
+        if _needs_redaction(bases):
+            _contract(view.redaction_contract)
         out["view:" + view.name] = _exposure_purposes(bases, None)
     for routine in plan.routines:
         match = _SIGNATURE.fullmatch(routine.signature)
@@ -188,8 +214,11 @@ def validate_plan(plan: PrivilegePlan) -> dict[str, frozenset[PrincipalPurpose]]
         if not isinstance(routine.access, RoutineAccess):
             raise PrivilegePlanError("reviewed routine access kind required")
         bases = _bases(routine.bases)
+        _receipt(routine.receipt_sha256)
         if _needs_actor(bases, routine.access):
             _contract(routine.actor_contract)
+        if _needs_redaction(bases):
+            _contract(routine.redaction_contract)
         out["routine:" + routine.signature] = _exposure_purposes(
             bases, _ACCESS_PURPOSES[routine.access]
         )
@@ -278,6 +307,33 @@ def _live_relations(conn: Connection, owners: set[str]) -> dict[str, tuple[int, 
     return out
 
 
+_VIEW_DIGEST = (
+    "SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to("
+    "pg_catalog.pg_get_viewdef(c.oid,true)||'|'||"
+    "coalesce(pg_catalog.array_to_string(c.reloptions,','),'')||'|'||r.rolname,'UTF8')),'hex') "
+    "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_roles r ON r.oid=c.relowner "
+    "WHERE c.oid=pg_catalog.to_regclass(%s) AND c.relkind='v'"
+)
+_ROUTINE_DIGEST = (
+    "SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to("
+    "pg_catalog.pg_get_functiondef(p.oid)||'|'||r.rolname,'UTF8')),'hex') "
+    "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_roles r ON r.oid=p.proowner "
+    "WHERE p.oid=pg_catalog.to_regprocedure(%s)"
+)
+
+
+def view_receipt(conn: Connection, schema_view: str) -> str:
+    """Digest an exact view definition for the owner review that approves it."""
+    conn.exec_driver_sql("SET LOCAL search_path=pg_catalog,pg_temp")
+    return str(conn.exec_driver_sql(_VIEW_DIGEST, (schema_view,)).scalar_one())
+
+
+def routine_receipt(conn: Connection, signature: str) -> str:
+    """Digest an exact routine definition+owner for the owner review that approves it."""
+    conn.exec_driver_sql("SET LOCAL search_path=pg_catalog,pg_temp")
+    return str(conn.exec_driver_sql(_ROUTINE_DIGEST, (signature,)).scalar_one())
+
+
 def _check_view(conn: Connection, view: ViewGrant, live: dict[str, tuple[int, str, bool]]) -> None:
     entry = live.get(view.name)
     if entry is None or entry[1] != "v":
@@ -300,22 +356,34 @@ def _check_view(conn: Connection, view: ViewGrant, live: dict[str, tuple[int, st
     }
     if not set(view.columns) <= actual_cols:
         raise PrivilegePlanError("reviewed view column missing")
-    deps = {
-        r[0]
-        for r in conn.exec_driver_sql(
-            "SELECT DISTINCT c.relname FROM pg_catalog.pg_rewrite rw "
-            "JOIN pg_catalog.pg_depend d ON d.objid=rw.oid "
-            "AND d.classid='pg_catalog.pg_rewrite'::regclass "
-            "AND d.refclassid='pg_catalog.pg_class'::regclass "
-            "JOIN pg_catalog.pg_class c ON c.oid=d.refobjid "
-            "JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
-            "WHERE rw.ev_class=%s AND d.refobjid<>%s AND n.nspname=%s",
-            (entry[0], entry[0], SCHEMA),
-        )
-    }
-    if deps != set(view.bases):
+    rel_deps = conn.exec_driver_sql(
+        "SELECT DISTINCT n.nspname,c.relname,c.relkind FROM pg_catalog.pg_rewrite rw "
+        "JOIN pg_catalog.pg_depend d ON d.objid=rw.oid "
+        "AND d.classid='pg_catalog.pg_rewrite'::regclass "
+        "AND d.refclassid='pg_catalog.pg_class'::regclass "
+        "JOIN pg_catalog.pg_class c ON c.oid=d.refobjid "
+        "JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
+        "WHERE rw.ev_class=%s AND d.refobjid<>%s",
+        (entry[0], entry[0]),
+    ).all()
+    if any(n != SCHEMA or k != "r" for n, _r, k in rel_deps):
+        raise PrivilegePlanError("view reads a foreign-schema or non-table relation")
+    if {r for _n, r, _k in rel_deps} != set(view.bases):
         raise PrivilegePlanError("view dependencies differ from reviewed base relations")
-    _require_barrier(live, [policy_for(SCHEMA, b) for b in view.bases])
+    foreign_functions = conn.exec_driver_sql(
+        "SELECT DISTINCT n.nspname||'.'||p.proname FROM pg_catalog.pg_rewrite rw "
+        "JOIN pg_catalog.pg_depend d ON d.objid=rw.oid "
+        "AND d.classid='pg_catalog.pg_rewrite'::regclass "
+        "AND d.refclassid='pg_catalog.pg_proc'::regclass "
+        "JOIN pg_catalog.pg_proc p ON p.oid=d.refobjid "
+        "JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace "
+        "WHERE rw.ev_class=%s AND n.nspname<>'pg_catalog'",
+        (entry[0],),
+    ).all()
+    if foreign_functions:
+        raise PrivilegePlanError("view calls a non-built-in routine; review it separately")
+    if view_receipt(conn, f"{SCHEMA}.{view.name}") != view.receipt_sha256:
+        raise PrivilegePlanError("view definition differs from the owner-approved receipt")
 
 
 def _require_barrier(live: dict[str, tuple[int, str, bool]], bases: list[RelationPolicy]) -> None:
@@ -324,15 +392,67 @@ def _require_barrier(live: dict[str, tuple[int, str, bool]], bases: list[Relatio
             raise PrivilegePlanError("base relation lacks ENABLE+FORCE RLS barrier")
 
 
-def _check_barrier_policies(conn: Connection, oid: int) -> None:
-    n = conn.exec_driver_sql(
-        "SELECT count(*) FROM pg_catalog.pg_policy WHERE polrelid=%s AND "
-        "((polname='bam_fixed_scope' AND NOT polpermissive) OR "
-        "(polname='bam_fixed_identity' AND polpermissive))",
-        (oid,),
-    ).scalar_one()
-    if n != 2:
-        raise PrivilegePlanError("fixed tenant barrier policies missing on base relation")
+_POLICY_ROWS = (
+    "SELECT polname,polcmd,polpermissive,"
+    "(SELECT coalesce(pg_catalog.array_agg(x ORDER BY x),'{}') FROM unnest(polroles) x),"
+    "pg_catalog.pg_get_expr(polqual,polrelid),pg_catalog.pg_get_expr(polwithcheck,polrelid) "
+    "FROM pg_catalog.pg_policy WHERE polrelid=%s "
+    "AND polname IN ('bam_fixed_scope','bam_fixed_identity') ORDER BY polname"
+)
+
+
+def _expected_policies(conn: Connection, locator: str, cache: dict[str, list[object]]) -> None:
+    """Derive the exact approved policy text by running the reused installer on a probe.
+
+    The probe schema/table exist only inside a rolled-back savepoint, so the comparison source
+    is the real installer rather than a hand-written expression string.
+    """
+    if locator in cache:
+        return
+    if conn.exec_driver_sql(
+        "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=%s", (_PROBE_SCHEMA,)
+    ).first():
+        raise PrivilegePlanError("policy probe schema already exists")
+    probe = conn.begin_nested()
+    try:
+        conn.exec_driver_sql(
+            sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(_PROBE_SCHEMA)).as_string()
+        )
+        conn.exec_driver_sql(
+            sql.SQL("CREATE TABLE {} ({} uuid)")
+            .format(sql.Identifier(_PROBE_SCHEMA, "probe"), sql.Identifier(locator))
+            .as_string()
+        )
+        install_fixed_tenant_policy(conn, TenantPolicyTarget(_PROBE_SCHEMA, "probe", locator))
+        oid = conn.exec_driver_sql(
+            "SELECT %s::pg_catalog.regclass::oid", (f"{_PROBE_SCHEMA}.probe",)
+        ).scalar_one()
+        cache[locator] = [tuple(r) for r in conn.exec_driver_sql(_POLICY_ROWS, (oid,)).all()]
+    finally:
+        probe.rollback()
+
+
+def _check_barrier_policies(
+    conn: Connection, oid: int, locator: str, cache: dict[str, list[object]]
+) -> None:
+    """Exact command/roles/USING/WITH CHECK comparison; names alone prove nothing."""
+    _expected_policies(conn, locator, cache)
+    actual = [tuple(r) for r in conn.exec_driver_sql(_POLICY_ROWS, (oid,)).all()]
+    if len(actual) != 2 or actual != cache[locator]:
+        raise PrivilegePlanError("fixed tenant barrier policies differ from the approved text")
+
+
+def _check_bases(
+    conn: Connection,
+    live: dict[str, tuple[int, str, bool]],
+    names: tuple[str, ...],
+    cache: dict[str, list[object]],
+) -> None:
+    bases = [policy_for(SCHEMA, b) for b in names]
+    _require_barrier(live, bases)
+    for base in bases:
+        if Gate.TENANT_BARRIER in base.gates and base.tenant_locator is not None:
+            _check_barrier_policies(conn, live[base.table][0], base.tenant_locator, cache)
 
 
 def _check_routine(conn: Connection, grant: RoutineGrant, owners: set[str]) -> str:
@@ -359,6 +479,9 @@ def _check_routine(conn: Connection, grant: RoutineGrant, owners: set[str]) -> s
         raise PrivilegePlanError("routine search_path must be pinned to pg_catalog,pg_temp only")
     if _GUC_AUTHORITY.search(source or ""):
         raise PrivilegePlanError("routine derives authority from GUC/role switching")
+    # Not a proof of safety: the approved immutable definition must match byte for byte.
+    if routine_receipt(conn, grant.signature) != grant.receipt_sha256:
+        raise PrivilegePlanError("routine definition differs from the owner-approved receipt")
     return str(canonical)
 
 
@@ -463,18 +586,29 @@ def _violations(conn: Connection, plan: PrivilegePlan, grants: dict[str, set[str
         ).scalar_one():
             bad.append(f"{role}:schema CREATE")
     for owner in plan.default_acl_owners:
+        # Any scope (including global defaclnamespace=0) granting a target role or PUBLIC.
         n = conn.exec_driver_sql(
             "SELECT count(*) FROM pg_catalog.pg_default_acl d "
             "JOIN pg_catalog.pg_roles o ON o.oid=d.defaclrole "
-            "JOIN pg_catalog.pg_namespace s ON s.oid=d.defaclnamespace "
             "CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a "
             "LEFT JOIN pg_catalog.pg_roles g ON g.oid=a.grantee "
-            "WHERE o.rolname=%s AND s.nspname=%s AND a.grantee<>d.defaclrole "
+            "WHERE o.rolname=%s AND a.grantee<>d.defaclrole "
             "AND (g.rolname=ANY(%s) OR (a.grantee=0 AND %s))",
-            (owner, SCHEMA, revokes, plan.revoke_public),
+            (owner, revokes, plan.revoke_public),
         ).scalar_one()
         if n:
             bad.append(f"{owner}:default ACL path remains")
+        if plan.revoke_public:
+            # Absence of a global entry means the built-in PUBLIC EXECUTE/USAGE still applies.
+            for kind in ("f", "T"):
+                have = conn.exec_driver_sql(
+                    "SELECT count(*) FROM pg_catalog.pg_default_acl d "
+                    "JOIN pg_catalog.pg_roles o ON o.oid=d.defaclrole "
+                    "WHERE o.rolname=%s AND d.defaclnamespace=0 AND d.defaclobjtype=%s",
+                    (owner, kind),
+                ).scalar_one()
+                if have != 1:
+                    bad.append(f"{owner}:global default {kind} keeps built-in PUBLIC")
     del everyone
     return bad
 
@@ -526,11 +660,10 @@ def _apply(
             raise PrivilegePlanError("catalogued relation missing or not a plain table")
     statements: list[str] = []
     grant_roles: set[str] = set()
+    policy_cache: dict[str, list[object]] = {}
     for view in plan.views:
         _check_view(conn, view, live)
-        for base in view.bases:
-            if Gate.TENANT_BARRIER in policy_for(SCHEMA, base).gates:
-                _check_barrier_policies(conn, live[base][0])
+        _check_bases(conn, live, view.bases, policy_cache)
         _roles_ok(conn, set(view.roles), login=True)
         for role in view.roles:
             if _binding_purposes(conn, role) not in allowed["view:" + view.name]:
@@ -544,6 +677,7 @@ def _apply(
             )
     for routine in plan.routines:
         canonical = _check_routine(conn, routine, owners)
+        _check_bases(conn, live, routine.bases, policy_cache)
         _roles_ok(conn, set(routine.roles), login=True)
         statements.append(
             sql.SQL("REVOKE ALL ON FUNCTION {} FROM PUBLIC").format(sql.SQL(canonical)).as_string()
@@ -595,13 +729,14 @@ def _apply(
         )
         if not plan.revoke_roles and not plan.revoke_public:
             continue
-        for kind in ("TABLES", "SEQUENCES", "FUNCTIONS"):
-            revoke.append(
-                sql.SQL(
-                    "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} REVOKE ALL ON {} FROM {}"
+        # Global defaults (no IN SCHEMA) carry the built-in PUBLIC EXECUTE/USAGE; a schema-scoped
+        # revoke can never remove them, so both scopes are handled for each allowlisted owner.
+        for scope in (sql.SQL(""), sql.SQL(" IN SCHEMA {}").format(sql.Identifier(SCHEMA))):
+            for kind in ("TABLES", "SEQUENCES", "FUNCTIONS", "TYPES"):
+                revoke.append(
+                    sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {}{} REVOKE ALL ON {} FROM {}")
+                    .format(sql.Identifier(owner), scope, sql.SQL(kind), who)
+                    .as_string()
                 )
-                .format(sql.Identifier(owner), sql.Identifier(SCHEMA), sql.SQL(kind), who)
-                .as_string()
-            )
     for statement in [*revoke, *statements]:
         conn.exec_driver_sql(statement, execution_options={"no_parameters": True})

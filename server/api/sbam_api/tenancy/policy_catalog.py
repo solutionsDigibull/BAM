@@ -36,6 +36,7 @@ class Gate(StrEnum):
     ACTOR_CONTRACT = "actor_contract"  # trusted actor/recipient/private-owner contract
     PLATFORM_SERVICE = "platform_service"  # reviewed publisher/operator, never tenant login
     SECURITY_AUTHORITY = "security_authority"  # guarded authority procedure, owner review
+    REDACTION_CONTRACT = "redaction_contract"  # owner-reviewed redacted exposure contract
 
 
 class Exposure(StrEnum):
@@ -79,6 +80,7 @@ class RelationPolicy:
     tenant_locator: str | None  # UUID scope column; None => no tenant barrier is possible
     project_locator: str | None = None
     actor_locator: str | None = None  # private owner / recipient column
+    redacted: bool = False  # may hold actor/private payloads: tenant-only exposure refused
     schema: str = SCHEMA
 
     @property
@@ -91,6 +93,8 @@ class RelationPolicy:
             and Gate.ACTOR_CONTRACT not in _GATES[self.classification]
         ):
             extra.append(Gate.ACTOR_CONTRACT)
+        if self.redacted:
+            extra.append(Gate.REDACTION_CONTRACT)
         if self.tenant_locator is None and Gate.TENANT_BARRIER in _GATES[self.classification]:
             raise ValueError("barrier gate requires a tenant locator")
         return _GATES[self.classification] + tuple(extra)
@@ -110,8 +114,9 @@ def _p(
     tenant: str | None = "tenant_id",
     project: str | None = None,
     actor: str | None = None,
+    redacted: bool = False,
 ) -> RelationPolicy:
-    return RelationPolicy(table, cls, tenant, project, actor)
+    return RelationPolicy(table, cls, tenant, project, actor, redacted=redacted)
 
 
 _D, _P, _S = (
@@ -131,7 +136,7 @@ _PROJECT_DOMAIN = (
     "workflow_versions workflows"
 ).split()
 _TENANT_DOMAIN_ONLY = (
-    "master_entry_versions master_lists notification_outbox projects tenant_licenses "
+    "master_entry_versions master_lists tenant_licenses "
     "tenant_srim_defaults tenant_system_settings"
 ).split()
 # Nullable project column: NULL never means "all projects" and never a wildcard tenant row.
@@ -140,6 +145,10 @@ _TENANT_OR_PROJECT = "master_documents master_entries rule_settings".split()
 _ENTRIES: tuple[RelationPolicy, ...] = (
     *(_p(t, _D, project=_PRJ) for t in _PROJECT_DOMAIN),
     *(_p(t, _D) for t in _TENANT_DOMAIN_ONLY),
+    # A project's own identity is its `id`; project authorization still gates it.
+    _p("projects", _D, project="id"),
+    # Outbox rows may carry recipient payloads: exposure needs a redaction contract.
+    _p("notification_outbox", _D, redacted=True),
     *(_p(t, _D, project=_PRJ) for t in _TENANT_OR_PROJECT),
     _p("upload_reservations", _D, project=_PRJ, actor="user_id"),
     # Private actor/recipient content and secret delivery state.
@@ -157,11 +166,11 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     _p("rate_windows", _S, tenant=None),
     _p("revoked_sessions", _S, tenant=None),
     # Immutable audit: nullable tenant_id is an explicit platform branch, not a wildcard.
-    _p("audit_log", _A),
+    _p("audit_log", _A, redacted=True),
     # Rebuildable derivatives and caches; generation/model/source scoped service only.
-    _p("embedding_cache", _DV),
-    _p("llm_derivatives", _DV),
-    _p("llm_inflight", _DV),
+    _p("embedding_cache", _DV, redacted=True),
+    _p("llm_derivatives", _DV, redacted=True),
+    _p("llm_inflight", _DV, redacted=True),
     # Platform catalogs: published safe fields only, written by a reviewed publisher.
     _p("filetype_row_versions", _PC, tenant=None),
     _p("runtime_registries", _PC, tenant=None),

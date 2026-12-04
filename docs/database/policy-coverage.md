@@ -41,6 +41,22 @@ targets. PUBLIC is touched only when `revoke_public` is set, only for listed rel
 * Granted roles also get no EXECUTE on any other `sbam`/`bam_guard` routine except
   `bam_guard.tenant_binding()`.
 
+## Review hardening (aa12c6 findings on 0d3d56d9)
+* Default ACLs: both `IN SCHEMA` and global scopes are revoked for each allowlisted owner
+  (tables, sequences, functions, types); `revoke_public` requires every owner handled. Audit
+  includes `defaclnamespace=0` and requires the global function/type entry, since its absence
+  means the built-in PUBLIC EXECUTE/USAGE still applies.
+* Views: every dependency must be a plain `sbam` table equal to the declared bases; any
+  foreign-schema relation or non-`pg_catalog` routine is refused.
+* Routines/views need an owner-approved SHA-256 receipt of the exact definition (`routine_receipt`,
+  `view_receipt`); a regex over source is no proof and no executable grant exists without it.
+  Routine bases get the same barrier checks as view bases.
+* Barrier policies are compared by command/roles/USING/WITH CHECK with the text the reused
+  installer produces on a rolled-back probe schema, not by name.
+* `projects` carries a project gate; audit_log, notification_outbox and the three derivative
+  caches are redaction-gated and need a named redaction contract.
+* The catalogue still needs independent owner review of read-field exposure per table.
+
 ## Remaining gates (not claimed)
 Actor/private authorization (auth owner); sequence grants beyond revokes; view/routine
 exposures do not exist yet and need per-table owner review; live apply/cutover; RLS barrier

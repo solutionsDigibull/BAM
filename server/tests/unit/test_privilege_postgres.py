@@ -22,6 +22,8 @@ from sbam_api.tenancy.privilege_repository import (
     ViewGrant,
     apply_privilege_plan,
     audit_privileges,
+    routine_receipt,
+    view_receipt,
 )
 from sbam_api.tenancy.tenant_policy_repository import (
     TenantPolicyTarget,
@@ -155,17 +157,30 @@ def fx(world: World) -> Iterator[Fx]:
             conn.exec_driver_sql(f"DROP ROLE {q(owner)}")
 
 
+def receipt(fx: Fx, kind: str, name: str) -> str:
+    with fx.world.engine.begin() as conn:
+        return (view_receipt if kind == "view" else routine_receipt)(conn, name)
+
+
 def reader_view(fx: Fx, *roles: str) -> ViewGrant:
-    return ViewGrant("projects_v", ("id", "name"), ("projects",), roles or (fx.a, fx.b))
+    return ViewGrant(
+        "projects_v",
+        ("id", "name"),
+        ("projects",),
+        roles or (fx.a, fx.b),
+        receipt_sha256=receipt(fx, "view", "sbam.projects_v"),
+    )
 
 
 def command_routine(fx: Fx) -> RoutineGrant:
+    signature = f"{SCHEMA}.project_count()"
     return RoutineGrant(
-        f"{SCHEMA}.project_count()",
+        signature,
         ("projects",),
         (fx.cmd,),
         RoutineAccess.TENANT_COMMAND,
         "joined.project_command",
+        receipt_sha256=receipt(fx, "routine", signature),
     )
 
 
@@ -238,16 +253,10 @@ def test_priv04_default_acl_and_public_paths_closed_for_new_objects(fx: Fx) -> N
 
 
 def test_priv05_refusals_roll_back_everything(fx: Fx) -> None:
-    bad_routine = RoutineGrant(
-        "sbam.project_count()",
-        ("projects",),
-        (fx.cmd,),
-        RoutineAccess.TENANT_COMMAND,
-        "joined.project_command",
-    )
     fx.run(
         "ALTER FUNCTION sbam.project_count() RESET search_path",
     )
+    bad_routine = command_routine(fx)
     with pytest.raises(PrivilegePlanError):
         fx.apply(fx.plan(views=(reader_view(fx),), routines=(bad_routine,)))
     assert fx.has(fx.a, "assistant_threads", "TRUNCATE")  # no partial revoke survived
@@ -289,21 +298,28 @@ def test_priv07_unsafe_view_cases_refused(fx: Fx, mutation: str) -> None:
 
 
 def test_priv08_wrong_purpose_unbound_role_and_missing_contract_refused(fx: Fx) -> None:
-    thread_view = ViewGrant(
-        "projects_v", ("id",), ("assistant_threads",), (fx.a,), "joined.private_thread_read"
+    fx.run(
+        "CREATE VIEW sbam.threads_v WITH (security_barrier=true) AS "
+        "SELECT id FROM sbam.assistant_threads",
+        f"ALTER VIEW sbam.threads_v OWNER TO {q(fx.owner)}",
     )
-    # Static: private class has no generic read/job path; contract may not be invented.
-    with pytest.raises(PrivilegePlanError):
-        fx.apply(
-            fx.plan(views=(ViewGrant("projects_v", ("id",), ("assistant_threads",), (fx.a,)),))
+    rec = receipt(fx, "view", "sbam.threads_v")
+
+    def threads(contract: str | None) -> ViewGrant:
+        return ViewGrant(
+            "threads_v", ("id",), ("assistant_threads",), (fx.a,), contract, receipt_sha256=rec
         )
-    # Runtime: the contract is named but the registered purpose is READ, not PRIVATE.
+
+    # Static: private class has no read/job path unless a named contract exists (no UUID).
     with pytest.raises(PrivilegePlanError):
-        fx.apply(fx.plan(views=(thread_view,)))
+        fx.apply(fx.plan(views=(threads(None),)))
+    # Runtime: contract named, but the registered purpose is READ, not PRIVATE.
+    with pytest.raises(PrivilegePlanError, match="purpose"):
+        fx.apply(fx.plan(views=(threads("joined.private_thread_read"),)))
     unbound = "unbound_" + uuid.uuid4().hex[:8]
     fx.run(f"CREATE ROLE {q(unbound)} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS")
     try:
-        with pytest.raises(PrivilegePlanError):
+        with pytest.raises(PrivilegePlanError, match="binding"):
             fx.apply(fx.plan(views=(reader_view(fx, unbound),)))
     finally:
         fx.run(f"DROP ROLE {q(unbound)}")
@@ -352,3 +368,90 @@ def test_priv11_registry_roles_gain_no_guard_authority(fx: Fx) -> None:
         "SELECT bam_guard.human_command('00000000-0000-0000-0000-000000000001')",
     ):
         connect_raises(w, w.a, statement)
+
+
+def test_priv12_receipt_mismatch_refuses_changed_view_and_routine(fx: Fx) -> None:
+    view = reader_view(fx)
+    routine = command_routine(fx)
+    fx.run(
+        "CREATE OR REPLACE VIEW sbam.projects_v WITH (security_barrier=true) AS "
+        "SELECT id,name FROM sbam.projects WHERE name<>'zzz'"
+    )
+    with pytest.raises(PrivilegePlanError, match="receipt"):
+        fx.apply(fx.plan(views=(view,)))
+    fx.run(
+        "CREATE OR REPLACE FUNCTION sbam.project_count() RETURNS bigint LANGUAGE sql "
+        "SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS "
+        "$$ SELECT count(*)+1 FROM sbam.projects $$"
+    )
+    with pytest.raises(PrivilegePlanError, match="receipt"):
+        fx.apply(fx.plan(routines=(routine,)))
+    assert fx.has(fx.a, "projects", "TRUNCATE")
+
+
+def test_priv13_cross_schema_view_dependencies_refused(fx: Fx) -> None:
+    fx.run(
+        "CREATE SCHEMA private_other",
+        "CREATE TABLE private_other.secret(id uuid,v text)",
+        f"INSERT INTO private_other.secret VALUES('{P1}','other-private')",
+        f"ALTER TABLE private_other.secret OWNER TO {q(fx.owner)}",
+        f"ALTER SCHEMA private_other OWNER TO {q(fx.owner)}",
+        "CREATE FUNCTION private_other.leak() RETURNS text LANGUAGE sql SECURITY DEFINER "
+        "SET search_path=pg_catalog,pg_temp AS $$ SELECT 'definer-out'::text $$",
+    )
+    try:
+        for body in (
+            "SELECT p.id,p.name FROM sbam.projects p JOIN private_other.secret s ON s.id=p.id",
+            "SELECT id,private_other.leak() AS name FROM sbam.projects",
+        ):
+            fx.run(f"CREATE OR REPLACE VIEW sbam.projects_v WITH (security_barrier=true) AS {body}")
+            with pytest.raises(PrivilegePlanError):
+                fx.apply(fx.plan(views=(reader_view(fx),)))
+        assert fx.has(fx.a, "projects", "TRUNCATE")
+    finally:
+        fx.run("DROP SCHEMA private_other CASCADE")
+
+
+def test_priv14_same_named_forged_barrier_policy_refused(fx: Fx) -> None:
+    fx.run(
+        "DROP POLICY bam_fixed_scope ON sbam.projects",
+        "CREATE POLICY bam_fixed_scope ON sbam.projects AS RESTRICTIVE FOR ALL TO PUBLIC "
+        "USING (true) WITH CHECK (true)",
+    )
+    with pytest.raises(PrivilegePlanError, match="barrier"):
+        fx.apply(fx.plan(views=(reader_view(fx),)))
+    fx.run(
+        "DROP POLICY bam_fixed_scope ON sbam.projects",
+        "CREATE POLICY bam_fixed_scope ON sbam.projects AS RESTRICTIVE FOR SELECT TO PUBLIC "
+        "USING (tenant_id IS NOT NULL AND tenant_id=(SELECT b.tenant_id "
+        "FROM bam_guard.tenant_binding() b))",
+    )
+    with pytest.raises(PrivilegePlanError, match="barrier"):  # right text, wrong command
+        fx.apply(fx.plan(views=(reader_view(fx),)))
+
+
+def test_priv15_future_owner_function_not_public_executable(fx: Fx) -> None:
+    w = fx.world
+    make = (
+        f"SET ROLE {q(fx.owner)}; "
+        "CREATE FUNCTION sbam.{name}() RETURNS int LANGUAGE sql AS 'SELECT 1'; RESET ROLE"
+    )
+
+    def can_execute(name: str, role: str) -> bool:
+        with w.engine.begin() as conn:
+            return bool(
+                conn.exec_driver_sql(
+                    "SELECT has_function_privilege(%s,%s,'EXECUTE')",
+                    (role, f"sbam.{name}()"),
+                ).scalar_one()
+            )
+
+    fx.run(make.format(name="pre_fn"))
+    assert can_execute("pre_fn", fx.a)  # control: the built-in PUBLIC default is real
+    plan = fx.plan(views=(reader_view(fx),))
+    assert any("global default" in v for v in fx.audit(plan))
+    fx.apply(plan)
+    fx.run(make.format(name="post_fn"))
+    for role in (fx.a, fx.b, fx.cmd, fx.job):
+        assert not can_execute("post_fn", role)
+    assert not any("default" in v for v in fx.audit(plan))
