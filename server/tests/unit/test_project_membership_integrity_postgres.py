@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import psycopg
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from sbam_api.db.migrate import config
@@ -253,7 +254,7 @@ def test_db02_t08_empty_database_upgrades_to_head(template: str) -> None:
         migrate(dsn, "upgrade", "head")
         with psycopg.connect(dsn) as conn:
             assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-                THIS,
+                ScriptDirectory.from_config(config()).get_current_head(),
             )
     finally:
         drop(DSN, name)

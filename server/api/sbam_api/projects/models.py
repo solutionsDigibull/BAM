@@ -35,6 +35,12 @@ class Project(Stateful, TenantOwned, Base):
         status_check(ProjectStatus),
         state_check(MachineName.PROJECT_PIPELINE),
         UniqueConstraint("tenant_id", "id"),
+        ForeignKeyConstraint(
+            ["tenant_id"],
+            ["tenants.id"],
+            name="fk_projects_tenant_id_tenants",
+            ondelete="RESTRICT",
+        ),
     )
     machine = MachineName.PROJECT_PIPELINE
 
