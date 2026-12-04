@@ -1,0 +1,198 @@
+"""D05 static catalogue coverage vs actual model declarations and pure plan refusals."""
+
+import importlib
+import importlib.util
+import pkgutil
+
+import pytest
+import sbam_api
+from sbam_api.db.base import Base
+from sbam_api.tenancy import policy_catalog as pc
+from sbam_api.tenancy.policy_catalog import (
+    CATALOG,
+    PROTOTYPE_RELATIONS,
+    Classification,
+    Gate,
+    UnclassifiedRelationError,
+    barrier_targets,
+    coverage_gaps,
+    policy_for,
+)
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+from sbam_api.tenancy.privilege_repository import (
+    PrivilegePlan,
+    PrivilegePlanError,
+    RoutineAccess,
+    RoutineGrant,
+    ViewGrant,
+    revoke_statements,
+    validate_plan,
+)
+from sbam_api.tenancy.tenant_policy_repository import TenantPolicyTarget
+
+
+def _live() -> dict[str, object]:
+    for info in pkgutil.iter_modules(sbam_api.__path__):
+        if info.ispkg and importlib.util.find_spec(f"sbam_api.{info.name}.models"):
+            importlib.import_module(f"sbam_api.{info.name}.models")
+    return {t.name: t for t in Base.metadata.tables.values()}
+
+
+def test_cat01_every_live_table_classified_and_nothing_fabricated() -> None:
+    live = _live()
+    assert coverage_gaps(set(live)) == (set(), set())
+    assert not PROTOTYPE_RELATIONS & set(live)
+    assert not PROTOTYPE_RELATIONS & CATALOG.keys()
+
+
+def test_cat02_locators_match_actual_columns_and_no_hidden_owner_dimension() -> None:
+    for name, table in _live().items():
+        columns = {c.name for c in table.columns}  # type: ignore[attr-defined]
+        policy = CATALOG[name]
+        for locator in (policy.tenant_locator, policy.project_locator, policy.actor_locator):
+            assert locator is None or locator in columns
+        # Every real scope/owner column is declared, so none is silently unprotected.
+        if "tenant_id" in columns:
+            assert policy.tenant_locator == "tenant_id"
+        if "project_id" in columns:
+            assert policy.project_locator == "project_id"
+        if "user_id" in columns:
+            assert policy.actor_locator == "user_id"
+
+
+def test_cat03_unknown_prototype_and_foreign_schema_fail_closed() -> None:
+    for schema, table in (
+        ("sbam", "brand_new_table"),
+        ("sbam", "expense_events"),
+        ("public", "projects"),
+        ("bam_guard", "principal_bindings"),
+    ):
+        with pytest.raises(UnclassifiedRelationError):
+            policy_for(schema, table)
+
+
+def test_cat04_private_security_and_barrier_gates() -> None:
+    for name in ("assistant_threads", "notifications", "email_outbox", "invitations"):
+        p = CATALOG[name]
+        assert p.classification is Classification.PRIVATE_ACTOR
+        assert Gate.ACTOR_CONTRACT in p.gates
+        assert p.allowed_purposes == {PrincipalPurpose.PRIVATE}
+    for name, p in CATALOG.items():
+        if p.classification is Classification.SECURITY_AUTHORITY:
+            assert not p.allowed_purposes
+        if p.project_locator:
+            assert Gate.PROJECT_AUTHORIZATION in p.gates
+        if p.tenant_locator is None:
+            assert not p.barrier_capable and Gate.TENANT_BARRIER not in p.gates, name
+        # Tenant RLS never stands in for actor/private access.
+        assert (
+            p.classification is not Classification.PRIVATE_ACTOR or Gate.TENANT_BARRIER in p.gates
+        )
+    assert CATALOG["tenants"].tenant_locator == "id"
+
+
+def test_cat05_barrier_targets_valid_for_reused_installer_target() -> None:
+    targets = barrier_targets()
+    assert {t[1] for t in targets} == {n for n, p in CATALOG.items() if p.tenant_locator}
+    for schema, table, column in targets:
+        TenantPolicyTarget(schema, table, column)
+    assert pc.PURPOSES[Classification.PRIVATE_ACTOR] == {PrincipalPurpose.PRIVATE}
+
+
+BASE = dict(owners=("owner_x",), revoke_roles=("generic_a",), relations=("projects",))
+
+
+def _plan(**kw: object) -> PrivilegePlan:
+    return PrivilegePlan(**{**BASE, **kw})  # type: ignore[arg-type]
+
+
+def test_plan01_minimal_plan_valid_and_unknown_relation_refused() -> None:
+    validate_plan(_plan())
+    with pytest.raises(UnclassifiedRelationError):
+        validate_plan(_plan(relations=("projects", "mystery")))
+    with pytest.raises(PrivilegePlanError):
+        validate_plan(_plan(relations=("projects", "projects")))
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        dict(revoke_roles=("sbam_app",)),
+        dict(revoke_roles=("public",)),
+        dict(revoke_roles=("Bad Role",)),
+        dict(revoke_roles=('x"; DROP',)),
+        dict(owners=("owner_x",), revoke_roles=("owner_x",)),
+        dict(default_acl_owners=("other_owner",)),
+        dict(owners=()),
+        dict(relations=()),
+    ],
+)
+def test_plan02_reserved_hostile_or_overlapping_roles_refused(kw: dict[str, object]) -> None:
+    with pytest.raises((PrivilegePlanError, ValueError)):
+        validate_plan(_plan(**kw))
+
+
+def test_plan03_view_requires_columns_bases_and_actor_contract() -> None:
+    ok = ViewGrant("projects_v", ("id",), ("projects",), ("reader_a",))
+    assert validate_plan(_plan(views=(ok,)))["view:projects_v"]
+    for bad in (
+        ViewGrant("projects_v", (), ("projects",), ("reader_a",)),
+        ViewGrant("projects_v", ("id",), (), ("reader_a",)),
+        ViewGrant("projects_v", ("id",), ("projects",), ()),
+        ViewGrant("projects_v", ("id;x",), ("projects",), ("reader_a",)),
+        ViewGrant("projects_v", ("id",), ("expense_events",), ("reader_a",)),
+        ViewGrant("users_v", ("id",), ("users",), ("reader_a",)),  # security: no purpose
+        ViewGrant("t_v", ("id",), ("assistant_threads",), ("reader_a",)),  # no actor contract
+        ViewGrant("t_v", ("id",), ("assistant_threads",), ("reader_a",), "x"),  # short contract
+        ViewGrant(
+            "t_v",
+            ("id",),
+            ("assistant_threads",),
+            ("reader_a",),
+            "00000000-0000-0000-0000-000000000001",
+        ),  # invented UUID
+    ):
+        with pytest.raises((PrivilegePlanError, UnclassifiedRelationError)):
+            validate_plan(_plan(views=(bad,)))
+    private = ViewGrant(
+        "t_v", ("id",), ("assistant_threads",), ("priv_a",), "joined.private_thread_read"
+    )
+    assert validate_plan(_plan(views=(private,)))["view:t_v"] == {PrincipalPurpose.PRIVATE}
+
+
+def test_plan04_routine_signature_access_and_contract_rules() -> None:
+    sig = "sbam.read_projects(uuid)"
+    ok = RoutineGrant(sig, ("projects",), ("reader_a",), RoutineAccess.TENANT_READ)
+    assert validate_plan(_plan(routines=(ok,)))
+    cases = [
+        RoutineGrant("read_projects(uuid)", ("projects",), ("r",), RoutineAccess.TENANT_READ),
+        RoutineGrant("public.f(uuid)", ("projects",), ("r",), RoutineAccess.TENANT_READ),
+        RoutineGrant("sbam.f(uuid);DROP", ("projects",), ("r",), RoutineAccess.TENANT_READ),
+        RoutineGrant(sig, ("projects",), ("r",), "admin"),  # type: ignore[arg-type]
+        RoutineGrant(sig, ("projects",), ("r",), RoutineAccess.TENANT_COMMAND),  # no contract
+        RoutineGrant(sig, ("assistant_threads",), ("r",), RoutineAccess.TENANT_READ),
+        # private base is never reachable through a generic read/job access kind
+        RoutineGrant(
+            sig, ("assistant_threads",), ("r",), RoutineAccess.TENANT_JOB, "joined.private_x"
+        ),
+    ]
+    for bad in cases:
+        with pytest.raises((PrivilegePlanError, UnclassifiedRelationError)):
+            validate_plan(_plan(routines=(bad,)))
+    command = RoutineGrant(
+        sig, ("projects",), ("cmd",), RoutineAccess.TENANT_COMMAND, "joined.project_command"
+    )
+    assert validate_plan(_plan(routines=(command,)))["routine:" + sig] == {PrincipalPurpose.COMMAND}
+
+
+def test_plan05_revoke_sql_is_quoted_and_public_only_when_requested() -> None:
+    plain = revoke_statements(("generic_a",), "projects", ("id", 'we"ird'), public=False)
+    assert all("PUBLIC" not in s for s in plain)
+    assert '"sbam"."projects"' in plain[0] and '"we""ird"' in plain[1]
+    for needed in ("TRUNCATE", "REFERENCES", "TRIGGER", "INSERT", "UPDATE", "DELETE", "SELECT"):
+        assert needed in plain[0]
+    assert (
+        'FROM "generic_a",PUBLIC'
+        in revoke_statements(("generic_a",), "projects", ("id",), public=True)[0]
+    )
+    assert revoke_statements((), "projects", ("id",), public=False) == []

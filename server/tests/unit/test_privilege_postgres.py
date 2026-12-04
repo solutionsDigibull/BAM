@@ -1,0 +1,354 @@
+# ruff: noqa: S608
+"""Actual restricted-LOGIN privilege-plan tests in the owned synthetic fixture only.
+
+Reuses the fixed-login qualification world (skipped without its explicit owned Unix-socket
+DSN). Every object is synthetic and created/dropped here under a per-test `sbam` schema; no
+live catalog, credential or table is touched.
+"""
+
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import psycopg
+import pytest
+from psycopg import sql
+from sbam_api.tenancy.policy_catalog import SCHEMA
+from sbam_api.tenancy.privilege_repository import (
+    PrivilegePlan,
+    PrivilegePlanError,
+    RoutineAccess,
+    RoutineGrant,
+    ViewGrant,
+    apply_privilege_plan,
+    audit_privileges,
+)
+from sbam_api.tenancy.tenant_policy_repository import (
+    TenantPolicyTarget,
+    install_fixed_tenant_policy,
+)
+from test_fixed_login_security_postgres import A, B, World
+
+pytest_plugins = ("test_fixed_login_security_postgres",)
+
+P1, P2, P3 = (uuid.UUID(int=i) for i in (101, 102, 103))
+
+
+@dataclass
+class Fx:
+    world: World
+    owner: str
+    roles: tuple[str, ...]
+
+    @property
+    def a(self) -> str:
+        return self.world.a.login
+
+    @property
+    def b(self) -> str:
+        return self.world.b.login
+
+    @property
+    def cmd(self) -> str:
+        return self.world.command.login
+
+    @property
+    def job(self) -> str:
+        return self.world.retire.login
+
+    def run(self, *statements: str) -> None:
+        with self.world.engine.begin() as conn:
+            for statement in statements:
+                conn.exec_driver_sql(statement, execution_options={"no_parameters": True})
+
+    def plan(self, **kw: object) -> PrivilegePlan:
+        base: dict[str, object] = dict(
+            owners=(self.owner,),
+            revoke_roles=self.roles,
+            relations=("projects", "assistant_threads"),
+            revoke_public=True,
+            default_acl_owners=(self.owner,),
+        )
+        return PrivilegePlan(**{**base, **kw})  # type: ignore[arg-type]
+
+    def apply(self, plan: PrivilegePlan) -> None:
+        with self.world.engine.begin() as conn:
+            apply_privilege_plan(conn, plan)
+
+    def audit(self, plan: PrivilegePlan) -> list[str]:
+        with self.world.engine.begin() as conn:
+            return audit_privileges(conn, plan)
+
+    def has(self, role: str, relation: str, priv: str) -> bool:
+        with self.world.engine.begin() as conn:
+            return bool(
+                conn.exec_driver_sql(
+                    "SELECT has_table_privilege(%s,%s::regclass,%s)",
+                    (role, f"{SCHEMA}.{relation}", priv),
+                ).scalar_one()
+            )
+
+
+def q(role: str) -> str:
+    return sql.Identifier(role).as_string()
+
+
+@pytest.fixture
+def fx(world: World) -> Iterator[Fx]:
+    owner = "dom_" + uuid.uuid4().hex[:10]
+    logins = (world.a.login, world.b.login, world.command.login, world.retire.login)
+    fixture = Fx(world, owner, logins)
+    with world.engine.begin() as conn:
+        conn.exec_driver_sql(f"CREATE ROLE {q(owner)} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        conn.exec_driver_sql(f"GRANT USAGE ON SCHEMA bam_guard TO {q(owner)}")
+        conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION bam_guard.tenant_binding() TO {q(owner)}")
+        conn.exec_driver_sql(f"CREATE SCHEMA {SCHEMA} AUTHORIZATION {q(owner)}")
+        conn.exec_driver_sql(
+            f"CREATE TABLE {SCHEMA}.projects(id uuid PRIMARY KEY,tenant_id uuid,name text)"
+        )
+        conn.exec_driver_sql(
+            f"CREATE TABLE {SCHEMA}.assistant_threads(id uuid PRIMARY KEY,tenant_id uuid,"
+            "project_id uuid,user_id uuid,body text)"
+        )
+        conn.exec_driver_sql(
+            f"INSERT INTO {SCHEMA}.projects VALUES(%s,%s,'pa'),(%s,%s,'pb'),(%s,NULL,'plat')",
+            (P1, A, P2, B, P3),
+        )
+        conn.exec_driver_sql(
+            f"INSERT INTO {SCHEMA}.assistant_threads VALUES(%s,%s,%s,%s,'secret-a'),"
+            "(%s,%s,%s,%s,'secret-b')",
+            (P1, A, P1, A, P2, B, P2, B),
+        )
+        for table in ("projects", "assistant_threads"):
+            conn.exec_driver_sql(f"ALTER TABLE {SCHEMA}.{table} OWNER TO {q(owner)}")
+        # Negative controls: legacy broad grants, PUBLIC, column grants and default ACLs.
+        for role in logins:
+            conn.exec_driver_sql(
+                f"GRANT SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER ON "
+                f"{SCHEMA}.projects,{SCHEMA}.assistant_threads TO {q(role)}"
+            )
+        conn.exec_driver_sql(f"GRANT SELECT ON {SCHEMA}.projects TO PUBLIC")
+        conn.exec_driver_sql(f"GRANT CREATE ON SCHEMA {SCHEMA} TO PUBLIC")
+        conn.exec_driver_sql(
+            f"ALTER DEFAULT PRIVILEGES FOR ROLE {q(owner)} IN SCHEMA {SCHEMA} "
+            f"GRANT SELECT ON TABLES TO {q(world.a.login)},PUBLIC"
+        )
+        for table in ("projects", "assistant_threads"):
+            install_fixed_tenant_policy(conn, TenantPolicyTarget(SCHEMA, table))
+        conn.exec_driver_sql(
+            f"CREATE VIEW {SCHEMA}.projects_v WITH (security_barrier=true) AS "
+            f"SELECT id,name FROM {SCHEMA}.projects"
+        )
+        conn.exec_driver_sql(f"ALTER VIEW {SCHEMA}.projects_v OWNER TO {q(owner)}")
+        conn.exec_driver_sql(
+            f"CREATE FUNCTION {SCHEMA}.project_count() RETURNS bigint LANGUAGE sql "
+            "SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS "
+            f"$$ SELECT count(*) FROM {SCHEMA}.projects $$"
+        )
+        conn.exec_driver_sql(f"ALTER FUNCTION {SCHEMA}.project_count() OWNER TO {q(owner)}")
+    try:
+        yield fixture
+    finally:
+        with world.engine.begin() as conn:
+            conn.exec_driver_sql(f"DROP SCHEMA {SCHEMA} CASCADE")
+            conn.exec_driver_sql(f"DROP OWNED BY {q(owner)}")
+            conn.exec_driver_sql(f"DROP ROLE {q(owner)}")
+
+
+def reader_view(fx: Fx, *roles: str) -> ViewGrant:
+    return ViewGrant("projects_v", ("id", "name"), ("projects",), roles or (fx.a, fx.b))
+
+
+def command_routine(fx: Fx) -> RoutineGrant:
+    return RoutineGrant(
+        f"{SCHEMA}.project_count()",
+        ("projects",),
+        (fx.cmd,),
+        RoutineAccess.TENANT_COMMAND,
+        "joined.project_command",
+    )
+
+
+def connect_raises(world: World, binding: object, statement: str) -> None:
+    with world.connect(binding) as conn:  # type: ignore[arg-type]
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(statement)
+
+
+def test_priv01_negative_control_then_plan_removes_raw_paths(fx: Fx) -> None:
+    w = fx.world
+    # Control: before the plan the generic login really has raw rights and sees RLS-visible rows.
+    with w.connect(w.a) as conn:
+        assert conn.execute("SELECT body FROM sbam.assistant_threads").fetchall() == [("secret-a",)]
+    assert fx.has(fx.a, "assistant_threads", "TRUNCATE")
+    plan = fx.plan(views=(reader_view(fx),), routines=(command_routine(fx),))
+    assert fx.audit(plan)  # violations are detected before enforcement
+    fx.apply(plan)
+    assert fx.audit(plan) == []
+    for binding in (w.a, w.b, w.command, w.retire):
+        for statement in (
+            "SELECT * FROM sbam.assistant_threads",
+            "SELECT * FROM sbam.projects",
+            "SELECT body FROM sbam.assistant_threads",
+            "INSERT INTO sbam.projects VALUES (gen_random_uuid(),NULL,'x')",
+            "UPDATE sbam.projects SET name='x'",
+            "DELETE FROM sbam.projects",
+            "TRUNCATE sbam.projects",
+            "CREATE TABLE sbam.escape(i int)",
+        ):
+            connect_raises(w, binding, statement)
+
+
+def test_priv02_positive_scoped_view_and_wrong_tenant_and_null_scope(fx: Fx) -> None:
+    w = fx.world
+    fx.apply(fx.plan(views=(reader_view(fx),)))
+    with w.connect(w.a) as conn:
+        assert conn.execute("SELECT name FROM sbam.projects_v").fetchall() == [("pa",)]
+        conn.execute("SET app.tenant_id='forged'; SET app.rls_bypass='on'")
+        assert conn.execute("SELECT name FROM sbam.projects_v").fetchall() == [("pa",)]
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("SELECT tenant_id FROM sbam.projects")
+    with w.connect(w.b) as conn:
+        assert conn.execute("SELECT name FROM sbam.projects_v").fetchall() == [("pb",)]
+    # The NULL-scope platform row is never a wildcard through the tenant exposure.
+    with w.connect(w.a) as conn:
+        assert ("plat",) not in conn.execute("SELECT name FROM sbam.projects_v").fetchall()
+
+
+def test_priv03_command_routine_exact_signature_and_purpose_split(fx: Fx) -> None:
+    w = fx.world
+    fx.apply(fx.plan(routines=(command_routine(fx),)))
+    with w.connect(w.command) as conn:
+        assert conn.execute("SELECT sbam.project_count()").fetchone() == (1,)
+    for binding in (w.a, w.b, w.retire):  # read/job principals never receive it
+        connect_raises(w, binding, "SELECT sbam.project_count()")
+    # PUBLIC EXECUTE was revoked in the same plan: no hidden path remains.
+    assert fx.audit(fx.plan(routines=(command_routine(fx),))) == []
+
+
+def test_priv04_default_acl_and_public_paths_closed_for_new_objects(fx: Fx) -> None:
+    w = fx.world
+    fx.apply(fx.plan(views=(reader_view(fx),)))
+    fx.run(
+        f"SET ROLE {q(fx.owner)}; CREATE TABLE sbam.later(i int); RESET ROLE",
+    )
+    assert not fx.has(fx.a, "later", "SELECT")
+    connect_raises(w, w.a, "SELECT * FROM sbam.later")
+    assert not fx.has(fx.b, "projects", "SELECT")  # PUBLIC SELECT was removed
+
+
+def test_priv05_refusals_roll_back_everything(fx: Fx) -> None:
+    bad_routine = RoutineGrant(
+        "sbam.project_count()",
+        ("projects",),
+        (fx.cmd,),
+        RoutineAccess.TENANT_COMMAND,
+        "joined.project_command",
+    )
+    fx.run(
+        "ALTER FUNCTION sbam.project_count() RESET search_path",
+    )
+    with pytest.raises(PrivilegePlanError):
+        fx.apply(fx.plan(views=(reader_view(fx),), routines=(bad_routine,)))
+    assert fx.has(fx.a, "assistant_threads", "TRUNCATE")  # no partial revoke survived
+    assert fx.has(fx.b, "projects", "SELECT")
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "ALTER FUNCTION sbam.project_count() SECURITY INVOKER",
+        "CREATE FUNCTION sbam.project_count(a int) RETURNS bigint LANGUAGE sql "
+        "SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ SELECT 1::bigint $$",
+        "CREATE OR REPLACE FUNCTION sbam.project_count() RETURNS bigint LANGUAGE sql "
+        "SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS "
+        "$$ SELECT current_setting('app.tenant_id')::bigint $$",
+        "ALTER FUNCTION sbam.project_count() OWNER TO CURRENT_USER",
+    ],
+)
+def test_priv06_function_escape_cases_refused(fx: Fx, mutation: str) -> None:
+    fx.run(mutation)
+    with pytest.raises(PrivilegePlanError):
+        fx.apply(fx.plan(routines=(command_routine(fx),)))
+    assert fx.has(fx.a, "projects", "TRUNCATE")
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "ALTER VIEW sbam.projects_v SET (security_barrier=false)",
+        "ALTER VIEW sbam.projects_v SET (security_invoker=true)",
+        "CREATE OR REPLACE VIEW sbam.projects_v WITH (security_barrier=true) AS SELECT "
+        "p.id,p.name FROM sbam.projects p JOIN sbam.assistant_threads t ON t.id=p.id",
+    ],
+)
+def test_priv07_unsafe_view_cases_refused(fx: Fx, mutation: str) -> None:
+    fx.run(mutation)
+    with pytest.raises(PrivilegePlanError):
+        fx.apply(fx.plan(views=(reader_view(fx),)))
+
+
+def test_priv08_wrong_purpose_unbound_role_and_missing_contract_refused(fx: Fx) -> None:
+    thread_view = ViewGrant(
+        "projects_v", ("id",), ("assistant_threads",), (fx.a,), "joined.private_thread_read"
+    )
+    # Static: private class has no generic read/job path; contract may not be invented.
+    with pytest.raises(PrivilegePlanError):
+        fx.apply(
+            fx.plan(views=(ViewGrant("projects_v", ("id",), ("assistant_threads",), (fx.a,)),))
+        )
+    # Runtime: the contract is named but the registered purpose is READ, not PRIVATE.
+    with pytest.raises(PrivilegePlanError):
+        fx.apply(fx.plan(views=(thread_view,)))
+    unbound = "unbound_" + uuid.uuid4().hex[:8]
+    fx.run(f"CREATE ROLE {q(unbound)} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS")
+    try:
+        with pytest.raises(PrivilegePlanError):
+            fx.apply(fx.plan(views=(reader_view(fx, unbound),)))
+    finally:
+        fx.run(f"DROP ROLE {q(unbound)}")
+    assert fx.has(fx.a, "assistant_threads", "TRUNCATE")
+
+
+def test_priv09_unsafe_role_attributes_and_unknown_relation_refused(fx: Fx) -> None:
+    flagged = "flagged_" + uuid.uuid4().hex[:8]
+    fx.run(f"CREATE ROLE {q(flagged)} LOGIN BYPASSRLS")
+    try:
+        with pytest.raises(PrivilegePlanError):
+            fx.apply(fx.plan(revoke_roles=(flagged,)))
+    finally:
+        fx.run(f"DROP ROLE {q(flagged)}")
+    fx.run(
+        "CREATE TABLE sbam.mystery(i int)",
+        f"ALTER TABLE sbam.mystery OWNER TO {q(fx.owner)}",
+    )
+    with pytest.raises(PrivilegePlanError):  # unclassified live relation: fail closed
+        fx.apply(fx.plan())
+    assert fx.has(fx.a, "assistant_threads", "TRUNCATE")
+
+
+def test_priv10_missing_barrier_and_regrant_drift_detected(fx: Fx) -> None:
+    plan = fx.plan(views=(reader_view(fx),))
+    fx.run("DROP POLICY bam_fixed_scope ON sbam.projects")
+    with pytest.raises(PrivilegePlanError):
+        fx.apply(plan)
+    fx.run(
+        "CREATE POLICY bam_fixed_scope ON sbam.projects AS RESTRICTIVE FOR ALL TO PUBLIC "
+        "USING (tenant_id=(SELECT b.tenant_id FROM bam_guard.tenant_binding() b))"
+    )
+    fx.apply(plan)
+    assert fx.audit(plan) == []
+    fx.apply(plan)  # idempotent
+    fx.run(f"GRANT SELECT (body) ON sbam.assistant_threads TO {q(fx.a)}")
+    assert any("body" in v for v in fx.audit(plan))
+
+
+def test_priv11_registry_roles_gain_no_guard_authority(fx: Fx) -> None:
+    w = fx.world
+    fx.apply(fx.plan(views=(reader_view(fx),)))
+    for statement in (
+        "SELECT * FROM bam_guard.principal_bindings",
+        "SELECT bam_guard.retire_principal(1::oid,gen_random_uuid())",
+        "SELECT bam_guard.human_command('00000000-0000-0000-0000-000000000001')",
+    ):
+        connect_raises(w, w.a, statement)
