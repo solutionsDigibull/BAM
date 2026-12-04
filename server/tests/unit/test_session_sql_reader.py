@@ -131,7 +131,10 @@ def test_session_reader_exact_scoped_peek_then_admission_then_lease_lock() -> No
         assert UUID(world.context.tenant_id) in sql.params.values()
         assert UUID(world.context.actor_id) in sql.params.values()
         assert statement.get_execution_options()["populate_existing"] is True
-    assert world.guard.assert_held.call_count == 7  # constructor + before/after each query
+    assert world.guard.assert_held.call_count == 8  # includes post-admission guard callback check
+    world.guard.assert_admission.assert_called_once_with(
+        world.session, world.context, world.admission
+    )
     world.mock.flush.assert_not_called()
     world.mock.commit.assert_not_called()
     world.mock.rollback.assert_not_called()
@@ -298,3 +301,13 @@ def test_session_reader_cross_context_journal_is_refused() -> None:
     world.mock.scalar.return_value = row
     with pytest.raises(ValueError, match="stored session journal"):
         world.reader().lookup("request")
+
+
+def test_reader_checks_captured_authority_before_reading_lease() -> None:
+    w = World()
+    w.mock.scalar.side_effect = [w.admission.id, w.admission]
+    w.guard.assert_admission.side_effect = ValueError("stale captured authority")
+    with pytest.raises(ValueError, match="stale captured authority"):
+        w.reader().load(w.binding)
+    assert w.mock.scalar.call_count == 2
+    w.guard.assert_admission.assert_called_once_with(w.session, w.context, w.admission)

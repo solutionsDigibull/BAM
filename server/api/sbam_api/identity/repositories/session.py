@@ -45,6 +45,12 @@ class AuthorityReadGuard(Protocol):
         """
         ...
 
+    def assert_admission(
+        self, session: Session, context: CustomerContext, admission: CustomerAdmission
+    ) -> None:
+        """Match locked enrollment captures to held current identity/binding guards."""
+        ...
+
 
 class GuardedSessionReader:
     def __init__(
@@ -149,6 +155,8 @@ class GuardedSessionReader:
         )
         if admission is None:
             return None
+        self._guard.assert_admission(self._session, self._context, admission)
+        self._check()
         row = self._scalar(
             self._leases._scoped(include_deleted=True)
             .where(*lease_scope, CustomerSessionLease.admission_id == admission.id)

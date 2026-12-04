@@ -202,3 +202,15 @@ def test_recovery_context_and_excessive_lifetime_refused_before_query() -> None:
     with pytest.raises(CentralIdentityUnavailableError):
         w.guard()
     w.mock.scalar.assert_not_called()
+
+
+@pytest.mark.parametrize("fault", ["session", "context", "binding", "capture"])
+def test_central_guard_cannot_be_borrowed_by_another_command_context(fault: str) -> None:
+    w = World()
+    guard = w.guard()
+    session = cast(Session, w.mock if fault != "session" else Mock())
+    context = w.context if fault != "context" else CustomerContext(str(uuid4()), str(uuid4()))
+    binding = w.binding if fault != "binding" else replace(w.binding, client_id="other")
+    capture = w.capture if fault != "capture" else replace(w.capture, family_id=uuid4())
+    with pytest.raises(CentralIdentityUnavailableError, match="scope unavailable"):
+        guard.assert_bound(session, context, binding, capture)

@@ -67,6 +67,7 @@ class CentralIdentityGuard:
         clock: Callable[[], datetime],
     ) -> None:
         self._session, self._context = session, context
+        self._binding, self._capture = binding, capture
         self._transaction, self._bind = session.get_transaction(), session.get_bind()
         self._permit, self._clock = permit, clock
         self._credential = assert_credential_held
@@ -160,6 +161,23 @@ class CentralIdentityGuard:
         self._check()
         if not self._held:
             raise CentralIdentityUnavailableError("central identity guard unavailable")
+
+    def assert_bound(
+        self,
+        session: Session,
+        context: CustomerContext,
+        binding: Binding,
+        capture: CentralCapture,
+    ) -> None:
+        """Compose only into the exact same root, caller and captured identity."""
+        self.assert_held()
+        if (
+            session is not self._session
+            or context != self._context
+            or binding != self._binding
+            or capture != self._capture
+        ):
+            raise CentralIdentityUnavailableError("central identity scope unavailable")
 
     def close(self) -> None:
         """Invalidate handle only; caller owns rollback and actual lock release."""

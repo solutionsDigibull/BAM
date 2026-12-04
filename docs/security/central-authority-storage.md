@@ -125,3 +125,26 @@ remain required before enabling callers. The credential assertion must not acqui
 or perform remote I/O. Thirty-three synthetic Session/query tests cover ordering, refreshed
 SHARE SQL, stale state, missing rows, expiry/regression after each wait and root invalidation;
 they do not prove actual PostgreSQL guard contention or production command privileges.
+
+## Customer authority composition
+
+The disabled `identity/repositories/customer_authority.py` layer composes the exact central
+handle/root/context/capture with R2 Tenant, optional R3 Project and R4 User, tenant-principal
+binding, customer security epoch and optional FDE project membership SHARE locks. All
+reads refresh current rows and recheck the parent fence after waiting. Tenant-owned reads
+use scoped repositories; central binding reads explicitly constrain tenant, actor and
+principal. Tenant/project and user must be ACTIVE, the external subject must match, and
+both verified token roles and current database roles must grant the requested customer
+role. An operator token alone cannot enter this adapter. Multiple effective customer roles
+retain the stricter policies; User.row_version never substitutes for a security epoch.
+
+The locked session reader now also requires the guard to match the admission's exact
+principal/issuer/family and captured epochs/binding revision before reading its lease.
+A retained older admission cannot borrow a newer identity guard. A missing row is denied,
+never enrolled. The current policy input is transaction-local, not a later business token.
+
+Synthetic focused regression is 323 passing tests, including 43 customer authority cases,
+37 central subguard cases and 32 reader cases. Actual PG joined-guard/writer barriers,
+security-epoch updates for every grant writer, production EXECUTE/DML privileges, durable
+terminal-denial journaling, canonical migration and request wiring are still unimplemented
+or unaccepted. No enabled authentication behavior is claimed by these disabled modules.
