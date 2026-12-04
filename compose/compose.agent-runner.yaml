@@ -37,7 +37,9 @@ services:
       AGENT_RUNNER_SECRET: ${AGENT_RUNNER_SECRET:?export it in your shell first}
       # These aliases are answered by the Claude Code CLI sidecar, not by Bifrost/OpenAI (the reviewer, the
       # test generator and the diagnosis, which uses the reviewer alias). Set it empty to use Bifrost again.
-      LLM_CLI_ALIASES: ${LLM_CLI_ALIASES-sbam-reviewer,sbam-testgen}
+      # 2026-12-04: the SOW, the Sub-Skill breakdown and the correction/scout aliases also run on the CLI, so a whole
+      # project (knowledge, SOW, build) needs no OpenAI or OpenRouter spend. sbam-ocr stays on Bifrost (vision).
+      LLM_CLI_ALIASES: ${LLM_CLI_ALIASES-sbam-reviewer,sbam-testgen,sbam-sow,sbam-isatvon,sbam-relevance,sbam-corrector,sbam-repo-scout}
       # BAM meters the CLI at its nominal price, so the CLI reviews and test generation count against the
       # tenant's USD cap. Local development only: raised from the default 5 on 2026-12-02 at the owner's request.
       LLM_TENANT_BUDGET_USD: ${LLM_TENANT_BUDGET_USD_LOCAL:-15}
@@ -96,11 +98,58 @@ services:
       # and budget, or its model call goes to the OpenAI account and the schema fails (2026-12-02).
       AGENT_RUNNER_URL: http://agent-runner:8099
       AGENT_RUNNER_SECRET: ${AGENT_RUNNER_SECRET:?export it in your shell first}
-      LLM_CLI_ALIASES: ${LLM_CLI_ALIASES_BUILD-sbam-codegen}
+      LLM_CLI_ALIASES: ${LLM_CLI_ALIASES_BUILD-sbam-codegen,sbam-corrector,sbam-repo-scout,sbam-reviewer,sbam-testgen}
       LLM_TENANT_BUDGET_USD: ${LLM_TENANT_BUDGET_USD_LOCAL:-15}
       # The workflow server image is built on the host daemon through the docker-socket-proxy (ADR 0028, ADR 0038).
       # Local development opt-in; without it the stage records BUILDER_DISABLED and Commit stays blocked.
       IMAGE_BUILDER: docker
+
+  worker-ingest:
+    environment:
+      # The document relevance score (alias sbam-relevance) runs here, in the ingest stage.
+      AGENT_RUNNER_URL: http://agent-runner:8099
+      AGENT_RUNNER_SECRET: ${AGENT_RUNNER_SECRET:?export it in your shell first}
+      LLM_CLI_ALIASES: ${LLM_CLI_ALIASES_INGEST-sbam-relevance}
+      LLM_TENANT_BUDGET_USD: ${LLM_TENANT_BUDGET_USD_LOCAL:-15}
+
+  cognee-gateway:
+    # Cognee's chat calls (knowledge-graph extraction) go to the Claude Code CLI through the sidecar; its embeddings
+    # still go to Bifrost through this host (the CLI cannot make vectors). Holds only the shared secret, never the seat
+    # token. Runs on the sidecar's image (python3 is there) with the script mounted, so no image rebuild is needed.
+    image: sbam-agent-runner:local
+    entrypoint: ["python3", "/app/cognee_gateway.py"]
+    command: []
+    environment:
+      AGENT_RUNNER_SECRET: ${AGENT_RUNNER_SECRET:?export it in your shell first}
+      AGENT_RUNNER_URL: http://agent-runner:8099
+      COGNEE_GATEWAY_UPSTREAM: http://bifrost:8080
+    volumes:
+      - ./agent-runner/cognee_gateway.py:/app/cognee_gateway.py:ro
+    networks: [sbam_internal]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  worker-knowledge:
+    environment:
+      # Cognee's preflight wants ONE gateway host for the LLM and the embeddings: it is this gateway, which
+      # sends chat to the CLI and embeddings on to Bifrost. The chat key is the sidecar's shared secret.
+      LLM_ENDPOINT: http://cognee-gateway:8100/v1
+      EMBEDDING_ENDPOINT: http://cognee-gateway:8100/v1
+      COGNEE_GATEWAY_HOST: cognee-gateway
+      LLM_API_KEY: ${AGENT_RUNNER_SECRET:?export it in your shell first}
+      # Each chat call queues behind the sidecar's one-at-a-time lock: do not time a waiting call out.
+      LLM_ARGS: '{"timeout": 3600}'
 
   docker-socket-proxy:
     environment:
