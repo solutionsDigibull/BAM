@@ -64,3 +64,33 @@ def test_catalog_pg04_unbounded_password_expiry_is_metadata_not_datetime_overflo
         report = collect_catalog(conn).decode()
     role = next(row for row in report["roles"] if row["rolname"] == world.a.login)
     assert role["rolvaliduntil"] == "infinity"
+
+
+def test_catalog_pg05_publication_triggers_views_and_dependencies_fingerprinted(
+    world: World,
+) -> None:
+    with world.engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE VIEW public.catalog_probe WITH(security_barrier=true) AS "
+            "SELECT tenant_id,payload FROM public.fixed_rows"
+        )
+        conn.exec_driver_sql(
+            "CREATE FUNCTION public.catalog_trigger() RETURNS trigger LANGUAGE plpgsql "
+            "AS $$ BEGIN NEW.payload := 'DO_NOT_EXPORT_TRIGGER_BODY'; RETURN NEW; END $$; "
+            "CREATE TRIGGER catalog_probe_trigger BEFORE INSERT ON public.fixed_rows "
+            "FOR EACH ROW EXECUTE FUNCTION public.catalog_trigger()"
+        )
+    with world.engine.connect() as conn:
+        report = collect_catalog(conn)
+    data = report.decode()
+    trigger = next(row for row in data["triggers"] if row["tgname"] == "catalog_probe_trigger")
+    assert not trigger["tgisinternal"] and trigger["tgenabled"] == "O"
+    assert len(trigger["definition_sha256"]) == 64
+    view = next(row for row in data["relations"] if row["relname"] == "catalog_probe")
+    assert any(row["relation_oid"] == view["oid"] for row in data["view_definitions"])
+    assert any(
+        row["relation_oid"] == view["oid"] and row["referenced_oid"] == trigger["relation_oid"]
+        for row in data["rewrite_dependencies"]
+    )
+    assert "DO_NOT_EXPORT_TRIGGER_BODY" not in report.json_text
+    assert any(row["extname"] == "plpgsql" for row in data["extensions"])

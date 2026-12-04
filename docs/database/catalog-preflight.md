@@ -38,3 +38,9 @@ this document or importing the module.
 Password-validity metadata is exported as PostgreSQL text, preserving `infinity` without
 Python datetime overflow. It is not interpreted as the mapping expiry, app session lifetime
 or proof that an existing backend was disconnected.
+
+Publication path inventory also includes internal and application trigger flags/routine IDs,
+server-side view/trigger definition fingerprints, rewrite dependency IDs, inheritance edges
+and extension names/versions/owners. It exports no trigger body or trigger arguments.
+This identifies implicit writers/FK-trigger paths for later review; it does not execute or
+certify them, infer a complete runtime call graph or inspect external extension configuration.

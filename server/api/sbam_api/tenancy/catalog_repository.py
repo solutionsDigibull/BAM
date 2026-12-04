@@ -91,6 +91,37 @@ _QUERIES = {
         JOIN pg_catalog.pg_roles r ON r.oid=p.proowner
         WHERE n.nspname NOT IN ('pg_catalog','information_schema')
         AND n.nspname !~ '^pg_(toast|temp)' ORDER BY n.nspname,p.proname,p.oid""",
+    "triggers": """SELECT t.oid,t.tgrelid AS relation_oid,t.tgname,t.tgenabled,t.tgisinternal,
+        t.tgfoid AS routine_oid,t.tgtype,t.tgconstraint,t.tgdeferrable,t.tginitdeferred,
+        encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex') AS definition_sha256
+        FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+        JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+        AND n.nspname !~ '^pg_(toast|temp)' ORDER BY t.tgrelid,t.tgname""",
+    "view_definitions": """SELECT c.oid AS relation_oid,
+        encode(sha256(convert_to(pg_get_viewdef(c.oid,true),'UTF8')),'hex') AS definition_sha256
+        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+        WHERE c.relkind IN ('v','m') AND n.nspname NOT IN ('pg_catalog','information_schema')
+        AND n.nspname !~ '^pg_(toast|temp)' ORDER BY c.oid""",
+    "rewrite_dependencies": """SELECT DISTINCT rw.ev_class AS relation_oid,
+        d.refclassid::regclass::text AS referenced_catalog,d.refobjid AS referenced_oid,
+        d.refobjsubid AS referenced_attribute,d.deptype
+        FROM pg_catalog.pg_rewrite rw JOIN pg_catalog.pg_class c ON c.oid=rw.ev_class
+        JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+        JOIN pg_catalog.pg_depend d ON d.classid='pg_catalog.pg_rewrite'::regclass
+         AND d.objid=rw.oid
+        WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+        AND n.nspname !~ '^pg_(toast|temp)'
+        ORDER BY rw.ev_class,referenced_catalog,referenced_oid,referenced_attribute,d.deptype""",
+    "inheritance": """SELECT i.inhrelid AS child_oid,i.inhparent AS parent_oid,i.inhseqno
+        FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class c ON c.oid=i.inhrelid
+        JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+        AND n.nspname !~ '^pg_(toast|temp)' ORDER BY i.inhrelid,i.inhseqno""",
+    "extensions": """SELECT e.oid,e.extname,r.rolname AS owner,n.nspname AS schema,
+        e.extrelocatable,e.extversion
+        FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_roles r ON r.oid=e.extowner
+        JOIN pg_catalog.pg_namespace n ON n.oid=e.extnamespace ORDER BY e.extname""",
     "default_acls": """SELECT d.oid,d.defaclrole,r.rolname AS owner,d.defaclnamespace,
         n.nspname AS schema,d.defaclobjtype,d.defaclacl::text AS explicit_acl
         FROM pg_catalog.pg_default_acl d JOIN pg_catalog.pg_roles r ON r.oid=d.defaclrole
@@ -154,7 +185,7 @@ def collect_catalog(connection: Connection) -> CatalogSnapshot:
         "other_database_catalogs": "NOT QUERIED; each requires separate authorization/connection",
         "relations": "non-system schemas; system/toast/temporary schemas excluded",
         "secrets_customer_rows_function_bodies": "NOT SELECTED",
-        "constraint_index_policy_routine_definitions": "server-side fingerprints only",
+        "constraint_index_policy_routine_view_trigger_definitions": "server-side fingerprints only",
         "approval_production_isolation_or_capacity": "NOT ESTABLISHED BY THIS SNAPSHOT",
     }
     payload = json.dumps(data, default=_encode, sort_keys=True, separators=(",", ":"))
