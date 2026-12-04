@@ -15,6 +15,11 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from sbam_api.db.session import API_TIMEOUTS, make_engine
+from sbam_api.tenancy.connection_budget import (
+    PROCESS_CONNECTION_CEILING,
+    ConnectionBudgetExceededError,
+    PrincipalConnectionBudget,
+)
 from sqlalchemy import URL, Connection, Engine, event
 from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.pool import NullPool
@@ -126,11 +131,15 @@ class PrincipalSessions:
         *,
         issue: Callable[[PrincipalBinding], PrincipalCapability],
         max_connections: int,
+        shared_budget: PrincipalConnectionBudget | None = None,
         factory: Callable[[URL], Engine] = _engine,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         if type(max_connections) is not int or not 1 <= max_connections <= 32:
             raise ValueError("explicit bounded process connection allocation required")
+        if shared_budget is not None and not isinstance(shared_budget, PrincipalConnectionBudget):
+            raise ValueError("trusted shared principal budget required")
+        self.shared_budget = shared_budget
         self.issue, self.factory, self.clock = issue, factory, clock
         self._slots = threading.BoundedSemaphore(max_connections)
 
@@ -174,6 +183,24 @@ class PrincipalSessions:
 
     @contextmanager
     def open(self, binding: PrincipalBinding) -> Iterator[Session]:
+        if not isinstance(binding, PrincipalBinding):
+            raise PrincipalUnavailableError("trusted database principal binding required")
+        try:
+            with PROCESS_CONNECTION_CEILING.admit(binding.tenant_id):
+                if self.shared_budget is None:
+                    with self._open(binding) as session:
+                        yield session
+                else:
+                    with (
+                        self.shared_budget.admit(binding.tenant_id),
+                        self._open(binding) as session,
+                    ):
+                        yield session
+        except ConnectionBudgetExceededError as exc:
+            raise PrincipalUnavailableError(str(exc)) from None
+
+    @contextmanager
+    def _open(self, binding: PrincipalBinding) -> Iterator[Session]:
         if not isinstance(binding, PrincipalBinding):
             raise PrincipalUnavailableError("trusted database principal binding required")
         if not self._slots.acquire(blocking=False):

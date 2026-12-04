@@ -82,3 +82,14 @@ transaction-local search_path/row_security. The tenant value is compatibility bo
 not GUC authority or human authorization. A final instance after_begin check runs after
 class callbacks; business savepoints retain their already-admitted root guard. External
 recovery permit acquisition remains before open; the auth adapter adopts the existing root.
+
+Connection allocation: all PrincipalSessions objects share a process-wide hard ceiling of32
+admitted opens, including capability issuance and cleanup. This is a safety ceiling, not an
+approved deployment allocation. Inject the SAME `PrincipalConnectionBudget(limit=...,
+per_tenant_limit=...)` into every purpose/provider sharing a lower process allocation;
+separate instances cannot enforce a lower common budget. Per-tenant accounting combines
+purposes/generations and removes idle entries. Nonblocking refusal issues no credential or
+connection. Exceptions and cleanup release slots. Construct budgets/providers after fork;
+copied parent counters refuse. Actual deployment must budget all API/worker processes and
+vendor/migration/admin connections together. This is not a cross-process allocator and
+activates no existing pool, credential issuer or route.
