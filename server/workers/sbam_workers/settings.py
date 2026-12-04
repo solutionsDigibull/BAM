@@ -43,6 +43,10 @@ class WorkerSettings(BaseSettings):
     # Ruff, MyPy and Bandit as child processes of the worker (laptops, tests).
     toolchain_jobs_dir: str = ""
     toolchain_timeout_seconds: float = Field(default=300.0, gt=0)
+    # Workflow UI bundle compile (the `sbam-ui-builder` container): a shared job directory it watches. Empty
+    # leaves the bundle as source (the Staging preview then has nothing to show).
+    ui_build_jobs_dir: str = ""
+    ui_build_timeout_seconds: float = Field(default=300.0, gt=0)
     # Rubric grading (E13.6c): a shared directory the `sbam-promptfoo` container watches. Empty
     # means no grader, so a suite with an `llm-rubric` case blocks testing, never gets scored.
     promptfoo_jobs_dir: str = ""

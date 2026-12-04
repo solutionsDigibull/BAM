@@ -16,7 +16,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sbam_api.builds.workflow_ui import WorkflowUiRecord, packaged_digest, packaged_files
+from sbam_api.builds.workflow_ui import (
+    WorkflowUiRecord,
+    packaged_digest,
+    packaged_dist,
+    packaged_files,
+)
 from sbam_api.manifests import ui_bundle as rules
 from sbam_api.manifests.repository import GateResultRepository
 from sbam_api.storage.base import StorageBackend, StoredObject
@@ -25,6 +30,7 @@ from sbam_contracts.build_dashboard import GateName, GateStatus
 from sbam_contracts.manifest import SkillManifest, WorkflowManifest
 from sbam_contracts.pipeline import WorkflowRef
 from sbam_workers.build.ui_bundle import SubCopy, UiBundleError, UiCopy, load_ui_template
+from sbam_workers.build.ui_compile import UiCompileError
 from sbam_workers.build.ui_stage import (
     ALIAS,
     PROMPT,
@@ -51,6 +57,7 @@ class MemoryUiStore:
         self.inputs = inputs
         self.saved: list[WorkflowUiRecord] = []
         self.failures: list[UiBundleError] = []
+        self.compile_failures: list[UiCompileError] = []
 
     def load(self, inp: WorkflowRef) -> UiInputs:
         if isinstance(self.inputs, UiBundleError):
@@ -69,6 +76,20 @@ class MemoryUiStore:
 
     def failed(self, inp: WorkflowRef, error: UiBundleError) -> uuid.UUID:
         self.failures.append(error)
+        return uuid.uuid4()
+
+    def newest_record(self, inp: WorkflowRef, digest: str) -> WorkflowUiRecord | None:
+        for row in reversed(self.saved):
+            if row.digest == digest:
+                return row
+        return None
+
+    def save_dist(self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject) -> uuid.UUID:
+        self.saved.append(record)
+        return uuid.UUID(int=len(self.saved))
+
+    def compile_failed(self, inp: WorkflowRef, digest: str, error: UiCompileError) -> uuid.UUID:
+        self.compile_failures.append(error)
         return uuid.uuid4()
 
 
@@ -302,3 +323,90 @@ def test_wg20_the_template_the_stage_uses_is_the_released_one(tmp_path: Path) ->
     store = MemoryUiStore(LocalDiskBackend(tmp_path), inputs())
     run(store, FakeCopier(None))
     assert store.saved[0].template.sha256 == load_ui_template().sha256
+
+
+# --- the compiled bundle (a browser cannot run the source) ---------------------------------------
+
+
+class FakeCompiler:
+    name = "fake"
+
+    def __init__(self, error: UiCompileError | None = None) -> None:
+        self.error = error
+        self.calls: list[dict[str, bytes]] = []
+        self.out = {"index.html": b"<html>built</html>", "assets/app.js": b"console.log(1)"}
+
+    def compile(self, files: Mapping[str, bytes]) -> dict[str, bytes]:
+        self.calls.append(dict(files))
+        if self.error is not None:
+            raise self.error
+        return dict(self.out)
+
+
+def run_with(store: MemoryUiStore, compiler: FakeCompiler | None) -> Any:
+    return asyncio.run(build_for(store, FakeCopier(None), ref(), compiler=compiler))
+
+
+def test_ui_dist_t01_the_compiled_files_are_stored_beside_the_source_and_hashed(
+    tmp_path: Path,
+) -> None:
+    store, compiler = MemoryUiStore(LocalDiskBackend(tmp_path), inputs()), FakeCompiler()
+    run_with(store, compiler)
+    source, compiled = store.saved
+    assert source.dist_tar_key is None and compiled.dist_tar_key is not None
+    assert compiled.digest == source.digest  # the certified digest is the source's
+    assert packaged_dist(store.storage, compiled) == compiler.out
+    assert packaged_files(store.storage, compiled) is not None  # the source is untouched
+    assert set(compiler.calls[0]) == set(source.files)  # what was compiled is the certified source
+
+
+def test_ui_dist_t02_a_retry_does_not_compile_again(tmp_path: Path) -> None:
+    store, compiler = MemoryUiStore(LocalDiskBackend(tmp_path), inputs()), FakeCompiler()
+    first, again = run_with(store, compiler), run_with(store, compiler)
+    assert len(compiler.calls) == 1 and len(store.saved) == 2
+    assert first != again  # the first answer is the compiled row, the retry the source row
+
+
+def test_ui_dist_t03_a_compile_that_fails_is_recorded_and_the_stage_goes_on(
+    tmp_path: Path,
+) -> None:
+    store = MemoryUiStore(LocalDiskBackend(tmp_path), inputs())
+    boom = UiCompileError("BUILD_FAILED", "tsc failed", "error TS2304")
+    result = run_with(store, FakeCompiler(boom))
+    assert result is not None and len(store.saved) == 1 and store.saved[0].dist_tar_key is None
+    assert [e.code for e in store.compile_failures] == ["BUILD_FAILED"]
+
+
+def test_ui_dist_t04_without_a_compiler_the_bundle_stays_source(tmp_path: Path) -> None:
+    store = MemoryUiStore(LocalDiskBackend(tmp_path), inputs())
+    run_with(store, None)
+    assert [r.dist_tar_key for r in store.saved] == [None]
+    assert packaged_dist(store.storage, store.saved[0]) is None
+
+
+class TamperedDist(LocalDiskBackend):
+    """Storage whose compiled tar holds one changed file, as a build altered after it was recorded."""
+
+    def get(self, key: str, *, verify: bool = False) -> bytes:
+        files = {}
+        with tarfile.open(fileobj=io.BytesIO(super().get(key, verify=verify)), mode="r:") as tar:
+            for member in tar.getmembers():
+                handle = tar.extractfile(member)
+                assert handle is not None
+                files[member.name] = handle.read()
+        files["assets/app.js"] += b"\n// tampered\n"
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w") as tar:
+            for name, data in sorted(files.items()):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return buffer.getvalue()
+
+
+def test_ui_dist_t05_a_compiled_file_changed_in_storage_is_not_served(tmp_path: Path) -> None:
+    store = MemoryUiStore(LocalDiskBackend(tmp_path), inputs())
+    run_with(store, FakeCompiler())
+    compiled = store.saved[-1]
+    assert packaged_dist(store.storage, compiled) is not None
+    assert packaged_dist(TamperedDist(tmp_path), compiled) is None

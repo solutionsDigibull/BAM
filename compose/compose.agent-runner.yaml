@@ -41,6 +41,53 @@ services:
       # BAM meters the CLI at its nominal price, so the CLI reviews and test generation count against the
       # tenant's USD cap. Local development only: raised from the default 5 on 2026-12-02 at the owner's request.
       LLM_TENANT_BUDGET_USD: ${LLM_TENANT_BUDGET_USD_LOCAL:-15}
+      # The UI stage compiles each Workflow's UI bundle in the network-less ui-builder container, through this
+      # shared job directory (same protocol as the toolchain). Empty: the bundle stays source and the Staging
+      # preview is blank.
+      UI_BUILD_JOBS_DIR: /ui-jobs
+    volumes: [ui-build-jobs:/ui-jobs]
+
+  ui-builder-init:
+    # The job directory is shared by worker-llm and ui-builder, both uid 10001 (same as toolchain-init).
+    image: busybox:1.37.0@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
+    command: ["sh", "-c", "chown 10001:10001 /jobs && chmod 700 /jobs"]
+    volumes: [ui-build-jobs:/jobs]
+    network_mode: none
+    cpus: 0.25
+    mem_limit: 32m
+
+  ui-builder:
+    # Compiles a Workflow UI bundle (tsc + vite build) with the template's pinned packages baked into the image.
+    # No network, a read-only root, tmpfs scratch, uid 10001, no capabilities (the sbam-toolchain pattern).
+    image: sbam-ui-builder:local
+    build:
+      context: ..
+      dockerfile: compose/docker/ui-builder.Dockerfile
+    network_mode: none
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    cpus: 2.0
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /work:size=512m,uid=10001,gid=10001
+    environment:
+      UI_BUILD_JOBS: /jobs
+      UI_BUILD_SCRATCH: /work
+      UI_BUILD_TIMEOUT: "240"
+    volumes: [ui-build-jobs:/jobs]
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('fs').statSync('/tmp/heartbeat');process.exit(Date.now()-s.mtimeMs<30000?0:1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      ui-builder-init: { condition: service_completed_successfully }
+    restart: unless-stopped
 
   worker-build:
     environment:
@@ -59,3 +106,6 @@ services:
     environment:
       # Lets the proxy pass `POST /build`, which the image builder needs. Local development opt-in (ADR 0038).
       BUILD: "1"
+
+volumes:
+  ui-build-jobs:

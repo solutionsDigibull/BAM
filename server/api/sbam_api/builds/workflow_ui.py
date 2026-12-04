@@ -38,6 +38,11 @@ class WorkflowUiRecord(BaseModel):
     tar_key: str  # storage key of the tar holding `files`
     files: dict[str, str]  # path -> sha256 of the file
     copy_source: Literal["model", "manifest"] = "manifest"  # where the screens' text came from
+    # The compiled bundle (`tsc` + `vite build` of the source above, by the sbam-ui-builder container): what
+    # Staging serves, because a browser cannot run the source. The certified digest stays the source's; these
+    # hashes are written by the same stage in the same row. None: not compiled (Staging has nothing to show).
+    dist_tar_key: str | None = None
+    dist_files: dict[str, str] | None = None
 
     @property
     def digest(self) -> str:
@@ -54,11 +59,13 @@ def newest(
     return None
 
 
-def packaged_files(storage: StorageBackend, record: WorkflowUiRecord) -> dict[str, bytes] | None:
-    """The files of the stored tar, or None when the tar is gone or holds a file the record does
-    not list or whose hash differs: a bundle that no longer matches what was recorded."""
+def _tar_files(
+    storage: StorageBackend, key: str, expected: dict[str, str]
+) -> dict[str, bytes] | None:
+    """The files of the stored tar, or None when the tar is gone or holds a file `expected` does not
+    list or whose hash differs."""
     try:
-        data = storage.get(record.tar_key)
+        data = storage.get(key)
     except FileNotFoundError:
         return None
     files: dict[str, bytes] = {}
@@ -68,10 +75,24 @@ def packaged_files(storage: StorageBackend, record: WorkflowUiRecord) -> dict[st
             if handle is None or member.size > MAX_FILE_BYTES:
                 return None
             raw = handle.read()
-            if hashlib.sha256(raw).hexdigest() != record.files.get(member.name):
+            if hashlib.sha256(raw).hexdigest() != expected.get(member.name):
                 return None
             files[member.name] = raw
-    return files if set(files) == set(record.files) else None
+    return files if set(files) == set(expected) else None
+
+
+def packaged_files(storage: StorageBackend, record: WorkflowUiRecord) -> dict[str, bytes] | None:
+    """The files of the stored tar, or None when the tar is gone or holds a file the record does
+    not list or whose hash differs: a bundle that no longer matches what was recorded."""
+    return _tar_files(storage, record.tar_key, record.files)
+
+
+def packaged_dist(storage: StorageBackend, record: WorkflowUiRecord) -> dict[str, bytes] | None:
+    """The compiled files, or None when the record has none, or they are gone or changed. Callers
+    that need to tell the two apart check `record.dist_tar_key` first."""
+    if record.dist_tar_key is None or record.dist_files is None:
+        return None
+    return _tar_files(storage, record.dist_tar_key, record.dist_files)
 
 
 def packaged_digest(storage: StorageBackend, record: WorkflowUiRecord) -> str | None:

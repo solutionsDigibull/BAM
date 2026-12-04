@@ -198,6 +198,20 @@ def ui_file(
     files = bundle_files(session, ctx, workflow_id, storage, entry)
     if not entry.ui_bundle:  # bundle_files raised 404 already
         raise not_found()
+    # The certified bundle is source; a browser needs the compiled build of it. The source was checked
+    # against the certified digest above; the compiled files are checked against the hashes the same build
+    # stage recorded next to it. A Workflow whose bundle was never compiled still serves its source.
+    record = _recorded_bundle(session, ctx.tenant_id, workflow_id, str(entry.ui_bundle["digest"]))
+    if record is not None and record.dist_tar_key is not None:
+        compiled = workflow_ui.packaged_dist(storage, record)
+        if compiled is None:
+            raise ApiError(
+                409,
+                ErrorCode.CONFLICT,
+                "The UI bundle changed",
+                "UI_BUNDLE_CHANGED: the compiled bundle no longer matches what was recorded",
+            )
+        files = compiled
     wanted = path.strip("/") or str(entry.ui_bundle["entry_file"])
     data = files.get(wanted)
     if data is None:
