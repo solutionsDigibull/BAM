@@ -1,0 +1,44 @@
+[Unit]
+Description=SBAM protected startup and rotation controller
+Requires=docker.service openbao.service run-sbam.mount
+After=docker.service openbao.service run-sbam.mount
+ConditionFileNotEmpty=/etc/sbam/activation.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I /opt/sbam/hosting/host_activation.py
+ExecStop=/usr/bin/python3 -I /opt/sbam/hosting/host_activation.py --stop
+Restart=no
+TimeoutStartSec=630
+TimeoutStopSec=65
+KillMode=control-group
+UMask=0077
+RuntimeDirectory=sbam-gates
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+StateDirectory=sbam-hosting
+StateDirectoryMode=0700
+LoadCredentialEncrypted=openbao-role-id:/etc/credstore.encrypted/sbam-openbao-role-id
+LoadCredentialEncrypted=openbao-secret-id:/etc/credstore.encrypted/sbam-openbao-secret-id
+Environment=PATH=/usr/bin:/bin
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_READ_SEARCH CAP_SYS_PTRACE CAP_SETUID CAP_SETGID
+ProtectSystem=strict
+ReadWritePaths=/run/sbam /run/sbam-gates /var/lib/sbam-hosting
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
+MemoryAccounting=yes
+MemoryMax=512M
+MemorySwapMax=0
+
+[Install]
+WantedBy=multi-user.target

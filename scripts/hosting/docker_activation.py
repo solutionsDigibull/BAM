@@ -11,6 +11,7 @@ from consumer_runtime import LABELS, DockerHost, object_map
 from owned_command import CommandResult, run_command
 
 HOST_FIELDS = (
+    "RestartPolicy",
     "Privileged",
     "CapDrop",
     "CapAdd",
@@ -32,7 +33,10 @@ HOST_FIELDS = (
 )
 INSPECT = (
     '{"Id":{{json .Id}},"Image":{{json .Image}},"Config":{"Image":{{json .Config.Image}},'
-    '"Labels":{'
+    '"Healthcheck":{{if .Config.Healthcheck}}{"Test":'
+    "{{if eq (len .Config.Healthcheck.Test) 1}}"
+    '{{if eq (index .Config.Healthcheck.Test 0) "NONE"}}["NONE"]{{else}}[]{{end}}'
+    '{{else}}[]{{end}}}{{else}}null{{end}},"Labels":{'
     + ",".join(
         json.dumps(label) + ":{{json (index .Config.Labels " + json.dumps(label) + ")}}"
         for label in LABELS
@@ -42,7 +46,8 @@ INSPECT = (
     + '},"Mounts":{{json .Mounts}},"State":{"Pid":{{json .State.Pid}},'
     '"Running":{{json .State.Running}},"Restarting":{{json .State.Restarting}},'
     '"Paused":{{json .State.Paused}},"Dead":{{json .State.Dead}},'
-    '"Status":{{json .State.Status}},"ExitCode":{{json .State.ExitCode}},'
+    '"StartedAt":{{json .State.StartedAt}},"Status":{{json .State.Status}},'
+    '"ExitCode":{{json .State.ExitCode}},"OOMKilled":{{json .State.OOMKilled}},'
     '"Health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}}}}'
 )
 
@@ -208,6 +213,7 @@ class DockerActivation:
         self.creation_uncertain = False
         self.quiesced = False
         self.attempted = False
+        self.stop_first: tuple[str, ...] = ()
 
     def _identity(self, record: dict[str, Any], container: str, *, current: bool) -> str:
         labels = object_map(object_map(record.get("Config")).get("Labels"))
@@ -241,17 +247,23 @@ class DockerActivation:
         for container, record in inventory.items():
             if self.host.inspect("container", container, deadline) != record:
                 raise ActivationError("activation_previous_changed")
-        if inventory:
-            self.host.command(("container", "stop", *sorted(inventory)), deadline)
+        first = {self.previous[service] for service in self.stop_first if service in self.previous}
+        for batch in (first, set(inventory) - first):
+            if batch:
+                self.host.command(("container", "stop", *sorted(batch)), deadline)
+                for container in batch:
+                    state = object_map(
+                        self.host.inspect("container", container, deadline).get("State")
+                    )
+                    if state.get("Running") is not False or state.get("Restarting") is not False:
+                        raise ActivationError("activation_previous_not_stopped")
         for container in inventory:
             state = object_map(self.host.inspect("container", container, deadline).get("State"))
             if state.get("Running") is not False or state.get("Restarting") is not False:
                 raise ActivationError("activation_previous_not_stopped")
         self.quiesced = True
 
-    def recreate(self, deadline: float) -> None:
-        if not self.quiesced or self.attempted:
-            raise ActivationError("activation_not_quiesced")
+    def compose_arguments(self, operation: tuple[str, ...]) -> tuple[str, ...]:
         args = [
             "compose",
             "--ansi",
@@ -267,26 +279,27 @@ class DockerActivation:
             args.extend(("--profile", profile))
         for file in self.release.files:
             args.extend(("--file", str(self.release_dir / file)))
-        args.extend(
-            (
-                "--file",
-                str(self.overlay),
-                "up",
-                "--detach",
-                "--no-build",
-                "--pull",
-                "never",
-                "--force-recreate",
-                *self.plan.services,
-            )
-        )
+        args.extend(("--file", str(self.overlay), *operation, *self.plan.services))
+        return tuple(args)
+
+    def recreate(self, deadline: float) -> None:
+        if not self.quiesced or self.attempted:
+            raise ActivationError("activation_not_quiesced")
         self.attempted = True
         self.creation_uncertain = True
         self.host.command(
-            tuple(args),
+            self.compose_arguments(
+                ("up", "--detach", "--no-build", "--pull", "never", "--force-recreate")
+            ),
             deadline,
-            environment={**self.release.images, "SBAM_SECRETS_DIR": str(self.plan.generation)},
+            environment={
+                **self.release.images,
+                "SBAM_SECRETS_DIR": str(self.plan.generation),
+            },
         )
+        self.capture_created(deadline)
+
+    def capture_created(self, deadline: float) -> None:
         inventory = self.host.inventory(self.project, deadline)
         created: dict[str, str] = {}
         for container, record in inventory.items():
@@ -348,7 +361,9 @@ class DockerActivation:
                 owned.append(container)
         for container in owned:
             self._identity(
-                self.host.inspect("container", container, deadline), container, current=True
+                self.host.inspect("container", container, deadline),
+                container,
+                current=True,
             )
         if owned:
             self.host.command(("container", "stop", *sorted(owned)), deadline)

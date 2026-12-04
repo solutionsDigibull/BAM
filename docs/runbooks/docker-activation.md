@@ -67,3 +67,17 @@ terminal evidence for selected migration/init jobs. Do not remove them from the 
 or treat exit0 as equivalent proof. Protected bootstrap/release inputs, bounded fetch and
 publication, activation overlay persistence/labels, readiness receipts, retention and the
 systemd entrypoint remain controller integration gates; this local code enables none.
+
+## Concrete gated host integration
+
+The local `host_activation.py` wiring and `sbam-stack.service` source now connect these
+components; see [Protected host activation](host-activation.md) for the exact recipe,
+trust boundary and unperformed server acceptance. The ungated `DockerActivation.recreate`
+API remains an internal transport; the host entrypoint uses `GatedActivation` instead.
+
+The host driver creates containers without running application entrypoints, suppresses
+image health checks, starts the controlled non-root shell barrier, persists the held
+security proof and releases each command once. Daemons require explicit approved readiness
+argv; completed jobs require captured terminal state with matching container start identity.
+A service that cannot meet the shell/user/command/health requirements is refused. No
+production compatibility or actual host acceptance is inferred from the synthetic tests.

@@ -1,0 +1,428 @@
+"""Host wiring faults with private synthetic metadata; never Docker/root/real credentials."""
+
+import importlib
+import json
+import sys
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts/hosting"))
+host = importlib.import_module("host_activation")
+GEN = Path("/run/sbam/v3-" + "c" * 32)
+ACT = "f" * 32
+IMAGE = "registry/api@sha256:" + "a" * 64
+CID = "d" * 64
+
+
+def config() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "release": "r1",
+        "environment": "staging",
+        "profiles": [],
+        "available_profiles": [],
+        "project": "sbam",
+        "files": {"compose/core.yaml": "a" * 64},
+        "service_images": {"api": IMAGE},
+        "starts": {
+            "api": {
+                "kind": "daemon",
+                "command": ["/bin/app"],
+                "uid": 10001,
+                "gid": 10001,
+                "dependencies": {},
+                "ingress": True,
+                "readiness": ["/bin/ready"],
+            }
+        },
+        "isolation": {"api": {}},
+        "bindings": {},
+        "secret_names": ["otp_hmac_key", "login_otp_hmac_key"],
+        "setting_names": ["API_MODE"],
+    }
+
+
+@pytest.fixture
+def adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    runtime = tmp_path / "runtime"
+    state = tmp_path / "state"
+    runtime.mkdir()
+    state.mkdir()
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps(config()))
+    monkeypatch.setattr(host, "ROOT", runtime)
+    monkeypatch.setattr(host, "STATE", state)
+    monkeypatch.setattr(host, "trusted", lambda p, limit: (p.read_bytes(), p.stat()))
+    pub = SimpleNamespace(
+        stage=lambda bundle, root: GEN, activation_lock=lambda root: nullcontext()
+    )
+    monkeypatch.setattr(host, "publisher", lambda: pub)
+    obj = host.HostAdapter(path, tmp_path / "synthetic-credential-directory", 1000)
+    obj.activation = ACT
+    return obj
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("schema_version", True),
+        ("release", []),
+        ("project", {}),
+        ("profiles", [["core"]]),
+        ("secret_names", ["bad/path"]),
+        ("setting_names", ["bad"]),
+        ("files", {"../escape": "a" * 64}),
+        ("files", {"file": True}),
+    ],
+)
+def test_host_policy_refuses_malformed_inputs_before_effects(
+    adapter: Any, field: str, value: Any
+) -> None:
+    data = config()
+    data[field] = value
+    adapter.config.write_text(json.dumps(data))
+    with pytest.raises(host.ActivationError):
+        host.policy(adapter.config)
+
+
+def test_stale_attempt_invalidates_ready_before_refusing_retry(adapter: Any) -> None:
+    (host.ROOT / "ready.json").write_text("{}")
+    (host.STATE / "attempt.json").write_text(
+        json.dumps({"state": "ATTEMPTING", "activation": "e" * 32})
+    )
+    with pytest.raises(host.ActivationError, match=r"^activation_reconciliation_required$"):
+        adapter.invalidate(100)
+    assert not (host.ROOT / "ready.json").exists()
+    assert adapter.runtime is None
+
+
+def frame() -> dict[str, Any]:
+    return {
+        "schema": 1,
+        "revoked": True,
+        "version": 3,
+        "secrets": {"otp_hmac_key": "a" * 64, "login_otp_hmac_key": "b" * 64},
+        "settings": "API_MODE='synthetic'\n",
+    }
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("schema", True),
+        ("revoked", False),
+        ("version", True),
+        ("version", 0),
+        ("secrets", {}),
+        ("settings", 7),
+    ],
+)
+def test_host_refuses_incomplete_or_unrevoked_private_bundle(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch, field: str, value: Any
+) -> None:
+    payload = frame()
+    payload[field] = value
+    monkeypatch.setattr(
+        host,
+        "run_command",
+        lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps(payload).encode()),
+    )
+    with pytest.raises(host.ActivationError):
+        adapter.stage(None, 100)
+
+
+def test_host_fetch_uses_private_bounded_child_then_stages(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def run(argv: Any, **kwargs: Any) -> Any:
+        calls.append((argv, kwargs))
+        return SimpleNamespace(stdout=json.dumps(frame()).encode())
+
+    monkeypatch.setattr(host, "run_command", run)
+    result = adapter.stage(None, 100)
+    assert result.generation == GEN and result.version == 3
+    argv, args = calls[0]
+    assert argv[:2] == ("/usr/bin/python3", "-I") and "--internal-fetch" in argv
+    assert args["deadline"] == 100 and args["cleanup_deadline"] == 1000
+    assert set(args["env"]) == {"PATH", "CREDENTIALS_DIRECTORY"}
+    assert "a" * 64 not in repr(calls)
+
+
+def test_partial_ready_write_never_commits_authoritative_attempt(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter.gates = SimpleNamespace(close_all=lambda: None)
+    adapter.runtime = SimpleNamespace(created={"api": CID})
+    activation = SimpleNamespace(
+        release=SimpleNamespace(release="r1"),
+        publication=SimpleNamespace(generation=GEN, version=3),
+    )
+    original = host.atomic_json
+
+    def write(path: Path, value: Any) -> None:
+        if path.name == "ready.json":
+            raise OSError("synthetic-private-write-error")
+        original(path, value)
+
+    monkeypatch.setattr(host, "atomic_json", write)
+    with pytest.raises(OSError):
+        adapter.ready(activation, 100)
+    assert json.loads((host.STATE / "active.json").read_text())["state"] == "OWNED"
+    assert not (host.STATE / "attempt.json").exists()
+
+
+def test_host_cleanup_preserves_primary_when_gate_close_also_fails(
+    adapter: Any,
+) -> None:
+    def stop(deadline: float) -> None:
+        raise host.ActivationError("activation_daemon_uncertain")
+
+    def close() -> None:
+        raise OSError("synthetic-private-close-error")
+
+    adapter.runtime = SimpleNamespace(stop_owned=stop)
+    adapter.gates = SimpleNamespace(close_all=close)
+    with pytest.raises(host.ActivationError, match=r"^activation_daemon_uncertain$"):
+        adapter.stop_owned(None, 100)
+
+
+def model_case() -> Any:
+    spec = host.ServiceStart("daemon", ("/bin/app",), 10001, 10001, {}, readiness=("/bin/ready",))
+    expected = host.IsolationPlan((), "sbam_internal", True)
+    raw = {
+        "user": "10001:10001",
+        "restart": "no",
+        "entrypoint": [
+            "/bin/sh",
+            "/sbam/activation-gate.sh",
+            "/sbam/activation-control",
+            ACT,
+            "/bin/app",
+        ],
+        "command": [],
+        "healthcheck": {"disable": True},
+        "cap_drop": ["ALL"],
+        "security_opt": ["no-new-privileges:true"],
+        "read_only": True,
+        "networks": {"internal": None},
+    }
+    model = {
+        "services": {"api": raw},
+        "networks": {"internal": {"name": "sbam_internal"}},
+    }
+    return model, {"api": spec}, {"api": expected}
+
+
+def test_host_final_model_inventory_is_checked_before_create() -> None:
+    model, specs, isolation = model_case()
+    host.validate_model(model, specs, isolation, GEN, ACT)
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("privileged", True),
+        ("use_api_socket", True),
+        ("provider", {"type": "external"}),
+        ("depends_on", {"unapproved": {"condition": "service_started"}}),
+        ("post_start", [{"command": "not-run"}]),
+        ("configs", [{"source": "settings"}]),
+        ("pid", "host"),
+        ("cap_add", ["SYS_ADMIN"]),
+        ("healthcheck", {"test": ["CMD", "app"]}),
+        ("networks", {"unknown": None}),
+        ("volumes", [{"type": "bind", "source": "/srv/extra", "target": "/data"}]),
+    ],
+)
+def test_host_final_model_alternate_paths_refused(key: str, value: Any) -> None:
+    model, specs, isolation = model_case()
+    model["services"]["api"][key] = value
+    with pytest.raises(host.ActivationError):
+        host.validate_model(model, specs, isolation, GEN, ACT)
+
+
+def test_controller_never_runs_outside_root_unit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(host.os, "geteuid", lambda: 1000)
+    with pytest.raises(host.ActivationError, match=r"^activation_root_required$"):
+        host.controller_prerequisites()
+
+
+def test_stopping_refuses_uncommitted_receipt_without_daemon_access(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (host.STATE / "active.json").write_text(
+        json.dumps(
+            {
+                "state": "OWNED",
+                "activation": ACT,
+                "project": "sbam",
+                "services": {"api": CID},
+            }
+        )
+    )
+    (host.STATE / "attempt.json").write_text(json.dumps({"state": "ATTEMPTING", "activation": ACT}))
+    monkeypatch.setattr(host, "LocalDocker", lambda *args: pytest.fail("must not contact Docker"))
+    with pytest.raises(host.ActivationError, match=r"^activation_reconciliation_required$"):
+        host.stop_receipt(100)
+
+
+def test_failure_persists_uncertainty_and_blocks_next_attempt(adapter: Any) -> None:
+    adapter.runtime = SimpleNamespace(created={"api": CID}, creation_uncertain=True)
+    (host.STATE / "attempt.json").write_text(json.dumps({"state": "COMMITTED", "activation": ACT}))
+    outcome = host.Outcome("CLEANUP_REQUIRED", "recreated_failed", (), None, ("stop_owned",))
+    adapter.record_failure(outcome, 100)
+    failure = json.loads((host.STATE / "failure.json").read_text())
+    assert failure["daemon_uncertain"] is True
+    assert (
+        json.loads((host.STATE / "attempt.json").read_text())["state"] == "RECONCILIATION_REQUIRED"
+    )
+    adapter.activation = "e" * 32
+    with pytest.raises(host.ActivationError, match=r"^activation_reconciliation_required$"):
+        adapter.invalidate(100)
+
+
+def test_gate_close_fault_is_recorded_not_silently_ignored(adapter: Any) -> None:
+    def fail() -> None:
+        raise OSError("private-close-detail")
+
+    adapter.gates = SimpleNamespace(close_all=fail)
+    outcome = host.Outcome("FAILED", "planned_failed", (), None)
+    with pytest.raises(host.ActivationError, match=r"^activation_gate_cleanup_uncertain$"):
+        adapter.record_failure(outcome, 100)
+    raw = (host.STATE / "failure.json").read_text()
+    assert json.loads(raw)["gate_cleanup_uncertain"] is True
+    assert "private-close-detail" not in raw
+
+
+@pytest.mark.parametrize("foreign", [False, True])
+def test_stop_uses_only_committed_ids_and_stops_ingress_first(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch, foreign: bool
+) -> None:
+    receipt: dict[str, Any] = {
+        "state": "OWNED",
+        "activation": ACT,
+        "project": "sbam",
+        "services": {"api": CID, "proxy": "e" * 64},
+        "generation": str(GEN),
+        "ingress": ["proxy"],
+    }
+    (host.STATE / "active.json").write_text(json.dumps(receipt))
+    (host.STATE / "attempt.json").write_text(json.dumps({"state": "COMMITTED", "activation": ACT}))
+    rows = {
+        container: {
+            "Id": container,
+            "Config": {
+                "Labels": {
+                    "com.docker.compose.project": "sbam",
+                    "com.docker.compose.service": service,
+                    "com.docker.compose.oneoff": "False",
+                    "org.sbam.activation": ACT,
+                    "org.sbam.generation": str(GEN),
+                }
+            },
+            "State": {"Running": True, "Restarting": False},
+        }
+        for service, container in receipt["services"].items()
+    }
+    if foreign:
+        rows[CID]["Config"]["Labels"]["org.sbam.activation"] = "foreign"
+    calls = []
+
+    def command(args: tuple[str, ...], deadline: float) -> None:
+        calls.append(args)
+        rows[args[-1]]["State"]["Running"] = False
+
+    fake = SimpleNamespace(inventory=lambda project, deadline: rows, command=command)
+    monkeypatch.setattr(host, "LocalDocker", lambda *args: fake)
+    if foreign:
+        with pytest.raises(host.ActivationError, match=r"^activation_inventory_changed$"):
+            host.stop_receipt(100)
+        assert calls == []
+    else:
+        host.stop_receipt(100)
+        assert calls == [("container", "stop", "e" * 64), ("container", "stop", CID)]
+        assert json.loads((host.STATE / "stopped.json").read_text())["state"] == "STOPPED"
+
+
+def test_metadata_close_fault_attempts_all_closes_and_redacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = host.os.close
+    descriptors = []
+
+    def close(fd: int) -> None:
+        original(fd)
+        descriptors.append(fd)
+        if len(descriptors) == 1:
+            raise OSError("synthetic-private-close-detail")
+
+    monkeypatch.setattr(host.os, "close", close)
+    with pytest.raises(host.ActivationError, match=r"^activation_metadata_cleanup_uncertain$"):
+        host.atomic_json(tmp_path / "receipt.json", {"state": "OWNED"})
+    assert len(descriptors) == 2
+    assert json.loads((tmp_path / "receipt.json").read_text()) == {"state": "OWNED"}
+    assert list(tmp_path.glob(".receipt*")) == []
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+def test_host_preflight_binds_actual_release_files_recipe_and_selection(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tamper: bool
+) -> None:
+    import hashlib
+
+    data = config()
+    recipe = {key: data[key] for key in ("service_images", "starts", "isolation", "bindings")}
+    receipt = {
+        "release": "r1",
+        "env": "staging",
+        "result": "approved-bootstrap",
+        "images": {"SBAM_API_IMAGE": IMAGE},
+        "activation_recipe_sha256": hashlib.sha256(
+            json.dumps(recipe, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+    }
+    content = {
+        "release.env": f"SBAM_API_IMAGE={IMAGE}\n".encode(),
+        "deployment-receipt.json": json.dumps(receipt).encode(),
+        "compose/compose.yaml": b"base",
+        "compose/compose.deploy.yaml": b"deploy",
+        "compose/compose.staging.yaml": b"staging",
+    }
+    directory = tmp_path / "release"
+    for name, raw in content.items():
+        file = directory / name
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_bytes(raw)
+    data["files"] = {name: hashlib.sha256(raw).hexdigest() for name, raw in content.items()}
+    adapter.config.write_text(json.dumps(data))
+    adapter.data, adapter.policy_hash = host.policy(adapter.config)
+    adapter.release_dir = directory
+    original = host.trusted
+    monkeypatch.setattr(
+        host,
+        "trusted",
+        lambda path, limit: (
+            (b"synthetic-package-metadata", None)
+            if path.is_relative_to(host.PACKAGE)
+            else original(path, limit)
+        ),
+    )
+    calls = []
+    monkeypatch.setattr(host, "run_command", lambda argv, **kwargs: calls.append((argv, kwargs)))
+    if tamper:
+        (directory / "compose/compose.yaml").write_bytes(b"changed")
+        with pytest.raises(host.ActivationError, match=r"^activation_release_changed$"):
+            adapter.preflight(100)
+    else:
+        plan = adapter.preflight(100)
+        assert plan.profiles == ("core",) and len(plan.files) == 3
+        assert plan.images == {"SBAM_API_IMAGE": IMAGE}
+    assert len(calls) == 1 and calls[0][1]["deadline"] == 100

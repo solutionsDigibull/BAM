@@ -1,16 +1,41 @@
 """Concrete running-consumer verifier; completed jobs require separate captured evidence."""
 
+import hashlib
 import json
 import math
 import re
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from boot_policy import ConsumerPlan
 from consumer_runtime import check_reader, object_map
 from docker_activation import ActivationError, LocalDocker
 from runtime_isolation import IsolationPlan, verify_isolation
+
+
+def metadata_digest(actual: Mapping[str, object]) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            {key: actual.get(key) for key in ("Id", "Image", "Config", "HostConfig", "Mounts")},
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+
+
+@dataclass(frozen=True)
+class HeldProof:
+    service: str
+    container: str
+    image_id: str
+    pid: int
+    start_stamp: str
+    metadata_sha256: str
+    uid: int
+    gid: int
+    container_started_at: str = ""
 
 
 class RunningVerifier:
@@ -34,7 +59,12 @@ class RunningVerifier:
     ) -> None:
         if set(isolation) != set(plan.services) or set(bindings) != set(plan.readers):
             raise ActivationError("activation_verifier_inventory")
-        self.host, self.plan, self.project, self.activation = host, plan, project, activation
+        self.host, self.plan, self.project, self.activation = (
+            host,
+            plan,
+            project,
+            activation,
+        )
         self.isolation = dict(isolation)
         self.bindings = {service: dict(mounts) for service, mounts in bindings.items()}
         self.clock, self.last = clock, float("-inf")
@@ -52,6 +82,25 @@ class RunningVerifier:
         return now
 
     def __call__(self, service: str, container: str, deadline: float) -> None:
+        self._verify(service, container, deadline, held=False)
+
+    def verify_released(self, service: str, container: str, deadline: float) -> HeldProof:
+        """Security proof only; caller must run the separately approved readiness command."""
+        return self._verify(service, container, deadline, held=False, controlled=True)
+
+    def verify_held(self, service: str, container: str, deadline: float) -> HeldProof:
+        """Prove the controlled shell is waiting before any application/job command."""
+        return self._verify(service, container, deadline, held=True)
+
+    def _verify(
+        self,
+        service: str,
+        container: str,
+        deadline: float,
+        *,
+        held: bool,
+        controlled: bool = False,
+    ) -> HeldProof:
         self._time(deadline)
         if service not in self.isolation or re.fullmatch(r"[0-9a-f]{64}", container) is None:
             raise ActivationError("activation_verifier_inventory")
@@ -66,14 +115,22 @@ class RunningVerifier:
                 or state.get("Status") != "running"
             ):
                 raise ActivationError("activation_not_running_or_job_unverified")
-            if state.get("Health") == "healthy":
+            if held or controlled or state.get("Health") == "healthy":
                 break
             if state.get("Health") != "starting":
                 raise ActivationError("activation_unhealthy")
             remaining = deadline - self._time(deadline)
             time.sleep(min(0.05, remaining))
         verify_isolation(self.isolation[service], actual)
+        restart = object_map(object_map(actual.get("HostConfig")).get("RestartPolicy"))
+        if restart.get("Name") != "no" or restart.get("MaximumRetryCount") != 0:
+            raise ActivationError("activation_runtime_restart_policy")
         config = object_map(actual.get("Config"))
+        if (held or controlled) and (
+            object_map(config.get("Healthcheck")).get("Test") != ["NONE"]
+            or state.get("Health") is not None
+        ):
+            raise ActivationError("activation_ungated_healthcheck")
         labels = object_map(config.get("Labels"))
         image_id = self.host.inspect("image", self.plan.images[service], deadline).get("Id")
         if (
@@ -93,12 +150,43 @@ class RunningVerifier:
         if type(pid) is not int or pid <= 1:
             raise ActivationError("activation_verifier_process")
         stamp = self.host.stamp(pid)
+        started = state.get("StartedAt", "")
+        if (held or controlled) and (
+            not isinstance(started, str)
+            or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z", started) is None
+        ):
+            raise ActivationError("activation_start_identity")
+        if held:
+            mounts = {mount.target: mount for mount in self.isolation[service].mounts}
+            script, control = mounts.get("/sbam/activation-gate.sh"), mounts.get(
+                "/sbam/activation-control"
+            )
+            if (
+                script is None
+                or script.kind != "bind"
+                or not script.readonly
+                or script.source != "/opt/sbam/hosting/activation-gate.sh"
+                or control is None
+                or control.kind != "bind"
+                or control.readonly
+                or control.source != str(Path("/run/sbam-gates") / self.activation / service)
+                or not self.host.read(Path(f"/proc/{pid}/cmdline")).startswith(
+                    f"/bin/sh\0/sbam/activation-gate.sh\0/sbam/activation-control\0{self.activation}\0"
+                )
+            ):
+                raise ActivationError("activation_gate_process")
         status = dict(
             line.split(":", 1)
             for line in self.host.read(Path(f"/proc/{pid}/status")).splitlines()
             if ":" in line
         )
         try:
+            uids = [int(value) for value in status["Uid"].split()]
+            gids = [int(value) for value in status["Gid"].split()]
+            if len(uids) != 4 or len(gids) != 4 or any(value < 0 for value in (*uids, *gids)):
+                raise ActivationError("activation_process_privilege")
+            if held and (min(*uids, *gids) <= 0 or len(set(uids)) != 1 or len(set(gids)) != 1):
+                raise ActivationError("activation_gate_user")
             if (
                 status["NoNewPrivs"].strip() != "1"
                 or any(
@@ -121,7 +209,10 @@ class RunningVerifier:
                         "volume",
                         "inspect",
                         "--format",
-                        '{"Name":{{json .Name}},"Driver":{{json .Driver}},"Scope":{{json .Scope}},"Options":{{json .Options}},"Mountpoint":{{json .Mountpoint}},"Project":{{json (index .Labels "com.docker.compose.project")}}}',
+                        '{"Name":{{json .Name}},"Driver":{{json .Driver}},'
+                        '"Scope":{{json .Scope}},"Options":{{json .Options}},'
+                        '"Mountpoint":{{json .Mountpoint}},'
+                        '"Project":{{json (index .Labels "com.docker.compose.project")}}}',
                         name,
                     ),
                     deadline,
@@ -202,7 +293,24 @@ class RunningVerifier:
         ):
             raise ActivationError("activation_nonreader_secret_mount")
         again = self.host.inspect("container", container, deadline)
-        if again != actual or self.host.stamp(pid) != stamp:
+        before_state, after_state = object_map(actual.get("State")), object_map(again.get("State"))
+        if (
+            metadata_digest(again) != metadata_digest(actual)
+            or self.host.stamp(pid) != stamp
+            or any(
+                before_state.get(k) != after_state.get(k)
+                for k in (
+                    "Pid",
+                    "Running",
+                    "Restarting",
+                    "Dead",
+                    "Paused",
+                    "Status",
+                    "ExitCode",
+                )
+            )
+            or (not held and not controlled and after_state.get("Health") != "healthy")
+        ):
             raise ActivationError("activation_verifier_changed")
         final = dict(
             line.split(":", 1)
@@ -225,3 +333,13 @@ class RunningVerifier:
         ):
             raise ActivationError("activation_verifier_changed")
         self._time(deadline)
+        return HeldProof(
+            service,
+            container,
+            image_id,
+            pid,
+            stamp,
+            metadata_digest(actual),
+            uids[0],
+            gids[0],
+        )

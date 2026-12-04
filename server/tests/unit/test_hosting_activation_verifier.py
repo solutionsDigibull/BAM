@@ -61,6 +61,7 @@ class Host:
                 "Health": "healthy",
             },
             "HostConfig": {
+                "RestartPolicy": {"Name": "no", "MaximumRetryCount": 0},
                 "Privileged": False,
                 "CapDrop": ["ALL"],
                 "CapAdd": None,
@@ -121,7 +122,11 @@ def verifier(host: Host, monkeypatch: pytest.MonkeyPatch, *, reader: bool = True
 
     monkeypatch.setattr(verify, "check_reader", reader_check)
     plan = verify.ConsumerPlan(
-        ("api",), ("api",) if reader else (), {"api": IMAGE}, {"api": 128} if reader else {}, GEN
+        ("api",),
+        ("api",) if reader else (),
+        {"api": IMAGE},
+        {"api": 128} if reader else {},
+        GEN,
     )
     mounts = [iso.ApprovedMount("bind", str(GEN / "key"), "/run/secrets/key", True, "rprivate")]
     if len(host.row["Mounts"]) == 2:
@@ -137,7 +142,9 @@ def verifier(host: Host, monkeypatch: pytest.MonkeyPatch, *, reader: bool = True
     )
 
 
-def test_running_verifier_permissions_without_secret_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_running_verifier_permissions_without_secret_bytes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     host = Host()
     verifier(host, monkeypatch)("api", CID, 100)
     assert host.commands[0][:3] == ("exec", "--user", "10001:10001")
@@ -331,3 +338,69 @@ def test_controller_actuator_and_verifier_fail_closed_together(
     assert outcome.staged.generation == GEN
     if expected == "FAILED":
         assert host.row["State"]["Running"] is False
+
+
+def held_verifier(host: Host, monkeypatch: pytest.MonkeyPatch) -> Any:
+    result = verifier(host, monkeypatch)
+    host.row["Config"]["Healthcheck"] = {"Test": ["NONE"]}
+    host.row["State"]["Health"] = None
+    host.row["State"]["StartedAt"] = "2026-12-04T00:00:00Z"
+    mounts = list(result.isolation["api"].mounts)
+    for source, target, readonly in (
+        ("/opt/sbam/hosting/activation-gate.sh", "/sbam/activation-gate.sh", True),
+        (f"/run/sbam-gates/{ACT}/api", "/sbam/activation-control", False),
+    ):
+        mounts.append(iso.ApprovedMount("bind", source, target, readonly, "rprivate"))
+        host.row["Mounts"].append(
+            {
+                "Type": "bind",
+                "Source": source,
+                "Destination": target,
+                "RW": not readonly,
+                "Propagation": "rprivate",
+            }
+        )
+    result.isolation["api"] = iso.IsolationPlan(tuple(mounts), "sbam_internal", True)
+    original = host.read
+
+    def read(path: Path) -> str:
+        if path.name == "cmdline":
+            return f"/bin/sh\0/sbam/activation-gate.sh\0/sbam/activation-control\0{ACT}\0/bin/app\0"
+        return original(path)
+
+    monkeypatch.setattr(host, "read", read)
+    return result
+
+
+def test_held_proof_binds_kernel_identity_before_application(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = Host()
+    check = held_verifier(host, monkeypatch)
+    proof = check.verify_held("api", CID, 100)
+    assert proof.uid == proof.gid == 10001 and proof.container == CID
+    assert proof.start_stamp == "123" and proof.metadata_sha256 == verify.metadata_digest(host.row)
+    check.verify_released("api", CID, 100)
+
+
+@pytest.mark.parametrize("fault", ["healthcheck", "health_running", "root", "wrong_shell"])
+def test_held_proof_refuses_prebarrier_execution_paths(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    host = Host()
+    check = held_verifier(host, monkeypatch)
+    if fault == "healthcheck":
+        host.row["Config"]["Healthcheck"] = {"Test": []}
+    elif fault == "health_running":
+        host.row["State"]["Health"] = "starting"
+    elif fault == "root":
+        host.status["Uid"] = "0 0 0 0"
+    else:
+        original = host.read
+        monkeypatch.setattr(
+            host,
+            "read",
+            lambda path: ("/bin/application\0" if path.name == "cmdline" else original(path)),
+        )
+    with pytest.raises(docker.ActivationError):
+        check.verify_held("api", CID, 100)
