@@ -66,3 +66,16 @@ targets. PUBLIC is touched only when `revoke_public` is set, only for listed rel
 Actor/private authorization (auth owner); sequence grants beyond revokes; view/routine
 exposures do not exist yet and need per-table owner review; live apply/cutover; RLS barrier
 rollout on live tables; actual-PG evidence below.
+
+## Auth interface disposition (69a986)
+* Reserved design IDs, not installed SQL contracts and not actor proof:
+  `bam.auth.joined_customer_command.v1` (COMMAND) and `bam.auth.private_object_gateway.v1`
+  (PRIVATE). A contract string is an owner-gated label; syntax never certifies a routine.
+* The current reviewed routine grant list is EMPTY. The auth work is Python
+  (`joined_commands.py`), not a PostgreSQL callable; no SQL schema/name/signature is approved.
+  Do not invent signatures or grant raw tables for integration. Future grants need the exact
+  routine owner/signature/source hash plus actor-verification and joined-transaction proof.
+* `users`, `project_members`, `revoked_sessions`, `account_approvals` stay `security_authority`
+  with no generic exposure; admin/member UI needs specific reviewed projections or commands.
+  `account_approvals.session_id` is the IdP `sid`, and legacy `revoked_sessions.sid` is not
+  issuer-qualified, so it must not be silently reinterpreted.
