@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.core.ids import uuid7
-from sbam_api.db.base import Base, TenantOwned, status_check, utcnow
+from sbam_api.db.base import Base, TenantOwned, scope_key, status_check, utcnow
 
 
 class Tenant(Base):
@@ -43,7 +43,11 @@ class User(TenantOwned, Base):
     An invited user's row exists before their first login (status INVITED)."""
 
     __tablename__ = "users"
-    __table_args__ = (status_check(UserStatus), UniqueConstraint("tenant_id", "id"))
+    __table_args__ = (
+        status_check(UserStatus),
+        UniqueConstraint("tenant_id", "id"),
+        scope_key(project=False),
+    )
 
     keycloak_sub: Mapped[str] = mapped_column(String(64), unique=True)
     email: Mapped[str | None] = mapped_column(String(254))

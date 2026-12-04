@@ -11,7 +11,18 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, Integer, MetaData, String, Uuid, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    MetaData,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 from sbam_api.core.ids import uuid7
@@ -39,7 +50,9 @@ class TenantOwned:
     """Columns every SBAM table has. Mix into a declarative base: `class X(TenantOwned, Base)`."""
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
-    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("tenants.id", ondelete="RESTRICT"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
@@ -59,8 +72,73 @@ class TenantOwned:
         return {"version_id_col": cls.row_version}
 
 
+def scope_key(*, project: bool = True) -> UniqueConstraint:
+    """Parent-side key for exact scoped composite references: (tenant[, project], id)."""
+    return UniqueConstraint("tenant_id", *(("project_id",) if project else ()), "id")
+
+
+def scoped_fk(
+    table: str,
+    column: str,
+    parent: str,
+    *,
+    project: bool = True,
+    ondelete: str | None = None,
+    deferrable: bool | None = None,
+    initially: str | None = None,
+    use_alter: bool = False,
+) -> ForeignKeyConstraint:
+    """Exact tenant[/project] lineage: the child can only reference a parent in its own scope.
+
+    Complements the child's scalar FK/uuid column. Name: fk_<table>_<column minus _id>_scope.
+    MATCH SIMPLE: a NULL reference column (or NULL project_id) skips the check by design.
+    """
+    scope = ["tenant_id", *(["project_id"] if project else [])]
+    return ForeignKeyConstraint(
+        [*scope, column],
+        [f"{parent}.{name}" for name in (*scope, "id")],
+        name=f"fk_{table}_{column.removesuffix('_id')}_scope",
+        ondelete=ondelete,
+        deferrable=deferrable,
+        initially=initially,
+        use_alter=use_alter,
+    )
+
+
+def _declares_project_fk(args: tuple[Any, ...]) -> bool:
+    return any(
+        isinstance(item, ForeignKeyConstraint)
+        and list(item.column_keys) == ["tenant_id", "project_id"]
+        for item in args
+    )
+
+
 class ProjectOwned(TenantOwned):
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Every project-owned table references (tenant_id, project_id) of an existing project.
+
+        Added unless the model already declares that composite foreign key itself.
+        """
+        table = cls.__dict__.get("__tablename__")
+        if table:
+            declared = cls.__dict__.get("__table_args__", ())
+            args = tuple(declared) if not isinstance(declared, dict) else ()
+            options: dict[str, Any] = declared if isinstance(declared, dict) else {}
+            if args and isinstance(args[-1], dict):
+                args, options = args[:-1], args[-1]
+            if not _declares_project_fk(args):
+                args += (
+                    ForeignKeyConstraint(
+                        ["tenant_id", "project_id"],
+                        ["projects.tenant_id", "projects.id"],
+                        name=f"fk_{table}_tenant_project",
+                        ondelete="RESTRICT",
+                    ),
+                )
+                cls.__table_args__ = (*args, options) if options else args  # type: ignore[attr-defined]
+        super().__init_subclass__(**kwargs)
 
 
 def status_check(values: type[StrEnum] | Iterable[str], column: str = "status") -> CheckConstraint:

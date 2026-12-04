@@ -25,7 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scope_key, scoped_fk, status_check
 from sbam_api.state_machine import Stateful, state_check
 from sbam_api.state_machine.registry import register_entity
 
@@ -40,6 +40,8 @@ class KnowledgeVersion(Stateful, ProjectOwned, Base):
         state_check(MachineName.KNOWLEDGE_VERSION),
         UniqueConstraint("project_id", "version"),
         UniqueConstraint("run_id"),
+        scope_key(),
+        scoped_fk("knowledge_versions", "master_snapshot_id", "master_snapshots"),
     )
     machine = MachineName.KNOWLEDGE_VERSION
 
@@ -63,6 +65,8 @@ class KnowledgeSource(ProjectOwned, Base):
     __table_args__ = (
         UniqueConstraint("knowledge_version_id", "document_version_id"),
         status_check(SourceStatus),
+        scoped_fk("knowledge_sources", "document_version_id", "document_versions"),
+        scoped_fk("knowledge_sources", "knowledge_version_id", "knowledge_versions"),
     )
 
     knowledge_version_id: Mapped[uuid.UUID] = mapped_column(

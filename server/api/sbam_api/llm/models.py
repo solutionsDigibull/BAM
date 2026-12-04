@@ -28,7 +28,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, ProjectOwned, TenantOwned, status_check
+from sbam_api.db.base import Base, ProjectOwned, TenantOwned, scope_key, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -46,6 +46,7 @@ class LlmCall(ProjectOwned, Base):
         Index(
             "ix_llm_calls_temporal_workflow_id_activity_id", "temporal_workflow_id", "activity_id"
         ),
+        scope_key(),
     )
 
     alias: Mapped[str] = mapped_column(String(40))

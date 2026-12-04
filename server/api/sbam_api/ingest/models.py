@@ -26,7 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, ProjectOwned, status_check
+from sbam_api.db.base import Base, ProjectOwned, scoped_fk, status_check
 from sbam_api.state_machine import Stateful, state_check
 from sbam_api.state_machine.registry import register_entity
 
@@ -121,7 +121,10 @@ class DocumentVersion(Stateful, ProjectOwned, Base):
 
 class UploadReservation(ProjectOwned, Base):
     __tablename__ = "upload_reservations"
-    __table_args__ = (status_check(ReservationStatus),)
+    __table_args__ = (
+        status_check(ReservationStatus),
+        scoped_fk("upload_reservations", "user_id", "users", project=False),
+    )
 
     batch_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)  # one token request
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid)
