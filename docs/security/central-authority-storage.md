@@ -88,17 +88,19 @@ business commit, or semantic action/actor/target matching of each audit. A real 
 can alter triggers; it is trusted maintenance authority, not claimed contained by these
 guards. Actual narrowly privileged command owners and no raw runtime DML remain mandatory.
 
-The 31-case PG evidence is pinned to the central guard implementation before the subsequent
-tenant-admission linkage contract. The new admission link/required-capture checks are
-SQLite/decoder tests only so far. Current-head PG composite-link/old-admission-vs-live-revoke
-tests and canonical migration upgrade/metadata/rollback proof remain required before use.
+The subsequent current-source fixture executed 38 cases in 1.68 seconds with zero
+skips/errors/failures. This includes five mixed central-identity refusals, exact-identity
+admission and retained captured epoch1 while the principal commits DISABLED at epoch2.
+The admission's FK validity is retained history, not authorization; a live guarded command
+must reject that stale captured epoch. The exact fixture TRUNCATE closure includes the
+admission table so tests reach the transition trigger rather than an earlier FK refusal.
+The separate focused unit selection passes 242 tests. Canonical migration upgrade,
+metadata/rollback and actual joined command/current-authority enforcement remain unproved.
 
-The expanded fixture now defines 38 cases, including five mismatched central-identity
-refusals, one exact-identity admission and one retained admission across principal revoke.
-Collection, Ruff, Black and strict mypy pass; these seven added cases have NOT yet executed
-on PostgreSQL. The separate focused unit selection passes 242 tests. Fixture TRUNCATE
-probes include the new admission table in their exact FK closure to reach the trigger
-instead of mistaking an earlier FK refusal for transition-guard proof.
+The 38-case run used cached PG16.15, 384MiB RAM with equal memory-swap, one CPU and no
+network. Minimum sampled host availability was 3505.5703125MiB, above the 3072MiB pressure
+guard; owned child cleanup and container absence were verified. This is a bounded fixture
+result, not application capacity, full make check, production-role or deployment acceptance.
 
 Failed harness attempts are retained: private-only socket configuration broke entrypoint
 before cases; a later all-skipped Compose preflight was explicitly recorded NOT_PASSED,
