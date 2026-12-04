@@ -5,6 +5,7 @@ Limits first, then the file: nothing below runs without them. Whatever happens, 
 either a complete JSON document (`parsed` or `error`) or absent; the parent treats absent as a stop
 by a limit or a signal."""
 
+import base64
 import importlib
 import json
 import resource
@@ -15,7 +16,7 @@ from typing import Any
 
 # `sbam_workers.ingest.loaders/__init__` imports every loader, and the archive one pulls in all of
 # the API router: about 2 s and 400 MB the child never needs. Register the package as an empty shell
-# that only knows its directory, so `loaders.base` and `loaders.pdf` import without it.
+# that only knows its directory, so `loaders.base` and the one loader it runs import without it.
 _shell = types.ModuleType("sbam_workers.ingest.loaders")
 _shell.__path__ = [str(Path(__file__).parent / "loaders")]
 sys.modules.setdefault("sbam_workers.ingest.loaders", _shell)
@@ -57,6 +58,15 @@ def main(argv: list[str]) -> int:
                 "tables": [t.model_dump(mode="json") for t in parsed.tables],
                 "markdown": markdown,
                 "report": parsed.report.model_dump(mode="json"),
+                "attachments": [  # e-mail only; the bytes travel base64 in the bounded result file
+                    {
+                        "name": a.name,
+                        "content_type": a.content_type,
+                        "path": a.path,
+                        "data": base64.b64encode(a.data).decode("ascii"),
+                    }
+                    for a in parsed.attachments
+                ],
             }
         }
     except ParseError as exc:

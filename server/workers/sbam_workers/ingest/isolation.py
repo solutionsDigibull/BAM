@@ -16,10 +16,22 @@ tenant. `run_isolated` runs the real loader in a fresh interpreter instead:
   a timeout is `TIMEOUT`, a signal, a limit or an unreadable result is `PARSE_ERROR`.
 
 A tenant holds at most one slot at a time, inside a global bound, so one tenant's stream of hostile
-files cannot occupy every slot. Only loaders that return their result eagerly (a PDF) can be
-isolated; a lazy one (a big workbook) streams from the worker's own memory by design.
+files cannot occupy every slot.
+
+Which formats run here (DF-25): every eager loader that hands hostile bytes to a C library or a
+complex parser: PDF (pypdfium2), Word (python-docx / lxml), HTML, JSON / YAML / XML, e-mail (eml,
+msg via olefile; the attachments come back in the result) and images (Pillow, a decompression-bomb
+target). These stay in the worker, on purpose:
+* Markdown, text, CSV and source code: a UTF-8 decode and line splits, nothing that can explode; a
+  fresh interpreter per file would cost more than it protects.
+* xlsx: streams rows lazily from the worker's own memory, so a big workbook is never held as one
+  result; the loader caps rows and cells itself.
+* zip and tar.gz: the archive loader needs the API router (which this child avoids importing),
+  and it only lists members; each member becomes a child document, scanned and parsed on its own.
 """
 
+import base64
+import binascii
 import contextlib
 import contextvars
 import json
@@ -37,7 +49,7 @@ from typing import Any
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import Block, ParseReport, Table
 
-from sbam_workers.ingest.loaders.base import Heartbeat, Parsed, ParseError
+from sbam_workers.ingest.loaders.base import Attachment, Heartbeat, Parsed, ParseError
 
 MEMORY_BYTES = 384 * 1024 * 1024  # address space the file may add to the loaded interpreter
 CPU_SECONDS = 30
@@ -48,7 +60,17 @@ BEAT_SECONDS = 5.0
 KILL_GRACE_SECONDS = 5.0
 
 # Loader name -> (module, function): the child imports only the one it runs.
-ISOLATED_LOADERS = {"pdf": ("sbam_workers.ingest.loaders.pdf", "load_pdf")}
+ISOLATED_LOADERS = {
+    "pdf": ("sbam_workers.ingest.loaders.pdf", "load_pdf"),
+    "docx": ("sbam_workers.ingest.loaders.word", "load_docx"),
+    "html": ("sbam_workers.ingest.loaders.html", "load_html"),
+    "json": ("sbam_workers.ingest.loaders.structured", "load_json"),
+    "xml": ("sbam_workers.ingest.loaders.structured", "load_xml"),
+    "yaml": ("sbam_workers.ingest.loaders.structured", "load_yaml"),
+    "eml": ("sbam_workers.ingest.loaders.email", "load_eml"),
+    "msg": ("sbam_workers.ingest.loaders.email", "load_msg"),
+    "image": ("sbam_workers.ingest.loaders.image", "load_image"),
+}
 
 # The tenant whose file this thread is parsing (set by the parse step; None = no per-tenant limit).
 current_tenant: contextvars.ContextVar[str | None] = contextvars.ContextVar(
@@ -175,6 +197,15 @@ def _read_result(returncode: int | None, path: Path) -> Parsed:
             tables=[Table.model_validate(t) for t in body["tables"]],
             markdown=str(body["markdown"]),
             report=ParseReport.model_validate(body["report"]),
+            attachments=[
+                Attachment(
+                    name=str(a["name"]),
+                    content_type=str(a["content_type"]),
+                    data=base64.b64decode(a["data"], validate=True),
+                    path=str(a.get("path", "")),
+                )
+                for a in body.get("attachments", [])
+            ],
         )
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, binascii.Error):
         raise ParseError(ErrorCode.PARSE_ERROR, "the reader returned an unusable result") from None
