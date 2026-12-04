@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/session", () => ({ getSession: session }));
-import { proxy } from "./proxy";
+import { config, proxy } from "./proxy";
 
 describe("protected navigation requires this browser's session", () => {
   beforeEach(() => {
@@ -36,4 +36,17 @@ describe("protected navigation requires this browser's session", () => {
     expect(result.headers.get("cache-control")).toContain("private, no-store");
     expect(result.headers.get("referrer-policy")).toBe("no-referrer");
   });
+});
+
+it("prefetch headers cannot bypass the framework route guard", async () => {
+  expect(config.matcher[0]).not.toHaveProperty("missing");
+  session.mockResolvedValue(null);
+  const response = await proxy(
+    new NextRequest("https://app.example/admin/projects", {
+      headers: { "next-router-prefetch": "1", purpose: "prefetch" },
+    }),
+  );
+  expect(response.status).toBe(307);
+  expect(response.headers.get("location")).toContain("/login-admin");
+  expect(response.headers.get("cache-control")).toContain("no-store");
 });

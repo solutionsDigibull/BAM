@@ -6,6 +6,7 @@ export function installBrowserSessionLifecycle(
   document: Document,
   reload: () => void = () => target.location.reload(),
 ): () => void {
+  let navigating = false;
   const prior = document.documentElement.style.visibility;
   const hide = () => {
     document.documentElement.style.visibility = "hidden";
@@ -13,18 +14,26 @@ export function installBrowserSessionLifecycle(
   const leaving = () => {
     if (isProtectedPage(target.location.pathname)) hide();
   };
+  const revalidate = () => {
+    navigating = true;
+    hide();
+    reload();
+  };
   const restored = (event: PageTransitionEvent) => {
     if (event.persisted && isProtectedPage(target.location.pathname)) {
-      hide();
       // A full request drops frozen router/query state; it cannot renew authority from a URL.
-      reload();
+      revalidate();
     }
   };
+  // Next.js may restore its Router Cache on popstate without pagehide/pageshow.
+  // A full navigation also handles query/hash history without trusting cached authorization.
+  target.addEventListener("popstate", revalidate, true);
   target.addEventListener("pagehide", leaving);
   target.addEventListener("pageshow", restored);
   return () => {
+    target.removeEventListener("popstate", revalidate, true);
     target.removeEventListener("pagehide", leaving);
     target.removeEventListener("pageshow", restored);
-    document.documentElement.style.visibility = prior;
+    if (!navigating) document.documentElement.style.visibility = prior;
   };
 }

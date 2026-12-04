@@ -23,7 +23,7 @@ describe("restored authenticated documents", () => {
     expect(reload).toHaveBeenCalledOnce();
     expect(document.documentElement.style.visibility).toBe("hidden");
     cleanup();
-    expect(document.documentElement.style.visibility).toBe("");
+    expect(document.documentElement.style.visibility).toBe("hidden");
     target.dispatchEvent(transition("pageshow", true));
     expect(reload).toHaveBeenCalledOnce();
   });
@@ -42,4 +42,19 @@ describe("restored authenticated documents", () => {
     expect(document.documentElement.style.visibility).toBe("");
     cleanup();
   });
+});
+
+it("client router Back cannot restore a private page without a full server request", () => {
+  const target = new EventTarget();
+  Object.defineProperty(target, "location", { value: { pathname: "/projects/one" } });
+  const reload = vi.fn();
+  const cleanup = installBrowserSessionLifecycle(target as Window, document, reload);
+  target.dispatchEvent(new Event("popstate"));
+  expect(reload).toHaveBeenCalledOnce();
+  expect(document.documentElement.style.visibility).toBe("hidden");
+  cleanup();
+  // A React navigation/unmount must not unhide stale data while the full reload is pending.
+  expect(document.documentElement.style.visibility).toBe("hidden");
+  target.dispatchEvent(new Event("popstate"));
+  expect(reload).toHaveBeenCalledOnce();
 });
