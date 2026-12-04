@@ -19,6 +19,7 @@ export function ApproveDialog({
   version,
   sha256,
   impact,
+  unverified,
   busy,
   onConfirm,
   onCancel,
@@ -28,6 +29,8 @@ export function ApproveDialog({
   sha256: string;
   /** a scope change's preview: what approving invalidates */
   impact?: SowImpact;
+  /** DF-30: what the generation could not check (a warning; approval still works) */
+  unverified?: { message: string; description: string } | null;
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -56,6 +59,16 @@ export function ApproveDialog({
         You approve exactly this content: the hash above is what is signed. The version is then
         locked, and SBAM generates the Workflow from it.
       </Typography.Paragraph>
+      {unverified ? (
+        <Alert
+          type="warning"
+          showIcon
+          data-testid="approve-unverified"
+          style={{ marginBottom: 12 }}
+          message={unverified.message}
+          description={unverified.description}
+        />
+      ) : null}
       {impact ? (
         <Alert
           type="warning"

@@ -1,5 +1,5 @@
 // SOW screen (E6.5): API paths, rules and copy. Plain data and functions, so they are easy to test.
-import type { SowImpact, SowVersionSummary } from "@/contracts";
+import type { SowImpact, SowVersionSummary, SowVerification } from "@/contracts";
 import { API_BASE, type ApiError } from "@/providers/data-provider";
 
 import { problemCode } from "../../workspace-api";
@@ -186,3 +186,28 @@ export const where = (location: Record<string, unknown> | undefined): string => 
     .map((k) => `${k} ${String(location?.[k])}`);
   return parts.join(", ") || "whole document";
 };
+
+/** DF-30: what a staged generation could not check, in the FDE's words; null when it checked it all
+ *  (or the version was saved by an FDE). A warning only: approval is not blocked. */
+export function unverifiedWarning(
+  verification: SowVerification | null | undefined,
+): { message: string; description: string } | null {
+  if (!verification) return null;
+  const modules = verification.unverified_modules ?? [];
+  if (verification.first_pass_used) {
+    return {
+      message: "Partially verified: this is the first draft of the SOW",
+      description:
+        "The expanded SOW failed its final check, so SBAM kept the first pass. Its features were " +
+        "not checked one module at a time: review them before you approve, or regenerate.",
+    };
+  }
+  if (!modules.length) return null;
+  const named = modules.join(", ");
+  return {
+    message: `Partially verified: ${modules.length === 1 ? "module" : "modules"} ${named}`,
+    description:
+      `The features of ${named} are the first draft: SBAM could not check the detailed version ` +
+      "against your documents. Review them before you approve, or regenerate.",
+  };
+}
