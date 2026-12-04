@@ -174,6 +174,7 @@ def create_app(
                 settings.rate_limit_writes_per_minute,
                 settings.rate_limit_llm_per_minute,
                 lambda: app_sessions(app.state),
+                replicas=settings.sbam_api_replicas,
             )
             if settings.sbam_api_replicas > 1
             else None

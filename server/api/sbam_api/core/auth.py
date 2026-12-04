@@ -433,7 +433,12 @@ def current_user(request: Request) -> CurrentUser:
     # after verify: a forged token spends nobody's budget
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:
-        limiter.check(str(user.user_id), request.method, request.url.path)
+        limiter.check(
+            str(user.user_id),
+            request.method,
+            request.url.path,
+            privileged=bool(user.roles & {ROLE_ADMIN, ROLE_SUPER_ADMIN}),
+        )
     if user.tenant_id is not None:
         set_request_context(tenant_id=str(user.tenant_id))  # logs + span, only after verification
         state = auth.state_cache.get(user.keycloak_sub, user.session_id)
