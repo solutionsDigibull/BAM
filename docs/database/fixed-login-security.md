@@ -93,3 +93,11 @@ connection. Exceptions and cleanup release slots. Construct budgets/providers af
 copied parent counters refuse. Actual deployment must budget all API/worker processes and
 vendor/migration/admin connections together. This is not a cross-process allocator and
 activates no existing pool, credential issuer or route.
+
+Policy composition: default installation creates only the restrictive tenant barrier.
+Existing owner/project permissive predicates continue to determine eligible rows. A table
+without any permissive policy remains deny-all. The optional `positive_entry=True` is only
+for a separately reviewed fresh policy set: the installer refuses every existing permissive
+policy before adding a positive tenant entry. It cannot infer human or private-object
+authority from the tenant login. Review future permissive policies and SQL privileges as
+one composition; a tenant-only permissive predicate must never bypass owner/project guards.

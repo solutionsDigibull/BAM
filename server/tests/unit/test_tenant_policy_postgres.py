@@ -148,3 +148,84 @@ def test_policy_pg05_busy_writer_refuses_nowait_without_partial_policy(world: Wo
             "SELECT relforcerowsecurity FROM pg_class WHERE oid=to_regclass(%s)",
             (target.schema + "." + target.table,),
         ).scalar_one()
+
+
+def test_policy_pg06_default_preserves_same_tenant_owner_policy(world: World) -> None:
+    target = _table(world, install=False)
+    table = sql.Identifier(target.schema, target.table)
+    with world.engine.begin() as conn:
+        conn.exec_driver_sql(sql.SQL("DROP POLICY old_bypass ON {}").format(table).as_string())
+        conn.exec_driver_sql(
+            sql.SQL("INSERT INTO {} VALUES(4,%s,'other-owner')").format(table).as_string(), (A,)
+        )
+        # A narrower existing positive policy must not be ORed with a tenant-only entry.
+        conn.exec_driver_sql(
+            sql.SQL("CREATE POLICY owner_scope ON {} USING(id=1) WITH CHECK(id=1)")
+            .format(table)
+            .as_string()
+        )
+    for installed in (False, True):
+        if installed:
+            with world.engine.begin() as conn:
+                install_fixed_tenant_policy(conn, target)
+        with world.connect(world.a) as conn:
+            assert conn.execute(
+                sql.SQL("SELECT id FROM {} ORDER BY id").format(table)
+            ).fetchall() == [(1,)]
+            assert (
+                conn.execute(
+                    sql.SQL("UPDATE {} SET payload='forged' WHERE id=4 RETURNING id").format(table)
+                ).fetchall()
+                == []
+            )
+            assert (
+                conn.execute(
+                    sql.SQL("DELETE FROM {} WHERE id=4 RETURNING id").format(table)
+                ).fetchall()
+                == []
+            )
+        with world.connect(world.a) as conn:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(sql.SQL("INSERT INTO {} VALUES(5,%s,'forged')").format(table), (A,))
+    with world.engine.connect() as conn:
+        assert conn.exec_driver_sql(
+            "SELECT polname FROM pg_policy WHERE polrelid=to_regclass(%s) ORDER BY polname",
+            (target.schema + "." + target.table,),
+        ).scalars().all() == ["bam_fixed_scope", "owner_scope"]
+        assert (
+            conn.exec_driver_sql(
+                sql.SQL("SELECT payload FROM {} WHERE id=4").format(table).as_string()
+            ).scalar_one()
+            == "other-owner"
+        )
+
+
+def test_policy_pg07_positive_entry_refuses_existing_permissive_atomically(world: World) -> None:
+    target = _table(world, install=False)
+    with pytest.raises(ValueError, match="refuses existing permissive"):
+        with world.engine.begin() as conn:
+            install_fixed_tenant_policy(conn, target, positive_entry=True)
+    with world.engine.connect() as conn:
+        assert conn.exec_driver_sql(
+            "SELECT polname FROM pg_policy WHERE polrelid=to_regclass(%s)",
+            (target.schema + "." + target.table,),
+        ).scalars().all() == ["old_bypass"]
+
+
+@pytest.mark.parametrize("positive_entry", [False, True])
+def test_policy_pg08_fresh_table_defaults_deny_positive_entry_explicit(
+    world: World, positive_entry: bool
+) -> None:
+    target = _table(world, install=False)
+    table = sql.Identifier(target.schema, target.table)
+    with world.engine.begin() as conn:
+        conn.exec_driver_sql(sql.SQL("DROP POLICY old_bypass ON {}").format(table).as_string())
+        install_fixed_tenant_policy(conn, target, positive_entry=positive_entry)
+    with world.connect(world.a) as conn:
+        assert conn.execute(sql.SQL("SELECT id FROM {} ORDER BY id").format(table)).fetchall() == (
+            [(1,)] if positive_entry else []
+        )
+    with world.connect(world.b) as conn:
+        assert conn.execute(sql.SQL("SELECT id FROM {} ORDER BY id").format(table)).fetchall() == (
+            [(2,)] if positive_entry else []
+        )

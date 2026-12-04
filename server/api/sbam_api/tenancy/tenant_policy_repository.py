@@ -1,8 +1,8 @@
 """Maintenance-only fixed-principal RLS barrier; no grants, routes or actor authorization.
 
 A restrictive policy ANDs the immutable tenant boundary with every old/new permissive
-policy. A matching permissive identity entry permits positive fixed-principal cases;
-PostgreSQL grants and guarded project/private/business routines remain separate gates.
+policy without broadening existing project/owner predicates. Positive identity entry is
+opt-in for a separately reviewed fresh policy set; SQL grants and actor guards remain separate.
 """
 
 import re
@@ -42,8 +42,15 @@ def _shape(connection: Connection, target: TenantPolicyTarget) -> tuple[int, str
     return (row[0], row[1], row[2], row[3])
 
 
-def install_fixed_tenant_policy(connection: Connection, target: TenantPolicyTarget) -> None:
+def install_fixed_tenant_policy(
+    connection: Connection, target: TenantPolicyTarget, *, positive_entry: bool = False
+) -> None:
     """Install atomically in an explicit maintenance transaction after old-writer drain.
+
+    Default installation adds only a restrictive barrier; without an existing permissive
+    policy PostgreSQL denies all rows. positive_entry=True requires a separately reviewed
+    fresh policy set and refuses ANY existing permissive policy, regardless of command/role.
+    This is not actor authorization. Later policy changes need composition review too.
 
     No production call is authorized by importing this function. Refuse partition/foreign
     tables and existing reserved policy names; do not adopt uncertain partial installation
@@ -54,6 +61,8 @@ def install_fixed_tenant_policy(connection: Connection, target: TenantPolicyTarg
         raise ValueError("fixed-principal RLS requires PostgreSQL")
     if not isinstance(target, TenantPolicyTarget):
         raise ValueError("explicit tenant policy target required")
+    if type(positive_entry) is not bool:
+        raise ValueError("explicit boolean positive-entry selection required")
     # Resolve operators/types/functions under trusted namespaces during policy creation.
     connection.exec_driver_sql("SET LOCAL search_path=pg_catalog,pg_temp")
     before = _shape(connection, target)
@@ -79,6 +88,14 @@ def install_fixed_tenant_policy(connection: Connection, target: TenantPolicyTarg
         (before[0],),
     ).first():
         raise ValueError("existing fixed policy requires exact upgrade review")
+    if (
+        positive_entry
+        and connection.exec_driver_sql(
+            "SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid=%s AND polpermissive",
+            (before[0],),
+        ).first()
+    ):
+        raise ValueError("positive identity entry refuses existing permissive policies")
     scope = sql.Identifier(target.scope_column)
     predicate = sql.SQL(
         "({} IS NOT NULL AND {}=" "(SELECT b.tenant_id FROM bam_guard.tenant_binding() b))"
@@ -91,15 +108,16 @@ def install_fixed_tenant_policy(connection: Connection, target: TenantPolicyTarg
         .format(table, predicate, predicate)
         .as_string()
     )
-    connection.exec_driver_sql(
-        sql.SQL(
-            "CREATE POLICY bam_fixed_identity ON {} AS PERMISSIVE FOR ALL TO PUBLIC "
-            "USING (EXISTS(SELECT 1 FROM bam_guard.tenant_binding())) "
-            "WITH CHECK (EXISTS(SELECT 1 FROM bam_guard.tenant_binding()))"
+    if positive_entry:
+        connection.exec_driver_sql(
+            sql.SQL(
+                "CREATE POLICY bam_fixed_identity ON {} AS PERMISSIVE FOR ALL TO PUBLIC "
+                "USING (EXISTS(SELECT 1 FROM bam_guard.tenant_binding())) "
+                "WITH CHECK (EXISTS(SELECT 1 FROM bam_guard.tenant_binding()))"
+            )
+            .format(table)
+            .as_string()
         )
-        .format(table)
-        .as_string()
-    )
     connection.exec_driver_sql(
         sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(table).as_string()
     )
