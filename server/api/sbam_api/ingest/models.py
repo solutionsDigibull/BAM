@@ -11,7 +11,18 @@ from enum import StrEnum
 
 from sbam_contracts.documents import ScanStatus
 from sbam_contracts.state_machines import MachineName
-from sqlalchemy import JSON, BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, Uuid
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,6 +43,18 @@ class ReservationStatus(StrEnum):
 class Document(ProjectOwned, Base):
     __tablename__ = "documents"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "project_id", "id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            name="fk_documents_tenant_project",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id", "parent_document_id"],
+            ["documents.tenant_id", "documents.project_id", "documents.id"],
+            name="fk_documents_tenant_project_parent",
+        ),
         CheckConstraint(
             "parent_document_id IS NULL OR parent_document_id <> id", name="parent_not_self"
         ),
@@ -58,6 +81,12 @@ class DocumentVersion(Stateful, ProjectOwned, Base):
     __table_args__ = (
         state_check(MachineName.DOCUMENT_VERSION),
         status_check(ScanStatus, column="scan_status"),
+        UniqueConstraint("tenant_id", "project_id", "id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id", "document_id"],
+            ["documents.tenant_id", "documents.project_id", "documents.id"],
+            name="fk_document_versions_tenant_project_document",
+        ),
     )
     machine = MachineName.DOCUMENT_VERSION
 
