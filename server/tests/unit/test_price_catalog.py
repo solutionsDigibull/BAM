@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from test_metering_pricing import ACCOUNT, BINDING, FACT, PRICE
 
+assert FACT.attribution.attempt_id is not None
 ATTEMPT = FACT.attribution.attempt_id
 assert ATTEMPT is not None
 AUTH = DispatchAuthorization(BINDING, FACT.attribution)
@@ -121,7 +122,7 @@ def test_catalog_t05_unknown_or_changed_authority_cannot_capture(db: Engine) -> 
         for authorization in (None, replace(AUTH, binding=replace(BINDING, model="wrong"))):
             with pytest.raises(CatalogError, match="authority"):
                 PriceCatalog(s).capture_dispatch(
-                    ATTEMPT, BINDING, lambda _, value=authorization: value
+                    ATTEMPT, BINDING, lambda _, value=authorization: value  # type: ignore[misc]
                 )
         with pytest.raises(CatalogError, match="exact dispatch"):
             PriceCatalog(s).capture_dispatch(uuid.uuid4(), BINDING, lambda _: AUTH)
@@ -143,7 +144,9 @@ def test_catalog_t06_same_attempt_changed_binding_or_tenant_conflicts(db: Engine
                 ATTEMPT, BINDING, lambda _: replace(AUTH, attribution=Attribution(None))
             )
         s.rollback()
-        assert s.get(DispatchPriceRecord, ATTEMPT).attribution == [
+        record = s.get(DispatchPriceRecord, ATTEMPT)
+        assert record is not None
+        assert record.attribution == [
             str(x) if x is not None else None
             for x in (FACT.attribution.tenant_id, None, None, None, ATTEMPT)
         ]

@@ -237,13 +237,14 @@ def test_price_t11_exact_currency_and_aware_intervals(currency: str) -> None:
 
 
 def test_price_t12_invalid_immutable_and_instant_inputs() -> None:
-    for change in (
+    changes: tuple[dict[str, object], ...] = (
         {"effective_until": START},
         {"effective_from": START.replace(tzinfo=None)},
         {"source_sha256": "not-a-proof"},
         {"rules": []},
         {"id": uuid.UUID(int=0)},
-    ):
+    )
+    for change in changes:
         with pytest.raises(ValueError):
             replace(PRICE, **change)  # type: ignore[arg-type]
     with pytest.raises(ValueError):

@@ -11,7 +11,8 @@ from sbam_api.db.session import make_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from test_metering_ingestion_postgres import configuration, database  # noqa: F401
-from test_price_catalog import ATTEMPT, AUTH, BINDING, PRICE, prepare
+from test_metering_pricing import BINDING, PRICE
+from test_price_catalog import ATTEMPT, AUTH, prepare
 
 
 def seeded(url: str) -> None:

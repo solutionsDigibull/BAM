@@ -255,7 +255,7 @@ def test_expense_t07_missing_or_mismatched_verification_cannot_post(db: Engine) 
         cmd = statement(ingest(s))
         for proof in (None, ExpenseVerification("sha256:" + "f" * 64, FACT.fingerprint(), "wrong")):
             with pytest.raises(ExpenseError, match="missing or mismatched"):
-                ExpenseRepository(s, lambda _, proof=proof: proof).submit(cmd)
+                ExpenseRepository(s, lambda _, proof=proof: proof).submit(cmd)  # type: ignore[misc]
         with pytest.raises(ExpenseError, match="raw evidence"):
             ExpenseRepository(
                 s, lambda _: ExpenseVerification(cmd.fingerprint(), "sha256:" + "f" * 64, "wrong")
