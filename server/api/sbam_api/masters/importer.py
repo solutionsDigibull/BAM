@@ -92,7 +92,11 @@ def import_workbook(
     data: bytes,
     mode: ImportMode,
     project_id: uuid.UUID | None,
+    commit: bool = True,
 ) -> ImportReport:
+    """Validate (and with UPSERT apply) a workbook. `commit=False` leaves the transaction open for
+    the caller: the masters scan worker commits the import together with its outcome, so a retry
+    after a crash never finds the import done without the outcome (DF-15)."""
     if project_id is not None:
         _active_project(session, user, project_id)
     scope = StorageScope(user.context().tenant_id, project_id or TENANT_SCOPE_PROJECT)
@@ -119,7 +123,10 @@ def import_workbook(
             statuses=dict(Counter(r.identity.status for r in parsed.rows)),
         )
         _audit_import(session, user, report, project_id, filename)
-        session.commit()
+        if commit:
+            session.commit()
+        else:
+            session.flush()  # the caller commits; a conflict still surfaces here
     except (IntegrityError, StaleRowVersion):  # another import or edit won the race
         session.rollback()
         raise version_conflict() from None

@@ -351,6 +351,41 @@ def test_e4_8_when_the_workflow_gives_up_a_document_with_text_is_parsed_and_the_
     assert h.audit().count("DOCUMENT_OCR_UNAVAILABLE") == 1
 
 
+def test_df15_mark_ocr_failed_twice_records_the_gap_once(h: Harness) -> None:
+    ref = pending(h, "mixed.pdf", make_pdf([LONG, ""]))
+    failure = parsing.ParseFailure(ref=ref, code=ErrorCode.TIMEOUT)
+    first = ocr.mark_failed(OcrDeps(h.sessions, h.storage, FakeReader()), failure)
+    again = ocr.mark_failed(OcrDeps(h.sessions, h.storage, FakeReader()), failure)
+    assert first.parsed and again.parsed
+    assert h.audit().count("DOCUMENT_OCR_UNAVAILABLE") == 1
+    assert h.audit().count("DOCUMENT_PARSED") == 1
+
+
+def test_df15_the_gap_is_written_with_the_finish_so_a_crash_leaves_neither(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DF-15: the gap row used to be a second commit after PARSED, so a crash between the two
+    lost it for good (the retry saw PARSED and returned). Now a crash at the row rolls the finish
+    back too, and the retry writes both."""
+    ref = pending(h, "mixed.pdf", make_pdf([LONG, ""]))
+    failure = parsing.ParseFailure(ref=ref, code=ErrorCode.TIMEOUT)
+    from sbam_api.audit.repository import record as real
+
+    def crash_on_gap(session: Any, **kw: Any) -> Any:
+        if kw["action"] == "DOCUMENT_OCR_UNAVAILABLE":
+            raise RuntimeError("the worker died here")
+        return real(session, **kw)
+
+    monkeypatch.setattr("sbam_workers.ingest.parsing.record", crash_on_gap)
+    with pytest.raises(RuntimeError):
+        ocr.mark_failed(OcrDeps(h.sessions, h.storage, FakeReader()), failure)
+    assert h.version(ref).state == "PARSING" and "DOCUMENT_PARSED" not in h.audit()
+    monkeypatch.setattr("sbam_workers.ingest.parsing.record", real)
+    assert ocr.mark_failed(OcrDeps(h.sessions, h.storage, FakeReader()), failure).parsed
+    assert h.version(ref).state == "PARSED"
+    assert h.audit().count("DOCUMENT_OCR_UNAVAILABLE") == 1
+
+
 def test_e4_8_giving_up_never_overwrites_a_finished_ocr(h: Harness) -> None:
     ref = pending(h, "scan.pdf", scanned(1))
     assert run_ocr(h, ref, FakeReader()).parsed

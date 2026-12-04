@@ -207,3 +207,35 @@ def test_a23d_t13_the_backend_lists_only_its_prefix_and_valid_keys(
     assert listed == [mine] and other not in listed
     assert list(world.storage.list_keys("../../etc/")) == []  # type: ignore[attr-defined]
     assert list(world.storage.list_keys(f"{TENANT}/{uuid.uuid4()}/derived/")) == []  # type: ignore[attr-defined]
+
+
+def _swept_rows(w: Harness) -> list[AuditLog]:
+    with w.sessions() as s:
+        return [r for r in s.scalars(select(AuditLog)) if r.action == "DERIVED_FILES_SWEPT"]
+
+
+def test_df15_a_retried_sweep_with_a_failure_audits_once(world: Harness) -> None:
+    """DF-15: a failed delete is counted on every attempt, so a retry of the same run (same
+    correlation id) used to write a second DERIVED_FILES_SWEPT row."""
+    stuck_key = put(world, b"stuck orphan")
+    real = world.storage.delete
+
+    def stuck(key: str) -> None:  # named like StorageBackend.delete's parameter
+        if key == stuck_key:
+            raise StorageUnavailable()
+        real(key)
+
+    world.storage.delete = stuck  # type: ignore[method-assign]
+    assert run(world).failed == 1 and run(world).failed == 1
+    (row,) = _swept_rows(world)
+    assert row.after is not None and row.after["failed"] == 1
+
+
+def test_df15_a_new_sweep_run_still_writes_its_own_row(world: Harness) -> None:
+    put(world, b"one")
+    assert run(world).deleted == 1
+    put(world, b"two")
+    assert isinstance(world.storage, LocalDiskBackend)
+    with world.sessions() as s:
+        assert sweep_derived_files(s, world.storage, NOW, "c-sweep-next-run").deleted == 1
+    assert len(_swept_rows(world)) == 2
