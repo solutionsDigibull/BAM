@@ -88,6 +88,8 @@ without these prerequisites is refused; it is not silently excluded.
    A missing committed attempt or nonzero controller result makes partial publication
    unusable. The FSM also checks the total deadline after releasing the lock.
 
+Every external controller command is also bracketed by a bounded census of the dedicated nondelegated unit: only the controller PID and no nested cgroup are admitted. Unknown members are never signalled by this census. Uncertain owned-group or descriptor cleanup stays sticky, refuses READY and is persisted to block restart; failed-stop uncertainty has its own reconciliation marker. This is scoped observation, not universal descendant containment or Docker daemon cancellation proof. The actual loaded-unit restrictions and outer termination still require server acceptance.
+
 The total attempt budget is 600 seconds including a 30-second reserved cleanup budget;
 the outer unit allows bounded termination of controller children. Client cancellation
 cannot cancel Docker daemon work. Such uncertainty is retained even after an empty scan.

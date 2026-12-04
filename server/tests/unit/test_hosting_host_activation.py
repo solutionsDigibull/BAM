@@ -61,6 +61,7 @@ def adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         stage=lambda bundle, root: GEN, activation_lock=lambda root: nullcontext()
     )
     monkeypatch.setattr(host, "publisher", lambda: pub)
+    monkeypatch.setattr(host, "unit_members", lambda: {host.os.getpid()})
     obj = host.HostAdapter(path, tmp_path / "synthetic-credential-directory", 1000)
     obj.activation = ACT
     return obj
@@ -341,7 +342,7 @@ def test_stop_uses_only_committed_ids_and_stops_ingress_first(
         rows[args[-1]]["State"]["Running"] = False
 
     fake = SimpleNamespace(inventory=lambda project, deadline: rows, command=command)
-    monkeypatch.setattr(host, "LocalDocker", lambda *args: fake)
+    monkeypatch.setattr(host, "LocalDocker", lambda *args, **kwargs: fake)
     if foreign:
         with pytest.raises(host.ActivationError, match=r"^activation_inventory_changed$"):
             host.stop_receipt(100)
@@ -477,7 +478,7 @@ def test_host_plan_resolves_and_validates_final_model_before_lifecycle(
         return json.dumps(model).encode()
 
     fake_host = SimpleNamespace(command=command)
-    monkeypatch.setattr(host, "LocalDocker", lambda *args: fake_host)
+    monkeypatch.setattr(host, "LocalDocker", lambda *args, **kwargs: fake_host)
     original_stat = Path.stat
     client = host.ROOT / "docker-client"
 
@@ -559,3 +560,120 @@ def test_existing_volume_backend_admitted_before_mount_or_refused(fault: str | N
     else:
         host.validate_existing_volumes(transport, {"api": approved}, "sbam", 100)
     assert all(args[1] in {"ls", "inspect"} for args in calls)
+
+
+def test_unit_command_unknown_member_prevents_spawn(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(host, "unit_members", lambda: {host.os.getpid(), 12345})
+    monkeypatch.setattr(host, "run_command", lambda *args, **kwargs: pytest.fail("must not spawn"))
+    with pytest.raises(host.ActivationError, match=r"^activation_controller_children_uncertain$"):
+        adapter.commands(("/bin/true",))
+    assert adapter.commands.uncertain
+
+
+def test_unit_command_postreturn_member_persists_refusal(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    members = iter(({host.os.getpid()}, {host.os.getpid(), 12345}))
+    monkeypatch.setattr(host, "unit_members", lambda: next(members))
+    monkeypatch.setattr(host, "run_command", lambda *args, **kwargs: host.CommandResult(b"", b""))
+    with pytest.raises(host.ActivationError, match=r"^activation_controller_children_uncertain$"):
+        adapter.commands(("/bin/true",))
+    outcome = host.Outcome("FAILED", "preflight_failed", (), None)
+    adapter.record_failure(outcome, 100)
+    assert (
+        json.loads((host.STATE / "failure.json").read_text())["command_cleanup_uncertain"] is True
+    )
+    adapter.activation = "e" * 32
+    with pytest.raises(host.ActivationError, match=r"^activation_reconciliation_required$"):
+        adapter.invalidate(100)
+
+
+@pytest.mark.parametrize("resource_close", [False, True])
+def test_unit_command_retains_primary_and_cleanup_uncertainty(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch, resource_close: bool
+) -> None:
+    failure = host.CommandError(
+        "command_timeout", cleanup_complete=resource_close, resources_closed=not resource_close
+    )
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        raise failure
+
+    monkeypatch.setattr(host, "run_command", run)
+    with pytest.raises(host.CommandError) as result:
+        adapter.commands(("/bin/true",))
+    assert result.value is failure and adapter.commands.uncertain
+
+
+def test_sticky_command_uncertainty_prevents_ready(adapter: Any) -> None:
+    adapter.commands.uncertain = True
+    adapter.gates = SimpleNamespace(close_all=lambda: pytest.fail("must not publish"))
+    with pytest.raises(host.ActivationError, match=r"^activation_controller_children_uncertain$"):
+        adapter.ready(None, 100)
+
+
+def test_failed_stop_persists_command_marker_and_retains_original(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    primary = host.CommandError("command_timeout", cleanup_complete=False)
+
+    def stop(deadline: float, commands: Any) -> None:
+        commands.uncertain = True
+        raise primary
+
+    monkeypatch.setattr(host, "_stop_receipt", stop)
+    with pytest.raises(host.CommandError) as result:
+        host.stop_receipt(100)
+    assert result.value is primary
+    assert (
+        json.loads((host.STATE / "command-uncertain.json").read_text())["command_cleanup_uncertain"]
+        is True
+    )
+    with pytest.raises(host.ActivationError, match=r"^activation_reconciliation_required$"):
+        adapter.invalidate(100)
+
+
+@pytest.mark.parametrize("fault", [None, "subgroup", "invalid", "duplicate", "oversize"])
+def test_dedicated_unit_census_is_bounded_and_refuses_ambiguous_hierarchy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str | None
+) -> None:
+    monkeypatch.setattr(host, "CONTROL", tmp_path)
+    raw = str(host.os.getpid()) + "\n"
+    if fault == "subgroup":
+        (tmp_path / "unexpected-subgroup").mkdir()
+    elif fault == "invalid":
+        raw = "not-a-pid\n"
+    elif fault == "duplicate":
+        raw *= 2
+    elif fault == "oversize":
+        raw = "1\n" * 8193
+    (tmp_path / "cgroup.procs").write_text(raw)
+    if fault:
+        with pytest.raises(
+            host.ActivationError, match=r"^activation_controller_children_uncertain$"
+        ):
+            host.unit_members()
+    else:
+        assert host.unit_members() == {host.os.getpid()}
+
+
+def test_stop_marker_write_fault_preserves_primary_and_fixed_diagnostic(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    primary = host.CommandError("command_timeout", cleanup_complete=False)
+
+    def stop(deadline: float, commands: Any) -> None:
+        commands.uncertain = True
+        raise primary
+
+    def write(*args: Any) -> None:
+        raise OSError("private-marker-write-error")
+
+    monkeypatch.setattr(host, "_stop_receipt", stop)
+    monkeypatch.setattr(host, "atomic_json", write)
+    with pytest.raises(host.CommandError) as result:
+        host.stop_receipt(100)
+    assert result.value is primary
+    assert capsys.readouterr().err == "Hosting stop: metadata_write_uncertain\n"

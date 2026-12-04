@@ -45,7 +45,7 @@ from openbao_runtime import (
     deliver,
     unique_object,
 )
-from owned_command import run_command
+from owned_command import CommandError, CommandResult, run_command
 from runtime_isolation import ApprovedMount, IsolationPlan
 
 ROOT = Path("/run/sbam")
@@ -53,6 +53,62 @@ GATES = Path("/run/sbam-gates")
 STATE = Path("/var/lib/sbam-hosting")
 PACKAGE = Path("/opt/sbam/hosting")
 CONFIG = Path("/etc/sbam/activation.json")
+CONTROL = Path("/sys/fs/cgroup/system.slice/sbam-stack.service")
+
+
+def unit_members() -> set[int]:
+    """Observe the dedicated unit only; never search or signal unrelated host processes."""
+    group = CONTROL
+    if any(item.is_dir() for item in group.iterdir()):
+        raise ActivationError("activation_controller_children_uncertain")
+    with (group / "cgroup.procs").open() as stream:
+        value = stream.read(16385)
+    if len(value) > 16384:
+        raise ActivationError("activation_controller_children_uncertain")
+    raw = value.splitlines()
+    if any(re.fullmatch(r"[1-9][0-9]*", value) is None for value in raw):
+        raise ActivationError("activation_controller_children_uncertain")
+    members = {int(value) for value in raw}
+    if len(members) != len(raw):
+        raise ActivationError("activation_controller_children_uncertain")
+    return members
+
+
+class UnitCommands:
+    """Supplement owned-group cleanup with dedicated-unit closure observation.
+
+    Does not attest universal descendant containment or cancel Docker daemon work.
+    The source unit's nondelegated, read-only cgroup and capability restrictions still
+    require actual loaded-unit acceptance. Never signal an unknown PID from a census.
+    """
+
+    def __init__(self) -> None:
+        self.uncertain = False
+
+    def _check(self) -> None:
+        try:
+            if unit_members() != {os.getpid()}:
+                raise ActivationError("activation_controller_children_uncertain")
+        except Exception:
+            self.uncertain = True
+            raise ActivationError("activation_controller_children_uncertain") from None
+
+    def __call__(self, argv: tuple[str, ...], **kwargs: Any) -> CommandResult:
+        self._check()
+        try:
+            result = run_command(argv, **kwargs)
+        except BaseException as error:
+            if isinstance(error, CommandError) and (
+                not error.cleanup_complete or not error.resources_closed
+            ):
+                self.uncertain = True
+            try:
+                self._check()
+            except Exception:
+                self.uncertain = True
+            raise
+        self._check()
+        return result
 
 
 def publisher() -> Any:
@@ -346,7 +402,7 @@ def controller_prerequisites() -> None:
     group = Path("/proc/self/cgroup").read_text().strip()
     if group != "0::/system.slice/sbam-stack.service":
         raise ActivationError("activation_controller_cgroup")
-    controls = Path("/sys/fs/cgroup/system.slice/sbam-stack.service")
+    controls = CONTROL
     if (controls / "memory.swap.max").read_text().strip() != "0" or (
         controls / "memory.swap.current"
     ).read_text().strip() != "0":
@@ -417,6 +473,7 @@ class HostAdapter:
         self.gates: ActivationGates | None = None
         self.release: ReleasePlan | None = None
         self.prior_loaded = False
+        self.commands = UnitCommands()
 
     @contextmanager
     def lock(self) -> Iterator[None]:
@@ -434,12 +491,17 @@ class HostAdapter:
         if os.path.lexists(ready):
             trusted(ready, 1024 * 1024)
             ready.unlink()
+        uncertain_command = STATE / "command-uncertain.json"
+        if os.path.lexists(uncertain_command):
+            read_json(uncertain_command)
+            raise ActivationError("activation_reconciliation_required")
         active = STATE / "active.json"
         failure = STATE / "failure.json"
         if failure.exists():
             previous_failure = read_json(failure)
             if previous_failure.get("activation") != self.activation and (
                 previous_failure.get("daemon_uncertain") is True
+                or previous_failure.get("command_cleanup_uncertain") is True
                 or previous_failure.get("gate_cleanup_uncertain") is True
                 or previous_failure.get("cleanup_errors")
             ):
@@ -459,7 +521,7 @@ class HostAdapter:
         self.prior_loaded = True
 
     def preflight(self, deadline: float) -> ReleasePlan:
-        run_command(
+        self.commands(
             ("/usr/bin/python3", "-I", str(PACKAGE / "openbao_host.py")),
             cwd=PACKAGE,
             env={"PATH": "/usr/bin:/bin"},
@@ -529,7 +591,7 @@ class HostAdapter:
         return result
 
     def stage(self, release: ReleasePlan, deadline: float) -> Publication:
-        result = run_command(
+        result = self.commands(
             (
                 "/usr/bin/python3",
                 "-I",
@@ -586,6 +648,7 @@ class HostAdapter:
             project=self.data["project"],
             secret_names=set(self.data["secret_names"]),
             approved_service_images=self.data["service_images"],
+            runner=self.commands,
             deadline=deadline,
             cleanup_deadline=self.cleanup_deadline,
         )
@@ -666,7 +729,7 @@ class HostAdapter:
             or list(client.iterdir())
         ):
             raise ActivationError("activation_docker_client_directory")
-        host = LocalDocker(self.release_dir, client, self.cleanup_deadline)
+        host = LocalDocker(self.release_dir, client, self.cleanup_deadline, runner=self.commands)
         verifier = RunningVerifier(
             host,
             planned.consumers,
@@ -748,6 +811,8 @@ class HostAdapter:
         }
 
     def ready(self, activation: Activation, deadline: float) -> None:
+        if self.commands.uncertain:
+            raise ActivationError("activation_controller_children_uncertain")
         if self.gates is None:
             raise ActivationError("activation_missing_plan")
         self.gates.close_all()
@@ -788,6 +853,7 @@ class HostAdapter:
                 "cleanup_errors": list(outcome.cleanup_errors),
                 "publication_uncertain": outcome.publication_uncertain,
                 "gate_cleanup_uncertain": gate_error,
+                "command_cleanup_uncertain": self.commands.uncertain,
                 "daemon_uncertain": (self.runtime.creation_uncertain if self.runtime else False),
                 "generation": (str(outcome.staged.generation) if outcome.staged else None),
                 "services": dict(self.runtime.created) if self.runtime else {},
@@ -808,6 +874,27 @@ class HostAdapter:
 
 
 def stop_receipt(deadline: float) -> None:
+    commands = UnitCommands()
+    try:
+        _stop_receipt(deadline, commands)
+    except BaseException:
+        if commands.uncertain:
+            try:
+                atomic_json(
+                    STATE / "command-uncertain.json",
+                    {
+                        "schema": 1,
+                        "state": "RECONCILIATION_REQUIRED",
+                        "command_cleanup_uncertain": True,
+                    },
+                )
+            except Exception:
+                # Keep the initiating error; never log a private OS/provider diagnostic.
+                print("Hosting stop: metadata_write_uncertain", file=sys.stderr)
+        raise
+
+
+def _stop_receipt(deadline: float, commands: UnitCommands) -> None:
     """Stop committed ownership without requiring the next policy to match.
 
     Uncertain attempts need explicit recovery, never an automatic stop/retry.
@@ -846,6 +933,7 @@ def stop_receipt(deadline: float) -> None:
             PACKAGE,
             ROOT / "docker-client",
             deadline,
+            runner=commands,
         )
 
         def verify_inventory() -> None:
