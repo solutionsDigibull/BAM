@@ -85,6 +85,9 @@ class RevokedSession(Base):
 
 
 # Model discovery imports identity.models; keep the separate persistence slice discoverable.
+# Additive retained security schema; no session enforcement/routes enabled by discovery.
+from sbam_api.identity import central_models as central_models  # noqa: E402
+from sbam_api.identity import session_models as session_models  # noqa: E402
 from sbam_api.identity.approval_models import AccountApproval as AccountApproval  # noqa: E402
 from sbam_api.identity.provisioning_models import (  # noqa: E402
     ProvisioningOperation as ProvisioningOperation,
