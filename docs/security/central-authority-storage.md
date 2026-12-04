@@ -107,3 +107,21 @@ before cases; a later all-skipped Compose preflight was explicitly recorded NOT_
 then fixed with the module's explicit disposable-PG preflight. Final success requires
 exact JUnit executed counts, not merely exit0. All owned containers, scratch databases,
 roles and private socket paths were cleaned; no application database or service changed.
+
+## Adopted central identity guard
+
+`identity/repositories/central.py` adopts the credential-verified PostgreSQL root
+transaction and requires an already-held credential assertion plus a pre-acquired external
+recovery permit. It obtains issuer, principal, issuer-qualified identity and family SHARE
+locks in a fixed order, refreshes ORM rows and checks the clock/permit after every wait.
+It refuses disabled/retired/revoked identities and changed principal/family captures.
+It starts or commits no transaction. Close invalidates the handle, not the actual locks.
+
+This is only the central R0 subguard. It deliberately does not implement the complete
+session-reader authority interface and cannot return business ALLOW. Tenant/project/current
+grant/tenant-binding locks, captured grant and recovery comparisons, session mutation,
+joined audit/outbox/business writes, all-writer participation and rollback/commit recovery
+remain required before enabling callers. The credential assertion must not acquire locks
+or perform remote I/O. Thirty-three synthetic Session/query tests cover ordering, refreshed
+SHARE SQL, stale state, missing rows, expiry/regression after each wait and root invalidation;
+they do not prove actual PostgreSQL guard contention or production command privileges.
