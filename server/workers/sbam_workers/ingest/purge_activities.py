@@ -73,11 +73,14 @@ def list_purgeable_documents(as_of: datetime, exclude: list[str]) -> list[PurgeT
 @activity_for(TaskQueue.INGEST)
 @activity.defn(name="purge_document")
 def purge_document(req: PurgeRequest) -> PurgeOutcome:
+    from sbam_api.versioning.usage import FrozenDocumentUsage  # see ingest/router.py `_usage`
+
     info = activity.info()
     purge = retention.PurgeContext(
         storage=_backend(),
         cleanup=_cleanup,
         correlation_id=f"purge-{info.workflow_run_id}",
+        usage=FrozenDocumentUsage(),
     )
     with mirror.sessions()() as session:
         return retention.purge_document(session, req.target, req.as_of, purge)
