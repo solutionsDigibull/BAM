@@ -22,7 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, TenantOwned, status_check
+from sbam_api.db.base import Base, TenantOwned, scoped_fk, status_check
 from sbam_api.state_machine import Stateful, state_check
 from sbam_api.state_machine.registry import register_entity
 
@@ -77,6 +77,7 @@ class ProjectMember(TenantOwned, Base):
             name="fk_project_members_tenant_user",
             ondelete="CASCADE",
         ),
+        scoped_fk("project_members", "user_id", "users", project=False, ondelete="CASCADE"),
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(

@@ -37,7 +37,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 import sbam_api.isatvon.models  # sub_skills, a foreign-key target
 import sbam_api.workflows.models  # noqa: F401 - workflows, a foreign-key target
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scope_key, scoped_fk, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 # The registered JSON Schema the manifest validates against (sbam_contracts.registry).
@@ -56,6 +56,7 @@ class SubSkillManifest(ProjectOwned, Base):
             "attempt",
             name="uq_sub_skill_manifests_stage_key",
         ),
+        scoped_fk("sub_skill_manifests", "sub_skill_id", "sub_skills"),
     )
 
     sub_skill_id: Mapped[uuid.UUID] = mapped_column(
@@ -80,6 +81,9 @@ class GateResultRow(ProjectOwned, Base):
         # One result per gate per build stage key (E9.3); null keys (workflow gates, rows written
         # before the key existed) never collide.
         UniqueConstraint("sub_skill_id", "gate", "build_no", "cycle", "attempt"),
+        scoped_fk("gate_results", "code_attempt_id", "code_attempts"),
+        scoped_fk("gate_results", "workflow_id", "workflows"),
+        scoped_fk("gate_results", "sub_skill_id", "sub_skills"),
     )
 
     sub_skill_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -127,6 +131,8 @@ class WorkflowManifestRow(ProjectOwned, Base):
         UniqueConstraint(
             "tenant_id", "workflow_id", "build_no", name="uq_workflow_manifests_build"
         ),
+        scope_key(),
+        scoped_fk("workflow_manifests", "workflow_id", "workflows"),
     )
 
     workflow_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.workflows.id"), index=True)
