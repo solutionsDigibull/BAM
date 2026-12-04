@@ -364,3 +364,31 @@ def test_fixed_pg08_caller_session_terminal_and_same_principal_after_commit(worl
                 pytest.fail("must not obtain excess connection")
     with pytest.raises(Exception, match="permanently closed"):
         session.connection()
+
+
+def test_fixed_pg09_preexisting_owner_default_grants_cannot_leak_future_helpers(
+    world: World,
+) -> None:
+    name = "default_acl_" + uuid.uuid4().hex[:12]
+    with psycopg.connect(world.url, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    url = make_url(world.url).set(database=name).render_as_string(hide_password=False)
+    engine = make_engine(url, poolclass=NullPool)
+    try:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                sql.SQL(
+                    "ALTER DEFAULT PRIVILEGES FOR ROLE bam_guard_owner "
+                    "GRANT EXECUTE ON FUNCTIONS TO {}"
+                )
+                .format(sql.Identifier(world.a.login))
+                .as_string()
+            )
+        with engine.begin() as conn:
+            with pytest.raises(ValueError, match="pre-existing default ACLs"):
+                install_registry(conn)
+            assert conn.exec_driver_sql("SELECT to_regnamespace('bam_guard')").scalar_one() is None
+    finally:
+        engine.dispose()
+        with psycopg.connect(world.url, autocommit=True) as admin:
+            admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))

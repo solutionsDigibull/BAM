@@ -183,8 +183,9 @@ def install_registry(connection: Connection) -> None:
         "OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspowner=r.oid) "
         "OR EXISTS(SELECT 1 FROM pg_catalog.pg_proc WHERE proowner=r.oid) "
         "OR EXISTS(SELECT 1 FROM pg_catalog.pg_database WHERE datdba=r.oid) "
+        "OR EXISTS(SELECT 1 FROM pg_catalog.pg_default_acl WHERE defaclrole=r.oid) "
         "FROM pg_catalog.pg_roles r WHERE rolname='bam_guard_owner'"
     ).scalar_one()
     if owned:
-        raise ValueError("guard owner must not own unrelated database objects")
+        raise ValueError("guard owner must not own unrelated objects or pre-existing default ACLs")
     connection.exec_driver_sql(INSTALL_SQL, execution_options={"no_parameters": True})

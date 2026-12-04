@@ -7,7 +7,8 @@ The existing database and all applied migration history remain intact.
 
 `install_registry` installs into a clean isolated database using an explicitly approved
 maintenance transaction and a pre-created clean `bam_guard_owner` NOLOGIN role. It refuses
-an existing schema or an unsafe/missing owner. It never creates/reads passwords. A later
+an existing schema or an unsafe/missing owner. It also refuses an owner with unrelated
+objects or pre-existing default ACLs; unknown earlier grants cannot be adopted silently. It never creates/reads passwords. A later
 owner-reviewed migration will allocate its revision from fresh canonical upstream; no
 private 0084–0088 revision is reserved by this slice.
 
