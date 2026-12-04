@@ -39,6 +39,7 @@ def proof() -> FullAuthenticationProof:
         NOW + timedelta(microseconds=100),
         NOW + timedelta(seconds=1),
         NOW + timedelta(seconds=31),
+        NOW + timedelta(minutes=5),
         CurrentUser(
             UUID(context.actor_id),
             "subject",
@@ -352,3 +353,19 @@ def test_customer_admin_enrollment_requires_existing_level_two_assurance() -> No
     w.mock.execute.assert_not_called()
     w.proof = replace(w.proof, user=replace(w.proof.user, acr="2"))
     assert w.enroll().stage == EnrollmentStage.STAGED
+
+
+def test_verifier_receipt_cannot_outlive_its_signed_source_credential() -> None:
+    candidate = proof()
+    with pytest.raises(ValueError):
+        replace(candidate, source_expires_at=NOW + timedelta(seconds=30))
+    bounded = replace(candidate, source_expires_at=candidate.valid_until)
+    with pytest.raises(ValueError):
+        bounded.check_at(bounded.source_expires_at)
+
+
+def test_verified_role_and_source_expiry_changes_alter_proof_identity() -> None:
+    candidate = proof()
+    other_roles = replace(candidate, user=replace(candidate.user, roles=frozenset({"sbam-admin"})))
+    other_expiry = replace(candidate, source_expires_at=NOW + timedelta(minutes=4))
+    assert len({candidate.fingerprint, other_roles.fingerprint, other_expiry.fingerprint}) == 3

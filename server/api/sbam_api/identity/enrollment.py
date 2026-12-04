@@ -34,18 +34,22 @@ class FullAuthenticationProof:
     challenge_started_at: datetime
     verified_at: datetime
     valid_until: datetime
+    source_expires_at: datetime
     user: CurrentUser = field(repr=False)
 
     def __post_init__(self) -> None:
-        authenticated, started, verified, until = (
+        authenticated, started, verified, until, source_expiry = (
             _aware(value)
             for value in (
                 self.authenticated_at,
                 self.challenge_started_at,
                 self.verified_at,
                 self.valid_until,
+                self.source_expires_at,
             )
         )
+        if not isinstance(self.user, CurrentUser):
+            raise ValueError("verified authentication user required")
         if (
             not isinstance(self.proof_id, UUID)
             or not self.proof_id.int
@@ -66,6 +70,7 @@ class FullAuthenticationProof:
             or not started.replace(microsecond=0) <= authenticated <= verified
             or started > verified
             or not timedelta(0) < until - verified <= timedelta(seconds=60)
+            or until > source_expiry
         ):
             raise ValueError("verified full authentication binding unavailable")
 
@@ -84,6 +89,8 @@ class FullAuthenticationProof:
                     "proof_id": str(self.proof_id),
                     "nonce_digest": self.nonce_digest,
                     "auth_time": _aware(self.authenticated_at).isoformat(),
+                    "source_expires_at": _aware(self.source_expires_at).isoformat(),
+                    "roles": sorted(self.user.roles),
                     "acr": self.user.acr,
                     "email_verified": self.user.email_verified,
                     "challenge_started_at": _aware(self.challenge_started_at).isoformat(),

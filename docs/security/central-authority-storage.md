@@ -330,3 +330,10 @@ window awaits explicit final cleanup handoff. Earlier13joined/5migration/38centr
 are separate and do not prove this new path. Fullmakecheck, route/refresh/logout, operator
 and replacement/step-up enrollment, every authority writer, private-object gateway, real
 supporting-service acceptance and hosting coldboot/rotation/recovery remain unfinished.
+
+Enrollment proof additionally requires the verified signed source credential's expiry and
+cannot have valid_until beyond that expiry. The verifier must extract this from verified
+claims, not browser input or an unverified decode. Roles and source expiry are included in
+the versioned proof fingerprint so changed capability evidence cannot replay as the same
+proof. 41enrollment unit cases pass; the prepared seven PG cases still await the DB-owned
+runtime handoff and have NOT been executed. No JWT parsing or source-expiry default is added.
