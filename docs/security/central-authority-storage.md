@@ -181,3 +181,13 @@ Its 22 synthetic tests plus the three new loaded-snapshot proof cases bring the 
 selection to 352 passing tests. Real PostgreSQL atomicity, duplicate-operation races,
 unknown commit reconciliation, current production DML restrictions, audit/outbox and joined
 business/savepoint orchestration remain required; no runtime route is enabled.
+
+The one-use mutation path now has eight actual PG16.15 cases (1.23s, zero skips/errors):
+lease/journal commit together; owner rollback removes both; guard rejection after the UPDATE
+or final flush is rolled back; a duplicate journal aborts the lease UPDATE; a stale revision
+prevents insertion; old-root handles refuse writes; committed history decodes as nonauthorizing
+REPLAY. These execute the real reader and mutation classes with a deliberately synthetic
+authority checker and minimal parents. They do not prove production grants, fixed-login
+broker/TLS, joined business/audit/outbox behavior, actual revoke-vs-command barriers or a
+canonical migration. The owned 384MiB/equal-swap, one-CPU, network-none fixture and its child
+were removed; minimum sampled available host memory was 4506.578125MiB. Full check not run.
