@@ -6,6 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { providerId, signIn, signOut as authSignOut, type Portal } from "@/auth";
 import { revokeApiSession } from "@/lib/api-logout";
 import { landing, safeCallback } from "@/lib/landing";
+import { loginUrl } from "@/lib/login-routing";
 import { MAX_LOGIN_HINT, loginHint } from "@/lib/login-hint";
 import { isAdmin, parseRoles } from "@/lib/roles";
 import { DEV_ROLES_COOKIE, devAuthEnabled, keycloakEnabled, logoutHint } from "@/lib/session";
@@ -19,7 +20,7 @@ export async function devSignIn(formData: FormData) {
     path: "/",
   });
   // Straight to the landing page: a server-action redirect to "/" is not re-routed by src/proxy.ts.
-  if (roles.length === 0) redirect("/login-fde");
+  if (roles.length === 0) redirect(loginUrl());
   redirect(isAdmin(roles) ? landing("admin", roles) : landing("fde", roles));
 }
 
@@ -42,9 +43,7 @@ export async function keycloakSignIn(formData: FormData) {
         ? "UsernameTooLong"
         : undefined;
   if (refused) {
-    const back = new URLSearchParams({ error: refused });
-    if (callback) back.set("callbackUrl", callback);
-    redirect(`/login-${portal}?${back.toString()}`);
+    redirect(loginUrl({ workspace: portal, callbackUrl: callback, error: refused }));
   }
   const hint = loginHint(raw);
   // Keycloak down: Auth.js redirects to pages.error (the login card) with error=Configuration.
@@ -101,5 +100,5 @@ export async function signOut() {
       redirect(url.toString());
     }
   }
-  redirect("/login-fde");
+  redirect(loginUrl());
 }

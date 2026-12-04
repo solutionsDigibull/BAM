@@ -16,7 +16,7 @@ describe("protected navigation requires this browser's session", () => {
     expect(existing.headers.get("x-middleware-next")).toBe("1");
     const separate = await proxy(new NextRequest(url));
     expect(separate.status).toBe(307);
-    expect(new URL(separate.headers.get("location")!).pathname).toBe("/login-fde");
+    expect(new URL(separate.headers.get("location")!).pathname).toBe("/login");
     expect(new URL(separate.headers.get("location")!).searchParams.get("callbackUrl")).toBe(
       "/projects?session=synthetic",
     );
@@ -26,7 +26,7 @@ describe("protected navigation requires this browser's session", () => {
     session.mockResolvedValue(null);
     const result = await proxy(new NextRequest("https://app.example/admin/projects"));
     expect(result.status).toBe(307);
-    expect(result.headers.get("location")).toContain("/login-admin");
+    expect(result.headers.get("location")).toContain("/login?workspace=admin");
     expect(result.headers.get("x-middleware-next")).toBeNull();
   });
   it("a valid FDE browser cannot use a copied admin link", async () => {
@@ -47,6 +47,6 @@ it("prefetch headers cannot bypass the framework route guard", async () => {
     }),
   );
   expect(response.status).toBe(307);
-  expect(response.headers.get("location")).toContain("/login-admin");
+  expect(response.headers.get("location")).toContain("/login?workspace=admin");
   expect(response.headers.get("cache-control")).toContain("no-store");
 });

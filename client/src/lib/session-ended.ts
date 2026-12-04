@@ -1,4 +1,5 @@
 import { resourceDestination } from "./auth-browser-policy";
+import { loginUrl } from "./login-routing";
 
 // The API proxy answered 401: the Auth.js session is over (#796). Every screen that polls would
 // otherwise keep calling the API, get 401 again every few seconds, and end in a Next.js runtime
@@ -9,8 +10,8 @@ let ended = false;
 
 export const loginPath = (): string =>
   typeof window !== "undefined" && window.location.pathname.startsWith("/admin")
-    ? "/login-admin"
-    : "/login-fde";
+    ? loginUrl({ workspace: "admin" })
+    : loginUrl();
 
 /** True once a 401 was seen: the page is on its way to login. */
 export const sessionHasEnded = (): boolean => ended;
