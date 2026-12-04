@@ -1,6 +1,6 @@
 # Private physical usage ingress
 
-Local source candidate0085 follows local0084. It adds registered producer namespaces, accepted
+Migration `0087_metering_ingress` follows `0086_object_source_scope` (renumbered at integration; the deferred placement chain was excluded). It adds registered producer namespaces, accepted
 usage_observations, immutable usage_conflicts and a private metering_outbox. No route, provider
 adapter, pricebook, ledger posting, quota release, customer-charge/billing or dispatcher is enabled.
 Existing llm_calls, caches, reservations and LlmUsage API behavior remain unchanged.

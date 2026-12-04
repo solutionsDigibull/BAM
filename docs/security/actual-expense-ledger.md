@@ -85,7 +85,7 @@ and economic-effect identities; outbox UUIDs alone cannot deduplicate restored r
 
 ## Recovery, retention and staged migration
 
-Local additive migration `0087_actual_expenses` follows local0086. Frozen PostgreSQL DDL
+Local additive migration `0089_actual_expenses` follows `0088_price_catalog`. Frozen PostgreSQL DDL
 was generated from the new metadata then reviewed; it imports no mutable application
 models at migration runtime. Compare fresh upstream lineage and coordinate schema owners
 before integration; no local revision number is an upstream reservation.

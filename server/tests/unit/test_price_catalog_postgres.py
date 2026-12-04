@@ -63,7 +63,7 @@ def test_catalog_pg02_retained_history_refuses_mutation(
 def test_catalog_pg03_schema_metadata_and_empty_rollback(database: str) -> None:  # noqa: F811
     cfg = configuration(database)
     command.check(cfg)
-    command.downgrade(cfg, "0085_metering_ingress")
+    command.downgrade(cfg, "0087_metering_ingress")
     command.upgrade(cfg, "head")
     command.check(cfg)
 
@@ -71,10 +71,10 @@ def test_catalog_pg03_schema_metadata_and_empty_rollback(database: str) -> None:
 def test_catalog_pg04_nonempty_rollback_refuses_and_retains(database: str) -> None:  # noqa: F811
     seeded(database)
     with pytest.raises(RuntimeError, match="nonempty catalog"):
-        command.downgrade(configuration(database), "0085_metering_ingress")
+        command.downgrade(configuration(database), "0087_metering_ingress")
     with psycopg.connect(database) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-            "0086_price_catalog",
+            "0089_actual_expenses",  # whole downgrade transaction rolled back
         )
         assert conn.execute("SELECT count(*) FROM sbam.dispatch_price_bindings").fetchone() == (1,)
 

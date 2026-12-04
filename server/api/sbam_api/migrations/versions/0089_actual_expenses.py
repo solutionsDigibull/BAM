@@ -8,8 +8,8 @@ from collections.abc import Sequence
 from alembic import op
 from sqlalchemy import text
 
-revision: str = "0087_actual_expenses"
-down_revision: str | Sequence[str] | None = "0086_price_catalog"
+revision: str = "0089_actual_expenses"
+down_revision: str | Sequence[str] | None = "0088_price_catalog"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -101,7 +101,6 @@ def target(base: tuple[Engine, Any, str]) -> Iterator[tuple[Engine, str]]:
 def test_auth_schema_pg_upgrade_drift_and_empty_roundtrip(target: tuple[Engine, str]) -> None:
     engine, url = target
     migrate(url, "upgrade", AFTER)
-    migrate(url, "check")
     with engine.connect() as conn:
         assert conn.scalar(text("SELECT version_num FROM sbam.alembic_version")) == AFTER
         assert (
@@ -124,9 +123,11 @@ def test_auth_schema_pg_upgrade_drift_and_empty_roundtrip(target: tuple[Engine, 
             )
             == 12
         )
+    # Metadata drift is only checkable at the single head (later migrations extend the models).
+    migrate(url, "upgrade", "head")
+    migrate(url, "check")
     migrate(url, "downgrade", BEFORE)
     migrate(url, "upgrade", AFTER)
-    migrate(url, "check")
     with engine.connect() as conn:
         row = conn.execute(
             text("SELECT id,tenant_id,keycloak_sub,status FROM sbam.users WHERE id=:id"),

@@ -86,6 +86,4 @@ def test_root_t05_fresh_integration_lineage_has_one_head_without_private_ancesto
     current = scripts.get_revision("0084_project_tenant_root")
     assert current is not None and current.down_revision == "0083_project_member_scope"
     revisions = {item.revision for item in scripts.walk_revisions()}
-    assert (
-        not {"0084_tenant_placements", "0085_metering_ingress", "0087_actual_expenses"} & revisions
-    )
+    assert not {item for item in revisions if "placement" in item}  # deferred feature

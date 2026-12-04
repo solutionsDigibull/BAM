@@ -178,16 +178,16 @@ def test_ingress_pg04_bare_fact_cannot_commit_without_outbox(database: str) -> N
 def test_ingress_pg05_schema_and_empty_rollback(database: str) -> None:
     cfg = configuration(database)
     command.check(cfg)
-    command.downgrade(cfg, "0084_tenant_placements")
-    command.upgrade(cfg, "0085_metering_ingress")
+    command.downgrade(cfg, "0086_object_source_scope")
+    command.upgrade(cfg, "head")
     command.check(cfg)
 
 
 def test_ingress_pg06_nonempty_namespace_refuses_downgrade(database: str) -> None:
     prepare(database)
     with pytest.raises(RuntimeError, match="nonempty ingress"):
-        command.downgrade(configuration(database), "0084_tenant_placements")
+        command.downgrade(configuration(database), "0086_object_source_scope")
     with psycopg.connect(database) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-            "0085_metering_ingress",
+            "0089_actual_expenses",  # whole downgrade transaction rolled back
         )

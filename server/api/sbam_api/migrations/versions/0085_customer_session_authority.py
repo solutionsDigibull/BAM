@@ -301,6 +301,12 @@ def _window() -> Iterator[None]:
         )
 
 
+def _legacy_runtime_role_exists(bind: sa.engine.Connection) -> bool:
+    return bool(
+        bind.scalar(sa.text("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='sbam_app')"))
+    )
+
+
 def upgrade() -> None:
     with _window():
         bind = op.get_bind()
@@ -1311,6 +1317,11 @@ def upgrade() -> None:
         # ### end Alembic commands ###
         for name in TABLES:
             bind.execute(sa.text('REVOKE ALL ON TABLE sbam."' + name + '" FROM PUBLIC'))
+            if _legacy_runtime_role_exists(bind):
+                # Integration fix: 0068 default privileges hand the legacy runtime role DML on
+                # every new table. These authority tables are private; revoke that one known
+                # grantee explicitly (any other grantee still triggers the refusal below).
+                bind.execute(sa.text('REVOKE ALL ON TABLE sbam."' + name + '" FROM sbam_app'))
         for statement in _SECURITY_DDL:
             bind.execute(sa.text(statement))
         # Refuse unexpected default grants; no silent adoption of runtime authority.

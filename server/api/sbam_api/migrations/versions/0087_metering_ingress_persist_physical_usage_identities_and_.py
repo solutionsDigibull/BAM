@@ -7,8 +7,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision: str = "0085_metering_ingress"
-down_revision: str | Sequence[str] | None = "0084_tenant_placements"
+revision: str = "0087_metering_ingress"
+down_revision: str | Sequence[str] | None = "0086_object_source_scope"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

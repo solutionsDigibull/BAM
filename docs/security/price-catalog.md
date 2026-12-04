@@ -6,7 +6,7 @@ not authorize provider dispatch, settle expenses, release reservations or bill c
 
 ## Ownership and records
 
-Migration `0086_price_catalog` follows local `0085_metering_ingress`; neither number
+Migration `0088_price_catalog` follows local `0087_metering_ingress`; neither number
 is reserved for upstream. Before integration compare fresh migrations and resolve
 lineage with schema owners; do not copy this local chain over another writer's head.
 
