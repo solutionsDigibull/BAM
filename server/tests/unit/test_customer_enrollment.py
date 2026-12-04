@@ -1,0 +1,354 @@
+"""First-enrollment contracts and mocked SQL; not JWT or actual PG acceptance."""
+
+from contextlib import nullcontext
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import Mock
+from uuid import UUID, uuid4
+
+import pytest
+from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conventions import ApiError
+from sbam_api.identity.enrollment import EnrollmentStage, FullAuthenticationProof
+from sbam_api.identity.repositories.central import CentralCapture
+from sbam_api.identity.repositories.customer_authority import CustomerAuthorityGuard
+from sbam_api.identity.repositories.enrollment import GuardedFirstEnrollment
+from sbam_api.identity.session_models import (
+    CustomerAdmission,
+    CustomerSessionChallenge,
+    CustomerSessionLease,
+    CustomerSessionOperation,
+)
+from sbam_api.identity.session_policy import Binding, SessionRole, defaults
+from sbam_api.identity.session_transactions import CurrentAuthority, CustomerContext, RecoveryPermit
+from sqlalchemy.orm import Session
+
+NOW = datetime(2026, 12, 4, tzinfo=UTC)
+
+
+def proof() -> FullAuthenticationProof:
+    context = CustomerContext(str(uuid4()), str(uuid4()))
+    return FullAuthenticationProof(
+        context,
+        Binding("https://idp.example", "subject", "sid", str(uuid4()), "web", context.tenant_id, 1),
+        uuid4(),
+        "a" * 64,
+        NOW,
+        NOW + timedelta(microseconds=100),
+        NOW + timedelta(seconds=1),
+        NOW + timedelta(seconds=31),
+        CurrentUser(
+            UUID(context.actor_id),
+            "subject",
+            UUID(context.tenant_id),
+            frozenset({"sbam-fde"}),
+            session_id="sid",
+            client_id="web",
+            auth_time=int(NOW.timestamp()),
+            acr="1",
+            email="synthetic@example.test",
+            email_verified=True,
+        ),
+    )
+
+
+class World:
+    def __init__(self) -> None:
+        self.proof = proof()
+        self.now = NOW + timedelta(seconds=2)
+        self.capture = CentralCapture(uuid4(), uuid4(), uuid4(), 1, 1)
+        self.permit = RecoveryPermit(
+            self.proof.context, "deployment", 1, NOW + timedelta(seconds=40)
+        )
+        self.mock = Mock(spec=Session)
+        self.mock.get_transaction.return_value = object()
+        self.mock.in_transaction.return_value = True
+        self.mock.in_nested_transaction.return_value = False
+        self.mock.is_active = True
+        self.mock.info = {"tenant_id": UUID(self.proof.context.tenant_id)}
+        self.mock.get_bind.return_value = SimpleNamespace(
+            dialect=SimpleNamespace(name="postgresql")
+        )
+        self.mock.new, self.mock.dirty, self.mock.deleted = (), (), ()
+        self.mock.no_autoflush = nullcontext()
+        self.authority = Mock(spec=CustomerAuthorityGuard)
+        self.authority.assert_login_user.return_value = SessionRole.FDE
+        self.authority.current.return_value = CurrentAuthority(
+            self.proof.context, self.proof.binding, (defaults(SessionRole.FDE),)
+        )
+        self.rows: dict[str, Any] = {}
+        self.writes: list[Any] = []
+        self.reads: list[Any] = []
+        models = {
+            m.__tablename__: m
+            for m in (
+                CustomerAdmission,
+                CustomerSessionLease,
+                CustomerSessionChallenge,
+                CustomerSessionOperation,
+            )
+        }
+
+        def execute(statement: Any) -> Any:
+            self.writes.append(statement)
+            values = statement.compile().params
+            values["id"] = values.get("id") or uuid4()
+            self.rows[statement.table.name] = models[statement.table.name](**values)
+            result = Mock()
+            result.scalar_one_or_none.return_value = values["id"]
+            return result
+
+        def scalar(statement: Any) -> Any:
+            self.reads.append(statement)
+            return self.rows.get(statement.get_final_froms()[0].name)
+
+        self.mock.execute.side_effect = execute
+        self.mock.scalar.side_effect = scalar
+
+        def add(row: Any) -> None:
+            self.rows[row.__tablename__] = row
+
+        self.mock.add.side_effect = add
+
+        def scalars(statement: Any) -> Any:
+            result = Mock()
+            result.one_or_none.return_value = scalar(statement)
+            return result
+
+        self.mock.scalars.side_effect = scalars
+
+    def enroll(self) -> Any:
+        return GuardedFirstEnrollment(
+            cast(Session, self.mock),
+            self.proof,
+            self.authority,
+            self.permit,
+            clock=lambda: self.now,
+        ).stage(self.capture, tenant_binding_revision=1, retain_until=NOW + timedelta(days=1))
+
+
+def test_first_enrollment_stages_exact_admission_lease_proof_and_journal() -> None:
+    w = World()
+    receipt = w.enroll()
+    assert receipt.stage == EnrollmentStage.STAGED
+    assert [s.table.name for s in w.writes] == [
+        "customer_session_admissions",
+        "customer_session_leases",
+        "customer_session_challenges",
+        "customer_session_operations",
+    ]
+    admission = w.rows["customer_session_admissions"]
+    lease = w.rows["customer_session_leases"]
+    assert lease.admission_id == admission.id == receipt.admission_id
+    assert lease.id == receipt.lease_id == UUID(w.proof.binding.lease_id)
+    assert lease.initial_auth_at == w.proof.authenticated_at
+    assert lease.last_interactive_at == w.now
+    assert lease.recovery_generation == w.permit.generation
+    assert w.rows["customer_session_challenges"].consumed_at == w.now
+    assert w.rows["customer_session_operations"].fingerprint == w.proof.fingerprint
+    assert w.rows["audit_log"].actor_id == w.proof.context.actor_id
+    assert w.rows["audit_log"].action == "customer_session.enrolled"
+    assert "ON CONFLICT" in str(w.writes[0]) and "DO NOTHING" in str(w.writes[0])
+    w.mock.commit.assert_not_called()
+    w.mock.begin.assert_not_called()
+
+
+def test_exact_proof_replay_does_not_recreate_or_touch_session() -> None:
+    w = World()
+    original = w.enroll()
+    writes = len(w.writes)
+    old_activity = w.rows["customer_session_leases"].last_interactive_at
+    w.now += timedelta(seconds=3)
+    replay = w.enroll()
+    assert replay.stage == EnrollmentStage.REPLAY
+    assert replay.lease_id == original.lease_id and replay.admission_id == original.admission_id
+    assert (
+        len(w.writes) == writes
+        and w.rows["customer_session_leases"].last_interactive_at == old_activity
+    )
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("revoked", True),
+        ("deleted_at", NOW),
+        ("auth_generation", 2),
+        ("actor_id", uuid4()),
+        ("latest_full_auth_at", NOW + timedelta(seconds=1)),
+    ],
+)
+def test_retained_admission_never_reset(field: str, value: Any) -> None:
+    w = World()
+    w.enroll()
+    setattr(w.rows["customer_session_admissions"], field, value)
+    writes = len(w.writes)
+    with pytest.raises((ValueError, RuntimeError)):
+        w.enroll()
+    assert len(w.writes) == writes
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "new-lease",
+        "new-proof",
+        "new-nonce",
+        "revoked-lease",
+        "consumed-marker-missing",
+        "changed-caps",
+    ],
+)
+def test_existing_enrollment_cannot_be_bypassed_with_new_identifiers(fault: str) -> None:
+    w = World()
+    w.enroll()
+    writes = len(w.writes)
+    if fault == "new-lease":
+        w.proof = replace(w.proof, binding=replace(w.proof.binding, lease_id=str(uuid4())))
+        w.authority.current.return_value = replace(
+            w.authority.current.return_value, binding=w.proof.binding
+        )
+    elif fault == "new-proof":
+        w.proof = replace(w.proof, proof_id=uuid4())
+    elif fault == "new-nonce":
+        w.proof = replace(w.proof, nonce_digest="b" * 64)
+    elif fault == "revoked-lease":
+        w.rows["customer_session_leases"].revoked = True
+        w.rows["customer_session_leases"].terminal_reason = "revoked"
+    elif fault == "consumed-marker-missing":
+        w.rows["customer_session_challenges"].consumed_at = None
+    else:
+        w.authority.current.return_value = replace(
+            w.authority.current.return_value, limits=(defaults(SessionRole.ADMIN),)
+        )
+    with pytest.raises((ValueError, RuntimeError)):
+        w.enroll()
+    assert len(w.writes) == writes
+
+
+@pytest.mark.parametrize("write_index", range(4))
+def test_proof_expiry_after_each_blocking_write_refuses_publication(write_index: int) -> None:
+    w = World()
+    original = w.mock.execute.side_effect
+
+    def delayed(statement: Any) -> Any:
+        result = original(statement)
+        if len(w.writes) == write_index + 1:
+            w.now = w.proof.valid_until
+        return result
+
+    w.mock.execute.side_effect = delayed
+    with pytest.raises(ValueError, match="expired"):
+        w.enroll()
+    w.mock.commit.assert_not_called()
+    assert len(w.writes) == write_index + 1
+
+
+def test_clock_regression_after_sql_refused() -> None:
+    w = World()
+    original = w.mock.execute.side_effect
+
+    def backwards(statement: Any) -> Any:
+        result = original(statement)
+        w.now -= timedelta(microseconds=1)
+        return result
+
+    w.mock.execute.side_effect = backwards
+    with pytest.raises(RuntimeError, match="clock unavailable"):
+        w.enroll()
+
+
+def test_held_recovery_permit_is_required() -> None:
+    w = World()
+    w.authority.assert_recovery.side_effect = ValueError("different recovery permit")
+    with pytest.raises(ValueError, match="different recovery permit"):
+        w.enroll()
+    w.mock.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"authenticated_at": NOW - timedelta(seconds=1)},
+        {"authenticated_at": NOW + timedelta(microseconds=1)},
+        {"authenticated_at": NOW + timedelta(seconds=2)},
+        {"challenge_started_at": NOW + timedelta(seconds=2)},
+        {"valid_until": NOW + timedelta(seconds=62)},
+        {"nonce_digest": "invalid"},
+        {"proof_id": UUID(int=0)},
+        {"verified_at": NOW.replace(tzinfo=None)},
+    ],
+)
+def test_invalid_or_silent_old_auth_event_refused(changes: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        replace(proof(), **changes)
+
+
+def test_signed_second_precision_challenge_boundary_is_explicit() -> None:
+    candidate = proof()
+    assert candidate.authenticated_at < candidate.challenge_started_at
+    candidate.check_at(candidate.verified_at)
+    with pytest.raises(ValueError):
+        candidate.check_at(candidate.valid_until)
+
+
+@pytest.mark.parametrize("field,value", [("actor_id", "other"), ("action", "other"), ("after", {})])
+def test_replayed_enrollment_requires_matching_security_audit(field: str, value: Any) -> None:
+    w = World()
+    w.enroll()
+    writes = len(w.writes)
+    setattr(w.rows["audit_log"], field, value)
+    with pytest.raises(RuntimeError, match="audit unavailable"):
+        w.enroll()
+    assert len(w.writes) == writes
+
+
+def test_audit_failure_propagates_without_commit() -> None:
+    w = World()
+    w.mock.add.side_effect = RuntimeError("synthetic audit failure")
+    with pytest.raises(RuntimeError, match="synthetic audit failure"):
+        w.enroll()
+    w.mock.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "consumed_at",
+    [NOW - timedelta(seconds=1), NOW + timedelta(seconds=10), NOW + timedelta(seconds=31)],
+)
+def test_replayed_proof_consumption_time_must_be_valid_and_not_future(
+    consumed_at: datetime,
+) -> None:
+    w = World()
+    w.enroll()
+    w.rows["customer_session_challenges"].consumed_at = consumed_at
+    with pytest.raises(RuntimeError):
+        w.enroll()
+
+
+@pytest.mark.parametrize("field,value", [("acr", "9"), ("acr", None), ("email_verified", False)])
+def test_missing_verified_mail_or_known_assurance_refused_before_sql(
+    field: str, value: Any
+) -> None:
+    w = World()
+    w.proof = replace(w.proof, user=replace(w.proof.user, **{field: value}))
+    with pytest.raises(ApiError):
+        w.enroll()
+    w.mock.execute.assert_not_called()
+
+
+def test_customer_admin_enrollment_requires_existing_level_two_assurance() -> None:
+    w = World()
+    w.authority.assert_login_user.return_value = SessionRole.ADMIN
+    w.proof = replace(
+        w.proof, user=replace(w.proof.user, roles=frozenset({SessionRole.ADMIN.value}))
+    )
+    w.authority.current.return_value = replace(
+        w.authority.current.return_value, limits=(defaults(SessionRole.ADMIN),)
+    )
+    with pytest.raises(ApiError):
+        w.enroll()
+    w.mock.execute.assert_not_called()
+    w.proof = replace(w.proof, user=replace(w.proof.user, acr="2"))
+    assert w.enroll().stage == EnrollmentStage.STAGED

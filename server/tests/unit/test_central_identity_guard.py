@@ -214,3 +214,11 @@ def test_central_guard_cannot_be_borrowed_by_another_command_context(fault: str)
     capture = w.capture if fault != "capture" else replace(w.capture, family_id=uuid4())
     with pytest.raises(CentralIdentityUnavailableError, match="scope unavailable"):
         guard.assert_bound(session, context, binding, capture)
+
+
+def test_central_guard_recovery_permit_cannot_be_replaced() -> None:
+    w = World()
+    guard = w.guard()
+    guard.assert_recovery(w.permit)
+    with pytest.raises(CentralIdentityUnavailableError, match="recovery scope"):
+        guard.assert_recovery(replace(w.permit, generation=2))

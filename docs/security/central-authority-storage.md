@@ -297,3 +297,36 @@ preserving the initiating exception. 31executor unit cases now cover these bound
 refusal with zero published business/security changes. Those13include the earlier12,
 not additional coverage. All owned resources removed; minimum sampled available4213.94921875MiB.
 Schema5-case proof remains separate and unchanged. No live request/enrollment is enabled.
+
+## First-login staging checkpoint
+
+`identity/enrollment.py` supplies an INTERNAL trusted-verifier result, not an HTTP/token
+verifier. Its adapter must first validate signature, configured issuer/audience/client,
+PKCE/nonce and active ceremony outside SQL. Proof binds resolved local actor/tenant,
+subject/sid/client, server lease/proof IDs, nonce digest and signed integer-second auth_time.
+It uses the reviewed floor(challenge) precision rule, <=60s verifier-result window, and
+existing require_assurance policy (verified mailbox, known ACR, max_age300; ADMIN2/FDE1).
+The held customer guard requires that exact CurrentUser identity/roles and external recovery
+permit. These are not obtained from a GUC or restored SQL generation.
+
+`identity/repositories/enrollment.py` stages admission, lease, consumed marker, operation
+journal and fixed-shape security audit in the SAME already-guarded root, ordered admission
+->lease->challenge->journal->audit. It uses tenant repositories and exact central captures.
+Unique-admission waits end in a fresh proof/clock check and retained-state reread. No upsert
+resets history. Revoked/old-generation or new proof/lease/nonce cannot silently create a
+replacement; only exact unexpired replay with matching audit returns without activity touch.
+Intentional replacement still needs its separate challenge/generation protocol.
+
+No commit, cookie, initial principal/family provisioning, provider call or route is installed.
+STAGED is not commit acknowledgement. The service owner must retain guards, audit and final
+fence/deadline through commit before browser success; failure requires whole-owner rollback.
+This must eventually run behind the reviewed purpose-specific command boundary, with no
+raw generic DML grant. Creating this Python type is not actor-proof or SQL-routine approval.
+
+39new enrollment unit cases, two recovery-composition and six verified-user guard cases
+bring focused local coverage to434passed4.59s (mocked SQL/verifier, not JWT/Keycloak proof).
+Seven actualPG enrollment cases are PREPARED/collected, NOT EXECUTED while DB's shared test
+window awaits explicit final cleanup handoff. Earlier13joined/5migration/38central cases
+are separate and do not prove this new path. Fullmakecheck, route/refresh/logout, operator
+and replacement/step-up enrollment, every authority writer, private-object gateway, real
+supporting-service acceptance and hosting coldboot/rotation/recovery remain unfinished.
