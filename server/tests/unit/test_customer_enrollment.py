@@ -369,3 +369,15 @@ def test_verified_role_and_source_expiry_changes_alter_proof_identity() -> None:
     other_roles = replace(candidate, user=replace(candidate.user, roles=frozenset({"sbam-admin"})))
     other_expiry = replace(candidate, source_expires_at=NOW + timedelta(minutes=4))
     assert len({candidate.fingerprint, other_roles.fingerprint, other_expiry.fingerprint}) == 3
+
+
+def test_exact_replay_does_not_require_update_privilege_on_marker_or_journal() -> None:
+    w = World()
+    w.enroll()
+    w.reads.clear()
+    w.enroll()
+    queries = {q.get_final_froms()[0].name: q for q in w.reads}
+    assert queries["customer_session_admissions"]._for_update_arg is not None
+    assert queries["customer_session_leases"]._for_update_arg is not None
+    assert queries["customer_session_challenges"]._for_update_arg is None
+    assert queries["customer_session_operations"]._for_update_arg is None

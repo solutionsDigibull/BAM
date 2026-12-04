@@ -114,12 +114,11 @@ class GuardedFirstEnrollment:
         self._last = now
         return now
 
-    def _read(self, query: Select[tuple[T]]) -> T | None:
+    def _read(self, query: Select[tuple[T]], *, lock: bool = True) -> T | None:
         self._check()
         with self._session.no_autoflush:
-            row = self._session.scalar(
-                query.with_for_update().execution_options(populate_existing=True)
-            )
+            selected = query.with_for_update() if lock else query
+            row = self._session.scalar(selected.execution_options(populate_existing=True))
         self._check()
         return row
 
@@ -317,18 +316,22 @@ class GuardedFirstEnrollment:
                 CustomerSessionLease.context_key == self._scope_key,
             )
         )
+        # Admission and lease guards already serialize participating challenge writers.
+        # A consumed marker and immutable journal replay must not require UPDATE rights.
         challenge = self._read(
             self._challenges._scoped(include_deleted=True).where(
                 CustomerSessionChallenge.actor_id == actor,
                 CustomerSessionChallenge.id == proof.proof_id,
                 CustomerSessionChallenge.admission_id == admission.id,
-            )
+            ),
+            lock=False,
         )
         journal_row = self._read(
             self._operations._scoped(include_deleted=True).where(
                 CustomerSessionOperation.actor_id == actor,
                 CustomerSessionOperation.operation_id == proof.operation_id,
-            )
+            ),
+            lock=False,
         )
         if lease is None or challenge is None or journal_row is None:
             raise EnrollmentUnavailableError("retained enrollment proof unavailable")

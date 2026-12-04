@@ -325,8 +325,8 @@ raw generic DML grant. Creating this Python type is not actor-proof or SQL-routi
 
 39new enrollment unit cases, two recovery-composition and six verified-user guard cases
 bring focused local coverage to434passed4.59s (mocked SQL/verifier, not JWT/Keycloak proof).
-Seven actualPG enrollment cases are PREPARED/collected, NOT EXECUTED while DB's shared test
-window awaits explicit final cleanup handoff. Earlier13joined/5migration/38central cases
+The seven actualPG enrollment cases were initially prepared and held until DB's shared
+window cleanup handoff. Their subsequent execution is recorded below. Earlier13joined/5migration/38central cases
 are separate and do not prove this new path. Fullmakecheck, route/refresh/logout, operator
 and replacement/step-up enrollment, every authority writer, private-object gateway, real
 supporting-service acceptance and hosting coldboot/rotation/recovery remain unfinished.
@@ -335,5 +335,28 @@ Enrollment proof additionally requires the verified signed source credential's e
 cannot have valid_until beyond that expiry. The verifier must extract this from verified
 claims, not browser input or an unverified decode. Roles and source expiry are included in
 the versioned proof fingerprint so changed capability evidence cannot replay as the same
-proof. 41enrollment unit cases pass; the prepared seven PG cases still await the DB-owned
-runtime handoff and have NOT been executed. No JWT parsing or source-expiry default is added.
+proof. 41enrollment unit cases originally passed; the later enrollment PG and replay-read
+correction below supersede the earlier runtime-pending state. No JWT parsing or source-expiry default is added.
+
+
+## First enrollment PostgreSQL proof and replay privileges
+
+The first owned run passed4/failed3: exact replay attempted FOR UPDATE on a consumed-proof
+marker while the probe deliberately had SELECT/INSERT but no UPDATE. Complete failure
+records were retained. The implementation now keeps its admission/lease UPDATE guards but
+reads already-consumed marker and append-only journal evidence without a new row lock.
+Participating challenge writers must acquire that same admission parent first; the new
+read mode does not establish all-writer participation or immutable privileges by itself.
+Fixture grants were NOT widened to make replay pass. Marker mutation/consumption remains
+a separate guarded operation, not permitted by this replay path.
+
+Corrected source passes437focused tests4.63s, including42enrollment cases, and all7actual
+PG enrollment cases1.32s with zero skips/errors. Cases exercise staged commit of lineage
+and actual security audit, exact replay without activity touch, retained revoked/new-ID
+refusal, proof expiry after insert with whole-owner rollback, and a previously consumed
+nonce refusing publication under another IdP sid. These use the real enrollment/audit
+code against ownedPG but synthetic verified-login/current-authority fixtures, not live
+JWT/MFA/Keycloak or production purpose-role enforcement. No cookie or route is enabled.
+The container/child were removed; minimum sampled available3928.0546875MiB, no low samples.
+The earlier4/3attempt is not added to final successful coverage. New full reauthentication,
+generation replacement/step-up, global registration and request lifecycle remain unfinished.
