@@ -279,3 +279,21 @@ represented in DB-owner evidence, not additive architecture coverage). fullmakec
 RLS/role enrollment, every authority writer, real business adapters and Next/KC/SMTP/hosted
 recovery remain unaccepted. Production migration, destructive cleanup and deployment are
 not authorized by these local schema tests.
+
+## Root commit ownership hardening
+
+The executor now installs a temporary Session.before_commit guard for its one command.
+Ordinary repository `Session.commit()` calls in business/audit callbacks refuse before
+publication; only the executor's final root commit is permitted. Nested savepoint release
+remains allowed. The exact underlying Connection/root is also pinned, so a low-level root
+replacement reports UNKNOWN rather than an incorrect NO/success. Low-level Connection/
+DBAPI control remains explicitly outside the trusted callback contract; Python callbacks
+are not a sandbox or a replacement for narrowly owned SQL routines and privileges.
+
+Listener setup/removal failures withhold results and retain cleanup uncertainty; the
+listener is removed on normal completion and cancellation. Cancellation rolls back while
+preserving the initiating exception. 31executor unit cases now cover these boundaries;
+387focused tests pass4.00s. Actual PG13cases pass1.52s, including normal callback commit
+refusal with zero published business/security changes. Those13include the earlier12,
+not additional coverage. All owned resources removed; minimum sampled available4213.94921875MiB.
+Schema5-case proof remains separate and unchanged. No live request/enrollment is enabled.

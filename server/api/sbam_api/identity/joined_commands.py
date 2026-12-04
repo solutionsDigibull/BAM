@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from sbam_api.identity.repositories.customer_authority import CustomerAuthorityGuard
@@ -63,6 +64,12 @@ class JoinedCustomerCommand:
         self._session, self._authority, self._reader = session, authority, reader
         self._permit, self._clock, self._audit = permit, clock, audit
         self._root = session.get_transaction()
+        self._connection = session.connection() if self._root is not None else None
+        self._connection_root = (
+            self._connection.get_transaction() if self._connection is not None else None
+        )
+        self._permit_commit = False
+        self._commit_guard_installed = False
         self._used = False
         self._cleanup_complete = True
         self._ownership_lost = False
@@ -87,6 +94,9 @@ class JoinedCustomerCommand:
             or self._session.get_transaction() is not self._root
             or not self._session.in_transaction()
             or not self._session.is_active
+            or self._connection is None
+            or self._connection.closed
+            or self._connection.get_transaction() is not self._connection_root
         ):
             self._ownership_lost = self._root is not None
             raise ValueError("joined command root unavailable")
@@ -120,7 +130,64 @@ class JoinedCustomerCommand:
             )
         return changed, result
 
+    def _before_commit(self, session: Session) -> None:
+        if not self._permit_commit and not session.in_nested_transaction():
+            raise ValueError("joined command owns root commit")
+
     def execute(
+        self,
+        request: Request,
+        business: Callable[[Session], T],
+        *,
+        retain_until: datetime,
+        command_digest: str,
+    ) -> CommandReceipt[T]:
+        if self._used:
+            return self._execute(
+                request, business, retain_until=retain_until, command_digest=command_digest
+            )
+        try:
+            event.listen(self._session, "before_commit", self._before_commit)
+            self._commit_guard_installed = True
+        except Exception:
+            self._used = True
+            self._cleanup_complete = False
+            try:
+                self._session.rollback()
+            except Exception:
+                self._cleanup_complete = False
+            return CommandReceipt(
+                Result(
+                    request.operation_id,
+                    Outcome.UNAVAILABLE,
+                    "security_state_unavailable",
+                    Commit.NO,
+                ),
+                cleanup_complete=False,
+            )
+        try:
+            receipt = self._execute(
+                request, business, retain_until=retain_until, command_digest=command_digest
+            )
+        finally:
+            self._permit_commit = False
+            try:
+                event.remove(self._session, "before_commit", self._before_commit)
+                self._commit_guard_installed = False
+            except Exception:
+                self._cleanup_complete = False
+        if not self._cleanup_complete:
+            return CommandReceipt(
+                replace(
+                    receipt.security,
+                    outcome=Outcome.UNAVAILABLE,
+                    reason="security_state_unavailable",
+                ),
+                cleanup_complete=False,
+            )
+        return receipt
+
+    def _execute(
         self,
         request: Request,
         business: Callable[[Session], T],
@@ -239,7 +306,9 @@ class JoinedCustomerCommand:
                 raise ValueError("joined command final policy changed")
             self._root_check()
             committing = True
+            self._permit_commit = True
             self._session.commit()
+            self._permit_commit = False
             acknowledged = True
             instant = self._now(request)
             if (

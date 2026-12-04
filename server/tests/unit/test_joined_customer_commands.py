@@ -282,7 +282,7 @@ def test_commit_acknowledged_but_expired_receipt_hides_value(
     assert receipt.value is None and len(world.stored()) == 3
 
 
-def test_callback_root_commit_is_reported_uncertain(world: World) -> None:
+def test_callback_session_commit_is_refused_before_publication(world: World) -> None:
     def wrong(session: Session) -> str:
         value = world.body(session)
         session.commit()
@@ -290,10 +290,9 @@ def test_callback_root_commit_is_reported_uncertain(world: World) -> None:
 
     receipt = world.run(wrong)
     assert (
-        receipt.security.outcome == Outcome.UNAVAILABLE
-        and receipt.security.committed == Commit.UNKNOWN
+        receipt.security.outcome == Outcome.UNAVAILABLE and receipt.security.committed == Commit.NO
     )
-    assert receipt.value is None
+    assert receipt.value is None and world.stored() == []
 
 
 def test_executor_is_one_use(world: World) -> None:
@@ -424,3 +423,81 @@ def test_replay_requires_committed_historical_reader_result(world: World) -> Non
     )
     receipt = world.run()
     assert receipt.security.outcome == Outcome.UNAVAILABLE and world.body_calls == 0
+
+
+def test_audit_callback_cannot_commit_business_before_journal(world: World) -> None:
+    def wrong(session: Session, request: Request, result: Result) -> None:
+        world.audit(session, request, result)
+        session.commit()
+
+    world.executor._audit = wrong
+    receipt = world.run()
+    assert receipt.security.outcome == Outcome.UNAVAILABLE
+    assert receipt.security.committed == Commit.NO and world.stored() == []
+
+
+def test_temporary_commit_guard_removed_after_command(world: World) -> None:
+    from sqlalchemy import event
+
+    assert world.run().security.committed == Commit.YES
+    assert not event.contains(world.session, "before_commit", world.executor._before_commit)
+    world.session.connection().exec_driver_sql("BEGIN")
+    world.session.commit()  # The caller/provider is not permanently patched.
+
+
+def test_underlying_connection_commit_is_detected_as_unknown(world: World) -> None:
+    def unsupported(session: Session) -> str:
+        value = world.body(session)
+        session.connection().commit()  # Explicitly outside supported callback contract.
+        return value
+
+    from sqlalchemy.exc import SAWarning
+
+    with pytest.warns(SAWarning, match="deassociated"):
+        receipt = world.run(unsupported)
+    assert receipt.security.outcome == Outcome.UNAVAILABLE
+    assert receipt.security.committed == Commit.UNKNOWN and receipt.value is None
+
+
+def test_commit_guard_install_failure_is_redacted_and_reports_uncertainty(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "sbam_api.identity.joined_commands.event.listen",
+        Mock(side_effect=RuntimeError("private-listener-error")),
+    )
+    receipt = world.run()
+    assert receipt.security.outcome == Outcome.UNAVAILABLE and receipt.cleanup_complete is False
+    assert "private" not in repr(receipt) and world.body_calls == 0
+
+
+def test_commit_guard_remove_failure_withholds_acknowledged_result(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import event
+
+    remove = event.remove
+    monkeypatch.setattr(
+        "sbam_api.identity.joined_commands.event.remove",
+        Mock(side_effect=RuntimeError("private-detach-error")),
+    )
+    receipt = world.run()
+    assert receipt.security.outcome == Outcome.UNAVAILABLE and receipt.cleanup_complete is False
+    assert receipt.security.committed == Commit.YES and receipt.value is None
+    # Test owns this exact callback; undo only its synthetic teardown fault.
+    remove(world.session, "before_commit", world.executor._before_commit)
+
+
+def test_keyboard_cancellation_rolls_back_and_preserves_exception(world: World) -> None:
+    from sqlalchemy import event
+
+    cancelled = KeyboardInterrupt()
+
+    def interrupted(session: Session) -> str:
+        world.body(session)
+        raise cancelled
+
+    with pytest.raises(KeyboardInterrupt) as caught:
+        world.run(interrupted)
+    assert caught.value is cancelled and world.stored() == []
+    assert not event.contains(world.session, "before_commit", world.executor._before_commit)

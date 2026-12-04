@@ -522,3 +522,34 @@ def test_joined_pg_replay_does_not_repeat_committed_effects(
         "audit",
         "business",
     ]
+
+
+def test_joined_pg_callback_session_commit_is_refused_before_publication(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    enrolled: tuple[CustomerContext, Binding, dict[str, Any]],
+    loaded: tuple[Session, GuardedSessionReader, SessionSnapshot, Journal],
+    joined_effects: Table,
+) -> None:
+    from sbam_api.identity.session_transactions import Commit
+
+    now = [NOW + timedelta(seconds=1)]
+
+    def wrong(session: Session) -> None:
+        session.execute(
+            insert(joined_effects).values(
+                id=uuid4(), tenant_id=UUID(enrolled[0].tenant_id), kind="business"
+            )
+        )
+        session.commit()
+
+    receipt = _joined(loaded, joined_effects, now=now).execute(
+        Request("request", enrolled[0], enrolled[1]),
+        wrong,
+        retain_until=NOW + timedelta(days=1),
+        command_digest="b" * 64,
+    )
+    assert (
+        receipt.security.outcome == Outcome.UNAVAILABLE and receipt.security.committed == Commit.NO
+    )
+    assert _observed(database[0], enrolled[2]) == (1, 0)
+    assert _effects(database[0], joined_effects, enrolled[0].tenant_id) == []
