@@ -35,9 +35,7 @@ from functools import lru_cache
 from typing import Any, Protocol
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
-from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
-from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_api.storage.factory import make_backend
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import (
@@ -62,6 +60,7 @@ from sbam_workers.ingest.guard import require_clean
 from sbam_workers.ingest.loaders import Heartbeat, Parsed, ParseError, no_heartbeat
 from sbam_workers.ingest.parsing import (
     NOT_PARSEABLE,
+    AuditNote,
     ParseDeps,
     ParseFailure,
     _fail,
@@ -352,11 +351,12 @@ def _finish(
     pages: Sequence[Page],
     *,
     code: ErrorCode = ErrorCode.EMPTY,
+    note: AuditNote | None = None,
 ) -> ParseOutcome:
     parsed, has_text = ocr_parsed(deps, waiting.json_key, waiting.report, pages)
     if not has_text:  # no page has any text: nothing was read
         return _fail(deps.parse, ctx, inp, code, parsed.report)
-    return store_and_finish(deps.parse, ctx, inp, waiting.loader_id, parsed)
+    return store_and_finish(deps.parse, ctx, inp, waiting.loader_id, parsed, note=note)
 
 
 def mark_failed(deps: OcrDeps, failure: ParseFailure) -> ParseOutcome:
@@ -371,21 +371,10 @@ def mark_failed(deps: OcrDeps, failure: ParseFailure) -> ParseOutcome:
     pages = [
         Page(n, warning=f"page {n}: {failure.code.value}") for n in waiting.report.ocr_needed_pages
     ]
-    outcome = _finish(deps, ctx, inp, waiting, pages, code=failure.code)
-    if outcome.parsed:  # some pages have text: the document goes on, and the gap is on record
-        with deps.sessions() as session:
-            record(
-                session,
-                tenant_id=inp.tenant_id,
-                actor_id=SYSTEM_ACTOR_ID,
-                action="DOCUMENT_OCR_UNAVAILABLE",
-                entity_type="document_version",
-                entity_id=str(inp.ref_id),
-                correlation_id=inp.correlation_id,
-                after={"code": failure.code.value, "pages": len(pages)},
-            )
-            session.commit()
-    return outcome
+    # When some pages have text the document goes on, and the gap is on record: in the commit
+    # that finishes the version (DF-15), so a crash cannot leave it PARSED without the row.
+    note = AuditNote("DOCUMENT_OCR_UNAVAILABLE", {"code": failure.code.value, "pages": len(pages)})
+    return _finish(deps, ctx, inp, waiting, pages, code=failure.code, note=note)
 
 
 @lru_cache(maxsize=1)

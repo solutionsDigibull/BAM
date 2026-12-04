@@ -26,11 +26,13 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
-from sbam_api.core.ids import uuid7
 from sbam_api.ingest.repository import (
+    SYSTEM_RUN_KEY,
     derived_key_referenced,
     derived_scopes,
     referenced_derived_keys,
+    system_run_id,
+    system_run_recorded,
 )
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_api.storage.base import Kind, ListableStorage, StorageUnavailable
@@ -78,14 +80,19 @@ def sweep_derived_files(
                     break
         except StorageUnavailable:
             result.failed += 1
-    if result.deleted or result.failed:
+    run_id = system_run_id(correlation_id)
+    # DF-15: one row per run, so an activity retry after the commit does not write a second one.
+    if (result.deleted or result.failed) and not system_run_recorded(
+        session, "derived_sweep", run_id
+    ):
         record(
             session,
             tenant_id=None,  # a system run covers every tenant
             actor_id=SYSTEM_ACTOR_ID,
             action="DERIVED_FILES_SWEPT",
             entity_type="derived_sweep",
-            entity_id=str(uuid7()),
+            entity_id=run_id,
+            idempotency_key=SYSTEM_RUN_KEY,
             after=result.model_dump(),
             correlation_id=correlation_id,
         )

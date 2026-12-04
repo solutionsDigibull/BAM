@@ -27,7 +27,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import BinaryIO, cast
+from typing import Any, BinaryIO, cast
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
 from pydantic import BaseModel
@@ -137,6 +137,15 @@ def parse_version(deps: ParseDeps, inp: StageRef, beat: Heartbeat = no_heartbeat
     return store_and_finish(deps, ctx, inp, loader_id, parsed, beat)
 
 
+@dataclass(frozen=True)
+class AuditNote:
+    """One more audit row written in the same commit that finishes the version (DF-15): a crash
+    can then never leave the version PARSED without it."""
+
+    action: str
+    after: dict[str, Any]
+
+
 def store_and_finish(
     deps: ParseDeps,
     ctx: TenantContext,
@@ -144,6 +153,7 @@ def store_and_finish(
     loader_id: str,
     parsed: Parsed,
     beat: Heartbeat = no_heartbeat,
+    note: AuditNote | None = None,
 ) -> ParseOutcome:
     """Write `doc.md` and `doc.json`, then finish the version: PARSED, or (when `parsed.report`
     lists pages for OCR, E4.8) still PARSING with the derivatives and the report kept for the OCR
@@ -168,7 +178,7 @@ def store_and_finish(
         and not parsed.report.ocr_pages + parsed.report.unreadable_pages
     ):
         return _pending_ocr(deps, ctx, inp, parsed, md.storage_key, js.storage_key)
-    return _complete(deps, ctx, inp, parsed, blocks, md.storage_key, js.storage_key)
+    return _complete(deps, ctx, inp, parsed, blocks, md.storage_key, js.storage_key, note)
 
 
 def _pending_ocr(
@@ -198,6 +208,7 @@ def _complete(
     blocks: int,
     md_key: str,
     json_key: str,
+    note: AuditNote | None = None,
 ) -> ParseOutcome:
     report = parsed.report.model_copy(update={"tables": len(parsed.tables)})
     with deps.sessions() as session:
@@ -230,6 +241,17 @@ def _complete(
                 "warnings": len(report.warnings),
             },
         )
+        if note is not None:
+            record(
+                session,
+                tenant_id=inp.tenant_id,
+                actor_id=SYSTEM_ACTOR_ID,
+                action=note.action,
+                entity_type="document_version",
+                entity_id=str(version.id),
+                correlation_id=inp.correlation_id,
+                after=note.after,
+            )
         session.commit()
         outcome = _outcome(version)
     _drop_superseded(deps, ctx, version.id, [k for k in superseded if k])
