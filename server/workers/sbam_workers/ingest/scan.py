@@ -186,6 +186,11 @@ def mark_failed(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
         version = _load(session, ctx, inp.ref_id)
         if version.scan_status in (ScanStatus.CLEAN.value, ScanStatus.INFECTED.value):
             return _outcome(version)
+        # DF-15: a retry after this activity already committed finds the version SCAN_FAILED: the
+        # same answer. The state, not scan_status: an FDE retry moves it back to SCANNING while
+        # scan_status still says SCAN_FAILED, and that new run must still be marked.
+        if version.state == S.SCAN_FAILED.value:
+            return _outcome(version)
         if version.state not in (S.UPLOADED.value, S.SCANNING.value):
             raise ApplicationError(
                 f"cannot mark a version in state {version.state} as unscanned",
