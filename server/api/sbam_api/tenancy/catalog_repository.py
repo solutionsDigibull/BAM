@@ -28,7 +28,8 @@ _QUERIES = {
         FROM pg_catalog.pg_database d JOIN pg_catalog.pg_roles r ON r.oid=d.datdba
         ORDER BY d.datname""",
     "roles": """SELECT r.oid,r.rolname,r.rolsuper,r.rolinherit,r.rolcreaterole,
-        r.rolcreatedb,r.rolcanlogin,r.rolreplication,r.rolbypassrls,r.rolconnlimit,r.rolvaliduntil,
+        r.rolcreatedb,r.rolcanlogin,r.rolreplication,r.rolbypassrls,r.rolconnlimit,
+        r.rolvaliduntil::text AS rolvaliduntil,
         ARRAY(SELECT x FROM unnest(r.rolconfig) x WHERE x LIKE 'search_path=%') AS search_path
         FROM pg_catalog.pg_roles r ORDER BY r.rolname""",
     "memberships": """SELECT roleid,member,grantor,admin_option,inherit_option,set_option

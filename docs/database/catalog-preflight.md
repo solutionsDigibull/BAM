@@ -34,3 +34,7 @@ implementation, financial or production approval. PostgreSQL16 is the tested cat
 A failed query is a failure requiring the whole error and scope to be retained, not an empty
 inventory or permission to retry under somebody else's credentials. No live SQL is run by
 this document or importing the module.
+
+Password-validity metadata is exported as PostgreSQL text, preserving `infinity` without
+Python datetime overflow. It is not interpreted as the mapping expiry, app session lifetime
+or proof that an existing backend was disconnected.

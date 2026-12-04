@@ -47,3 +47,20 @@ def test_catalog_pg03_existing_caller_transaction_is_not_modified(world: World) 
             collect_catalog(conn)
         assert conn.in_transaction()
         assert conn.exec_driver_sql("SELECT txid_current()").scalar_one() == before
+
+
+def test_catalog_pg04_unbounded_password_expiry_is_metadata_not_datetime_overflow(
+    world: World,
+) -> None:
+    from psycopg import sql
+
+    with world.engine.begin() as conn:
+        conn.exec_driver_sql(
+            sql.SQL("ALTER ROLE {} VALID UNTIL 'infinity'")
+            .format(sql.Identifier(world.a.login))
+            .as_string()
+        )
+    with world.engine.connect() as conn:
+        report = collect_catalog(conn).decode()
+    role = next(row for row in report["roles"] if row["rolname"] == world.a.login)
+    assert role["rolvaliduntil"] == "infinity"
