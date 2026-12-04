@@ -23,6 +23,7 @@ from sbam_api.identity.session_models import (
 )
 from sbam_api.identity.session_policy import Binding, SessionRole, defaults
 from sbam_api.identity.session_transactions import CurrentAuthority, CustomerContext, RecoveryPermit
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 NOW = datetime(2026, 12, 4, tzinfo=UTC)
@@ -381,3 +382,138 @@ def test_exact_replay_does_not_require_update_privilege_on_marker_or_journal() -
     assert queries["customer_session_leases"]._for_update_arg is not None
     assert queries["customer_session_challenges"]._for_update_arg is None
     assert queries["customer_session_operations"]._for_update_arg is None
+
+
+# Replacement reuses the same mocked SQL/audit world; actual PG coverage is separate.
+def _replacement_world() -> tuple[World, Any, Any]:
+    from sbam_api.identity.repositories.reauthentication import ReplacementTarget
+
+    w = World()
+    first = w.enroll()
+    old = w.rows["customer_session_leases"]
+    target = ReplacementTarget(first.admission_id, first.lease_id, 1, 1)
+    w.proof = replace(
+        w.proof,
+        binding=replace(w.proof.binding, lease_id=str(uuid4())),
+        proof_id=uuid4(),
+        nonce_digest="b" * 64,
+        authenticated_at=NOW + timedelta(seconds=10),
+        challenge_started_at=NOW + timedelta(seconds=9),
+        verified_at=NOW + timedelta(seconds=11),
+        valid_until=NOW + timedelta(seconds=39),
+        user=replace(w.proof.user, auth_time=int((NOW + timedelta(seconds=10)).timestamp())),
+    )
+    w.now = NOW + timedelta(seconds=12)
+    w.authority.current.return_value = replace(
+        w.authority.current.return_value, binding=w.proof.binding
+    )
+    original_execute = w.mock.execute.side_effect
+
+    def execute(statement: Any) -> Any:
+        if statement.is_update:
+            w.writes.append(statement)
+            row = w.rows[statement.table.name]
+            for key, value in statement.compile().params.items():
+                if key in statement.table.columns:
+                    setattr(row, key, value)
+            result = Mock(spec=CursorResult)
+            result.rowcount = 1
+            return result
+        return original_execute(statement)
+
+    w.mock.execute.side_effect = execute
+    original_scalars = w.mock.scalars.side_effect
+    w.mock.scalars.side_effect = lambda statement: (
+        [old]
+        if statement.get_final_froms()[0].name == "customer_session_leases"
+        else original_scalars(statement)
+    )
+    return w, target, old
+
+
+def _replace_session(w: World, target: Any) -> Any:
+    from sbam_api.identity.repositories.reauthentication import GuardedReauthentication
+
+    return GuardedReauthentication(
+        cast(Session, w.mock),
+        w.proof,
+        w.authority,
+        w.permit,
+        clock=lambda: w.now,
+    ).stage(target, w.capture, tenant_binding_revision=1, retain_until=NOW + timedelta(days=1))
+
+
+def test_full_reauthentication_advances_once_without_rewriting_old_lease() -> None:
+    w, target, old = _replacement_world()
+    previous = dict(old.__dict__)
+    result = _replace_session(w, target)
+    assert result.stage == EnrollmentStage.STAGED
+    assert w.rows["customer_session_admissions"].auth_generation == 2
+    assert w.rows["customer_session_leases"].auth_generation == 2
+    assert old.__dict__ == previous
+    assert w.rows["customer_session_challenges"].prior_generation == 1
+    assert w.rows["audit_log"].action == "customer_session.reauthenticated"
+    w.mock.commit.assert_not_called()
+    w.mock.begin.assert_not_called()
+    count = len(w.writes)
+    replay = _replace_session(w, target)
+    assert replay.stage == EnrollmentStage.REPLAY and replay.lease_id == result.lease_id
+    assert len(w.writes) == count
+
+
+@pytest.mark.parametrize(
+    "fault", ["generation", "revision", "lease", "identity", "stepup", "clock", "bound"]
+)
+def test_reauthentication_rejects_stale_target_or_nonadvancing_proof(fault: str) -> None:
+    w, target, old = _replacement_world()
+    if fault == "generation":
+        target = replace(target, generation=3)
+    elif fault == "revision":
+        target = replace(target, revision=3)
+    elif fault == "lease":
+        target = replace(target, previous_lease_id=uuid4())
+    elif fault == "identity":
+        w.capture = replace(w.capture, principal_id=uuid4())
+    elif fault == "clock":
+        old.observed_at = w.now + timedelta(seconds=1)
+    elif fault == "stepup":
+        old.step_up_at = w.proof.authenticated_at
+        old.observed_at = old.step_up_at
+    else:
+        w.mock.scalars.side_effect = lambda statement: [old] * 65
+    count = len(w.writes)
+    with pytest.raises((ValueError, RuntimeError)):
+        _replace_session(w, target)
+    assert len(w.writes) == count
+
+
+def test_reauthentication_refreshes_captured_epochs_but_preserves_identity() -> None:
+    w, target, old = _replacement_world()
+    admission = w.rows["customer_session_admissions"]
+    original_ids = (admission.principal_id, admission.issuer_id, admission.family_id)
+    w.capture = replace(w.capture, principal_epoch=2, family_generation=2)
+    admission.revoked, admission.terminal_reason = True, "revoked"
+    _replace_session(w, target)
+    assert admission.principal_security_epoch == 2 and admission.family_generation == 2
+    assert not admission.revoked and admission.terminal_reason is None
+    assert (admission.principal_id, admission.issuer_id, admission.family_id) == original_ids
+    assert old.auth_generation == 1
+
+
+@pytest.mark.parametrize(
+    "field,value", [("generation", True), ("revision", 0), ("admission_id", UUID(int=0))]
+)
+def test_reauthentication_target_requires_exact_positive_identity(field: str, value: Any) -> None:
+    from sbam_api.identity.repositories.reauthentication import ReplacementTarget
+
+    target = ReplacementTarget(uuid4(), uuid4(), 1, 1)
+    with pytest.raises(ValueError):
+        replace(target, **{field: value})
+
+
+def test_enrollment_replay_refuses_stored_observed_clock_regression() -> None:
+    w = World()
+    w.enroll()
+    w.rows["customer_session_leases"].observed_at = w.now + timedelta(seconds=1)
+    with pytest.raises(RuntimeError):
+        w.enroll()

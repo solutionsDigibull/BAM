@@ -25,7 +25,7 @@ from sbam_api.identity.session_models import (
     CustomerSessionLease,
     CustomerSessionOperation,
 )
-from sbam_api.identity.session_policy import Activity, evaluate, strictest
+from sbam_api.identity.session_policy import Activity, Limits, evaluate, strictest
 from sbam_api.identity.session_sql import decode_journal, decode_snapshot
 from sbam_api.identity.session_transactions import Outcome, RecoveryPermit
 
@@ -52,7 +52,7 @@ class _Operations(TenantScopedRepository[CustomerSessionOperation]):
     model = CustomerSessionOperation
 
 
-class GuardedFirstEnrollment:
+class _GuardedEnrollment:
     def __init__(
         self,
         session: Session,
@@ -122,6 +122,213 @@ class GuardedFirstEnrollment:
         self._check()
         return row
 
+    def _stage_lineage(
+        self,
+        admission: CustomerAdmission,
+        *,
+        now: datetime,
+        limits: Limits,
+        retain_until: datetime,
+        prior_generation: int,
+        operation_id: str,
+        fingerprint: str,
+        action: str,
+    ) -> EnrollmentReceipt:
+        proof, session = self._proof, self._session
+        tenant, actor = UUID(proof.context.tenant_id), UUID(proof.context.actor_id)
+        lease_id = UUID(proof.binding.lease_id)
+        expiry = min(proof.authenticated_at + limits.absolute, now + limits.idle)
+        session.execute(
+            insert(CustomerSessionLease).values(
+                id=lease_id,
+                tenant_id=tenant,
+                actor_id=actor,
+                admission_id=admission.id,
+                project_id=UUID(proof.context.project_id) if proof.context.project_id else None,
+                context_key=self._scope_key,
+                client_id=proof.binding.client_id,
+                auth_generation=admission.auth_generation,
+                grant_epoch=proof.binding.grant_version,
+                deployment_id=self._permit.deployment_id,
+                recovery_generation=self._permit.generation,
+                initial_auth_at=proof.authenticated_at,
+                last_interactive_at=now,
+                observed_at=now,
+                idle_seconds=int(limits.idle.total_seconds()),
+                absolute_seconds=int(limits.absolute.total_seconds()),
+                token_seconds=int(limits.token.total_seconds()),
+                step_up_seconds=int(limits.step_up.total_seconds()),
+                revoked=False,
+                row_version=1,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        self._check()
+        session.execute(
+            insert(CustomerSessionChallenge).values(
+                id=proof.proof_id,
+                tenant_id=tenant,
+                actor_id=actor,
+                admission_id=admission.id,
+                prior_generation=prior_generation,
+                client_id=proof.binding.client_id,
+                context_key=self._scope_key,
+                nonce_digest=proof.nonce_digest,
+                started_at=proof.challenge_started_at,
+                expires_at=proof.valid_until,
+                consumed_at=now,
+                deny_until=retain_until,
+                row_version=1,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        self._check()
+        session.execute(
+            insert(CustomerSessionOperation).values(
+                tenant_id=tenant,
+                actor_id=actor,
+                operation_id=operation_id,
+                fingerprint=fingerprint,
+                context_key=self._scope_key,
+                result_outcome="allow",
+                result_reason="allowed",
+                result_revision=1,
+                result_expires_at=expiry,
+                result_idle_seconds=int(limits.idle.total_seconds()),
+                result_absolute_seconds=int(limits.absolute.total_seconds()),
+                result_token_seconds=int(limits.token.total_seconds()),
+                result_step_up_seconds=int(limits.step_up.total_seconds()),
+                deny_until=retain_until,
+                row_version=1,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        self._check()
+        audit_repository.record(
+            session,
+            tenant_id=tenant,
+            actor_id=proof.context.actor_id,
+            action=action,
+            entity_type="customer_session",
+            entity_id=str(lease_id),
+            correlation_id=str(proof.proof_id),
+            idempotency_key=operation_id,
+            after={
+                "admission_id": str(admission.id),
+                "auth_generation": admission.auth_generation,
+                "client_id": proof.binding.client_id,
+            },
+        )
+        if self._check() >= expiry:
+            raise EnrollmentUnavailableError("enrollment lease expired before publication")
+        return EnrollmentReceipt(EnrollmentStage.STAGED, admission.id, lease_id, expiry)
+
+    def _replay(
+        self,
+        admission: CustomerAdmission,
+        *,
+        operation_id: str | None = None,
+        fingerprint: str | None = None,
+        prior_generation: int | None = None,
+        action: str = "customer_session.enrolled",
+    ) -> EnrollmentReceipt:
+        proof = self._proof
+        operation_id = operation_id or proof.operation_id
+        fingerprint = fingerprint or proof.fingerprint
+        prior_generation = (
+            admission.auth_generation if prior_generation is None else prior_generation
+        )
+        actor = UUID(proof.context.actor_id)
+        lease = self._read(
+            self._leases._scoped(include_deleted=True).where(
+                CustomerSessionLease.actor_id == actor,
+                CustomerSessionLease.admission_id == admission.id,
+                CustomerSessionLease.auth_generation == admission.auth_generation,
+                CustomerSessionLease.client_id == proof.binding.client_id,
+                CustomerSessionLease.context_key == self._scope_key,
+            )
+        )
+        # Admission and lease guards already serialize participating challenge writers.
+        # A consumed marker and immutable journal replay must not require UPDATE rights.
+        challenge = self._read(
+            self._challenges._scoped(include_deleted=True).where(
+                CustomerSessionChallenge.actor_id == actor,
+                CustomerSessionChallenge.id == proof.proof_id,
+                CustomerSessionChallenge.admission_id == admission.id,
+            ),
+            lock=False,
+        )
+        journal_row = self._read(
+            self._operations._scoped(include_deleted=True).where(
+                CustomerSessionOperation.actor_id == actor,
+                CustomerSessionOperation.operation_id == operation_id,
+            ),
+            lock=False,
+        )
+        if lease is None or challenge is None or journal_row is None:
+            raise EnrollmentUnavailableError("retained enrollment proof unavailable")
+        journal = decode_journal(journal_row, proof.context, operation_id)
+        state = decode_snapshot(admission, lease, proof.context)
+        current = self._authority.current()
+        observed = self._check()
+        decision = evaluate(
+            state.lease,
+            current_binding=current.binding,
+            current_limits=current.limits,
+            now=observed,
+            activity=Activity.BACKGROUND,
+        )
+        if (
+            journal.fingerprint != fingerprint
+            or journal.result.reason != "allowed"
+            or journal.result.outcome != Outcome.REPLAY
+            or observed < state.observed_at
+            or state.lease.binding != proof.binding
+            or decision.denial is not None
+            or decision.effective_limits != state.lease.limits
+            or challenge.id != proof.proof_id
+            or challenge.deleted_at is not None
+            or challenge.consumed_at is None
+            or challenge.consumed_at < challenge.started_at
+            or challenge.consumed_at >= challenge.expires_at
+            or challenge.consumed_at > observed
+            or challenge.nonce_digest != proof.nonce_digest
+            or challenge.client_id != proof.binding.client_id
+            or challenge.context_key != self._scope_key
+            or challenge.prior_generation != prior_generation
+            or challenge.started_at != proof.challenge_started_at
+            or challenge.expires_at != proof.valid_until
+        ):
+            raise EnrollmentUnavailableError("retained enrollment cannot be reset")
+        audit = audit_repository.find_by_key(
+            self._session,
+            UUID(proof.context.tenant_id),
+            "customer_session",
+            str(lease.id),
+            operation_id,
+        )
+        self._check()
+        if audit is None or (
+            audit.actor_id != proof.context.actor_id
+            or audit.action != action
+            or audit.correlation_id != str(proof.proof_id)
+            or audit.after
+            != {
+                "admission_id": str(admission.id),
+                "auth_generation": admission.auth_generation,
+                "client_id": proof.binding.client_id,
+            }
+        ):
+            raise EnrollmentUnavailableError("retained enrollment audit unavailable")
+        return EnrollmentReceipt(
+            EnrollmentStage.REPLAY, admission.id, lease.id, decision.expires_at
+        )
+
+
+class GuardedFirstEnrollment(_GuardedEnrollment):
     def stage(
         self, capture: CentralCapture, *, tenant_binding_revision: int, retain_until: datetime
     ) -> EnrollmentReceipt:
@@ -214,179 +421,13 @@ class GuardedFirstEnrollment:
             )
         if inserted is None:
             return self._replay(admission)
-        lease_id = UUID(proof.binding.lease_id)
-        expiry = min(proof.authenticated_at + limits.absolute, now + limits.idle)
-        session.execute(
-            insert(CustomerSessionLease).values(
-                id=lease_id,
-                tenant_id=tenant,
-                actor_id=actor,
-                admission_id=admission.id,
-                project_id=UUID(proof.context.project_id) if proof.context.project_id else None,
-                context_key=self._scope_key,
-                client_id=proof.binding.client_id,
-                auth_generation=1,
-                grant_epoch=proof.binding.grant_version,
-                deployment_id=self._permit.deployment_id,
-                recovery_generation=self._permit.generation,
-                initial_auth_at=proof.authenticated_at,
-                last_interactive_at=now,
-                observed_at=now,
-                idle_seconds=int(limits.idle.total_seconds()),
-                absolute_seconds=int(limits.absolute.total_seconds()),
-                token_seconds=int(limits.token.total_seconds()),
-                step_up_seconds=int(limits.step_up.total_seconds()),
-                revoked=False,
-                row_version=1,
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        self._check()
-        session.execute(
-            insert(CustomerSessionChallenge).values(
-                id=proof.proof_id,
-                tenant_id=tenant,
-                actor_id=actor,
-                admission_id=admission.id,
-                prior_generation=1,
-                client_id=proof.binding.client_id,
-                context_key=self._scope_key,
-                nonce_digest=proof.nonce_digest,
-                started_at=proof.challenge_started_at,
-                expires_at=proof.valid_until,
-                consumed_at=now,
-                deny_until=retain_until,
-                row_version=1,
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        self._check()
-        session.execute(
-            insert(CustomerSessionOperation).values(
-                tenant_id=tenant,
-                actor_id=actor,
-                operation_id=proof.operation_id,
-                fingerprint=proof.fingerprint,
-                context_key=self._scope_key,
-                result_outcome="allow",
-                result_reason="allowed",
-                result_revision=1,
-                result_expires_at=expiry,
-                result_idle_seconds=int(limits.idle.total_seconds()),
-                result_absolute_seconds=int(limits.absolute.total_seconds()),
-                result_token_seconds=int(limits.token.total_seconds()),
-                result_step_up_seconds=int(limits.step_up.total_seconds()),
-                deny_until=retain_until,
-                row_version=1,
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        self._check()
-        audit_repository.record(
-            session,
-            tenant_id=tenant,
-            actor_id=proof.context.actor_id,
+        return self._stage_lineage(
+            admission,
+            now=now,
+            limits=limits,
+            retain_until=retain_until,
+            prior_generation=1,
+            operation_id=proof.operation_id,
+            fingerprint=proof.fingerprint,
             action="customer_session.enrolled",
-            entity_type="customer_session",
-            entity_id=str(lease_id),
-            correlation_id=str(proof.proof_id),
-            idempotency_key=proof.operation_id,
-            after={
-                "admission_id": str(admission.id),
-                "auth_generation": 1,
-                "client_id": proof.binding.client_id,
-            },
-        )
-        if self._check() >= expiry:
-            raise EnrollmentUnavailableError("enrollment lease expired before publication")
-        return EnrollmentReceipt(EnrollmentStage.STAGED, admission.id, lease_id, expiry)
-
-    def _replay(self, admission: CustomerAdmission) -> EnrollmentReceipt:
-        proof = self._proof
-        actor = UUID(proof.context.actor_id)
-        lease = self._read(
-            self._leases._scoped(include_deleted=True).where(
-                CustomerSessionLease.actor_id == actor,
-                CustomerSessionLease.admission_id == admission.id,
-                CustomerSessionLease.auth_generation == admission.auth_generation,
-                CustomerSessionLease.client_id == proof.binding.client_id,
-                CustomerSessionLease.context_key == self._scope_key,
-            )
-        )
-        # Admission and lease guards already serialize participating challenge writers.
-        # A consumed marker and immutable journal replay must not require UPDATE rights.
-        challenge = self._read(
-            self._challenges._scoped(include_deleted=True).where(
-                CustomerSessionChallenge.actor_id == actor,
-                CustomerSessionChallenge.id == proof.proof_id,
-                CustomerSessionChallenge.admission_id == admission.id,
-            ),
-            lock=False,
-        )
-        journal_row = self._read(
-            self._operations._scoped(include_deleted=True).where(
-                CustomerSessionOperation.actor_id == actor,
-                CustomerSessionOperation.operation_id == proof.operation_id,
-            ),
-            lock=False,
-        )
-        if lease is None or challenge is None or journal_row is None:
-            raise EnrollmentUnavailableError("retained enrollment proof unavailable")
-        journal = decode_journal(journal_row, proof.context, proof.operation_id)
-        state = decode_snapshot(admission, lease, proof.context)
-        current = self._authority.current()
-        observed = self._check()
-        decision = evaluate(
-            state.lease,
-            current_binding=current.binding,
-            current_limits=current.limits,
-            now=observed,
-            activity=Activity.BACKGROUND,
-        )
-        if (
-            journal.fingerprint != proof.fingerprint
-            or journal.result.reason != "allowed"
-            or journal.result.outcome != Outcome.REPLAY
-            or state.lease.binding != proof.binding
-            or decision.denial is not None
-            or decision.effective_limits != state.lease.limits
-            or challenge.id != proof.proof_id
-            or challenge.deleted_at is not None
-            or challenge.consumed_at is None
-            or challenge.consumed_at < challenge.started_at
-            or challenge.consumed_at >= challenge.expires_at
-            or challenge.consumed_at > observed
-            or challenge.nonce_digest != proof.nonce_digest
-            or challenge.client_id != proof.binding.client_id
-            or challenge.context_key != self._scope_key
-            or challenge.prior_generation != admission.auth_generation
-            or challenge.started_at != proof.challenge_started_at
-            or challenge.expires_at != proof.valid_until
-        ):
-            raise EnrollmentUnavailableError("retained enrollment cannot be reset")
-        audit = audit_repository.find_by_key(
-            self._session,
-            UUID(proof.context.tenant_id),
-            "customer_session",
-            str(lease.id),
-            proof.operation_id,
-        )
-        self._check()
-        if audit is None or (
-            audit.actor_id != proof.context.actor_id
-            or audit.action != "customer_session.enrolled"
-            or audit.correlation_id != str(proof.proof_id)
-            or audit.after
-            != {
-                "admission_id": str(admission.id),
-                "auth_generation": 1,
-                "client_id": proof.binding.client_id,
-            }
-        ):
-            raise EnrollmentUnavailableError("retained enrollment audit unavailable")
-        return EnrollmentReceipt(
-            EnrollmentStage.REPLAY, admission.id, lease.id, decision.expires_at
         )

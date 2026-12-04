@@ -350,3 +350,186 @@ def test_enrollment_pg_consumed_nonce_cannot_publish_another_sid(
         _stage(session, (proof, capture, evidence[2]))
     session.rollback()
     assert _counts(database[0], proof) == [1, 1, 1, 1]
+
+
+def _reauth_evidence(
+    original: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+) -> tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit]:
+    proof, capture, permit = original
+    return (
+        replace(
+            proof,
+            binding=replace(proof.binding, lease_id=str(uuid4())),
+            proof_id=uuid4(),
+            nonce_digest="b" * 64,
+            authenticated_at=NOW + timedelta(seconds=10),
+            challenge_started_at=NOW + timedelta(seconds=9),
+            verified_at=NOW + timedelta(seconds=11),
+            valid_until=NOW + timedelta(seconds=39),
+            user=replace(proof.user, auth_time=int((NOW + timedelta(seconds=10)).timestamp())),
+        ),
+        capture,
+        permit,
+    )
+
+
+def _replace_stage(
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    admission_id: UUID,
+    previous_lease_id: UUID,
+    *,
+    revision: int = 1,
+    clock: list[Any] | None = None,
+) -> Any:
+    from sbam_api.identity.repositories.reauthentication import (
+        GuardedReauthentication,
+        ReplacementTarget,
+    )
+
+    proof, capture, permit = evidence
+    return GuardedReauthentication(
+        session,
+        proof,
+        cast(CustomerAuthorityGuard, FixtureAuthority(session, proof, capture, permit)),
+        permit,
+        clock=lambda: clock[0] if clock else NOW + timedelta(seconds=12),
+    ).stage(
+        ReplacementTarget(admission_id, previous_lease_id, 1, revision),
+        capture,
+        tenant_binding_revision=1,
+        retain_until=NOW + timedelta(days=1),
+    )
+
+
+def test_reauthentication_pg_retains_siblings_advances_once_and_replays(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+) -> None:
+    first = _stage(session, evidence)
+    session.commit()
+    sibling = uuid4()
+    with database[0].begin() as connection:
+        lease_table = database[2]["customer_session_leases"]
+        old = dict(
+            connection.execute(select(lease_table).where(lease_table.c.id == first.lease_id))
+            .mappings()
+            .one()
+        )
+        connection.execute(insert(lease_table), {**old, "id": sibling, "client_id": "other-web"})
+    fresh = _reauth_evidence(evidence)
+    session.connection()
+    replacement = _replace_stage(session, fresh, first.admission_id, first.lease_id)
+    assert replacement.stage == EnrollmentStage.STAGED
+    session.commit()
+    with database[0].connect() as connection:
+        generations = {
+            row[0]: row[1]
+            for row in connection.execute(
+                text(
+                    "SELECT id,auth_generation FROM sbam.customer_session_leases "
+                    "WHERE admission_id=:id"
+                ),
+                {"id": first.admission_id},
+            ).all()
+        }
+        assert generations == {first.lease_id: 1, sibling: 1, replacement.lease_id: 2}
+        admission = connection.execute(
+            text(
+                "SELECT auth_generation,row_version,latest_full_auth_at "
+                "FROM sbam.customer_session_admissions WHERE id=:id"
+            ),
+            {"id": first.admission_id},
+        ).one()
+        assert tuple(admission) == (2, 2, fresh[0].authenticated_at)
+    session.connection()
+    assert (
+        _replace_stage(session, fresh, first.admission_id, first.lease_id).stage
+        == EnrollmentStage.REPLAY
+    )
+    session.commit()
+    assert _counts(database[0], evidence[0]) == [1, 3, 2, 2]
+
+
+@pytest.mark.parametrize("fault", ["revision", "stepup", "clock", "nonce", "new-proof"])
+def test_reauthentication_pg_bad_target_or_reused_proof_never_advances(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    fault: str,
+) -> None:
+    first = _stage(session, evidence)
+    session.commit()
+    fresh = _reauth_evidence(evidence)
+    if fault == "clock":
+        with database[0].begin() as connection:
+            connection.execute(
+                text("UPDATE sbam.customer_session_leases SET observed_at=:at WHERE id=:id"),
+                {"id": first.lease_id, "at": NOW + timedelta(seconds=13)},
+            )
+    elif fault == "stepup":
+        with database[0].begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE sbam.customer_session_leases SET step_up_at=:at,observed_at=:at "
+                    "WHERE id=:id"
+                ),
+                {"id": first.lease_id, "at": fresh[0].authenticated_at},
+            )
+    elif fault == "nonce":
+        fresh = (replace(fresh[0], nonce_digest=evidence[0].nonce_digest), fresh[1], fresh[2])
+    elif fault == "new-proof":
+        session.connection()
+        _replace_stage(session, fresh, first.admission_id, first.lease_id)
+        session.commit()
+        fresh = (replace(fresh[0], proof_id=uuid4()), fresh[1], fresh[2])
+    session.connection()
+    with pytest.raises((ValueError, RuntimeError, IntegrityError)):
+        _replace_stage(
+            session,
+            fresh,
+            first.admission_id,
+            first.lease_id,
+            revision=9 if fault == "revision" else 1,
+        )
+    session.rollback()
+    with database[0].connect() as connection:
+        assert connection.scalar(
+            text("SELECT auth_generation FROM sbam.customer_session_admissions WHERE id=:id"),
+            {"id": first.admission_id},
+        ) == (2 if fault == "new-proof" else 1)
+
+
+def test_reauthentication_pg_expiry_after_generation_update_requires_whole_rollback(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = _stage(session, evidence)
+    session.commit()
+    fresh = _reauth_evidence(evidence)
+    session.connection()
+    clock = [NOW + timedelta(seconds=12)]
+    original = session.execute
+
+    def delayed(statement: Any, *args: Any, **kwargs: Any) -> Any:
+        result = original(statement, *args, **kwargs)
+        if statement.is_update:
+            clock[0] = fresh[0].valid_until
+        return result
+
+    monkeypatch.setattr(session, "execute", delayed)
+    with pytest.raises(ValueError, match="expired"):
+        _replace_stage(session, fresh, first.admission_id, first.lease_id, clock=clock)
+    session.rollback()
+    assert _counts(database[0], evidence[0]) == [1, 1, 1, 1]
+    with database[0].connect() as connection:
+        assert (
+            connection.scalar(
+                text("SELECT auth_generation FROM sbam.customer_session_admissions WHERE id=:id"),
+                {"id": first.admission_id},
+            )
+            == 1
+        )

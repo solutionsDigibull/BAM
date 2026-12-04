@@ -360,3 +360,40 @@ JWT/MFA/Keycloak or production purpose-role enforcement. No cookie or route is e
 The container/child were removed; minimum sampled available3928.0546875MiB, no low samples.
 The earlier4/3attempt is not added to final successful coverage. New full reauthentication,
 generation replacement/step-up, global registration and request lifecycle remain unfinished.
+
+## Explicit full reauthentication staging
+
+`repositories/reauthentication.py` adopts the same guarded root as first enrollment.
+A trusted ceremony owner supplies `ReplacementTarget` (retained admission and previous
+lease UUIDs, exact generation and revision) together with `FullAuthenticationProof`.
+These internal values are not accepted as an unauthenticated HTTP request or verified
+merely because their dataclasses construct successfully. Signature, active login,
+PKCE/nonce, issuer/audience, assurance and initiating-browser checks remain outside SQL.
+
+The writer locks the retained admission and current-generation leases in UUID order
+(maximum64 siblings; larger sets refuse), refreshes after waits, and requires full auth
+to advance beyond both the last full login and every sibling's step-up/authentication.
+The current central guard must still admit the exact immutable principal/issuer/family;
+a revoked global family never reopens here. Current captured epochs may replace stale
+captures only after current authority validates the proposed capture. The prior
+admission's exact generation/revision is conditionally advanced once, its retention
+cannot shrink, and new lease/consumed nonce marker/journal/real security audit are staged
+in the same root. Old leases remain untouched; their earlier generation is denied by
+the guarded evaluator. No ordinary refresh or cookie rewrite can invoke this behavior.
+
+An exact retry is nonauthorizing replay, with no generation advance or activity touch.
+Changed proof IDs, nonces, target revisions or lease identities cannot replay the prior
+ceremony. A reused nonce or expiry after the update requires the owner to roll back the
+WHOLE root, including the generation change. The returned staging receipt is neither
+commit acknowledgement nor permission to issue a cookie. Every participating lease,
+challenge and generation writer must acquire the admission guard first; that all-writer
+protocol and final commit fencing remain activation requirements.
+
+The combined first-enrollment/replacement fixture passed14 actual PostgreSQL cases
+(zero skipped/errors), using synthetic verified proof/current authority and fixture
+privileges. Cases include siblings retaining generation1 while the replacement uses2,
+exact replay, stale revision/step-up/nonce/proof refusal, stored-clock regression and post-update
+expiry rollback.
+This is not real Keycloak, production purpose ACL, browser callback or activation proof.
+Ordinary step-up, central registration, request/refresh/logout integration, external
+recovery custody and real browser/IdP acceptance remain unfinished.
