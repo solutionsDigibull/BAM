@@ -136,6 +136,10 @@ def test_auth_schema_pg_upgrade_drift_and_empty_roundtrip(target: tuple[Engine, 
         assert tuple(row) == (LEGACY_USER, LEGACY_TENANT, str(LEGACY_USER), "ACTIVE")
         assert conn.scalar(text("SELECT count(*) FROM sbam.global_principals")) == 0
         assert conn.scalar(text("SELECT count(*) FROM sbam.customer_session_admissions")) == 0
+    # AFTER transition/retention assertions above deliberately remain at frozen0085.
+    # Latest ORM metadata may include coordinated successors; compare only at head.
+    migrate(url, "upgrade", "head")
+    migrate(url, "check")
 
 
 def test_auth_schema_pg_retained_row_refuses_downgrade_without_loss(
