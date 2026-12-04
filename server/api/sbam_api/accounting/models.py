@@ -103,3 +103,7 @@ class DispatchPriceRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
+
+
+# Import additional private finance tables for the existing models-module discovery convention.
+from sbam_api.accounting.ledger import models as ledger_models  # noqa: E402, F401
