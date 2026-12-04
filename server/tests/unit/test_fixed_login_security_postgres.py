@@ -1,0 +1,366 @@
+"""Actual restricted-role tests, only against the owned Unix-socket qualification fixture.
+
+No Compose/demo/live DSN is accepted. The outer bounded-container runner owns the socket,
+server marker and cleanup; without its explicit synthetic DSN these cases are skipped.
+"""
+
+import os
+import time
+import uuid
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+
+import psycopg
+import pytest
+from psycopg import sql
+from sbam_api.db.session import make_engine
+from sbam_api.tenancy.principal_registry import register_principal, retire_principal
+from sbam_api.tenancy.principal_security_sql import install_registry
+from sbam_api.tenancy.principal_sessions import (
+    PrincipalBinding,
+    PrincipalCapability,
+    PrincipalPurpose,
+    PrincipalSessions,
+    PrincipalUnavailableError,
+    verify_principal,
+)
+from sqlalchemy import URL, Engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.pool import NullPool
+
+A, B = uuid.UUID(int=1), uuid.UUID(int=2)
+
+
+@dataclass
+class World:
+    url: str
+    engine: Engine
+    a: PrincipalBinding
+    b: PrincipalBinding
+    command: PrincipalBinding
+    retire: PrincipalBinding
+    until: datetime
+    operations: dict[str, uuid.UUID]
+    oids: dict[str, int]
+
+    def connect(self, binding: PrincipalBinding) -> psycopg.Connection[tuple[object, ...]]:
+        return psycopg.connect(
+            make_url(self.url).set(username=binding.login).render_as_string(hide_password=False)
+        )
+
+
+@pytest.fixture(scope="module")
+def world() -> Iterator[World]:
+    dsn = os.environ.get("BAM_FIXED_LOGIN_TEST_DSN")
+    if dsn is None:
+        pytest.skip("no owned fixed-login qualification DSN")
+    base = make_url(dsn)
+    if (
+        base.host is not None
+        or base.username != "harness_owner"
+        or base.database != "labcontrol"
+        or base.query
+        != {"host": "/tmp/bam-q-9adc59-socket"}  # noqa: S108 - exact owned fixture socket
+    ):
+        pytest.fail("only the explicit owned qualification Unix socket is accepted")
+    name = "fixed_login_" + uuid.uuid4().hex[:12]
+    prefix = "fixed_" + uuid.uuid4().hex[:8]
+    roles = [prefix + suffix for suffix in ("_read_a", "_read_b", "_command", "_retire", "_unsafe")]
+    with psycopg.connect(dsn, autocommit=True) as root:
+        assert root.execute(
+            "SELECT current_setting('bam.fixed_login_fixture',true)"
+        ).fetchone() == ("owned-9adc59",)
+        # Never adopt/drop an existing owner or role. Every object removed below was created here.
+        assert (
+            root.execute("SELECT 1 FROM pg_roles WHERE rolname='bam_guard_owner'").fetchone()
+            is None
+        )
+        root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        root.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        for role in roles:
+            root.execute(
+                sql.SQL("CREATE ROLE {} LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS").format(
+                    sql.Identifier(role)
+                )
+            )
+    url = base.set(database=name).render_as_string(hide_password=False)
+    engine = make_engine(url, poolclass=NullPool)
+    bindings = [
+        PrincipalBinding(t, role, name, 1, purpose)
+        for t, role, purpose in zip(
+            (A, B, A, A),
+            roles,
+            (
+                PrincipalPurpose.READ,
+                PrincipalPurpose.READ,
+                PrincipalPurpose.COMMAND,
+                PrincipalPurpose.JOB,
+            ),
+            strict=False,
+        )
+    ]
+    until = datetime.now(UTC) + timedelta(hours=1)
+    oids: dict[str, int] = {}
+    operations = {role: uuid.uuid4() for role in roles}
+    try:
+        with engine.begin() as conn:
+            install_registry(conn)
+            for binding in bindings:
+                oid = conn.exec_driver_sql(
+                    "SELECT oid FROM pg_roles WHERE rolname=%s", (binding.login,)
+                ).scalar_one()
+                oids[binding.login] = oid
+                register_principal(
+                    conn,
+                    binding,
+                    role_oid=oid,
+                    valid_until=until,
+                    operation_id=operations[binding.login],
+                )
+            conn.exec_driver_sql("""
+                REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+                CREATE TABLE public.fixed_rows(tenant_id uuid NOT NULL,payload text NOT NULL);
+                INSERT INTO public.fixed_rows VALUES
+                  ('00000000-0000-0000-0000-000000000001','A'),
+                  ('00000000-0000-0000-0000-000000000002','B');
+                ALTER TABLE public.fixed_rows OWNER TO bam_guard_owner;
+                ALTER TABLE public.fixed_rows ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE public.fixed_rows FORCE ROW LEVEL SECURITY;
+                CREATE POLICY fixed_tenant ON public.fixed_rows
+                 USING(tenant_id=(SELECT tenant_id FROM bam_guard.tenant_binding()));
+                CREATE FUNCTION bam_guard.human_command(actor uuid) RETURNS text
+                 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+                  SELECT 'synthetic-only'::text $$;
+                ALTER FUNCTION bam_guard.human_command(uuid) OWNER TO bam_guard_owner;
+                REVOKE ALL ON FUNCTION bam_guard.human_command(uuid) FROM PUBLIC;
+            """)
+            for binding in bindings:
+                conn.exec_driver_sql(
+                    sql.SQL("GRANT SELECT ON public.fixed_rows TO {}")
+                    .format(sql.Identifier(binding.login))
+                    .as_string()
+                )
+            conn.exec_driver_sql(
+                sql.SQL("GRANT EXECUTE ON FUNCTION bam_guard.human_command(uuid) TO {}")
+                .format(sql.Identifier(bindings[2].login))
+                .as_string()
+            )
+        yield World(
+            url, engine, bindings[0], bindings[1], bindings[2], bindings[3], until, operations, oids
+        )
+    finally:
+        engine.dispose()
+        with psycopg.connect(dsn, autocommit=True) as root:
+            root.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+            for role in roles:
+                root.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+            root.execute("DROP ROLE bam_guard_owner")
+
+
+def test_fixed_pg01_actual_role_row_filter_and_guc_spoof(world: World) -> None:
+    for binding, expected in ((world.a, "A"), (world.b, "B")):
+        with world.connect(binding) as conn:
+            conn.execute("SET app.tenant_id='forged'; SET app.rls_bypass='on'")
+            assert conn.execute("SELECT payload FROM public.fixed_rows").fetchall() == [(expected,)]
+            assert conn.execute("SELECT purpose FROM bam_guard.tenant_binding()").fetchone() == (
+                binding.purpose.value,
+            )
+
+
+def test_fixed_pg02_actual_role_no_mapping_mutation_or_actor_entry(world: World) -> None:
+    attacks = [
+        "SELECT * FROM bam_guard.principal_bindings",
+        "UPDATE bam_guard.principal_bindings SET purpose='command'",
+        "SELECT bam_guard.human_command('00000000-0000-0000-0000-000000000001')",
+        "CREATE FUNCTION bam_guard.bad() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        "TRUNCATE public.fixed_rows",
+        "INSERT INTO public.fixed_rows VALUES('00000000-0000-0000-0000-000000000001','bad')",
+        sql.SQL("SET ROLE {}").format(sql.Identifier(world.b.login)).as_string(),
+        sql.SQL("SET SESSION AUTHORIZATION {}").format(sql.Identifier(world.b.login)).as_string(),
+    ]
+    for statement in attacks:
+        with world.connect(world.a) as conn:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(statement)
+    with world.connect(world.command) as conn:
+        assert conn.execute(
+            "SELECT bam_guard.human_command('00000000-0000-0000-0000-000000000001')"
+        ).fetchone() == ("synthetic-only",)
+
+
+def test_fixed_pg03_exact_registration_replay_and_attribution_conflict(world: World) -> None:
+    with world.engine.begin() as conn:
+        register_principal(
+            conn,
+            world.a,
+            role_oid=world.oids[world.a.login],
+            valid_until=world.until,
+            operation_id=world.operations[world.a.login],
+        )
+        assert (
+            conn.exec_driver_sql(
+                "SELECT count(*) FROM bam_guard.principal_events WHERE role_name=%s",
+                (world.a.login,),
+            ).scalar_one()
+            == 1
+        )
+    with pytest.raises(Exception, match="already reserved"):
+        with world.engine.begin() as conn:
+            register_principal(
+                conn,
+                replace(world.a, tenant_id=B),
+                role_oid=world.oids[world.a.login],
+                valid_until=world.until,
+                operation_id=world.operations[world.a.login],
+            )
+
+
+def test_fixed_pg04_mapping_and_receipt_immutable_even_owner_dml(world: World) -> None:
+    for statement in [
+        "UPDATE bam_guard.principal_bindings SET tenant_id=gen_random_uuid()",
+        "DELETE FROM bam_guard.principal_bindings",
+        "TRUNCATE bam_guard.principal_bindings CASCADE",
+        "DELETE FROM bam_guard.principal_events",
+        "UPDATE bam_guard.principal_events SET purpose='command'",
+        "TRUNCATE bam_guard.principal_events",
+    ]:
+        with pytest.raises(Exception, match=r"immutable|transition refused"):
+            with world.engine.begin() as conn:
+                conn.exec_driver_sql(statement)
+
+
+def test_fixed_pg05_role_privilege_drift_and_purpose_rejected(world: World) -> None:
+    own = make_url(world.url).set(username=world.a.login)
+    runtime = make_engine(own.render_as_string(hide_password=False), poolclass=NullPool)
+    try:
+        with runtime.connect() as conn:
+            verify_principal(conn, world.a)
+            with pytest.raises(PrincipalUnavailableError):
+                verify_principal(conn, replace(world.a, purpose=PrincipalPurpose.COMMAND))
+        with world.engine.begin() as conn:
+            conn.exec_driver_sql(
+                sql.SQL("ALTER ROLE {} BYPASSRLS").format(sql.Identifier(world.a.login)).as_string()
+            )
+        with runtime.connect() as conn:
+            with pytest.raises(PrincipalUnavailableError):
+                verify_principal(conn, world.a)
+    finally:
+        with world.engine.begin() as conn:
+            conn.exec_driver_sql(
+                sql.SQL("ALTER ROLE {} NOBYPASSRLS")
+                .format(sql.Identifier(world.a.login))
+                .as_string()
+            )
+        runtime.dispose()
+
+
+def test_fixed_pg06_default_acl_future_function_and_existing_schema_refusal(world: World) -> None:
+    with world.engine.begin() as conn:
+        with pytest.raises(ValueError, match="existing"):
+            install_registry(conn)
+        conn.exec_driver_sql("SET LOCAL ROLE bam_guard_owner")
+        conn.exec_driver_sql(
+            "CREATE FUNCTION bam_guard.future_function() RETURNS int LANGUAGE sql AS 'SELECT 1'"
+        )
+        conn.exec_driver_sql("RESET ROLE")
+        assert not conn.exec_driver_sql(
+            "SELECT has_function_privilege(%s,'bam_guard.future_function()','EXECUTE')",
+            (world.a.login,),
+        ).scalar_one()
+
+
+def test_fixed_pg07_retirement_waits_for_held_credential_guard(world: World) -> None:
+    binding = world.retire
+    op = uuid.uuid4()
+    with world.connect(binding) as old, ThreadPoolExecutor(max_workers=1) as pool:
+        assert old.execute("SELECT tenant_id FROM bam_guard.tenant_binding()").fetchone() == (A,)
+        with psycopg.connect(world.url) as observer:
+            observed = old.execute("SELECT pg_backend_pid()").fetchone()
+            assert observed is not None
+            before = observer.execute(
+                "SELECT count(*) FROM bam_guard.principal_events WHERE role_name=%s",
+                (binding.login,),
+            ).fetchone()
+
+        def retire() -> None:
+            with world.engine.begin() as conn:
+                conn.exec_driver_sql("SET LOCAL lock_timeout='4s'")
+                retire_principal(conn, role_oid=world.oids[binding.login], operation_id=op)
+
+        future = pool.submit(retire)
+        try:
+            deadline = time.monotonic() + 3
+            blocked = False
+            while time.monotonic() < deadline:
+                with psycopg.connect(world.url) as observer:
+                    probe = observer.execute(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity a "
+                        "WHERE %s=ANY(pg_blocking_pids(a.pid)))",
+                        (observed[0],),
+                    ).fetchone()
+                    assert probe is not None
+                    blocked = bool(probe[0])
+                if blocked:
+                    break
+                time.sleep(0.02)
+            assert blocked and not future.done()
+        finally:
+            old.commit()
+        future.result(timeout=5)
+        assert old.execute("SELECT * FROM bam_guard.tenant_binding()").fetchall() == []
+    with world.engine.begin() as conn:
+        retire_principal(conn, role_oid=world.oids[binding.login], operation_id=op)
+        after = conn.exec_driver_sql(
+            "SELECT count(*) FROM bam_guard.principal_events WHERE role_name=%s", (binding.login,)
+        ).scalar_one()
+        assert before is not None and after == before[0] + 1
+    with pytest.raises(Exception, match="identity already reserved"):
+        with world.engine.begin() as conn:
+            register_principal(
+                conn,
+                binding,
+                role_oid=world.oids[binding.login],
+                valid_until=world.until,
+                operation_id=uuid.uuid4(),
+            )
+
+
+def test_fixed_pg08_caller_session_terminal_and_same_principal_after_commit(world: World) -> None:
+    now = datetime.now(UTC)
+    credential = URL.create(
+        "postgresql+psycopg",
+        username=world.a.login,
+        password="synthetic",  # noqa: S106 - no real password or TLS endpoint
+        host="fixture.invalid",
+        database=world.a.database,
+        query={"sslmode": "verify-full"},
+    )
+    cap = PrincipalCapability(world.a, credential, now, now + timedelta(seconds=60))
+
+    def factory(_: URL) -> Engine:
+        # Only the fixture transports SQL over its owned Unix socket; this does NOT prove TLS.
+        url = make_url(world.url).set(username=world.a.login)
+        return make_engine(url.render_as_string(hide_password=False), poolclass=NullPool)
+
+    sessions = PrincipalSessions(issue=lambda _: cap, max_connections=1, factory=factory)
+    with sessions.open(world.a) as session:
+        assert (
+            session.connection()
+            .exec_driver_sql("SELECT payload FROM public.fixed_rows")
+            .scalar_one()
+            == "A"
+        )
+        session.commit()
+        assert (
+            session.connection()
+            .exec_driver_sql("SELECT purpose FROM bam_guard.tenant_binding()")
+            .scalar_one()
+            == "read"
+        )
+        with pytest.raises(PrincipalUnavailableError, match="budget"):
+            with sessions.open(world.a):
+                pytest.fail("must not obtain excess connection")
+    with pytest.raises(Exception, match="permanently closed"):
+        session.connection()

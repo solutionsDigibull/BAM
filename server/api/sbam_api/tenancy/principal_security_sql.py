@@ -1,0 +1,190 @@
+"""Protected fixed-LOGIN registry installation, never auto-run by app startup.
+
+Installation requires a separately approved maintenance connection. Roles/passwords are
+not created or read here. The caller must supply an existing clean NOLOGIN owner; an
+existing schema is a refusal, not an invitation to adopt/replace somebody else's objects.
+"""
+
+from sqlalchemy import Connection
+
+OWNER = "bam_guard_owner"
+
+INSTALL_SQL = r"""
+CREATE SCHEMA bam_guard AUTHORIZATION bam_guard_owner;
+REVOKE ALL ON SCHEMA bam_guard FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE bam_guard_owner
+ REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+CREATE TABLE bam_guard.principal_bindings (
+ role_oid oid PRIMARY KEY,
+ role_name text NOT NULL UNIQUE CHECK (role_name ~ '^[a-z][a-z0-9_]{0,62}$'),
+ tenant_id uuid NOT NULL CHECK (tenant_id <> '00000000-0000-0000-0000-000000000000'),
+ credential_generation bigint NOT NULL CHECK (credential_generation > 0),
+ purpose text NOT NULL CHECK (purpose IN ('read','job','command','private')),
+ state text NOT NULL CHECK (state IN ('ACTIVE','RETIRED')),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ valid_until timestamptz NOT NULL CHECK (isfinite(valid_until)),
+ retired_at timestamptz,
+ last_operation_id uuid NOT NULL UNIQUE
+  CHECK (last_operation_id <> '00000000-0000-0000-0000-000000000000'),
+ UNIQUE(tenant_id,purpose,credential_generation),
+ CHECK (valid_until > created_at),
+ CHECK ((state='ACTIVE' AND retired_at IS NULL) OR
+        (state='RETIRED' AND retired_at IS NOT NULL
+         AND isfinite(retired_at) AND retired_at >= created_at))
+);
+CREATE TABLE bam_guard.principal_events (
+ operation_id uuid PRIMARY KEY,
+ role_oid oid NOT NULL REFERENCES bam_guard.principal_bindings(role_oid) ON DELETE RESTRICT,
+ role_name text NOT NULL,
+ tenant_id uuid NOT NULL,
+ credential_generation bigint NOT NULL,
+ purpose text NOT NULL,
+ event_kind text NOT NULL CHECK (event_kind IN ('REGISTER','RETIRE')),
+ occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ operator_name name NOT NULL DEFAULT session_user
+);
+ALTER TABLE bam_guard.principal_bindings OWNER TO bam_guard_owner;
+ALTER TABLE bam_guard.principal_events OWNER TO bam_guard_owner;
+CREATE INDEX principal_bindings_tenant_generation
+ ON bam_guard.principal_bindings(tenant_id,purpose,credential_generation);
+CREATE INDEX principal_events_role_time ON bam_guard.principal_events(role_oid,occurred_at);
+REVOKE ALL ON ALL TABLES IN SCHEMA bam_guard FROM PUBLIC;
+
+CREATE FUNCTION bam_guard.reject_evidence_change() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN RAISE EXCEPTION 'principal evidence is immutable' USING ERRCODE='23514'; END $$;
+CREATE TRIGGER principal_events_immutable BEFORE UPDATE OR DELETE
+ ON bam_guard.principal_events FOR EACH ROW EXECUTE FUNCTION bam_guard.reject_evidence_change();
+CREATE TRIGGER principal_events_no_truncate BEFORE TRUNCATE
+ ON bam_guard.principal_events FOR EACH STATEMENT
+ EXECUTE FUNCTION bam_guard.reject_evidence_change();
+CREATE TRIGGER principal_bindings_no_delete BEFORE DELETE
+ ON bam_guard.principal_bindings FOR EACH ROW EXECUTE FUNCTION bam_guard.reject_evidence_change();
+CREATE TRIGGER principal_bindings_no_truncate BEFORE TRUNCATE
+ ON bam_guard.principal_bindings FOR EACH STATEMENT
+ EXECUTE FUNCTION bam_guard.reject_evidence_change();
+
+CREATE FUNCTION bam_guard.binding_transition() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF ROW(NEW.role_oid,NEW.role_name,NEW.tenant_id,NEW.credential_generation,NEW.purpose,
+         NEW.created_at,NEW.valid_until)
+    IS DISTINCT FROM
+     ROW(OLD.role_oid,OLD.role_name,OLD.tenant_id,OLD.credential_generation,OLD.purpose,
+         OLD.created_at,OLD.valid_until)
+     OR OLD.state <> 'ACTIVE' OR NEW.state <> 'RETIRED'
+     OR NEW.retired_at IS NULL OR NEW.last_operation_id=OLD.last_operation_id THEN
+   RAISE EXCEPTION 'principal binding transition refused' USING ERRCODE='23514';
+  END IF;
+ ELSIF NEW.state <> 'ACTIVE' OR NEW.retired_at IS NOT NULL THEN
+  RAISE EXCEPTION 'invalid initial principal state' USING ERRCODE='23514';
+ END IF;
+ INSERT INTO bam_guard.principal_events
+  (operation_id,role_oid,role_name,tenant_id,credential_generation,purpose,event_kind)
+ VALUES (NEW.last_operation_id,NEW.role_oid,NEW.role_name,NEW.tenant_id,
+         NEW.credential_generation,NEW.purpose,CASE TG_OP WHEN 'INSERT' THEN 'REGISTER'
+         ELSE 'RETIRE' END);
+ RETURN NEW;
+END $$;
+CREATE TRIGGER principal_binding_transition AFTER INSERT OR UPDATE
+ ON bam_guard.principal_bindings FOR EACH ROW EXECUTE FUNCTION bam_guard.binding_transition();
+
+CREATE FUNCTION bam_guard.tenant_binding()
+RETURNS TABLE(tenant_id uuid,credential_generation bigint,purpose text)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT b.tenant_id,b.credential_generation,b.purpose
+ FROM bam_guard.principal_bindings b JOIN pg_catalog.pg_roles r ON r.oid=b.role_oid
+ WHERE r.rolname=session_user AND b.role_name=r.rolname AND b.state='ACTIVE'
+  AND b.valid_until>clock_timestamp()
+  AND r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls
+  AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND NOT r.rolreplication
+  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=r.oid)
+  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE relowner=r.oid)
+  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspowner=r.oid)
+  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc WHERE proowner=r.oid)
+  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_database WHERE datdba=r.oid)
+ FOR SHARE OF b
+$$;
+
+CREATE FUNCTION bam_guard.register_principal(
+ p_role text,p_oid oid,p_tenant uuid,p_generation bigint,p_purpose text,
+ p_until timestamptz,p_operation uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE r record; prior bam_guard.principal_bindings%ROWTYPE;
+BEGIN
+ IF p_role IS NULL OR p_role !~ '^[a-z][a-z0-9_]{0,62}$' THEN
+  RAISE EXCEPTION 'invalid principal name' USING ERRCODE='23514';
+ END IF;
+ SELECT * INTO r FROM pg_catalog.pg_roles WHERE rolname=p_role AND oid=p_oid;
+ IF NOT FOUND OR NOT r.rolcanlogin OR r.rolsuper OR r.rolbypassrls OR r.rolcreaterole
+  OR r.rolcreatedb OR r.rolreplication
+  OR EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=p_oid)
+  OR EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE relowner=p_oid)
+  OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspowner=p_oid)
+  OR EXISTS(SELECT 1 FROM pg_catalog.pg_proc WHERE proowner=p_oid)
+  OR EXISTS(SELECT 1 FROM pg_catalog.pg_database WHERE datdba=p_oid) THEN
+  RAISE EXCEPTION 'unsafe or mismatched principal' USING ERRCODE='23514';
+ END IF;
+ SELECT * INTO prior FROM bam_guard.principal_bindings WHERE role_oid=p_oid FOR UPDATE;
+ IF FOUND THEN
+  IF ROW(prior.role_name,prior.tenant_id,prior.credential_generation,prior.purpose,
+         prior.valid_until,prior.last_operation_id,prior.state)
+      IS NOT DISTINCT FROM ROW(p_role,p_tenant,p_generation,p_purpose,p_until,
+                              p_operation,'ACTIVE'::text) THEN RETURN; END IF;
+  RAISE EXCEPTION 'principal identity already reserved' USING ERRCODE='23505';
+ END IF;
+ INSERT INTO bam_guard.principal_bindings
+  (role_oid,role_name,tenant_id,credential_generation,purpose,state,valid_until,last_operation_id)
+ VALUES(p_oid,p_role,p_tenant,p_generation,p_purpose,'ACTIVE',p_until,p_operation);
+ EXECUTE pg_catalog.format('GRANT USAGE ON SCHEMA bam_guard TO %I',p_role);
+ EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION bam_guard.tenant_binding() TO %I',p_role);
+END $$;
+
+CREATE FUNCTION bam_guard.retire_principal(p_oid oid,p_operation uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE prior bam_guard.principal_bindings%ROWTYPE;
+BEGIN
+ SELECT * INTO prior FROM bam_guard.principal_bindings WHERE role_oid=p_oid FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'unknown principal' USING ERRCODE='23514'; END IF;
+ IF prior.state='RETIRED' AND prior.last_operation_id=p_operation THEN RETURN; END IF;
+ IF prior.state <> 'ACTIVE' THEN
+  RAISE EXCEPTION 'principal retirement conflict' USING ERRCODE='23505';
+ END IF;
+ UPDATE bam_guard.principal_bindings
+ SET state='RETIRED',retired_at=clock_timestamp(),last_operation_id=p_operation
+ WHERE role_oid=p_oid;
+END $$;
+ALTER FUNCTION bam_guard.reject_evidence_change() OWNER TO bam_guard_owner;
+ALTER FUNCTION bam_guard.binding_transition() OWNER TO bam_guard_owner;
+ALTER FUNCTION bam_guard.tenant_binding() OWNER TO bam_guard_owner;
+ALTER FUNCTION bam_guard.register_principal(text,oid,uuid,bigint,text,timestamptz,uuid)
+ OWNER TO bam_guard_owner;
+ALTER FUNCTION bam_guard.retire_principal(oid,uuid) OWNER TO bam_guard_owner;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA bam_guard FROM PUBLIC;
+"""
+
+
+def install_registry(connection: Connection) -> None:
+    """Install once in caller-owned transaction; refuse an unsafe owner or existing schema."""
+    row = connection.exec_driver_sql(
+        "SELECT rolcanlogin,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,"
+        "EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=r.oid) AS membership "
+        "FROM pg_catalog.pg_roles r WHERE rolname='bam_guard_owner'"
+    ).first()
+    if row is None or any(row):
+        raise ValueError("pre-created unprivileged NOLOGIN guard owner required")
+    if connection.exec_driver_sql(
+        "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='bam_guard'"
+    ).first():
+        raise ValueError("existing guard schema requires exact upgrade review")
+    owned = connection.exec_driver_sql(
+        "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE relowner=r.oid) "
+        "OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspowner=r.oid) "
+        "OR EXISTS(SELECT 1 FROM pg_catalog.pg_proc WHERE proowner=r.oid) "
+        "OR EXISTS(SELECT 1 FROM pg_catalog.pg_database WHERE datdba=r.oid) "
+        "FROM pg_catalog.pg_roles r WHERE rolname='bam_guard_owner'"
+    ).scalar_one()
+    if owned:
+        raise ValueError("guard owner must not own unrelated database objects")
+    connection.exec_driver_sql(INSTALL_SQL, execution_options={"no_parameters": True})
