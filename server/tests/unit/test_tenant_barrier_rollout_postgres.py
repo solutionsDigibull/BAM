@@ -143,9 +143,10 @@ def test_rollout_pg03_second_table_busy_releases_first_lock(
             with pytest.raises(DBAPIError) as caught:
                 rollout.apply_tenant_barrier_batch(conn, batch)
             assert getattr(caught.value.orig, "sqlstate", None) == "55P03"
-            untouched(conn)
             with world.engine.begin() as other:
                 other.exec_driver_sql("LOCK TABLE sbam.projects IN ACCESS EXCLUSIVE MODE NOWAIT")
+            # Probe before SELECT-based checks acquire a fresh AccessShare lock of their own.
+            untouched(conn)
 
 
 def test_rollout_pg04_late_installer_failure_rolls_back_first_policy(

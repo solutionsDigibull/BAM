@@ -35,10 +35,15 @@ the caller's outer transaction end. The helper never commits. An outer rollback 
 the prior policy state; it is not an approved downgrade of a previously committed rollout.
 Local statement/lock timeouts bound individual SQL statements, not whole-fleet capacity.
 
-Local validation: nineteen pure admission tests plus twenty-two catalogue tests pass;
-Ruff/Black/strict mypy pass. Five owned-PostgreSQL cases are prepared for actual restrictive
-visibility, outer rollback, fingerprint drift, second-table lock refusal and late-installer
-atomic rollback. They have NOT RUN at this checkpoint: the auth task owns the next serial
-fixture window. No synthetic test should be relabelled as a production drain or full71-table
-rollout. Full make check, independent exact-source owner review, production caller closure
-and hosted activation remain outstanding.
+Local qualification: nineteen admission tests plus twenty-two catalogue tests and fifty-five
+actual PostgreSQL cases pass (96 total, 13.91s, zero failures/errors/skips). The five new batch
+cases verify actual restrictive visibility, outer rollback, policy fingerprint drift,
+second-table lock refusal/release and late-installer atomic rollback. The other PostgreSQL
+cases rerun existing fixed-principal, policy-composition and privilege-plan regressions.
+Ruff/Black/strict mypy pass on the three new code/test files. The initial run's lock-release
+test failed because its own postcondition SELECT reacquired AccessShare before the probe;
+its full failure log and cleanup are retained, and the corrected test probes first.
+
+Owned scratch resources were removed. This is a two-table synthetic maintenance fixture,
+not proof of a production drain or full71-table rollout. Full make check, independent
+exact-source owner review, production caller closure and hosted activation remain open.
