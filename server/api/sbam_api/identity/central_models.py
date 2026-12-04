@@ -51,6 +51,7 @@ class IdentityIssuer(_SecurityRevision, Base):
     __tablename__ = "identity_issuers"
     __table_args__ = (
         UniqueConstraint("issuer_uri"),
+        UniqueConstraint("issuer_id", "issuer_uri"),
         status_check(("PENDING", "ACTIVE", "RETIRED"), "lifecycle"),
         CheckConstraint(
             "length(issuer_uri) BETWEEN 1 AND 2048 AND octet_length(issuer_uri) <= 2000",

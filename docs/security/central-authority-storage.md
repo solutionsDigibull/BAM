@@ -23,8 +23,15 @@ remain unchanged. Keycloak still owns passwords, factors, refresh tokens and IdP
   Global versus family scope is explicit. A historical result is never fresh authorization.
 
 The existing five customer session models remain tenant-scoped, not a complete global
-registry. Next integration adds exact composite central references and captured principal/
-family generations to tenant admission/lease state. Live global/tenant/project eligibility,
+registry. Tenant admission definitions now require the exact tenant/User/principal parent,
+issuer-ID/URI parent and family/principal/issuer/subject/sid parent via composite FKs.
+They capture principal epoch, family generation and tenant-binding revision with no
+invented default. Those mutable versions are deliberately **not FK targets**: changing a
+live epoch must allow revocation to commit while old admissions remain retained evidence.
+The live guarded adapter must compare captures with current state, not treat valid FKs as
+permission. Family's full immutable snapshot key excludes its mutable generation/state.
+These model links remain unregistered and are not installed by the local shape tests.
+Live global/tenant/project eligibility,
 current grants and session timing must be read under the approved joined guard protocol.
 A prior Coordinator ALLOW cannot authorize a later business transaction. No control RPC,
 provider request, object transfer, SMTP or Temporal call occurs under authority SQL locks.
@@ -80,6 +87,11 @@ not complete authority writer participation, tenant RLS, operator proof, same-co
 business commit, or semantic action/actor/target matching of each audit. A real schema owner
 can alter triggers; it is trusted maintenance authority, not claimed contained by these
 guards. Actual narrowly privileged command owners and no raw runtime DML remain mandatory.
+
+The 31-case PG evidence is pinned to the central guard implementation before the subsequent
+tenant-admission linkage contract. The new admission link/required-capture checks are
+SQLite/decoder tests only so far. Current-head PG composite-link/old-admission-vs-live-revoke
+tests and canonical migration upgrade/metadata/rollback proof remain required before use.
 
 Failed harness attempts are retained: private-only socket configuration broke entrypoint
 before cases; a later all-skipped Compose preflight was explicitly recorded NOT_PASSED,

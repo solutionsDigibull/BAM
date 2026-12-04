@@ -67,6 +67,17 @@ def decode_snapshot(
     """
     _scoped(admission.tenant_id, admission.actor_id, context)
     _scoped(row.tenant_id, row.actor_id, context)
+    if not all(
+        isinstance(value, UUID) and value.int
+        for value in (admission.principal_id, admission.issuer_id, admission.family_id)
+    ):
+        raise ValueError("invalid stored central binding")
+    for captured in (
+        admission.principal_security_epoch,
+        admission.family_generation,
+        admission.tenant_binding_revision,
+    ):
+        _positive(captured)
     if (
         admission.deleted_at is not None
         or row.deleted_at is not None

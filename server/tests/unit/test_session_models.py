@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
-from uuid import uuid4
+from uuid import uuid4, uuid5
 
 import pytest
 from sbam_api.identity.session_models import (
@@ -16,6 +16,7 @@ from sbam_api.identity.session_models import (
 from sqlalchemy import (
     Column,
     MetaData,
+    String,
     Table,
     UniqueConstraint,
     Uuid,
@@ -48,6 +49,31 @@ def database() -> Iterator[tuple[Session, dict[str, Table], dict[str, Any]]]:
             Column("tenant_id", Uuid, nullable=False),
             UniqueConstraint("tenant_id", "id"),
         )
+    Table(
+        "identity_issuers",
+        metadata,
+        Column("issuer_id", Uuid, primary_key=True),
+        Column("issuer_uri", String(2048), nullable=False),
+        UniqueConstraint("issuer_id", "issuer_uri"),
+    )
+    Table(
+        "tenant_principal_bindings",
+        metadata,
+        Column("tenant_id", Uuid, primary_key=True),
+        Column("user_id", Uuid, primary_key=True),
+        Column("principal_id", Uuid, nullable=False),
+        UniqueConstraint("tenant_id", "user_id", "principal_id"),
+    )
+    Table(
+        "global_session_families",
+        metadata,
+        Column("family_id", Uuid, primary_key=True),
+        Column("principal_id", Uuid, nullable=False),
+        Column("issuer_id", Uuid, nullable=False),
+        Column("subject", String(255), nullable=False),
+        Column("keycloak_sid", String(255), nullable=False),
+        UniqueConstraint("family_id", "principal_id", "issuer_id", "subject", "keycloak_sid"),
+    )
     for model in MODELS:
         cast(Table, model.__table__).to_metadata(metadata)
     engine = create_engine("sqlite://", execution_options={"schema_translate_map": {"sbam": None}})
@@ -69,6 +95,36 @@ def database() -> Iterator[tuple[Session, dict[str, Table], dict[str, Any]]]:
     session = Session(engine)
     session.execute(insert(metadata.tables["sbam.users"]), {"id": actor, "tenant_id": tenant})
     session.execute(insert(metadata.tables["sbam.users"]), {"id": other, "tenant_id": uuid4()})
+    principal, issuer, family_id = (
+        uuid5(actor, "principal"),
+        uuid5(tenant, "issuer"),
+        uuid5(actor, "family"),
+    )
+    session.execute(
+        insert(metadata.tables["sbam.identity_issuers"]),
+        {
+            "issuer_id": issuer,
+            "issuer_uri": "https://idp.example",
+        },
+    )
+    session.execute(
+        insert(metadata.tables["sbam.tenant_principal_bindings"]),
+        {
+            "tenant_id": tenant,
+            "user_id": actor,
+            "principal_id": principal,
+        },
+    )
+    session.execute(
+        insert(metadata.tables["sbam.global_session_families"]),
+        {
+            "family_id": family_id,
+            "principal_id": principal,
+            "issuer_id": issuer,
+            "subject": "subject",
+            "keycloak_sid": "sid",
+        },
+    )
     session.commit()
     try:
         yield session, {
@@ -84,6 +140,12 @@ def admission(values: dict[str, Any]) -> dict[str, Any]:
         key: value
         for key, value in {
             **values,
+            "principal_id": uuid5(values["actor_id"], "principal"),
+            "issuer_id": uuid5(values["tenant_id"], "issuer"),
+            "family_id": uuid5(values["actor_id"], "family"),
+            "principal_security_epoch": 1,
+            "family_generation": 1,
+            "tenant_binding_revision": 1,
             "issuer": "https://idp.example",
             "subject": "subject",
             "keycloak_sid": "sid",
@@ -131,6 +193,51 @@ def test_session_schema_same_external_binding_retained_once(
     row["id"] = uuid4()
     with pytest.raises(IntegrityError):
         session.execute(insert(tables["customer_session_admissions"]), row)
+
+
+@pytest.mark.parametrize(
+    "field", ["principal_id", "issuer_id", "family_id", "issuer", "subject", "keycloak_sid"]
+)
+def test_session_admission_cannot_mix_tenant_actor_and_central_family(
+    database: tuple[Session, dict[str, Table], dict[str, Any]],
+    field: str,
+) -> None:
+    session, tables, values = database
+    row = admission(values)
+    row[field] = uuid4() if field.endswith("_id") else "other-qualified-value"
+    with pytest.raises(IntegrityError):
+        session.execute(insert(tables["customer_session_admissions"]), row)
+
+
+@pytest.mark.parametrize(
+    "field", ["principal_security_epoch", "family_generation", "tenant_binding_revision"]
+)
+@pytest.mark.parametrize("fault", ["zero", "missing"])
+def test_session_admission_central_versions_required_not_invented_defaults(
+    database: tuple[Session, dict[str, Table], dict[str, Any]],
+    field: str,
+    fault: str,
+) -> None:
+    session, tables, values = database
+    row = admission(values)
+    if fault == "zero":
+        row[field] = 0
+    else:
+        row.pop(field)
+    with pytest.raises(IntegrityError):
+        session.execute(insert(tables["customer_session_admissions"]), row)
+
+
+def test_session_admission_captures_versions_without_fk_to_mutable_live_epochs(
+    database: tuple[Session, dict[str, Table], dict[str, Any]],
+) -> None:
+    session, tables, values = database
+    row = admission(values)
+    row.update(principal_security_epoch=7, family_generation=3, tenant_binding_revision=4)
+    # Live versions must be compared by the guarded adapter. They are intentionally not
+    # FK parents: changing live versions must not make a revoke fail on old admissions.
+    session.execute(insert(tables["customer_session_admissions"]), row)
+    session.commit()
 
 
 @pytest.mark.parametrize(

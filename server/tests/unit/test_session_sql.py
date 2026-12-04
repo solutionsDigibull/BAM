@@ -18,6 +18,12 @@ NOW = datetime(2026, 12, 4, tzinfo=UTC)
 def rows() -> tuple[CustomerAdmission, CustomerSessionLease, CustomerContext]:
     tenant, actor, admission_id = uuid4(), uuid4(), uuid4()
     admission = CustomerAdmission(
+        principal_id=uuid4(),
+        issuer_id=uuid4(),
+        family_id=uuid4(),
+        principal_security_epoch=1,
+        family_generation=1,
+        tenant_binding_revision=1,
         id=admission_id,
         tenant_id=tenant,
         actor_id=actor,
@@ -135,6 +141,24 @@ def test_session_sql_refuses_corrupt_state_before_policy(fault: str) -> None:
         admission.deleted_at = NOW
     else:
         row.absolute_seconds = 43201
+    with pytest.raises(ValueError):
+        decode_snapshot(admission, row, context)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "principal_id",
+        "issuer_id",
+        "family_id",
+        "principal_security_epoch",
+        "family_generation",
+        "tenant_binding_revision",
+    ],
+)
+def test_session_sql_no_default_for_missing_or_invalid_central_capture(field: str) -> None:
+    admission, row, context = rows()
+    setattr(admission, field, None if field.endswith("_id") else 0)
     with pytest.raises(ValueError):
         decode_snapshot(admission, row, context)
 

@@ -51,7 +51,37 @@ class CustomerAdmission(TenantOwned, Base):
         ForeignKeyConstraint(
             ["tenant_id", "actor_id"], ["users.tenant_id", "users.id"], ondelete="RESTRICT"
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "actor_id", "principal_id"],
+            [
+                "tenant_principal_bindings.tenant_id",
+                "tenant_principal_bindings.user_id",
+                "tenant_principal_bindings.principal_id",
+            ],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["issuer_id", "issuer"],
+            ["identity_issuers.issuer_id", "identity_issuers.issuer_uri"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["family_id", "principal_id", "issuer_id", "subject", "keycloak_sid"],
+            [
+                "global_session_families.family_id",
+                "global_session_families.principal_id",
+                "global_session_families.issuer_id",
+                "global_session_families.subject",
+                "global_session_families.keycloak_sid",
+            ],
+            ondelete="RESTRICT",
+        ),
         CheckConstraint("auth_generation >= 1", name="generation_positive"),
+        CheckConstraint(
+            "principal_security_epoch >= 1 AND family_generation >= 1 "
+            "AND tenant_binding_revision >= 1",
+            name="captured_central_versions_positive",
+        ),
         CheckConstraint(
             "octet_length(issuer) + octet_length(subject) + octet_length(keycloak_sid) <= 2000",
             name="external_binding_index_bound",
@@ -71,6 +101,13 @@ class CustomerAdmission(TenantOwned, Base):
     )
 
     actor_id: Mapped[UUID] = mapped_column(Uuid)
+    principal_id: Mapped[UUID] = mapped_column(Uuid)
+    issuer_id: Mapped[UUID] = mapped_column(Uuid)
+    family_id: Mapped[UUID] = mapped_column(Uuid)
+    # Immutable captured versions, compared under live guards, never FKs to mutable epochs.
+    principal_security_epoch: Mapped[int] = mapped_column(BigInteger)
+    family_generation: Mapped[int] = mapped_column(BigInteger)
+    tenant_binding_revision: Mapped[int] = mapped_column(BigInteger)
     issuer: Mapped[str] = mapped_column(String(2048))
     subject: Mapped[str] = mapped_column(String(255))
     keycloak_sid: Mapped[str] = mapped_column(String(255))

@@ -32,6 +32,12 @@ class World:
         tenant, actor, admission_id = uuid4(), uuid4(), uuid4()
         self.context = CustomerContext(str(actor), str(tenant))
         self.admission = CustomerAdmission(
+            principal_id=uuid4(),
+            issuer_id=uuid4(),
+            family_id=uuid4(),
+            principal_security_epoch=1,
+            family_generation=1,
+            tenant_binding_revision=1,
             id=admission_id,
             tenant_id=tenant,
             actor_id=actor,
