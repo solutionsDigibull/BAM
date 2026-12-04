@@ -379,6 +379,7 @@ def test_held_proof_binds_kernel_identity_before_application(
     check = held_verifier(host, monkeypatch)
     proof = check.verify_held("api", CID, 100)
     assert proof.uid == proof.gid == 10001 and proof.container == CID
+    assert proof.container_started_at == host.row["State"]["StartedAt"]
     assert proof.start_stamp == "123" and proof.metadata_sha256 == verify.metadata_digest(host.row)
     check.verify_released("api", CID, 100)
 
@@ -404,3 +405,19 @@ def test_held_proof_refuses_prebarrier_execution_paths(
         )
     with pytest.raises(docker.ActivationError):
         check.verify_held("api", CID, 100)
+
+
+def test_actual_held_proof_can_validate_completed_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Connect the real proof producer to the terminal validator (synthetic observations)."""
+    host = Host()
+    check = held_verifier(host, monkeypatch)
+    proof = check.verify_held("api", CID, 100)
+    lifecycle = importlib.import_module("gated_activation")
+    driver = lifecycle.GatedActivation.__new__(lifecycle.GatedActivation)
+    driver.proofs = {"api": proof}
+    terminal = deepcopy(host.row)
+    terminal["State"].update(Running=False, Status="exited", Pid=0, ExitCode=0, OOMKilled=False)
+    driver._job_terminal("api", terminal)
+    terminal["State"]["StartedAt"] = "2026-12-04T00:00:01Z"
+    with pytest.raises(docker.ActivationError, match=r"^activation_job_unverified$"):
+        driver._job_terminal("api", terminal)

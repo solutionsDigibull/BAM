@@ -426,3 +426,136 @@ def test_host_preflight_binds_actual_release_files_recipe_and_selection(
         assert plan.profiles == ("core",) and len(plan.files) == 3
         assert plan.images == {"SBAM_API_IMAGE": IMAGE}
     assert len(calls) == 1 and calls[0][1]["deadline"] == 100
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_host_plan_resolves_and_validates_final_model_before_lifecycle(
+    adapter: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, invalid: bool
+) -> None:
+    """Exercise real HostAdapter.plan wiring with fake transports, not a direct checker call."""
+    generation = tmp_path / "generation"
+    generation.mkdir()
+    publication = SimpleNamespace(generation=generation)
+    consumers = host.ConsumerPlan(("api",), (), {"api": IMAGE}, {}, generation)
+    monkeypatch.setattr(
+        host,
+        "plan_compose",
+        lambda *args, **kwargs: SimpleNamespace(consumers=consumers, overlay=b"{}"),
+    )
+    adapter.data["isolation"] = {
+        "api": {"mounts": [], "network_mode": "sbam_internal", "readonly_root": True}
+    }
+    gate_path = tmp_path / "gates" / ACT / "api"
+    fake_gates = SimpleNamespace(
+        gates={"api": SimpleNamespace(path=gate_path)}, prepare=lambda *args: None
+    )
+    monkeypatch.setattr(host, "ActivationGates", lambda *args: fake_gates)
+    monkeypatch.setattr(host, "render_gated_overlay", lambda *args: b"{}")
+    model, _, _ = model_case()
+    model["services"]["api"]["volumes"] = [
+        {
+            "type": "bind",
+            "source": str(host.PACKAGE / "activation-gate.sh"),
+            "target": "/sbam/activation-gate.sh",
+            "read_only": True,
+        },
+        {
+            "type": "bind",
+            "source": str(gate_path),
+            "target": "/sbam/activation-control",
+            "read_only": False,
+        },
+    ]
+    if invalid:
+        model["services"]["api"]["provider"] = {"type": "unapproved-execution"}
+    calls = []
+
+    def command(args: Any, deadline: float, **kwargs: Any) -> bytes:
+        calls.append(args)
+        assert args[-3:] == ("config", "--format", "json")
+        assert "api" not in args and "create" not in args and "up" not in args
+        return json.dumps(model).encode()
+
+    fake_host = SimpleNamespace(command=command)
+    monkeypatch.setattr(host, "LocalDocker", lambda *args: fake_host)
+    original_stat = Path.stat
+    client = host.ROOT / "docker-client"
+
+    def stat(path: Path, *args: Any, **kwargs: Any) -> Any:
+        if path == client:
+            return SimpleNamespace(st_uid=0, st_mode=0o40700)
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr(
+        host,
+        "DockerActivation",
+        lambda *args, **kwargs: SimpleNamespace(
+            compose_arguments=lambda operation: ("compose", "--file", "protected-overlay", "api")
+        ),
+    )
+    volume_checks = []
+    monkeypatch.setattr(host, "validate_existing_volumes", lambda *args: volume_checks.append(args))
+    connected = []
+
+    def connect(*args: Any) -> Any:
+        connected.append(args)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(host, "GatedActivation", connect)
+    release = host.ReleasePlan(
+        "r1", "staging", ("core",), ("compose/core.yaml",), {"SBAM_API_IMAGE": IMAGE}
+    )
+    if invalid:
+        with pytest.raises(host.ActivationError, match=r"^activation_model_privilege$"):
+            adapter.plan(release, publication, 100)
+        assert connected == [] and adapter.gated is None and volume_checks == []
+    else:
+        assert adapter.plan(release, publication, 100) is consumers
+        assert len(connected) == 1 and adapter.gated is not None
+        assert len(volume_checks) == 1 and volume_checks[0][0] is fake_host
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "fault", [None, "missing", "driver", "options", "project", "scope", "duplicate"]
+)
+def test_existing_volume_backend_admitted_before_mount_or_refused(fault: str | None) -> None:
+    approved = host.IsolationPlan(
+        (host.ApprovedMount("volume", "sbam_data", "/data", False),), "sbam_internal", False
+    )
+    volume: dict[str, Any] = {
+        "Name": "sbam_data",
+        "Driver": "local",
+        "Scope": "local",
+        "Options": None,
+        "Project": "sbam",
+    }
+    if fault == "driver":
+        volume["Driver"] = "remote-plugin"
+    elif fault == "options":
+        volume["Options"] = {"device": "/unapproved"}
+    elif fault == "project":
+        volume["Project"] = "foreign"
+    elif fault == "scope":
+        volume["Scope"] = "global"
+    calls = []
+
+    def command(args: Any, deadline: float) -> bytes:
+        calls.append(args)
+        if args[:2] == ("volume", "ls"):
+            return (
+                b""
+                if fault == "missing"
+                else (b'"sbam_data"\n' * (2 if fault == "duplicate" else 1))
+            )
+        assert args[:2] == ("volume", "inspect")
+        return json.dumps(volume).encode()
+
+    transport = SimpleNamespace(command=command)
+    if fault not in (None, "missing"):
+        with pytest.raises(host.ActivationError, match=r"^activation_volume_provenance$"):
+            host.validate_existing_volumes(transport, {"api": approved}, "sbam", 100)
+    else:
+        host.validate_existing_volumes(transport, {"api": approved}, "sbam", 100)
+    assert all(args[1] in {"ls", "inspect"} for args in calls)

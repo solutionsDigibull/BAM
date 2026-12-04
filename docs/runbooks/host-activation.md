@@ -73,7 +73,7 @@ without these prerequisites is refused; it is not silently excluded.
 4. Resolve Compose twice and validate the approved images and existing reader policy.
    Add an immutable gated overlay. Resolve it again before any daemon mutation and check
    the entire selected model against the separately approved isolation inventory. Reject
-   alternate hooks, configs, devices, namespace sharing, extra mounts or capabilities.
+   alternate hooks, configs, delegated providers, devices, namespace sharing, extra mounts or capabilities. Existing named volumes must prove local/no-option/project ownership before any create; external volumes are refused.
 5. Persist the attempt before stopping previous exact receipt-owned IDs. Stop ingress
    first. Refuse foreign/manual project inventory, rather than adopting or deleting it.
 6. Create every container once without build/pull. Start each in dependency order behind

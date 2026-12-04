@@ -252,7 +252,11 @@ def validate_model(
             kind, source = item.get("type"), item.get("source", "")
             if kind == "volume":
                 definition = model.get("volumes", {}).get(source, {})
-                if definition.get("driver", "local") != "local" or definition.get("driver_opts"):
+                if (
+                    definition.get("driver", "local") != "local"
+                    or definition.get("driver_opts")
+                    or definition.get("external")
+                ):
                     raise ActivationError("activation_model_mount")
                 source = definition.get("name")
             mounts.append(
@@ -286,6 +290,54 @@ def validate_model(
             for m in mounts
         ):
             raise ActivationError("activation_model_mount")
+
+
+def validate_existing_volumes(
+    host: LocalDocker, isolation: dict[str, IsolationPlan], project: str, deadline: float
+) -> None:
+    """Refuse existing remote/unowned volume backends before Docker can mount them."""
+    names = sorted(
+        {m.source for spec in isolation.values() for m in spec.mounts if m.kind == "volume"}
+    )
+    for name in names:
+        raw = host.command(
+            (
+                "volume",
+                "ls",
+                "--filter",
+                "name=^" + re.escape(name) + "$",
+                "--format",
+                "{{json .Name}}",
+            ),
+            deadline,
+        )
+        found = [json.loads(line) for line in raw.splitlines() if line.strip()]
+        if not found:
+            continue  # Approved final model permits only creation of local, no-option volumes.
+        if found != [name]:
+            raise ActivationError("activation_volume_provenance")
+        raw = host.command(
+            (
+                "volume",
+                "inspect",
+                "--format",
+                '{"Name":{{json .Name}},"Driver":{{json .Driver}},"Scope":{{json .Scope}},'
+                '"Options":{{json .Options}},'
+                '"Project":{{json (index .Labels "com.docker.compose.project")}}}',
+                name,
+            ),
+            deadline,
+        )
+        volume = json.loads(raw, object_pairs_hook=unique_object)
+        if (
+            not isinstance(volume, dict)
+            or volume.get("Name") != name
+            or volume.get("Driver") != "local"
+            or volume.get("Scope") != "local"
+            or volume.get("Options") not in (None, {})
+            or volume.get("Project") != project
+        ):
+            raise ActivationError("activation_volume_provenance")
 
 
 def controller_prerequisites() -> None:
@@ -634,6 +686,20 @@ class HostAdapter:
             previous=self.previous,
             verifier=verifier,
         )
+        args = self.runtime.compose_arguments(())
+        resolved = host.command(
+            (*args[: -len(planned.consumers.services)], "config", "--format", "json"),
+            deadline,
+            environment={**release.images, "SBAM_SECRETS_DIR": str(publication.generation)},
+        )
+        validate_model(
+            json.loads(resolved, object_pairs_hook=unique_object),
+            specs,
+            isolation,
+            publication.generation,
+            self.activation,
+        )
+        validate_existing_volumes(host, isolation, self.data["project"], deadline)
         self.gated = GatedActivation(self.runtime, self.gates, specs, verifier, self._proof)
         return planned.consumers
 

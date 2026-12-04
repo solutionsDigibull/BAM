@@ -342,4 +342,5 @@ class RunningVerifier:
             metadata_digest(actual),
             uids[0],
             gids[0],
+            started,
         )
