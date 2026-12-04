@@ -20,6 +20,20 @@ class ConnectionBudgetState:
     per_tenant_limit: int
 
 
+@dataclass(slots=True)
+class ConnectionBudgetLease:
+    """Admission cannot be recycled when owned connection cleanup is uncertain.
+
+    Retention is terminal for this admission. Recovery requires verified operator/process
+    lifecycle handling; a later request cannot assert that an old socket was closed.
+    """
+
+    _retained: bool = False
+
+    def retain(self) -> None:
+        self._retained = True
+
+
 class PrincipalConnectionBudget:
     """Share one instance among every principal provider in an allocated process group.
 
@@ -56,7 +70,7 @@ class PrincipalConnectionBudget:
             )
 
     @contextmanager
-    def admit(self, tenant_id: uuid.UUID) -> Iterator[None]:
+    def admit(self, tenant_id: uuid.UUID) -> Iterator[ConnectionBudgetLease]:
         if not isinstance(tenant_id, uuid.UUID) or not tenant_id.int:
             raise ValueError("nonzero tenant UUID required for connection admission")
         self._same_process()  # Before touching a potentially inherited locked mutex.
@@ -68,17 +82,19 @@ class PrincipalConnectionBudget:
                 )
             self._active += 1
             self._tenants[tenant_id] = tenant_count + 1
+        lease = ConnectionBudgetLease()
         try:
-            yield
+            yield lease
         finally:
             self._same_process()
             with self._lock:
-                self._active -= 1
-                remaining = self._tenants[tenant_id] - 1
-                if remaining:
-                    self._tenants[tenant_id] = remaining
-                else:
-                    del self._tenants[tenant_id]
+                if not lease._retained:
+                    self._active -= 1
+                    remaining = self._tenants[tenant_id] - 1
+                    if remaining:
+                        self._tenants[tenant_id] = remaining
+                    else:
+                        del self._tenants[tenant_id]
 
 
 # An invariant ceiling shared even by independently constructed provider objects. A

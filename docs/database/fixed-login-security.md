@@ -101,3 +101,15 @@ for a separately reviewed fresh policy set: the installer refuses every existing
 policy before adding a positive tenant entry. It cannot infer human or private-object
 authority from the tenant login. Review future permissive policies and SQL privileges as
 one composition; a tenant-only permissive predicate must never bypass owner/project guards.
+
+Connection cleanup: the provider owns the checked-out Connection independently of Session.
+It removes per-scope listeners, attempts rollback/close, invalidates on failed cleanup and
+explicitly closes that Connection before disposing its Engine. Engine disposal alone is
+not proof that a checkout was closed. If closure cannot be verified, local, shared and
+process admission remain counted and further admission at the affected cap refuses.
+There is no request-controlled unpoison/reset API; recovery requires verified operator or
+process lifecycle handling. Cleanup failures raise redacted PrincipalCleanupError with
+connection_closed/capacity_retained, or preserve the initiating exception with a fixed
+cleanup note. A verified closed checkout may release capacity even when disposal fails;
+the cleanup error is still reported. No global server-backend cancellation guarantee is
+inferred from this client-side resource boundary.

@@ -18,6 +18,7 @@ from sbam_api.db.session import API_TIMEOUTS, make_engine
 from sbam_api.tenancy.connection_budget import (
     PROCESS_CONNECTION_CEILING,
     ConnectionBudgetExceededError,
+    ConnectionBudgetLease,
     PrincipalConnectionBudget,
 )
 from sqlalchemy import URL, Connection, Engine, event
@@ -34,6 +35,15 @@ class PrincipalPurpose(StrEnum):
 
 class PrincipalUnavailableError(RuntimeError):
     """Fail-closed database admission; no credential or SQL error details in public errors."""
+
+
+class PrincipalCleanupError(PrincipalUnavailableError):
+    """Redacted cleanup uncertainty, never a claim that capacity was reclaimed."""
+
+    def __init__(self, *, connection_closed: bool) -> None:
+        super().__init__("database principal cleanup failed")
+        self.connection_closed = connection_closed
+        self.capacity_retained = not connection_closed
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,27 +196,33 @@ class PrincipalSessions:
         if not isinstance(binding, PrincipalBinding):
             raise PrincipalUnavailableError("trusted database principal binding required")
         try:
-            with PROCESS_CONNECTION_CEILING.admit(binding.tenant_id):
+            with PROCESS_CONNECTION_CEILING.admit(binding.tenant_id) as process_lease:
                 if self.shared_budget is None:
-                    with self._open(binding) as session:
+                    with self._open(binding, (process_lease,)) as session:
                         yield session
                 else:
                     with (
-                        self.shared_budget.admit(binding.tenant_id),
-                        self._open(binding) as session,
+                        self.shared_budget.admit(binding.tenant_id) as shared_lease,
+                        self._open(binding, (process_lease, shared_lease)) as session,
                     ):
                         yield session
         except ConnectionBudgetExceededError as exc:
             raise PrincipalUnavailableError(str(exc)) from None
 
     @contextmanager
-    def _open(self, binding: PrincipalBinding) -> Iterator[Session]:
+    def _open(
+        self, binding: PrincipalBinding, leases: tuple[ConnectionBudgetLease, ...]
+    ) -> Iterator[Session]:
         if not isinstance(binding, PrincipalBinding):
             raise PrincipalUnavailableError("trusted database principal binding required")
         if not self._slots.acquire(blocking=False):
             raise PrincipalUnavailableError("database principal connection budget exhausted")
         engine: Engine | None = None
         session: Session | None = None
+        connection: Connection | None = None
+        initiating_error: BaseException | None = None
+        check_listener: Callable[[Connection], None] | None = None
+        finish_listener: Callable[[Session, SessionTransaction, Connection], None] | None = None
         active = True
         refused = False
         try:
@@ -244,8 +260,12 @@ class PrincipalSessions:
                     refused = True
                     raise
 
+            check_listener = check
             event.listen(engine, "begin", check)
-            session = Session(engine, expire_on_commit=False, close_resets_only=False)
+            # Own the checkout independently of Session cleanup. Engine.dispose cannot
+            # close a connection that is still checked out by a failed Session.
+            connection = engine.connect()
+            session = Session(connection, expire_on_commit=False, close_resets_only=False)
 
             def finish_begin(_: Session, __: SessionTransaction, ___: Connection) -> None:
                 nonlocal observed_at, refused
@@ -261,22 +281,73 @@ class PrincipalSessions:
                     refused = True
                     raise
 
+            finish_listener = finish_begin
             event.listen(session, "after_begin", finish_begin)
             session.connection()  # Verify actual principal before exposing any SQL capability.
             yield session  # Caller owns commit/rollback; a committed ALLOW is not auth authority.
-        except PrincipalUnavailableError:
+        except BaseException as exc:
+            initiating_error = exc
             raise
         finally:
             active = False
+            failed = False
             try:
-                if session is not None:
+                if engine is not None and check_listener is not None:
+                    if event.contains(engine, "begin", check_listener):
+                        event.remove(engine, "begin", check_listener)
+                if session is not None and finish_listener is not None:
+                    if event.contains(session, "after_begin", finish_listener):
+                        event.remove(session, "after_begin", finish_listener)
+            except BaseException:
+                failed = True
+            if session is not None:
+                for operation in (session.rollback, session.close):
                     try:
-                        session.rollback()
-                    finally:
-                        session.close()
-            finally:
+                        operation()
+                    except BaseException:
+                        failed = True
+            if connection is not None:
+                if failed:
+                    try:
+                        connection.invalidate()
+                    except BaseException:
+                        failed = True
                 try:
-                    if engine is not None:
-                        engine.dispose()
-                finally:
-                    self._slots.release()
+                    connection.close()
+                except BaseException:
+                    failed = True
+                    # A failed normal close may still own a live DBAPI transaction/socket.
+                    try:
+                        connection.invalidate()
+                    except BaseException:
+                        failed = True
+                    try:
+                        connection.close()
+                    except BaseException:
+                        failed = True
+            closed = connection is None
+            if connection is not None:
+                try:
+                    closed = connection.closed and not connection.in_transaction()
+                except BaseException:
+                    failed = True
+            if engine is not None:
+                try:
+                    engine.dispose()
+                except BaseException:
+                    failed = True
+            if closed:
+                self._slots.release()
+            else:
+                # All layers keep counting uncertain checkouts. Never admit more SQL just
+                # because a finally block ran, and never release on a later request's say-so.
+                for lease in leases:
+                    lease.retain()
+            if failed or not closed:
+                if initiating_error is not None:
+                    initiating_error.add_note(
+                        "database principal cleanup failed; "
+                        + ("owned connection closed" if closed else "capacity retained")
+                    )
+                else:
+                    raise PrincipalCleanupError(connection_closed=closed) from None

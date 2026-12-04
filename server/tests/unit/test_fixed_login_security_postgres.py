@@ -518,3 +518,54 @@ def test_fixed_pg12_definer_temp_path_and_temp_relation_shadow_fail_closed(world
         # The helper uses its protected mapping, then denies a runtime relation owner;
         # it cannot read the forged temp mapping or adopt caller search_path.
         assert conn.execute("SELECT * FROM bam_guard.tenant_binding()").fetchall() == []
+
+
+def test_fixed_pg13_failed_session_cleanup_closes_real_driver_and_transaction(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sbam_api.tenancy.connection_budget import PrincipalConnectionBudget
+    from sbam_api.tenancy.principal_sessions import PrincipalCleanupError
+
+    now = datetime.now(UTC)
+    capability = PrincipalCapability(
+        world.a,
+        URL.create(
+            "postgresql+psycopg",
+            username=world.a.login,
+            password="synthetic",  # noqa: S106
+            host="fixture.invalid",
+            database=world.a.database,
+            query={"sslmode": "verify-full"},
+        ),
+        now,
+        now + timedelta(seconds=60),
+    )
+    process = PrincipalConnectionBudget(limit=1, per_tenant_limit=1)
+    shared = PrincipalConnectionBudget(limit=1, per_tenant_limit=1)
+    monkeypatch.setattr("sbam_api.tenancy.principal_sessions.PROCESS_CONNECTION_CEILING", process)
+
+    def factory(_: URL) -> Engine:
+        url = make_url(world.url).set(username=world.a.login)
+        return make_engine(url.render_as_string(hide_password=False), poolclass=NullPool)
+
+    provider = PrincipalSessions(
+        issue=lambda _: capability, max_connections=1, shared_budget=shared, factory=factory
+    )
+
+    def fail() -> None:
+        raise RuntimeError("private-cleanup-details")
+
+    with pytest.raises(PrincipalCleanupError) as caught:
+        with provider.open(world.a) as session:
+            connection = session.connection()
+            physical = connection.connection.driver_connection
+            assert isinstance(physical, psycopg.Connection)
+            assert connection.exec_driver_sql("SELECT current_user").scalar_one() == world.a.login
+            monkeypatch.setattr(session, "rollback", fail)
+            monkeypatch.setattr(session, "close", fail)
+    assert isinstance(physical, psycopg.Connection)
+    assert connection.closed and not connection.in_transaction() and physical.closed
+    assert caught.value.connection_closed and not caught.value.capacity_retained
+    assert process.snapshot().active == shared.snapshot().active == 0
+    with provider.open(world.a) as session:
+        assert session.connection().exec_driver_sql("SELECT 1").scalar_one() == 1
