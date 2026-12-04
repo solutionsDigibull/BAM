@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { handlers } from "@/auth";
+import { privateResponse } from "@/lib/auth-browser-policy";
 import { keycloakEnabled } from "@/lib/session";
 
 // Without KEYCLOAK_ISSUER Auth.js has no valid provider and answers every request with a 500.
@@ -17,7 +18,7 @@ const notConfigured = () =>
 
 // The server-side session carries the tokens (for /api/proxy and logout). The browser-facing session
 // endpoint must never return them, so they are removed here (E2.5-T06).
-const SERVER_ONLY = ["accessToken", "idToken"];
+const SERVER_ONLY = ["accessToken", "idToken", "refreshToken"];
 
 async function withoutTokens(res: Response): Promise<Response> {
   if (!res.headers.get("content-type")?.includes("json")) return res;
@@ -29,9 +30,11 @@ async function withoutTokens(res: Response): Promise<Response> {
 }
 
 export const GET = async (req: NextRequest) => {
-  if (!keycloakEnabled()) return notConfigured();
+  if (!keycloakEnabled()) return privateResponse(notConfigured());
   const res = await handlers.GET(req);
-  return req.nextUrl.pathname.endsWith("/session") ? withoutTokens(res) : res;
+  return privateResponse(
+    await (req.nextUrl.pathname.endsWith("/session") ? withoutTokens(res) : res),
+  );
 };
-export const POST = (req: NextRequest) =>
-  keycloakEnabled() ? handlers.POST(req) : notConfigured();
+export const POST = async (req: NextRequest) =>
+  privateResponse(keycloakEnabled() ? await handlers.POST(req) : notConfigured());

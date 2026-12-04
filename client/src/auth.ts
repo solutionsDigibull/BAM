@@ -88,7 +88,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         };
       }
       const now = Math.floor(Date.now() / 1000);
-      if (pastMaxLifespan(token.signedInAt as number | undefined, now)) {
+      const signedInAt = token.signedInAt;
+      if (
+        typeof signedInAt !== "number" ||
+        !Number.isFinite(signedInAt) ||
+        signedInAt > now ||
+        pastMaxLifespan(signedInAt, now)
+      ) {
         // Keycloak's SSO max lifespan is over: end the session as a failed refresh does.
         return {
           ...token,

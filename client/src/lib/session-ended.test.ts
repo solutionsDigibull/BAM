@@ -5,14 +5,17 @@ import { endSession, guardPoll, resetSessionEnded, sessionHasEnded } from "./ses
 const assign = vi.fn();
 
 const at = (pathname: string, search = "") =>
-  vi.stubGlobal("location", { origin: "http://localhost:3000", pathname, search, assign });
+  vi.stubGlobal("location", { origin: "http://localhost:3000", pathname, search, replace: assign });
 
 beforeEach(() => {
   resetSessionEnded();
   assign.mockClear();
   at("/projects/p1/documents", "?tab=2");
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.documentElement.style.visibility = "";
+});
 
 const query = (error: unknown) => ({ state: { error } });
 
