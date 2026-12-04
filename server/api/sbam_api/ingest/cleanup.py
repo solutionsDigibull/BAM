@@ -30,11 +30,13 @@ from sbam_contracts.documents import CleanupResult
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
-from sbam_api.core.ids import uuid7
 from sbam_api.ingest.repository import (
+    SYSTEM_RUN_KEY,
     abandoned_reservations,
     delete_reservations,
     known_reservation_ids,
+    system_run_id,
+    system_run_recorded,
 )
 from sbam_api.ingest.rules import ABANDONED_ROW_RETENTION, ORPHAN_GRACE, UPLOAD_HOLD
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
@@ -54,14 +56,19 @@ def cleanup_abandoned_uploads(
     result = CleanupResult()
     _reservations(session, staging_dir, as_of, result)
     result.orphans = _orphans(session, staging_dir, as_of)
-    if result.files_removed or result.rows_deleted or result.orphans or result.failed:
+    run_id = system_run_id(correlation_id)
+    # DF-15: one row per run, so an activity retry after the commit does not write a second one.
+    if (
+        result.files_removed or result.rows_deleted or result.orphans or result.failed
+    ) and not system_run_recorded(session, "upload_cleanup", run_id):
         record(
             session,
             tenant_id=None,  # a system run covers every tenant
             actor_id=SYSTEM_ACTOR_ID,
             action="UPLOADS_CLEANED",
             entity_type="upload_cleanup",
-            entity_id=str(uuid7()),
+            entity_id=run_id,
+            idempotency_key=SYSTEM_RUN_KEY,
             after=result.model_dump(),
             correlation_id=correlation_id,
         )

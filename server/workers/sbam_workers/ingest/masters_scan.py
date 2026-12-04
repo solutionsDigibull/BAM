@@ -207,6 +207,7 @@ def _import(
         data,
         inp.mode,
         inp.masters_project_id,
+        commit=False,  # DF-15: committed with the DONE outcome in `_outcome`, as one transaction
     )
     stored = deps.storage.put(
         json.dumps(report.model_dump(mode="json")).encode(),
