@@ -65,7 +65,7 @@ def test_cat02_locators_match_actual_columns_and_no_hidden_owner_dimension() -> 
 def test_cat03_unknown_prototype_and_foreign_schema_fail_closed() -> None:
     for schema, table in (
         ("sbam", "brand_new_table"),
-        ("sbam", "expense_events"),
+        ("sbam", "placement_cells"),
         ("public", "projects"),
         ("bam_guard", "principal_bindings"),
     ):

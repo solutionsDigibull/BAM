@@ -142,7 +142,28 @@ _TENANT_DOMAIN_ONLY = (
 # Nullable project column: NULL never means "all projects" and never a wildcard tenant row.
 _TENANT_OR_PROJECT = "master_documents master_entries rule_settings".split()
 
+# Metering/pricing/expense foundations (migrations 0087-0089), integrated and DISABLED: immutable
+# financial ledgers with ZERO generic tenant exposure (finance roles/producers only, M10). Tenant
+# locators exist only where the column does (nullable: unattributed provider usage is typed).
+_FIN: tuple[RelationPolicy, ...] = (
+    _p("metering_producers", _S, tenant=None),
+    _p("usage_observations", _S),
+    _p("usage_conflicts", _S, tenant=None),
+    _p("metering_outbox", _S, tenant=None),
+    _p("financial_accounts", _S, tenant=None),
+    _p("usage_price_versions", _S, tenant=None),
+    _p("dispatch_price_bindings", _S),
+    _p("producer_financial_bindings", _S, tenant=None),
+    _p("expense_events", _S),
+    _p("expense_postings", _S, tenant=None),
+    _p("expense_conflicts", _S, tenant=None),
+    _p("expense_outbox", _S, tenant=None),
+    _p("expense_receipts", _S, tenant=None),
+)
+
+
 _ENTRIES: tuple[RelationPolicy, ...] = (
+    *_FIN,
     *(_p(t, _D, project=_PRJ) for t in _PROJECT_DOMAIN),
     *(_p(t, _D) for t in _TENANT_DOMAIN_ONLY),
     # A project's own identity is its `id`; project authorization still gates it.
@@ -207,12 +228,9 @@ KNOWN: dict[str, RelationPolicy] = {**CATALOG, **PROPOSED_AUTH_0085}
 if len(KNOWN) != len(CATALOG) + len(PROPOSED_AUTH_0085):  # pragma: no cover - self check
     raise RuntimeError("proposed relation duplicates a current one")
 
-# Frozen, unapproved prototypes (financial/metering/placement). NOT live: never classified.
+# Deferred (dedicated-database-cell placement, ADR-deferred): never live, never classified.
 PROTOTYPE_RELATIONS: frozenset[str] = frozenset(
-    """metering_producers usage_observations usage_conflicts metering_outbox financial_accounts
-    usage_price_versions dispatch_price_bindings placement_cells tenant_database_allocations
-    tenant_placements placement_events producer_financial_bindings expense_events
-    expense_postings expense_conflicts expense_outbox expense_receipts""".split()
+    """placement_cells tenant_database_allocations tenant_placements placement_events""".split()
 )
 if PROTOTYPE_RELATIONS & KNOWN.keys():  # pragma: no cover - import-time self check
     raise RuntimeError("prototype relation classified as live")
