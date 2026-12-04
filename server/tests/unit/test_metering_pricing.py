@@ -348,3 +348,13 @@ def test_price_t19_rational_rate_oracle(quantity: int, rate: int, denominator: i
         actual = quote_usage(fact, price, bind(price))
         assert actual.amount == Decimal((0, tuple(int(d) for d in str(expected)), -12))
         assert actual.lines[0].exact_amount == Fraction(quantity * rate, 10**21 * denominator)
+
+
+@pytest.mark.parametrize("denominator", [2**53 - 1, 2**53, 2**53 + 1, 10**18])
+def test_price_t20_large_denominator_canonical_identity(denominator: int) -> None:
+    price = replace(PRICE, rules=(PriceRule("x", "unit", Decimal(1), units_per_rate=denominator),))
+    fact = replace(FACT, measurements=(Measurement("x", "unit", Decimal(1)),))
+    assert price.canonical_payload()["rules"][0][3] == str(denominator)
+    result = quote_usage(fact, price, bind(price))
+    assert result.lines[0].exact_amount == Fraction(1, denominator)
+    assert result.fingerprint().startswith("sha256:")

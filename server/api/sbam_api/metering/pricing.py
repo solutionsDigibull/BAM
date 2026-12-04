@@ -130,7 +130,7 @@ class PriceVersion:
                     rule.meter_version,
                     rule.unit,
                     str(_scaled(rule.rate_amount, 28, 12)),
-                    rule.units_per_rate,
+                    str(rule.units_per_rate),
                     sorted(rule.subtract_meters),
                 ]
                 for rule in sorted(self.rules, key=lambda rule: rule.meter_version)
