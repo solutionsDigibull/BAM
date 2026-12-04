@@ -400,6 +400,7 @@ def test_priv12_receipt_mismatch_refuses_changed_view_and_routine(fx: Fx) -> Non
     )
     with pytest.raises(PrivilegePlanError, match="receipt"):
         fx.apply(fx.plan(views=(view,)))
+    fx.run("DROP VIEW sbam.projects_v")  # routine-only plan: no unlisted live view
     fx.run(
         "CREATE OR REPLACE FUNCTION sbam.project_count() RETURNS bigint LANGUAGE sql "
         "SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS "
