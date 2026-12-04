@@ -70,6 +70,7 @@ class Fx:
             relations=("projects", "assistant_threads"),
             revoke_public=True,
             default_acl_owners=(self.owner,),
+            writers_drained=True,
         )
         return PrivilegePlan(**{**base, **kw})  # type: ignore[arg-type]
 
@@ -169,6 +170,7 @@ def reader_view(fx: Fx, *roles: str) -> ViewGrant:
         ("projects",),
         roles or (fx.a, fx.b),
         receipt_sha256=receipt(fx, "view", "sbam.projects_v"),
+        aggregate_contract="tenant.project_names_aggregate",
     )
 
 
@@ -455,3 +457,82 @@ def test_priv15_future_owner_function_not_public_executable(fx: Fx) -> None:
     for role in (fx.a, fx.b, fx.cmd, fx.job):
         assert not can_execute("post_fn", role)
     assert not any("default" in v for v in fx.audit(plan))
+
+
+def test_priv16_exposure_recipient_never_keeps_schema_create(fx: Fx) -> None:
+    w = fx.world
+    # `a` only receives the exposure (not in revoke_roles) but holds CREATE through PUBLIC.
+    assert has_create(fx, fx.a)
+    with pytest.raises(PrivilegePlanError, match="audit"):
+        fx.apply(
+            fx.plan(
+                revoke_roles=(fx.b,),
+                revoke_public=False,
+                default_acl_owners=(),
+                views=(reader_view(fx, fx.a),),
+            )
+        )
+    assert has_create(fx, fx.a)  # refusal rolled back
+    plan = fx.plan(revoke_roles=(fx.b,), views=(reader_view(fx, fx.a),))
+    fx.apply(plan)
+    assert not has_create(fx, fx.a)
+    connect_raises(w, w.a, "CREATE FUNCTION sbam.wrapper() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+    connect_raises(
+        w, w.a, "CREATE FUNCTION bam_guard.wrapper() RETURNS int LANGUAGE sql AS 'SELECT 1'"
+    )
+
+
+def has_create(fx: Fx, role: str) -> bool:
+    with fx.world.engine.begin() as conn:
+        return bool(
+            conn.exec_driver_sql(
+                "SELECT has_schema_privilege(%s,'sbam','CREATE')", (role,)
+            ).scalar_one()
+        )
+
+
+def test_priv17_database_owner_role_refused(fx: Fx) -> None:
+    owner_role = "dbown_" + uuid.uuid4().hex[:8]
+    name = "dbowned_" + uuid.uuid4().hex[:8]
+    with psycopg.connect(fx.world.url, autocommit=True) as root:
+        root.execute(f"CREATE ROLE {q(owner_role)} LOGIN NOSUPERUSER NOBYPASSRLS")
+        root.execute(f"CREATE DATABASE {q(name)} OWNER {q(owner_role)}")
+    try:
+        with pytest.raises(PrivilegePlanError, match="own"):
+            fx.apply(fx.plan(revoke_roles=(owner_role,)))
+    finally:
+        with psycopg.connect(fx.world.url, autocommit=True) as root:
+            root.execute(f"DROP DATABASE {q(name)}")
+            root.execute(f"DROP ROLE {q(owner_role)}")
+    assert fx.has(fx.a, "projects", "TRUNCATE")
+
+
+def test_priv18_project_data_only_through_actor_verified_command(fx: Fx) -> None:
+    generic_read = RoutineGrant(
+        f"{SCHEMA}.project_count()",
+        ("projects",),
+        (fx.a,),
+        RoutineAccess.TENANT_READ,
+        "joined.project_command",
+        receipt_sha256=receipt(fx, "routine", f"{SCHEMA}.project_count()"),
+    )
+    with pytest.raises(PrivilegePlanError, match="actor-verified"):
+        fx.apply(fx.plan(routines=(generic_read,)))
+    no_contract = ViewGrant(
+        "projects_v",
+        ("id",),
+        ("projects",),
+        (fx.a,),
+        receipt_sha256=receipt(fx, "view", "sbam.projects_v"),
+    )
+    with pytest.raises(PrivilegePlanError):
+        fx.apply(fx.plan(views=(no_contract,)))
+
+
+def test_priv19_busy_relation_refuses_immediately(fx: Fx) -> None:
+    plan = fx.plan(views=(reader_view(fx),))
+    with fx.world.engine.begin() as holder:
+        holder.exec_driver_sql("LOCK TABLE sbam.projects_v IN ACCESS SHARE MODE")
+        with pytest.raises(Exception, match="lock"):
+            fx.apply(plan)
+    assert fx.has(fx.a, "projects", "TRUNCATE")

@@ -86,6 +86,9 @@ class ViewGrant:
     # SHA-256 receipt of the owner-approved immutable definition (see `view_receipt`).
     receipt_sha256: str = ""
     redaction_contract: str | None = None
+    # Project/actor-scoped bases may only be a non-sensitive tenant-public aggregate; a named
+    # contract is reviewed provenance, never human authority for a generic LOGIN.
+    aggregate_contract: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +113,8 @@ class PrivilegePlan:
     views: tuple[ViewGrant, ...] = ()
     routines: tuple[RoutineGrant, ...] = ()
     require_full_coverage: bool = True
+    # Explicit attestation that old writers/maintenance DDL are drained and serialized.
+    writers_drained: bool = False
 
 
 def _ident(value: str, what: str) -> str:
@@ -132,6 +137,10 @@ def _receipt(value: str) -> str:
     if not isinstance(value, str) or _RECEIPT.fullmatch(value) is None:
         raise PrivilegePlanError("owner-approved immutable definition receipt required")
     return value
+
+
+def _scoped(bases: list[RelationPolicy]) -> bool:
+    return any(b.project_locator or b.actor_locator for b in bases)
 
 
 def _needs_redaction(bases: list[RelationPolicy]) -> bool:
@@ -171,6 +180,8 @@ def validate_plan(plan: PrivilegePlan) -> dict[str, frozenset[PrincipalPurpose]]
         raise PrivilegePlanError("explicit privilege plan required")
     owners = {_ident(o, "owner") for o in plan.owners}
     revokes = {_ident(r, "role") for r in plan.revoke_roles}
+    if plan.writers_drained is not True:
+        raise PrivilegePlanError("explicit writer-drain/DDL-serialization attestation required")
     if not owners or not plan.relations:
         raise PrivilegePlanError("exact owner and relation allowlists required")
     granted: set[str] = set()
@@ -206,7 +217,14 @@ def validate_plan(plan: PrivilegePlan) -> dict[str, frozenset[PrincipalPurpose]]
             _contract(view.actor_contract)
         if _needs_redaction(bases):
             _contract(view.redaction_contract)
-        out["view:" + view.name] = _exposure_purposes(bases, None)
+        private = any(b.classification is Classification.PRIVATE_ACTOR for b in bases)
+        if _scoped(bases) and not private:
+            # Project selection is human/actor-dependent: only a reviewed non-sensitive
+            # aggregate may be a generic READ view; everything else needs a COMMAND routine.
+            _contract(view.aggregate_contract)
+        out["view:" + view.name] = _exposure_purposes(
+            bases, frozenset({PrincipalPurpose.READ}) if _scoped(bases) and not private else None
+        )
     for routine in plan.routines:
         match = _SIGNATURE.fullmatch(routine.signature)
         if match is None or match["schema"] != SCHEMA or not routine.roles:
@@ -219,6 +237,11 @@ def validate_plan(plan: PrivilegePlan) -> dict[str, frozenset[PrincipalPurpose]]
             _contract(routine.actor_contract)
         if _needs_redaction(bases):
             _contract(routine.redaction_contract)
+        if _scoped(bases) and routine.access not in (
+            RoutineAccess.TENANT_COMMAND,
+            RoutineAccess.PRIVATE_ACTOR,
+        ):
+            raise PrivilegePlanError("project/actor-scoped data needs an actor-verified routine")
         out["routine:" + routine.signature] = _exposure_purposes(
             bases, _ACCESS_PURPOSES[routine.access]
         )
@@ -252,6 +275,7 @@ def _roles_ok(conn: Connection, names: set[str], *, login: bool | None) -> dict[
             "SELECT r.oid,r.rolcanlogin,(r.rolsuper OR r.rolbypassrls OR r.rolcreaterole "
             "OR r.rolcreatedb OR r.rolreplication),"
             "EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member=r.oid),"
+            "EXISTS(SELECT 1 FROM pg_catalog.pg_database d WHERE d.datdba=r.oid) OR "
             "EXISTS(SELECT 1 FROM pg_catalog.pg_class c WHERE c.relowner=r.oid) OR "
             "EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.proowner=r.oid) OR "
             "EXISTS(SELECT 1 FROM pg_catalog.pg_namespace n WHERE n.nspowner=r.oid) "
@@ -580,11 +604,15 @@ def _violations(conn: Connection, plan: PrivilegePlan, grants: dict[str, set[str
                 "SELECT pg_catalog.has_function_privilege(%s,%s::oid,'EXECUTE')", (role, oid)
             ).scalar_one():
                 bad.append(f"{role}:{ident}:unreviewed EXECUTE")
-    for role in revokes:
-        if conn.exec_driver_sql(
-            "SELECT pg_catalog.has_schema_privilege(%s,%s,'CREATE')", (role, SCHEMA)
-        ).scalar_one():
-            bad.append(f"{role}:schema CREATE")
+    # Effective CREATE (direct, PUBLIC, inherited) for every role touched by the plan, in the
+    # domain schema and the trusted helper schema: a recipient could otherwise add wrappers.
+    touched = dict.fromkeys([*revokes, *sorted({r for g in grants.values() for r in g})])
+    for role in touched:
+        for schema in (SCHEMA, "bam_guard"):
+            if conn.exec_driver_sql(
+                "SELECT pg_catalog.has_schema_privilege(%s,%s,'CREATE')", (role, schema)
+            ).scalar_one():
+                bad.append(f"{role}:{schema} schema CREATE")
     for owner in plan.default_acl_owners:
         # Any scope (including global defaclnamespace=0) granting a target role or PUBLIC.
         n = conn.exec_driver_sql(
@@ -658,6 +686,17 @@ def _apply(
         entry = live.get(name)
         if entry is None or entry[1] != "r":
             raise PrivilegePlanError("catalogued relation missing or not a plain table")
+    # Maintenance serialization: refuse immediately if any touched relation is busy, then hold
+    # the locks to transaction end so concurrent view/table DDL cannot invalidate the checks.
+    # Routines have no relation lock: owners are trusted and must be drained (attested above).
+    if any(live.get(v.name, (0, "", False))[1] != "v" for v in plan.views):
+        raise PrivilegePlanError("reviewed view does not exist")
+    lockable = [*plan.relations, *(v.name for v in plan.views)]
+    conn.exec_driver_sql(
+        sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE NOWAIT")
+        .format(sql.SQL(",").join(sql.Identifier(SCHEMA, n) for n in lockable))
+        .as_string()
+    )
     statements: list[str] = []
     grant_roles: set[str] = set()
     policy_cache: dict[str, list[object]] = {}
@@ -714,12 +753,12 @@ def _apply(
         .format(
             sql.Identifier(SCHEMA),
             sql.SQL(",").join(
-                [sql.Identifier(r) for r in plan.revoke_roles]
+                [sql.Identifier(r) for r in sweep_roles]
                 + ([sql.SQL("PUBLIC")] if plan.revoke_public else [])
             ),
         )
         .as_string()
-        if plan.revoke_roles or plan.revoke_public
+        if sweep_roles or plan.revoke_public
         else "SELECT 1"
     )
     for owner in plan.default_acl_owners:
@@ -740,3 +779,10 @@ def _apply(
                 )
     for statement in [*revoke, *statements]:
         conn.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    # Final check after the last statement: definitions still match their approved receipts.
+    for view in plan.views:
+        if view_receipt(conn, f"{SCHEMA}.{view.name}") != view.receipt_sha256:
+            raise PrivilegePlanError("view definition changed during maintenance")
+    for routine in plan.routines:
+        if routine_receipt(conn, routine.signature) != routine.receipt_sha256:
+            raise PrivilegePlanError("routine definition changed during maintenance")

@@ -100,7 +100,12 @@ def test_cat05_barrier_targets_valid_for_reused_installer_target() -> None:
 
 
 R = "a" * 64
-BASE = dict(owners=("owner_x",), revoke_roles=("generic_a",), relations=("projects",))
+BASE = dict(
+    owners=("owner_x",),
+    revoke_roles=("generic_a",),
+    relations=("projects",),
+    writers_drained=True,
+)
 
 
 def _plan(**kw: object) -> PrivilegePlan:
@@ -142,7 +147,13 @@ def routine_grant(sig: str, bases: tuple[str, ...], roles: tuple[str, ...], acce
 
 
 def test_plan03_view_requires_columns_bases_and_actor_contract() -> None:
-    ok = view_grant("projects_v", ("id",), ("projects",), ("reader_a",))
+    ok = view_grant(
+        "projects_v",
+        ("id",),
+        ("projects",),
+        ("reader_a",),
+        aggregate_contract="tenant.project_count_aggregate",
+    )
     assert validate_plan(_plan(views=(ok,)))["view:projects_v"]
     contract = dict(actor_contract="joined.private_thread_read")
     for bad in (
@@ -166,7 +177,15 @@ def test_plan03_view_requires_columns_bases_and_actor_contract() -> None:
         view_grant("n_v", ("id",), ("notification_outbox",), ("reader_a",)),
         view_grant("d_v", ("id",), ("llm_derivatives",), ("job_a",)),
         # missing / malformed owner-approved definition receipt
-        view_grant("projects_v", ("id",), ("projects",), ("reader_a",), receipt_sha256=""),
+        view_grant("projects_v", ("id",), ("projects",), ("reader_a",)),  # no aggregate contract
+        view_grant(
+            "projects_v",
+            ("id",),
+            ("projects",),
+            ("reader_a",),
+            aggregate_contract="x",
+            receipt_sha256="",
+        ),
         view_grant("projects_v", ("id",), ("projects",), ("reader_a",), receipt_sha256="AB" * 32),
         view_grant(
             "t_v", ("id",), ("assistant_threads",), ("priv_a",), **contract, receipt_sha256="z"
@@ -185,7 +204,7 @@ def test_plan03_view_requires_columns_bases_and_actor_contract() -> None:
 def test_plan04_routine_signature_access_and_contract_rules() -> None:
     sig = "sbam.read_projects(uuid)"
     access = RoutineAccess
-    ok = routine_grant(sig, ("projects",), ("reader_a",), access.TENANT_READ)
+    ok = routine_grant(sig, ("tenant_licenses",), ("reader_a",), access.TENANT_READ)
     assert validate_plan(_plan(routines=(ok,)))
     cases = [
         routine_grant("read_projects(uuid)", ("projects",), ("r",), access.TENANT_READ),
@@ -212,6 +231,11 @@ def test_plan04_routine_signature_access_and_contract_rules() -> None:
         sig, ("projects",), ("cmd",), access.TENANT_COMMAND, actor_contract="joined.project_command"
     )
     assert validate_plan(_plan(routines=(command,)))["routine:" + sig] == {PrincipalPurpose.COMMAND}
+
+
+def test_plan07_writer_drain_attestation_required() -> None:
+    with pytest.raises(PrivilegePlanError):
+        validate_plan(_plan(writers_drained=False))
 
 
 def test_plan06_public_revoke_requires_global_default_handling_per_owner() -> None:

@@ -55,6 +55,11 @@ targets. PUBLIC is touched only when `revoke_public` is set, only for listed rel
   installer produces on a rolled-back probe schema, not by name.
 * `projects` carries a project gate; audit_log, notification_outbox and the three derivative
   caches are redaction-gated and need a named redaction contract.
+* Effective schema CREATE (direct/PUBLIC/inherited) is revoked and audited for every role the
+  plan touches, including exposure recipients, over `sbam` and `bam_guard`.
+* A receipt pins only the exposure's own definition and owner. Provenance, transitive callee
+  definitions/owners/ACLs, operators/types/casts, mutable callees and schema-replacement races
+  remain an independent owner-reviewed protected gate; the digest does not prove them.
 * The catalogue still needs independent owner review of read-field exposure per table.
 
 ## Remaining gates (not claimed)
