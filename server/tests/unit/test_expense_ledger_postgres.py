@@ -223,7 +223,7 @@ def test_expense_pg08_nonempty_rollback_retains_economic_identity(
         command.downgrade(configuration(database), "0088_price_catalog")
     with psycopg.connect(database) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-            "0089_actual_expenses",
+            "0091_scope_lineage_validate",  # whole downgrade transaction rolled back
         )
         assert conn.execute("SELECT count(*) FROM sbam.expense_postings").fetchone() == (1,)
 

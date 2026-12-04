@@ -73,7 +73,13 @@ class Db:
                 del os.environ["DATABASE_URL"]
             else:
                 os.environ["DATABASE_URL"] = before
-        self.engine = make_engine(self.url, poolclass=pool.NullPool)
+        # These tests exercise concurrency semantics with synthetic tenants/projects; tenant/project
+        # lineage is proven in test_scope_lineage_postgres. Replica role skips FK triggers only here.
+        self.engine = make_engine(
+            self.url,
+            poolclass=pool.NullPool,
+            connect_args={"connect_timeout": 2, "options": "-c session_replication_role=replica"},
+        )
         self.sessions: sessionmaker[Session] = sessionmaker(self.engine, expire_on_commit=False)
 
     def count(self, model: Any) -> int:

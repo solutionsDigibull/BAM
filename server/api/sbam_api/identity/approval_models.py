@@ -11,6 +11,7 @@ from sbam_api.db.base import Base, TenantOwned, status_check
 
 
 class IdentityRecord(TenantOwned):
+    __tenant_fk__ = False  # reviewed exception: nullable platform scope (test_scope_lineage)
     # NULL is exclusively the internal operator scope, never a wildcard tenant.
     tenant_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True, index=True)  # type: ignore[assignment]
 
