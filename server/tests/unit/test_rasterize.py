@@ -253,8 +253,10 @@ def test_e4_8_an_image_with_more_frames_than_the_limit_is_refused(
     monkeypatch.setattr(image, "MAX_OCR_PAGES", 2)
     frames = [Image.new("RGB", (10, 10), (n, 0, 0)) for n in range(3)]
     data = encoded(frames[0], "TIFF", save_all=True, append_images=frames[1:])
-    with pytest.raises(ParseError) as caught:
-        load("tiff", data)
+    with pytest.raises(
+        ParseError
+    ) as caught:  # the loader itself: the patch never reaches the child
+        image.load_image(data, no_heartbeat)
     assert caught.value.code is ErrorCode.PARSE_ERROR
     assert MAX_OCR_PAGES == 200  # the real limit is unchanged
 
