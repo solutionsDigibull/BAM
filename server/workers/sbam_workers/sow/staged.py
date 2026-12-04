@@ -26,6 +26,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Final
 
 from sbam_contracts.sow import AnyCitation, ModuleFeatures, SowDocument, SowOutline
+from sbam_contracts.sow_api import SowVerification
 
 from sbam_workers.llm.client import LlmClient, LlmResult
 from sbam_workers.llm.reask import CODE_HINTS, SchemaInvalidAfterRetries
@@ -177,8 +178,10 @@ async def run_staged(
     citation_errors: CitationErrors,
     hint: str | None,
     fresh: bool,
-) -> tuple[LlmResult[SowDocument], SowContext]:
-    """The SOW answer and the context its citations resolve against."""
+) -> tuple[LlmResult[SowDocument], SowContext, SowVerification | None]:
+    """The SOW answer, the context its citations resolve against, and what could not be
+    checked (DF-30): the modules that kept their draft features, or the first pass used as it
+    is. None when everything was checked."""
     context = await build_context(bundle, embed, budget_tokens=budget_tokens, hint=hint)
     first = await llm.run(
         ALIAS,
@@ -218,6 +221,7 @@ async def run_staged(
 
     features: list[dict[str, Any]] = []
     expanded = 0
+    unverified: list[str] = []  # DF-30: modules whose features stay the unchecked draft
     for n, module in enumerate(modules):
         module_id = str(module["id"])
         drafts = [f for f in draft["features"] if f["module_id"] == module_id]
@@ -257,6 +261,7 @@ async def run_staged(
                 extra={"module_id": module_id, "answers": len(exc.attempts)},
             )
             features += drafts
+            unverified.append(module_id)
             continue
         attempts += answer.attempts
         expanded += 1
@@ -272,9 +277,10 @@ async def run_staged(
     errors = check_document(full)(merged)
     if errors:  # cannot happen when every answer passed its own check; never trade a valid SOW
         log.warning("staged SOW: merged document failed its check", extra={"errors": len(errors)})
-        return first, context
+        return first, context, SowVerification(first_pass_used=True)
     log.info(
         "staged SOW",
         extra={"modules": len(modules), "expanded": expanded, "features": len(features)},
     )
-    return dataclasses.replace(first, output=merged, attempts=attempts), full
+    verification = SowVerification(unverified_modules=unverified) if unverified else None
+    return dataclasses.replace(first, output=merged, attempts=attempts), full, verification

@@ -160,6 +160,7 @@ def test_staged_t01_one_plan_call_then_one_call_per_module_writes_its_features(g
     first = bifrost.asked(FEATURES_HEAD)[0]["messages"][1]["content"]
     assert '<data name="sow">' in first and '"M-ACCESS"' in first
     assert '<data name="next_module">\nM-QUALITY' in first
+    assert v.verification is None  # DF-30: every module's features were checked
 
 
 def test_staged_t02_a_module_whose_answer_keeps_failing_keeps_its_draft_features(g: Gen) -> None:
@@ -173,6 +174,34 @@ def test_staged_t02_a_module_whose_answer_keeps_failing_keeps_its_draft_features
     # each module call was re-asked with the code, never with document text
     retries = [r for r in bifrost.asked(FEATURES_HEAD) if len(r["messages"]) > 2]
     assert retries and "MODULE_MISMATCH" in retries[0]["messages"][-1]["content"]
+    # DF-30: the FDE is told which modules kept the unchecked draft
+    assert v.verification == {
+        "unverified_modules": ["M-ACCESS", "M-QUALITY"],
+        "first_pass_used": False,
+    }
+
+
+def test_df30_a_merged_document_that_fails_its_check_is_marked_first_pass_used(
+    g: Gen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The merged check "cannot happen" to fail when every answer passed its own, but if it does the
+    first pass is shown as it is, and the version now says so instead of only logging it."""
+    from sbam_workers.sow import generate
+
+    real = generate.check_document
+    made = {"n": 0}
+
+    def check_document(context: Any) -> Any:
+        made["n"] += 1
+        if made["n"] == 1:  # the plan pass: checked for real
+            return real(context)
+        return lambda doc: ("FORCED_MERGED_FAILURE",)  # the merged document
+
+    monkeypatch.setattr(generate, "check_document", check_document)
+    run(g, Router())
+    [v] = g.versions()
+    assert v.state == "GENERATED"
+    assert v.verification == {"unverified_modules": [], "first_pass_used": True}
 
 
 def test_staged_t04_an_in_scope_item_no_module_covers_is_reasked(g: Gen) -> None:
