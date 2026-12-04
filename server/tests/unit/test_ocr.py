@@ -369,18 +369,18 @@ def test_df15_the_gap_is_written_with_the_finish_so_a_crash_leaves_neither(
     back too, and the retry writes both."""
     ref = pending(h, "mixed.pdf", make_pdf([LONG, ""]))
     failure = parsing.ParseFailure(ref=ref, code=ErrorCode.TIMEOUT)
-    real = parsing.record
+    from sbam_api.audit.repository import record as real
 
     def crash_on_gap(session: Any, **kw: Any) -> Any:
         if kw["action"] == "DOCUMENT_OCR_UNAVAILABLE":
             raise RuntimeError("the worker died here")
         return real(session, **kw)
 
-    monkeypatch.setattr(parsing, "record", crash_on_gap)
+    monkeypatch.setattr("sbam_workers.ingest.parsing.record", crash_on_gap)
     with pytest.raises(RuntimeError):
         ocr.mark_failed(OcrDeps(h.sessions, h.storage, FakeReader()), failure)
     assert h.version(ref).state == "PARSING" and "DOCUMENT_PARSED" not in h.audit()
-    monkeypatch.setattr(parsing, "record", real)
+    monkeypatch.setattr("sbam_workers.ingest.parsing.record", real)
     assert ocr.mark_failed(OcrDeps(h.sessions, h.storage, FakeReader()), failure).parsed
     assert h.version(ref).state == "PARSED"
     assert h.audit().count("DOCUMENT_OCR_UNAVAILABLE") == 1

@@ -217,13 +217,13 @@ def _swept_rows(w: Harness) -> list[AuditLog]:
 def test_df15_a_retried_sweep_with_a_failure_audits_once(world: Harness) -> None:
     """DF-15: a failed delete is counted on every attempt, so a retry of the same run (same
     correlation id) used to write a second DERIVED_FILES_SWEPT row."""
-    key = put(world, b"stuck orphan")
+    stuck_key = put(world, b"stuck orphan")
     real = world.storage.delete
 
-    def stuck(k: str) -> None:
-        if k == key:
+    def stuck(key: str) -> None:  # named like StorageBackend.delete's parameter
+        if key == stuck_key:
             raise StorageUnavailable()
-        real(k)
+        real(key)
 
     world.storage.delete = stuck  # type: ignore[method-assign]
     assert run(world).failed == 1 and run(world).failed == 1
