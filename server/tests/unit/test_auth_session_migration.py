@@ -13,7 +13,13 @@ NAME = "sbam_api.migrations.versions.0085_customer_session_authority"
 
 def test_auth_schema_revision_is_single_child_of_coordinated_project_root() -> None:
     scripts = ScriptDirectory.from_config(config())
-    assert scripts.get_heads() == ["0085_customer_session_authority"]
+    assert len(scripts.get_heads()) == 1  # one authoritative chain (later revisions extend it)
+    children = [
+        r.revision
+        for r in scripts.walk_revisions()
+        if r.down_revision == "0085_customer_session_authority"
+    ]
+    assert children == ["0086_object_source_scope"]  # exactly one child: no parallel branch
     assert (
         scripts.get_revision("0085_customer_session_authority").down_revision
         == "0084_project_tenant_root"
