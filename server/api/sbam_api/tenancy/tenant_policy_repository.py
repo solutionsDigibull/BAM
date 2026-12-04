@@ -54,11 +54,14 @@ def install_fixed_tenant_policy(connection: Connection, target: TenantPolicyTarg
         raise ValueError("fixed-principal RLS requires PostgreSQL")
     if not isinstance(target, TenantPolicyTarget):
         raise ValueError("explicit tenant policy target required")
+    # Resolve operators/types/functions under trusted namespaces during policy creation.
+    connection.exec_driver_sql("SET LOCAL search_path=pg_catalog,pg_temp")
     before = _shape(connection, target)
     helper = connection.exec_driver_sql(
         "SELECT p.prosecdef AND p.provolatile='v' AND r.rolname='bam_guard_owner' "
         "AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls "
-        "AND p.proconfig=ARRAY['search_path=pg_catalog']::text[] "
+        "AND array_length(p.proconfig,1)=1 "
+        "AND replace(p.proconfig[1],' ','')='search_path=pg_catalog,pg_temp' "
         "FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_roles r ON r.oid=p.proowner "
         "WHERE p.oid=pg_catalog.to_regprocedure('bam_guard.tenant_binding()')"
     ).scalar_one_or_none()

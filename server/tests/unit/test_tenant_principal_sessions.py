@@ -174,3 +174,164 @@ def test_principal_t09_purpose_is_immutable_and_not_actor_authority() -> None:
     assert command != BINDING
     with pytest.raises(PrincipalUnavailableError):
         service()._valid(CAP, command)
+
+
+@pytest.mark.parametrize("next_transaction", [False, True])
+def test_principal_t10_postwait_expiry_never_exposes_or_reopens_session(
+    monkeypatch: pytest.MonkeyPatch, next_transaction: bool
+) -> None:
+    from sbam_api.db.session import make_engine
+
+    clock = [NOW]
+    delay = [not next_transaction]
+
+    def verify(*_: object) -> None:
+        if delay[0]:
+            clock[0] = CAP.expires_at
+
+    monkeypatch.setattr("sbam_api.tenancy.principal_sessions.verify_principal", verify)
+    svc = PrincipalSessions(
+        issue=lambda _: CAP,
+        max_connections=1,
+        clock=lambda: clock[0],
+        factory=lambda _: make_engine("sqlite://"),
+    )
+    if next_transaction:
+        with svc.open(BINDING) as session:
+            session.commit()
+            delay[0] = True
+            with pytest.raises(PrincipalUnavailableError, match="expired"):
+                session.connection()
+    else:
+        with pytest.raises(PrincipalUnavailableError, match="expired"):
+            with svc.open(BINDING):
+                pytest.fail("expired capability was exposed after the verification wait")
+
+
+def test_principal_t11_clock_regression_during_verification_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sbam_api.db.session import make_engine
+
+    clock = [NOW + timedelta(seconds=10)]
+
+    def verify(*_: object) -> None:
+        clock[0] -= timedelta(seconds=1)
+
+    monkeypatch.setattr("sbam_api.tenancy.principal_sessions.verify_principal", verify)
+    svc = PrincipalSessions(
+        issue=lambda _: CAP,
+        max_connections=1,
+        clock=lambda: clock[0],
+        factory=lambda _: make_engine("sqlite://"),
+    )
+    with pytest.raises(PrincipalUnavailableError, match="regressed"):
+        with svc.open(BINDING):
+            pytest.fail("backward clock must not extend a capability")
+
+
+def test_principal_t12_clock_regression_between_roots_refuses_before_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sbam_api.db.session import make_engine
+
+    clock = [NOW + timedelta(seconds=10)]
+    calls = [0]
+
+    def verify(*_: object) -> None:
+        calls[0] += 1
+
+    monkeypatch.setattr("sbam_api.tenancy.principal_sessions.verify_principal", verify)
+    svc = PrincipalSessions(
+        issue=lambda _: CAP,
+        max_connections=1,
+        clock=lambda: clock[0],
+        factory=lambda _: make_engine("sqlite://"),
+    )
+    with svc.open(BINDING) as session:
+        session.commit()
+        clock[0] -= timedelta(seconds=1)
+        with pytest.raises(PrincipalUnavailableError, match="regressed"):
+            session.connection()
+    assert calls == [1]
+
+
+def test_principal_t13_refused_root_cannot_be_resurrected_with_restored_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sbam_api.db.session import make_engine
+
+    clock = [NOW + timedelta(seconds=10)]
+    regress = [False]
+
+    def verify(*_: object) -> None:
+        if regress[0]:
+            clock[0] -= timedelta(seconds=1)
+
+    monkeypatch.setattr("sbam_api.tenancy.principal_sessions.verify_principal", verify)
+    svc = PrincipalSessions(
+        issue=lambda _: CAP,
+        max_connections=1,
+        clock=lambda: clock[0],
+        factory=lambda _: make_engine("sqlite://"),
+    )
+    with svc.open(BINDING) as session:
+        session.commit()
+        regress[0] = True
+        with pytest.raises(PrincipalUnavailableError, match="regressed"):
+            session.connection()
+        session.rollback()
+        regress[0] = False
+        clock[0] = NOW + timedelta(seconds=10)
+        with pytest.raises(PrincipalUnavailableError, match="refused"):
+            session.connection()
+
+
+def test_principal_t14_late_session_begin_callback_cannot_expose_expired_capability(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sbam_api.db.session import make_engine
+    from sqlalchemy import Connection, event
+    from sqlalchemy.orm import Session, SessionTransaction
+
+    clock = [NOW]
+    monkeypatch.setattr("sbam_api.tenancy.principal_sessions.verify_principal", lambda *_: None)
+
+    def late(_: Session, __: SessionTransaction, ___: Connection) -> None:
+        clock[0] = CAP.expires_at
+
+    event.listen(Session, "after_begin", late)
+    try:
+        svc = PrincipalSessions(
+            issue=lambda _: CAP,
+            max_connections=1,
+            clock=lambda: clock[0],
+            factory=lambda _: make_engine("sqlite://"),
+        )
+        with pytest.raises(PrincipalUnavailableError, match="expired"):
+            with svc.open(BINDING):
+                pytest.fail("later begin callbacks consumed the capability lifetime")
+    finally:
+        event.remove(Session, "after_begin", late)
+
+
+def test_principal_t15_verified_bookkeeping_is_exact_and_rebinding_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sbam_api.db.session import make_engine
+
+    monkeypatch.setattr("sbam_api.tenancy.principal_sessions.verify_principal", lambda *_: None)
+    svc = PrincipalSessions(
+        issue=lambda _: CAP,
+        max_connections=1,
+        clock=lambda: NOW,
+        factory=lambda _: make_engine("sqlite://"),
+    )
+    with svc.open(BINDING) as session:
+        assert session.info["tenant_id"] == TENANT
+        assert session.info["fixed_principal_binding"] == BINDING
+        assert not session.info.get("rls_bypass")
+        session.commit()
+        session.info["tenant_id"] = uuid.UUID(int=2)
+        with pytest.raises(PrincipalUnavailableError, match="bookkeeping"):
+            session.connection()

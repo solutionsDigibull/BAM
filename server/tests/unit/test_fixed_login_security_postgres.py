@@ -392,3 +392,129 @@ def test_fixed_pg09_preexisting_owner_default_grants_cannot_leak_future_helpers(
         engine.dispose()
         with psycopg.connect(world.url, autocommit=True) as admin:
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+def test_fixed_pg10_expiry_is_checked_after_retirement_wait_rollback(world: World) -> None:
+    from queue import Queue
+
+    role = next(role for role in world.operations if role.endswith("_unsafe"))
+    binding = replace(world.a, login=role, credential_generation=2)
+    with world.engine.begin() as conn:
+        oid = conn.exec_driver_sql(
+            "SELECT oid FROM pg_roles WHERE rolname=%s", (role,)
+        ).scalar_one()
+        now = conn.exec_driver_sql("SELECT clock_timestamp()").scalar_one()
+        expires = now + timedelta(seconds=2)
+        register_principal(
+            conn, binding, role_oid=oid, valid_until=expires, operation_id=uuid.uuid4()
+        )
+    ready: Queue[int] = Queue()
+
+    def lookup() -> list[tuple[object, ...]]:
+        with world.connect(binding) as conn:
+            ready.put(conn.info.backend_pid)
+            return conn.execute("SELECT * FROM bam_guard.tenant_binding()").fetchall()
+
+    with (
+        psycopg.connect(world.url) as retiring,
+        psycopg.connect(world.url, autocommit=True) as observer,
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        retiring.execute("SELECT bam_guard.retire_principal(%s::oid,%s)", (oid, uuid.uuid4()))
+        future = pool.submit(lookup)
+        try:
+            pid = ready.get(timeout=2)
+            deadline = time.monotonic() + 3
+            blocked = False
+            while time.monotonic() < deadline:
+                row = observer.execute(
+                    "SELECT cardinality(pg_blocking_pids(%s))>0", (pid,)
+                ).fetchone()
+                assert row is not None
+                blocked = bool(row[0])
+                if blocked:
+                    break
+                time.sleep(0.01)
+            assert blocked and not future.done()
+            while time.monotonic() < deadline:
+                row = observer.execute("SELECT clock_timestamp()>=%s", (expires,)).fetchone()
+                assert row is not None
+                if row[0]:
+                    break
+                time.sleep(0.02)
+            else:
+                pytest.fail("server expiry deadline not reached within bounded test")
+        finally:
+            retiring.rollback()
+        assert future.result(timeout=4) == []
+
+
+def test_fixed_pg11_role_flags_are_refreshed_after_credential_wait(world: World) -> None:
+    from queue import Queue
+
+    ready: Queue[int] = Queue()
+
+    def lookup() -> list[tuple[object, ...]]:
+        with world.connect(world.command) as conn:
+            ready.put(conn.info.backend_pid)
+            return conn.execute("SELECT * FROM bam_guard.tenant_binding()").fetchall()
+
+    with psycopg.connect(world.url) as retiring, ThreadPoolExecutor(max_workers=1) as pool:
+        retiring.execute(
+            "SELECT bam_guard.retire_principal(%s::oid,%s)",
+            (world.oids[world.command.login], uuid.uuid4()),
+        )
+        future = pool.submit(lookup)
+        try:
+            pid = ready.get(timeout=2)
+            deadline = time.monotonic() + 3
+            blocked = False
+            while time.monotonic() < deadline:
+                with psycopg.connect(world.url, autocommit=True) as observer:
+                    row = observer.execute(
+                        "SELECT cardinality(pg_blocking_pids(%s))>0", (pid,)
+                    ).fetchone()
+                    assert row is not None
+                    blocked = bool(row[0])
+                if blocked:
+                    break
+                time.sleep(0.01)
+            assert blocked and not future.done()
+            with world.engine.begin() as conn:
+                conn.exec_driver_sql(
+                    sql.SQL("ALTER ROLE {} BYPASSRLS")
+                    .format(sql.Identifier(world.command.login))
+                    .as_string()
+                )
+        finally:
+            retiring.rollback()
+        try:
+            assert future.result(timeout=4) == []
+        finally:
+            with world.engine.begin() as conn:
+                conn.exec_driver_sql(
+                    sql.SQL("ALTER ROLE {} NOBYPASSRLS")
+                    .format(sql.Identifier(world.command.login))
+                    .as_string()
+                )
+
+
+def test_fixed_pg12_definer_temp_path_and_temp_relation_shadow_fail_closed(world: World) -> None:
+    with world.engine.connect() as conn:
+        configs = conn.exec_driver_sql(
+            "SELECT p.proname,p.proconfig FROM pg_proc p JOIN pg_namespace n "
+            "ON n.oid=p.pronamespace WHERE n.nspname='bam_guard' "
+            "AND p.proname IN ('tenant_binding','register_principal','retire_principal',"
+            "'binding_transition','reject_evidence_change')"
+        ).all()
+        assert len(configs) == 5
+        assert all(
+            row[1][0].replace(" ", "") == "search_path=pg_catalog,pg_temp" for row in configs
+        )
+    with world.connect(world.a) as conn:
+        conn.execute("CREATE TEMP TABLE principal_bindings(tenant_id uuid)")
+        conn.execute("INSERT INTO principal_bindings VALUES(%s)", (B,))
+        conn.execute("SET search_path=pg_temp,public,pg_catalog")
+        # The helper uses its protected mapping, then denies a runtime relation owner;
+        # it cannot read the forged temp mapping or adopt caller search_path.
+        assert conn.execute("SELECT * FROM bam_guard.tenant_binding()").fetchall() == []

@@ -51,7 +51,7 @@ CREATE INDEX principal_events_role_time ON bam_guard.principal_events(role_oid,o
 REVOKE ALL ON ALL TABLES IN SCHEMA bam_guard FROM PUBLIC;
 
 CREATE FUNCTION bam_guard.reject_evidence_change() RETURNS trigger
-LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 BEGIN RAISE EXCEPTION 'principal evidence is immutable' USING ERRCODE='23514'; END $$;
 CREATE TRIGGER principal_events_immutable BEFORE UPDATE OR DELETE
  ON bam_guard.principal_events FOR EACH ROW EXECUTE FUNCTION bam_guard.reject_evidence_change();
@@ -65,7 +65,7 @@ CREATE TRIGGER principal_bindings_no_truncate BEFORE TRUNCATE
  EXECUTE FUNCTION bam_guard.reject_evidence_change();
 
 CREATE FUNCTION bam_guard.binding_transition() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
  IF TG_OP='UPDATE' THEN
   IF ROW(NEW.role_oid,NEW.role_name,NEW.tenant_id,NEW.credential_generation,NEW.purpose,
@@ -92,25 +92,42 @@ CREATE TRIGGER principal_binding_transition AFTER INSERT OR UPDATE
 
 CREATE FUNCTION bam_guard.tenant_binding()
 RETURNS TABLE(tenant_id uuid,credential_generation bigint,purpose text)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
- SELECT b.tenant_id,b.credential_generation,b.purpose
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE binding_row bam_guard.principal_bindings%ROWTYPE;
+ started_at pg_catalog.timestamptz := clock_timestamp();
+ checked_at pg_catalog.timestamptz;
+BEGIN
+ -- Acquire the credential guard FIRST. A WHERE expiry test before a row-lock wait
+ -- can be stale when a competing retire rolls back and the original row survives.
+ SELECT b.* INTO binding_row
  FROM bam_guard.principal_bindings b JOIN pg_catalog.pg_roles r ON r.oid=b.role_oid
- WHERE r.rolname=session_user AND b.role_name=r.rolname AND b.state='ACTIVE'
-  AND b.valid_until>clock_timestamp()
-  AND r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls
-  AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND NOT r.rolreplication
+ WHERE r.rolname=session_user AND b.role_name=r.rolname FOR SHARE OF b;
+ IF NOT FOUND THEN RETURN; END IF;
+ -- VOLATILE SPI query after the wait: do not reuse the earlier pg_roles snapshot.
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles r
+  WHERE r.oid=binding_row.role_oid AND r.rolname=binding_row.role_name
+  AND r.rolname=session_user AND r.rolcanlogin
+  AND NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
+  AND NOT r.rolcreatedb AND NOT r.rolreplication
   AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=r.oid)
   AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE relowner=r.oid)
   AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspowner=r.oid)
   AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc WHERE proowner=r.oid)
-  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_database WHERE datdba=r.oid)
- FOR SHARE OF b
-$$;
+  AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_database WHERE datdba=r.oid)) THEN
+  RETURN;
+ END IF;
+ checked_at := clock_timestamp();
+ IF checked_at < started_at OR checked_at < binding_row.created_at
+  OR binding_row.state <> 'ACTIVE' OR checked_at >= binding_row.valid_until THEN
+  RETURN;
+ END IF;
+ RETURN QUERY SELECT binding_row.tenant_id,binding_row.credential_generation,binding_row.purpose;
+END $$;
 
 CREATE FUNCTION bam_guard.register_principal(
  p_role text,p_oid oid,p_tenant uuid,p_generation bigint,p_purpose text,
  p_until timestamptz,p_operation uuid) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE r record; prior bam_guard.principal_bindings%ROWTYPE;
 BEGIN
  IF p_role IS NULL OR p_role !~ '^[a-z][a-z0-9_]{0,62}$' THEN
@@ -142,7 +159,7 @@ BEGIN
 END $$;
 
 CREATE FUNCTION bam_guard.retire_principal(p_oid oid,p_operation uuid) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE prior bam_guard.principal_bindings%ROWTYPE;
 BEGIN
  SELECT * INTO prior FROM bam_guard.principal_bindings WHERE role_oid=p_oid FOR UPDATE;
@@ -167,6 +184,7 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA bam_guard FROM PUBLIC;
 
 def install_registry(connection: Connection) -> None:
     """Install once in caller-owned transaction; refuse an unsafe owner or existing schema."""
+    connection.exec_driver_sql("SET LOCAL search_path=pg_catalog,pg_temp")
     row = connection.exec_driver_sql(
         "SELECT rolcanlogin,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,"
         "EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=r.oid) AS membership "

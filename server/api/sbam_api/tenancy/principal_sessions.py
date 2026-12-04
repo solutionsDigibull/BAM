@@ -16,7 +16,7 @@ from enum import StrEnum
 
 from sbam_api.db.session import API_TIMEOUTS, make_engine
 from sqlalchemy import URL, Connection, Engine, event
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.pool import NullPool
 
 
@@ -80,6 +80,9 @@ _CHECK = """SELECT session_user AS login,current_user AS execution_role,
 def verify_principal(connection: Connection, binding: PrincipalBinding) -> None:
     if connection.dialect.name != "postgresql":
         raise PrincipalUnavailableError("fixed tenant principals require PostgreSQL")
+    # Namespace hygiene is fixed configuration, never tenant/actor authority.
+    connection.exec_driver_sql("SET LOCAL search_path=pg_catalog,pg_temp")
+    connection.exec_driver_sql("SET LOCAL row_security=on")
     rows = connection.exec_driver_sql(_CHECK).mappings().all()
     if len(rows) != 1:
         raise PrincipalUnavailableError("database principal mapping is missing or ambiguous")
@@ -131,16 +134,27 @@ class PrincipalSessions:
         self.issue, self.factory, self.clock = issue, factory, clock
         self._slots = threading.BoundedSemaphore(max_connections)
 
-    def _valid(self, capability: PrincipalCapability, binding: PrincipalBinding) -> None:
+    def _valid(
+        self,
+        capability: PrincipalCapability,
+        binding: PrincipalBinding,
+        *,
+        not_before: datetime | None = None,
+    ) -> datetime:
         if not isinstance(capability, PrincipalCapability) or capability.binding != binding:
             raise PrincipalUnavailableError("database credential scope mismatch")
         now = self.clock()
         times = (now, capability.issued_at, capability.expires_at)
         if any(not isinstance(t, datetime) or t.utcoffset() is None for t in times):
             raise PrincipalUnavailableError("database capability clock invalid")
+        now = now.astimezone(UTC)
+        issued_at = capability.issued_at.astimezone(UTC)
+        expires_at = capability.expires_at.astimezone(UTC)
+        if not_before is not None and now < not_before:
+            raise PrincipalUnavailableError("database capability clock regressed")
         if not (
-            capability.issued_at <= now < capability.expires_at
-            and timedelta(0) < capability.expires_at - capability.issued_at <= timedelta(seconds=60)
+            issued_at <= now < expires_at
+            and timedelta(0) < expires_at - issued_at <= timedelta(seconds=60)
         ):
             raise PrincipalUnavailableError("database capability expired or invalid")
         url = capability.url
@@ -156,6 +170,7 @@ class PrincipalSessions:
             or set(url.query) - {"sslmode", "sslrootcert", "sslcert", "sslkey"}
         ):
             raise PrincipalUnavailableError("database credential endpoint binding invalid")
+        return now
 
     @contextmanager
     def open(self, binding: PrincipalBinding) -> Iterator[Session]:
@@ -166,21 +181,60 @@ class PrincipalSessions:
         engine: Engine | None = None
         session: Session | None = None
         active = True
+        refused = False
         try:
             # Secret issuance occurs outside the SQL transaction. No per-request broker
             # RPC under database row locks, no fallback universal role or tenant switching.
             capability = self.issue(binding)
-            self._valid(capability, binding)
+            observed_at = self._valid(capability, binding)
             engine = self.factory(capability.url)
 
             def check(connection: Connection) -> None:
-                if not active:
-                    raise PrincipalUnavailableError("database principal context closed")
-                self._valid(capability, binding)
-                verify_principal(connection, binding)
+                nonlocal observed_at, refused
+                if not active or refused:
+                    raise PrincipalUnavailableError("database principal context closed or refused")
+                try:
+                    observed_at = self._valid(capability, binding, not_before=observed_at)
+                    verify_principal(connection, binding)
+                    # Any connection/row-lock wait can consume the capability lifetime.
+                    observed_at = self._valid(capability, binding, not_before=observed_at)
+                    current = session
+                    if current is None or (
+                        current.info.get("tenant_id") not in (None, binding.tenant_id)
+                        or current.info.get("fixed_principal_binding") not in (None, binding)
+                        or current.info.get("rls_bypass")
+                    ):
+                        raise PrincipalUnavailableError(
+                            "database principal bookkeeping incompatible"
+                        )
+                    # Verified SQL identity first, derived compatibility bookkeeping second.
+                    # No actor permission or authority is obtained from these mutable values.
+                    current.info["tenant_id"] = binding.tenant_id
+                    current.info["fixed_principal_binding"] = binding
+                except BaseException:
+                    # A caller catching a failed begin must not resurrect this scope by
+                    # restoring a clock or retrying a different root transaction.
+                    refused = True
+                    raise
 
             event.listen(engine, "begin", check)
             session = Session(engine, expire_on_commit=False, close_resets_only=False)
+
+            def finish_begin(_: Session, __: SessionTransaction, ___: Connection) -> None:
+                nonlocal observed_at, refused
+                if __.nested:
+                    return  # An admitted root retains its guard through business savepoints.
+                if not active or refused:
+                    raise PrincipalUnavailableError("database principal context closed or refused")
+                try:
+                    # Class-level callbacks (including legacy GUC bookkeeping) run before
+                    # this instance listener and may themselves wait on SQL or scheduling.
+                    observed_at = self._valid(capability, binding, not_before=observed_at)
+                except BaseException:
+                    refused = True
+                    raise
+
+            event.listen(session, "after_begin", finish_begin)
             session.connection()  # Verify actual principal before exposing any SQL capability.
             yield session  # Caller owns commit/rollback; a committed ALLOW is not auth authority.
         except PrincipalUnavailableError:

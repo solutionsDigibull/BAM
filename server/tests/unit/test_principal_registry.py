@@ -17,7 +17,7 @@ def test_registry_t01_existing_schema_is_refused_without_ddl() -> None:
     connection.exec_driver_sql.return_value.first.side_effect = [(False,) * 7, (1,)]
     with pytest.raises(ValueError, match="existing"):
         install_registry(connection)
-    assert connection.exec_driver_sql.call_count == 2
+    assert connection.exec_driver_sql.call_count == 3
 
 
 @pytest.mark.parametrize("owner", [None, (True,) + (False,) * 6, (False,) * 6 + (True,)])
@@ -26,7 +26,7 @@ def test_registry_t02_missing_login_or_member_owner_refuses(owner: object) -> No
     connection.exec_driver_sql.return_value.first.return_value = owner
     with pytest.raises(ValueError, match="NOLOGIN"):
         install_registry(connection)
-    assert connection.exec_driver_sql.call_count == 1
+    assert connection.exec_driver_sql.call_count == 2
 
 
 @pytest.mark.parametrize("oid", [0, -1, 2**32, True])

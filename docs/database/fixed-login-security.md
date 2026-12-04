@@ -61,3 +61,24 @@ EXECUTE defaults. Installation therefore revokes the dedicated guard owner's glo
 function default, and explicitly revokes current functions in the same transaction. The
 actual-role test creates a later function AS that owner and requires EXECUTE denial. See
 [PostgreSQL16 default privileges](https://www.postgresql.org/docs/16/sql-alterdefaultprivileges.html).
+
+Postwait credential boundary: each root checks capability time before AND after actual
+principal verification, and refuses an observed backward clock. A failed root admission
+permanently refuses that open scope, even if its caller catches the error, rolls back and
+restores a clock. Opening a new scope still requires fresh issuer/current database checks.
+The server helper acquires its SHARE row guard first, rereads role flags, then checks state
+and clock/expiry after the wait; a rolled-back competing retirement cannot return an expired
+old row. Tests exercise that actual row wait and privilege drift while blocked. No host
+clock is changed; backward-clock tests use controlled unit clocks, not a hosted fault claim.
+
+Definer routines pin `search_path=pg_catalog,pg_temp`, with temporary schema explicitly last
+and qualified clock types. See [PostgreSQL16 definer safety](https://www.postgresql.org/docs/16/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY).
+The policy installer checks that exact trusted namespace order before adopting the helper.
+This does not certify arbitrary other current helper/view/default grant paths.
+
+The provider initializes `session.info['tenant_id']` and the exact fixed-principal binding
+only after SQL verification, rejects rebinding/bypass bookkeeping at a new root, and fixes
+transaction-local search_path/row_security. The tenant value is compatibility bookkeeping,
+not GUC authority or human authorization. A final instance after_begin check runs after
+class callbacks; business savepoints retain their already-admitted root guard. External
+recovery permit acquisition remains before open; the auth adapter adopts the existing root.
