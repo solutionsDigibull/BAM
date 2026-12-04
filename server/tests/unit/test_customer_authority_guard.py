@@ -47,7 +47,9 @@ class World:
         self.tenant = Tenant(status="ACTIVE")
         self.project = Project(status="ACTIVE")
         self.user = User(status="ACTIVE", keycloak_sub="subject", portal_roles=[self.role.value])
-        self.link = TenantPrincipalBinding(binding_state="ACTIVE", binding_revision=2)
+        self.link = TenantPrincipalBinding(
+            user_id=UUID(self.context.actor_id), binding_state="ACTIVE", binding_revision=2
+        )
         self.epoch = CustomerSecurityEpoch(security_epoch=3)
         self.member = ProjectMember(role="FDE")
         self.rows: list[Any] = [self.tenant]
@@ -63,6 +65,12 @@ class World:
             return self.rows[len(self.statements) - 1]
 
         self.mock.scalar.side_effect = scalar
+
+        def scalars(statement: Any) -> list[Any]:
+            row = self.mock.scalar(statement)
+            return [] if row is None else [row]
+
+        self.mock.scalars.side_effect = scalars
 
     def guard(self) -> CustomerAuthorityGuard:
         return CustomerAuthorityGuard(
@@ -254,3 +262,28 @@ def test_stale_or_foreign_admission_cannot_borrow_current_guards(field: str, val
     setattr(admission, field, value)
     with pytest.raises(CustomerAuthorityUnavailableError, match="admission authority"):
         guard.assert_admission(cast(Session, w.mock), w.context, admission)
+
+
+@pytest.mark.parametrize("other_state", ["ACTIVE", "PENDING", "RETIRED"])
+def test_ambiguous_principal_bindings_require_adjudication(other_state: str) -> None:
+    w = World()
+    original = w.mock.scalars.side_effect
+
+    def duplicates(statement: Any) -> list[Any]:
+        rows = original(statement)
+        return [*rows, TenantPrincipalBinding(user_id=uuid4(), binding_state=other_state)]
+
+    w.mock.scalars.side_effect = duplicates
+    with pytest.raises(CustomerAuthorityUnavailableError):
+        w.guard()
+    assert len(w.statements) == 3  # No epoch/session access after ambiguity.
+    statement = w.statements[-1]
+    assert statement._limit_clause.value == 2
+    assert str(statement._order_by_clauses[0]).endswith("user_id")
+
+
+def test_unique_binding_for_another_actor_refused() -> None:
+    w = World()
+    w.link.user_id = uuid4()
+    with pytest.raises(CustomerAuthorityUnavailableError):
+        w.guard()

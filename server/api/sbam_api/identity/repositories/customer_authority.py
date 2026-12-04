@@ -92,15 +92,29 @@ class CustomerAuthorityGuard:
             or required_role.value not in user.portal_roles
         ):
             raise CustomerAuthorityUnavailableError("customer authority unavailable")
-        link = self._read(
-            select(TenantPrincipalBinding).where(
-                TenantPrincipalBinding.tenant_id == tenant,
-                TenantPrincipalBinding.user_id == actor,
-                TenantPrincipalBinding.principal_id == capture.principal_id,
+        # Deferred UNIQUE(tenant,principal) cannot be replaced by choosing the
+        # caller's actor row. Any duplicate retained binding needs adjudication.
+        self._check()
+        with session.no_autoflush:
+            links = list(
+                session.scalars(
+                    select(TenantPrincipalBinding)
+                    .where(
+                        TenantPrincipalBinding.tenant_id == tenant,
+                        TenantPrincipalBinding.principal_id == capture.principal_id,
+                    )
+                    .order_by(TenantPrincipalBinding.user_id)
+                    .limit(2)
+                    .with_for_update(read=True)
+                    .execution_options(populate_existing=True)
+                )
             )
-        )
+        self._check()
+        if len(links) != 1:
+            raise CustomerAuthorityUnavailableError("customer authority unavailable")
+        link = links[0]
         if (
-            link is None
+            link.user_id != actor
             or link.binding_state != "ACTIVE"
             or link.binding_revision != tenant_binding_revision
         ):

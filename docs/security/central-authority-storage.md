@@ -148,3 +148,10 @@ Synthetic focused regression is 323 passing tests, including 43 customer authori
 security-epoch updates for every grant writer, production EXECUTE/DML privileges, durable
 terminal-denial journaling, canonical migration and request wiring are still unimplemented
 or unaccepted. No enabled authentication behavior is claimed by these disabled modules.
+
+Until tenant/principal uniqueness has been adjudicated, the customer guard reads at most
+two retained bindings ordered by user ID and requires exactly one binding for the verified
+actor. A duplicate ACTIVE, PENDING or RETIRED binding refuses access rather than selecting
+the actor's row and hiding ambiguity. Participating binding writers must take the Tenant
+parent guard before inserts; the bounded row lookup alone cannot prevent phantoms from
+uncoordinated writers. Four added synthetic regressions bring focused coverage to 327 tests.
