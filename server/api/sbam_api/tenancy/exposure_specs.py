@@ -1,0 +1,120 @@
+"""Reviewed, table-specific runtime exposure for fixed tenant LOGINs (M4).
+
+Each live relation gets exactly one `TableExposure`: which privileges each purpose
+receives, whether the tenant barrier (ENABLE+FORCE restrictive RLS on the tenant locator) applies,
+and why. Nothing is derived by wildcard: `exposure_for` refuses an unclassified table and the tests
+require every catalogued table to have a spec. No privilege is ever granted on
+TRUNCATE/REFERENCES/TRIGGER, and no table gets DELETE unless it is on the reviewed hard-delete list.
+
+Reviewed policy:
+* Tenant domain / derivative / audit tables: READ = SELECT; COMMAND and JOB = SELECT/INSERT/UPDATE.
+* Immutable/append-only stores: INSERT (+SELECT) only: never UPDATE/DELETE.
+* Tenant-scoped authority tables (users, memberships, invitations, approvals, provisioning, session
+  authority): SELECT for READ; SELECT/INSERT/UPDATE for COMMAND so the joined authorization command
+  can write them inside the guarded transaction. The tenant barrier stops cross-tenant access; the
+  actor/session guard remains the joined command's job.
+* Platform authority tables WITHOUT a tenant locator (global principals/sessions/issuers, financial
+  ledgers, rate windows, revoked sessions): no exposure to any tenant principal (separate authority
+  or finance identities, or reviewed routines).
+* Private actor stores (threads, notifications, connections): PRIVATE purpose only. PRIVATE also
+  receives SELECT where READ does (and INSERT on audit_log): mixed handlers read domain context.
+* Platform catalogs (filetype/runtime registries): READ = SELECT for every purpose; written by a
+  reviewed publisher, never by tenant principals.
+"""
+
+from dataclasses import dataclass
+
+from sbam_api.tenancy.policy_catalog import CATALOG, Classification, RelationPolicy, policy_for
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+
+READ, JOB, COMMAND, PRIVATE = (
+    PrincipalPurpose.READ,
+    PrincipalPurpose.JOB,
+    PrincipalPurpose.COMMAND,
+    PrincipalPurpose.PRIVATE,
+)
+SEL = ("SELECT",)
+SIU = ("INSERT", "SELECT", "UPDATE")
+SIUD = ("DELETE", "INSERT", "SELECT", "UPDATE")
+INS = ("INSERT", "SELECT")
+
+# Tables whose rows are never changed after insert (history, evidence, versions).
+APPEND_ONLY = frozenset(
+    "audit_log master_entry_versions master_snapshots llm_calls sow_exports sow_impacts "
+    "sub_skill_edits test_runs gate_results".split()
+)
+# Reviewed hard-delete tables (everything else is soft-deleted through deleted_at).
+HARD_DELETE = frozenset(
+    "upload_reservations llm_derivatives llm_inflight llm_budget_reservations embedding_cache "
+    "project_members tenant_srim_defaults test_cases".split()
+)
+# Tenant-scoped authority tables exposed to the COMMAND principal (joined command).
+TENANT_AUTHORITY = frozenset(
+    "users project_members invitations email_outbox account_approvals "
+    "identity_provisioning_operations "
+    "tenant_principal_bindings customer_security_epochs customer_session_admissions "
+    "customer_session_challenges customer_session_leases customer_session_operations".split()
+)
+# Read-only for tenant principals: the tenant's own row; changes are platform operations.
+READ_ONLY = frozenset({"tenants"})
+
+
+@dataclass(frozen=True, slots=True)
+class TableExposure:
+    table: str
+    privileges: dict[PrincipalPurpose, tuple[str, ...]]
+    barrier: bool
+    reason: str
+
+    def for_purpose(self, purpose: PrincipalPurpose) -> tuple[str, ...]:
+        return self.privileges.get(purpose, ())
+
+
+def _spec(policy: RelationPolicy) -> TableExposure:
+    table, cls = policy.table, policy.classification
+    barrier = policy.tenant_locator is not None
+    if cls is Classification.SECURITY_AUTHORITY and table not in TENANT_AUTHORITY | READ_ONLY:
+        return TableExposure(table, {}, barrier, "platform/global authority: no tenant exposure")
+    if table in READ_ONLY:
+        return TableExposure(
+            table,
+            {READ: SEL, COMMAND: SEL, JOB: SEL},
+            barrier,
+            "own tenant row only (barrier on id); changes are platform operations",
+        )
+    if cls is Classification.PRIVATE_ACTOR and table not in TENANT_AUTHORITY:
+        return TableExposure(
+            table,
+            {PRIVATE: SIUD if table in HARD_DELETE else SIU},
+            barrier,
+            "private actor content: PRIVATE purpose only; actor contract in the application",
+        )
+    if cls is Classification.PLATFORM_CATALOG:
+        return TableExposure(
+            table,
+            {p: SEL for p in (READ, JOB, COMMAND)},
+            barrier,
+            "published platform catalog: read-only for every tenant principal",
+        )
+    write: tuple[str, ...] = INS if table in APPEND_ONLY or cls is Classification.AUDIT else SIU
+    if table in HARD_DELETE:
+        write = SIUD
+    reads = SEL
+    privileges: dict[PrincipalPurpose, tuple[str, ...]] = {READ: reads, COMMAND: write, JOB: write}
+    if cls is Classification.AUDIT:
+        privileges = {READ: SEL, COMMAND: INS, JOB: INS}
+    if table in TENANT_AUTHORITY:
+        privileges = {READ: SEL, COMMAND: write}  # jobs never write authority tables
+    # A handler over private stores also reads domain rows (project context, expected names): the
+    # PRIVATE principal may SELECT what READ may (same tenant barrier) and append audit evidence;
+    # it never writes domain tables, and no non-private principal ever reaches private stores.
+    privileges[PRIVATE] = INS if cls is Classification.AUDIT else SEL
+    return TableExposure(table, privileges, barrier, f"{cls.value} reviewed exposure")
+
+
+def all_exposures() -> dict[str, TableExposure]:
+    return {name: _spec(policy) for name, policy in CATALOG.items()}
+
+
+def exposure_for(table: str) -> TableExposure:
+    return _spec(policy_for("sbam", table))

@@ -45,7 +45,7 @@ from sbam_api.connections.ssrf import ProbeResult, probe
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import ApiError, etag
 from sbam_api.core.ratelimit import SlidingWindow
-from sbam_api.core.request_session import request_scoped
+from sbam_api.core.request_session import private_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 
@@ -59,7 +59,7 @@ User = Annotated[CurrentUser, Depends(fde)]
 
 def db(request: Request) -> Iterator[Session]:
     """The request's one session (#670): shared with the auth path, closed when the request ends."""
-    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+    with private_scoped(app_sessions(request.app.state)) as session:
         yield session
 
 

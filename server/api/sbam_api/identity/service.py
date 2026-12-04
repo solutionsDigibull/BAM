@@ -47,13 +47,14 @@ from sbam_api.core.conventions import (
 )
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
-from sbam_api.core.request_session import request_scoped
+from sbam_api.core.request_session import request_scoped, require_request_purpose
 from sbam_api.identity import repository
 from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.keycloak_admin import user_exists
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from sbam_api.identity.repository import UserRepository
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 
 PORTAL_ROLES = (ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_FDE)
 
@@ -381,6 +382,7 @@ class SqlUserDirectory:
     def sync(self, user: CurrentUser) -> frozenset[str] | None:
         if user.tenant_id is None:  # current_user only syncs tenant users
             return None
+        require_request_purpose(PrincipalPurpose.COMMAND)  # the mirror may insert/refresh the user
         with request_scoped(self.sessions()) as session:
             tenant = session.get(Tenant, user.tenant_id)
             if tenant is None:  # an organization SBAM doesn't know (or an orphan one)
