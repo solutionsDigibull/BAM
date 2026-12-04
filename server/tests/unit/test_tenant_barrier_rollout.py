@@ -86,3 +86,17 @@ def test_batch_t07_sqlite_cannot_prepare_maintenance_rollout() -> None:
     with pytest.raises(ValueError, match="PostgreSQL"):
         prepare_tenant_barrier_batch(connection, (TARGET,))
     connection.exec_driver_sql.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "acknowledged",
+    [
+        (TARGET, TARGET),
+        (TenantPolicyTarget("sbam", "artifacts"),),
+        (TenantPolicyTarget("sbam", "projects", "id"),),
+        [TARGET],
+    ],
+)
+def test_batch_t08_deny_all_acknowledgement_is_exact_per_target(acknowledged: object) -> None:
+    with pytest.raises(ValueError):
+        replace(BATCH, deny_all_acknowledged=acknowledged)  # type: ignore[arg-type]

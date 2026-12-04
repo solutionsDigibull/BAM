@@ -14,7 +14,10 @@ the database name/OID and SHA-256 metadata fingerprint: table/schema/owner ident
 shape, owner flags/membership, inheritance, existing RLS state and every policy's command,
 roles, mode and predicate hashes. No customer rows or raw predicate bodies enter the record.
 Tables must be permanent plain tables with UUID scope, no inheritance/partitioning and a
-safe NOLOGIN owner separate from bam_guard_owner. Preparation changes no policies.
+safe NOLOGIN owner separate from bam_guard_owner, with neither incoming nor outgoing
+role memberships. A member of the owner could SET ROLE and alter RLS, so any such
+membership refuses preparation and application. Preparation changes no policies and uses
+a trusted search_path inside its savepoint, restoring the caller path before return.
 
 An operator reviews that exact record and separately establishes actual old-writer drain.
 `review_reference` and `writers_drained` are trusted-maintenance attestations, not proof,
@@ -33,17 +36,31 @@ those existing predicates or project/private authorization. No role gains SELECT
 Failure rolls back changes and locks acquired after the savepoint. Success retains locks to
 the caller's outer transaction end. The helper never commits. An outer rollback restores
 the prior policy state; it is not an approved downgrade of a previously committed rollout.
-Local statement/lock timeouts bound individual SQL statements, not whole-fleet capacity.
+Caller lock_timeout, statement_timeout and search_path are restored on success; savepoint
+rollback restores them on failure. Local timeouts bound statements, not fleet capacity.
 
-Local qualification: nineteen admission tests plus twenty-two catalogue tests and fifty-five
-actual PostgreSQL cases pass (96 total, 13.91s, zero failures/errors/skips). The five new batch
-cases verify actual restrictive visibility, outer rollback, policy fingerprint drift,
-second-table lock refusal/release and late-installer atomic rollback. The other PostgreSQL
-cases rerun existing fixed-principal, policy-composition and privilege-plan regressions.
-Ruff/Black/strict mypy pass on the three new code/test files. The initial run's lock-release
-test failed because its own postcondition SELECT reacquired AccessShare before the probe;
-its full failure log and cleanup are retained, and the corrected test probes first.
+A target with no existing permissive policy refuses by default. The operator must name that
+exact target in deny_all_acknowledged during preparation to permit intentionally deny-all
+state. The canonical per-table acknowledgements are included in the reviewed fingerprint;
+changing them invalidates the record. No positive policy is created. A permissive policy
+being present does not prove availability for every caller or migration/data-fix role.
 
-Owned scratch resources were removed. This is a two-table synthetic maintenance fixture,
-not proof of a production drain or full71-table rollout. Full make check, independent
-exact-source owner review, production caller closure and hosted activation remain open.
+Fingerprint scope excludes table/column ACLs, triggers, defaults and transitive policy
+function/operator dependencies. Separate privilege, actor/project/private/redaction and
+source-owner gates remain required. Role-membership/owner/privileged DDL changes must be
+frozen under the protected maintenance procedure through outer commit; table locks are no
+claim of serialization with arbitrary cluster-wide role administration.
+
+Local qualification: twenty-three admission tests plus twenty-two catalogue tests and sixty
+actual PostgreSQL cases pass (105 total, 13.37s, zero failures/errors/skips). Ten batch cases
+cover actual tenant visibility, outer/late rollback and lock release, metadata drift,
+incoming-owner-membership refusal (with a real SET ROLE/ALTER RLS negative control), caller
+settings on success/failure, bound deny-all acknowledgement and untrusted hash-function
+namespace refusal. Other cases rerun existing role/policy/privilege regressions.
+Ruff/Black/strict mypy pass on the three code/test files. The earlier lock-release test's
+self-read-lock failure remains retained separately; passing counts are not summed across
+repeated runs. All owned scratch resources were removed.
+
+This is a two-table synthetic maintenance fixture, not a production drain or full71-table
+rollout. Full make check, independent exact-source recheck, actual maintenance-role grants,
+production caller closure and hosted activation remain open. No live DDL is authorized.

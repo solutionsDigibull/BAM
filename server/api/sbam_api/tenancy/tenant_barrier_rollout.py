@@ -26,6 +26,7 @@ class TenantBarrierBatch:
     fingerprint: str
     review_reference: str = ""
     writers_drained: bool = False
+    deny_all_acknowledged: tuple[TenantPolicyTarget, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.database, str) or not self.database:
@@ -39,6 +40,15 @@ class TenantBarrierBatch:
         names = [(t.schema, t.table) for t in self.targets]
         if names != sorted(set(names)):
             raise ValueError("distinct targets in canonical schema/table order required")
+        if not isinstance(self.deny_all_acknowledged, tuple) or any(
+            not isinstance(t, TenantPolicyTarget) for t in self.deny_all_acknowledged
+        ):
+            raise ValueError("explicit per-table deny-all acknowledgements required")
+        acknowledgements = [(t.schema, t.table, t.scope_column) for t in self.deny_all_acknowledged]
+        if acknowledgements != sorted(set(acknowledgements)) or not set(
+            self.deny_all_acknowledged
+        ).issubset(self.targets):
+            raise ValueError("distinct canonical deny-all acknowledgements must name batch targets")
         for target in self.targets:
             policy = policy_for(target.schema, target.table)
             if (
@@ -54,9 +64,12 @@ class TenantBarrierBatch:
             raise ValueError("bounded nonsecret review reference required")
 
 
-def _database(connection: Connection) -> tuple[str, int]:
+def _require_transaction(connection: Connection) -> None:
     if connection.dialect.name != "postgresql" or not connection.in_transaction():
         raise ValueError("explicit PostgreSQL maintenance transaction required")
+
+
+def _database(connection: Connection) -> tuple[str, int]:
     row = connection.exec_driver_sql(
         "SELECT d.datname,d.oid,session_user=current_user FROM pg_catalog.pg_database d "
         "WHERE d.datname=pg_catalog.current_database()"
@@ -66,7 +79,11 @@ def _database(connection: Connection) -> tuple[str, int]:
     return str(row[0]), int(row[1])
 
 
-def _fingerprint(connection: Connection, targets: tuple[TenantPolicyTarget, ...]) -> str:
+def _fingerprint(
+    connection: Connection,
+    targets: tuple[TenantPolicyTarget, ...],
+    deny_all_acknowledged: tuple[TenantPolicyTarget, ...],
+) -> str:
     evidence: list[object] = []
     for target in targets:
         row = connection.exec_driver_sql(
@@ -75,6 +92,7 @@ def _fingerprint(connection: Connection, targets: tuple[TenantPolicyTarget, ...]
             "a.atttypid='pg_catalog.uuid'::regtype,r.rolcanlogin,r.rolsuper,r.rolbypassrls,"
             "r.rolcreaterole,r.rolcreatedb,r.rolreplication,"
             "EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member=r.oid),"
+            "EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.roleid=r.oid),"
             "EXISTS(SELECT 1 FROM pg_catalog.pg_inherits i "
             "WHERE i.inhrelid=c.oid OR i.inhparent=c.oid),r.rolname "
             "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace "
@@ -104,6 +122,10 @@ def _fingerprint(connection: Connection, targets: tuple[TenantPolicyTarget, ...]
         ).all()
         if any(p[0] in {"bam_fixed_scope", "bam_fixed_identity"} for p in policies):
             raise ValueError("existing fixed policy requires separate exact upgrade review")
+        if not any(p[2] for p in policies) and target not in deny_all_acknowledged:
+            raise ValueError(
+                "table without permissive policy needs explicit deny-all acknowledgement"
+            )
         evidence.append(
             [
                 target.schema,
@@ -113,17 +135,38 @@ def _fingerprint(connection: Connection, targets: tuple[TenantPolicyTarget, ...]
                 [list(p) for p in policies],
             ]
         )
-    return hashlib.sha256(json.dumps(evidence, separators=(",", ":")).encode()).hexdigest()
+    payload = [
+        [(t.schema, t.table, t.scope_column) for t in deny_all_acknowledged],
+        evidence,
+    ]
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
 
 
 def prepare_tenant_barrier_batch(
-    connection: Connection, targets: tuple[TenantPolicyTarget, ...]
+    connection: Connection,
+    targets: tuple[TenantPolicyTarget, ...],
+    *,
+    deny_all_acknowledged: tuple[TenantPolicyTarget, ...] = (),
 ) -> TenantBarrierBatch:
     """Metadata-only review input, never a rollout authorization or stored secret."""
-    database, oid = _database(connection)
-    # Validate class/ordering before issuing per-target catalog queries.
-    batch = TenantBarrierBatch(database, oid, targets, "0" * 64)
-    return replace(batch, fingerprint=_fingerprint(connection, targets))
+    _require_transaction(connection)
+    previous = connection.exec_driver_sql(
+        "SELECT pg_catalog.current_setting('search_path')"
+    ).scalar_one()
+    with connection.begin_nested():
+        connection.exec_driver_sql("SET LOCAL search_path=pg_catalog,pg_temp")
+        database, oid = _database(connection)
+        # Validate class/ordering before issuing per-target catalog queries.
+        batch = TenantBarrierBatch(
+            database, oid, targets, "0" * 64, deny_all_acknowledged=deny_all_acknowledged
+        )
+        prepared = replace(
+            batch, fingerprint=_fingerprint(connection, targets, deny_all_acknowledged)
+        )
+        connection.exec_driver_sql(
+            "SELECT pg_catalog.set_config('search_path',%s,true)", (previous,)
+        )
+    return prepared
 
 
 def apply_tenant_barrier_batch(connection: Connection, batch: TenantBarrierBatch) -> None:
@@ -139,12 +182,18 @@ def apply_tenant_barrier_batch(connection: Connection, batch: TenantBarrierBatch
         or not batch.review_reference.strip()
     ):
         raise ValueError("reviewed batch and explicit old-writer drain attestation required")
-    if _database(connection) != (batch.database, batch.database_oid):
-        raise ValueError("prepared database identity differs")
+    _require_transaction(connection)
+    settings = ("lock_timeout", "statement_timeout", "search_path")
+    previous = connection.exec_driver_sql(
+        "SELECT pg_catalog.current_setting('lock_timeout'),"
+        "pg_catalog.current_setting('statement_timeout'),pg_catalog.current_setting('search_path')"
+    ).one()
     with connection.begin_nested():
         connection.exec_driver_sql("SET LOCAL search_path=pg_catalog,pg_temp")
         connection.exec_driver_sql("SET LOCAL lock_timeout='1s'")
         connection.exec_driver_sql("SET LOCAL statement_timeout='15s'")
+        if _database(connection) != (batch.database, batch.database_oid):
+            raise ValueError("prepared database identity differs")
         # Acquire every target before modifying any. Canonical order is maintenance-only;
         # it is not a claim of conformance by existing business/FK/trigger writers.
         for target in batch.targets:
@@ -153,7 +202,14 @@ def apply_tenant_barrier_batch(connection: Connection, batch: TenantBarrierBatch
                 .format(sql.Identifier(target.schema, target.table))
                 .as_string()
             )
-        if _fingerprint(connection, batch.targets) != batch.fingerprint:
+        if (
+            _fingerprint(connection, batch.targets, batch.deny_all_acknowledged)
+            != batch.fingerprint
+        ):
             raise ValueError("reviewed table/owner/policy metadata changed")
         for target in batch.targets:
             install_fixed_tenant_policy(connection, target)  # restrictive-only default
+        # SET LOCAL survives RELEASE SAVEPOINT. Restore caller settings on success;
+        # on any refusal the savepoint rollback restores its entry settings instead.
+        for name, value in zip(settings, previous, strict=True):
+            connection.exec_driver_sql("SELECT pg_catalog.set_config(%s,%s,true)", (name, value))
