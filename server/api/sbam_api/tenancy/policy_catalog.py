@@ -181,6 +181,32 @@ CATALOG: dict[str, RelationPolicy] = {e.table: e for e in _ENTRIES}
 if len(CATALOG) != len(_ENTRIES):  # pragma: no cover - import-time self check
     raise RuntimeError("duplicate catalogue relation")
 
+# Proposed, NOT deployed: relations added by the auth owner's revision
+# 0085_customer_session_authority (commit a2459c50, down 0084). They are classified here so the
+# catalogue stays coherent once that revision's models are integrated, but they are live only
+# when the models are actually discovered: `coverage_gaps` requires all-or-none and never lets
+# them satisfy coverage for a tree that lacks them. All are security authority with ZERO generic
+# exposure; a tenant locator is declared only where the column exists (global rows carry none).
+_SA = Classification.SECURITY_AUTHORITY
+_AUTH_0085: tuple[RelationPolicy, ...] = (
+    _p("customer_security_epochs", _SA, actor="actor_id"),
+    _p("customer_session_admissions", _SA, actor="actor_id"),
+    _p("customer_session_challenges", _SA, actor="actor_id"),
+    _p("customer_session_leases", _SA, project=_PRJ, actor="actor_id"),
+    _p("customer_session_operations", _SA, actor="actor_id"),
+    _p("tenant_principal_bindings", _SA, actor="user_id"),
+    _p("global_principals", _SA, tenant=None),
+    _p("global_security_operations", _SA, tenant=None),
+    _p("global_session_families", _SA, tenant=None),
+    _p("identity_issuers", _SA, tenant=None),
+    _p("principal_identities", _SA, tenant=None),
+)
+PROPOSED_AUTH_0085: dict[str, RelationPolicy] = {e.table: e for e in _AUTH_0085}
+# Lookup table for classification: current live tables plus the proposed auth authority set.
+KNOWN: dict[str, RelationPolicy] = {**CATALOG, **PROPOSED_AUTH_0085}
+if len(KNOWN) != len(CATALOG) + len(PROPOSED_AUTH_0085):  # pragma: no cover - self check
+    raise RuntimeError("proposed relation duplicates a current one")
+
 # Frozen, unapproved prototypes (financial/metering/placement). NOT live: never classified.
 PROTOTYPE_RELATIONS: frozenset[str] = frozenset(
     """metering_producers usage_observations usage_conflicts metering_outbox financial_accounts
@@ -188,15 +214,15 @@ PROTOTYPE_RELATIONS: frozenset[str] = frozenset(
     tenant_placements placement_events producer_financial_bindings expense_events
     expense_postings expense_conflicts expense_outbox expense_receipts""".split()
 )
-if PROTOTYPE_RELATIONS & CATALOG.keys():  # pragma: no cover - import-time self check
+if PROTOTYPE_RELATIONS & KNOWN.keys():  # pragma: no cover - import-time self check
     raise RuntimeError("prototype relation classified as live")
 
 
 def policy_for(schema: str, table: str) -> RelationPolicy:
     """Return the policy or refuse. Prototype names are refused explicitly, not guessed."""
-    if schema != SCHEMA or table in PROTOTYPE_RELATIONS or table not in CATALOG:
+    if schema != SCHEMA or table in PROTOTYPE_RELATIONS or table not in KNOWN:
         raise UnclassifiedRelationError("relation is not an approved live classified table")
-    return CATALOG[table]
+    return KNOWN[table]
 
 
 def barrier_targets() -> list[tuple[str, str, str]]:
@@ -208,6 +234,16 @@ def barrier_targets() -> list[tuple[str, str, str]]:
     return [(p.schema, p.table, p.tenant_locator) for p in _ENTRIES if p.tenant_locator]
 
 
+def expected_live(live_tables: set[str]) -> set[str]:
+    """Current tables, plus the proposed auth set only when the tree actually discovers it."""
+    discovered = bool(live_tables & PROPOSED_AUTH_0085.keys())
+    return set(CATALOG) | (set(PROPOSED_AUTH_0085) if discovered else set())
+
+
 def coverage_gaps(live_tables: set[str]) -> tuple[set[str], set[str]]:
-    """(unclassified live tables, catalogued names that are not live). Both must be empty."""
-    return live_tables - CATALOG.keys(), CATALOG.keys() - live_tables
+    """(unclassified live tables, expected names that are not live). Both must be empty.
+
+    The proposed auth set is all-or-none: a partial presence reports the missing names.
+    """
+    expected = expected_live(live_tables)
+    return live_tables - expected, expected - live_tables

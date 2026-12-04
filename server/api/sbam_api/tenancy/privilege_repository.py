@@ -19,7 +19,7 @@ from enum import StrEnum
 
 from psycopg import sql
 from sbam_api.tenancy.policy_catalog import (
-    CATALOG,
+    KNOWN,
     SCHEMA,
     Classification,
     Gate,
@@ -679,7 +679,7 @@ def _apply(
     _roles_ok(conn, owners, login=False)
     _roles_ok(conn, set(plan.revoke_roles), login=None)
     live = _live_relations(conn, owners)
-    unknown_live = set(live) - CATALOG.keys() - {v.name for v in plan.views}
+    unknown_live = set(live) - KNOWN.keys() - {v.name for v in plan.views}
     if plan.require_full_coverage and unknown_live:
         raise PrivilegePlanError("unclassified live relation present; classify before any change")
     for name in plan.relations:

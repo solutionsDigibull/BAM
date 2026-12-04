@@ -79,3 +79,14 @@ rollout on live tables; actual-PG evidence below.
   with no generic exposure; admin/member UI needs specific reviewed projections or commands.
   `account_approvals.session_id` is the IdP `sid`, and legacy `revoked_sessions.sid` is not
   issuer-qualified, so it must not be silently reinterpreted.
+
+## Proposed auth authority set (not deployed)
+`PROPOSED_AUTH_0085` classifies the 11 relations of the auth owner's revision
+`0085_customer_session_authority` (a2459c50, down 0084) as `security_authority` with zero
+generic exposure: customer_security_epochs, customer_session_{admissions,challenges,leases,
+operations}, tenant_principal_bindings (tenant/actor columns where present; leases also
+project), and global_principals, global_security_operations, global_session_families,
+identity_issuers, principal_identities (global rows: no tenant locator, no fake NULL tenant).
+They are NOT part of `CATALOG` (the 60 current tables). `coverage_gaps` expects them only when
+the tree actually discovers them, all-or-none (71 tables), so neither inventory is pretended
+live. No barrier target, view or routine exists for them; the SQL routine grant list is empty.

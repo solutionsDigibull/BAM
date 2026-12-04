@@ -10,6 +10,8 @@ from sbam_api.db.base import Base
 from sbam_api.tenancy import policy_catalog as pc
 from sbam_api.tenancy.policy_catalog import (
     CATALOG,
+    KNOWN,
+    PROPOSED_AUTH_0085,
     PROTOTYPE_RELATIONS,
     Classification,
     Gate,
@@ -48,7 +50,7 @@ def test_cat01_every_live_table_classified_and_nothing_fabricated() -> None:
 def test_cat02_locators_match_actual_columns_and_no_hidden_owner_dimension() -> None:
     for name, table in _live().items():
         columns = {c.name for c in table.columns}  # type: ignore[attr-defined]
-        policy = CATALOG[name]
+        policy = KNOWN[name]
         for locator in (policy.tenant_locator, policy.project_locator, policy.actor_locator):
             assert locator is None or locator in columns
         # Every real scope/owner column is declared, so none is silently unprotected.
@@ -274,3 +276,57 @@ def test_plan05_revoke_sql_is_quoted_and_public_only_when_requested() -> None:
         in revoke_statements(("generic_a",), "projects", ("id",), public=True)[0]
     )
     assert revoke_statements((), "projects", ("id",), public=False) == []
+
+
+AUTH_0085 = {
+    # table: (tenant_locator, project_locator, actor_locator) from migration 0085 columns
+    "customer_security_epochs": ("tenant_id", None, "actor_id"),
+    "customer_session_admissions": ("tenant_id", None, "actor_id"),
+    "customer_session_challenges": ("tenant_id", None, "actor_id"),
+    "customer_session_leases": ("tenant_id", "project_id", "actor_id"),
+    "customer_session_operations": ("tenant_id", None, "actor_id"),
+    "tenant_principal_bindings": ("tenant_id", None, "user_id"),
+    "global_principals": (None, None, None),
+    "global_security_operations": (None, None, None),
+    "global_session_families": (None, None, None),
+    "identity_issuers": (None, None, None),
+    "principal_identities": (None, None, None),
+}
+
+
+def test_auth01_proposed_auth_tables_are_deny_only_security_authority() -> None:
+    assert set(PROPOSED_AUTH_0085) == set(AUTH_0085)
+    assert not PROPOSED_AUTH_0085.keys() & CATALOG.keys()  # not claimed as current/deployed
+    for name, (tenant, project, actor) in AUTH_0085.items():
+        p = PROPOSED_AUTH_0085[name]
+        assert p.classification is Classification.SECURITY_AUTHORITY
+        assert not p.allowed_purposes  # zero generic exposure
+        assert (p.tenant_locator, p.project_locator, p.actor_locator) == (tenant, project, actor)
+        assert not p.barrier_capable or p.tenant_locator == "tenant_id"
+        assert policy_for("sbam", name) is p
+    assert not {t[1] for t in barrier_targets()} & PROPOSED_AUTH_0085.keys()
+    with pytest.raises(PrivilegePlanError):  # no view/routine can be granted over them
+        validate_plan(
+            _plan(
+                views=(
+                    view_grant(
+                        "pb_v", ("tenant_id",), ("tenant_principal_bindings",), ("reader_a",)
+                    ),
+                )
+            )
+        )
+
+
+def test_auth02_coverage_is_honest_for_either_inventory() -> None:
+    current = set(CATALOG)
+    assert coverage_gaps(current) == (set(), set())
+    merged = current | set(AUTH_0085)
+    assert coverage_gaps(merged) == (set(), set())
+    # Partial discovery of the proposed set is a gap, never silent coverage.
+    partial = current | {"identity_issuers"}
+    unclassified, missing = coverage_gaps(partial)
+    assert not unclassified and missing == set(AUTH_0085) - {"identity_issuers"}
+    assert coverage_gaps(merged - {"customer_session_leases"})[1] == {"customer_session_leases"}
+    assert coverage_gaps(current | {"brand_new_table"})[0] == {"brand_new_table"}
+    assert coverage_gaps(merged | {"brand_new_table"})[0] == {"brand_new_table"}
+    assert coverage_gaps(current - {"projects"})[1] == {"projects"}
