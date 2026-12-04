@@ -52,6 +52,37 @@ original1411dirty files. Fresh upstream is merged locally before the integration
 no protected branch, canonical or fork push is authorized by architecture approval.
 
 SQLite tests verify relational shape and deferred FK failure only. Actual PostgreSQL
-role/RLS/trigger/immutability, concurrent revoke/command, postwait clock, savepoint/flush,
+role/RLS, concurrent joined business/revoke, postwait clock, savepoint/flush,
 unknown commit, real Keycloak/Next.js and complete hosted recovery remain required. These
 models are not discovered, installed or used by routes; no production readiness is claimed.
+
+## Database transition guards and current evidence
+
+`db/central_security.py` returns fixed-schema migration DDL; importing it installs nothing.
+Six security-invoker UPDATE/DELETE triggers and six statement-level TRUNCATE guards pin
+search_path to pg_catalog and revoke PUBLIC function EXECUTE. They refuse identifier or
+issuer/subject/principal/session/request rebinds, epoch rollback/jumps, missing new audit
+references for security transitions, terminal family/identity reopening, altered operation
+results, shortened retention and deleted/truncated evidence. Diagnostics use fixed SQLSTATE
+SBSEC without row payloads. Mutable ORM revisions are separate from security epochs.
+
+The final owned PG16.15 fixture executed 31 cases with zero skips/errors: actual restricted
+LOGIN (no superuser/BYPASSRLS/CREATEROLE/CREATEDB), raw fixture mutation refusal despite
+deliberately granted probe DML, valid audited disable/re-enable with distinct epochs,
+audited retirement then reopen refusal, metadata-only revision without invented revoke,
+terminal journal/family protection, trigger function metadata/privileges and an observed
+SHARE-holder/revoke-UPDATE PostgreSQL lock wait. The probe's broad fixture grants are
+adversarial test scaffolding, NOT proposed production runtime privileges.
+
+The fixture uses minimal audit/User/Tenant parents, not a complete canonical migration or
+audited event payload. This proves those constraints/triggers and one guard-lock mechanism,
+not complete authority writer participation, tenant RLS, operator proof, same-command
+business commit, or semantic action/actor/target matching of each audit. A real schema owner
+can alter triggers; it is trusted maintenance authority, not claimed contained by these
+guards. Actual narrowly privileged command owners and no raw runtime DML remain mandatory.
+
+Failed harness attempts are retained: private-only socket configuration broke entrypoint
+before cases; a later all-skipped Compose preflight was explicitly recorded NOT_PASSED,
+then fixed with the module's explicit disposable-PG preflight. Final success requires
+exact JUnit executed counts, not merely exit0. All owned containers, scratch databases,
+roles and private socket paths were cleaned; no application database or service changed.
