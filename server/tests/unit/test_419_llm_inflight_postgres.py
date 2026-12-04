@@ -74,7 +74,7 @@ class Db:
             else:
                 os.environ["DATABASE_URL"] = before
         # These tests exercise concurrency semantics with synthetic tenants/projects; tenant/project
-        # lineage is proven in test_scope_lineage_postgres. Replica role skips FK triggers only here.
+        # lineage is proven in test_scope_lineage_postgres; the replica role skips FK triggers here.
         self.engine = make_engine(
             self.url,
             poolclass=pool.NullPool,

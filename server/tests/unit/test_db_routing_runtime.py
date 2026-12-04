@@ -105,7 +105,8 @@ def test_runtime_config_issues_scoped_credential_and_refuses_unknown_binding(
     config = FileRoutingConfig(_config(tmp_path))
     (binding,) = config.bindings()
     capability = config.capability(binding)
-    assert capability.url.username == "login_a" and capability.url.password == "pw"
+    assert capability.url.username == "login_a"
+    assert capability.url.password == "pw"  # noqa: S105
     other = PrincipalBinding(T, "login_b", "bam", 1, PrincipalPurpose.READ)
     with pytest.raises(PrincipalUnavailableError):
         config.capability(other)
@@ -147,8 +148,9 @@ def test_routed_sessions_on_has_no_legacy_factory_and_tenantless_requests_fail_c
 def test_request_purpose_only_rises_and_default_outside_request_is_command() -> None:
     assert current_route() == (None, PrincipalPurpose.COMMAND)
     holder = RequestSession()
-    assert holder.purpose is PrincipalPurpose.READ
+    levels = [holder.purpose]
     holder.require_purpose(PrincipalPurpose.COMMAND)
-    assert holder.purpose is PrincipalPurpose.COMMAND
+    levels.append(holder.purpose)
     holder.require_purpose(PrincipalPurpose.READ)  # never lowered
-    assert holder.purpose is PrincipalPurpose.COMMAND
+    levels.append(holder.purpose)
+    assert levels == [PrincipalPurpose.READ, PrincipalPurpose.COMMAND, PrincipalPurpose.COMMAND]

@@ -105,13 +105,15 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
     until = datetime.now(UTC) + timedelta(hours=2)
     bindings: dict[tuple[uuid.UUID, PrincipalPurpose], PrincipalBinding] = {}
     logins: list[str] = []
+    manager: PrincipalPoolManager | None = None
     try:
         with admin_engine.begin() as conn:
             install_registry(conn)
             conn.execute(
                 text(
                     "INSERT INTO sbam.tenants(id,name,status,row_version) VALUES "
-                    "(:a,'Tenant A','ACTIVE',1),(:b,'Tenant B','ACTIVE',1),(:c,'Tenant C','ACTIVE',1)"
+                    "(:a,'Tenant A','ACTIVE',1),(:b,'Tenant B','ACTIVE',1),"
+                    "(:c,'Tenant C','ACTIVE',1)"
                 ),
                 {"a": TENANT_A, "b": TENANT_B, "c": TENANT_C},
             )
@@ -183,11 +185,8 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         client = TestClient(app, raise_server_exceptions=False)
         yield World(maintenance, name, client, realm, manager, bindings, budget)
     finally:
-        client = None
-        try:
+        if manager is not None:
             manager.close()
-        except UnboundLocalError:
-            pass
         admin_engine.dispose()
         with psycopg.connect(dsn, autocommit=True) as root:
             root.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
@@ -249,7 +248,8 @@ def test_on04_connections_stay_under_budget_and_belong_to_tenant_logins(world: W
         users = {
             r[0]
             for r in root.execute(
-                "SELECT DISTINCT usename FROM pg_stat_activity WHERE datname=%s AND usename LIKE 'bt\\_%%'",
+                "SELECT DISTINCT usename FROM pg_stat_activity "
+                "WHERE datname=%s AND usename LIKE 'bt\\_%%'",
                 (world.database,),
             ).fetchall()
         }
