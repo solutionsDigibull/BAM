@@ -7,6 +7,7 @@ import type { NextRequest } from "next/server";
 
 import { auth } from "@/auth";
 
+import { privateResponse } from "@/lib/auth-browser-policy";
 import { upstreamPath } from "@/lib/proxy-path";
 
 const API_URL = process.env.SBAM_API_URL ?? "http://localhost:8000";
@@ -38,7 +39,10 @@ function sameOrigin(req: NextRequest): boolean {
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
   if (!origin || !host) return false;
   try {
-    return new URL(origin).host === host;
+    const incoming = new URL(origin);
+    if (process.env.AUTH_URL) return incoming.origin === new URL(process.env.AUTH_URL).origin;
+    // Local container development may expose a host differing from the bind address.
+    return incoming.host === host && incoming.protocol === req.nextUrl.protocol;
   } catch {
     return false; // "null" or malformed Origin
   }
@@ -99,9 +103,14 @@ async function forward(req: NextRequest & { auth?: { accessToken?: string } | nu
 
 // Auth.js needs AUTH_SECRET and an issuer; without them there is no session, so forward() still
 // validates the path and origin, then answers 401.
-const handle = (req: NextRequest, ctx: Ctx) =>
-  process.env.AUTH_SECRET && process.env.KEYCLOAK_ISSUER
-    ? (auth(forward as never) as unknown as (r: NextRequest, c: Ctx) => Promise<Response>)(req, ctx)
-    : forward(req, ctx);
+const handle = async (req: NextRequest, ctx: Ctx) =>
+  privateResponse(
+    await (process.env.AUTH_SECRET && process.env.KEYCLOAK_ISSUER
+      ? (auth(forward as never) as unknown as (r: NextRequest, c: Ctx) => Promise<Response>)(
+          req,
+          ctx,
+        )
+      : forward(req, ctx)),
+  );
 
 export { handle as DELETE, handle as GET, handle as PATCH, handle as POST, handle as PUT };

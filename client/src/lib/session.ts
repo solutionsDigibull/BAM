@@ -4,6 +4,7 @@ import { getToken, type JWT } from "next-auth/jwt";
 import { cookies, headers } from "next/headers";
 
 import type { Portal } from "./landing";
+import { pastMaxLifespan } from "./session-lifetime";
 import { parseRoles, type Role } from "./roles";
 
 /** `user`: the email or name to show as signed in (#785); absent for the dev cookie. */
@@ -47,7 +48,16 @@ export async function getSession(): Promise<Session | null> {
   // Read the request first so guarded routes are always rendered per request, never prerendered.
   const jar = await cookies();
   const token = await sessionToken();
-  if (token && !token.error) {
+  const signedInAt = token?.signedInAt;
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    token &&
+    !token.error &&
+    typeof signedInAt === "number" &&
+    Number.isFinite(signedInAt) &&
+    signedInAt <= now &&
+    !pastMaxLifespan(signedInAt, now)
+  ) {
     const roles = parseRoles(((token.roles as string[] | undefined) ?? []).join(","));
     const user = (token.email ?? token.name ?? undefined) as string | undefined;
     if (roles.length) return { roles, user };

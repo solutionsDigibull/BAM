@@ -36,18 +36,30 @@ describe("portal switch for a user with both roles (#927)", () => {
   test("test_927_admin_to_fde_signs_in_again_through_the_fde_client", async () => {
     await switchPortal(form("fde"));
     // a fresh sign-in through keycloak-fde: the session then carries a token with azp=sbam-fde
-    expect(signIn).toHaveBeenCalledWith("keycloak-fde", { redirectTo: "/projects" });
+    expect(signIn).toHaveBeenCalledWith(
+      "keycloak-fde",
+      { redirectTo: "/projects" },
+      { prompt: "login", max_age: "0" },
+    );
     expect(redirect).not.toHaveBeenCalled();
   });
 
   test("test_927_fde_to_admin_signs_in_again_through_the_admin_client", async () => {
     await switchPortal(form("admin"));
-    expect(signIn).toHaveBeenCalledWith("keycloak-admin", { redirectTo: "/admin/projects" });
+    expect(signIn).toHaveBeenCalledWith(
+      "keycloak-admin",
+      { redirectTo: "/admin/projects" },
+      { prompt: "login", max_age: "0" },
+    );
   });
 
   test("test_927_an_unknown_portal_value_goes_to_the_fde_portal", async () => {
     await switchPortal(form("../evil"));
-    expect(signIn).toHaveBeenCalledWith("keycloak-fde", { redirectTo: "/projects" });
+    expect(signIn).toHaveBeenCalledWith(
+      "keycloak-fde",
+      { redirectTo: "/projects" },
+      { prompt: "login", max_age: "0" },
+    );
   });
 
   test("test_927_dev_sign_in_has_no_tokens_and_just_navigates", async () => {

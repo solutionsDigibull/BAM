@@ -22,19 +22,30 @@ describe("getSession (E0.13)", () => {
 
   it("returns Keycloak session roles when KEYCLOAK_ISSUER is set", async () => {
     vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/bullm");
-    getToken.mockResolvedValue({ roles: ["sbam-fde"], portal: "fde" });
+    getToken.mockResolvedValue({
+      signedInAt: Math.floor(Date.now() / 1000),
+      roles: ["sbam-fde"],
+      portal: "fde",
+    });
     expect(await getSession()).toEqual({ roles: ["sbam-fde"] });
   });
 
   it("e2_5 treats a session whose refresh failed as signed out", async () => {
     vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/bullm");
-    getToken.mockResolvedValue({ roles: ["sbam-fde"], error: "RefreshFailed" });
+    getToken.mockResolvedValue({
+      signedInAt: Math.floor(Date.now() / 1000),
+      roles: ["sbam-fde"],
+      error: "RefreshFailed",
+    });
     expect(await getSession()).toBeNull();
   });
 
   it("e2_5 reads the cookie without running Auth.js callbacks (no refresh while rendering)", async () => {
     vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/bullm");
-    getToken.mockResolvedValue({ roles: ["sbam-admin"] });
+    getToken.mockResolvedValue({
+      signedInAt: Math.floor(Date.now() / 1000),
+      roles: ["sbam-admin"],
+    });
     expect(await getSession()).toEqual({ roles: ["sbam-admin"] });
     expect(getToken).toHaveBeenCalledWith(expect.objectContaining({ secret: "test-secret" }));
   });
@@ -59,4 +70,18 @@ describe("getSession (E0.13)", () => {
     expect(await getSession()).toBeNull();
     expect(getToken).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  undefined,
+  NaN,
+  Infinity,
+  Math.floor(Date.now() / 1000) + 300,
+  Math.floor(Date.now() / 1000) - 36000,
+])("rejects missing/future/expired absolute anchors %s", async (signedInAt) => {
+  vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/bullm");
+  vi.stubEnv("AUTH_SECRET", "test-secret");
+  getToken.mockResolvedValue({ roles: ["sbam-admin"], signedInAt });
+  expect(await getSession()).toBeNull();
+  vi.unstubAllEnvs();
 });

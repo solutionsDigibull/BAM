@@ -3,6 +3,12 @@
 // when its layout redirects or renders Forbidden. The layouts keep their guards as defence in depth.
 import { NextResponse, type NextRequest } from "next/server";
 
+import {
+  isPrivateResponse,
+  isProtectedPage,
+  privateResponse,
+  resourceDestination,
+} from "@/lib/auth-browser-policy";
 import { buildCsp, newNonce } from "@/lib/csp";
 import { landing } from "@/lib/landing";
 import { isAdmin, isFde, isUuid } from "@/lib/roles";
@@ -16,15 +22,12 @@ export async function proxy(req: NextRequest) {
   const csp = buildCsp(nonce, process.env.NODE_ENV === "development", DEV_UPLOAD_URL);
   const res = await route(req, nonce, csp);
   res.headers.set("Content-Security-Policy", csp);
-  return res;
+  return isPrivateResponse(req.nextUrl.pathname) ? privateResponse(res) : res;
 }
-
-// The paths the auth checks apply to; every other page only gets the CSP.
-const GUARDED = /^\/(admin(\/|$)|projects(\/|$)|registry$|$)/;
 
 async function route(req: NextRequest, nonce: string, csp: string) {
   const { pathname } = req.nextUrl;
-  if (!GUARDED.test(pathname)) return passThrough(req, nonce, csp);
+  if (!isProtectedPage(pathname)) return passThrough(req, nonce, csp);
   const portal = pathname.startsWith("/admin") ? "admin" : "fde";
   const session = await getSession();
   if (pathname === "/") {
@@ -39,7 +42,7 @@ async function route(req: NextRequest, nonce: string, csp: string) {
   if (!session) {
     // Back to where the user was going after sign-in; actions.ts re-checks it (safeCallback).
     const login = new URL(`/login-${portal}`, req.url);
-    login.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
+    login.searchParams.set("callbackUrl", resourceDestination(pathname, req.nextUrl.search));
     return NextResponse.redirect(login);
   }
   if (!(portal === "admin" ? isAdmin : isFde)(session.roles)) {

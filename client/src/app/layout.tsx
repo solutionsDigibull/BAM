@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 
+import { BrowserSessionBoundary } from "@/components/security/browser-session-boundary";
 import { AppProviders } from "@/providers/app-providers";
 
 import "./globals.css";
@@ -17,6 +18,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en">
       <body style={{ margin: 0 }}>
+        <BrowserSessionBoundary />
         <AntdRegistry>
           <AppProviders>{children}</AppProviders>
         </AntdRegistry>

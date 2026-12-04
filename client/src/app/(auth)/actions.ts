@@ -51,7 +51,7 @@ export async function keycloakSignIn(formData: FormData) {
   await signIn(
     providerId(portal),
     { redirectTo: callback ?? (portal === "admin" ? "/" : landing("fde", [])) },
-    hint ? { login_hint: hint } : undefined,
+    { prompt: "login", max_age: "0", ...(hint ? { login_hint: hint } : {}) },
   );
 }
 
@@ -62,26 +62,35 @@ const switchTarget = (portal: Portal): string =>
 /**
  * Switch portals (#927). The API only accepts a portal's own client token (`core/auth.py` checks `azp`, #917), and
  * the session holds the token of the portal the user signed in through. So with Keycloak the switch signs in again
- * through the other portal's provider: the Keycloak SSO session makes it silent, and the session then carries that
+ * through the other portal's provider with active authentication, and the session then carries that
  * portal's token. Dev sign-in has no tokens, so it just navigates.
  */
 export async function switchPortal(formData: FormData) {
   const portal: Portal = formData.get("portal") === "admin" ? "admin" : "fde";
   if (!keycloakEnabled()) redirect(switchTarget(portal));
-  await signIn(providerId(portal), { redirectTo: switchTarget(portal) });
+  await signIn(
+    providerId(portal),
+    { redirectTo: switchTarget(portal) },
+    { prompt: "login", max_age: "0" },
+  );
 }
 
 export async function signOut() {
   (await cookies()).delete(DEV_ROLES_COOKIE);
   if (keycloakEnabled()) {
-    const { portal = "fde", idToken, accessToken } = await logoutHint();
+    let hint: Awaited<ReturnType<typeof logoutHint>> = {};
+    try {
+      hint = await logoutHint();
+    } finally {
+      // Clear even if decoding fails or the IdP token is missing.
+      await authSignOut({ redirect: false });
+    }
+    const { portal = "fde", idToken, accessToken } = hint;
+    // Revoke a usable access token even if the logout hint/id token is missing.
+    await revokeApiSession(accessToken, process.env.SBAM_API_URL ?? "http://localhost:8000");
     if (idToken) {
-      // The API verifies access tokens offline, so tell it first (A-32): a copy of this token stops
-      // working now, not when it expires. Best effort; the redirect below happens either way.
-      await revokeApiSession(accessToken, process.env.SBAM_API_URL ?? "http://localhost:8000");
       // RP-initiated logout: clear the Auth.js session, then end the Keycloak SSO session too, so
       // the next "Sign in" asks for credentials again. Keycloak returns to this portal's login.
-      await authSignOut({ redirect: false });
       const url = new URL(`${process.env.KEYCLOAK_ISSUER}/protocol/openid-connect/logout`);
       url.searchParams.set("id_token_hint", idToken);
       const site = process.env.AUTH_URL ?? "http://localhost:3000";

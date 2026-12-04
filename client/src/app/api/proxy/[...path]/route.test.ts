@@ -69,7 +69,7 @@ describe("API proxy (E1.14)", () => {
     );
     const res = await call(GET, "api/v1/admin/masters/export");
     expect(res.headers.get("content-disposition")).toContain("BAM_masters_Tenant-A_20261022.xlsx");
-    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("cache-control")).toBe("private, no-store, max-age=0, must-revalidate");
     expect(res.headers.get("set-cookie")).toBeNull(); // still an allowlist
   });
 
@@ -185,4 +185,24 @@ describe("API proxy (E1.14)", () => {
     expect(res.headers.get("content-type")).toBe("application/problem+json");
     expect(await res.text()).not.toContain("<html>");
   });
+});
+
+it("configured public origin rejects downgrade even at the same host", async () => {
+  vi.stubEnv("AUTH_SECRET", "test-secret");
+  vi.stubEnv("KEYCLOAK_ISSUER", "https://idp.example");
+  vi.stubEnv("AUTH_URL", "https://app.example");
+  session.mockResolvedValue({ accessToken: "synthetic" });
+  upstream.mockClear();
+  const res = await POST(
+    new NextRequest("https://app.example/api/proxy/api/v1/projects", {
+      method: "POST",
+      headers: { origin: "http://app.example", host: "app.example" },
+      body: "{}",
+    }),
+    { params: Promise.resolve({ path: ["api", "v1", "projects"] }) },
+  );
+  expect(res.status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+  expect(res.headers.get("cache-control")).toContain("no-store");
+  vi.unstubAllEnvs();
 });

@@ -68,3 +68,29 @@ describe("Auth.js session lifetime follows Keycloak SSO (#795 item 12)", () => {
     });
   });
 });
+
+it.each([undefined, NaN, Infinity, NOW + 1])(
+  "invalid absolute anchor %s cannot refresh through Auth.js",
+  async (signedInAt) => {
+    await import("@/auth");
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW * 1000);
+    try {
+      const result = await config.callbacks.jwt({
+        token: {
+          signedInAt,
+          accessToken: "synthetic",
+          refreshToken: "synthetic-refresh",
+          expiresAt: NOW + 300,
+        },
+      });
+      expect(result).toMatchObject({
+        error: "RefreshFailed",
+        accessToken: undefined,
+        refreshToken: undefined,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

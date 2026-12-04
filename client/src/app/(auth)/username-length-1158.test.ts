@@ -58,6 +58,8 @@ describe("the sign-in action refuses a too-long username (#1158)", () => {
     await keycloakSignIn(form({ portal: "fde", username: longest }));
     expect(signIn).toHaveBeenCalledWith("keycloak-fde", expect.any(Object), {
       login_hint: longest,
+      prompt: "login",
+      max_age: "0",
     });
 
     signIn.mockClear();
