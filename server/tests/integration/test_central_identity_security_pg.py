@@ -26,6 +26,7 @@ from sbam_api.identity.central_models import (
     PrincipalIdentity,
     TenantPrincipalBinding,
 )
+from sbam_api.identity.session_models import CustomerAdmission
 from sqlalchemy import (
     Column,
     Engine,
@@ -49,6 +50,7 @@ MODELS = (
     TenantPrincipalBinding,
     GlobalSessionFamily,
     GlobalSecurityOperation,
+    CustomerAdmission,
 )
 NOW = datetime(2026, 12, 4, tzinfo=UTC)
 
@@ -114,7 +116,7 @@ def database() -> Iterator[tuple[Engine, Engine, dict[str, Table]]]:
             for statement in central_security_ddl():
                 connection.execute(text(statement))
             connection.execute(text(f'GRANT USAGE ON SCHEMA sbam TO "{role}"'))
-            for table in CENTRAL_TABLES:
+            for table in (*CENTRAL_TABLES, "customer_session_admissions"):
                 connection.execute(
                     text(
                         f"GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE "
@@ -324,6 +326,7 @@ def test_central_pg_retained_security_evidence_refuses_delete_and_truncate(
         # FK admission is checked before BEFORE TRUNCATE. Include the entire exact
         # synthetic central closure so this probes our trigger, not a prior FK refusal.
         targets += [other for other in CENTRAL_TABLES if other != table]
+        targets.append("customer_session_admissions")
     qualified = ", ".join(f'sbam."{target}"' for target in targets)
     refused(database[1], f"{operation} {qualified}", records)
 
@@ -558,3 +561,100 @@ def test_central_pg_metadata_revision_does_not_invent_security_epoch_change(
             )
             == 1
         )
+
+
+def _admission(records: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": uuid4(),
+        "tenant_id": records["tenant"],
+        "actor_id": records["user"],
+        "principal_id": records["principal"],
+        "issuer_id": records["issuer"],
+        "family_id": records["family"],
+        "principal_security_epoch": 1,
+        "family_generation": 1,
+        "tenant_binding_revision": 1,
+        "issuer": "https://idp.example/" + str(records["issuer"]),
+        "subject": "subject",
+        "keycloak_sid": "sid",
+        "auth_generation": 1,
+        "latest_full_auth_at": NOW,
+        "revoked": False,
+        "deny_until": NOW + timedelta(hours=12),
+        "created_at": NOW,
+        "updated_at": NOW,
+        "row_version": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("principal_id", uuid4()),
+        ("issuer_id", uuid4()),
+        ("family_id", uuid4()),
+        ("subject", "another-subject"),
+        ("issuer", "https://different.example"),
+    ],
+)
+def test_central_pg_admission_refuses_mixed_identity(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    records: dict[str, Any],
+    field: str,
+    value: Any,
+) -> None:
+    owner, _, tables = database
+    with pytest.raises(DBAPIError) as captured, owner.begin() as connection:
+        connection.execute(
+            insert(tables["customer_session_admissions"]),
+            {**_admission(records), field: value},
+        )
+    assert getattr(captured.value.orig, "sqlstate", None) == "23503"
+
+
+def test_central_pg_admission_accepts_exact_identity(
+    database: tuple[Engine, Engine, dict[str, Table]], records: dict[str, Any]
+) -> None:
+    owner, _, tables = database
+    admission = _admission(records)
+    with owner.begin() as connection:
+        connection.execute(insert(tables["customer_session_admissions"]), admission)
+        assert (
+            connection.scalar(
+                text(
+                    "SELECT principal_security_epoch FROM sbam.customer_session_admissions "
+                    "WHERE id=:id"
+                ),
+                admission,
+            )
+            == 1
+        )
+
+
+def test_central_pg_revoke_advances_epoch_without_deleting_captured_admission(
+    database: tuple[Engine, Engine, dict[str, Table]], records: dict[str, Any]
+) -> None:
+    owner, _, tables = database
+    admission = _admission(records)
+    with owner.begin() as connection:
+        connection.execute(insert(tables["customer_session_admissions"]), admission)
+    with owner.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE sbam.global_principals SET account_state='DISABLED', "
+                "principal_security_epoch=2,row_version=row_version+1,audit_id=:next_audit "
+                "WHERE principal_id=:principal"
+            ),
+            records,
+        )
+    with owner.connect() as connection:
+        row = connection.execute(
+            text(
+                "SELECT a.principal_security_epoch,p.principal_security_epoch,p.account_state "
+                "FROM sbam.customer_session_admissions a JOIN sbam.global_principals p "
+                "ON p.principal_id=a.principal_id WHERE a.id=:id"
+            ),
+            admission,
+        ).one()
+        assert tuple(row) == (1, 2, "DISABLED")
+    # FK-valid retained history is deliberately not an authorization decision.

@@ -93,6 +93,13 @@ tenant-admission linkage contract. The new admission link/required-capture check
 SQLite/decoder tests only so far. Current-head PG composite-link/old-admission-vs-live-revoke
 tests and canonical migration upgrade/metadata/rollback proof remain required before use.
 
+The expanded fixture now defines 38 cases, including five mismatched central-identity
+refusals, one exact-identity admission and one retained admission across principal revoke.
+Collection, Ruff, Black and strict mypy pass; these seven added cases have NOT yet executed
+on PostgreSQL. The separate focused unit selection passes 242 tests. Fixture TRUNCATE
+probes include the new admission table in their exact FK closure to reach the trigger
+instead of mistaking an earlier FK refusal for transition-guard proof.
+
 Failed harness attempts are retained: private-only socket configuration broke entrypoint
 before cases; a later all-skipped Compose preflight was explicitly recorded NOT_PASSED,
 then fixed with the module's explicit disposable-PG preflight. Final success requires
