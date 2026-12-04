@@ -60,6 +60,7 @@ class GuardedSessionReader:
         self._transaction = session.get_transaction()
         self._bind = session.get_bind()
         self._closed = False
+        self._loaded: SessionSnapshot | None = None
         self._tenant, self._actor = UUID(context.tenant_id), UUID(context.actor_id)
         self._context_key = (
             "tenant" if context.project_id is None else "project:" + str(UUID(context.project_id))
@@ -121,6 +122,7 @@ class GuardedSessionReader:
         return None if row is None else decode_journal(row, self._context, operation_id)
 
     def load(self, binding: Binding) -> SessionSnapshot | None:
+        self._loaded = None
         if binding.tenant_id != self._context.tenant_id:
             self._check()
             return None
@@ -165,7 +167,16 @@ class GuardedSessionReader:
         if row is None:
             return None
         state = decode_snapshot(admission, row, self._context)
-        return state if state.lease.binding == binding else None
+        self._loaded = state if state.lease.binding == binding else None
+        return self._loaded
+
+    def assert_loaded(
+        self, session: Session, context: CustomerContext, state: SessionSnapshot
+    ) -> None:
+        """Require the exact snapshot read under this handle's admission/lease locks."""
+        self._check()
+        if session is not self._session or context != self._context or state != self._loaded:
+            raise ValueError("session locked snapshot unavailable")
 
     def close(self) -> None:
         """Invalidate reader only; transaction owner still owns rollback/commit/close.

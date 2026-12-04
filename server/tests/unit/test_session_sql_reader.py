@@ -311,3 +311,38 @@ def test_reader_checks_captured_authority_before_reading_lease() -> None:
         w.reader().load(w.binding)
     assert w.mock.scalar.call_count == 2
     w.guard.assert_admission.assert_called_once_with(w.session, w.context, w.admission)
+
+
+def test_loaded_snapshot_proof_cannot_be_forged_before_read() -> None:
+    w = World()
+    reader = w.reader()
+    state = decode_snapshot(w.admission, w.lease, w.context)
+    with pytest.raises(ValueError, match="locked snapshot unavailable"):
+        reader.assert_loaded(w.session, w.context, state)
+
+
+def test_loaded_snapshot_proof_pins_original_state_and_handle() -> None:
+    w = World()
+    reader = w.reader()
+    w.mock.scalar.side_effect = [w.admission.id, w.admission, w.lease]
+    state = reader.load(w.binding)
+    assert state is not None
+    reader.assert_loaded(w.session, w.context, state)
+    with pytest.raises(ValueError, match="locked snapshot unavailable"):
+        reader.assert_loaded(w.session, w.context, replace(state, revision=state.revision + 1))
+    with pytest.raises(ValueError, match="locked snapshot unavailable"):
+        reader.assert_loaded(cast(Session, Mock()), w.context, state)
+    reader.close()
+    with pytest.raises(ValueError):
+        reader.assert_loaded(w.session, w.context, state)
+
+
+def test_failed_reload_invalidates_previous_loaded_snapshot_proof() -> None:
+    w = World()
+    reader = w.reader()
+    w.mock.scalar.side_effect = [w.admission.id, w.admission, w.lease]
+    state = reader.load(w.binding)
+    assert state is not None
+    assert reader.load(replace(w.binding, tenant_id=str(uuid4()))) is None
+    with pytest.raises(ValueError, match="locked snapshot unavailable"):
+        reader.assert_loaded(w.session, w.context, state)

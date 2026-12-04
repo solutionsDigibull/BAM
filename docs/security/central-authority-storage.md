@@ -155,3 +155,29 @@ actor. A duplicate ACTIVE, PENDING or RETIRED binding refuses access rather than
 the actor's row and hiding ambiguity. Participating binding writers must take the Tenant
 parent guard before inserts; the bounded row lookup alone cannot prevent phantoms from
 uncoordinated writers. Four added synthetic regressions bring focused coverage to 327 tests.
+
+## One-use guarded lease and journal writes
+
+`identity/repositories/session_mutations.py` requires the original snapshot actually loaded
+by the exact guarded reader/root. It conditionally updates the same scoped lease at its
+expected revision and inserts a scoped operation journal; a revision conflict prevents the
+journal insert. Bindings, enrollment/recovery generations and authentication anchors cannot
+change through this path. Caps only tighten, last activity cannot move backward or beyond
+observation, and a new activity timestamp cannot revive an already-expired original lease.
+Result fields must match the changed snapshot, retain the operation through the original
+absolute horizon and use exact integer-second caps rather than silent rounding.
+
+The writer starts/commits/rolls back no transaction and returns no authorization result.
+It is one-use even after SQL/flush/postwait failure; the owning command must rollback all
+staged work on any exception. Journal result `committed=YES` is an input describing the
+intended final journal, NOT commit acknowledgement; neither the staged result nor an
+isolated Coordinator ALLOW may authorize a later business transaction. The actual command
+must retain these guards with business/audit/outbox writes and check its final authority,
+recovery permit and deadline before commit. Deferred constraints can still fail at commit.
+
+This primitive deliberately is not a drop-in Transaction implementation for the isolated
+Coordinator: it does not repeatedly rewrite a logical revision across speculative flushes.
+Its 22 synthetic tests plus the three new loaded-snapshot proof cases bring the focused
+selection to 352 passing tests. Real PostgreSQL atomicity, duplicate-operation races,
+unknown commit reconciliation, current production DML restrictions, audit/outbox and joined
+business/savepoint orchestration remain required; no runtime route is enabled.
