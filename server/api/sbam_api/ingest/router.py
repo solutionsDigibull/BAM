@@ -41,7 +41,7 @@ from sbam_contracts.runs import Run, RunAccepted, SubjectType
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.audit.repository import record
-from sbam_api.core.auth import CurrentUser, fde, internal
+from sbam_api.core.auth import CurrentUser, authenticated, fde, internal
 from sbam_api.core.conventions import ApiError, content_disposition, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
@@ -55,6 +55,7 @@ from sbam_api.ingest.rules import STAGING
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.base import CHUNK
 from sbam_api.storage.router import backend
+from sbam_api.storage.signing import link_holder
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.deps import temporal_client
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
@@ -143,12 +144,19 @@ def document_access(
 @router.get(
     "/document-access/{document_id}",
     response_class=StreamingResponse,
-    dependencies=[Depends(internal)],  # the signed link is the credential, no user token
 )
 def document_content(
-    document_id: UUID, t: str, p: str, exp: int, sig: str, request: Request, session: Db
+    document_id: UUID,
+    t: str,
+    p: str,
+    exp: int,
+    sig: str,
+    request: Request,
+    session: Db,
+    user: Annotated[CurrentUser, Depends(authenticated)],
 ) -> StreamingResponse:
-    """The original, only through a valid link and only while the document is still released.
+    """The original, only for the account and session the link was issued to, while that session is
+    live, and only while the document is still released (A-04). A copied URL is not a credential.
     Always an attachment: the browser never renders it in the app's origin."""
     settings: Settings = request.app.state.settings
     secret = settings.storage_signing_key
@@ -158,15 +166,23 @@ def document_content(
         raise ApiError(
             403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired"
         ) from None
+    if user.tenant_id != tenant_id:  # a link never crosses tenants, whatever its signature says
+        raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
     access.verify(
-        secret.get_secret_value() if secret else None, tenant_id, project_id, document_id, exp, sig
+        secret.get_secret_value() if secret else None,
+        tenant_id,
+        project_id,
+        document_id,
+        exp,
+        sig,
+        link_holder(user.user_id, user.session_id),
     )
     ctx = TenantContext(tenant_id, project_id)
     document, version = access.released_document(session, ctx, document_id)
     record(
         session,
         tenant_id=tenant_id,
-        actor_id="signed-link",
+        actor_id=str(user.user_id),
         action="DOCUMENT_DOWNLOADED",
         entity_type="document",
         entity_id=str(document.id),

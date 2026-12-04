@@ -689,15 +689,22 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "200"
 
-  # #895: the link is the credential (it binds tenant, project, document and expiry), not the
-  # bearer token, so the answer must not depend on who is logged in. test_895 covers tampering.
+  # #895 + A-04: the link binds tenant, project, document, expiry AND the issuing account/session
+  # (the seeded link was issued to fde_a_assigned). A copied URL needs the holder's session.
   document_content_api_v1_document_access__document_id__get:
     request:
       method: GET
       path: /api/v1/document-access/{document_id}
       params: {document_id: "@doc_a"}
       query: {t: "@doclink_t", p: "@doclink_p", exp: "@doclink_exp", sig: "@doclink_sig"}
-    expect: *open
+    expect: &holder_bound_link
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "403 FORBIDDEN"
+      admin_a: "403 FORBIDDEN"
+      admin_b: "403 FORBIDDEN"
+      fde_a_assigned: "200"
+      fde_a_unassigned: "403 FORBIDDEN"
+      fde_b: "403 FORBIDDEN"
 
   # #802: re-score every parsed document against the goal.
   rescore_relevance_api_v1_projects__project_id__documents_relevance_rescore_post:
@@ -1740,15 +1747,15 @@ routes:
       fde_a_unassigned: "404 NOT_FOUND"
       fde_b: "404 NOT_FOUND"
 
-  # The signed URL is the credential (it binds tenant and key), not the bearer token, so the
-  # answer must not depend on who is logged in. test_idor.py covers tampered signatures.
+  # A-04: the signed URL binds tenant, key and the issuing account/session; it is no longer a
+  # bearer credential. test_idor.py covers tampered signatures.
   download_api_v1_files__key__get:
     request:
       method: GET
       path: /api/v1/files/{key}
       params: {key: "@file_key"}
       query: {exp: "@file_exp", sig: "@file_sig"}
-    expect: *open
+    expect: *holder_bound_link
 
   # ---- notifications: the signed-in user's own in-app notifications -----------------------
 

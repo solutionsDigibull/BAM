@@ -19,6 +19,7 @@ from sbam_api.audit.models import AuditLog
 from sbam_api.core.ids import uuid7
 from sbam_api.ingest import access
 from sbam_api.ingest.models import Document, DocumentVersion
+from sbam_api.storage.signing import link_holder
 from sqlalchemy import select
 from test_auth import FDE_A1, TENANT_A, TENANT_B, problem
 from test_document_retention import OTHER_PDF
@@ -62,8 +63,9 @@ class Harness(RetentionHarness):
         url: str = res.json()["url"]
         return url
 
-    def fetch(self, url: str) -> Any:
-        return self.client.get(url)  # no bearer token: the signature is the credential
+    def fetch(self, url: str, token: str | None = None) -> Any:
+        # A-04: the link is bound to the issuing account and session and needs a current session.
+        return self.client.get(url, headers={"authorization": f"Bearer {token or self.fde()}"})
 
     def rows(self, action: str) -> list[AuditLog]:
         with self.sessions() as s:
@@ -150,7 +152,9 @@ def test_ui2b_t04_a_deleted_file_is_refused_and_a_purged_one_is_gone(h: Harness)
 def test_ui2b_t05_a_link_that_expired_is_refused(h: Harness) -> None:
     document_id = h.released()
     exp = int(time.time()) - 1
-    sig = access.sign(SIGNING_KEY, TENANT_A, uuid.UUID(h.project), document_id, exp)
+    sig = access.sign(
+        SIGNING_KEY, TENANT_A, uuid.UUID(h.project), document_id, exp, link_holder(FDE_A1, None)
+    )
     url = f"/api/v1/document-access/{document_id}?t={TENANT_A}&p={h.project}&exp={exp}&sig={sig}"
 
     problem(h.fetch(url), 403, "FORBIDDEN")
@@ -284,3 +288,14 @@ def test_ui2b_t11_an_admin_has_no_access(h: Harness) -> None:
     res = h.call("GET", f"{h.docs()}/{document_id}/access", h.admin_a())
 
     problem(res, 403, "WRONG_PORTAL")
+
+
+def test_a04_a_copied_document_link_is_useless_without_the_issuing_session(h: Harness) -> None:
+    document_id = h.released()
+    url = h.link(document_id)
+    assert h.client.get(url).status_code == 401  # copied into a bare browser or curl
+    other = h.realm.token(uuid.uuid4(), tenant_id=[str(TENANT_A)])
+    problem(h.fetch(url, other), 403, "FORBIDDEN")  # another account of the same tenant
+    foreign = h.realm.token(FDE_A1, tenant_id=[str(TENANT_B)])
+    problem(h.fetch(url, foreign), 403, "TENANT_MISMATCH")  # never across tenants
+    assert PDF in h.fetch(url).content  # the issuing account still gets it
