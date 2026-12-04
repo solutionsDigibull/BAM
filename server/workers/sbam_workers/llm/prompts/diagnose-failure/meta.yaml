@@ -1,0 +1,2 @@
+alias: sbam-reviewer
+description: Decides whether a failed Sub-Skill build is a code defect, a test defect, or a defect in the Sub-Skill spec itself, and for a spec defect proposes the minimal patch for the FDE to decide (agent mode).

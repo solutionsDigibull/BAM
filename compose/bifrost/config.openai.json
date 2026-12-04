@@ -14,6 +14,7 @@
             "gpt-4o-mini",
             "gpt-4o",
             "gpt-4.1",
+            "gpt-5.4",
             "text-embedding-3-small"
           ],
           "weight": 1.0
@@ -101,7 +102,7 @@
         "targets": [
           {
             "provider": "openai",
-            "model": "gpt-4o-mini",
+            "model": "gpt-5.4",
             "weight": 1
           }
         ],
@@ -135,7 +136,7 @@
         "targets": [
           {
             "provider": "openai",
-            "model": "gpt-4o-mini",
+            "model": "gpt-5.4",
             "weight": 1
           }
         ],

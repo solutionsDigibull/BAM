@@ -29,14 +29,15 @@ from sbam_contracts.build_dashboard import GateName, GateStatus
 from sbam_contracts.canonical import canonical_json
 
 from sbam_workers.build.codegen.bodies import _MARKER
-from sbam_workers.build.codegen.bundle import _FILE_NAME, bundle_sha256
+from sbam_workers.build.codegen.bundle import _FILE_NAME, PKG_FILE, bundle_sha256
 from sbam_workers.build.codegen.render import RenderedSkeleton, build_context, identifier
 from sbam_workers.build.codegen.store import LoadedTemplate
 
 GATE_VERSION: Final = "ast-gate/1.0.0"
-MAX_TAR_BYTES: Final = 8 * 1024 * 1024
-MAX_FILE_BYTES: Final = 1024 * 1024
-MAX_FILES: Final = 32
+# Agent package mode (1.1.0): no limit on lines of code, and none on bytes or on the number of files
+# (a decision of the product owner, 2026-11-30). The names, the regular-file rule, the duplicate
+# rule and
+# the recorded hashes below still hold.
 MAX_DUMP_CHARS: Final = 240
 EXPECTED_RETURN: Final = "dict[str, Any]"
 
@@ -66,7 +67,7 @@ CONFIG_SHA256: Final = hashlib.sha256(
         {
             "version": GATE_VERSION,
             "codes": {gate.value: codes for gate, codes in CODES.items()},
-            "limits": {"tar": MAX_TAR_BYTES, "file": MAX_FILE_BYTES, "files": MAX_FILES},
+            "limits": "none",
         }
     )
 ).hexdigest()
@@ -129,21 +130,15 @@ def read_bundle(
     """path -> bytes of a stored bundle, only if every hash recorded at assembly still holds."""
     if bundle_sha256(hashes) != expected_bundle_sha256:
         raise HashMismatchError("the recorded file hashes do not match the recorded bundle hash")
-    if len(tar) > MAX_TAR_BYTES:
-        raise BundleError(f"bundle is {len(tar)} bytes, over the {MAX_TAR_BYTES} limit")
     files: dict[str, bytes] = {}
     try:
         with tarfile.open(fileobj=io.BytesIO(tar), mode="r:") as archive:
             members = archive.getmembers()
-            if len(members) > MAX_FILES:
-                raise BundleError(f"bundle has {len(members)} entries, over the {MAX_FILES} limit")
             for member in members:
                 if not member.isreg() or not _FILE_NAME.fullmatch(member.name):
                     raise BundleError("bundle has an entry that is not a plainly named file")
                 if member.name in files:
                     raise BundleError(f"bundle holds {member.name!r} twice")
-                if member.size > MAX_FILE_BYTES:
-                    raise BundleError(f"{member.name} is over the {MAX_FILE_BYTES} byte limit")
                 handle = archive.extractfile(member)
                 if handle is None:  # pragma: no cover - isreg() members always have one
                     raise BundleError(f"{member.name} cannot be read")
@@ -364,7 +359,7 @@ def check_skeleton(
     findings: list[Finding] = []
     expected_names = {entry.output for entry in template.files}
     for name in sorted(files):
-        if name.endswith(".py") and name not in expected_names:
+        if name.endswith(".py") and name not in expected_names and not PKG_FILE.fullmatch(name):
             findings.append(Finding(gate, "UNEXPECTED_FILE", "not a file of the template", name))
     for entry in template.files:
         if entry.output not in files:
