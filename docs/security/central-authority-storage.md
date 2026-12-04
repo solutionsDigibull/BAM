@@ -191,3 +191,42 @@ authority checker and minimal parents. They do not prove production grants, fixe
 broker/TLS, joined business/audit/outbox behavior, actual revoke-vs-command barriers or a
 canonical migration. The owned 384MiB/equal-swap, one-CPU, network-none fixture and its child
 were removed; minimum sampled available host memory was 4506.578125MiB. Full check not run.
+
+## Joined command ownership and savepoint closure
+
+`identity/joined_commands.py` transfers commit/rollback ownership of ONE already-open,
+credential-verified and guarded root to a one-use command executor. External recovery
+admission precedes SQL; this does not obtain credentials or start a separate root. The
+reader locks admission/lease before the trusted SQL-only business callback. Domain audit
+and outbox belong in that callback's savepoint; a required security-audit callback records
+the final decision. Callbacks must not commit, change root/context/authority, acquire
+lower-ranked locks, perform external I/O or return lazy ORM objects. Production privileges
+must enforce this trust boundary. A command receipt is never a grant for another transaction.
+
+Replay identity combines a versioned hash of the auth request and a REQUIRED canonical
+business-command digest. The trusted caller constructs it from validated action, revision
+and canonical payload; an arbitrary browser digest is insufficient. Matching history
+returns nonauthorizing REPLAY without repeating business; a changed command digest
+conflicts. Unknown enrollment denies without enrollment or a claimed committed journal.
+
+Idle/absolute expiry during business rolls back its savepoint and commits only the
+security denial/audit/journal. Waiting never advances captured human activity. Refusal
+after savepoint release or security flush rolls back the entire root. Commit errors report
+UNKNOWN without retry. Acknowledged commit followed by expiry withholds the value; reconcile
+the operation rather than repeat it. Rollback failure retains explicit cleanup uncertainty,
+including executor reuse. Credential-context close remains its owner's responsibility.
+
+25 new SQLite orchestration cases use real physical root/savepoints with fake authority
+and mutation ports; the focused selection passes377tests. Actual PG16.15 has12cases
+(1.54s, zero skips/errors), including four real executor cases for joined fixture effects,
+late-expiry security-only commit, audit-failure rollback and replay. They compose the real
+reader/mutation/executor but use synthetic authority and fixture domain/audit/outbox rows,
+not production privilege or canonical business integration. The12 include the prior8;
+do not add their case counts. Owned child/container cleanup verified; minimum sampled
+available host memory4160.37109375MiB, unchanged3072MiB pressure guard.
+
+Before enablement: canonical migration/model registration, fixed-login purpose/EXECUTE/DML
+restrictions, global/tenant revoke and every grant writer, actor/intent proof, real audit/
+outbox integration, enrollment/challenges, concurrency/unknown-commit recovery and actual
+Keycloak/Next.js/SMTP/hosted acceptance remain required. Full make check NOT RUN; no route,
+service or deployment is enabled here.

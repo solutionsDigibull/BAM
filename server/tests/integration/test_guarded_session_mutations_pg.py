@@ -315,3 +315,210 @@ def test_guarded_pg_committed_journal_decodes_only_as_nonauthorizing_replay(
         journal = reader.lookup("request")
         assert journal is not None and journal.result.outcome == Outcome.REPLAY
         assert journal.result.authorizes is False
+
+
+class JoinedFixtureAuthority(FixtureGuard):
+    """Transaction identity fixture, not a real tenant/central grant adapter."""
+
+    def __init__(self, session: Session, context: CustomerContext, binding: Binding) -> None:
+        super().__init__(session, context)
+        self.binding = binding
+
+    def current(self) -> CurrentAuthority:
+        self.assert_held(self.session, self.context)
+        return CurrentAuthority(self.context, self.binding, (defaults(SessionRole.FDE),))
+
+
+@pytest.fixture(scope="module")
+def joined_effects(database: tuple[Engine, Engine, dict[str, Table]]) -> Table:
+    from sqlalchemy import String
+
+    owner, probe, tables = database
+    effects = Table(
+        "joined_command_fixture",
+        tables["users"].metadata,
+        Column("id", Uuid, primary_key=True),
+        Column("tenant_id", Uuid, nullable=False),
+        Column("kind", String(20), nullable=False),
+    )
+    effects.create(owner)
+    with probe.connect() as connection:
+        role = connection.scalar(text("SELECT session_user"))
+    assert isinstance(role, str) and role.startswith("central_probe_")
+    with owner.begin() as connection:
+        connection.execute(text(f'GRANT SELECT, INSERT ON sbam.joined_command_fixture TO "{role}"'))
+    return effects
+
+
+def _joined(
+    loaded: tuple[Session, GuardedSessionReader, SessionSnapshot, Journal],
+    effects: Table,
+    *,
+    now: list[Any],
+    fail_audit: bool = False,
+) -> Any:
+    from sbam_api.identity.joined_commands import JoinedCustomerCommand
+    from sbam_api.identity.repositories.customer_authority import CustomerAuthorityGuard
+
+    session, reader, original, _ = loaded
+
+    def audit(current: Session, request: Request, result: Any) -> None:
+        current.execute(
+            insert(effects).values(
+                id=uuid4(), tenant_id=UUID(request.context.tenant_id), kind="audit"
+            )
+        )
+        if fail_audit:
+            raise RuntimeError("synthetic audit refusal")
+
+    return JoinedCustomerCommand(
+        session,
+        cast(
+            CustomerAuthorityGuard,
+            JoinedFixtureAuthority(session, original.context, original.lease.binding),
+        ),
+        reader,
+        RecoveryPermit(original.context, "deployment", 1, NOW + timedelta(seconds=30)),
+        clock=lambda: now[0],
+        audit=audit,
+    )
+
+
+def _effects(owner: Engine, effects: Table, tenant: str) -> list[str]:
+    from sqlalchemy import select
+
+    with owner.connect() as connection:
+        return sorted(
+            connection.scalars(select(effects.c.kind).where(effects.c.tenant_id == UUID(tenant)))
+        )
+
+
+def test_joined_pg_domain_audit_outbox_lease_journal_commit_together(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    enrolled: tuple[CustomerContext, Binding, dict[str, Any]],
+    loaded: tuple[Session, GuardedSessionReader, SessionSnapshot, Journal],
+    joined_effects: Table,
+) -> None:
+    now = [NOW + timedelta(seconds=1)]
+
+    def body(session: Session) -> str:
+        for kind in ("business", "outbox"):
+            session.execute(
+                insert(joined_effects).values(
+                    id=uuid4(), tenant_id=UUID(enrolled[0].tenant_id), kind=kind
+                )
+            )
+        return "fixture-result"
+
+    receipt = _joined(loaded, joined_effects, now=now).execute(
+        Request("request", enrolled[0], enrolled[1]),
+        body,
+        retain_until=NOW + timedelta(days=1),
+        command_digest="b" * 64,
+    )
+    assert receipt.security.outcome == Outcome.ALLOW and receipt.value == "fixture-result"
+    assert _observed(database[0], enrolled[2]) == (2, 1)
+    assert _effects(database[0], joined_effects, enrolled[0].tenant_id) == [
+        "audit",
+        "business",
+        "outbox",
+    ]
+
+
+def test_joined_pg_late_expiry_rolls_back_domain_outbox_but_commits_denial(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    enrolled: tuple[CustomerContext, Binding, dict[str, Any]],
+    loaded: tuple[Session, GuardedSessionReader, SessionSnapshot, Journal],
+    joined_effects: Table,
+) -> None:
+    session, reader, _, journal = loaded
+    session.execute(
+        text("UPDATE sbam.customer_session_leases SET idle_seconds=10 WHERE id=:lease"), enrolled[2]
+    )
+    original = reader.load(enrolled[1])
+    assert original is not None
+    current = (session, reader, original, journal)
+    now = [NOW + timedelta(seconds=1)]
+
+    def body(current: Session) -> str:
+        for kind in ("business", "outbox"):
+            current.execute(
+                insert(joined_effects).values(
+                    id=uuid4(), tenant_id=UUID(enrolled[0].tenant_id), kind=kind
+                )
+            )
+        now[0] = NOW + timedelta(seconds=11)
+        return "hidden"
+
+    receipt = _joined(current, joined_effects, now=now).execute(
+        Request("request", enrolled[0], enrolled[1]),
+        body,
+        retain_until=NOW + timedelta(days=1),
+        command_digest="b" * 64,
+    )
+    assert receipt.security.outcome == Outcome.DENY and receipt.security.reason == "idle_expired"
+    assert receipt.value is None and _observed(database[0], enrolled[2]) == (2, 1)
+    assert _effects(database[0], joined_effects, enrolled[0].tenant_id) == ["audit"]
+
+
+def test_joined_pg_audit_failure_rolls_back_business_and_security(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    enrolled: tuple[CustomerContext, Binding, dict[str, Any]],
+    loaded: tuple[Session, GuardedSessionReader, SessionSnapshot, Journal],
+    joined_effects: Table,
+) -> None:
+    now = [NOW + timedelta(seconds=1)]
+
+    def body(session: Session) -> None:
+        session.execute(
+            insert(joined_effects).values(
+                id=uuid4(), tenant_id=UUID(enrolled[0].tenant_id), kind="business"
+            )
+        )
+
+    receipt = _joined(loaded, joined_effects, now=now, fail_audit=True).execute(
+        Request("request", enrolled[0], enrolled[1]),
+        body,
+        retain_until=NOW + timedelta(days=1),
+        command_digest="b" * 64,
+    )
+    assert receipt.security.outcome == Outcome.UNAVAILABLE
+    assert _observed(database[0], enrolled[2]) == (1, 0)
+    assert _effects(database[0], joined_effects, enrolled[0].tenant_id) == []
+
+
+def test_joined_pg_replay_does_not_repeat_committed_effects(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    enrolled: tuple[CustomerContext, Binding, dict[str, Any]],
+    loaded: tuple[Session, GuardedSessionReader, SessionSnapshot, Journal],
+    joined_effects: Table,
+) -> None:
+    now = [NOW + timedelta(seconds=1)]
+    calls = 0
+
+    def body(session: Session) -> None:
+        nonlocal calls
+        calls += 1
+        session.execute(
+            insert(joined_effects).values(
+                id=uuid4(), tenant_id=UUID(enrolled[0].tenant_id), kind="business"
+            )
+        )
+
+    request = Request("request", enrolled[0], enrolled[1])
+    first = _joined(loaded, joined_effects, now=now).execute(
+        request, body, retain_until=NOW + timedelta(days=1), command_digest="b" * 64
+    )
+    assert first.security.outcome == Outcome.ALLOW
+    with Session(database[1], expire_on_commit=False) as session:
+        session.info["tenant_id"] = UUID(enrolled[0].tenant_id)
+        session.connection()
+        reader = GuardedSessionReader(session, enrolled[0], FixtureGuard(session, enrolled[0]))
+        second = _joined((session, reader, loaded[2], loaded[3]), joined_effects, now=now).execute(
+            request, body, retain_until=NOW + timedelta(days=1), command_digest="b" * 64
+        )
+        assert second.security.outcome == Outcome.REPLAY and second.value is None
+    assert calls == 1 and _effects(database[0], joined_effects, enrolled[0].tenant_id) == [
+        "audit",
+        "business",
+    ]
