@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from sbam_contracts.canonical import HASH_PATTERN, sha256_of
 
@@ -156,41 +156,43 @@ class Observation:
         ):
             raise ValueError("evidence hash must use the canonical sha256 format")
 
-    def fingerprint(self) -> str:
+    def canonical_payload(self) -> dict[str, Any]:
+        """Fresh canonical fact document; receipt/delivery metadata is deliberately absent."""
         scope = self.attribution
         instant = self.source_observed_at
-        return sha256_of(
-            {
-                "schema": "bam.physical-observation/v1",
-                "key": self.key.digest(),
-                "attribution": [
-                    str(value) if value is not None else None
-                    for value in (
-                        scope.tenant_id,
-                        scope.project_id,
-                        scope.user_id,
-                        scope.run_id,
-                        scope.attempt_id,
-                    )
-                ],
-                "source_observed_at": (
-                    instant.astimezone(UTC).isoformat(timespec="microseconds")
-                    if instant is not None
-                    else None
-                ),
-                "evidence_sha256": self.evidence_sha256,
-                "measurements": [
-                    [
-                        m.meter_version,
-                        m.unit,
-                        _quantity(m.quantity) if m.quantity is not None else None,
-                        m.quality,
-                        m.semantics,
-                    ]
-                    for m in sorted(self.measurements, key=lambda measure: measure.meter_version)
-                ],
-            }
-        )
+        return {
+            "schema": "bam.physical-observation/v1",
+            "key": self.key.digest(),
+            "attribution": [
+                str(value) if value is not None else None
+                for value in (
+                    scope.tenant_id,
+                    scope.project_id,
+                    scope.user_id,
+                    scope.run_id,
+                    scope.attempt_id,
+                )
+            ],
+            "source_observed_at": (
+                instant.astimezone(UTC).isoformat(timespec="microseconds")
+                if instant is not None
+                else None
+            ),
+            "evidence_sha256": self.evidence_sha256,
+            "measurements": [
+                [
+                    m.meter_version,
+                    m.unit,
+                    _quantity(m.quantity) if m.quantity is not None else None,
+                    m.quality,
+                    m.semantics,
+                ]
+                for m in sorted(self.measurements, key=lambda measure: measure.meter_version)
+            ],
+        }
+
+    def fingerprint(self) -> str:
+        return sha256_of(self.canonical_payload())
 
 
 def classify_replay(existing: Observation, incoming: Observation) -> Literal["REPLAY", "CONFLICT"]:
