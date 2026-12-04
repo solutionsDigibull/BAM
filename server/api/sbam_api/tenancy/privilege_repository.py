@@ -12,10 +12,12 @@ any refusal or post-check violation rolls back every statement it issued. It is 
 for a synthetic fixture until an exact owner review/cutover.
 """
 
+import inspect
 import re
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from psycopg import sql
 from sbam_api.tenancy.policy_catalog import (
@@ -425,14 +427,12 @@ _POLICY_ROWS = (
 )
 
 
-def _expected_policies(conn: Connection, locator: str, cache: dict[str, list[object]]) -> None:
-    """Derive the exact approved policy text by running the reused installer on a probe.
+_Row = tuple[Any, ...]
+_Expected = tuple[_Row, _Row | None]  # (restrictive scope row, fresh-table positive entry row)
 
-    The probe schema/table exist only inside a rolled-back savepoint, so the comparison source
-    is the real installer rather than a hand-written expression string.
-    """
-    if locator in cache:
-        return
+
+def _probe_rows(conn: Connection, locator: str, *, positive: bool) -> list[_Row]:
+    """Run the reused installer on a throwaway table inside a rolled-back savepoint."""
     if conn.exec_driver_sql(
         "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=%s", (_PROBE_SCHEMA,)
     ).first():
@@ -447,30 +447,72 @@ def _expected_policies(conn: Connection, locator: str, cache: dict[str, list[obj
             .format(sql.Identifier(_PROBE_SCHEMA, "probe"), sql.Identifier(locator))
             .as_string()
         )
-        install_fixed_tenant_policy(conn, TenantPolicyTarget(_PROBE_SCHEMA, "probe", locator))
+        options: dict[str, bool] = {"positive_entry": True} if positive else {}
+        install_fixed_tenant_policy(
+            conn, TenantPolicyTarget(_PROBE_SCHEMA, "probe", locator), **options
+        )
         oid = conn.exec_driver_sql(
             "SELECT %s::pg_catalog.regclass::oid", (f"{_PROBE_SCHEMA}.probe",)
         ).scalar_one()
-        cache[locator] = [tuple(r) for r in conn.exec_driver_sql(_POLICY_ROWS, (oid,)).all()]
+        return [tuple(r) for r in conn.exec_driver_sql(_POLICY_ROWS, (oid,)).all()]
     finally:
         probe.rollback()
 
 
+def _expected_policies(conn: Connection, locator: str, cache: dict[str, _Expected]) -> None:
+    """Derive the exact approved policy text from the real installer, never from a string.
+
+    Default install is the restrictive scope barrier only. A positive `bam_fixed_identity`
+    entry is the installer's explicit fresh-table option; an older installer without that
+    option emitted both policies by default, so its identity row is read from that default run.
+    """
+    if locator in cache:
+        return
+    default = {r[0]: r for r in _probe_rows(conn, locator, positive=False)}
+    if "positive_entry" in inspect.signature(install_fixed_tenant_policy).parameters:
+        identity = {r[0]: r for r in _probe_rows(conn, locator, positive=True)}.get(
+            "bam_fixed_identity"
+        )
+    else:
+        identity = default.get("bam_fixed_identity")
+    if "bam_fixed_scope" not in default:
+        raise PrivilegePlanError("installer produced no restrictive scope policy")
+    cache[locator] = (default["bam_fixed_scope"], identity)
+
+
 def _check_barrier_policies(
-    conn: Connection, oid: int, locator: str, cache: dict[str, list[object]]
+    conn: Connection, oid: int, locator: str, cache: dict[str, _Expected]
 ) -> None:
-    """Exact command/roles/USING/WITH CHECK comparison; names alone prove nothing."""
+    """Exact command/roles/USING/WITH CHECK comparison; names alone prove nothing.
+
+    The restrictive scope policy must match exactly. A `bam_fixed_identity` entry is accepted
+    only if byte-identical to the installer's positive entry AND no other permissive policy
+    exists (fresh/reviewed table): it must never sit beside owner/project permissives.
+    """
     _expected_policies(conn, locator, cache)
-    actual = [tuple(r) for r in conn.exec_driver_sql(_POLICY_ROWS, (oid,)).all()]
-    if len(actual) != 2 or actual != cache[locator]:
+    scope, identity = cache[locator]
+    actual = {r[0]: tuple(r) for r in conn.exec_driver_sql(_POLICY_ROWS, (oid,)).all()}
+    if actual.get("bam_fixed_scope") != scope:
         raise PrivilegePlanError("fixed tenant barrier policies differ from the approved text")
+    if "bam_fixed_identity" in actual:
+        if identity is None or actual["bam_fixed_identity"] != identity:
+            raise PrivilegePlanError("fixed tenant barrier identity entry differs from approved")
+        others = conn.exec_driver_sql(
+            "SELECT count(*) FROM pg_catalog.pg_policy WHERE polrelid=%s AND polpermissive "
+            "AND polname<>'bam_fixed_identity'",
+            (oid,),
+        ).scalar_one()
+        if others:
+            raise PrivilegePlanError(
+                "positive barrier entry only allowed without other permissives"
+            )
 
 
 def _check_bases(
     conn: Connection,
     live: dict[str, tuple[int, str, bool]],
     names: tuple[str, ...],
-    cache: dict[str, list[object]],
+    cache: dict[str, _Expected],
 ) -> None:
     bases = [policy_for(SCHEMA, b) for b in names]
     _require_barrier(live, bases)
@@ -699,7 +741,7 @@ def _apply(
     )
     statements: list[str] = []
     grant_roles: set[str] = set()
-    policy_cache: dict[str, list[object]] = {}
+    policy_cache: dict[str, _Expected] = {}
     for view in plan.views:
         _check_view(conn, view, live)
         _check_bases(conn, live, view.bases, policy_cache)

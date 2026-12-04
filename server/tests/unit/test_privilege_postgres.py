@@ -6,6 +6,7 @@ DSN). Every object is synthetic and created/dropped here under a per-test `sbam`
 live catalog, credential or table is touched.
 """
 
+import inspect
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from sbam_api.tenancy.tenant_policy_repository import (
     TenantPolicyTarget,
     install_fixed_tenant_policy,
 )
+from sqlalchemy import Connection
 from test_fixed_login_security_postgres import A, B, World
 
 pytest_plugins = ("test_fixed_login_security_postgres",)
@@ -102,6 +104,15 @@ class Fx:
             )
 
 
+def install_barrier(conn: Connection, table: str) -> None:
+    """Fresh synthetic table: restrictive barrier plus the explicit positive entry if offered."""
+    target = TenantPolicyTarget(SCHEMA, table)
+    if "positive_entry" in inspect.signature(install_fixed_tenant_policy).parameters:
+        install_fixed_tenant_policy(conn, target, positive_entry=True)  # type: ignore[call-arg]
+    else:  # legacy installer always added the positive entry
+        install_fixed_tenant_policy(conn, target)
+
+
 def q(role: str) -> str:
     return sql.Identifier(role).as_string()
 
@@ -154,7 +165,7 @@ def fx(world: World) -> Iterator[Fx]:
             f"GRANT SELECT ON TABLES TO {q(world.a.login)},PUBLIC"
         )
         for table in ("projects", "assistant_threads"):
-            install_fixed_tenant_policy(conn, TenantPolicyTarget(SCHEMA, table))
+            install_barrier(conn, table)
         conn.exec_driver_sql(
             f"CREATE FUNCTION {SCHEMA}.project_count() RETURNS bigint LANGUAGE sql "
             "SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS "
@@ -558,3 +569,69 @@ def test_priv19_busy_relation_refuses_immediately(fx: Fx) -> None:
         with pytest.raises(Exception, match="lock"):
             fx.apply(plan)
     assert fx.has(fx.a, "projects", "TRUNCATE")
+
+
+OWNER_PERMISSIVE = (
+    "CREATE POLICY owner_visibility ON sbam.projects AS PERMISSIVE FOR ALL TO PUBLIC "
+    "USING (EXISTS(SELECT 1 FROM bam_guard.tenant_binding()))"
+)
+
+
+def test_priv20_barrier_only_beside_existing_permissive_is_accepted(fx: Fx) -> None:
+    w = fx.world
+    # Barrier-only shape: restrictive scope + the table's own permissive policy, no identity entry.
+    fx.run("DROP POLICY bam_fixed_identity ON sbam.projects", OWNER_PERMISSIVE)
+    fx.apply(fx.plan(views=(reader_view(fx),)))
+    with w.connect(w.a) as conn:
+        assert conn.execute("SELECT name FROM sbam.projects_v").fetchall() == [("pa",)]
+
+
+def test_priv21_arbitrary_identity_entry_refused(fx: Fx) -> None:
+    fx.run(
+        "DROP POLICY bam_fixed_identity ON sbam.projects",
+        "CREATE POLICY bam_fixed_identity ON sbam.projects AS PERMISSIVE FOR ALL TO PUBLIC "
+        "USING (true) WITH CHECK (true)",
+    )
+    with pytest.raises(PrivilegePlanError, match="identity"):
+        fx.apply(fx.plan(views=(reader_view(fx),)))
+    assert fx.has(fx.a, "projects", "TRUNCATE")
+
+
+def test_priv22_positive_entry_beside_other_permissive_refused(fx: Fx) -> None:
+    fx.run(OWNER_PERMISSIVE)  # exact identity entry remains, now beside another permissive
+    with pytest.raises(PrivilegePlanError, match="permissive"):
+        fx.apply(fx.plan(views=(reader_view(fx),)))
+    assert fx.has(fx.a, "projects", "TRUNCATE")
+
+
+def test_priv23_probe_handles_installer_with_explicit_positive_entry_option(
+    fx: Fx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise the barrier-only-default + `positive_entry` installer interface."""
+    from sbam_api.tenancy import privilege_repository as repo
+
+    real = install_fixed_tenant_policy
+
+    def wrapper(
+        conn: Connection, target: TenantPolicyTarget, *, positive_entry: bool = False
+    ) -> None:
+        if "positive_entry" in inspect.signature(real).parameters:
+            real(conn, target, positive_entry=positive_entry)  # type: ignore[call-arg]
+            return
+        real(conn, target)
+        if not positive_entry:
+            conn.exec_driver_sql(
+                f'DROP POLICY bam_fixed_identity ON "{target.schema}"."{target.table}"'
+            )
+
+    monkeypatch.setattr(repo, "install_fixed_tenant_policy", wrapper)
+    fx.apply(fx.plan(views=(reader_view(fx),)))  # fresh table with the exact positive entry
+    fx.run("DROP POLICY bam_fixed_identity ON sbam.projects", OWNER_PERMISSIVE)
+    fx.apply(fx.plan(views=(reader_view(fx),)))  # barrier-only beside the table's own permissive
+    fx.run(
+        "CREATE POLICY bam_fixed_identity ON sbam.projects AS PERMISSIVE FOR ALL TO PUBLIC "
+        "USING (EXISTS(SELECT 1 FROM bam_guard.tenant_binding())) "
+        "WITH CHECK (EXISTS(SELECT 1 FROM bam_guard.tenant_binding()))"
+    )
+    with pytest.raises(PrivilegePlanError, match="permissive"):  # exact entry, but not fresh
+        fx.apply(fx.plan(views=(reader_view(fx),)))
