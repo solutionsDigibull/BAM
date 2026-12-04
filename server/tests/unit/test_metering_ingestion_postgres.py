@@ -189,5 +189,5 @@ def test_ingress_pg06_nonempty_namespace_refuses_downgrade(database: str) -> Non
         command.downgrade(configuration(database), "0086_object_source_scope")
     with psycopg.connect(database) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-            "0089_actual_expenses",  # whole downgrade transaction rolled back
+            "0091_scope_lineage_validate",  # whole downgrade transaction rolled back
         )

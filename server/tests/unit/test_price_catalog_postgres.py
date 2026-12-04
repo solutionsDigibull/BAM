@@ -75,7 +75,7 @@ def test_catalog_pg04_nonempty_rollback_refuses_and_retains(database: str) -> No
         command.downgrade(configuration(database), "0087_metering_ingress")
     with psycopg.connect(database) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-            "0089_actual_expenses",  # whole downgrade transaction rolled back
+            "0091_scope_lineage_validate",  # whole downgrade transaction rolled back
         )
         assert conn.execute("SELECT count(*) FROM sbam.dispatch_price_bindings").fetchone() == (1,)
 

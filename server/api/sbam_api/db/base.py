@@ -14,7 +14,6 @@ from typing import Any
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
-    ForeignKey,
     ForeignKeyConstraint,
     Integer,
     MetaData,
@@ -46,13 +45,30 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def _append_constraints(cls: type, extra: tuple[Any, ...]) -> None:
+    """Append constraints to the class' __table_args__ (tuple form, optional options dict)."""
+    declared = cls.__dict__.get("__table_args__", ())
+    options: dict[str, Any] = declared if isinstance(declared, dict) else {}
+    args = () if isinstance(declared, dict) else tuple(declared)
+    if args and isinstance(args[-1], dict):
+        args, options = args[:-1], args[-1]
+    cls.__table_args__ = (*args, *extra, options) if options else (*args, *extra)  # type: ignore[attr-defined]
+
+
+def _declared(cls: type, columns: list[str]) -> bool:
+    declared = cls.__dict__.get("__table_args__", ())
+    items = () if isinstance(declared, dict) else tuple(declared)
+    return any(
+        isinstance(item, ForeignKeyConstraint) and list(item.column_keys) == columns
+        for item in items
+    )
+
+
 class TenantOwned:
     """Columns every SBAM table has. Mix into a declarative base: `class X(TenantOwned, Base)`."""
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
-    tenant_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("tenants.id", ondelete="RESTRICT"), index=True
-    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
@@ -64,6 +80,28 @@ class TenantOwned:
         Integer, CheckConstraint("row_version >= 1", name="row_version_positive")
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Every tenant-owned table references an existing tenant (RESTRICT).
+
+        Only for the real metadata: synthetic scratch bases in tests have no `tenants` table.
+        """
+        table = cls.__dict__.get("__tablename__")
+        if table and getattr(cls, "metadata", None) is Base.metadata:
+            # `__tenant_fk__ = False` is a reviewed opt-out (see test_scope_lineage exceptions).
+            if getattr(cls, "__tenant_fk__", True) and not _declared(cls, ["tenant_id"]):
+                _append_constraints(
+                    cls,
+                    (
+                        ForeignKeyConstraint(
+                            ["tenant_id"],
+                            ["tenants.id"],
+                            name=f"fk_{table}_tenant_id_tenants",
+                            ondelete="RESTRICT",
+                        ),
+                    ),
+                )
+        super().__init_subclass__(**kwargs)
 
     @declared_attr.directive
     def __mapper_args__(cls) -> dict[str, Any]:  # noqa: N805 - SQLAlchemy declared_attr
@@ -105,39 +143,29 @@ def scoped_fk(
     )
 
 
-def _declares_project_fk(args: tuple[Any, ...]) -> bool:
-    return any(
-        isinstance(item, ForeignKeyConstraint)
-        and list(item.column_keys) == ["tenant_id", "project_id"]
-        for item in args
-    )
-
-
 class ProjectOwned(TenantOwned):
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Every project-owned table references (tenant_id, project_id) of an existing project.
 
-        Added unless the model already declares that composite foreign key itself.
+        Added unless the model already declares that composite foreign key itself, and only for
+        the real metadata (scratch test bases have no `projects` table).
         """
         table = cls.__dict__.get("__tablename__")
-        if table:
-            declared = cls.__dict__.get("__table_args__", ())
-            args = tuple(declared) if not isinstance(declared, dict) else ()
-            options: dict[str, Any] = declared if isinstance(declared, dict) else {}
-            if args and isinstance(args[-1], dict):
-                args, options = args[:-1], args[-1]
-            if not _declares_project_fk(args):
-                args += (
-                    ForeignKeyConstraint(
-                        ["tenant_id", "project_id"],
-                        ["projects.tenant_id", "projects.id"],
-                        name=f"fk_{table}_tenant_project",
-                        ondelete="RESTRICT",
+        if table and getattr(cls, "metadata", None) is Base.metadata:
+            if not _declared(cls, ["tenant_id", "project_id"]):
+                _append_constraints(
+                    cls,
+                    (
+                        ForeignKeyConstraint(
+                            ["tenant_id", "project_id"],
+                            ["projects.tenant_id", "projects.id"],
+                            name=f"fk_{table}_tenant_project",
+                            ondelete="RESTRICT",
+                        ),
                     ),
                 )
-                cls.__table_args__ = (*args, options) if options else args  # type: ignore[attr-defined]
         super().__init_subclass__(**kwargs)
 
 

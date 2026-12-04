@@ -90,7 +90,9 @@ def test_object_anchor_pg01_roundtrip_drift_and_existing_frozen_bytes_metadata(
         "sqlalchemy.url",
         source_db.replace("postgresql://", "postgresql+psycopg://", 1).replace("%", "%%"),
     )
+    migrate(source_db, "upgrade", "head")  # metadata drift is checkable only at the single head
     command.check(cfg)
+    migrate(source_db, "downgrade", THIS)
     with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(source_db) as conn:
         invalid_artifact(conn)
     with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(source_db) as conn:
