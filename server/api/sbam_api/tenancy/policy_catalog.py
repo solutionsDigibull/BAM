@@ -159,6 +159,9 @@ _FIN: tuple[RelationPolicy, ...] = (
     _p("expense_conflicts", _S, tenant=None),
     _p("expense_outbox", _S, tenant=None),
     _p("expense_receipts", _S, tenant=None),
+    # Consumer inbox (0093): durable same-transaction receipts + conflict quarantine, owner-only.
+    _p("consumer_receipts", _S),
+    _p("consumer_conflicts", _S),
 )
 
 
