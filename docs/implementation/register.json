@@ -62,6 +62,10 @@
   {
    "id": "AUTH-SEL-1",
    "text": "Selected authority for the M5/M6 cutover: the APPROVED central authority (issuer/principal/family + tenant/project/grants + admission/lease, R0-R9 lock order, joined command). user_sessions (0092) + write_guard R2-R5 is TRANSITIONAL and is retired in the single cutover; no dual-write. Merged 69a986 commits ca6b5eaa..e24c441c (enrollment, reauth, step-up, AuthenticationCommitOwner) cherry-picked, disabled and unwired; 214 tests incl. their PG enrollment/migration suites pass on the owned fixture."
+  },
+  {
+   "id": "AUTH-SEL-2",
+   "text": "69a986 accepted the single central authority and owns NEW identity/request_adapters.py (+tests) and will freeze ports. Cutover gates BEFORE HTTP enablement: (1) BFF/browser supplies a server-verified app lease UUID bound to issuer/sub/sid/client/local actor (no lease synthesised from bearer sid); (2) pooled Session adopted only after a same-root C0 held-proof callable(session, CustomerContext) tied to the root (info dict is not proof; no new session.begin/connection/RPC); (3) tenant COMMAND purpose alone does NOT authorise raw issuer/principal/family reads or critical auth DML: no raw critical-DML/global-table grants to make the ORM facade work; the trusted command SQL/definer boundary is still required; (4) request admission commits security only; JoinedCustomerCommand reacquires all guards on the later business root; ExternalRecoveryPermit acquired outside SQL."
   }
  ],
  "statuses": [
