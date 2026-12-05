@@ -47,6 +47,7 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | `m2 at fixes (merged a8f30cb6)` | the 35 failures' files + rbac + PG migration tests | 1736 passed |
 | `integration a8f30cb6` | client lint/format/typecheck/vitest/production build, Node 22 | lint 0 errors (76 warnings), prettier clean, typecheck clean, 1245 passed, build ok (includes /login and /login/continue) |
 | `integration a8f30cb6` | full server regression rerun | 14094 passed, 445 skipped, 1 xfailed, 0 failed, 0 errors (43 min, owned PG fixtures, Node 22). Skips: compose-stack/Keycloak/docker-dependent and fixtures not owned here |
+| `9adc59 96ba308c (merged here as 4e72d26d)` | consumer inbox: 51 unit/SQLite + 10 actual PG on 9adc59's own fixture (author evidence) | 61 passed, 0 skipped/errors; canonical 0093 upgrade/check/empty roundtrip, nonempty downgrade and busy/default-ACL refusals, owner-only ACL, pending-commit abort, unique-winner/replay, immutable facts, nested business rollback. Not production grants, real authority, financial consumers or full make check. |
 
 ## Defects
 - A-01: fixed
