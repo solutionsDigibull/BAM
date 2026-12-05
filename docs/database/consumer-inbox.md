@@ -50,6 +50,17 @@ ownership; this is a trusted-code protocol, not a SQL privilege sandbox. Existin
 roles/approved stored entry must enforce actor authority independently. No financial use is
 enabled until the full protocol and actual-role exposure pass review.
 
+Temporary commit-listener installation/removal is separately guarded. Installation failure
+never invokes the effect. Failed or partial installation, failed removal or cancellation
+during cleanup marks the Session unusable for further inbox work. `cleanup_uncertain(session)`
+is bookkeeping only; it grants no actor/tenant authority. With an original effect/ownership
+error or cancellation, preserve that exact exception and append a fixed cleanup note. With
+no original failure, return a fixed `InboxCleanupError` with `rollback_required=True` and
+`cleanup_uncertain=True`. Listener-private text must not replace the original error or become
+the public diagnostic. The outer owner must abort, roll back and discard this Session;
+do not catch cleanup uncertainty and continue unrelated business, acknowledge delivery or
+clear the marker to reuse it. The inbox does not take over the caller's root commit/rollback.
+
 PostgreSQL guards permit only PENDING insertion followed once by APPLIED with immutable source,
 scope and time. Deferred completion checks prohibit committing a pending receipt, including
 direct SQL claims that omit completion. Receipts/conflicts cannot update meaning, delete or
@@ -78,5 +89,25 @@ these establish savepoint composition, not actual grant enforcement. Ten canonic
 cases are prepared for an independently owned fixture: upgrade/check/empty roundtrip and ACL,
 pending-commit rollback, retained downgrade refusal, concurrent winner wait/replay, immutable
 update/delete/truncate, default-grant refusal, busy-parent atomic refusal and outer business
-rollback retaining a security-only root. They are NOT RUN
-while Claude's owned PostgreSQL regression is active. No full make-check/production claim.
+rollback retaining a security-only root.
+
+The frozen96ba308c candidate passed all ten PostgreSQL cases together with51 selected
+unit/SQLite/coordinator cases:61PASS20.52s, zero skipped/errors. Evidence is retained under
+`/home/Fool/bam-hosting-lab/database-architecture-20261204-9adc59/local-work/consumer-inbox-pg-evidence/attempt01`.
+The cached PG16.15 fixture had384MiB equal memory/swap limits,1CPU, network disabled and
+3072MiB three-sample headroom stop. Lowest sampled host availability was3891.6328125MiB,
+with no low samples. Exact owned container/volume absence, socket removal and child exit
+were verified before releasing the slot. Two expected SQLAlchemy deassociation warnings
+belong to the deliberate unsupported raw-commit UNKNOWN SQLite case.
+
+This proves the inspected disposable canonical path and owner-only ACL shape. Real enrolled
+LOGIN/member/actor boundaries, authenticated source/evidence adapters, actual financial
+consumer effects and full integrated server acceptance remain required. No provider work,
+live DDL, backup/restore, purge, full make-check or production acceptance is claimed.
+
+The later listener-cleanup correction has seven new synthetic fault probes (all seven fail
+against the prior consume method), and58 selected unit/joined cases pass with it. Those
+include the real joined executor with synthetic authority: effect+listener failure or
+listener failure alone aborts the root, with no business/audit/journal publication or private
+listener diagnostic. The ten-case PostgreSQL result above pins96ba308c and must not be
+silently attributed to this subsequent cleanup revision; repeat qualification on integration.
