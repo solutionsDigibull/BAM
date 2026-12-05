@@ -172,7 +172,9 @@ class MeterCeiling:
     def __post_init__(self) -> None:
         _identifier(self.meter_version, 160)
         _identifier(self.unit, 64)
-        _scaled(self.quantity, 28, 9)
+        units = _scaled(self.quantity, 28, 9)
+        if self.unit == "TOKEN" and units % 10**9:
+            raise ExposureError("discrete token ceilings must be exact whole tokens")
 
 
 @dataclass(frozen=True, slots=True)
