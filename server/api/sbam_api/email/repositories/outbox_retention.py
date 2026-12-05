@@ -1,53 +1,69 @@
-"""Outbox retention (audit R19, ADR 0048): a finished message does not keep its recipient.
+"""Outbox retention on the legacy (un-routed) path (audit R19, ADR 0048).
 
-A SENT or DEAD row older than `retention_days` has its recipient address masked, its subject and
-context cleared, and is soft-deleted. The row itself (with its idempotency key) stays, so a retried
-logical message is still never sent twice, and the update-only change needs no DELETE privilege.
-Idempotent: a second pass finds nothing. `now` comes from the caller (the workflow clock).
+Hard-deletes a delivered (SENT) row older than `delivered_days` and a terminally failed (DEAD) row
+older than `failed_days`. Never a held row (`legal_hold`), never PENDING, SENDING or FAILED (still
+being delivered or retried). One count-only audit row per tenant and state records what was removed
+(no address, no content), so the evidence outlives the rows. Idempotent. The routed path does the
+same through `bam_platform.purge_email_outbox_v1` (`db/platform_housekeeping_sql.py`).
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timedelta
 
 from sbam_contracts.email_outbox import OutboxState
-from sqlalchemy import select
+from sqlalchemy import and_, delete, or_
 from sqlalchemy.orm import Session
 
-from sbam_api.email.dispatch import mask_address
+from sbam_api.audit.repository import record
 from sbam_api.email.models import EmailOutbox
 
-_FINISHED = (OutboxState.SENT.value, OutboxState.DEAD.value)
-_BATCH = 500
+SYSTEM_ACTOR = "system"
 
 
-def scrub_finished(session: Session, now: datetime, retention_days: int) -> int:
-    """Scrub finished rows older than the window; returns how many. Commits."""
-    if retention_days < 1:
-        raise ValueError("retention_days must be at least 1")
-    cutoff = now - timedelta(days=retention_days)
-    total = 0
-    while True:
-        rows = session.scalars(
-            select(EmailOutbox)
-            .where(
-                EmailOutbox.state.in_(_FINISHED),
-                EmailOutbox.deleted_at.is_(None),
-                EmailOutbox.updated_at < cutoff,
-            )
-            .order_by(EmailOutbox.updated_at)
-            .limit(_BATCH)
-            .with_for_update(skip_locked=True)
-        ).all()
-        if not rows:
-            break
-        for row in rows:
-            row.to_email = mask_address(row.to_email)
-            row.subject = "[removed after retention]"
-            row.context = None
-            row.rendered_body = None
-            row.deleted_at = now
-        session.flush()
-        total += len(rows)
+def purge_finished(session: Session, now: datetime, delivered_days: int, failed_days: int) -> int:
+    """Delete the rows past retention; returns how many. Commits."""
+    if delivered_days < 1 or failed_days < 1:
+        raise ValueError("retention periods must be at least 1 day")
+    delivered_cutoff = now - timedelta(days=delivered_days)
+    failed_cutoff = now - timedelta(days=failed_days)
+    removed = session.execute(
+        delete(EmailOutbox)
+        .where(
+            EmailOutbox.legal_hold.is_(False),
+            or_(
+                and_(
+                    EmailOutbox.state == OutboxState.SENT.value,
+                    EmailOutbox.sent_at < delivered_cutoff,
+                ),
+                and_(
+                    EmailOutbox.state == OutboxState.DEAD.value,
+                    EmailOutbox.updated_at < failed_cutoff,
+                ),
+            ),
+        )
+        .returning(EmailOutbox.tenant_id, EmailOutbox.state)
+        .execution_options(synchronize_session=False)
+    ).all()
+    counts = Counter((tenant_id, state) for tenant_id, state in removed)
+    for (tenant_id, state), purged in sorted(
+        counts.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])
+    ):
+        record(
+            session,
+            tenant_id=tenant_id,
+            actor_id=SYSTEM_ACTOR,
+            action="EMAIL_OUTBOX_PURGED",
+            entity_type="email_outbox",
+            entity_id=f"{tenant_id}:{state}:{now.isoformat()}",
+            correlation_id="platform-housekeeping",
+            after={
+                "state": state,
+                "purged": purged,
+                "delivered_days": delivered_days,
+                "failed_days": failed_days,
+            },
+        )
     session.commit()
-    return total
+    return len(removed)

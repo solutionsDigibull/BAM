@@ -100,9 +100,11 @@ class WorkerSettings(BaseSettings):
     llm_inflight_max_wait_seconds: float = Field(default=900, ge=0)
     # A cached answer unused for this many days is deleted by the daily sweep (#497); 0 keeps them.
     llm_derivative_ttl_days: int = Field(default=90, ge=0)
-    # A SENT or DEAD outbox row older than this has its recipient and content scrubbed by the daily
-    # identity housekeeping sweep (ADR 0048). The idempotency key stays, so nothing is re-sent.
+    # Outbox retention (ADR 0048): a delivered (SENT) row older than this many days is hard-deleted
+    # by the daily identity housekeeping sweep; a terminally failed (DEAD) one after the second
+    # period. Never a held, pending, sending or retrying row. Count-only audit evidence is kept.
     sbam_outbox_retention_days: int = Field(default=30, ge=1)
+    sbam_outbox_failed_retention_days: int = Field(default=90, ge=1)
     # `allow_inf_nan=False`: NaN would make every comparison false (a budget that never trips) and
     # Infinity is a limit that never trips; both are refused at start. Compose passes "" when unset.
     llm_project_budget_usd: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)

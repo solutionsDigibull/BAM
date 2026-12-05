@@ -199,7 +199,7 @@ def install_platform_interface(
     it holds just the column privileges listed in `platform_sql`), the routines, and ONE dedicated
     platform-job LOGIN (no BYPASSRLS, no table privileges) with EXECUTE on exactly those routines.
     """
-    from sbam_api.db.platform_sql import OWNER, execute_grants, platform_ddl
+    from sbam_api.db.platform_sql import OWNER, SIGNATURES, execute_grants, platform_ddl
 
     connection.exec_driver_sql(
         sql.SQL("CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS")
@@ -214,9 +214,11 @@ def install_platform_interface(
         .format(sql.Identifier(job_login), sql.Literal(password))
         .as_string()
     )
-    for statement in platform_ddl():
+    from sbam_api.db.platform_housekeeping_sql import HOUSEKEEPING_SIGNATURES, housekeeping_ddl
+
+    for statement in (*platform_ddl(), *housekeeping_ddl()):
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
-    for statement in execute_grants(job_login):
+    for statement in execute_grants(job_login, (*SIGNATURES, *HOUSEKEEPING_SIGNATURES)):
         connection.exec_driver_sql(statement)
     if workspace_login is not None:
         from sbam_api.db.platform_sql import WORKSPACE_SIGNATURES

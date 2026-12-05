@@ -108,6 +108,37 @@ class PlatformJobs(_PlatformClient):
             found |= {row[0] for row in rows}
         return found
 
+    def expire_invitations(self, now: datetime, limit: int = 5000) -> int:
+        """PENDING invitations past expiry become EXPIRED in every tenant (audited per row)."""
+        total = 0
+        while True:
+            rows = self._call(
+                "SELECT bam_platform.expire_invitations_v1(CAST(:n AS timestamptz),:l)",
+                {"n": now, "l": limit},
+            )
+            done = int(rows[0][0]) if rows else 0
+            total += done
+            if done < limit:
+                return total
+
+    def purge_email_outbox(
+        self, now: datetime, delivered_days: int, failed_days: int, limit: int = 5000
+    ) -> int:
+        """Hard-delete delivered and terminally failed outbox rows past retention, in every tenant.
+        Never a held, pending, sending or retrying row; evidence is one count-only audit row per
+        tenant and state written by the routine."""
+        total = 0
+        while True:
+            rows = self._call(
+                "SELECT * FROM bam_platform.purge_email_outbox_v1("
+                "CAST(:n AS timestamptz),:d,:f,:l)",
+                {"n": now, "d": delivered_days, "f": failed_days, "l": limit},
+            )
+            done = sum(int(r[2]) for r in rows)
+            total += done
+            if done < limit:
+                return total
+
     def last_audit_written(self, entity: str) -> datetime | None:
         rows = self._call("SELECT bam_platform.last_audit_written_v1(:e)", {"e": entity})
         value: datetime | None = rows[0][0] if rows else None

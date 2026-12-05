@@ -9,7 +9,7 @@ import pytest
 from sbam_api.audit.models import AuditLog
 from sbam_api.core.ids import uuid7
 from sbam_api.email.models import EmailOutbox
-from sbam_api.email.repositories.outbox_retention import scrub_finished
+from sbam_api.email.repositories.outbox_retention import purge_finished
 from sbam_contracts.email_outbox import EmailKind, OutboxState
 from sbam_contracts.runs import TaskQueue
 from sbam_workers import registry
@@ -49,7 +49,9 @@ def db() -> sessionmaker[Session]:
     return sessionmaker(engine, expire_on_commit=False)
 
 
-def add(factory: sessionmaker[Session], state: OutboxState, age_days: int) -> uuid.UUID:
+def add(
+    factory: sessionmaker[Session], state: OutboxState, age_days: int, hold: bool = False
+) -> uuid.UUID:
     with factory() as session:
         row = EmailOutbox(
             tenant_id=T1,
@@ -61,52 +63,78 @@ def add(factory: sessionmaker[Session], state: OutboxState, age_days: int) -> uu
             rendered_body="body with SECRET",
             state=state.value,
             idempotency_key=f"key-{uuid7()}",
+            legal_hold=hold,
         )
         session.add(row)
         session.flush()
         row.updated_at = NOW - timedelta(days=age_days)
+        if state is OutboxState.SENT:
+            row.sent_at = NOW - timedelta(days=age_days)
         session.commit()
         return row.id
 
 
-def test_r19_a_finished_row_past_the_window_loses_its_recipient_and_content() -> None:
+def _ids(factory: sessionmaker[Session]) -> set[uuid.UUID]:
+    with factory() as session:
+        return set(session.scalars(select(EmailOutbox.id)))
+
+
+def test_r19_delivered_after_30_days_and_failed_after_90_days_are_hard_deleted() -> None:
     factory = db()
-    sent = add(factory, OutboxState.SENT, 31)
-    dead = add(factory, OutboxState.DEAD, 45)
+    gone = {
+        add(factory, OutboxState.SENT, 31),
+        add(factory, OutboxState.SENT, 400),
+        add(factory, OutboxState.DEAD, 91),
+    }
+    kept = {
+        add(factory, OutboxState.SENT, 29),  # delivered, inside 30 days
+        add(factory, OutboxState.DEAD, 89),  # failed, inside 90 days
+        add(factory, OutboxState.DEAD, 40),  # a failure is kept longer than a delivery
+    }
     with factory() as session:
-        assert scrub_finished(session, NOW, 30) == 2
-    with factory() as session:
-        for oid in (sent, dead):
-            row = session.get(EmailOutbox, oid)
-            assert row is not None
-            assert ADDRESS not in row.to_email and "Jane" not in row.to_email
-            assert row.subject == "[removed after retention]"
-            assert row.context is None and row.rendered_body is None
-            assert row.deleted_at is not None
-            assert row.idempotency_key.startswith("key-")  # kept: a retry still cannot resend
+        assert purge_finished(session, NOW, 30, 90) == 3
+    assert _ids(factory) == kept and not (_ids(factory) & gone)
 
 
-def test_r19_pending_and_recent_rows_are_untouched_and_a_second_pass_is_a_no_op() -> None:
+def test_r19_pending_sending_retrying_and_held_records_are_never_deleted() -> None:
     factory = db()
-    pending = add(factory, OutboxState.PENDING, 90)  # old but not finished: still to be sent
-    recent = add(factory, OutboxState.SENT, 5)
+    protected = {
+        add(factory, OutboxState.PENDING, 900),
+        add(factory, OutboxState.SENDING, 900),
+        add(factory, OutboxState.FAILED, 900),  # still being retried
+        add(factory, OutboxState.SENT, 900, hold=True),
+        add(factory, OutboxState.DEAD, 900, hold=True),
+    }
     with factory() as session:
-        assert scrub_finished(session, NOW, 30) == 0
-    with factory() as session:
-        for oid in (pending, recent):
-            row = session.scalars(select(EmailOutbox).where(EmailOutbox.id == oid)).one()
-            assert row.to_email == ADDRESS and row.deleted_at is None
-    old = add(factory, OutboxState.SENT, 40)
-    with factory() as session:
-        assert scrub_finished(session, NOW, 30) == 1
-    with factory() as session:
-        assert scrub_finished(session, NOW, 30) == 0  # idempotent
-    assert old
+        assert purge_finished(session, NOW, 1, 1) == 0  # even the shortest legal windows
+    assert _ids(factory) == protected
 
 
-def test_r19_a_zero_window_is_refused() -> None:
+def test_r19_the_evidence_is_a_count_only_audit_row_per_tenant_and_state() -> None:
+    factory = db()
+    add(factory, OutboxState.SENT, 40)
+    add(factory, OutboxState.SENT, 50)
+    add(factory, OutboxState.DEAD, 100)
+    with factory() as session:
+        purge_finished(session, NOW, 30, 90)
+    with factory() as session:
+        rows = list(
+            session.scalars(select(AuditLog).where(AuditLog.action == "EMAIL_OUTBOX_PURGED"))
+        )
+        assert {(r.tenant_id, r.after["state"], r.after["purged"]) for r in rows if r.after} == {
+            (T1, "SENT", 2),
+            (T1, "DEAD", 1),
+        }
+        assert "jane" not in str([r.after for r in rows]).lower()  # no address, no content
+    with factory() as session:
+        assert purge_finished(session, NOW, 30, 90) == 0  # idempotent
+
+
+def test_r19_a_period_below_one_day_is_refused() -> None:
     with db()() as session, pytest.raises(ValueError):
-        scrub_finished(session, NOW, 0)
+        purge_finished(session, NOW, 0, 90)
+    with db()() as session, pytest.raises(ValueError):
+        purge_finished(session, NOW, 30, 0)
 
 
 def test_r19_the_workflow_passes_the_tick_time_and_returns_both_counts() -> None:
@@ -115,7 +143,7 @@ def test_r19_the_workflow_passes_the_tick_time_and_returns_both_counts() -> None
     @activity.defn(name="sweep_identity_housekeeping")
     def stand_in(as_of: datetime) -> HousekeepingResult:
         seen.append(as_of)
-        return HousekeepingResult(invitations_expired=2, outbox_scrubbed=3)
+        return HousekeepingResult(invitations_expired=2, outbox_purged=3)
 
     async def run() -> HousekeepingResult:
         from concurrent.futures import ThreadPoolExecutor
@@ -140,7 +168,7 @@ def test_r19_the_workflow_passes_the_tick_time_and_returns_both_counts() -> None
                     return out
 
     result = asyncio.run(run())
-    assert (result.invitations_expired, result.outbox_scrubbed) == (2, 3)
+    assert (result.invitations_expired, result.outbox_purged) == (2, 3)
     assert len(seen) == 1 and seen[0].tzinfo is not None
 
 

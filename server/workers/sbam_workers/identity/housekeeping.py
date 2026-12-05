@@ -1,4 +1,4 @@
-"""`SweepIdentityHousekeeping` (audit R19): expire stale invitations and apply outbox retention.
+"""`SweepIdentityHousekeeping` (audit R19): expire stale invitations and hard-delete retained mail.
 
 A Temporal Schedule starts it daily at 03:30 UTC (created by the identity worker on start). The
 workflow hands `workflow.now()` to the activity, so a retry judges the same moment. Both jobs run
@@ -24,12 +24,13 @@ from temporalio.client import (
     ScheduleUpdateInput,
 )
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     from uuid import UUID
 
     from sbam_api.db.platform_jobs import run_per_tenant
-    from sbam_api.email.repositories.outbox_retention import scrub_finished
+    from sbam_api.email.repositories.outbox_retention import purge_finished
     from sbam_api.invitations.service import expire_due
     from sbam_contracts.runs import TaskQueue
     from sqlalchemy.orm import Session
@@ -48,12 +49,12 @@ log = logging.getLogger("sbam_workers.identity_housekeeping")
 @dataclass
 class HousekeepingResult:
     invitations_expired: int = 0
-    outbox_scrubbed: int = 0
+    outbox_purged: int = 0
 
 
 def _add(a: HousekeepingResult, b: HousekeepingResult) -> HousekeepingResult:
     return HousekeepingResult(
-        a.invitations_expired + b.invitations_expired, a.outbox_scrubbed + b.outbox_scrubbed
+        a.invitations_expired + b.invitations_expired, a.outbox_purged + b.outbox_purged
     )
 
 
@@ -61,12 +62,30 @@ def _add(a: HousekeepingResult, b: HousekeepingResult) -> HousekeepingResult:
 @activity.defn(name="sweep_identity_housekeeping")
 def sweep(as_of: datetime) -> HousekeepingResult:
     settings = WorkerSettings()  # type: ignore[call-arg]  # values from the env
-    days = settings.sbam_outbox_retention_days
+    delivered, failed = (
+        settings.sbam_outbox_retention_days,
+        settings.sbam_outbox_failed_retention_days,
+    )
+    if settings.db_routing == "on":
+        # Routing ON: a JOB principal may not write tenant-authority tables, so the cross-tenant
+        # duty runs through the two reviewed platform routines. No fallback to the legacy path.
+        from sbam_api.db.platform_access import PlatformJobs
+
+        if settings.platform_jobs_config is None:
+            raise ApplicationError("platform jobs not configured", type="PlatformUnavailable")
+        platform = PlatformJobs.from_config(settings.platform_jobs_config)
+        try:
+            return HousekeepingResult(
+                invitations_expired=platform.expire_invitations(as_of),
+                outbox_purged=platform.purge_email_outbox(as_of, delivered, failed),
+            )
+        finally:
+            platform.close()
 
     def work(tenant: UUID | None, session: Session) -> HousekeepingResult:
         return HousekeepingResult(
             invitations_expired=expire_due(session, as_of),
-            outbox_scrubbed=scrub_finished(session, as_of, days),
+            outbox_purged=purge_finished(session, as_of, delivered, failed),
         )
 
     return run_per_tenant(
