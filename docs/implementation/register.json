@@ -37,6 +37,10 @@
   {
    "id": "SPLIT-1",
    "text": "Peer session 9adc59 owns: principal_sessions.py/connection_budget.py physical-close fix, storage/source_catalog.py + tests + docs, and D10/D11/D12 in NEW modules on branch codex/local-governance-recovery (from eb7cc4fd), migrations from 0093 only by asking this register. Peer session 69a986 owns auth central/session models, GuardedStepUp, joined commands, 0085 and hosting; no dual runtime authority: user_sessions (0092) is the only runtime session path until a reviewed cutover."
+  },
+  {
+   "id": "DB-1",
+   "text": "Accepted 9adc59 physical-close commit 57bc3012 (PhysicalCloseGuard), cherry-picked and wired into principal_pools.py. 0086 in this branch is an OLDER copy of 9adc59's source anchor (their frozen 71565ad1 has a 75-case proof); exact source diff required before claiming that evidence. Migration 0093 unclaimed. 9adc59 register is HISTORICAL_DESIGN_AND_EVIDENCE_SNAPSHOT_ONLY; this file is the live authority."
   }
  ],
  "statuses": [
@@ -73,7 +77,7 @@
   "M5": {
    "title": "Joined commands + all-writer lock retrofit",
    "status": "code_written",
-   "notes": "write_guard (approved Tenant>Project>User/grants>lease order, cursor-level DML enforcement, declared exclusive intent, late-expiry after flush) + 24 real-PG tests + 12 ON-mode API tests; wired for update_user/set_members. NOT done: global R0, joined central authority, closure over remaining ~40 writers, invitation/provisioning/SOW/ingest/masters declared intents, unknown-commit surface"
+   "notes": "write_guard (approved Tenant>Project>User/grants>lease order, cursor-level DML enforcement, declared exclusive intent, late-expiry after flush) + 24 real-PG tests + 12 ON-mode API tests; wired for update_user/set_members. NOT done: global R0, joined central authority, closure over remaining ~40 writers, invitation/provisioning/SOW/ingest/masters declared intents, unknown-commit surface; final-recheck/post-wait clock fixes; PUT members/goal/revoke covered through ON-mode API on restricted LOGINs (13 API tests)"
   },
   "M6": {
    "title": "Session enforcement + account lifecycle",
@@ -153,7 +157,7 @@
   "A-08": "fixed (budget primitive; not yet wired into callers)",
   "A-21": "open",
   "A-22": "open",
-  "principal_pools-close": "open: release must move to AFTER checked physical close and retain leases on uncertain close (contract from 9adc59 pending)",
+  "principal_pools-close": "fixed (checked physical close, retained leases, uncertain counted); pooled-runtime acceptance pending",
   "prepared-stmt": "fixed (prepare_threshold=None)",
   "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial"
  },
