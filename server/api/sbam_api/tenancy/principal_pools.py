@@ -176,6 +176,9 @@ class PrincipalPoolManager:
             if not capability.issued_at <= now < capability.expires_at:
                 raise PrincipalUnavailableError("database capability expired or invalid")
             raw = self._connect(capability)
+            # DISCARD ALL at check-in deallocates server-side prepared statements; the driver must
+            # not cache any (it would reuse a statement the server no longer has).
+            raw.prepare_threshold = None
         except ConnectionBudgetExceededError as exc:
             stack.close()
             raise PrincipalUnavailableError(str(exc)) from None

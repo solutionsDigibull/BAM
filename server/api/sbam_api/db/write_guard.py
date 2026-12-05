@@ -36,6 +36,7 @@ from sbam_api.core.conventions import ApiError
 
 PORTAL_ROLES = frozenset({"sbam-fde", "sbam-admin", "super-admin"})
 INFO_KEY = "write_guard"
+_ACQUIRING = "write_guard_acquiring"
 
 
 @dataclass
@@ -78,6 +79,14 @@ def acquire(session: Session, authority: WriteAuthority) -> None:
     """Take R0..R5 in order and verify them under the locks. Raises 401/403; nothing is written."""
     if authority.acquired:
         return
+    session.info[_ACQUIRING] = True
+    try:
+        _acquire(session, authority)
+    finally:
+        session.info.pop(_ACQUIRING, None)
+
+
+def _acquire(session: Session, authority: WriteAuthority) -> None:
     conn = session.connection()
     now = authority.clock()
     t, u = authority.tenant_id, authority.user_id
@@ -91,21 +100,38 @@ def acquire(session: Session, authority: WriteAuthority) -> None:
     ).scalar_one_or_none()
     if status != "ACTIVE":
         raise _forbidden("The tenant is not active.")
-    if authority.project_id is not None:  # R3: project
-        found = conn.execute(
-            text("SELECT 1 FROM sbam.projects WHERE tenant_id=:t AND id=:p " + mode("project")),
+    if authority.project_id is not None:  # R3: project, current state re-read under the lock
+        project = conn.execute(
+            text(
+                "SELECT status,deleted_at FROM sbam.projects WHERE tenant_id=:t AND id=:p "
+                + mode("project")
+            ),
             {"t": t, "p": authority.project_id},
-        ).first()
-        if found is None:
-            raise _forbidden("The project is not available.")
-    actor = conn.execute(  # R4: the acting user's current grants, then project membership
-        text(
-            "SELECT status,portal_roles FROM sbam.users WHERE tenant_id=:t AND id=:u "
-            + mode("actor")
-        ),
-        {"t": t, "u": u},
-    ).one_or_none()
-    if actor is None or actor[0] == "DEACTIVATED":
+        ).one_or_none()
+        if project is None or project[1] is not None or project[0] != "ACTIVE":
+            raise _forbidden("The project is not available for changes.")
+    # R4: ONE statement over the union of the acting user and every affected user, in id order, each
+    # row at its strongest declared mode. Locking the actor first and the others after would let
+    # two admins editing each other take SHARE(A)->UPDATE(B) against SHARE(B)->UPDATE(A).
+    others = set(authority.other_users) - {u}
+    strong = {x for x in (others if "users" in authority.exclusive else set())}
+    if "actor" in authority.exclusive:
+        strong.add(u)
+    ordered = sorted({u} | others, key=str)
+    rows: dict[uuid.UUID, tuple[str, list[str] | None, object]] = {}
+    for uid in ordered:  # in global id order; a row's mode is fixed before any later row is locked
+        found_row = conn.execute(
+            text(
+                "SELECT status,portal_roles,deleted_at FROM sbam.users "
+                "WHERE tenant_id=:t AND id=:x "
+                + ("FOR NO KEY UPDATE" if uid in strong else "FOR SHARE")
+            ),
+            {"t": t, "x": uid},
+        ).one_or_none()
+        if found_row is not None:
+            rows[uid] = (found_row[0], found_row[1], found_row[2])
+    actor = rows.get(u)
+    if actor is None or actor[0] != "ACTIVE" or actor[2] is not None:
         raise _expired()
     granted = set(actor[1] or [])
     if (authority.roles & PORTAL_ROLES) - granted:
@@ -114,17 +140,13 @@ def acquire(session: Session, authority: WriteAuthority) -> None:
         member = conn.execute(
             text(
                 "SELECT 1 FROM sbam.project_members WHERE tenant_id=:t AND project_id=:p "
-                "AND user_id=:u FOR SHARE"
+                "AND user_id=:u AND deleted_at IS NULL FOR SHARE"
             ),
             {"t": t, "p": authority.project_id, "u": u},
         ).first()
         if member is None:
             raise _forbidden("The project assignment was removed.")
-    for other in sorted(set(authority.other_users) - {u}):  # R4: other users, id order
-        conn.execute(
-            text("SELECT 1 FROM sbam.users WHERE tenant_id=:t AND id=:o " + mode("users")),
-            {"t": t, "o": other},
-        ).first()
+    now = authority.clock()  # lock waits above can be long: judge the lease by the clock NOW
     if authority.issuer is not None:  # R5: the session lease, last
         row = conn.execute(
             text(
@@ -140,7 +162,7 @@ def acquire(session: Session, authority: WriteAuthority) -> None:
             seconds=row[4]
         ):
             raise _expired()
-    authority.acquired, authority.acquired_at = True, now
+    authority.acquired, authority.acquired_at = True, authority.clock()
     authority.held_exclusive = authority.exclusive
 
 
@@ -246,6 +268,8 @@ def install(
         acquire(session, authority)
 
     def cursor(conn: object, cur: object, statement: str, *rest: object) -> None:
+        if session.info.get(_ACQUIRING):
+            return  # the guard's own lock statements (set only inside acquire, on this session)
         if not armed():
             return
         dml = is_dml(statement)
@@ -268,7 +292,10 @@ def install(
     @event.listens_for(session, "before_commit")
     def _commit(sess: Session) -> None:
         if armed():
-            recheck_before_commit(sess)  # late expiry: time passed while locks were held
+            # Flush FIRST (flush, triggers and their lock waits can take time), then judge the
+            # deadline. The remaining window is the COMMIT statement itself; it is not claimed away.
+            sess.flush()
+            recheck_before_commit(sess)
 
     @event.listens_for(session, "after_transaction_end")
     def _end(sess: Session, transaction: object) -> None:

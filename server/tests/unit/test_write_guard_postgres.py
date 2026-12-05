@@ -18,6 +18,7 @@ from sqlalchemy.pool import NullPool
 from test_project_tenant_root_postgres import PA, UA, A, migrate
 
 pytest_plugins = ("test_project_tenant_root_postgres",)
+UB2 = uuid.uuid4()
 ISSUER, SID = "https://kc.example/realms/sbam", "sid-g"
 NOW = datetime.now(UTC)
 
@@ -309,3 +310,97 @@ def test_guard_pg11_comment_led_write_on_an_armed_session_is_refused(pg) -> None
             text("/* sneaky */ UPDATE sbam.projects SET name='bypass' WHERE id=:p"), {"p": PA}
         )
     armed.close()
+
+
+def test_guard_pg12_installed_hook_composes_with_acquire_without_recursion(pg) -> None:  # type: ignore[no-untyped-def]
+    """A write that DECLARES tenant intent through the installed hook (acquire issues its own
+    FOR NO KEY UPDATE on tenants) completes, takes the declared mode and holds it to commit."""
+    dsn, sessions, clock = pg
+    session = sessions()
+    install(session, lambda: authority(clock), lambda: True)
+    session.execute(text("UPDATE sbam.tenants SET updated_at=now() WHERE id=:t"), {"t": A})
+    blocked = threading.Event()
+
+    def competitor() -> None:
+        with psycopg.connect(dsn) as conn:
+            conn.execute("UPDATE sbam.tenants SET name=name WHERE id=%s", (A,))
+        blocked.set()
+
+    thread = threading.Thread(target=competitor)
+    thread.start()
+    time.sleep(0.6)
+    assert not blocked.is_set()  # the tenant row is held exclusively, in protocol order
+    session.commit()
+    thread.join(5)
+    assert blocked.is_set()
+    session.close()
+
+
+def test_guard_pg13_mutual_actors_editing_each_other_do_not_deadlock(pg) -> None:  # type: ignore[no-untyped-def]
+    dsn, sessions, clock = pg
+    with psycopg.connect(dsn) as conn:
+        conn.execute(
+            "UPDATE sbam.users SET portal_roles='{sbam-admin}',status='ACTIVE' WHERE id=%s", (UA,)
+        )
+        conn.execute(
+            "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version)"
+            "VALUES(%s,%s,%s,'{sbam-admin}','ACTIVE',1)",
+            (UB2, A, str(UB2)),
+        )
+        for who, sid in ((UA, "ma"), (UB2, "mb")):
+            conn.execute(
+                "INSERT INTO sbam.user_sessions(id,tenant_id,issuer,subject,keycloak_sid,role,"
+                "authenticated_at,last_activity_at,idle_seconds,absolute_seconds,row_version)"
+                "VALUES(%s,%s,%s,%s,%s,'sbam-admin',now(),now(),600,28800,1)",
+                (uuid.uuid4(), A, ISSUER, str(who), sid),
+            )
+    barrier, errors = threading.Barrier(2), []
+
+    def edit(actor: uuid.UUID, target: uuid.UUID, sid: str) -> None:
+        try:
+            with sessions() as session:
+                auth = WriteAuthority(
+                    A,
+                    actor,
+                    frozenset({"sbam-admin"}),
+                    sid,
+                    ISSUER,
+                    clock=clock,
+                    other_users=(target,),
+                    exclusive=frozenset({"users"}),
+                )
+                barrier.wait(5)
+                acquire(session, auth)
+                session.commit()
+        except Exception as exc:
+            errors.append(str(exc)[:120])
+
+    for _ in range(10):
+        barrier.reset()
+        threads = [
+            threading.Thread(target=edit, args=(UA, UB2, "ma")),
+            threading.Thread(target=edit, args=(UB2, UA, "mb")),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(15)
+    assert errors == []
+
+
+def test_guard_pg14_archived_project_and_inactive_users_refused_under_lock(pg) -> None:  # type: ignore[no-untyped-def]
+    dsn, sessions, clock = pg
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE sbam.projects SET status='ARCHIVED' WHERE id=%s", (PA,))
+    with sessions() as session, pytest.raises(ApiError) as caught:
+        acquire(session, authority(clock, project_id=PA))
+    assert caught.value.status == 403
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE sbam.projects SET status='ACTIVE' WHERE id=%s", (PA,))
+        conn.execute("UPDATE sbam.users SET status='INVITED' WHERE id=%s", (UA,))
+    with sessions() as session, pytest.raises(ApiError):
+        acquire(session, authority(clock))
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE sbam.users SET status='ACTIVE', deleted_at=now() WHERE id=%s", (UA,))
+    with sessions() as session, pytest.raises(ApiError):
+        acquire(session, authority(clock))

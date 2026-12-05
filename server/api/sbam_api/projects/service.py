@@ -37,6 +37,7 @@ from sbam_api.audit.repository import record
 from sbam_api.core.auth import ROLE_FDE, CurrentUser
 from sbam_api.core.conventions import ApiError, check_if_match, not_found
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_guard_users
 from sbam_api.identity import paging
 from sbam_api.identity.models import User
 from sbam_api.identity.repository import UserRepository
@@ -239,6 +240,7 @@ def set_members(
     """`invalidate(keycloak_sub)` is called for every user added or removed once the change
     commits (#670); an unassigned user is the case that matters."""
     ctx = user.context()
+    request_guard_users(*body.user_ids)  # M5: assigned users are locked (sorted) after the project
     project: Project | None = _repo(session, user).get_for_update(project_id)
     if project is None:
         raise not_found()

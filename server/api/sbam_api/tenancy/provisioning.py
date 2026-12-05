@@ -92,6 +92,14 @@ def grant_exposure(connection: Connection, binding: PrincipalBinding) -> int:
             .as_string()
         )
         count += 1
+    if binding.purpose is PrincipalPurpose.COMMAND:
+        # The ordered authority guard takes the tenant row FOR SHARE, which PostgreSQL gates on a
+        # column UPDATE privilege. One harmless audit column only: the row stays unchangeable.
+        connection.exec_driver_sql(
+            sql.SQL("GRANT UPDATE (updated_at) ON TABLE {} TO {}")
+            .format(sql.Identifier(SCHEMA, "tenants"), sql.Identifier(binding.login))
+            .as_string()
+        )
     return count
 
 
