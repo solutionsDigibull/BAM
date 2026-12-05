@@ -66,6 +66,10 @@
   {
    "id": "AUTH-SEL-2",
    "text": "69a986 accepted the single central authority and owns NEW identity/request_adapters.py (+tests) and will freeze ports. Cutover gates BEFORE HTTP enablement: (1) BFF/browser supplies a server-verified app lease UUID bound to issuer/sub/sid/client/local actor (no lease synthesised from bearer sid); (2) pooled Session adopted only after a same-root C0 held-proof callable(session, CustomerContext) tied to the root (info dict is not proof; no new session.begin/connection/RPC); (3) tenant COMMAND purpose alone does NOT authorise raw issuer/principal/family reads or critical auth DML: no raw critical-DML/global-table grants to make the ORM facade work; the trusted command SQL/definer boundary is still required; (4) request admission commits security only; JoinedCustomerCommand reacquires all guards on the later business root; ExternalRecoveryPermit acquired outside SQL."
+  },
+  {
+   "id": "AUTH-SEL-3",
+   "text": "Merged 69a986 ad63ad89 (identity/request_adapters.py: prepare_customer_session ports admit/command/first_login/reauthenticate/step_up), disabled and unwired; 100 unit tests pass. HTTP cutover and retirement of 0092 remain BLOCKED on: (a) the reviewed trusted SQL execution/role boundary for critical auth DML and global issuer/principal/family reads (tenant COMMAND grants stay without them), (b) central principal/family registration and revoke writers, (c) server-owned verified app lease UUID from the BFF, (d) a pooled C0 held-proof callable, (e) shared SQL/C0 agreement. Owner of (a),(b),(d): 69a986 with 9adc59 (credential guard); owner of (c) and the HTTP adapter: this session, frozen only after (a)-(e)."
   }
  ],
  "statuses": [
