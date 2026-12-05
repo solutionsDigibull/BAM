@@ -6,7 +6,7 @@
   "checkpoint": "753b9446",
   "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
  },
- "migration_chain_head": "0093_accounting_inbox",
+ "migration_chain_head": "0094_financial_reservations",
  "migration_chain": [
   "0083_project_member_scope",
   "0084_project_tenant_root",
@@ -18,7 +18,8 @@
   "0090_scope_lineage_not_valid",
   "0091_scope_lineage_validate",
   "0092_user_sessions",
-  "0093_accounting_inbox"
+  "0093_accounting_inbox",
+  "0094_financial_reservations"
  ],
  "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.",
  "decisions": [
@@ -78,6 +79,10 @@
   {
    "id": "C0-2",
    "text": "tenancy/credential_receipt.py: acquire_credential_receipt (runs bam_auth.assert_credential_v1 once on the active pooled root; verifies every returned field against the pool's trusted PrincipalBinding) + assert_credential_held (LOCAL: same root object, connection, driver handle, backend pid, root active, binding unexpired; no SQL/lock/RPC; context accepted, not trusted). Receipt dies with its root. 3 actual-PG tests + 12 of 69a986 on the owned fixture pass (15). The function is NOT installed in any runtime database and no EXECUTE is granted to any tenant principal; cutover remains blocked on the human/registration/revoke routines and the allowlist review."
+  },
+  {
+   "id": "FIN-1",
+   "text": "Merged 9adc59 1c087f5a/4f8e72bc/a9f6eb1a: pure exposure math + 0094_financial_reservations (financial_budgets, financial_reservations, financial_budget_events), owner-only, DISABLED, legacy llm_budget_reservations/token caps untouched; single-admission cutover, terminal release verifier and finance roles remain open (D10 PARTIAL). Catalogue: 3 owner-only authority entries with no exposure (own entries, equivalent to their a7ad5529, not cherry-picked). Verified here on owned PG: upgrade to head, alembic check, downgrade 0093 + re-upgrade, owner-only ACLs. Their 41 PG cases (own fixture) not run by me; author claims 156 passed. Also merged 69a986 pool repair 0e5bb6ad+d4252ede (pool failure tests 17 unit)."
   }
  ],
  "statuses": [
