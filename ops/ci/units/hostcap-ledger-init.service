@@ -8,6 +8,7 @@ Before=sbam-ci-controller.service
 Type=oneshot
 User=@CI_CONTROLLER_USER@
 SupplementaryGroups=digibull-capacity
+# "-" on ReadWritePaths: a missing directory must not stop the unit at namespace setup (status 226) before the next line can recreate it
 # recreate the directory if it is missing (root only for this one step), then stamp it for THIS boot; idempotent, never overrides an operator hold
 ExecStartPre=+/usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/digibull-capacity.conf
 ExecStart=/usr/bin/python3 -I @INSTALL_ROOT@/current/ops/capacity/hostcap.py init-ledger --auto
@@ -15,4 +16,4 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 NoNewPrivileges=yes
-ReadWritePaths=/run/digibull/capacity
+ReadWritePaths=-/run/digibull/capacity
