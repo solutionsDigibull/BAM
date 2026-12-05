@@ -1,0 +1,12 @@
+# Open defects found by the CI workstream (owner: BAM test owners, lane D2/D3; not fixed here)
+
+Forwarded 2026-12-05 as unassigned `[testing]` issues on `solutionsDigibull/BAM` (sanitized text, no infrastructure detail): **#1436** (item 1), **#1437** (item 2), **#1438** (item 3), **#1439** (item 4). No owner has accepted them yet (the CubeSandbox/hosted-BAM session does not own them and passed the question to the server owner). Item 4 note: `dev` has since raised the `rbac-idor` timeout to 45 minutes (#1404).
+
+Tracked as unresolved. None is worked around by retries, suppression or more RAM; the affected jobs stay on hosted runners.
+
+| # | Defect | Evidence | Effect | Needed from the owner |
+|---|---|---|---|---|
+| 1 | **Non-deterministic pytest parametrize ids**: 2 tests in `tests/api`, 23 in `tests/unit` put random UUIDs or key material in their ids | `docs/evidence/ci-2026-12-04/profiles/pass26-nondeterministic-test-ids/` (id lists from two collections) | the suite cannot be split by test id and cannot run under `pytest-xdist` (workers disagree on the collected set) | stable ids (`ids=` or fixed seeds/UUIDs in the parametrize values); the security suite already has deterministic ids and shards 4x |
+| 2 | **One pytest hang in `unit`** at 4 GiB (1 of 9 runs; guest sampler shows no memory pressure) | `profiles/pass18-unit-hang-diagnosis/`, `pass19-unit-diagnosis/`, `pass25-*` (four instrumented runs were clean) | `unit` cannot move to self-hosted until explained | find the test that blocks (run with `faulthandler_timeout=300` and `-p no:cacheprovider`; the harness `workloads/unit-diag.sh` already does this) |
+| 3 | **One vitest failure** (1 test, same 9-run series) | `profiles/pass18-unit-hang-diagnosis/summary.json` and findings doc line 30: 1 of 1,195 vitest tests failed while two unit VMs shared the host (jsdom creation took 25 % of vitest time); the failing test name was NOT captured (the instrumented runs that would capture it were all clean) | same | run vitest with a reporter that records the failing name in CI; suspect a timing-sensitive test under load |
+| 4 | `rbac-idor` single-process run: 1,725-1,974 s on 2-4 vCPU self-hosted VMs against the 1,800 s `timeout-minutes`: the slow end already exceeds the timeout (hosted-runner time not measured here) | findings doc line 32; `profiles/pass*` security runs | the job can time out on slow hardware; it stays hosted, unchanged | D1/D3 decide: id sharding (561 s on 4 shards, needs D1 review) or a different timeout; this workstream changed neither |

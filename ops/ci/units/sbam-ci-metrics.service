@@ -1,0 +1,7 @@
+[Unit]
+Description=CI metrics for the node_exporter textfile collector
+[Service]
+Type=oneshot
+User=@CI_METRICS_USER@
+EnvironmentFile=@CI_ENV@
+ExecStart=/usr/bin/python3 @INSTALL_ROOT@/current/metrics_textfile.py
