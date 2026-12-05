@@ -54,6 +54,8 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "N", "RUF", "TID"]
 "api/sbam_api/db/**" = ["TID251"]
 # The lock-mode fragment is one of two constants (FOR SHARE / FOR NO KEY UPDATE), never input.
 "api/sbam_api/db/write_guard.py" = ["TID251", "S608"]
+# The only SQL is one fixed catalog read and the reviewed C0 function call (constants, no input).
+"api/sbam_api/tenancy/credential_receipt.py" = ["TID251"]
 "api/sbam_api/migrations/**" = ["TID251"]
 "**/repository.py" = ["TID251"]
 "**/repositories/**" = ["TID251"]

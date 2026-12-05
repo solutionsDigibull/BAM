@@ -128,3 +128,14 @@ Exact source hashes, JUnit results and resource/cleanup records are retained at
 3072MiB three-sample guard. Its exact container was removed and the test child reaped.
 No shared test socket, real credentials, live DDL, remote write or production grant was
 used. This is C0 proof, not proof of the remaining SQL authority boundary or HTTP cutover.
+
+
+The follow-up committed-retirement race is now included in the same12-case C0 suite
+(3.27s, zero failures/errors/skips). A real `retire_principal` transaction holds the
+mapping UPDATE lock, the wrapper is observed waiting via `pg_stat_activity`, and after
+retirement commits the wrapper raises the same fixed28000 diagnostic. The retained
+RETIRED mapping and exact retirement operation ID are verified. This complements the
+expiry-after-rollback test without changing the SQL body. Current evidence replaces the
+11-case count, rather than being added to it. Final run:
+`/home/Fool/bam-hosting-lab/auth-credential-pg-20261205-084519/`; exact owned container absent
+and test child reaped. Pooled root-receipt validation remains the pool owner's next step.

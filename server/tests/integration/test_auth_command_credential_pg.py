@@ -12,7 +12,7 @@ import psycopg
 import pytest
 from psycopg import sql
 from sbam_api.db.auth_command_sql import CREDENTIAL_SIGNATURE, credential_ddl
-from sbam_api.tenancy.principal_registry import register_principal
+from sbam_api.tenancy.principal_registry import register_principal, retire_principal
 from sbam_api.tenancy.principal_security_sql import install_registry
 from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpose
 from sqlalchemy import Engine, create_engine, text
@@ -35,7 +35,8 @@ def credential_world() -> Iterator[dict[str, Any]]:
     database = "auth_credential_" + uuid4().hex[:12]
     prefix = "auth_c0_" + uuid4().hex[:8]
     names = [
-        prefix + suffix for suffix in ("_auth", "_generic", "_read", "_wrongpurpose", "_expiry")
+        prefix + suffix
+        for suffix in ("_auth", "_generic", "_read", "_wrongpurpose", "_expiry", "_retire")
     ]
     owners = ["bam_guard_owner", "bam_auth_owner"]
     created: list[str] = []
@@ -93,7 +94,7 @@ def credential_world() -> Iterator[dict[str, Any]]:
             for statement in credential_ddl():
                 conn.exec_driver_sql(statement, execution_options={"no_parameters": True})
             # Fixture-only explicit caller allowlist. Generic command/read are NOT granted.
-            for role in (names[0], names[3], names[4]):
+            for role in (names[0], names[3], names[4], names[5]):
                 conn.exec_driver_sql(
                     sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}")
                     .format(sql.Identifier(role))
@@ -274,6 +275,74 @@ def test_auth_c0_pg_expiry_during_registry_lock_wait_refuses_after_rollback(
             time.sleep(0.02)
         transaction.rollback()
         assert future.result(timeout=4) == "28000"
+    finally:
+        if transaction.is_active:
+            transaction.rollback()
+        held.close()
+        executor.shutdown(wait=True)
+
+
+def test_auth_c0_pg_committed_retirement_during_guard_wait_is_refused(
+    credential_world: dict[str, Any],
+) -> None:
+    w = credential_world
+    name = w["names"][5]
+    binding = PrincipalBinding(TENANT, name, w["url"].database, 100, PrincipalPurpose.COMMAND)
+    with w["engine"].begin() as conn:
+        oid = conn.execute(
+            text("SELECT oid FROM pg_roles WHERE rolname=:name"), {"name": name}
+        ).scalar_one()
+        register_principal(
+            conn,
+            binding,
+            role_oid=oid,
+            valid_until=datetime.now(UTC) + timedelta(hours=1),
+            operation_id=uuid4(),
+        )
+    held = w["engine"].connect()
+    transaction = held.begin()
+    operation = uuid4()
+    retire_principal(held, role_oid=oid, operation_id=operation)
+
+    def blocked() -> tuple[str, str]:
+        with _connect(w, name) as conn:
+            conn.execute("SET statement_timeout='5000ms'")
+            try:
+                conn.execute(QUERY, (TENANT, 100, name, oid, w["url"].database))
+            except psycopg.Error as error:
+                return str(error.sqlstate), str(error.diag.message_primary)
+            return "UNEXPECTED_ALLOW", ""
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(blocked)
+    try:
+        deadline = time.monotonic() + 4
+        waiting = False
+        while time.monotonic() < deadline:
+            with w["engine"].connect() as observer:
+                waiting = bool(
+                    observer.execute(
+                        text(
+                            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=:db "
+                            "AND usename=:role AND wait_event_type='Lock')"
+                        ),
+                        {"db": w["url"].database, "role": name},
+                    ).scalar_one()
+                )
+            if waiting:
+                break
+            time.sleep(0.02)
+        assert waiting and not future.done()
+        transaction.commit()
+        assert future.result(timeout=4) == ("28000", "authentication credential scope unavailable")
+        with w["engine"].connect() as observer:
+            assert observer.execute(
+                text(
+                    "SELECT state,last_operation_id FROM bam_guard.principal_bindings "
+                    "WHERE role_oid=:oid"
+                ),
+                {"oid": oid},
+            ).one() == ("RETIRED", operation)
     finally:
         if transaction.is_active:
             transaction.rollback()
