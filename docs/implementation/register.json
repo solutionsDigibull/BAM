@@ -200,6 +200,11 @@
    "commit": "integration (this merge)",
    "run": "C0 credential PG 12 + receipt PG 3 on my owned fixture (container released)",
    "result": "15 passed"
+  },
+  {
+   "commit": "integration be3b7ff1 (m2 9fd10f20)",
+   "run": "C0 receipt contract: 6 unit + 4 receipt PG + 12 C0 PG on my owned fixture",
+   "result": "22 passed = 6 unit + 16 actual PG (not 22 actual PG). 69a986 independently rechecked the delta with mock probes only (no PG rerun)."
   }
  ],
  "defects": {

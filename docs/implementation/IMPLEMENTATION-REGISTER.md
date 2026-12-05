@@ -52,6 +52,7 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | `9adc59 96ba308c (merged here as 4e72d26d)` | consumer inbox: 51 unit/SQLite + 10 actual PG on 9adc59's own fixture (author evidence) | 61 passed, 0 skipped/errors; canonical 0093 upgrade/check/empty roundtrip, nonempty downgrade and busy/default-ACL refusals, owner-only ACL, pending-commit abort, unique-winner/replay, immutable facts, nested business rollback. Not production grants, real authority, financial consumers or full make check. |
 | `m2 (merged) 428968c8+` | my owned PG: pool 9, creator faults 2, write guard 26, session locks 3, scope lineage 7; ON-mode API 13 | 47 passed; 13 passed |
 | `integration (this merge)` | C0 credential PG 12 + receipt PG 3 on my owned fixture (container released) | 15 passed |
+| `integration be3b7ff1 (m2 9fd10f20)` | C0 receipt contract: 6 unit + 4 receipt PG + 12 C0 PG on my owned fixture | 22 passed = 6 unit + 16 actual PG (not 22 actual PG). 69a986 independently rechecked the delta with mock probes only (no PG rerun). |
 
 ## Defects
 - A-01: fixed
