@@ -1,0 +1,107 @@
+# Trusted authentication SQL boundary - local implementation checkpoint
+
+The selected architecture remains unchanged: tenant-specific fixed authenticated LOGINs,
+trusted human-verification command component, co-located authority and one joined root.
+This checkpoint implements the exact credential assertion body only. It does not implement
+human enrollment, global registration/revocation or the business-command SQL routines.
+No role, function, schema, caller grant or migration is installed by importing the module.
+
+## Role and privilege boundary
+
+`bam_auth_owner` is a separately reviewed limited NOLOGIN routine owner, not the global
+maintenance identity or a reused `bam_guard_owner`. It must have no LOGIN, superuser,
+BYPASSRLS, role creation, role membership or unrelated ownership. A future maintenance
+installer must refuse preexisting unreviewed objects/default ACLs and create functions,
+change ownership and revoke PUBLIC EXECUTE in the SAME transaction. No runtime app startup
+installs this recipe. The emitted DDL contains no raw `sbam` grant and no caller grant.
+
+The approved trusted auth-component caller is a tenant-specific COMMAND-purpose LOGIN
+whose credential delivery is restricted to the trusted auth component. Generic tenant
+COMMAND services do not inherit EXECUTE just because their registry purpose is command.
+READ/JOB/PRIVATE identities receive no auth-function EXECUTE. A new universal multi-tenant
+"authority" principal is not introduced. A compromised trusted auth component can
+impersonate served actors within its tenant authority; this residual trust is explicit.
+
+The credential-only function owner needs USAGE on `bam_guard`, exact EXECUTE on
+`bam_guard.tenant_binding()` and SELECT of just
+`principal_bindings(role_oid,created_at,valid_until,state)`. The existing protected helper
+owns the registry SHARE lock; no broad registry UPDATE grant is needed by this wrapper.
+Adding human routines later requires per-function least-privilege review, not granting
+all global table privileges to this first function owner.
+
+## Exact C0 function and pooled port
+
+Implemented signature:
+
+```sql
+bam_auth.assert_credential_v1(
+  p_tenant uuid, p_generation bigint, p_login text, p_role_oid oid, p_database text
+)
+RETURNS TABLE (
+  role_oid oid, login text, database_name text, tenant_id uuid,
+  credential_generation bigint, purpose text, backend_pid integer,
+  transaction_id xid8, checked_at timestamptz, binding_valid_until timestamptz
+)
+```
+
+The frozen body is `CREDENTIAL_SQL` in `db/auth_command_sql.py`. It calls the existing
+VOLATILE protected helper first; that helper holds the actual authenticated registry
+mapping FOR SHARE, re-reads role flags/ownership after waiting, and refuses retired or
+expired bindings. The wrapper then matches exact session_user role OID/name, current
+database, tenant, credential generation and COMMAND purpose. It rechecks finite mapping
+lifetime using server clock AFTER guard waits and transaction-ID assignment, and returns
+backend/current transaction identity. It has no actor arguments, no GUC authority, no
+SQL string evaluation and no business ALLOW result. Exceptions have a fixed diagnostic.
+
+The pool must call this BEFORE R0 on each new root. Preserve a private internal receipt
+bound to exact Session, SQLAlchemy Connection, root transaction, backend PID, xid,
+authenticated binding and returned expiry. `assert_credential_held(session, context)`
+then checks that held receipt locally: the same root/connection remains active, tenant
+and binding match, no scope refusal or clock regression, and the lifetime is current.
+It must refuse on root end, reconnect, retirement, scope switch or proof absence; rebuild
+by verifying at the next root before R0. Session.info alone and a stale receipt from an
+older checkout are not proof. No provider/credential RPC or new C0 acquisition occurs
+while R0-R9 are held. Warm pool sockets still verify their current mapping per root.
+
+The caller owns transaction rollback/cleanup and any terminal capacity uncertainty.
+This function does not prove actual server termination, independent recovery custody or
+the provenance of a browser identity. The outside-SQL RecoveryPermit is still mandatory.
+
+## Remaining routine surface - NOT implemented or granted
+
+`AUTHORITY_ROUTINE_SIGNATURES` is deliberately empty. Freeze exact typed SQL signatures,
+result shapes, journal semantics and actual-role tests before adding any of these families:
+
+1. Verified issuer/subject-to-principal registration and verified issuer-session family
+   registration. Cryptographic active-ceremony proof and ownership evidence enter through
+   the trusted component; no UUID-only public registration.
+2. Global principal/family and tenant grant revocation with monotonic epochs, retained
+   tombstones, expected revisions and matching security audit in the same ordered root.
+3. Current-authority/admission/lease evaluation, full reauthentication, nonce consumption
+   and MFA step-up with original lifetime and proof semantics matching existing Python.
+4. Joined business command entry and publication, keeping C0/R0-R9 guards and business,
+   audit, journal and outbox in one root. A protected SQL transaction context may be
+   required; arbitrary GUC/UUID/detached ALLOW is insufficient.
+
+A Python ORM call cannot run under elevated function privileges merely because another
+function was called earlier. Existing Python guards/stagers remain executable fixture
+references and adapter contracts; HTTP wiring must use actual reviewed SQL-backed ports
+before the raw table grants are denied in production. Do not grant the caller raw global
+SELECT or critical DML as a bridge. No temporary dual-authority deployment is accepted.
+
+## Verification and next acceptance
+
+Eighteen static/source-surface tests pass for this checkpoint: exact signature, fixed
+security-definer path, post-wait scope/time checks, PUBLIC revocation and absence of
+caller/raw-critical grants or automatic installation. These are NOT PostgreSQL execution,
+ACL, mapping-wait or role-isolation proof. A separate owned PostgreSQL fixture must prove
+allowed trusted caller and denied generic callers; wrong tenant/login/OID/database/
+generation/purpose; expiry/retirement waits; safe function ownership/default ACLs/temp
+shadowing; and exact receipt invalidation across root/reconnect. No migration revision
+is allocated here. Real installer/grants and C0 pool wiring remain disabled pending review.
+
+PostgreSQL's [security-definer guidance](https://www.postgresql.org/docs/16/sql-createfunction.html)
+requires a trusted search path, temporary schema last and selective EXECUTE privileges.
+The [locking reference](https://www.postgresql.org/docs/16/explicit-locking.html) describes
+transaction-held row locks. Those platform properties do not establish our complete
+all-writer, expiry, credential-delivery or production acceptance by themselves.
