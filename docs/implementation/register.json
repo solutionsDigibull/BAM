@@ -100,6 +100,10 @@
   {
    "id": "FIN-5",
    "text": "Merged 9adc59 ca47b0f7 (slice B finance ports) and 23ad8748 (slice D workers/llm/admission_adapter.py, pure async adapter with fake gateway, unwired). Merge check: 84 unit tests, ruff/mypy clean. Slice E (my caller edits in workers/llm/{client,store,budget,meter,embed}.py) waits for: production gateway (C0/R0/R1 SQL via 69a986's outer boundary), 0096 receipt/terminal-state SQL, token-cap writer guards. Not started."
+  },
+  {
+   "id": "FIN-6",
+   "text": "0096_financial_terminal_resolution (down 0095) formally allocated to 9adc59 on plan 1c51add7 (six owner-only relations, RESOLVED retains claim identity, no deletion, complete invocation census under account UPDATE, bam_finance.apply_terminal_v1 with zero runtime grantees until the outer auth scope review). Merged plan + census ports (pure; 97 tests). No DDL yet."
   }
  ],
  "statuses": [
