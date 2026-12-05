@@ -6,13 +6,17 @@ from concurrent.futures import ThreadPoolExecutor
 import psycopg
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from sbam_api.accounting.repository import PriceCatalog
+from sbam_api.db.migrate import config as _alembic_config
 from sbam_api.db.session import make_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from test_metering_ingestion_postgres import configuration, database  # noqa: F401
 from test_metering_pricing import BINDING, PRICE
 from test_price_catalog import ATTEMPT, AUTH, prepare
+
+CURRENT_HEAD = ScriptDirectory.from_config(_alembic_config()).get_current_head()
 
 
 def seeded(url: str) -> None:
@@ -75,7 +79,7 @@ def test_catalog_pg04_nonempty_rollback_refuses_and_retains(database: str) -> No
         command.downgrade(configuration(database), "0087_metering_ingress")
     with psycopg.connect(database) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-            "0091_scope_lineage_validate",  # whole downgrade transaction rolled back
+            CURRENT_HEAD,  # whole downgrade transaction rolled back
         )
         assert conn.execute("SELECT count(*) FROM sbam.dispatch_price_bindings").fetchone() == (1,)
 

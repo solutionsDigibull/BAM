@@ -29,9 +29,6 @@ def _headers(sub: uuid.UUID = USER, sid: str = SID) -> dict[str, str]:
     return {"authorization": f"Bearer {token}"}
 
 
-AUTH = _headers()
-
-
 @pytest.fixture
 def client(tmp_path: Path) -> TestClient:
     auth = Auth(TokenVerifier(ISSUER, AUDIENCE, FakeJwks(REALM)))
@@ -46,7 +43,7 @@ def stored(tmp_path: Path, tenant: uuid.UUID = TENANT_A, data: bytes = b"report 
 def test_e1_6_signed_url_downloads_the_object(client: TestClient, tmp_path: Path) -> None:
     key = stored(tmp_path)
     res = client.get(
-        signed_url(SECRET, key, TenantContext(TENANT_A), 60, holder=HOLDER), headers=AUTH
+        signed_url(SECRET, key, TenantContext(TENANT_A), 60, holder=HOLDER), headers=_headers()
     )
     assert res.status_code == 200
     assert res.content == b"report bytes"
@@ -58,13 +55,13 @@ def test_e1_6_t05_tampered_or_expired_url_is_403(client: TestClient, tmp_path: P
     url = signed_url(SECRET, key, TenantContext(TENANT_A), 900, holder=HOLDER)
     query = parse_qs(urlsplit(url).query)
     exp, sig = query["exp"][0], query["sig"][0]
-    tampered_key = client.get(f"/api/v1/files/{other}?exp={exp}&sig={sig}", headers=AUTH)
-    tampered_sig = client.get(f"/api/v1/files/{key}?exp={exp}&sig={'0' * 64}", headers=AUTH)
-    longer = client.get(f"/api/v1/files/{key}?exp={int(exp) + 3600}&sig={sig}", headers=AUTH)
+    tampered_key = client.get(f"/api/v1/files/{other}?exp={exp}&sig={sig}", headers=_headers())
+    tampered_sig = client.get(f"/api/v1/files/{key}?exp={exp}&sig={'0' * 64}", headers=_headers())
+    longer = client.get(f"/api/v1/files/{key}?exp={int(exp) + 3600}&sig={sig}", headers=_headers())
     expired_url = signed_url(
         SECRET, key, TenantContext(TENANT_A), 900, now=time.time() - 901, holder=HOLDER
     )
-    expired = client.get(expired_url, headers=AUTH)
+    expired = client.get(expired_url, headers=_headers())
     for res in (tampered_key, tampered_sig, longer, expired):
         assert res.status_code == 403
         assert res.json()["code"] == "FORBIDDEN"
@@ -93,7 +90,7 @@ def test_e1_6_missing_or_placeholder_signing_key_turns_downloads_off(
     url = signed_url(SECRET, key, TenantContext(TENANT_A), 60, holder=HOLDER)
     settings = make_settings(tmp_path, storage_signing_key=configured)
     auth = Auth(TokenVerifier(ISSUER, AUDIENCE, FakeJwks(REALM)))
-    served = TestClient(create_app(settings, ALL_OK, auth)).get(url, headers=AUTH)
+    served = TestClient(create_app(settings, ALL_OK, auth)).get(url, headers=_headers())
     assert served.status_code == 503
     with pytest.raises(ApiError):
         signed_url(
@@ -102,7 +99,9 @@ def test_e1_6_missing_or_placeholder_signing_key_turns_downloads_off(
 
 
 def test_e1_6_bad_key_in_url_is_400(client: TestClient) -> None:
-    res = client.get("/api/v1/files/..%2F..%2Fetc%2Fpasswd?exp=9999999999&sig=x", headers=AUTH)
+    res = client.get(
+        "/api/v1/files/..%2F..%2Fetc%2Fpasswd?exp=9999999999&sig=x", headers=_headers()
+    )
     assert res.status_code in (400, 404)  # rejected by key validation or by routing; never read
 
 
@@ -125,7 +124,7 @@ def test_e1_6_402_a_named_link_is_saved_and_served_as_that_name_and_type(
     url = named(key)
     query = parse_qs(urlsplit(url).query)
     assert query["name"] == ["okf-bundle-v1-01a18113.zip"] and query["type"] == [OKF_TYPE]
-    res = client.get(url, headers=AUTH)
+    res = client.get(url, headers=_headers())
     assert res.status_code == 200 and res.content == b"report bytes"
     assert res.headers["content-disposition"] == (
         'attachment; filename="okf-bundle-v1-01a18113.zip"; '
@@ -141,7 +140,7 @@ def test_e1_6_402_a_link_without_a_name_is_still_a_plain_attachment(
 ) -> None:
     res = client.get(
         signed_url(SECRET, stored(tmp_path), TenantContext(TENANT_A), 60, holder=HOLDER),
-        headers=AUTH,
+        headers=_headers(),
     )
     assert res.headers["content-disposition"] == "attachment"
     assert res.headers["content-type"] == "application/octet-stream"
@@ -166,7 +165,7 @@ def test_e1_6_402_the_name_and_type_are_part_of_the_signature(
         "a type that is not allowed": f"{base}&name=report.pdf&type=text%2Fhtml",
     }
     for case, url in cases.items():
-        res = client.get(url, headers=AUTH)
+        res = client.get(url, headers=_headers())
         assert res.status_code == 403, case
         assert res.json()["code"] == "FORBIDDEN", case
         assert "report bytes" not in res.text, case
@@ -181,7 +180,8 @@ def test_e1_6_402_a_name_cannot_be_added_to_a_link_that_was_signed_without_one(
     )
     exp, sig = query["exp"][0], query["sig"][0]
     res = client.get(
-        f"/api/v1/files/{key}?exp={exp}&sig={sig}&name=report.pdf&type={PDF_TYPE}", headers=AUTH
+        f"/api/v1/files/{key}?exp={exp}&sig={sig}&name=report.pdf&type={PDF_TYPE}",
+        headers=_headers(),
     )
     assert res.status_code == 403
 
@@ -229,6 +229,6 @@ def test_a04_a_copied_link_is_not_a_credential(client: TestClient, tmp_path: Pat
     for res in (other_user, other_session):
         assert res.status_code == 403 and res.json()["code"] == "FORBIDDEN"
         assert "report bytes" not in res.text
-    held = client.get(url, headers=AUTH)
+    held = client.get(url, headers=_headers())
     assert held.status_code == 200 and held.content == b"report bytes"
     assert held.headers["cache-control"] == "private, no-store"

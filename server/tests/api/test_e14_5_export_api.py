@@ -233,7 +233,7 @@ def test_e14_5_t01_happy_export_has_every_entry_and_checksums_verify(
     assert download.status_code == 302
     location = download.headers["location"]
     assert result.storage_key in location and "exp=" in location and "sig=" in location
-    fetched = h.client.get(location)
+    fetched = h.client.get(location, headers={"authorization": f"Bearer {h.fde()}"})
     assert fetched.status_code == 200 and fetched.content == raw
 
 

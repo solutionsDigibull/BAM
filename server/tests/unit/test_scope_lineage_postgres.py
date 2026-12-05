@@ -103,6 +103,7 @@ def test_lineage_pg01_staged_apply_enforces_new_writes_then_validates(lineage_db
     migrate(lineage_db, "upgrade", STAGE2)
     with psycopg.connect(lineage_db) as conn:
         assert _head(conn) == STAGE2 and _states(conn)[1] == 0
+    migrate(lineage_db, "upgrade", "head")  # metadata drift is only checkable at the single head
     cfg = config()
     cfg.set_main_option(
         "sqlalchemy.url",

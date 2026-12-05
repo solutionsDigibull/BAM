@@ -25,6 +25,11 @@ from test_metering_ingestion import FACT, OTHER, PRODUCER, A, B, repository
 
 DSN = os.environ.get("SCHEMA_CHECK_TEST_DSN")
 
+from alembic.script import ScriptDirectory  # noqa: E402
+from sbam_api.db.migrate import config as _alembic_config  # noqa: E402
+
+CURRENT_HEAD = ScriptDirectory.from_config(_alembic_config()).get_current_head()
+
 
 def configuration(url: str) -> Config:
     cfg = config()
@@ -189,5 +194,5 @@ def test_ingress_pg06_nonempty_namespace_refuses_downgrade(database: str) -> Non
         command.downgrade(configuration(database), "0086_object_source_scope")
     with psycopg.connect(database) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-            "0091_scope_lineage_validate",  # whole downgrade transaction rolled back
+            CURRENT_HEAD,  # whole downgrade transaction rolled back
         )
