@@ -386,6 +386,8 @@ class PrincipalPoolManager:
     def _dispose_locked(self, pool: _Pool) -> None:
         self._pools.pop(pool.binding, None)
         pool.engine.dispose()
+        if pool.uncertain:  # unverified sockets keep counting: never forget a pool holding one
+            self._retired.append(pool)
 
     def _dispose(self, pool: _Pool) -> None:
         with self._lock:
@@ -407,10 +409,13 @@ class PrincipalPoolManager:
     def close(self) -> None:
         with self._lock:
             self._closed = True
-            for pool in (*self._pools.values(), *self._retired):
+            everything = (*self._pools.values(), *self._retired)
+            for pool in everything:
                 pool.retired = True
                 pool.engine.dispose()
             self._pools.clear()
+            # Pools holding an unverified socket stay referenced and counted (no "0 sockets").
+            self._retired = [p for p in everything if p.uncertain]
 
 
 class _PooledSession(Session):
