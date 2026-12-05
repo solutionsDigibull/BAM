@@ -75,7 +75,12 @@ def database() -> Iterator[tuple[Session, dict[str, Table], dict[str, Any]]]:
         UniqueConstraint("family_id", "principal_id", "issuer_id", "subject", "keycloak_sid"),
     )
     for model in MODELS:
-        cast(Table, model.__table__).to_metadata(metadata)
+        copied = cast(Table, model.__table__).to_metadata(metadata)
+        # Tenant lineage (0090) is proven against PostgreSQL; this fixture has no tenants table.
+        for fk in [f for f in copied.foreign_keys if f.target_fullname.endswith("tenants.id")]:
+            copied.constraints.discard(fk.constraint)
+            fk.parent.foreign_keys.discard(fk)
+            copied.foreign_keys.discard(fk)
     engine = create_engine("sqlite://", execution_options={"schema_translate_map": {"sbam": None}})
 
     @event.listens_for(engine, "connect")
