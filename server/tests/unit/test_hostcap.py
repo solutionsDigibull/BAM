@@ -541,3 +541,73 @@ def test_shadow_flags_a_runtime_that_uses_more_than_it_declares(
     monkeypatch.setattr(hc, "observed", lambda spec, cheap=False: 6000 if spec else None)
     res = hc.shadow(cfg, [lease("d1", "dev", 1000)])
     assert res["any_under_declared"] and res["runtimes"]["dev"]["verdict"].startswith("UNDER")
+
+
+def test_observation_commands_do_not_create_or_write_a_missing_ledger(tmp_path: Path) -> None:
+    missing = tmp_path / "nope" / "capacity"
+    with hc.Leases(missing, readonly=True) as ls:
+        assert ls.read() == [] and ls.tickets() == []
+    assert not missing.exists() and not missing.parent.exists()
+
+
+def test_readonly_ledger_never_rewrites_reaped_rows(tmp_path: Path) -> None:
+    (tmp_path / "leases.json").write_text(
+        json.dumps([{"id": "gone", "runtime": "ci", "mem_mib": 1, "pid": 2**22 + 12345, "pid_start": 1, "t": 0}])
+    )
+    before = (tmp_path / "leases.json").read_text()
+    with hc.Leases(tmp_path, readonly=True) as ls:
+        assert ls.read() == [] and ls.reaped == ["gone"]
+    assert (tmp_path / "leases.json").read_text() == before
+
+
+def test_a_mutating_command_fails_closed_with_one_line_when_the_ledger_directory_is_unusable(tmp_path: Path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    with pytest.raises(hc.LedgerError, match="not usable"):
+        hc.Leases(blocker / "capacity")
+
+
+# ---- S1 adapter mode: observe-only leases account for a runtime without ever governing it
+def test_observe_only_adapter_records_a_lease_even_when_it_would_be_refused() -> None:
+    cfg = v3()
+    ok, msg = hc.acquire(cfg, None, "dev", 70000, "devvm-big", pid=os.getpid(), observe=True)
+    assert ok and "would refuse" in msg
+    with hc.Leases() as ls:
+        rows = ls.read()
+    assert rows and rows[0]["id"] == "devvm-big" and rows[0]["observe_only"] is True
+
+
+def test_observe_only_leases_are_seen_by_ci_admission_so_ci_cannot_take_their_memory() -> None:
+    cfg = v3()
+    assert hc.acquire(cfg, None, "dev", 30000, "d1", pid=os.getpid(), observe=True)[0]
+    with hc.Leases() as ls:
+        ok, why = hc.fits(cfg, ls.read(), "ci", 30000, 0, "", ())
+    assert not ok, why
+
+
+def test_observe_only_never_queues_waits_or_blocks_on_capability_or_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = v3()
+    ok, msg = hc.acquire(cfg, None, "dev", 100, "x", wait_s=5, queue=True, require=("gpu",), observe=True)
+    assert ok
+    with hc.Leases() as ls:
+        assert ls.tickets() == []
+    blocker = tmp_path / "f"
+    blocker.write_text("x")
+    monkeypatch.setattr(hc, "LEASE_DIR", blocker / "cap")
+    ok, msg = hc.acquire(cfg, None, "dev", 100, "y", observe=True)
+    assert ok and "not recorded" in msg
+    with pytest.raises(hc.LedgerError):  # a governed (non-observer) request fails closed
+        hc.acquire(cfg, None, "ci", 100, "z")
+
+
+def test_an_observed_guest_that_crashes_is_reaped_and_its_nested_children_go_with_it() -> None:
+    cfg = v3()
+    assert hc.acquire(cfg, None, "dev", 6144, "guest", pid=2**22 + 777, observe=True, inner_mib=5000)[0]
+    # expired young-lease grace: age the row, then read
+    with hc.Leases() as ls:
+        rows = ls.read()
+        rows[0]["t"] = 0
+        rows.append({**rows[0], "id": "child", "parent": "guest", "mem_mib": 100, "t": 0})
+        ls.write(rows)
+    with hc.Leases() as ls:
+        assert ls.read() == [] and "guest" in ls.reaped

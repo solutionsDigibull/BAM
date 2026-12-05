@@ -1,5 +1,7 @@
 # Open defects found by the CI workstream (owner: BAM test owners, lane D2/D3; not fixed here)
 
+Forwarded 2026-12-05 as unassigned `[testing]` issues on `solutionsDigibull/BAM` (sanitized text, no infrastructure detail): **#1436** (item 1), **#1437** (item 2), **#1438** (item 3), **#1439** (item 4). No owner has accepted them yet (the CubeSandbox/hosted-BAM session does not own them and passed the question to the server owner). Item 4 note: `dev` has since raised the `rbac-idor` timeout to 45 minutes (#1404).
+
 Tracked as unresolved. None is worked around by retries, suppression or more RAM; the affected jobs stay on hosted runners.
 
 | # | Defect | Evidence | Effect | Needed from the owner |

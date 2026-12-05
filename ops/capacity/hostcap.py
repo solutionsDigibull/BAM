@@ -285,22 +285,34 @@ def alive(row: dict[str, Any]) -> bool:
 class Leases:
     """flock-guarded ledger: leases, waiting tickets, fair-queue clock. All mutation happens under the lock; every read reaps what is dead."""
 
-    def __init__(self, directory: Path | None = None) -> None:
+    def __init__(self, directory: Path | None = None, readonly: bool = False) -> None:
         directory = (
             directory or LEASE_DIR
         )  # looked up at call time so tests and HOSTCAP_LEASE_DIR can redirect it
-        directory.mkdir(parents=True, exist_ok=True)
+        self.readonly = readonly  # observation commands: never create, lock or rewrite anything
+        self.lock = None
+        self.reaped: list[str] = []
         self.path, self.qpath, self.mpath = (
             directory / "leases.json",
             directory / "queue.json",
             directory / "queue-meta.json",
         )
-        self.lock = open(
-            directory / "lock", "a+"
-        )  # noqa: SIM115 - held for the object's lifetime
-        self.reaped: list[str] = []
+        if readonly:
+            return  # a missing or unwritable ledger reads as empty (nothing is leased)
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            self.lock = open(
+                directory / "lock", "a+"
+            )  # noqa: SIM115 - held for the object's lifetime
+        except OSError as exc:
+            raise LedgerError(
+                f"ledger directory {directory} is not usable ({exc.strerror}); it is created by the installer "
+                "(tmpfiles: d /run/digibull/capacity 0775 root sbam-ci-ctl): refusing (fail closed)"
+            ) from exc
 
     def __enter__(self) -> "Leases":
+        if self.lock is None:
+            return self
         deadline = time.time() + LOCK_TIMEOUT_S
         while True:
             try:
@@ -314,7 +326,8 @@ class Leases:
                 time.sleep(0.05)
 
     def __exit__(self, *a: object) -> None:
-        fcntl.flock(self.lock, fcntl.LOCK_UN)
+        if self.lock is not None:
+            fcntl.flock(self.lock, fcntl.LOCK_UN)
 
     @staticmethod
     def _load(p: Path, default: Any) -> Any:
@@ -348,7 +361,8 @@ class Leases:
         live = [r for r in live if not r.get("parent") or r["parent"] in ids]
         if len(live) != len(rows):
             self.reaped += [r["id"] for r in rows if r not in live]
-            self.write(live)
+            if not self.readonly:
+                self.write(live)
         return list(live)
 
     def write(self, rows: list[dict[str, Any]]) -> None:
@@ -369,7 +383,8 @@ class Leases:
         live = [t for t in rows if ok(t)]
         if len(live) != len(rows):
             self.reaped += [f"ticket:{t['id']}" for t in rows if t not in live]
-            self.write_tickets(live)
+            if not self.readonly:
+                self.write_tickets(live)
         return live
 
     def write_tickets(self, rows: list[dict[str, Any]]) -> None:
@@ -657,7 +672,7 @@ def may_go(
     return True, "ok"
 
 
-def acquire(
+def _acquire(
     cfg: dict[str, Any],
     d: Leases | None,
     runtime: str,
@@ -675,9 +690,10 @@ def acquire(
     ticket: str = "",
     weight: float = 1.0,
     inner_mib: int = 0,
+    observe: bool = False,
 ) -> tuple[bool, str]:
     """Atomic check + reserve. wait_s > 0: block in the queue (ticket owned by this pid). queue=True: never block, the ticket persists (see module doc)."""
-    if require and not set(require) <= set(capabilities()):
+    if require and not observe and not set(require) <= set(capabilities()):
         return (
             False,
             f"node lacks capability {','.join(sorted(set(require) - set(capabilities())))}",
@@ -694,7 +710,7 @@ def acquire(
         with d or Leases() as ls:
             leases, tickets = ls.read(), ls.tickets()
             now = time.time()
-            queued = wait_s > 0 or queue
+            queued = (wait_s > 0 or queue) and not observe
             me: dict[str, Any] = {
                 "id": tid,
                 "runtime": runtime,
@@ -715,6 +731,8 @@ def acquire(
                 ok, why = may_go(cfg, leases, tickets, me, now)
             else:
                 ok, why = fits(cfg, leases, runtime, mem, cpus, parent, require)
+            if observe and not ok:  # observe-only adapter: record the reality, never refuse
+                why, ok = f"observe-only: a real admission would refuse ({why})", True
             if ok:
                 if queued:
                     m = ls.meta()
@@ -739,10 +757,13 @@ def acquire(
                     lease["parent"] = parent
                 if inner_mib:
                     lease["inner_mib"] = inner_mib
+                if observe:
+                    lease["observe_only"] = True
                 ls.write(
                     [lease0 for lease0 in leases if lease0["id"] != ident] + [lease]
                 )
-                return True, f"lease {ident} {mem} MiB {cpus} cpu for {runtime}"
+                note = f" [{why}]" if observe and why != "ok" else ""
+                return True, f"lease {ident} {mem} MiB {cpus} cpu for {runtime}{note}"
             if queued:
                 if wait_s > 0 and now - start >= wait_s:
                     ls.write_tickets([t for t in tickets if t["id"] != tid])
@@ -756,6 +777,18 @@ def acquire(
         if wait_s <= 0 or time.time() - start >= wait_s:
             return False, why
         time.sleep(poll_s)
+
+
+
+def acquire(*args: Any, observe: bool = False, **kw: Any) -> tuple[bool, str]:
+    """As _acquire. observe=True is the adapter mode for runtimes not yet governed (stage S1): the lease is recorded so everyone else's admission sees
+    it, but it is never refused, queued or delayed, and a broken ledger never blocks the workload (fail OPEN for observers, fail CLOSED for CI)."""
+    try:
+        return _acquire(*args, observe=observe, **kw)
+    except LedgerError as exc:
+        if observe:
+            return True, f"observe-only: not recorded, ledger unusable ({exc})"
+        raise
 
 
 # ---------------------------------------------------------------- reporting
@@ -818,7 +851,7 @@ def observed(spec: dict[str, Any] | None, cheap: bool = False) -> int | None:
 
 
 def report(cfg: dict[str, Any]) -> dict[str, Any]:
-    with Leases() as ls:
+    with Leases(readonly=True) as ls:
         leases, tk = ls.read(), ls.tickets()
     res, cpu, mi = reserved(cfg, leases), reserved_cpu(cfg, leases), meminfo()
     rows = {}
@@ -1032,6 +1065,7 @@ def _main(argv: list[str]) -> int:  # noqa: C901
     ap.add_argument("--execute", action="store_true")
     ap.add_argument("--strict", action="store_true")
     ap.add_argument("--queue", action="store_true")
+    ap.add_argument("--observe", action="store_true", help="adapter mode: record the lease, never refuse or wait (S1)")
     ap.add_argument("--out", default="")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--ci-job-mib", type=int, default=8192)
@@ -1055,7 +1089,7 @@ def _main(argv: list[str]) -> int:  # noqa: C901
             Path(a.out).write_text(text)
         return 0
     if a.cmd in ("leases", "queue", "reconcile"):
-        with Leases() as ls:
+        with Leases(readonly=a.cmd != "reconcile") as ls:
             rows, tk = ls.read(), ls.tickets()
             if a.cmd == "reconcile":
                 print(
@@ -1109,7 +1143,7 @@ def _main(argv: list[str]) -> int:  # noqa: C901
         return 0
     cfg = load(a.config)
     if a.cmd == "shadow":
-        with Leases() as ls:
+        with Leases(readonly=True) as ls:
             res = shadow(cfg, ls.read())
         print(json.dumps(res, indent=1))
         return 1 if (a.strict and res["any_under_declared"]) else 0
@@ -1154,7 +1188,7 @@ def _main(argv: list[str]) -> int:  # noqa: C901
     if not a.runtime or a.mem_mib is None:
         sys.exit("runtime and mem_mib required")
     if a.cmd == "fits":
-        with Leases() as ls:
+        with Leases(readonly=True) as ls:
             ok, why = fits(cfg, ls.read(), a.runtime, a.mem_mib, a.cpus, a.parent, req)
         print(why)
         return 0 if ok else (4 if why.startswith("node lacks") else 3)
@@ -1173,6 +1207,7 @@ def _main(argv: list[str]) -> int:  # noqa: C901
             parent=a.parent,
             require=req,
             weight=a.weight,
+            observe=a.observe,
         )
         if not ok:
             print(why, file=sys.stderr)
@@ -1180,8 +1215,12 @@ def _main(argv: list[str]) -> int:  # noqa: C901
         try:
             return subprocess.run(tail, check=False).returncode
         finally:
-            with Leases() as ls:
-                ls.write([r for r in ls.read() if r["id"] != ident])
+            try:
+                with Leases() as ls:
+                    ls.write([r for r in ls.read() if r["id"] != ident])
+            except LedgerError:
+                if not a.observe:
+                    raise  # an observer's exit code is the workload's; a governed run fails closed
     if not a.id:
         sys.exit("--id required")
     ok, why = acquire(
@@ -1201,6 +1240,7 @@ def _main(argv: list[str]) -> int:  # noqa: C901
         ticket=a.ticket,
         weight=a.weight,
         inner_mib=a.inner_mib,
+        observe=a.observe,
     )
     print(why)
     return 0 if ok else (4 if why.startswith("node lacks") else 3)

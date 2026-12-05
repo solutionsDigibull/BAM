@@ -16,7 +16,7 @@ The two personal commits are **still fetchable by SHA** after the branches were 
 Owner decision, if the layout detail is considered sensitive: ask GitHub Support to remove the dangling commits and cached views (sensitive-data removal request naming the two SHAs), and treat the layout detail as known (rename nothing that cannot be renamed; the host name and paths are not credentials). No credentials were exposed, so no rotation is needed for this push.
 
 ## Existing exposure that is not from this work
-`digibullserver1.<tailnet>.ts.net` and tailnet addresses are in public `main` (`ops/cubesandbox/cubesandbox.env.example`, `docs/runbooks/cubesandbox-local-host.md`, `shared-infra-relocation.md`, one evidence file). Remediation belongs to that workstream: replace with placeholders in a normal PR; a history rewrite or tailnet rename if the owner treats the name as sensitive; cached copies cannot be recalled.
+`digibullserver1.<tailnet>.ts.net` and tailnet addresses are in public `main` (`ops/cubesandbox/cubesandbox.env.example`, `shared-infra-relocation.md`, one evidence file). Remediation belongs to that workstream: replace with placeholders in a normal PR; a history rewrite or tailnet rename if the owner treats the name as sensitive; cached copies cannot be recalled.
 
 ## Rule going forward
 The company integration branch holds only CI-owned paths and **no raw evidence** (`docs/evidence` stays on the host, local commits only). Anything published is scanned for IP addresses, tailnet names, key patterns and `/home` paths first. No further pushes to personal repositories.

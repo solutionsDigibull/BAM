@@ -6,6 +6,13 @@
 * Emergency metrics (exact): memory pressure = `/proc/pressure/memory` **some avg10** (`psi_memory_some_avg10`): CI admission hold at `psi_max` 10 (ci) / 25 (others, `capacity.example.json`); emergency/reclaim trigger at `psi_critical` 40 or a waiting production request older than `reclaim_after_s` 120 s; worst-case production wait about 120 s + ~10 s to stop CI.
 * Interrupted CI jobs cannot be reported successful: the controller holds no write path to job results (its only POST is `generate-jitconfig`; grep of `ci_controller.py`), results come only from the runner inside the VM, and a VM that dies drops the runner connection, which GitHub records as a failed/cancelled job. Cleanup (VM, disk, runner registration, lease, ticket) is covered by acceptance gates `cancel`, `timeout`, crash reconcile and the unit tests; real-GitHub confirmation is part of the blocked canary.
 
+## Update 2026-12-05
+* **S0 is running (read-only):** transient unit `hostcap-shadow` (`ops/capacity/shadowwatch.sh`, 7-day cap, nice 19, root-owned snapshot in `/srv/data/ci/shadow/`) logs declared-vs-observed memory per runtime every 5 min to `/srv/data/ci/logs/hostcap-shadow.jsonl`. Declarations: `ops/capacity/capacity.shadow.json` (BAM static 9,900, Cube 9,216 with inner 7,168, dev VMs 11,800 borrowable, CI ceiling 10,240, host reserve 8,192; floors total 32.5 GiB, leaving about 21.8 GiB shared headroom of 62.5). First reading: all four runtimes `ok` (BAM 7.9 GiB, Cube 6.8, dev VMs 9.8 GiB, CI idle). Gate: a week of samples with no `UNDER-DECLARED`; stop with `sudo systemctl stop hostcap-shadow`.
+* **Observe-only adapter mode (`acquire|run --observe`)** for stage S1: records the lease so CI admission sees the memory, never refuses, queues or delays, and a broken ledger never blocks the workload (fail open for observers, fail closed for CI). Unit-tested (nested guest accounting, crash reaping, CI sees observed leases).
+* **Read-only commands** (`shadow`, `report`, `leases`, `queue`, `fits`) no longer create or write the ledger and work when it does not exist; mutating commands fail closed with one line.
+* **Peers:** CubeSandbox/hosted-BAM session confirms the Cube numbers (8 GiB guest + about 1 GiB overhead; 8 sandboxes, 4 reserved for BAM), has not checked BAM's figure, and will not adopt any adapter without the server owner. The dev-VM session was asked the same. No adapter exists in any production runtime.
+* Pending decisions for the server owner: who wires the S1 adapters and in which window; whether the installer should create `/run/digibull/capacity` (tmpfiles, 0775 root sbam-ci-ctl) before CI uses the governor (`CI_CAPACITY_CMD`).
+
 ## Stages
 | # | Stage | Change to production runtimes | Gate | Rollback |
 |---|---|---|---|---|
