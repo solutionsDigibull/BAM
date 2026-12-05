@@ -210,3 +210,91 @@ def test_id_t03_changed_verified_approval_mailbox_cannot_confirm() -> None:
     changed = replace(challenge.binding, approval_email="changed@example.test")
     result = verify(replace(challenge, binding=changed), approval_email="changed@example.test")
     assert result is not None and not result.accepted
+
+
+# --- A-07/A-08: key versions, rotation, abuse budgets -----------------------------------------
+
+
+def _keyring() -> object:
+    from sbam_api.identity.approval_otp import ApprovalKeyring
+
+    return ApprovalKeyring({1: b"a" * 32, 2: b"b" * 32}, active=1)
+
+
+def test_approval_keyring_rotation_keeps_pending_approvals_valid_and_retires_safely() -> None:
+    import uuid
+    from datetime import UTC, datetime
+
+    from pydantic import SecretStr
+    from sbam_api.identity import approval_otp as otp
+    from sbam_contracts.account_approval import ApprovalState, PrivilegedAccountIntent
+
+    ring, now = otp.ApprovalKeyring({1: b"a" * 32, 2: b"b" * 32}, active=1), datetime(
+        2026, 12, 5, 9, 0, tzinfo=UTC
+    )
+    operation = PrivilegedAccountIntent.model_construct(
+        purpose="account.create",
+        tenant_id=None,
+        target_email="t@example.test",
+        target_role="sbam-admin",
+        target_user_id=None,
+        project_ids=frozenset(),
+    )
+    sub, sid, email = "actor-1", "sid-1", "approver@example.test"
+    issued = otp.issue_versioned(ring, uuid.uuid4(), sub, sid, operation, now, approval_email=email)
+    assert issued.key_version == 1
+    rotated = otp.ApprovalKeyring(
+        {1: b"a" * 32, 2: b"b" * 32}, active=2
+    )  # step 1: 2 becomes active
+    code = issued.issued.code
+    decision = otp.verify_versioned(
+        rotated,
+        1,
+        issued.issued.binding,
+        issued.issued.digest,
+        otp.ApprovalDecision(),
+        actor_sub=sub,
+        actor_session_id=sid,
+        approval_email=email,
+        code=code,
+        now=now,
+    )
+    assert decision is not None and decision.state == ApprovalState.CONSUMED  # still valid
+    retired = rotated.retired(1)  # step 2: old key retired after TTL
+    assert (
+        otp.verify_versioned(
+            retired,
+            1,
+            issued.issued.binding,
+            issued.issued.digest,
+            otp.ApprovalDecision(),
+            actor_sub=sub,
+            actor_session_id=sid,
+            approval_email=email,
+            code=SecretStr("000000"),
+            now=now,
+        )
+        is None
+    )  # unknown version: concealed, nothing charged
+    with pytest.raises(ValueError):
+        rotated.retired(2)  # the active key can never be retired
+    with pytest.raises(ValueError):
+        otp.ApprovalKeyring({1: b"a" * 32, 2: b"a" * 32}, active=1)  # versions hold distinct keys
+
+
+def test_attempt_budget_blocks_spreading_guesses_across_intents_and_is_bounded() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sbam_api.identity.approval_otp import AttemptBudget
+
+    now = [datetime(2026, 12, 5, 9, 0, tzinfo=UTC)]
+    budget = AttemptBudget(5, timedelta(minutes=15), max_keys=3, clock=lambda: now[0])
+    for _ in range(5):
+        assert not budget.blocked("account:a")
+        budget.record_failure("account:a")
+    assert budget.blocked("account:a") and not budget.blocked("account:b")
+    now[0] += timedelta(minutes=16)
+    assert not budget.blocked("account:a")  # the window slides
+    for key in ("k1", "k2", "k3", "k4"):
+        budget.record_failure(key)
+    assert len(budget._failures) <= 3  # bounded memory under a flood of keys

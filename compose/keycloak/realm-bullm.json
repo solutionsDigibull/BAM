@@ -10,7 +10,7 @@
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
   "ssoSessionIdleTimeout": 1800,
-  "ssoSessionMaxLifespan": 36000,
+  "ssoSessionMaxLifespan": 43200,
   "eventsEnabled": true,
   "eventsExpiration": 2592000,
   "enabledEventTypes": [

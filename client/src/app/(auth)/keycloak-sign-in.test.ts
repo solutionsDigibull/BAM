@@ -38,14 +38,16 @@ describe("the Keycloak sign-in action refuses a blank username (#1109)", () => {
     ["admin", ""],
   ])("test_1109_t04_%s_portal_with_%j_goes_back_to_its_login", async (portal, username) => {
     await expect(keycloakSignIn(form({ portal, username }))).rejects.toThrow(
-      `NEXT_REDIRECT /login-${portal}?error=UsernameRequired`,
+      portal === "admin"
+        ? "NEXT_REDIRECT /login?workspace=admin&error=UsernameRequired"
+        : "NEXT_REDIRECT /login?error=UsernameRequired",
     );
     expect(signIn).not.toHaveBeenCalled();
   });
 
   test("test_1109_t04_a_missing_field_goes_back_too", async () => {
     await expect(keycloakSignIn(form({ portal: "fde" }))).rejects.toThrow(
-      "NEXT_REDIRECT /login-fde?error=UsernameRequired",
+      "NEXT_REDIRECT /login?error=UsernameRequired",
     );
     expect(signIn).not.toHaveBeenCalled();
   });
@@ -53,12 +55,10 @@ describe("the Keycloak sign-in action refuses a blank username (#1109)", () => {
   test("test_1109_t04_a_safe_callback_is_kept_an_unsafe_one_dropped", async () => {
     await expect(
       keycloakSignIn(form({ portal: "fde", username: "", callbackUrl: "/projects/x" })),
-    ).rejects.toThrow(
-      "NEXT_REDIRECT /login-fde?error=UsernameRequired&callbackUrl=%2Fprojects%2Fx",
-    );
+    ).rejects.toThrow("NEXT_REDIRECT /login?callbackUrl=%2Fprojects%2Fx&error=UsernameRequired");
     await expect(
       keycloakSignIn(form({ portal: "fde", username: "", callbackUrl: "https://evil.example/" })),
-    ).rejects.toThrow(/^NEXT_REDIRECT \/login-fde\?error=UsernameRequired$/);
+    ).rejects.toThrow(/^NEXT_REDIRECT \/login\?error=UsernameRequired$/);
   });
 
   test("test_1109_t03_a_username_still_goes_to_keycloak_as_the_hint", async () => {

@@ -13,6 +13,7 @@ import { buildCsp, newNonce } from "@/lib/csp";
 import { landing } from "@/lib/landing";
 import { isAdmin, isFde, isUuid } from "@/lib/roles";
 import { getSession } from "@/lib/session";
+import { loginUrl } from "@/lib/login-routing";
 
 // Where the browser uploads to in local development (the API returns the same URL, compose.yaml).
 const DEV_UPLOAD_URL = process.env.TUSD_PUBLIC_URL || "http://localhost:1080/files/";
@@ -33,7 +34,7 @@ async function route(req: NextRequest, nonce: string, csp: string) {
   if (pathname === "/") {
     // Same landing choice as app/page.tsx, but as a real 307 before the streamed render starts.
     const home = !session
-      ? "/login-fde"
+      ? loginUrl()
       : isAdmin(session.roles)
         ? landing("admin", session.roles)
         : landing("fde", session.roles);
@@ -41,9 +42,16 @@ async function route(req: NextRequest, nonce: string, csp: string) {
   }
   if (!session) {
     // Back to where the user was going after sign-in; actions.ts re-checks it (safeCallback).
-    const login = new URL(`/login-${portal}`, req.url);
-    login.searchParams.set("callbackUrl", resourceDestination(pathname, req.nextUrl.search));
-    return NextResponse.redirect(login);
+    // Neutral login (M8); the workspace is only the first Keycloak client to try.
+    return NextResponse.redirect(
+      new URL(
+        loginUrl({
+          workspace: portal,
+          callbackUrl: resourceDestination(pathname, req.nextUrl.search),
+        }),
+        req.url,
+      ),
+    );
   }
   if (!(portal === "admin" ? isAdmin : isFde)(session.roles)) {
     return NextResponse.rewrite(new URL(`/forbidden/${portal}`, req.url), {

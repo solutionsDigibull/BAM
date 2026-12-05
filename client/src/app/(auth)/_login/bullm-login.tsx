@@ -17,6 +17,7 @@ export { ROTATE_MS } from "./showcase";
  */
 export function BullmLogin({
   portal,
+  neutral = false,
   enabled,
   keycloak = false,
   error,
@@ -24,6 +25,8 @@ export function BullmLogin({
   callbackUrl,
 }: {
   portal: LoginPortal;
+  /** The single customer login (M8): no cross-link to "the other portal". */
+  neutral?: boolean;
   /** Development sign-in (SBAM_DEV_AUTH=1): the role buttons stay for local work without Keycloak. */
   enabled: boolean;
   keycloak?: boolean;
@@ -72,9 +75,11 @@ export function BullmLogin({
           <p className="login-note">
             Access is invite-only. Contact your administrator for an account.
           </p>
-          <p className="login-hint">
-            <a href={other.href}>{other.label}</a>
-          </p>
+          {!neutral && (
+            <p className="login-hint">
+              <a href={other.href}>{other.label}</a>
+            </p>
+          )}
         </section>
         <Showcase label={panel} />
       </div>

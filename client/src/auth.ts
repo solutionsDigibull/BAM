@@ -6,6 +6,7 @@ import NextAuth, { customFetch } from "next-auth";
 import Keycloak from "next-auth/providers/keycloak";
 
 import { landing, type Portal } from "@/lib/landing";
+import { loginUrl } from "@/lib/login-routing";
 import { isAdmin, isFde, parseRoles, type Role } from "@/lib/roles";
 import { pastMaxLifespan, SSO_IDLE_SECONDS } from "@/lib/session-lifetime";
 import { needsRefresh, refreshShared, type KeycloakTokens } from "@/lib/token-refresh";
@@ -60,7 +61,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       [customFetch]: keycloakFetch,
     }),
   ),
-  pages: { signIn: "/login-fde", error: "/login-fde" },
+  pages: { signIn: "/login", error: "/login" },
   // #795: idle as long as Keycloak's SSO session (lib/session-lifetime.ts), not Auth.js's 30 days.
   session: { strategy: "jwt", maxAge: SSO_IDLE_SECONDS },
   callbacks: {
@@ -69,8 +70,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const portal = portalOf(account?.provider);
       if (!portal) return false;
       const roles = rolesOf(account?.access_token);
-      if (roles.length === 0) return `/login-${portal}?error=NoRole`;
-      return CAN_ENTER[portal](roles) ? true : `/login-${portal}?error=WrongPortal`;
+      if (roles.length === 0) return loginUrl({ workspace: portal, error: "NoRole" });
+      if (CAN_ENTER[portal](roles)) return true;
+      // Server-authoritative resolution (M8): the verified roles belong to the other workspace, so
+      // continue the sign-in there instead of asking the user which portal they are.
+      const other: Portal = portal === "admin" ? "fde" : "admin";
+      return CAN_ENTER[other](roles)
+        ? `/login/continue?workspace=${other}`
+        : loginUrl({ workspace: portal, error: "WrongPortal" });
     },
     async jwt({ token, account }) {
       if (account) {

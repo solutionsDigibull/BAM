@@ -77,7 +77,7 @@ it.each([
   NaN,
   Infinity,
   Math.floor(Date.now() / 1000) + 300,
-  Math.floor(Date.now() / 1000) - 36000,
+  Math.floor(Date.now() / 1000) - 43200,
 ])("rejects missing/future/expired absolute anchors %s", async (signedInAt) => {
   vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/bullm");
   vi.stubEnv("AUTH_SECRET", "test-secret");

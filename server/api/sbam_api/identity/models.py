@@ -4,12 +4,22 @@ import uuid
 from datetime import datetime
 
 from sbam_contracts.identity import TenantStatus, UserStatus
-from sqlalchemy import JSON, DateTime, Index, Integer, String, UniqueConstraint, Uuid, func
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.core.ids import uuid7
-from sbam_api.db.base import Base, TenantOwned, scope_key, status_check, utcnow
+from sbam_api.db.base import Base, TenantOwned, status_check, utcnow
 
 
 class Tenant(Base):
@@ -45,8 +55,7 @@ class User(TenantOwned, Base):
     __tablename__ = "users"
     __table_args__ = (
         status_check(UserStatus),
-        UniqueConstraint("tenant_id", "id"),
-        scope_key(project=False),
+        UniqueConstraint("tenant_id", "id"),  # also the exact-scope key for tenant lineage
     )
 
     keycloak_sub: Mapped[str] = mapped_column(String(64), unique=True)
@@ -65,6 +74,10 @@ class User(TenantOwned, Base):
     idp_synced_roles: Mapped[list[str] | None] = mapped_column(
         ARRAY(String(40)).with_variant(JSON(), "sqlite")
     )
+    # Server-authoritative "logout everywhere" horizon (M6): no session whose authentication is
+    # older than this may be enrolled or continue. Set by logout-all, password/MFA reset,
+    # deactivation and role changes.
+    sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 Index(
@@ -96,3 +109,32 @@ from sbam_api.identity.approval_models import AccountApproval as AccountApproval
 from sbam_api.identity.provisioning_models import (  # noqa: E402
     ProvisioningOperation as ProvisioningOperation,
 )
+
+
+class UserSession(TenantOwned, Base):
+    """One enrolled browser/device session of a customer account (M6), keyed by issuer + `sid`.
+
+    The server decides expiry: idle and absolute limits snapshotted from the role policy at
+    enrollment; `last_activity_at` moves only on classified human activity; `revoked_at` is final.
+    """
+
+    __tablename__ = "user_sessions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "issuer", "keycloak_sid"),
+        Index("ix_user_sessions_subject", "tenant_id", "issuer", "subject"),
+        CheckConstraint("idle_seconds > 0 AND absolute_seconds >= idle_seconds", name="limits"),
+        CheckConstraint("role IN ('sbam-fde','sbam-admin','super-admin')", name="role_valid"),
+    )
+
+    issuer: Mapped[str] = mapped_column(String(2048))
+    subject: Mapped[str] = mapped_column(String(255))
+    keycloak_sid: Mapped[str] = mapped_column(String(64))
+    client_id: Mapped[str | None] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(20))
+    authenticated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_activity_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    step_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    idle_seconds: Mapped[int] = mapped_column(Integer)
+    absolute_seconds: Mapped[int] = mapped_column(Integer)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_reason: Mapped[str | None] = mapped_column(String(64))

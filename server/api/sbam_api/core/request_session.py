@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from sbam_api.db.tenant_guc import bind_tenant
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
 
 
 class RequestSession:
@@ -33,6 +34,20 @@ class RequestSession:
         self._session: Session | None = None
         self._tenant_id: uuid.UUID | None = None
         self._lock = threading.Lock()
+        self.purpose = PrincipalPurpose.READ
+
+    def require_purpose(self, purpose: PrincipalPurpose) -> None:
+        """Raise the request's database purpose (read -> command); never lowers it. A session
+        already open under a weaker purpose is rolled back and closed so the next use obtains one
+        on the stronger principal (objects loaded earlier are detached)."""
+        with self._lock:
+            if purpose is self.purpose or self.purpose is PrincipalPurpose.COMMAND:
+                return
+            self.purpose = purpose
+            session, self._session = self._session, None
+        if session is not None:
+            session.rollback()
+            session.close()
 
     def get(self, factory: sessionmaker[Session]) -> Session:
         with self._lock:
@@ -59,6 +74,21 @@ class RequestSession:
 
 
 _current: ContextVar[RequestSession | None] = ContextVar("request_session", default=None)
+
+
+def current_route() -> tuple[uuid.UUID | None, PrincipalPurpose]:
+    """The verified tenant and database purpose of the current request (none outside a request)."""
+    holder = _current.get()
+    if holder is None:
+        return None, PrincipalPurpose.COMMAND
+    return holder._tenant_id, holder.purpose
+
+
+def require_request_purpose(purpose: PrincipalPurpose) -> None:
+    """For code that must write during a safe-method request (the users mirror on first sight)."""
+    holder = _current.get()
+    if holder is not None:
+        holder.require_purpose(purpose)
 
 
 def bind_request_tenant(tenant_id: uuid.UUID) -> None:
@@ -90,6 +120,54 @@ def request_scoped(factory: sessionmaker[Session], *, settle: bool = True) -> It
             session.rollback()
 
 
+@contextmanager
+def auth_scoped(factory: sessionmaker[Session]) -> Iterator[Session]:
+    """The authentication phase of a request (user mirror, session lease, grants).
+
+    It must write (first-sight mirror, session enrollment/activity), so under routing it runs on
+    the tenant's COMMAND principal in its OWN short session, leaving the handler's session on the
+    route's own purpose (a GET stays on the READ principal). Without routing: the request session.
+    """
+    from sbam_api.db.routing import RoutedSessions
+
+    if not isinstance(factory, RoutedSessions):
+        with request_scoped(factory) as session:
+            yield session
+        return
+    tenant, _ = current_route()
+    if tenant is None:
+        raise PrincipalUnavailableError("authentication needs a verified tenant")
+    session = factory.for_tenant(tenant, PrincipalPurpose.COMMAND)
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@contextmanager
+def private_scoped(factory: sessionmaker[Session]) -> Iterator[Session]:
+    """Private actor stores (threads, notifications, connections) under fixed-LOGIN routing.
+
+    The PRIVATE principal is a different database identity from the request's domain principal, so
+    it never shares the request session: it gets its own session, closed (and its socket returned)
+    when the block ends. Without routing this is exactly the request's own session.
+    """
+    from sbam_api.db.routing import RoutedSessions
+
+    if not isinstance(factory, RoutedSessions):
+        with request_scoped(factory, settle=False) as session:
+            yield session
+        return
+    tenant, _ = current_route()
+    if tenant is None:
+        raise PrincipalUnavailableError("private database access requires a verified tenant")
+    session = factory.for_tenant(tenant, PrincipalPurpose.PRIVATE)
+    try:
+        yield session
+    finally:
+        session.close()
+
+
 class RequestSessionMiddleware:
     """Pure ASGI: opens the request's holder and closes its session when the request is over."""
 
@@ -101,6 +179,8 @@ class RequestSessionMiddleware:
             await self.app(scope, receive, send)
             return
         holder = RequestSession()
+        if scope.get("method", "GET") not in {"GET", "HEAD", "OPTIONS"}:
+            holder.purpose = PrincipalPurpose.COMMAND  # safe methods read; others may write
         token = _current.set(holder)
         try:
             await self.app(scope, receive, send)

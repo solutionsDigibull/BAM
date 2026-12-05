@@ -23,7 +23,11 @@ from sbam_api.core.auth import (
     Auth,
     Jwks,
     NoOrgs,
+    NoRevocations,
+    NoSessionGate,
     NoUserAdmin,
+    SessionGate,
+    SessionRevocations,
     TokenVerifier,
 )
 from sbam_api.core.auth_cache import AuthStateCache
@@ -50,8 +54,10 @@ from sbam_api.core.settings import (
 from sbam_api.core.telemetry import configure_telemetry
 from sbam_api.db.session import app_sessions
 from sbam_api.identity.keycloak_admin import KeycloakOrgs, KeycloakUsers
+from sbam_api.identity.repositories.session_leases import SessionEnforcer
 from sbam_api.identity.revocation import SqlSessionRevocations
 from sbam_api.identity.service import SqlUserDirectory
+from sbam_api.identity.session_gate import SqlSessionGate
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.registry.preflight import prerequisite_checks
 
@@ -107,17 +113,32 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         if secret
         else None
     )
+    enforcing = settings.session_enforcement == "on" or (
+        settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
+    )
+    enforcer = SessionEnforcer(str(settings.keycloak_issuer)) if enforcing else None
+    app.state.session_enforcer = enforcer
+    gate: SessionGate = (
+        SqlSessionGate(lambda: app_sessions(app.state), enforcer) if enforcer else NoSessionGate()
+    )
+    # With session leases the legacy sid denylist (a platform table) is not consulted: leases carry
+    # revocation per tenant and fixed-LOGIN tenant principals have no access to the denylist.
+    revocations: SessionRevocations = (
+        NoRevocations() if enforcer else SqlSessionRevocations(lambda: app_sessions(app.state))
+    )
     return Auth(
         TokenVerifier(
             str(settings.keycloak_issuer),
             settings.keycloak_audience,
             Jwks(jwks_url(settings)),
             api_clients(settings),
+            require_azp=settings.keycloak_require_azp or deployed_env(settings.sbam_env),
         ),
         audit=audit,
         directory=SqlUserDirectory(lambda: app_sessions(app.state), audit),
         memberships=SqlMemberships(lambda: app_sessions(app.state)),
-        revocations=SqlSessionRevocations(lambda: app_sessions(app.state)),
+        revocations=revocations,
+        sessions=gate,
         orgs=KeycloakOrgs(*kc) if kc else NoOrgs(),
         users=KeycloakUsers(*kc) if kc else NoUserAdmin(),
         state_cache=AuthStateCache(settings.auth_state_cache_seconds),
@@ -153,6 +174,7 @@ def create_app(
                 settings.rate_limit_writes_per_minute,
                 settings.rate_limit_llm_per_minute,
                 lambda: app_sessions(app.state),
+                replicas=settings.sbam_api_replicas,
             )
             if settings.sbam_api_replicas > 1
             else None

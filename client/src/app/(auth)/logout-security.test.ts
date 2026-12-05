@@ -28,7 +28,7 @@ afterEach(() => {
 describe("logout local clearance", () => {
   it("clears Auth.js even when the IdP token is absent", async () => {
     mocks.hint.mockResolvedValue({});
-    await expect(signOut()).rejects.toThrow("REDIRECT /login-fde");
+    await expect(signOut()).rejects.toThrow("REDIRECT /login");
     expect(mocks.clear).toHaveBeenCalledWith({ redirect: false });
     expect(mocks.revoke).toHaveBeenCalledWith(undefined, expect.any(String));
   });

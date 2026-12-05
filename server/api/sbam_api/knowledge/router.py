@@ -47,7 +47,7 @@ from sbam_api.knowledge.service import request_cancel, start_rebuild
 from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.router import backend
-from sbam_api.storage.signing import signed_url
+from sbam_api.storage.signing import link_holder, signed_url
 from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["knowledge"])
@@ -214,6 +214,7 @@ def okf_bundle(
         key,
         ctx,
         OKF_URL_TTL,
+        holder=link_holder(user.user_id, user.session_id),
         filename=f"okf-bundle-v{row.version}-{project_id.hex[:8]}.zip",
         content_type="application/zip",
     )

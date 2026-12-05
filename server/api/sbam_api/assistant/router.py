@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from sbam_api.assistant import service
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import etag
-from sbam_api.core.request_session import request_scoped
+from sbam_api.core.request_session import private_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 
@@ -26,7 +26,7 @@ FdeProject = Annotated[uuid.UUID, Depends(active_project)]  # assigned FDE; arch
 
 
 def db(request: Request) -> Iterator[Session]:
-    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+    with private_scoped(app_sessions(request.app.state)) as session:
         yield session
 
 
