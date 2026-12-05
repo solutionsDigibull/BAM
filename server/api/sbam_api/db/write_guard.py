@@ -13,7 +13,7 @@ up front: a SHARE->UPDATE upgrade deadlocks), so concurrent writers do not seria
 each other, but any authority change (revoke, logout-all, deactivate, role/membership change,
 tenant suspension: all `UPDATE`s of those rows) queues behind in-flight writers and is
 linearized strictly before or after them: a write is authorized by authority that is *still
-held to the commit*, never by a historical ALLOW. Writers that update tenant/user rows themselves take `FOR UPDATE` in the same order.
+held to the commit*, never by a historical ALLOW.
 
 The guard is acquired lazily, immediately before a session's first INSERT/UPDATE/DELETE, and every
 guarded fact is re-read UNDER the lock (stale reads cannot authorize). A request session flagged
