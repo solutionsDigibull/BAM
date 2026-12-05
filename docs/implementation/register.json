@@ -1,0 +1,143 @@
+{
+ "updated": "2026-12-05",
+ "authoritative_branch": "claude/integration-local",
+ "worktree": "/home/Fool/bam-work/integration",
+ "base": {
+  "checkpoint": "753b9446",
+  "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
+ },
+ "migration_chain_head": "0092_user_sessions",
+ "migration_chain": [
+  "0083_project_member_scope",
+  "0084_project_tenant_root",
+  "0085_customer_session_authority",
+  "0086_object_source_scope",
+  "0087_metering_ingress",
+  "0088_price_catalog",
+  "0089_actual_expenses",
+  "0090_scope_lineage_not_valid",
+  "0091_scope_lineage_validate",
+  "0092_user_sessions"
+ ],
+ "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.",
+ "decisions": [
+  {
+   "id": "OWN-1",
+   "date": "2026-12-05",
+   "text": "User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence."
+  },
+  {
+   "id": "ARCH-1",
+   "text": "Co-located PostgreSQL authority, fixed LOGIN tenant isolation, restrictive RLS, joined auth+business transactions, deferral of dedicated DB-cell placement (chain 0084_tenant_placements and tenancy/sessions.py excluded), unified customer /login, separate restricted internal Super-admin auth."
+  },
+  {
+   "id": "LIM-1",
+   "text": "No purge, production activation, destructive migration, push/PR, live DB. Original worktrees untouched."
+  }
+ ],
+ "statuses": [
+  "planned",
+  "code_written",
+  "integrated",
+  "runtime_exercised",
+  "security_enforced",
+  "independently_tested",
+  "accepted",
+  "blocked"
+ ],
+ "milestones": {
+  "M1": {
+   "title": "Integration and repository checks",
+   "status": "accepted_partial",
+   "notes": "one branch/one head; ruff/black/mypy/contracts green; unit+api+contract+temporal+security run on pre-M2 commit 4f7abc51: 13611 passed, 48 errors (fixed since), full rerun pending; PG sweep 324 passed/0 failed on that commit"
+  },
+  "M2": {
+   "title": "Tenant/project integrity + D07 completion",
+   "status": "runtime_exercised",
+   "notes": "composite tenant/project FKs for all 39 project tables + 44 parent refs; 0090 NOT VALID, 0091 validate; PG tests incl. refusal w/o repair; documented exceptions (audit_log, approvals, provisioning). Scalar FK removal deferred"
+  },
+  "M3": {
+   "title": "Runtime fixed-login routing",
+   "status": "security_enforced",
+   "notes": "principal-keyed bounded pools, shared budget, rotation fencing, lifecycle termination; RoutingMode off|shadow|on; ON verified through real app requests on restricted LOGINs"
+  },
+  "M4": {
+   "title": "Privilege exposure and RLS rollout",
+   "status": "runtime_exercised",
+   "notes": "reviewed exposure specs per table+purpose, barriers (ENABLE+FORCE) installed, sbam_app stripped in disposable env; NOT done: replacing legacy 0079 GUC policy / removing tenant_guc (still present, off in ON mode), private-store routing for workers"
+  },
+  "M5": {
+   "title": "Joined commands + all-writer lock retrofit",
+   "status": "code_written",
+   "notes": "session lease lock protocol proven with two real connections (revoke-first, admit-first, no deadlock). NOT done: joined-command retrofit of ~40 domain writers; tenant/project lock-order tests"
+  },
+  "M6": {
+   "title": "Session enforcement + account lifecycle",
+   "status": "runtime_exercised",
+   "notes": "server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel"
+  },
+  "M7": {
+   "title": "Private-object gateway + derived-data isolation",
+   "status": "runtime_exercised",
+   "notes": "links bound to issuing account+session, session required, client proxies attach token. NOT done: derived-data lineage/deletion generation, private-owner object checks"
+  },
+  "M8": {
+   "title": "Unified authentication UI",
+   "status": "code_written",
+   "notes": "neutral /login, legacy redirects, auto workspace continue; unit tested. NOT done: real browser journeys, workspace picker for multi-tenant, expiry warning UI"
+  },
+  "M9": {
+   "title": "D08-D12",
+   "status": "planned"
+  },
+  "M10": {
+   "title": "Expense, metering, pricing, finance roles",
+   "status": "planned"
+  },
+  "M11": {
+   "title": "Hardening, performance, integrated acceptance",
+   "status": "planned"
+  }
+ },
+ "commits": [],
+ "tests": [
+  {
+   "commit": "integration 4f7abc51",
+   "run": "server unit+api+contract+temporal+security",
+   "result": "13611 passed, 211 skipped, 48 errors (test fixture FK, fixed in later commit)"
+  },
+  {
+   "commit": "integration 4f7abc51",
+   "run": "actual-PG sweep",
+   "result": "324 passed, 0 failed, 413 skipped (compose-stack/non-owned fixtures)"
+  },
+  {
+   "commit": "m2 dde1ab5c",
+   "run": "client vitest/lint/format/typecheck Node 22",
+   "result": "1245 passed, lint 0 errors"
+  }
+ ],
+ "defects": {
+  "A-01": "fixed",
+  "A-03": "fixed-in-merge",
+  "A-11": "fixed (renumbered, placement dropped)",
+  "A-02": "partly (routing ON proven; legacy default still off)",
+  "A-09": "fixed (documented exceptions)",
+  "A-10": "open",
+  "A-04": "fixed (gateway)",
+  "A-05": "fixed (server enforcement)",
+  "A-06": "code_written",
+  "A-12": "partly",
+  "A-13": "open",
+  "A-14": "fixed",
+  "A-16": "open",
+  "A-17": "fixed",
+  "A-18": "fixed",
+  "A-19": "fixed (D07 committed)",
+  "A-20": "node22 at /home/Fool/bam-hosting-tools/node22",
+  "A-07": "fixed",
+  "A-08": "fixed (budget primitive; not yet wired into callers)",
+  "A-21": "open",
+  "A-22": "open"
+ }
+}

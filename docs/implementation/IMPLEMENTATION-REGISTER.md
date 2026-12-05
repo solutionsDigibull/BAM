@@ -1,0 +1,58 @@
+# IMPLEMENTATION-REGISTER (generated from register.json — edit the JSON)
+
+Updated 2026-12-05 · branch `claude/integration-local` · head migration `0092_user_sessions`
+
+## Decisions
+- **OWN-1** User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence.
+- **ARCH-1** Co-located PostgreSQL authority, fixed LOGIN tenant isolation, restrictive RLS, joined auth+business transactions, deferral of dedicated DB-cell placement (chain 0084_tenant_placements and tenancy/sessions.py excluded), unified customer /login, separate restricted internal Super-admin auth.
+- **LIM-1** No purge, production activation, destructive migration, push/PR, live DB. Original worktrees untouched.
+
+## Upstream note
+upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.
+
+## Milestones
+| ID | Title | Status | Notes |
+|---|---|---|---|
+| M1 | Integration and repository checks | accepted_partial | one branch/one head; ruff/black/mypy/contracts green; unit+api+contract+temporal+security run on pre-M2 commit 4f7abc51: 13611 passed, 48 errors (fixed since), full rerun pending; PG sweep 324 passed/0 failed on that commit |
+| M2 | Tenant/project integrity + D07 completion | runtime_exercised | composite tenant/project FKs for all 39 project tables + 44 parent refs; 0090 NOT VALID, 0091 validate; PG tests incl. refusal w/o repair; documented exceptions (audit_log, approvals, provisioning). Scalar FK removal deferred |
+| M3 | Runtime fixed-login routing | security_enforced | principal-keyed bounded pools, shared budget, rotation fencing, lifecycle termination; RoutingMode off|shadow|on; ON verified through real app requests on restricted LOGINs |
+| M4 | Privilege exposure and RLS rollout | runtime_exercised | reviewed exposure specs per table+purpose, barriers (ENABLE+FORCE) installed, sbam_app stripped in disposable env; NOT done: replacing legacy 0079 GUC policy / removing tenant_guc (still present, off in ON mode), private-store routing for workers |
+| M5 | Joined commands + all-writer lock retrofit | code_written | session lease lock protocol proven with two real connections (revoke-first, admit-first, no deadlock). NOT done: joined-command retrofit of ~40 domain writers; tenant/project lock-order tests |
+| M6 | Session enforcement + account lifecycle | runtime_exercised | server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel |
+| M7 | Private-object gateway + derived-data isolation | runtime_exercised | links bound to issuing account+session, session required, client proxies attach token. NOT done: derived-data lineage/deletion generation, private-owner object checks |
+| M8 | Unified authentication UI | code_written | neutral /login, legacy redirects, auto workspace continue; unit tested. NOT done: real browser journeys, workspace picker for multi-tenant, expiry warning UI |
+| M9 | D08-D12 | planned |  |
+| M10 | Expense, metering, pricing, finance roles | planned |  |
+| M11 | Hardening, performance, integrated acceptance | planned |  |
+
+## Commits
+
+## Tests (never combine totals from different commits)
+| Commit | Run | Result |
+|---|---|---|
+| `integration 4f7abc51` | server unit+api+contract+temporal+security | 13611 passed, 211 skipped, 48 errors (test fixture FK, fixed in later commit) |
+| `integration 4f7abc51` | actual-PG sweep | 324 passed, 0 failed, 413 skipped (compose-stack/non-owned fixtures) |
+| `m2 dde1ab5c` | client vitest/lint/format/typecheck Node 22 | 1245 passed, lint 0 errors |
+
+## Defects
+- A-01: fixed
+- A-03: fixed-in-merge
+- A-11: fixed (renumbered, placement dropped)
+- A-02: partly (routing ON proven; legacy default still off)
+- A-09: fixed (documented exceptions)
+- A-10: open
+- A-04: fixed (gateway)
+- A-05: fixed (server enforcement)
+- A-06: code_written
+- A-12: partly
+- A-13: open
+- A-14: fixed
+- A-16: open
+- A-17: fixed
+- A-18: fixed
+- A-19: fixed (D07 committed)
+- A-20: node22 at /home/Fool/bam-hosting-tools/node22
+- A-07: fixed
+- A-08: fixed (budget primitive; not yet wired into callers)
+- A-21: open
+- A-22: open
