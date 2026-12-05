@@ -246,3 +246,19 @@ def test_inbox_pg07_busy_parent_refuses_atomically(db: str) -> None:
         assert conn.execute(
             "SELECT to_regclass('sbam.consumer_receipts'),version_num FROM sbam.alembic_version"
         ).fetchone() == (None, BEFORE)
+
+
+def test_inbox_pg08_outer_business_rollback_removes_inbox_but_keeps_security_root(
+    ready: Engine,
+) -> None:
+    with Session(ready) as session, session.begin():
+        with pytest.raises(ValueError, match="late denial"), session.begin_nested():
+            ConsumerInbox(session).consume(FACT, effect)
+            raise ValueError("late denial")
+        assert session.scalar(text("SELECT count(*) FROM sbam.consumer_receipts")) == 0
+        assert session.scalar(text("SELECT count(*) FROM sbam.inbox_probe")) == 0
+        # Stand-in for the outer coordinator's committed security-only audit/journal.
+        session.execute(text("INSERT INTO sbam.inbox_probe DEFAULT VALUES"))
+    with ready.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM sbam.consumer_receipts")) == 0
+        assert conn.scalar(text("SELECT count(*) FROM sbam.inbox_probe")) == 1

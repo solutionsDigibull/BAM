@@ -170,14 +170,11 @@ def test_inbox_t07_callback_commit_refused_before_publication_and_listener_remov
     assert counts(db) == (1, 0, 1)
 
 
-def test_inbox_t08_no_root_nested_root_or_dirty_state_refused(db: Engine) -> None:
+def test_inbox_t08_no_root_or_dirty_state_refused(db: Engine) -> None:
     with Session(db) as session:
         with pytest.raises(InboxError, match="caller-owned"):
             ConsumerInbox(session).consume(DELIVERY, effect)
         with session.begin():
-            with session.begin_nested():
-                with pytest.raises(InboxError, match="caller-owned"):
-                    ConsumerInbox(session).consume(DELIVERY, effect)
             session.add(
                 Tenant(id=uuid.UUID(int=99), name="unflushed", status="ACTIVE", row_version=1)
             )
@@ -232,3 +229,39 @@ def test_inbox_t12_migration_is_single_allocated_head_and_metadata_has_tenant_ro
         assert [(fk.target_fullname, fk.ondelete) for fk in tenant.foreign_keys] == [
             ("tenants.id", "RESTRICT")
         ]
+
+
+def test_inbox_t13_joined_business_savepoint_can_roll_back_receipt_with_effect(db: Engine) -> None:
+    with Session(db) as session, session.begin():
+        # Mirrors the real joined executor's root ownership guard. Savepoint release
+        # is legitimate; callback Session.commit still must never commit the root.
+        def joined_guard(current: Session) -> None:
+            if not current.in_nested_transaction():
+                raise InboxError("joined executor owns root commit")
+
+        event.listen(session, "before_commit", joined_guard)
+        try:
+            with pytest.raises(ValueError, match="late denial"), session.begin_nested():
+                ConsumerInbox(session).consume(DELIVERY, effect)
+                raise ValueError("late denial")
+            assert session.scalar(select(func.count()).select_from(ConsumerReceipt)) == 0
+            assert session.scalar(text("SELECT COUNT(*) FROM effects")) == 0
+            # The outer root remains available for committed security-only denial.
+            session.execute(text("INSERT INTO effects(value) VALUES ('security-only')"))
+        finally:
+            event.remove(session, "before_commit", joined_guard)
+    assert counts(db) == (0, 0, 1)
+
+
+def test_inbox_t14_callback_cannot_release_owned_savepoint(db: Engine) -> None:
+    def escaped(session: Session) -> str:
+        effect(session)
+        savepoint = session.get_nested_transaction()
+        assert savepoint is not None
+        savepoint.commit()
+        return EFFECT
+
+    with Session(db) as session, session.begin():
+        with pytest.raises(InboxError, match="cannot own"):
+            ConsumerInbox(session).consume(DELIVERY, escaped)
+    assert counts(db) == (0, 0, 0)

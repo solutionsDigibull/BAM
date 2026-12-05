@@ -83,14 +83,19 @@ class ConsumerInbox:
         """
         session = self.session
         root = session.get_transaction()
-        if root is None or not root.is_active or session.in_nested_transaction():
-            raise InboxError("active nonnested caller-owned root transaction required")
+        parent_savepoint = session.get_nested_transaction()
+        if (
+            root is None
+            or not root.is_active
+            or (parent_savepoint is not None and not parent_savepoint.is_active)
+        ):
+            raise InboxError("active caller-owned root transaction required")
         if session.new or session.dirty or session.deleted:
             raise InboxError("flush staged caller state before inbox savepoint")
         connection = session.connection()
         physical_root = connection.get_transaction()
         identity = delivery.source.digest()
-        with session.begin_nested():
+        with session.begin_nested() as owned_savepoint:
             created = self._insert(
                 ConsumerReceipt,
                 {
@@ -149,6 +154,9 @@ class ConsumerInbox:
                 if (
                     session.get_transaction() is not root
                     or not root.is_active
+                    or session.get_nested_transaction() is not owned_savepoint
+                    or not owned_savepoint.is_active
+                    or owned_savepoint.parent is not (parent_savepoint or root)
                     or connection.get_transaction() is not physical_root
                     or physical_root is None
                     or not physical_root.is_active
