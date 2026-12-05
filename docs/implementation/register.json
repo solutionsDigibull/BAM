@@ -130,7 +130,7 @@
   "M3": {
    "title": "Runtime fixed-login routing",
    "status": "security_enforced",
-   "notes": "principal-keyed bounded pools, shared budget, rotation fencing, lifecycle termination; RoutingMode off|shadow|on; ON verified through real app requests on restricted LOGINs"
+   "notes": "principal-keyed bounded pools, shared budget, rotation fencing, lifecycle termination; RoutingMode off|shadow|on; ON verified through real app requests on restricted LOGINs | REMAINING: 9 platform jobs use platform_scope (GUC bypass): idp_sync, notification outbox, connections rekey, derived/upload/llm sweeps, keycloak events import. They need per-tenant iteration on each tenant JOB principal or a reviewed platform-job SQL surface (a BYPASSRLS universal role is forbidden); legacy 0079 GUC policy + tenant_guc.py can only be removed after that (needs a migration number from the 0097 range, 0096 is 9adc59)."
   },
   "M4": {
    "title": "Privilege exposure and RLS rollout",
@@ -154,8 +154,8 @@
   },
   "M8": {
    "title": "Unified authentication UI",
-   "status": "code_written",
-   "notes": "neutral /login, legacy redirects, auto workspace continue; unit tested. NOT done: real browser journeys, workspace picker for multi-tenant, expiry warning UI"
+   "status": "runtime_exercised_partial",
+   "notes": "neutral /login + legacy redirects + auto workspace continue + server-authoritative session-expiry warning with explicit Continue (reads never extend), 1253 client tests. NOT done: multi-tenant workspace picker (needs backend: a token with >1 tenant claim currently resolves to NO tenant; server-side membership listing + switch endpoint required), real browser/Keycloak journeys, invitation/recovery journeys, a11y audit"
   },
   "M9": {
    "title": "D08-D12",
