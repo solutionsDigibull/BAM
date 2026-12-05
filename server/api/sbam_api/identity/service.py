@@ -47,7 +47,11 @@ from sbam_api.core.conventions import (
 )
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
-from sbam_api.core.request_session import auth_scoped
+from sbam_api.core.request_session import (
+    auth_scoped,
+    request_guard_exclusive,
+    request_guard_users,
+)
 from sbam_api.identity import repository
 from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.keycloak_admin import user_exists
@@ -235,6 +239,10 @@ def update_user(
     session lease of the user in the SAME transaction as the change (M6): a demotion,
     deactivation or role change never leaves an old session able to act."""
     repo = UserRepository(session, actor.context())
+    # Lock protocol (M5): this writer changes the tenant-serialized target user, so it declares it
+    # before the first lock; the guard then takes Tenant -> ... -> target user in approved order.
+    request_guard_users(user_id)
+    request_guard_exclusive("tenant", "users")
     repository.lock_tenant(session, repo.ctx.tenant_id)
     row = repo.get(user_id)
     if row is None:

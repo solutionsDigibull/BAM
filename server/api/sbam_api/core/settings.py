@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     # Server-authoritative customer session enforcement (M6): idle/absolute limits per role, human
     # activity only, logout-everywhere. `auto` = on whenever SBAM_ENV is a deployed environment.
     session_enforcement: Literal["auto", "on", "off"] = "auto"
+    # Ordered authority locks around every tenant write (M5). `auto` = on when deployed or when
+    # fixed-LOGIN routing is on; a write without an acquired authority is refused when armed.
+    write_guard: Literal["auto", "on", "off"] = "auto"
     # Authorized-client enforcement: a token whose `azp` is absent is refused when the client
     # allowlist is active. Only an explicit dev-environment opt-out disables it.
     keycloak_require_azp: bool = True

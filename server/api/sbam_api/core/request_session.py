@@ -24,6 +24,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from sbam_api.db.tenant_guc import bind_tenant
+from sbam_api.db.write_guard import WriteAuthority
+from sbam_api.db.write_guard import install as install_guard
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
 
 
@@ -35,6 +37,9 @@ class RequestSession:
         self._tenant_id: uuid.UUID | None = None
         self._lock = threading.Lock()
         self.purpose = PrincipalPurpose.READ
+        self.guard_enabled = False  # set by the middleware for writing requests when configured
+        self.authority: WriteAuthority | None = None
+        self.armed = False
 
     def require_purpose(self, purpose: PrincipalPurpose) -> None:
         """Raise the request's database purpose (read -> command); never lowers it. A session
@@ -55,7 +60,29 @@ class RequestSession:
                 self._session = factory()
                 if self._tenant_id is not None:
                     bind_tenant(self._session, self._tenant_id)
+                if self.guard_enabled:
+                    install_guard(self._session, lambda: self.authority, lambda: self.armed)
             return self._session
+
+    def arm(self, authority: WriteAuthority) -> None:
+        """The authentication phase is over: from now on a write needs this authority (M5)."""
+        with self._lock:
+            self.authority, self.armed = authority, True
+
+    def set_project(self, project_id: uuid.UUID) -> None:
+        with self._lock:
+            if self.authority is not None:
+                self.authority.project_id = project_id
+
+    def add_exclusive(self, *kinds: str) -> None:
+        with self._lock:
+            if self.authority is not None:
+                self.authority.exclusive = self.authority.exclusive | frozenset(kinds)
+
+    def add_users(self, *user_ids: uuid.UUID) -> None:
+        with self._lock:
+            if self.authority is not None:
+                self.authority.other_users = (*self.authority.other_users, *user_ids)
 
     def bind_tenant(self, tenant_id: uuid.UUID) -> None:
         """The verified tenant of this request (#440): on the session now, or when it is created.
@@ -82,6 +109,33 @@ def current_route() -> tuple[uuid.UUID | None, PrincipalPurpose]:
     if holder is None:
         return None, PrincipalPurpose.COMMAND
     return holder._tenant_id, holder.purpose
+
+
+def arm_request_guard(authority: WriteAuthority) -> None:
+    holder = _current.get()
+    if holder is not None and holder.guard_enabled:
+        holder.arm(authority)
+
+
+def request_guard_project(project_id: uuid.UUID) -> None:
+    holder = _current.get()
+    if holder is not None:
+        holder.set_project(project_id)
+
+
+def request_guard_exclusive(*kinds: str) -> None:
+    """Declare rows the write will itself change (tenant, actor, project, users): locked FOR NO KEY
+    UPDATE in protocol order instead of FOR SHARE (no lock upgrade, no deadlock)."""
+    holder = _current.get()
+    if holder is not None:
+        holder.add_exclusive(*kinds)
+
+
+def request_guard_users(*user_ids: uuid.UUID) -> None:
+    """Declare the other users a write will touch (locked in sorted order, R5)."""
+    holder = _current.get()
+    if holder is not None:
+        holder.add_users(*user_ids)
 
 
 def require_request_purpose(purpose: PrincipalPurpose) -> None:
@@ -168,6 +222,18 @@ def private_scoped(factory: sessionmaker[Session]) -> Iterator[Session]:
         session.close()
 
 
+def _guard_on(app: object) -> bool:
+    settings = getattr(getattr(app, "state", None), "settings", None)
+    if settings is None:
+        return False
+    mode = getattr(settings, "write_guard", "off")
+    if mode == "auto":
+        from sbam_api.core.settings import deployed_env
+
+        return deployed_env(settings.sbam_env) or getattr(settings, "db_routing", "off") != "off"
+    return mode == "on"
+
+
 class RequestSessionMiddleware:
     """Pure ASGI: opens the request's holder and closes its session when the request is over."""
 
@@ -181,6 +247,7 @@ class RequestSessionMiddleware:
         holder = RequestSession()
         if scope.get("method", "GET") not in {"GET", "HEAD", "OPTIONS"}:
             holder.purpose = PrincipalPurpose.COMMAND  # safe methods read; others may write
+            holder.guard_enabled = bool(scope.get("app") and _guard_on(scope["app"]))
         token = _current.set(holder)
         try:
             await self.app(scope, receive, send)

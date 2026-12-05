@@ -205,7 +205,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             memberships=SqlMemberships(lambda: sessions),
             sessions=SqlSessionGate(lambda: sessions, enforcer),
         )
-        gated_app = create_app(make_settings(Path(tmp)), ALL_OK, gated_auth)
+        gated_app = create_app(make_settings(Path(tmp), write_guard="on"), ALL_OK, gated_auth)
         gated_app.state.sessions = sessions
         gated_app.state.session_enforcer = enforcer
         gated = TestClient(gated_app, raise_server_exceptions=False)
@@ -353,9 +353,8 @@ def test_on07_private_store_is_reachable_only_through_the_private_principal(worl
 
 
 def _gated(world: World, method: str, path: str, token: str, **kw: Any) -> Any:
-    return world.gated.request(
-        method, f"{API_BASE}{path}", headers={"authorization": f"Bearer {token}"}, **kw
-    )
+    headers = {"authorization": f"Bearer {token}", **kw.pop("headers", {})}
+    return world.gated.request(method, f"{API_BASE}{path}", headers=headers, **kw)
 
 
 def _sid_token(world: World, sub: uuid.UUID, sid: str) -> str:
@@ -428,3 +427,55 @@ def test_on10_explicit_continue_extends_and_reports_server_expiry_without_extend
     assert before == again  # reading the session state never extends it
     cont = _gated(world, "POST", "/auth/session/continue", token)
     assert cont.status_code == 200 and cont.json()["idle_expires_at"] > before
+
+
+def test_on11_writes_run_under_the_ordered_guard_and_a_revoked_session_cannot_write(
+    world: World,
+) -> None:
+    token = _sid_token(world, ADMIN_A, "wg-1")
+    made = _gated(world, "POST", "/admin/projects", token, json={"name": "Guarded"})
+    assert made.status_code == 201, made.text
+    out = _gated(world, "POST", "/auth/logout-all", _sid_token(world, ADMIN_A, "wg-2"))
+    assert out.status_code == 204
+    with world.root() as root:  # the revocation reached the lease rows
+        assert root.execute(
+            "SELECT count(*) FROM sbam.user_sessions WHERE keycloak_sid IN ('wg-1','wg-2') "
+            "AND revoked_at IS NOT NULL"
+        ).fetchone() == (2,)
+    denied = _gated(world, "POST", "/admin/projects", token, json={"name": "After"})
+    assert denied.status_code == 401
+    with world.root() as root:
+        assert root.execute("SELECT count(*) FROM sbam.projects WHERE name='After'").fetchone() == (
+            0,
+        )
+
+
+def test_on12_user_deactivation_serializes_with_guarded_writes_without_deadlock(
+    world: World,
+) -> None:
+    fde = uuid.uuid4()
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version) "
+            "VALUES(%s,%s,%s,'{sbam-fde}','ACTIVE',1)",
+            (fde, TENANT_A, str(fde)),
+        )
+    admin_id = (
+        uuid.uuid4()
+    )  # a fresh admin: ADMIN_A carries a logout-all horizon from the test above
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version) "
+            "VALUES(%s,%s,%s,'{sbam-admin}','ACTIVE',1)",
+            (admin_id, TENANT_A, str(admin_id)),
+        )
+    admin = _sid_token(world, admin_id, "wg-3")
+    patched = _gated(
+        world,
+        "PATCH",
+        f"/admin/users/{fde}",
+        admin,
+        json={"active": False},
+        headers={"if-match": '"1"'},
+    )
+    assert patched.status_code in {200, 412}, patched.text

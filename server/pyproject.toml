@@ -52,6 +52,8 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "N", "RUF", "TID"]
 "tests/**" = ["S101", "TID251"]
 # Queries live only in the db layer, migrations and repositories (TD §7.1, E1.5).
 "api/sbam_api/db/**" = ["TID251"]
+# The lock-mode fragment is one of two constants (FOR SHARE / FOR NO KEY UPDATE), never input.
+"api/sbam_api/db/write_guard.py" = ["TID251", "S608"]
 "api/sbam_api/migrations/**" = ["TID251"]
 "**/repository.py" = ["TID251"]
 "**/repositories/**" = ["TID251"]
