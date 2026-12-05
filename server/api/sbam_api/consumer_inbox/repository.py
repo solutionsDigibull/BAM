@@ -28,6 +28,22 @@ class InboxCommitUnknownError(InboxError):
     """Trusted callback escaped its root; external reconciliation is required."""
 
 
+class InboxCleanupError(InboxError):
+    """No acknowledgement; caller must roll back and discard the borrowed Session."""
+
+    cleanup_uncertain = True
+    rollback_required = True
+
+
+_CLEANUP_MARKER = "bam.consumer_inbox.cleanup_uncertain"
+_CLEANUP_NOTE = "consumer commit-guard cleanup uncertain; rollback and discard session required"
+
+
+def cleanup_uncertain(session: Session) -> bool:
+    """Cleanup bookkeeping only, never actor/tenant authority or permission to commit."""
+    return session.info.get(_CLEANUP_MARKER) is True
+
+
 def _hash(value: str) -> None:
     if not isinstance(value, str) or re.fullmatch(r"sha256:[a-f0-9]{64}", value) is None:
         raise InboxError("exact canonical evidence digest required")
@@ -82,6 +98,8 @@ class ConsumerInbox:
         call or Session mutation. A receipt is not confirmation until caller commit succeeds.
         """
         session = self.session
+        if cleanup_uncertain(session):
+            raise InboxCleanupError(_CLEANUP_NOTE)
         root = session.get_transaction()
         parent_savepoint = session.get_nested_transaction()
         if (
@@ -165,15 +183,48 @@ class ConsumerInbox:
                         "consumer root ownership lost; reconcile before retry"
                     )
 
-            event.listen(session, "before_commit", refuse_commit)
+            try:
+                event.listen(session, "before_commit", refuse_commit)
+            except BaseException as installation_error:
+                # Registration may have partly succeeded. No effect has run, but this
+                # Session is never safe to reuse on a guess. Do not leak listener text.
+                session.info[_CLEANUP_MARKER] = True
+                try:
+                    event.remove(session, "before_commit", refuse_commit)
+                except BaseException:
+                    session.info[_CLEANUP_MARKER] = True
+                if not isinstance(installation_error, Exception):
+                    BaseException.add_note(installation_error, _CLEANUP_NOTE)
+                    raise
+            if cleanup_uncertain(session):
+                raise InboxCleanupError(
+                    "consumer commit guard unavailable; discard session"
+                ) from None
+
+            primary: BaseException | None = None
             try:
                 result = effect(session)
                 require_owned_root()
                 _hash(result)
                 session.flush()
                 require_owned_root()
+            except BaseException as error:
+                primary = error
+                raise
             finally:
-                event.remove(session, "before_commit", refuse_commit)
+                detached = True
+                try:
+                    event.remove(session, "before_commit", refuse_commit)
+                except BaseException as detach_error:
+                    detached = False
+                    session.info[_CLEANUP_MARKER] = True
+                    if primary is not None:
+                        BaseException.add_note(primary, _CLEANUP_NOTE)
+                    elif not isinstance(detach_error, Exception):
+                        BaseException.add_note(detach_error, _CLEANUP_NOTE)
+                        raise
+                if not detached and primary is None:
+                    raise InboxCleanupError(_CLEANUP_NOTE) from None
             changed = session.scalar(
                 update(ConsumerReceipt)
                 .where(

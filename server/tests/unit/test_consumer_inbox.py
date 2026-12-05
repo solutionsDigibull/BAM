@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -8,8 +8,10 @@ from sbam_api.consumer_inbox.models import ConsumerConflict, ConsumerReceipt
 from sbam_api.consumer_inbox.repository import (
     ConsumerInbox,
     Delivery,
+    InboxCleanupError,
     InboxCommitUnknownError,
     InboxError,
+    cleanup_uncertain,
 )
 from sbam_api.db.base import Base
 from sbam_api.db.session import make_engine
@@ -264,4 +266,93 @@ def test_inbox_t14_callback_cannot_release_owned_savepoint(db: Engine) -> None:
     with Session(db) as session, session.begin():
         with pytest.raises(InboxError, match="cannot own"):
             ConsumerInbox(session).consume(DELIVERY, escaped)
+    assert counts(db) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("primary", [ValueError("effect failed"), KeyboardInterrupt("cancelled")])
+def test_inbox_t15_listener_removal_failure_preserves_primary_and_poison_state(
+    db: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    primary: BaseException,
+) -> None:
+    remove = event.remove
+    held = []
+
+    def fail_remove(target: object, identifier: str, function: Callable[..., object]) -> None:
+        held.append((target, identifier, function))
+        raise RuntimeError("private-listener-detail")
+
+    def fail_effect(session: Session) -> str:
+        effect(session)
+        raise primary
+
+    monkeypatch.setattr("sbam_api.consumer_inbox.repository.event.remove", fail_remove)
+    with Session(db) as session:
+        session.begin()
+        try:
+            with pytest.raises(type(primary)) as caught:
+                ConsumerInbox(session).consume(DELIVERY, fail_effect)
+            assert caught.value is primary
+            assert cleanup_uncertain(session)
+            assert "private-listener" not in repr(primary.__notes__)
+            assert any("discard session" in note for note in primary.__notes__)
+            with pytest.raises(InboxCleanupError) as refusal:
+                ConsumerInbox(session).consume(DELIVERY, effect)
+            assert refusal.value.cleanup_uncertain and refusal.value.rollback_required
+        finally:
+            for target, identifier, function in held:
+                remove(target, identifier, function)
+            session.rollback()
+    assert counts(db) == (0, 0, 0)
+
+
+def test_inbox_t16_listener_removal_failure_without_primary_is_fixed_cleanup_error(
+    db: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    remove = event.remove
+    held = []
+
+    def fail_remove(target: object, identifier: str, function: Callable[..., object]) -> None:
+        held.append((target, identifier, function))
+        raise RuntimeError("private-listener-detail")
+
+    monkeypatch.setattr("sbam_api.consumer_inbox.repository.event.remove", fail_remove)
+    with Session(db) as session:
+        session.begin()
+        try:
+            with pytest.raises(InboxCleanupError) as caught:
+                ConsumerInbox(session).consume(DELIVERY, effect)
+            assert caught.value.rollback_required and caught.value.cleanup_uncertain
+            assert "private-listener" not in str(caught.value)
+            assert caught.value.__context__ is None
+            assert cleanup_uncertain(session)
+        finally:
+            for target, identifier, function in held:
+                remove(target, identifier, function)
+            session.rollback()
+    assert counts(db) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("partially_installed", [False, True])
+def test_inbox_t17_registration_failure_is_redacted_and_never_runs_effect(
+    db: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    partially_installed: bool,
+) -> None:
+    listen = event.listen
+
+    def fail_listen(target: object, identifier: str, function: Callable[..., object]) -> None:
+        if partially_installed:
+            listen(target, identifier, function)
+        raise RuntimeError("private-install-detail")
+
+    monkeypatch.setattr("sbam_api.consumer_inbox.repository.event.listen", fail_listen)
+    with Session(db) as session:
+        session.begin()
+        with pytest.raises(InboxCleanupError) as caught:
+            ConsumerInbox(session).consume(DELIVERY, lambda _s: pytest.fail("effect invoked"))
+        assert "private-install" not in str(caught.value)
+        assert caught.value.__context__ is None and cleanup_uncertain(session)
+        session.rollback()
     assert counts(db) == (0, 0, 0)
