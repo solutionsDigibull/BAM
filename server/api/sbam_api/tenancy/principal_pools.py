@@ -395,6 +395,8 @@ class PrincipalPoolManager:
 
     def stats(self) -> Mapping[str, int]:
         with self._lock:
+            # A retired pool leaves the books only when its last socket is verifiably closed.
+            self._retired = [p for p in self._retired if p.uncertain or p.sockets or p.in_use]
             return {
                 "pools": len(self._pools),
                 "retired_pools": len(self._retired),
@@ -403,7 +405,7 @@ class PrincipalPoolManager:
                     for p in (*self._pools.values(), *self._retired)
                 ),
                 "uncertain": sum(len(p.uncertain) for p in (*self._pools.values(), *self._retired)),
-                "in_use": sum(p.in_use for p in self._pools.values()),
+                "in_use": sum(p.in_use for p in (*self._pools.values(), *self._retired)),
             }
 
     def close(self) -> None:
@@ -415,7 +417,7 @@ class PrincipalPoolManager:
                 pool.engine.dispose()
             self._pools.clear()
             # Pools holding an unverified socket stay referenced and counted (no "0 sockets").
-            self._retired = [p for p in everything if p.uncertain]
+            self._retired = [p for p in everything if p.uncertain or p.sockets or p.in_use]
 
 
 class _PooledSession(Session):

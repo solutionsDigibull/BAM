@@ -218,8 +218,9 @@ def test_pool_pg07_rotation_evicts_old_generation_and_terminates_old_backends(ri
         assert rig.backends(world.a.login) == 0
         with pytest.raises(sqlalchemy.exc.DBAPIError):
             _rows(old_session)
+        assert rig.manager.stats()["retired_pools"] == 1  # still on the books while checked out
         old_session.close()
-        assert rig.manager.stats()["retired_pools"] == 1
+        assert rig.manager.stats()["retired_pools"] == 0  # gone only after its socket closed
     finally:
         rig.manager.close()
         with psycopg.connect(rig._maintenance, autocommit=True) as root:
@@ -277,3 +278,21 @@ def test_pool_pg08_failed_physical_close_keeps_admission_counted_and_never_repor
         assert not sockets[0].closed
     finally:
         sockets[0].__class__.close(sockets[0])  # the test, not the pool, finally closes it
+
+
+def test_pool_pg09_close_with_an_active_checkout_keeps_it_counted_until_its_socket_closes(
+    world: World,
+) -> None:
+    rig = Rig(world, limit=2)
+    session = rig.manager.checkout(A, PrincipalPurpose.READ)
+    assert _rows(session) == ["A"]  # a live, checked-out socket
+    rig.manager.close()
+    stats = rig.manager.stats()
+    assert stats["sockets"] == 1 and stats["in_use"] == 1 and stats["retired_pools"] == 1
+    assert rig.budget.snapshot().active == 1
+    assert _rows(session) == ["A"]  # the open work still completes; nothing was cut off
+    session.close()  # last checked-out socket returns to a disposed pool and is physically closed
+    final = rig.manager.stats()
+    assert final["sockets"] == 0 and final["in_use"] == 0 and final["retired_pools"] == 0
+    assert rig.budget.snapshot().active == 0
+    assert rig.backends(world.a.login) == 0
