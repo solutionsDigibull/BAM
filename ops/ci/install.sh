@@ -42,6 +42,7 @@ getent group kvm >/dev/null || die "group kvm missing"
 id "$CTL" >/dev/null 2>&1 || useradd --system --home-dir "$DATA/state" --shell /usr/sbin/nologin "$CTL"
 id "$VMU" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --groups kvm "$VMU"
 # HostCap ledger group and directory lifecycle (tmpfiles recreates /run/digibull/capacity every boot; sysusers recreates the group membership)
+install -d -m 0755 /etc/sysusers.d /etc/tmpfiles.d
 install -m 0644 "$HERE/units/digibull-capacity.sysusers" /etc/sysusers.d/digibull-capacity.conf; systemd-sysusers /etc/sysusers.d/digibull-capacity.conf
 install -m 0644 "$HERE/units/digibull-capacity.tmpfiles" /etc/tmpfiles.d/digibull-capacity.conf; systemd-tmpfiles --create /etc/tmpfiles.d/digibull-capacity.conf
 install -d -m 0755 "$DATA" "$ROOT" "$ROOT/releases"; install -d -m 0750 -o "$CTL" -g "$CTL" "$DATA/state" "$DATA/logs"
