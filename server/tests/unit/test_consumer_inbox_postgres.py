@@ -119,7 +119,9 @@ def effect(session: Session) -> str:
 
 def test_inbox_pg01_full_upgrade_drift_empty_roundtrip_and_no_runtime_grants(db: str) -> None:
     migrate(db, "upgrade", THIS)
+    migrate(db, "upgrade", "head")
     migrate(db, "check")
+    migrate(db, "downgrade", THIS)
     with psycopg.connect(db) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
         assert conn.execute("""SELECT count(*) FROM pg_class c CROSS JOIN LATERAL
@@ -128,6 +130,7 @@ def test_inbox_pg01_full_upgrade_drift_empty_roundtrip_and_no_runtime_grants(db:
           AND a.grantee<>c.relowner""").fetchone() == (0,)
     migrate(db, "downgrade", BEFORE)
     migrate(db, "upgrade", THIS)
+    migrate(db, "upgrade", "head")
     migrate(db, "check")
 
 

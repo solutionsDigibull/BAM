@@ -162,6 +162,10 @@ _FIN: tuple[RelationPolicy, ...] = (
     # Consumer inbox (0093): durable same-transaction receipts + conflict quarantine, owner-only.
     _p("consumer_receipts", _S),
     _p("consumer_conflicts", _S),
+    # Financial reservations (0094): owner-only, disabled; no tenant exposure of any kind.
+    _p("financial_budgets", _S, tenant=None),
+    _p("financial_budget_events", _S, tenant=None),
+    _p("financial_reservations", _S),
 )
 
 
