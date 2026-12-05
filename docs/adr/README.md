@@ -56,6 +56,8 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0048](0048-provider-independent-smtp-and-account-provisioning.md) | BAM owns the invitation email (hash-only token, atomic single-use accept) and sends it through a generic SMTP transport from a Postgres outbox drained by a Temporal Schedule; Keycloak keeps its credential mail; no dev mail catcher, Google relay verified (E-SMTP, #1259, #1266) | Accepted | extends ADR 0045 |
 | [0050](0050-account-approval-and-durable-provisioning.md) | Bound privileged approval, durable identity provisioning, Keycloak login assurance and vault-backed keys (#1338) | Accepted | extends ADRs 0045 and 0048 |
 | [0051](0051-vault-runtime-delivery.md) | Coherent Vault runtime delivery (#1345) | Proposed | refines 0014 |
+| [0055](0055-shared-ci-runners.md) | Shared CI on self-hosted ephemeral VM runners with profile labels and a one-variable routing switch | Accepted | |
+| [0056](0056-host-capacity-governance.md) | Host capacity governance (HostCap): one dynamic pool, leases, floors, shadow-first adoption | Accepted | |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 

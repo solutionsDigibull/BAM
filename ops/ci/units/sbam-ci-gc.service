@@ -1,0 +1,5 @@
+[Unit]
+Description=Remove orphaned CI job VMs and disks
+[Service]
+Type=oneshot
+ExecStart=@INSTALL_ROOT@/current/ci-vmctl gc

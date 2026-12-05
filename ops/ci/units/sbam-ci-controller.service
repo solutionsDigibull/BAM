@@ -1,0 +1,22 @@
+[Unit]
+Description=Shared CI controller (queued GitHub jobs -> ephemeral job VMs)
+After=network-online.target sbam-ci-nft.service
+Wants=network-online.target
+ConditionPathExists=@CI_TOKEN_FILE@
+Requires=sbam-ci-nft.service
+
+[Service]
+User=@CI_CONTROLLER_USER@
+EnvironmentFile=@CI_ENV@
+ExecStart=/usr/bin/python3 @INSTALL_ROOT@/current/ci_controller.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=no
+# sudo is needed for exactly one command (ci-vmctl); everything else about this unit is locked down.
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=@CI_DATA_ROOT@/state @CI_DATA_ROOT@/logs
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

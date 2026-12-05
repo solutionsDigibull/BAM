@@ -1,0 +1,63 @@
+{
+  "version": 3,
+  "node": "DigiBullServer1",
+  "host_reserve_mib": 8192,
+  "cpu_reserve_threads": 4,
+  "starve_s": 900,
+  "runtimes": {
+    "bam": {
+      "floor_mib": 11000,
+      "borrowable": true,
+      "weight": 4,
+      "priority": 100,
+      "psi_max": 25,
+      "observe": {
+        "docker_prefix": [
+          "sbam-",
+          "bam-"
+        ]
+      },
+      "_why": "observed 8744 MiB x 1.25 margin. Containers grow without asking, so only the part of the floor above observed x 1.25 can be lent. docker stats is too slow for admission, so for BAM the whole floor stays protected until a cheap cgroup of the compose project is configured"
+    },
+    "cubesandbox": {
+      "floor_mib": 9216,
+      "static_mib": 9216,
+      "weight": 3,
+      "priority": 80,
+      "observe": {
+        "proc_regex": "opencloudos9-cubesandbox"
+      },
+      "_why": "one 8 GiB guest (lease cube-guest, inner 7168) + overhead; sandboxes are leases with --parent cube-guest and never touch the host pool"
+    },
+    "devvm": {
+      "floor_mib": 12288,
+      "borrowable": true,
+      "weight": 2,
+      "priority": 50,
+      "observe": {
+        "proc_regex": "digishell-vm"
+      },
+      "_why": "three 6 GiB guests are lazily resident (observed 11791 MiB): the unused part of the floor is lendable, a started guest asks first"
+    },
+    "ci": {
+      "floor_mib": 0,
+      "ceiling_mib": 10240,
+      "weight": 1,
+      "priority": 10,
+      "psi_max": 10,
+      "max_concurrent": 8,
+      "cpu_ceiling": 8,
+      "observe": {
+        "cgroup": "/sys/fs/cgroup/sbam.slice/sbam-ci.slice"
+      },
+      "_why": "no floor: CI uses what the others leave. ceiling = sbam-ci.slice MemoryMax (kernel backstop); raise both only after hardware measurement",
+      "max_lease_s": 3600,
+      "preemptible": true
+    }
+  },
+  "emergency": {
+    "reclaim_after_s": 120,
+    "psi_critical": 40
+  },
+  "max_lease_s": 7200
+}

@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   contract-drift: # required-check name (E1.12)
-    runs-on: ubuntu-latest
+    # self-hosted profile s only when the repository variable CI_SELF_HOSTED is "true" and the run is not from a fork; otherwise hosted (docs/ci-company-rollout.md)
+    runs-on: ${{ vars.CI_SELF_HOSTED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","sbam-ci-s"]') || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

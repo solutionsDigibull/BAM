@@ -1,0 +1,26 @@
+{
+  "_status": "Sizes from three-run repeats (docs/ci-profiling-findings.md). A job selects its profile by the runs-on label sbam-ci-<profile> (xs, s, m, l); jobs with only the legacy label sbam-ci get the default (l). NOT cleared for activation: unit (hang + vitest failure). rbac-idor and compose-smoke are hosted-only.",
+  "default": "l",
+  "profiles": {
+    "xs": {
+      "mem_mb": 1024,
+      "cpus": 1,
+      "est_s": 120
+    },
+    "s": {
+      "mem_mb": 2048,
+      "cpus": 2,
+      "est_s": 900
+    },
+    "m": {
+      "mem_mb": 4096,
+      "cpus": 4,
+      "est_s": 1800
+    },
+    "l": {
+      "mem_mb": 8192,
+      "cpus": 4,
+      "est_s": 1500
+    }
+  }
+}
