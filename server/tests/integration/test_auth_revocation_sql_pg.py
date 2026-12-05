@@ -414,3 +414,54 @@ def test_revoke_family_pg_deadline_during_mutation_rolls_back_audit_and_tombston
         with w["engine"].begin() as c:
             c.exec_driver_sql("DROP TRIGGER delay_revoke_audit ON sbam.audit_log")
             c.exec_driver_sql("DROP FUNCTION sbam.delay_revoke_audit()")
+
+
+def test_revoke_family_pg_caught_constraint_releases_function_locks_and_effects(
+    revoke_world: dict[str, Any], intent: tuple[Any, ...]
+) -> None:
+    w = revoke_world
+    values = list(intent)
+    with w["engine"].connect() as observer:
+        values[15] = observer.execute(
+            text("SELECT audit_id FROM sbam.identity_issuers WHERE issuer_id=:id"),
+            {"id": intent[5]},
+        ).scalar_one()
+    with _connect(w, w["names"][0]) as caller:
+        caller.execute("SAVEPOINT attempted_revoke")
+        with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
+            caller.execute(QUERY, values)
+        caller.execute("ROLLBACK TO SAVEPOINT attempted_revoke")
+        # Keep the outer caller root OPEN: the failed function must not retain R0 locks.
+        with w["engine"].begin() as observer:
+            observer.execute(
+                text(
+                    "SELECT 1 FROM sbam.global_principals WHERE principal_id=:id FOR UPDATE NOWAIT"
+                ),
+                {"id": intent[6]},
+            )
+            observer.execute(
+                text(
+                    "SELECT 1 FROM sbam.global_session_families "
+                    "WHERE family_id=:id FOR UPDATE NOWAIT"
+                ),
+                {"id": intent[7]},
+            )
+            assert (
+                observer.execute(
+                    text("SELECT state FROM sbam.global_session_families WHERE family_id=:id"),
+                    {"id": intent[7]},
+                ).scalar_one()
+                == "ACTIVE"
+            )
+            assert (
+                observer.execute(
+                    text(
+                        "SELECT count(*) FROM sbam.global_security_operations "
+                        "WHERE operation_id=:id"
+                    ),
+                    {"id": intent[14]},
+                ).scalar_one()
+                == 0
+            )
+        assert caller.execute("SELECT 1").fetchone() == (1,)
+        caller.rollback()
