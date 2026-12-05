@@ -1,8 +1,9 @@
 # Next D10 slice: financial reservations (implementation proposal)
 
-Status: contract candidate for local schema-owner review, not implemented or activated.
-Existing PostgreSQL/co-located authority topology is unchanged. Revision0094 was requested
-from integration owner49eb21 and remains unconfirmed; no DDL or model discovery is added here.
+Status: contract candidate for local schema-owner review, not activated.
+Existing PostgreSQL/co-located authority topology is unchanged. Integration owner49eb21
+allocated private0094_financial_reservations after0093_accounting_inbox (39823/39873).
+This contract precedes its DDL; no migration or model discovery is added by this document.
 Do not publish private revision numbers or modify the preserved expense ledger.
 
 ## Bounded first implementation
@@ -11,6 +12,17 @@ Implement an account/currency financial exposure guard, not customer usage, bill
 general entitlement engine. Existing tenant/project/run LLM limits remain separate legacy
 controls until an approved coordinated cutover. Their expiring llm_budget_reservations must
 not be adopted as proof that a provider liability ended. No destructive backfill or purge.
+
+One admission per LLM call: new reservations remain disabled while the existing worker
+store.reserve/llm_budget_reservations path is active. The eventual single admission adapter
+must choose exactly one backend at the invocation boundary. It combines the retained
+project_token_caps token-policy snapshot with tenant/project/build checks and global exposure
+in one guarded command; it must not call both old reserve and new reserve sequentially.
+project_token_caps remains the token policy source, not another monetary wallet or actual
+expense source. Existing llm_calls stays historical usage/estimated spend; actual expense
+comes from the verified ledger. Shadow comparison is non-reserving and cannot dispatch.
+Retained old in-flight calls drain/reconcile under their original backend before cutover;
+old reservations are not copied into new holds or deleted on assumption of zero exposure.
 
 The initial financial guard is cumulative with no automatic calendar reset. It covers known
 net expense plus retained outstanding reservations on that provider financial account and
@@ -118,3 +130,26 @@ or customer billing activation is implied by passing synthetic SQL tests.
 8. Isolated outbound-disabled recovery from an older SQL snapshot plus external high-water,
    deletion/revocation and provider reconciliation. Custody/real restore/cutover remain hosted
    or explicitly authorized activation gates, not fabricated by the new tables.
+
+## Current local implementation boundary
+
+`financial_reservations.exposure` now supplies pure internal immutable snapshots and exact
+NUMERIC(28,12) reservation/NUMERIC(38,12) projection math. It implements initial admission,
+serialized pre-dispatch claim, uncertainty marking, cancellation of only unclaimed holds,
+and signed actual-delta projection without any implicit hold release. Immutable admission
+fingerprints retain dispatch/account/currency/attribution/price/policy content across state
+changes. Existing Attribution and exact money/canonical helpers are reused.
+
+This is not the persistence adapter: caller-supplied `reconciled` is a projection assertion,
+never source proof or actor authorization. `apply_actual_delta` is intentionally not idempotent
+alone; durable unique posting events/inbox arbitration must precede it. It does not accept an
+ExpenseResult as a verifier. Claim/cancel revisions need real SQL CAS/locks before use. No
+post-claim SETTLED/release operation is exposed without the future exact terminal resolver.
+
+Thirty focused cases cover exact cap boundary/stale revisions, scope/policy mismatch, held
+and uncertain exposure, claim/cancel/clock lineage, partial actual expense, credit/overrun,
+fixed-point numerical limits and small Decimal contexts. The10/100/1000/10000 loops are
+sequential logical arithmetic simulations, not SQL workload/tenant fleet or capacity evidence.
+Together with the adapter/inbox/joined subset:70PASS3.84s, strict static3files and secret scan.
+Schema0094, guarded durable persistence/events, bounded full posting reconciliation and actual
+PG barriers are still to be built; no legacy worker route or production behavior is changed.
