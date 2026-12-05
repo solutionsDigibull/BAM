@@ -63,7 +63,11 @@ and an independently issued recovery permit occur OUTSIDE guarded SQL. No RPC un
 
 The admission command then adopts ONE verified fixed-login Session/root:
 
-1. C0 credential/issuer-component receipt, R0 current issuer/principal/family as applicable.
+1. Typed C0 credential/issuer-component receipt. Human commands hold current R0 issuer/
+   principal/exact identity/family. Job commands require a separately reviewed job entry
+   with explicit current global service/job-stop guards at R0; absent human family never
+   permits skipping global eligibility. The exact job guard/schema belongs to69a986 and
+   is not yet implemented or silently defined by this plan.
 2. R1 FinancialAccount UPDATE then financial budget UPDATE. Reconcile all accepted unapplied
    expense postings within the bounded limit or refuse backlog; never admit against a page.
 3. R2 Tenant UPDATE for tenant-wide quota admission; R3 Project UPDATE for project/token/run
@@ -75,6 +79,11 @@ The admission command then adopts ONE verified fixed-login Session/root:
    financial reservations and R9 audit/outbox atomically. Required earlier parents stay
    outside the business savepoint; a late denial rolls business back while retaining required
    security-only denial. Every implicit FK/trigger lock must fit the reviewed graph.
+
+The current `prepare_customer_session`/admit factory acquires R2–R4 immediately after R0.
+Do not call it and then acquire finance R1: that composition inverts the selected order.
+Financial admission needs explicit phased R0 -> R1 -> R2–R5 ports on one connection/root;
+nested finance under an already prepared customer port is not an equivalent shortcut.
 
 Existing token-cap create/raise/update writers must take compatible Project/tenant guards;
 their current row-version/audit checks alone do not serialize with this new admission.
@@ -98,6 +107,12 @@ requires an explicit current job grant and revocation policy; origin user attrib
 a reusable human session. An ordinary worker must not receive COMMAND credentials merely to
 bridge missing authorization. Exact job/actor/SQL owner and default-ACL matrix is a gate;
 this DB plan does not invent a parallel auth/session implementation or widen a purpose.
+Existing `bam_auth.assert_credential_v1` and `lock_identity_v1` require COMMAND and human
+issuer/family lineage. JOB must not call them with a fake origin user/family or receive
+COMMAND credentials to make them pass. A future typed job entry must bind current retained
+grant/run/source revisions and original dispatch claim/fence, not just a dictionary or
+an origin-user attribution. Hard-quota snapshots and claim operations bind those exact
+revisions; capture metadata remains separate from the guarded current-authority check.
 
 ## Claim, retry, publication and settlement
 

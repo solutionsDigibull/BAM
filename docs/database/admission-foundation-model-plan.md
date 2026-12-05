@@ -82,6 +82,18 @@ R8/R9 reservations/events/audit/outbox. No lock upgrade or earlier parent reacqu
 The same-root late-denial/savepoint semantics remain mandatory. Owner-only SQL inner ports
 are called by the reviewed outer human/job authority boundary, not raw generic LOGIN DML.
 
+Composition prerequisite from auth owner review40307: the existing customer preparation
+factory proceeds R0 -> R2–R4, so finance cannot be nested afterward. Admission needs explicit
+phased R0 -> R1 -> R2–R5 on the original root. Existing C0/R0 human SQL requires COMMAND;
+workers cannot use it with fake origin users/families or broaden JOB into COMMAND. The
+separate typed job boundary must freeze its exact global-stop/service guard at R0, before
+finance, plus current retained grant/run/source revisions and original dispatch fence.
+Those identifiers/captures belong in attempt/quota fingerprints and events, but are not
+authority by themselves. The job guard implementation belongs to69a986 and remains absent;
+no worker or admission route may be enabled awaiting it. Recheck clock/credential/recovery
+permit after R1 waits and final flush. A domain late denial may roll back new uncommitted
+HELD intent; it must never refund an already claimed or UNKNOWN external financial effect.
+
 Attempt/hold projection changes require matching append-only evidence at commit. HELD may
 be cancelled before a claim wins; CLAIMED/UNCERTAIN cannot be freed by expiry, cleanup or
 rollback to an older backend choice. OBSERVED output is distinct from financially SETTLED;
