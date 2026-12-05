@@ -146,3 +146,17 @@ claims the target alone is final. A constructor/count is not SQL completeness: t
 private reader must produce it from the serialized complete census described above.
 VERIFIED_ZERO remains an explicit resolution + RESOLVE event + outbox, never deletion.
 The current0094 settlement API continues to refuse and no0096 DDL is present yet.
+
+## Local model contract implementation
+
+`financial_reservations/terminal_models.py` defines the six draft ORM relations and named
+PK/FK/unique/check/index contracts above. It is deliberately NOT imported by normal model
+discovery while the0096 migration and guard implementation are being built. Isolated
+subprocess metadata tests compile PostgreSQL DDL and check the six records and their
+retained identities without polluting the active0095 metadata or pretending they are live.
+This is a model contract, not an installed schema or completed settlement feature. Current
+normal migration head remains0095; no0096 file, grant, backfill or provider source is enabled.
+Focused combined model/port/adapter/exposure/ledger suite:148PASS; strict mypy, Ruff and Black
+pass on the new model/test files. Full `make check`, canonical0096 and actual PG inner-entry
+acceptance remain NOT RUN. The next implementation step is the frozen0096 DDL/guards and
+private joined transaction, followed by owned PG qualification before any discovery wiring.
