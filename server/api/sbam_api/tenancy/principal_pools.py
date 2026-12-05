@@ -159,6 +159,7 @@ class PrincipalPoolManager:
 
     def _dial(self, pool: _Pool) -> Any:
         binding = pool.binding
+        raw: Any = None
         stack = ExitStack()
         leases: list[Any] = (
             []
@@ -195,23 +196,33 @@ class PrincipalPoolManager:
             # DISCARD ALL at check-in deallocates server-side prepared statements; the driver must
             # not cache any (it would reuse a statement the server no longer has).
             raw.prepare_threshold = None
-        except ConnectionBudgetExceededError as exc:
-            stack.close()
-            raise PrincipalUnavailableError(str(exc)) from None
-        except PrincipalUnavailableError:
-            stack.close()
-            raise
-        except BaseException:
-            if raw is not None:
-                # A created socket failed after connect: close it through the CHECKED physical
-                # close. Verified close releases admission (on_closed); an unverified one retains
-                # the leases and the handle (on_uncertain). Never release on a guess.
-                self._abandon(pool, raw)
-            else:
-                stack.close()
-            # Never surface provider/driver text: it may carry endpoint or credential detail.
-            raise PrincipalUnavailableError("database principal connection unavailable") from None
-        return raw
+        except BaseException as primary:
+            cleanup_uncertain = False
+            try:
+                if raw is not None:
+                    # All exception classes after connect share physical cleanup. A typed
+                    # provider error is not evidence that no socket was created.
+                    self._abandon(pool, raw)
+                    cleanup_uncertain = id(raw) in pool.uncertain or id(raw) in pool.sockets
+                else:
+                    stack.close()
+            except BaseException:
+                cleanup_uncertain = True
+                for lease in leases:
+                    lease.retain()
+                if raw is not None:
+                    pool.uncertain[id(raw)] = pool.sockets.pop(id(raw), (stack, leases, raw))
+            if not isinstance(primary, Exception):
+                if cleanup_uncertain:
+                    BaseException.add_note(
+                        primary, "database creator cleanup uncertain; capacity retained"
+                    )
+                raise
+        else:
+            return raw
+        # Raise outside the provider/driver except: private exception text must not
+        # survive in __context__, even when a caller inspects the fixed refusal.
+        raise PrincipalUnavailableError("database principal connection unavailable") from None
 
     @staticmethod
     def _abandon(pool: _Pool, raw: Any) -> None:
