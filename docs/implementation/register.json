@@ -76,13 +76,13 @@
   },
   "M5": {
    "title": "Joined commands + all-writer lock retrofit",
-   "status": "code_written",
-   "notes": "write_guard (approved Tenant>Project>User/grants>lease order, cursor-level DML enforcement, declared exclusive intent, late-expiry after flush) + 24 real-PG tests + 12 ON-mode API tests; wired for update_user/set_members. NOT done: global R0, joined central authority, closure over remaining ~40 writers, invitation/provisioning/SOW/ingest/masters declared intents, unknown-commit surface; final-recheck/post-wait clock fixes; PUT members/goal/revoke covered through ON-mode API on restricted LOGINs (13 API tests)"
+   "status": "blocked_authority_gate",
+   "notes": "write_guard (approved Tenant>Project>User/grants>lease order, cursor-level DML enforcement, declared exclusive intent, late-expiry after flush) + 24 real-PG tests + 12 ON-mode API tests; wired for update_user/set_members. NOT done: global R0, joined central authority, closure over remaining ~40 writers, invitation/provisioning/SOW/ingest/masters declared intents, unknown-commit surface; final-recheck/post-wait clock fixes; PUT members/goal/revoke covered through ON-mode API on restricted LOGINs (13 API tests) | GATE BLOCKED: authority protocol (0092 lease + write_guard R2-R5) is NOT assumed equivalent to the approved central principal/family/current-grant joined R0-R9 contract, and the cursor DML guard is a guard-rail, not an SQL privilege boundary; one jointly reviewed protocol + owner-reviewed SQL command boundary required before M5/M6 can be accepted"
   },
   "M6": {
    "title": "Session enforcement + account lifecycle",
-   "status": "runtime_exercised",
-   "notes": "server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel; lease hardening: signed auth_time required, exact binding, cumulative caps; mark_step_up removed (no ceremony proof). session_enforcement=auto is ON in deployed environments"
+   "status": "blocked_authority_gate",
+   "notes": "server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel; lease hardening: signed auth_time required, exact binding, cumulative caps; mark_step_up removed (no ceremony proof). session_enforcement=auto is ON in deployed environments | GATE BLOCKED: authority protocol (0092 lease + write_guard R2-R5) is NOT assumed equivalent to the approved central principal/family/current-grant joined R0-R9 contract, and the cursor DML guard is a guard-rail, not an SQL privilege boundary; one jointly reviewed protocol + owner-reviewed SQL command boundary required before M5/M6 can be accepted"
   },
   "M7": {
    "title": "Private-object gateway + derived-data isolation",
@@ -159,7 +159,8 @@
   "A-22": "open",
   "principal_pools-close": "fixed (checked physical close, retained leases, uncertain counted); pooled-runtime acceptance pending",
   "prepared-stmt": "fixed (prepare_threshold=None)",
-  "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial"
+  "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial",
+  "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986"
  },
  "next": [
   "wait for full regression result at eb7cc4fd, fix real regressions",
