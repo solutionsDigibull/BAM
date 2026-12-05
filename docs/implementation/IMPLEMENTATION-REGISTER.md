@@ -9,6 +9,7 @@ Updated 2026-12-05 · branch `claude/integration-local` · head migration `0092_
 - **SPLIT-1** Peer session 9adc59 owns: principal_sessions.py/connection_budget.py physical-close fix, storage/source_catalog.py + tests + docs, and D10/D11/D12 in NEW modules on branch codex/local-governance-recovery (from eb7cc4fd), migrations from 0093 only by asking this register. Peer session 69a986 owns auth central/session models, GuardedStepUp, joined commands, 0085 and hosting; no dual runtime authority: user_sessions (0092) is the only runtime session path until a reviewed cutover.
 - **DB-1** Accepted 9adc59 physical-close commit 57bc3012 (PhysicalCloseGuard), cherry-picked and wired into principal_pools.py. 0086 in this branch is an OLDER copy of 9adc59's source anchor (their frozen 71565ad1 has a 75-case proof); exact source diff required before claiming that evidence. Migration 0093 unclaimed. 9adc59 register is HISTORICAL_DESIGN_AND_EVIDENCE_SNAPSHOT_ONLY; this file is the live authority.
 - **D11-1** Merged 9adc59 599c1145 (metering/resource_counters.py, 45 unit tests, docs). D11 remains PARTIAL: lifecycle/gauge/byte-seconds, exclusive hierarchy allocation/rollups, collectors/verifier/custody outstanding. Receipt/source enrollment must persist one canonical producer + counter sequence/reset lineage.
+- **INBOX-1** Migration 0093_accounting_inbox allocated to 9adc59 (down 0092); 0094 unclaimed. Merged af8ede08 storage source catalogue.
 
 ## Upstream note
 upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.
@@ -37,7 +38,10 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | `integration 4f7abc51` | actual-PG sweep | 324 passed, 0 failed, 413 skipped (compose-stack/non-owned fixtures) |
 | `m2 dde1ab5c` | client vitest/lint/format/typecheck Node 22 | 1245 passed, lint 0 errors |
 | `integration 86323cab / m2 5ca6f714` | targeted PG: write_guard 24, routing ON API 12, session enforcement/locks, principal pools 7 | all passed |
-| `reg-eb7cc4fd (eb7cc4fd)` | full server `pytest tests` with owned PG fixtures, Node 22 | IN PROGRESS at checkpoint: results/reg-eb7cc4fd-server.txt |
+| `eb7cc4fd` | full server `pytest tests` (owned PG fixtures, Node 22) | 13932 passed, 445 skipped, 1 xfailed, 35 failed. All 35 were test/fixture defects: module-level expired tokens and unauthenticated link fetches in download tests (A-04 change), rbac matrix lacking the 3 new session routes, 4 migration tests pinned to an old head. No product defect found. |
+| `m2 at fixes (merged a8f30cb6)` | the 35 failures' files + rbac + PG migration tests | 1736 passed |
+| `integration a8f30cb6` | client lint/format/typecheck/vitest/production build, Node 22 | lint 0 errors (76 warnings), prettier clean, typecheck clean, 1245 passed, build ok (includes /login and /login/continue) |
+| `integration a8f30cb6` | full server regression rerun | IN PROGRESS: /home/Fool/bam-work/results/reg-a8f30cb6-server.txt |
 
 ## Defects
 - A-01: fixed

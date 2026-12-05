@@ -45,6 +45,10 @@
   {
    "id": "D11-1",
    "text": "Merged 9adc59 599c1145 (metering/resource_counters.py, 45 unit tests, docs). D11 remains PARTIAL: lifecycle/gauge/byte-seconds, exclusive hierarchy allocation/rollups, collectors/verifier/custody outstanding. Receipt/source enrollment must persist one canonical producer + counter sequence/reset lineage."
+  },
+  {
+   "id": "INBOX-1",
+   "text": "Migration 0093_accounting_inbox allocated to 9adc59 (down 0092); 0094 unclaimed. Merged af8ede08 storage source catalogue."
   }
  ],
  "statuses": [
@@ -134,9 +138,24 @@
    "result": "all passed"
   },
   {
-   "commit": "reg-eb7cc4fd (eb7cc4fd)",
-   "run": "full server `pytest tests` with owned PG fixtures, Node 22",
-   "result": "IN PROGRESS at checkpoint: results/reg-eb7cc4fd-server.txt"
+   "commit": "eb7cc4fd",
+   "run": "full server `pytest tests` (owned PG fixtures, Node 22)",
+   "result": "13932 passed, 445 skipped, 1 xfailed, 35 failed. All 35 were test/fixture defects: module-level expired tokens and unauthenticated link fetches in download tests (A-04 change), rbac matrix lacking the 3 new session routes, 4 migration tests pinned to an old head. No product defect found."
+  },
+  {
+   "commit": "m2 at fixes (merged a8f30cb6)",
+   "run": "the 35 failures' files + rbac + PG migration tests",
+   "result": "1736 passed"
+  },
+  {
+   "commit": "integration a8f30cb6",
+   "run": "client lint/format/typecheck/vitest/production build, Node 22",
+   "result": "lint 0 errors (76 warnings), prettier clean, typecheck clean, 1245 passed, build ok (includes /login and /login/continue)"
+  },
+  {
+   "commit": "integration a8f30cb6",
+   "run": "full server regression rerun",
+   "result": "IN PROGRESS: /home/Fool/bam-work/results/reg-a8f30cb6-server.txt"
   }
  ],
  "defects": {
