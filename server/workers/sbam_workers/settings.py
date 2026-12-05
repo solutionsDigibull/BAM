@@ -18,6 +18,13 @@ class WorkerSettings(BaseSettings):
     temporal_namespace: str = Field(default="sbam", min_length=1)
     database_url: str = Field(min_length=1)  # the run mirror (temporal_runs)
     log_level: str = "INFO"
+    # Fixed-LOGIN routing for background work: `on` = every session is the activity tenant's own JOB
+    # principal (no legacy engine, no fallback, tenantless access refused). `shadow` is API-only.
+    db_routing: Literal["off", "on"] = "off"
+    db_routing_config: Path | None = None
+    db_routing_connection_budget: int = Field(default=8, ge=1, le=32)
+    db_routing_pool_size: int = Field(default=1, ge=1, le=4)
+    db_routing_idle_seconds: float = Field(default=120.0, gt=0)
     otel_exporter_otlp_endpoint: AnyHttpUrl | None = None
     otel_service_name: str = Field(default="sbam-worker", min_length=1)
     heartbeat_file: str = "/tmp/sbam/heartbeat"  # noqa: S108 - read by the image healthcheck
