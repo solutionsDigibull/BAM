@@ -166,6 +166,14 @@ _FIN: tuple[RelationPolicy, ...] = (
     _p("financial_budgets", _S, tenant=None),
     _p("financial_budget_events", _S, tenant=None),
     _p("financial_reservations", _S),
+    # Disabled0095: durable backend/attempt/quota evidence, never generic SQL authority.
+    _p("account_admission_modes", _S, tenant=None),
+    _p("admission_policy_snapshots", _S, project=_PRJ),
+    _p("admission_invocations", _S, project=_PRJ, actor="user_id"),
+    _p("admission_attempts", _S, project=_PRJ),
+    _p("admission_attempt_events", _S, project=_PRJ),
+    _p("scoped_quota_reservations", _S, project=_PRJ),
+    _p("scoped_quota_events", _S, project=_PRJ),
 )
 
 
