@@ -63,7 +63,12 @@ class Gateway:
             self.request.fingerprint(), AdmissionStatus.COMMITTED, HOLD
         )
         self.claimed = ClaimReceipt(
-            self.request.fingerprint(), ClaimStatus.WON, CLAIM, NOW, NOW + timedelta(seconds=30)
+            self.request.fingerprint(),
+            ClaimStatus.WON,
+            CLAIM,
+            NOW,
+            NOW + timedelta(seconds=30),
+            HOLD,
         )
         self.publication = PublicationReceipt(
             self.request.fingerprint(), H, PublicationStatus.COMMITTED
@@ -385,3 +390,13 @@ def test_worker_admit21_connected_bound_gate_precedes_claim_and_send(complete_bo
     else:
         assert outcome.status is OutcomeStatus.DENIED and sender.calls == []
         assert gateway.calls == ["prepare", "bound-denied"]
+
+
+def test_worker_admit22_fresh_claim_must_name_exact_committed_reservation() -> None:
+    gateway, sender = Gateway(), Sender()
+    gateway.claimed = replace(gateway.claimed, reservation_id=uuid.UUID(int=1299))
+    with pytest.raises(AdmissionUnavailableError, match="admitted reservation"):
+        execute(gateway, sender)
+    assert sender.calls == [] and "publish" not in gateway.calls
+    with pytest.raises(ValueError, match="exact admitted reservation"):
+        replace(gateway.claimed, reservation_id=None)
