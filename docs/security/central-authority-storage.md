@@ -297,3 +297,164 @@ preserving the initiating exception. 31executor unit cases now cover these bound
 refusal with zero published business/security changes. Those13include the earlier12,
 not additional coverage. All owned resources removed; minimum sampled available4213.94921875MiB.
 Schema5-case proof remains separate and unchanged. No live request/enrollment is enabled.
+
+## First-login staging checkpoint
+
+`identity/enrollment.py` supplies an INTERNAL trusted-verifier result, not an HTTP/token
+verifier. Its adapter must first validate signature, configured issuer/audience/client,
+PKCE/nonce and active ceremony outside SQL. Proof binds resolved local actor/tenant,
+subject/sid/client, server lease/proof IDs, nonce digest and signed integer-second auth_time.
+It uses the reviewed floor(challenge) precision rule, <=60s verifier-result window, and
+existing require_assurance policy (verified mailbox, known ACR, max_age300; ADMIN2/FDE1).
+The held customer guard requires that exact CurrentUser identity/roles and external recovery
+permit. These are not obtained from a GUC or restored SQL generation.
+
+`identity/repositories/enrollment.py` stages admission, lease, consumed marker, operation
+journal and fixed-shape security audit in the SAME already-guarded root, ordered admission
+->lease->challenge->journal->audit. It uses tenant repositories and exact central captures.
+Unique-admission waits end in a fresh proof/clock check and retained-state reread. No upsert
+resets history. Revoked/old-generation or new proof/lease/nonce cannot silently create a
+replacement; only exact unexpired replay with matching audit returns without activity touch.
+Intentional replacement still needs its separate challenge/generation protocol.
+
+No commit, cookie, initial principal/family provisioning, provider call or route is installed.
+STAGED is not commit acknowledgement. The service owner must retain guards, audit and final
+fence/deadline through commit before browser success; failure requires whole-owner rollback.
+This must eventually run behind the reviewed purpose-specific command boundary, with no
+raw generic DML grant. Creating this Python type is not actor-proof or SQL-routine approval.
+
+39new enrollment unit cases, two recovery-composition and six verified-user guard cases
+bring focused local coverage to434passed4.59s (mocked SQL/verifier, not JWT/Keycloak proof).
+The seven actualPG enrollment cases were initially prepared and held until DB's shared
+window cleanup handoff. Their subsequent execution is recorded below. Earlier13joined/5migration/38central cases
+are separate and do not prove this new path. Fullmakecheck, route/refresh/logout, operator
+and replacement/step-up enrollment, every authority writer, private-object gateway, real
+supporting-service acceptance and hosting coldboot/rotation/recovery remain unfinished.
+
+Enrollment proof additionally requires the verified signed source credential's expiry and
+cannot have valid_until beyond that expiry. The verifier must extract this from verified
+claims, not browser input or an unverified decode. Roles and source expiry are included in
+the versioned proof fingerprint so changed capability evidence cannot replay as the same
+proof. 41enrollment unit cases originally passed; the later enrollment PG and replay-read
+correction below supersede the earlier runtime-pending state. No JWT parsing or source-expiry default is added.
+
+
+## First enrollment PostgreSQL proof and replay privileges
+
+The first owned run passed4/failed3: exact replay attempted FOR UPDATE on a consumed-proof
+marker while the probe deliberately had SELECT/INSERT but no UPDATE. Complete failure
+records were retained. The implementation now keeps its admission/lease UPDATE guards but
+reads already-consumed marker and append-only journal evidence without a new row lock.
+Participating challenge writers must acquire that same admission parent first; the new
+read mode does not establish all-writer participation or immutable privileges by itself.
+Fixture grants were NOT widened to make replay pass. Marker mutation/consumption remains
+a separate guarded operation, not permitted by this replay path.
+
+Corrected source passes437focused tests4.63s, including42enrollment cases, and all7actual
+PG enrollment cases1.32s with zero skips/errors. Cases exercise staged commit of lineage
+and actual security audit, exact replay without activity touch, retained revoked/new-ID
+refusal, proof expiry after insert with whole-owner rollback, and a previously consumed
+nonce refusing publication under another IdP sid. These use the real enrollment/audit
+code against ownedPG but synthetic verified-login/current-authority fixtures, not live
+JWT/MFA/Keycloak or production purpose-role enforcement. No cookie or route is enabled.
+The container/child were removed; minimum sampled available3928.0546875MiB, no low samples.
+The earlier4/3attempt is not added to final successful coverage. New full reauthentication,
+generation replacement/step-up, global registration and request lifecycle remain unfinished.
+
+## Explicit full reauthentication staging
+
+`repositories/reauthentication.py` adopts the same guarded root as first enrollment.
+A trusted ceremony owner supplies `ReplacementTarget` (retained admission and previous
+lease UUIDs, exact generation and revision) together with `FullAuthenticationProof`.
+These internal values are not accepted as an unauthenticated HTTP request or verified
+merely because their dataclasses construct successfully. Signature, active login,
+PKCE/nonce, issuer/audience, assurance and initiating-browser checks remain outside SQL.
+
+The writer locks the retained admission and current-generation leases in UUID order
+(maximum64 siblings; larger sets refuse), refreshes after waits, and requires full auth
+to advance beyond both the last full login and every sibling's step-up/authentication.
+The current central guard must still admit the exact immutable principal/issuer/family;
+a revoked global family never reopens here. Current captured epochs may replace stale
+captures only after current authority validates the proposed capture. The prior
+admission's exact generation/revision is conditionally advanced once, its retention
+cannot shrink, and new lease/consumed nonce marker/journal/real security audit are staged
+in the same root. Old leases remain untouched; their earlier generation is denied by
+the guarded evaluator. No ordinary refresh or cookie rewrite can invoke this behavior.
+
+An exact retry is nonauthorizing replay, with no generation advance or activity touch.
+Changed proof IDs, nonces, target revisions or lease identities cannot replay the prior
+ceremony. A reused nonce or expiry after the update requires the owner to roll back the
+WHOLE root, including the generation change. The returned staging receipt is neither
+commit acknowledgement nor permission to issue a cookie. Every participating lease,
+challenge and generation writer must acquire the admission guard first; that all-writer
+protocol and final commit fencing remain activation requirements.
+
+The combined first-enrollment/replacement fixture passed14 actual PostgreSQL cases
+(zero skipped/errors), using synthetic verified proof/current authority and fixture
+privileges. Cases include siblings retaining generation1 while the replacement uses2,
+exact replay, stale revision/step-up/nonce/proof refusal, stored-clock regression and post-update
+expiry rollback.
+This is not real Keycloak, production purpose ACL, browser callback or activation proof.
+Ordinary step-up, central registration, request/refresh/logout integration, external
+recovery custody and real browser/IdP acceptance remain unfinished.
+
+## Ordinary MFA step-up staging (disabled)
+
+`repositories/step_up.py` provides `GuardedStepUp(...).stage(StepUpTarget,
+retain_until=...)`. The caller supplies the same trusted FullAuthenticationProof and
+held current-authority/recovery ports used for enrollment. This path additionally
+requires ACR2 and exact retained admission/generation/revision/lease identity and lease
+revision. It is not a `mark_step_up(sid)` setter, a token verifier, or an enabled route.
+
+The transaction acquires admission then lease, refuses revocation, stale generation,
+recovery changes, regressed clocks and already expired idle/absolute limits, and checks
+fresh assurance after blocking reads. Signed authentication time must strictly advance
+previous assurance. The lease's original authentication anchor, activity timestamp and
+admission generation stay unchanged; policy caps can only tighten. Step-up does not
+renew idle time or absolute lifetime. The one-use nonce marker, conditional assurance
+update, exact operation journal and security audit share the same root. Exact retries
+are nonauthorizing replay; changed ceremony, target or journal identity refuses. The
+owner must roll back every staged write on SQL/proof/fence failure and perform final
+commit fencing. A staging receipt does not acknowledge a commit or issue a cookie.
+
+Focused mocked-SQL tests cover one-time step-up/replay, unchanged lifetime/generation,
+ACR1 refusal, revoked/stale generation/revision/recovery/clock/nonadvancing proof and
+cumulative policy tightening. Six additional owned PostgreSQL cases are prepared but
+NOT RUN in this checkpoint: positive/replay anchor preservation, insufficient assurance,
+reused nonce rollback, idle expiry, superseded generation and post-update proof expiry.
+Existing enrollment/reauthentication PG evidence predates this new module and is not
+credit for its behavior. No runtime activation, SQL routine grant or reconciliation with
+an alternate `user_sessions` authority is implied.
+
+## Authentication staging commit owner (disabled)
+
+`identity/authentication_commit.py` adopts one already-active verified PostgreSQL root
+and its exact Connection transaction. `AuthenticationCommitOwner.execute(stage)` accepts
+only a trusted SQL-only staging callback using that same Session, proof, current authority
+and independent recovery permit. The callback must perform the existing guarded enrollment,
+full reauthentication or step-up logic; this wrapper is not a token verifier, enrolment
+shortcut, HTTP route or business authorization. It does not start a new root or issue a cookie.
+
+The owner refuses dirty input, mismatched receipts or a changed root, intercepts normal
+callback Session.commit attempts, flushes before checking proof/authority/expiry, and repeats
+that fence in its own commit listener after earlier class callbacks. It returns separate
+NO/UNKNOWN/YES commit acknowledgement. A thrown commit acknowledgement is UNKNOWN even if
+the database committed; retry must reconcile the exact journal in a fresh guarded root.
+There is no automatic restaging. Post-commit proof/permit/lease expiry withholds publication,
+while retaining the known commit result. Retained replay rolls back its read root and never
+produces a fresh publication receipt. Cancellation preserves the initiating exception and
+attempts rollback. Rollback/listener cleanup uncertainty suppresses the staged result.
+
+`receipt.published` means only acknowledged, still-fresh STAGED completion of this trusted
+path. It is not a reusable business capability. The browser callback owner must still bind
+its initiating browser/nonce, perform the selected authority cutover and issue transport
+only after that exact result. No arbitrary Python/driver containment is claimed: low-level
+transaction replacement is detected as uncertain ownership, not sandboxed; no process can
+make a network commit acknowledgement atomic with a browser response. The caller retains
+responsibility for verified connection cleanup and unknown-outcome reconciliation.
+
+Qualification at this checkpoint:17 additional mocked Session/Connection/event fault tests
+pass. Four real PostgreSQL composition cases are prepared (fresh commit, premature callback
+commit refusal, actual commit with lost acknowledgement, final-flush expiry rollback) but
+NOT RUN while the shared runtime is active. Step-up PostgreSQL cases are likewise pending.
+No previous PostgreSQL result is credit for this new owner or its callback integration.

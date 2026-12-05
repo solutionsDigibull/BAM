@@ -287,3 +287,48 @@ def test_unique_binding_for_another_actor_refused() -> None:
     w.link.user_id = uuid4()
     with pytest.raises(CustomerAuthorityUnavailableError):
         w.guard()
+
+
+def test_customer_guard_delegates_exact_external_recovery_permit() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sbam_api.identity.session_transactions import RecoveryPermit
+
+    w = World()
+    guard = w.guard()
+    permit = RecoveryPermit(
+        w.context, "deployment", 1, datetime(2026, 12, 4, tzinfo=UTC) + timedelta(seconds=30)
+    )
+    guard.assert_recovery(cast(Session, w.mock), w.context, permit)
+    w.central.assert_recovery.assert_called_once_with(permit)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"user_id": uuid4()},
+        {"tenant_id": uuid4()},
+        {"keycloak_sub": "other"},
+        {"session_id": "other"},
+        {"client_id": "other"},
+        {"roles": frozenset({SessionRole.ADMIN.value})},
+    ],
+)
+def test_verified_user_cannot_be_swapped_after_authority_guard(changes: dict[str, Any]) -> None:
+    from dataclasses import replace
+
+    from sbam_api.core.auth import CurrentUser
+
+    w = World()
+    guard = w.guard()
+    user = CurrentUser(
+        UUID(w.context.actor_id),
+        w.binding.subject,
+        UUID(w.context.tenant_id),
+        w.roles,
+        session_id=w.binding.keycloak_sid,
+        client_id=w.binding.client_id,
+    )
+    assert guard.assert_login_user(cast(Session, w.mock), w.context, user) == SessionRole.FDE
+    with pytest.raises(CustomerAuthorityUnavailableError, match="verified login"):
+        guard.assert_login_user(cast(Session, w.mock), w.context, replace(user, **changes))

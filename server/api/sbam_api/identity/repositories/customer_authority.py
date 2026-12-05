@@ -10,13 +10,14 @@ from uuid import UUID
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from sbam_api.core.auth import CurrentUser
 from sbam_api.db.repository import TenantContext, TenantScopedRepository
 from sbam_api.identity.central_models import TenantPrincipalBinding
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.repositories.central import CentralCapture, CentralIdentityGuard
 from sbam_api.identity.session_models import CustomerAdmission, CustomerSecurityEpoch
 from sbam_api.identity.session_policy import Binding, SessionRole, defaults
-from sbam_api.identity.session_transactions import CurrentAuthority, CustomerContext
+from sbam_api.identity.session_transactions import CurrentAuthority, CustomerContext, RecoveryPermit
 from sbam_api.projects.models import Project, ProjectMember
 
 T = TypeVar("T")
@@ -59,6 +60,7 @@ class CustomerAuthorityGuard:
         self._session, self._context = session, context
         self._binding, self._capture, self._central = binding, capture, central
         self._tenant_binding_revision = tenant_binding_revision
+        self._required_role, self._verified_roles = required_role, verified_token_roles
         self._transaction, self._bind = session.get_transaction(), session.get_bind()
         self._closed, self._held = False, False
         if (
@@ -195,6 +197,27 @@ class CustomerAuthorityGuard:
             or admission.keycloak_sid != self._binding.keycloak_sid
         ):
             raise CustomerAuthorityUnavailableError("customer admission authority unavailable")
+
+    def assert_login_user(
+        self, session: Session, context: CustomerContext, user: CurrentUser
+    ) -> SessionRole:
+        self.assert_held(session, context)
+        if (
+            user.user_id != UUID(context.actor_id)
+            or user.tenant_id != UUID(context.tenant_id)
+            or user.keycloak_sub != self._binding.subject
+            or user.session_id != self._binding.keycloak_sid
+            or user.client_id != self._binding.client_id
+            or user.roles != self._verified_roles
+        ):
+            raise CustomerAuthorityUnavailableError("verified login authority unavailable")
+        return self._required_role
+
+    def assert_recovery(
+        self, session: Session, context: CustomerContext, permit: RecoveryPermit
+    ) -> None:
+        self.assert_held(session, context)
+        self._central.assert_recovery(permit)
 
     def current(self) -> CurrentAuthority:
         """Current policy input within this root only, never a detached business token."""

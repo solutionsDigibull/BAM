@@ -179,6 +179,11 @@ class CentralIdentityGuard:
         ):
             raise CentralIdentityUnavailableError("central identity scope unavailable")
 
+    def assert_recovery(self, permit: RecoveryPermit) -> None:
+        self.assert_held()
+        if permit != self._permit:
+            raise CentralIdentityUnavailableError("central recovery scope unavailable")
+
     def close(self) -> None:
         """Invalidate handle only; caller owns rollback and actual lock release."""
         self._closed = True
