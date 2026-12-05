@@ -130,7 +130,7 @@
   "M3": {
    "title": "Runtime fixed-login routing",
    "status": "security_enforced",
-   "notes": "principal-keyed bounded pools, shared budget, rotation fencing, lifecycle termination; RoutingMode off|shadow|on; ON verified through real app requests on restricted LOGINs | REMAINING: 9 platform jobs use platform_scope (GUC bypass): idp_sync, notification outbox, connections rekey, derived/upload/llm sweeps, keycloak events import. They need per-tenant iteration on each tenant JOB principal or a reviewed platform-job SQL surface (a BYPASSRLS universal role is forbidden); legacy 0079 GUC policy + tenant_guc.py can only be removed after that (needs a migration number from the 0097 range, 0096 is 9adc59)."
+   "notes": "principal-keyed bounded pools, shared budget, rotation fencing, lifecycle termination; RoutingMode off|shadow|on; ON verified through real app requests on restricted LOGINs | Worker routing: TenantScopeInterceptor sets the activity tenant (single consistent tenant_id in the activity input) -> JOB principal; mirror.sessions() routes when WorkerSettings.db_routing=on; tenantless access fails closed (4 unit tests, 131 related pass). NOT proven on PG/real Temporal worker. REMAINING: 9 platform jobs (idp_sync, notification outbox, connections rekey, derived/upload/llm sweeps, keycloak events) still use platform_scope and have NO session in ON mode (must iterate tenants or get a reviewed platform-job SQL surface); legacy 0079 GUC policy + tenant_guc.py removal needs a migration (0097 range)."
   },
   "M4": {
    "title": "Privilege exposure and RLS rollout",
