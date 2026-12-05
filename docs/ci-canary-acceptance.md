@@ -1,6 +1,6 @@
 # Canary acceptance on `solutionsDigibull/BAM` (2026-12-05): REAL GitHub results
 
-Supersedes the earlier personal-repository canary plan (record: `docs/ci-publication-audit.md`) (that PAT could not register runners there, and the instruction changed to the company repository). Evidence: `docs/evidence/ci-2026-12-05/canary-run1`, `canary-run2-cold` (invalid run kept), `canary-run3-cold`, `canary-run4-warm`, `canary-run5-recovery-cancel`. Legend: **REAL** = observed on GitHub with real runners; **LOCAL** = host; **NOT TESTED** listed at the end.
+Supersedes the earlier personal-repository canary plan (that PAT could not register runners there, and the instruction changed to the company repository). Evidence: `docs/evidence/ci-2026-12-05/canary-run1`, `canary-run2-cold` (invalid run kept), `canary-run3-cold`, `canary-run4-warm`, `canary-run5-recovery-cancel`. Legend: **REAL** = observed on GitHub with real runners; **LOCAL** = host; **NOT TESTED** listed at the end.
 
 ## Setup (REAL/LOCAL)
 * Release `bcf24ba21d12` installed (digest comparison of every `ops/ci` and `ops/capacity` file against `git show HEAD:path`: no difference). Same company token and `ci.env`; a TEMPORARY systemd drop-in added `CI_PROFILES_FILE`, `CI_MAX_JOBS=2`, `CI_ALLOW_FORKS=0`. Controller started PAUSED; verified from the process environment: repo `solutionsDigibull/BAM`, profiles file, 2 jobs, forks refused; slice MemoryMax 10 GiB, MemoryHigh 9.0 GiB, swap 0, CPUWeight 20.
@@ -33,7 +33,7 @@ The workflow's `make install` used the baked directories (the 19 s gain; uv path
 Run 2 (47490814491) concluded `failure` from my instrumentation (no `bc` in the guest, `du` exit code), install itself passed; kept.
 
 ## End state
-Controller disabled and inactive; drop-in and `ci-canary.env` removed; company configuration unchanged; golden current restored; no VM, runner, lease or job directory left; read-only `swapwatch` still running (24 h cap, no swap events logged yet). The five `canary/*` branches (tips e36a3dd8, 2e7ace11, fbaa10db, 47f1894d, e58ce993) were deleted on 2026-12-05 after verifying no PR or run depended on them (`docs/ci-publication-audit.md`). Raw evidence for these runs is kept on the host only (not published).
+Controller disabled and inactive; drop-in and `ci-canary.env` removed; company configuration unchanged; golden current restored; no VM, runner, lease or job directory left; read-only `swapwatch` still running (24 h cap, no swap events logged yet). The five `canary/*` branches (tips e36a3dd8, 2e7ace11, fbaa10db, 47f1894d, e58ce993) were deleted on 2026-12-05 after verifying no PR or run depended on them (owner-held record). Raw evidence for these runs is kept on the host only (not published).
 
 ## NOT TESTED / remaining
 Fork-PR refusal on GitHub; node-crash and network-partition on hardware (simulated only); concurrent coincident peaks with real BAM load during real GitHub jobs; the real `unit`/`compose-smoke`/`rbac-idor` jobs (stay hosted; defects in `docs/ci-open-defects.md`); repository-wide routing (not activated).

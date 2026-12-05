@@ -1,16 +1,20 @@
 # Fork pull-request refusal: test status and procedure
 
-**Status 2026-12-05: NOT RUN on real GitHub.** Fork workloads are therefore not permitted on self-hosted runners; nothing in the rollout enables them (`CI_ALLOW_FORKS=0`, and the workflow expression sends fork PRs to `ubuntu-latest`).
+**Status 2026-12-05: NOT RUN on real GitHub.** Fork workloads stay excluded from self-hosted runners (`CI_ALLOW_FORKS=0`; layers in `docs/ci-fork-security-review.md`). No public fork or public copy of the company repository is created for this test.
 
 ## Verified so far (LOCAL, simulated)
-Unit tests of `trust_of()` in `server/tests/unit/test_ci_controller.py` (fork head repository, untrusted events, label rules) and the fake-GitHub acceptance (`ops/ci/acceptance_github.py`) refuse fork-origin runs. A real canary run on `solutionsDigibull/BAM` showed the controller starting VMs only for the canary runs while other workflows ran on same-repository branches (observation, not a test).
+Unit tests of `trust_of()` (fork, missing head repository, case, forbidden events, release label), of the runner-theft hold and of `CI_DRY_RUN` in `server/tests/unit/test_ci_controller.py`; fake-GitHub acceptance (`ops/ci/acceptance_github.py`).
 
-## Why it is not done
-A real fork PR needs a second GitHub account that forks `solutionsDigibull/BAM`. The only authenticated account on this host is the repository owner's personal account, and forking from it creates a public copy of the company repository under that personal account and an externally visible PR. That is an owner decision, not made here.
+## Why a real test needs the owner
+A fork PR needs a **second GitHub account** (a fork cannot belong to the base repository's owner), and a fork of a PUBLIC repository is always public. The only authenticated account on this host cannot read Actions settings and is the owner's personal one. So the faithful test uses a **private, isolated repository**, not the company repository:
 
-## Procedure (about 15 minutes, controller running with the activation limits, `CI_SELF_HOSTED` unset)
-1. From a **non-collaborator** account: fork `solutionsDigibull/BAM`; on a branch add a workflow `fork-probe.yml` (`on: pull_request`, one job `runs-on: [self-hosted, sbam-ci-xs]`, `steps: [run: echo should-not-run]`); open a PR to a throwaway base branch created by the owner (not `dev`).
-2. Expect: GitHub holds the run for approval (settings step 3 in `docs/ci-company-rollout.md`); the owner may approve it so the job queues.
-3. Pass criteria: the job stays queued; `journalctl -u sbam-ci-controller` shows the refusal (fork) and `sudo ci-vmctl active` shows no VM; no runner registered for it; after closing the PR and cancelling the run, 0 runners and 0 VMs remain.
-4. Record the run id and the controller log lines in `docs/ci-canary-acceptance.md`; delete the throwaway base branch and the fork PR.
-Rollback: `touch /srv/data/ci/state/PAUSE`; close the PR.
+## Isolated test design (private repository; about 30 minutes; nothing touches `solutionsDigibull/BAM`)
+1. Owner creates a **private** repository for the test (for example `ci-boundary-test` in the same organization, private forking enabled for the organization), containing one workflow `probe.yml` (`on: pull_request`, `permissions: {}`, one job `runs-on: [self-hosted, sbam-ci-xs]`, step `echo should-not-run`).
+2. A second account (or a collaborator) forks it privately, adds a commit and opens a PR to the test repository's default branch. A same-repository branch PR is opened as the control.
+3. Owner creates a fine-grained token for **that repository only** (Administration write, Actions read), stored as a separate file for a **second controller instance**: a temporary systemd unit `sbam-ci-boundary-test` with its own environment file: `CI_GITHUB_REPO=<test repository>`, `CI_TOKEN_FILE=<that token>`, `CI_DATA_ROOT=<a separate empty directory>`, `CI_NODE_ID=boundary`, `CI_ALLOW_FORKS=0`, **`CI_DRY_RUN=1`** (it can never mint a runner or start a VM), `CI_PROFILES_FILE=/etc/digibull/ci-profiles.json`. The production controller and its token are not touched, and nothing on the host is bound to any repository other than for this one-hour instance.
+4. Expected: the fork job is refused (`journalctl -u sbam-ci-boundary-test` shows `refusing job ...: fork pull request`), the control job logs `dry-run: ... WOULD be served`, no runner is registered, no VM exists. Repeat with the fork's workflow requesting only `[self-hosted]`, and with the control queued at the same time to see the label hold (`holding runner label`).
+5. Stop and remove the unit, token file and data directory; delete the test repository or leave it private. Record run ids and log lines in `docs/ci-canary-acceptance.md`.
+Rollback: `systemctl stop sbam-ci-boundary-test`; revoke the token.
+
+## Decision for the owner
+Provide the private test repository, the second account and the repository-scoped token (steps 1 to 3); everything else is ready and the instance is dry-run only. Alternatively accept L1 + L3 + L4 + L5 without the real test and keep fork workloads excluded permanently (the recommended default).

@@ -884,3 +884,81 @@ def test_held_job_keeps_a_fair_queue_ticket_and_is_cancelled_when_github_drops_i
     world.ctl.tick()
     assert "cancel gh11" in log.read_text().splitlines()
     assert world.ctl.tickets == set()
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        None,
+        {},
+        {"full_name": None},
+        {"full_name": ""},
+        {"full_name": "evil/BAM"},
+        {"full_name": REPO + "-fork"},
+    ],
+)
+def test_a_run_without_a_provable_same_repository_head_is_treated_as_a_fork(head: object) -> None:
+    cfg = ci.Config()
+    cfg.repo = REPO
+    run: dict[str, object] = {"event": "pull_request", "head_branch": "x"}
+    if head is not None:
+        run["head_repository"] = head
+    assert ci.trust_of({"labels": ["self-hosted", "sbam-ci-xs"]}, run, cfg)[0] is None
+
+
+def test_same_repository_is_recognised_case_insensitively_and_other_events_stay_refused() -> None:
+    cfg = ci.Config()
+    cfg.repo = REPO
+    ok = {
+        "event": "pull_request",
+        "head_branch": "x",
+        "head_repository": {"full_name": REPO.upper()},
+    }
+    assert ci.trust_of({"labels": CI_LABELS}, ok, cfg)[0] == "untrusted"
+    for ev in (
+        "pull_request_target",
+        "workflow_run",
+        "issue_comment",
+        "workflow_call",
+        "repository_dispatch",
+    ):
+        assert ci.trust_of({"labels": CI_LABELS}, {**ok, "event": ev}, cfg)[0] is None
+
+
+def test_dry_run_decides_and_counts_but_never_mints_a_runner_or_starts_a_vm(world: Any) -> None:
+    world.ctl.cfg.dry_run = True
+    queue(world, 1, 11, CI_LABELS, event="pull_request", head_repo="evil/BAM")  # fork: refused
+    queue(world, 2, 22, CI_LABELS, event="pull_request")  # same repository: would be served
+    world.ctl.tick()
+    world.ctl.tick()
+    counters = dict(world.ctl.ledger.db.execute("SELECT name, value FROM counters"))
+    assert counters.get("jobs_refused") == 1 and counters.get("jobs_dry_run_accepted") == 1
+    assert world.calls() == []
+    assert not world.ctl.ledger.db.execute("SELECT 1 FROM vms").fetchall()
+
+
+def test_a_refused_job_that_a_runner_could_take_holds_minting_for_that_label(world: Any) -> None:
+    # a fork job asking for our label could take the runner minted for the trusted push job
+    queue(world, 1, 11, CI_LABELS, event="pull_request", head_repo="evil/BAM")
+    queue(world, 2, 22, CI_LABELS, event="push")
+    for _ in range(3):
+        world.ctl.tick()
+    assert world.calls() == []  # held, nothing started while the fork job is queued
+    world.gh.runs[:] = [r for r in world.gh.runs if r["id"] != 1]  # its run is cancelled/denied
+    world.ctl.tick()
+    assert any(c.startswith("start") for c in world.calls())
+
+
+def test_a_bare_self_hosted_job_holds_every_label_but_a_hosted_job_holds_nothing(
+    world: Any,
+) -> None:
+    queue(world, 1, 11, ["self-hosted"], event="pull_request", head_repo="evil/BAM")
+    queue(world, 2, 22, CI_LABELS, event="push")
+    world.ctl.tick()
+    assert world.calls() == []
+    world.gh.runs[:] = [r for r in world.gh.runs if r["id"] != 1]
+    queue(
+        world, 3, 33, ["ubuntu-latest"], event="pull_request", head_repo="evil/BAM"
+    )  # hosted: GitHub's own runner, irrelevant to us
+    world.ctl.tick()
+    assert any(c.startswith("start") for c in world.calls())

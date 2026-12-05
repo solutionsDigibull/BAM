@@ -47,10 +47,7 @@ swap by 1.6 GiB during a CI benchmark: tenants affect each other through RAM, sw
 
 ## Ownership and coordination
 
-All ten commits under `ops/cubesandbox/` on `cubesandbox-local-host` are authored by `prateek <prateek.h@digibull.ai>`; the infrastructure closeout (`infra/shared-infra-portability`,
-ADR 0052-0054, runbooks, host timers) records no other owner and no handoff document names a CubeSandbox scheduler owner. The owner is therefore *identified by authorship, not
-confirmed*; this change makes no edit to CubeSandbox, the gateway, the dev VMs or BAM. The integration points they would adopt are `hostcap.py acquire|run|release` (guest and
-nested sandbox leases).
+The CubeSandbox and hosted-BAM runtime is owned by its own workstream (confirmed 2026-12-05 by that session), the developer VMs by the server owner. This change makes no edit to CubeSandbox, the gateway, the dev VMs or BAM. The integration points they adopt, each in its own adapter and in an owner-approved window, are `hostcap.py acquire|run|release` (guest and nested sandbox leases), first with `--observe` (record only, never refuse).
 
 ## Alternatives rejected
 

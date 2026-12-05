@@ -76,7 +76,7 @@ CPU is shared by weight 20 (versus 100 for BAM and the other VMs): no host-wide 
 
 ## Outstanding gates
 1. unit hang / vitest flake root cause; three consecutive clean runs before unit is routed. 2. D1 review of the rbac-idor sharded step (and any `pytest-xdist`). 3. compose-smoke and sandbox-runner
-integration resource study (separate). 4. CubeSandbox/dev-VM adoption of `hostcap` (owner action; authorship points to `prateek`, no confirmed owner). 5. Real GitHub acceptance (pass/fail/cancel/timeout, fork PR, cache hit rate,
+integration resource study (separate). 4. CubeSandbox/dev-VM adoption of `hostcap` (owner action: each runtime's own workstream, observe-only first). 5. Real GitHub acceptance (pass/fail/cancel/timeout, fork PR, cache hit rate,
 GitHub-side queue) after a push is authorised. 6. Cache hit rate and warm-vs-cold install times: not measured (needs real workflow runs; local VM installs: `make install` 36-80 s cold).
 
 # Addendum 2026-12-05 (second pass: independent review, stability, test optimization, host stress)

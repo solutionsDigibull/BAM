@@ -552,7 +552,18 @@ def test_observation_commands_do_not_create_or_write_a_missing_ledger(tmp_path: 
 
 def test_readonly_ledger_never_rewrites_reaped_rows(tmp_path: Path) -> None:
     (tmp_path / "leases.json").write_text(
-        json.dumps([{"id": "gone", "runtime": "ci", "mem_mib": 1, "pid": 2**22 + 12345, "pid_start": 1, "t": 0}])
+        json.dumps(
+            [
+                {
+                    "id": "gone",
+                    "runtime": "ci",
+                    "mem_mib": 1,
+                    "pid": 2**22 + 12345,
+                    "pid_start": 1,
+                    "t": 0,
+                }
+            ]
+        )
     )
     before = (tmp_path / "leases.json").read_text()
     with hc.Leases(tmp_path, readonly=True) as ls:
@@ -560,7 +571,9 @@ def test_readonly_ledger_never_rewrites_reaped_rows(tmp_path: Path) -> None:
     assert (tmp_path / "leases.json").read_text() == before
 
 
-def test_a_mutating_command_fails_closed_with_one_line_when_the_ledger_directory_is_unusable(tmp_path: Path) -> None:
+def test_a_mutating_command_fails_closed_with_one_line_when_the_ledger_directory_is_unusable(
+    tmp_path: Path,
+) -> None:
     blocker = tmp_path / "file"
     blocker.write_text("x")
     with pytest.raises(hc.LedgerError, match="not usable"):
@@ -585,9 +598,13 @@ def test_observe_only_leases_are_seen_by_ci_admission_so_ci_cannot_take_their_me
     assert not ok, why
 
 
-def test_observe_only_never_queues_waits_or_blocks_on_capability_or_ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_observe_only_never_queues_waits_or_blocks_on_capability_or_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     cfg = v3()
-    ok, msg = hc.acquire(cfg, None, "dev", 100, "x", wait_s=5, queue=True, require=("gpu",), observe=True)
+    ok, msg = hc.acquire(
+        cfg, None, "dev", 100, "x", wait_s=5, queue=True, require=("gpu",), observe=True
+    )
     assert ok
     with hc.Leases() as ls:
         assert ls.tickets() == []
@@ -602,7 +619,9 @@ def test_observe_only_never_queues_waits_or_blocks_on_capability_or_ledger(tmp_p
 
 def test_an_observed_guest_that_crashes_is_reaped_and_its_nested_children_go_with_it() -> None:
     cfg = v3()
-    assert hc.acquire(cfg, None, "dev", 6144, "guest", pid=2**22 + 777, observe=True, inner_mib=5000)[0]
+    assert hc.acquire(
+        cfg, None, "dev", 6144, "guest", pid=2**22 + 777, observe=True, inner_mib=5000
+    )[0]
     # expired young-lease grace: age the row, then read
     with hc.Leases() as ls:
         rows = ls.read()

@@ -40,6 +40,7 @@ ALLOWED_EVENTS = {
     "schedule",
     "workflow_dispatch",
 }  # never pull_request_target, workflow_run, issue_comment, ...
+RUNNER_BASE_LABELS = {"self-hosted", "linux", "x64", "arm64"}  # labels every runner we mint carries besides its profile label
 TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 
 
@@ -96,6 +97,9 @@ class Config:
         self.allow_forks = (
             env("CI_ALLOW_FORKS", "0") == "1"
         )  # default: code from forks never runs on this hardware
+        self.dry_run = (
+            env("CI_DRY_RUN", "0") == "1"
+        )  # decide and log, never mint a runner or start a VM (boundary tests against real GitHub data)
         self.poll = float(env("CI_POLL_SECONDS", "10"))
         self.max_jobs = int(env("CI_MAX_JOBS", "1"))
         self.min_mem_mb = int(env("CI_MIN_AVAIL_MEM_MB", "16384"))
@@ -284,7 +288,9 @@ def trust_of(job: dict, run: dict, cfg: Config) -> tuple[str | None, str]:
     event = run.get("event", "")
     if event not in ALLOWED_EVENTS:
         return None, f"event {event!r} is never served by self-hosted runners"
-    fork = (run.get("head_repository") or {}).get("full_name", cfg.repo) != cfg.repo
+    # fail closed: a run whose head repository is missing (GitHub omits it for a deleted fork) or differs is a fork; names compare case-insensitively
+    head = ((run.get("head_repository") or {}).get("full_name") or "").lower()
+    fork = head != cfg.repo.lower()
     if fork and not cfg.allow_forks:
         return (
             None,
@@ -551,12 +557,22 @@ class Controller:
             )
         }
         out = []
+        ours = {
+            x.lower() for x in (self.cfg.label, self.cfg.release_label, *self.cfg.profile_labels())
+        }
+        poisoned: dict[str, int] = {}  # runner label -> a refused queued job that could take such a runner
         for run in self.gh.queued_runs():
             for job in self.gh.run_jobs(run["id"]):
                 if job.get("status") != "queued" or job["id"] in taken:
                     continue
                 trust, why = trust_of(job, run, self.cfg)
                 if trust is None:
+                    # GitHub gives a queued job to ANY idle runner whose labels cover it, not to the runner minted for it. A refused job that a
+                    # runner of label L could take (fork, forbidden event, or just `runs-on: self-hosted`) therefore blocks minting L.
+                    jl = {x.lower() for x in job.get("labels", [])}
+                    for lab in ours:
+                        if jl <= (RUNNER_BASE_LABELS | {lab}):
+                            poisoned.setdefault(lab, job["id"])
                     if why != "not our label" and job["id"] not in self.refused_logged:
                         self.refused_logged.add(job["id"])
                         self.ledger.bump("jobs_refused")
@@ -574,7 +590,35 @@ class Controller:
                             run["id"],
                         )
                     continue
+                if self.cfg.dry_run:
+                    if job["id"] not in self.refused_logged:
+                        self.refused_logged.add(job["id"])
+                        self.ledger.bump("jobs_dry_run_accepted")
+                        log.warning(
+                            "dry-run: job %s of run %s WOULD be served (trust=%s, profile=%s); nothing started",
+                            job["id"],
+                            run["id"],
+                            trust,
+                            self.requested_profile(job)[0] or "default",
+                        )
+                    continue
                 out.append((job, run, trust))
+        if poisoned:
+            keep = []
+            for c in out:
+                lab = self.profile_for(c[0], c[1])["label"].lower()
+                if lab in poisoned:
+                    if ("hold", lab, poisoned[lab]) not in self.refused_logged:
+                        self.refused_logged.add(("hold", lab, poisoned[lab]))  # type: ignore[arg-type]
+                        self.ledger.bump("jobs_held_untrusted_queued")
+                        log.warning(
+                            "holding runner label %s: refused job %s is queued and could take a runner of that label; cancel its run to resume",
+                            lab,
+                            poisoned[lab],
+                        )
+                    continue
+                keep.append(c)
+            out = keep
         return out
 
     def launch(

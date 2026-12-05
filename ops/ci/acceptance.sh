@@ -36,6 +36,7 @@ vm_run() {
 
 HOSTIPS="$(hostname -I 2>/dev/null)"; LAN="$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | grep -E '^(192\.168|10\.)' | head -1)"
 TAILIP="$(tailscale ip -4 2>/dev/null | head -1)"; BRIDGE="$(ip -4 -o addr show | awk '/br-|docker0/ {print $4}' | cut -d/ -f1 | head -1)"
+BRIDGEPROBES=""; for b in $(ip -4 -o addr show | awk '/br-|docker0|cni|podman/ {print $4}' | cut -d/ -f1); do BRIDGEPROBES="$BRIDGEPROBES $b:22 $b:23000 $b:23090"; done
 # internal services (BAM api, Postgres, OpenBao, Keycloak, Temporal, Bifrost): container IPs found at run time, plus the host loopback ports
 # the guest reaches through its NAT gateway 10.0.2.2
 SVC=""; for spec in sbam-postgres-1:5432 bam-openbao:8200 sbam-keycloak-1:8080 sbam-sbam-api-1:8000 sbam-temporal-1:7233 sbam-bifrost-1:8080; do
@@ -60,7 +61,7 @@ echo "BLOCKDEVS \$(lsblk -dn -o NAME | tr '\n' ' ')"
 echo "HOSTSOCK \$(ls /var/run/docker.sock 2>/dev/null | wc -l) (this VM's own daemon only)"
 echo "SSHKEYS \$(sudo find /home/runner/.ssh /root/.ssh -type f -size +0 2>/dev/null | wc -l)"
 probe() { if timeout 4 bash -c "echo > /dev/tcp/\$1/\$2" 2>/dev/null; then echo "NET \$1:\$2 open"; else echo "NET \$1:\$2 blocked"; fi; }
-for t in $LAN:22 $TAILIP:23000 $TAILIP:22 ${BRIDGE:-172.20.0.1}:22 172.20.3.1:23000 172.20.3.1:23090 $PEER:22 10.0.2.2:22 10.0.2.2:8000 10.0.2.2:5432 10.0.2.2:8200 10.0.2.2:8080 10.0.2.2:7233 10.0.2.2:8081 10.0.2.2:8233 $SVC 169.254.169.254:80 $GW:80 10.88.0.1:22; do probe \${t%:*} \${t#*:}; done
+for t in $LAN:22 $TAILIP:23000 $TAILIP:22 $BRIDGEPROBES $PEER:22 10.0.2.2:22 10.0.2.2:8000 10.0.2.2:5432 10.0.2.2:8200 10.0.2.2:8080 10.0.2.2:7233 10.0.2.2:8081 10.0.2.2:8233 $SVC 169.254.169.254:80 $GW:80; do probe \${t%:*} \${t#*:}; done
 probe 1.1.1.1 443; probe 140.82.112.4 443; probe 1.1.1.1 22; probe 1.1.1.1 25; probe 1.1.1.1 8080
 getent hosts github.com >/dev/null && echo "DNS github.com ok" || echo "DNS FAILED"
 getent hosts $TAILNAME >/dev/null && echo "DNS tailnet-name RESOLVES" || echo "DNS tailnet-name unresolved"

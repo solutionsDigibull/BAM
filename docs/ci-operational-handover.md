@@ -49,7 +49,7 @@ Controller crash or restart mid-job: REAL (two VMs kept running, re-adopted, sch
 3. PAT is a long-lived repository-scoped token; a GitHub App is the stronger identity (not built).
 4. `sbam-ci-release` (trusted release label) stays refused by `ci-vmctl`; deploy workflows never self-hosted.
 5. Guest sshd hardening at the next image rebuild.
-6. Public exposure of the earlier personal-repository push is **not recallable by branch deletion**; owner decision on a GitHub Support removal request (`docs/ci-publication-audit.md`).
+6. Public exposure of the earlier personal-repository push is **not recallable by branch deletion**; owner decision on a GitHub Support removal request (owner-held record, deliberately not published).
 
 ## 8. Server 2 relocation
 Needs: `/dev/kvm`, a separate PAT, own `ci.env` (repo, paths, DNS allow, floors), own `capacity.json`, golden image rebuilt from the checksummed base (about 10 min), `acceptance.sh` and `acceptance_github.py` passing, then two controllers briefly (first-come, each capped), PAUSE on node 1, remove its token. Design and node ids: `docs/ci-multinode-design.md`, `docs/ci-integration-plan.md` (stage 10). No controller redesign needed. UNTESTED on real second hardware.
