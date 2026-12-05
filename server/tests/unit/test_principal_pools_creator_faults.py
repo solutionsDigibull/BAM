@@ -20,6 +20,15 @@ T = uuid.UUID(int=9)
 BINDING = PrincipalBinding(T, "creator_login", "bam", 1, PrincipalPurpose.READ)
 
 
+@pytest.fixture(autouse=True)
+def process_budget(monkeypatch: pytest.MonkeyPatch) -> PrincipalConnectionBudget:
+    # An uncertain socket permanently poisons its admission by design. Isolate only
+    # this synthetic test process allocation; never reset a real provider's budget.
+    budget = PrincipalConnectionBudget(limit=2, per_tenant_limit=2)
+    monkeypatch.setattr("sbam_api.tenancy.principal_pools.PROCESS_CONNECTION_CEILING", budget)
+    return budget
+
+
 class Handle(sqlite3.Connection):
     refuse_configuration = False
     refuse_close = False
@@ -86,7 +95,9 @@ def test_creator_t01_configuration_failure_closes_socket_then_releases() -> None
     assert budget.snapshot().active == 0 and not pool.sockets and not pool.uncertain
 
 
-def test_creator_t02_unverifiable_close_retains_admission_and_the_handle() -> None:
+def test_creator_t02_unverifiable_close_retains_admission_and_the_handle(
+    process_budget: PrincipalConnectionBudget,
+) -> None:
     handles: list[Handle] = []
     pools, budget = manager(handles, refuse_configuration=True, refuse_close=True)
     pool = pools._make(BINDING)
@@ -97,3 +108,6 @@ def test_creator_t02_unverifiable_close_retains_admission_and_the_handle() -> No
     assert len(pool.uncertain) == 1 and pool.guard is not None and pool.guard.unclosed_count == 1
     handles[0].refuse_close = False
     handles[0].close()  # the test, not the pool, finally closes it
+    # Manual test cleanup does not manufacture a verified provider receipt or reset
+    # terminally retained admission. The fixture allocation is discarded after test.
+    assert process_budget.snapshot().active == budget.snapshot().active == 1
