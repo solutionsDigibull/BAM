@@ -87,6 +87,10 @@
   {
    "id": "FIN-2",
    "text": "Agreed 9adc59 single-admission cutover plan (docs/database/single-admission-cutover-plan.md): one backend per retained invocation, one admission per provider attempt, no FINANCIAL->legacy fallback, all-or-none account/producer coverage, lock order C0/R0->R1 account/budget->R2 tenant->R3 project->R4/R5->sources/audit in one root, financial roles/terminal verifier are real gates. Slices A,B,D (9adc59), C (69a986 outer boundary + 9adc59 inner), E worker caller edits (workers/llm/* and token-budget writers) = this session ONLY after A-D reviewed, F recovery. 0095 unclaimed."
+  },
+  {
+   "id": "FIN-3",
+   "text": "Merged 9adc59 d51cfc29: llm_admission/policy_snapshot.py (pure, reuses BudgetCaps) + 0095 model plan (SEVEN relations incl admission_attempt_events). 0095_llm_admission_foundation allocated to 9adc59, not yet built. Merge check: 102 admission/policy tests pass."
   }
  ],
  "statuses": [
