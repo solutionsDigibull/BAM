@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import { BrowserSessionBoundary } from "@/components/security/browser-session-boundary";
+import { SessionExpiryWarning } from "@/components/security/session-expiry-warning";
 import { AppProviders } from "@/providers/app-providers";
 
 import "./globals.css";
@@ -19,6 +20,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en">
       <body style={{ margin: 0 }}>
         <BrowserSessionBoundary />
+        <SessionExpiryWarning />
         <AntdRegistry>
           <AppProviders>{children}</AppProviders>
         </AntdRegistry>
