@@ -105,3 +105,26 @@ requires a trusted search path, temporary schema last and selective EXECUTE priv
 The [locking reference](https://www.postgresql.org/docs/16/explicit-locking.html) describes
 transaction-held row locks. Those platform properties do not establish our complete
 all-writer, expiry, credential-delivery or production acceptance by themselves.
+
+## Actual C0 SQL qualification
+
+The exact2b5b9df4 SQL body now passes11 owned PostgreSQL16.15 cases (2.98s, zero
+fail/error/skip). The trusted COMMAND LOGIN receives its exact OID/name/database/tenant/
+generation/purpose/backend/current-xid receipt; generic COMMAND and READ identities
+cannot EXECUTE. Wrong tenant, generation, LOGIN, OID or database refuses with the fixed
+28000 diagnostic. Giving EXECUTE alone to a READ-purpose identity still refuses through
+the protected mapping check. PUBLIC EXECUTE is absent, and the caller cannot SELECT the
+raw registry. A real competing registry UPDATE lock then rollback outlasting the binding
+lifetime proves post-wait expiry refusal, rather than checking only an injected clock.
+
+Fixture-only maintenance explicitly created isolated roles/schema and allowlisted the
+synthetic callers. No automatic installer or caller-grant policy is accepted by that
+setup. Unsafe preexisting-owner/default-ACL reconciliation, temporary shadowing, pool
+receipt lifecycle and actual human/command authorization remain separate acceptance.
+
+Exact source hashes, JUnit results and resource/cleanup records are retained at
+`/home/Fool/bam-hosting-lab/auth-credential-pg-20261205-084152/`. The isolated fixture used
+384MiB RAM=swap,1CPU,networknone, own private socket and tmpfs data under the unchanged
+3072MiB three-sample guard. Its exact container was removed and the test child reaped.
+No shared test socket, real credentials, live DDL, remote write or production grant was
+used. This is C0 proof, not proof of the remaining SQL authority boundary or HTTP cutover.
