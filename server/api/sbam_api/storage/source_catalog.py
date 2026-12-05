@@ -164,6 +164,7 @@ BLOB_SOURCES = (
 # pointer. A new JSON column is a coverage gap; a new nested shape is NOT permission to fetch.
 _JSON = """
 account_approvals:request_snapshot assistant_threads:messages audit_log:before,after
+admission_policy_snapshots:policy_document
 certifications:evidence code_attempts:bodies,llm_call_ids,findings,files
  dispatch_price_bindings:attribution document_versions:parse_report,relevance email_outbox:context
 expense_conflicts:claimed_attribution,payload expense_events:attribution
@@ -238,6 +239,8 @@ customer_session_operations.context_key global_security_operations.request_key
 expense_conflicts.economic_key expense_events.economic_key usage_conflicts.external_event_key
 usage_observations.external_event_key llm_derivatives.cache_key llm_inflight.cache_key
 documents.archive_path upload_reservations.relative_path
+admission_invocations.logical_command_key scoped_quota_reservations.scope_key
+scoped_quota_events.scope_key
 """.split())
 SOURCES = {(spec.table, spec.column): spec for spec in BLOB_SOURCES}
 if len(SOURCES) != len(BLOB_SOURCES):
