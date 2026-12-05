@@ -42,6 +42,7 @@ class CredentialReceipt:
 class _Held:
     receipt: CredentialReceipt
     connection: Any  # the SQLAlchemy Connection of the root
+    connection_root: Any  # the Connection's OWN root transaction object (low-level commit/begin)
     dbapi: Any  # the driver connection (reconnect detection)
     root: weakref.ReferenceType[SessionTransaction]
 
@@ -61,12 +62,21 @@ def _backend_pid(dbapi: Any) -> int:
 def acquire_credential_receipt(session: Session, binding: PrincipalBinding) -> CredentialReceipt:
     """Run C0 once on the session's active root and record the receipt. Fails closed on anything."""
     root = session.get_transaction()
-    if root is None or root.nested or not session.in_transaction() or not session.is_active:
+    if (
+        root is None
+        or root.nested
+        or not session.in_transaction()
+        or not session.is_active
+        or session.in_nested_transaction()  # get_transaction() is the OUTER root inside a SAVEPOINT
+    ):
         raise PrincipalUnavailableError(_FAILED)
     if root in _HELD:
         raise PrincipalUnavailableError(_FAILED)  # one verification per root, never re-run
     try:
         connection = session.connection()
+        if connection.in_nested_transaction() or not connection.in_transaction():
+            raise PrincipalUnavailableError(_FAILED)
+        connection_root = connection.get_transaction()
         oid = connection.execute(
             text("SELECT oid FROM pg_catalog.pg_roles WHERE rolname=session_user")
         ).scalar_one()
@@ -105,26 +115,37 @@ def acquire_credential_receipt(session: Session, binding: PrincipalBinding) -> C
         # Driver/SQL text (fixed 28000 or otherwise) never reaches callers or logs here.
         raise PrincipalUnavailableError(_FAILED) from None
     receipt = CredentialReceipt(binding, int(oid), pid, str(row[7]), row[8], valid_until)
-    _HELD[root] = _Held(receipt, connection, dbapi, weakref.ref(root))
+    _HELD[root] = _Held(receipt, connection, connection_root, dbapi, weakref.ref(root))
     return receipt
 
 
-def assert_credential_held(session: Session, context: object | None = None) -> CredentialReceipt:
+def assert_credential_held(session: Session, context: object) -> None:
     """LOCAL proof that C0 was verified on THIS session's current root and is still in force.
 
-    No SQL, no lock, no RPC. `context` (the caller's CustomerContext) is accepted for the adapter
-    contract and deliberately not trusted: tenant scope comes from the verified receipt only."""
+    No SQL, no lock, no RPC; returns nothing (adapter contract: callable(session, context) -> None).
+    `context` is not an authority, but it MUST name the tenant of the verified receipt: a request
+    for any other tenant is refused before any R0 query can start."""
+    current_receipt(session, context)
+
+
+def current_receipt(session: Session, context: object) -> CredentialReceipt:
+    """As `assert_credential_held`, returning the receipt for callers that need its fields."""
     root = session.get_transaction()
     if root is None or not session.in_transaction() or not session.is_active:
         raise PrincipalUnavailableError(_FAILED)
     held = _HELD.get(root)
     if held is None or held.root() is not root:
         raise PrincipalUnavailableError(_FAILED)
+    tenant = getattr(context, "tenant_id", None)
+    if tenant is None or str(tenant) != str(held.receipt.binding.tenant_id):
+        raise PrincipalUnavailableError(_FAILED)  # the context must match the verified credential
     try:
         connection = session.connection()
         dbapi = connection.connection.dbapi_connection
         if (
             connection is not held.connection
+            or not connection.in_transaction()
+            or connection.get_transaction() is not held.connection_root
             or dbapi is not held.dbapi
             or connection.closed
             or _backend_pid(dbapi) != held.receipt.backend_pid
