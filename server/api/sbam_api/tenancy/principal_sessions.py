@@ -21,6 +21,7 @@ from sbam_api.tenancy.connection_budget import (
     ConnectionBudgetLease,
     PrincipalConnectionBudget,
 )
+from sbam_api.tenancy.physical_close import PhysicalCloseGuard
 from sqlalchemy import URL, Connection, Engine, event
 from sqlalchemy.orm import Session, SessionTransaction
 from sqlalchemy.pool import NullPool
@@ -152,6 +153,7 @@ class PrincipalSessions:
         self.shared_budget = shared_budget
         self.issue, self.factory, self.clock = issue, factory, clock
         self._slots = threading.BoundedSemaphore(max_connections)
+        self._uncertain_closures: list[PhysicalCloseGuard] = []
 
     def _valid(
         self,
@@ -220,6 +222,8 @@ class PrincipalSessions:
         engine: Engine | None = None
         session: Session | None = None
         connection: Connection | None = None
+        physical: object | None = None
+        close_guard: PhysicalCloseGuard | None = None
         initiating_error: BaseException | None = None
         check_listener: Callable[[Connection], None] | None = None
         finish_listener: Callable[[Session, SessionTransaction, Connection], None] | None = None
@@ -231,6 +235,7 @@ class PrincipalSessions:
             capability = self.issue(binding)
             observed_at = self._valid(capability, binding)
             engine = self.factory(capability.url)
+            close_guard = PhysicalCloseGuard(engine)
 
             def check(connection: Connection) -> None:
                 nonlocal observed_at, refused
@@ -265,6 +270,10 @@ class PrincipalSessions:
             # Own the checkout independently of Session cleanup. Engine.dispose cannot
             # close a connection that is still checked out by a failed Session.
             connection = engine.connect()
+            physical = connection.connection.dbapi_connection
+            if physical is None:
+                raise PrincipalUnavailableError("physical database connection unavailable")
+            close_guard.watch(physical)
             session = Session(connection, expire_on_commit=False, close_resets_only=False)
 
             def finish_begin(_: Session, __: SessionTransaction, ___: Connection) -> None:
@@ -336,6 +345,21 @@ class PrincipalSessions:
                     engine.dispose()
                 except BaseException:
                     failed = True
+            if close_guard is not None:
+                failed = failed or close_guard.had_failure
+                if physical is not None:
+                    closed = closed and close_guard.confirmed(physical)
+                elif connection is not None or close_guard.unclosed_count:
+                    closed = False
+                if close_guard.unclosed_count:
+                    closed = False
+                if closed:
+                    try:
+                        close_guard.restore()
+                    except BaseException:
+                        failed = True
+                else:
+                    self._uncertain_closures.append(close_guard)
             if closed:
                 self._slots.release()
             else:

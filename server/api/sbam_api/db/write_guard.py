@@ -146,7 +146,6 @@ def _acquire(session: Session, authority: WriteAuthority) -> None:
         ).first()
         if member is None:
             raise _forbidden("The project assignment was removed.")
-    now = authority.clock()  # lock waits above can be long: judge the lease by the clock NOW
     if authority.issuer is not None:  # R5: the session lease, last
         row = conn.execute(
             text(
@@ -158,6 +157,8 @@ def _acquire(session: Session, authority: WriteAuthority) -> None:
         ).one_or_none()
         if row is None or row[0] is not None:
             raise _expired()
+        # Judge the lease by the clock read AFTER its (possibly long) lock wait returned.
+        now = authority.clock()
         if now >= _aware(row[2]) + timedelta(seconds=row[3]) or now >= _aware(row[1]) + timedelta(
             seconds=row[4]
         ):
@@ -174,7 +175,6 @@ def recheck_before_commit(session: Session) -> None:
         return
     if authority.issuer is None:
         return
-    now = authority.clock()
     row = (
         session.connection()
         .execute(
@@ -186,6 +186,7 @@ def recheck_before_commit(session: Session) -> None:
         )
         .one_or_none()
     )
+    now = authority.clock()  # read AFTER the SELECT returned, never before it
     if row is None or (
         now >= _aware(row[0]) + timedelta(seconds=row[1])
         or now >= _aware(row[2]) + timedelta(seconds=row[3])

@@ -40,6 +40,7 @@ from sbam_api.tenancy.connection_budget import (
     ConnectionBudgetExceededError,
     PrincipalConnectionBudget,
 )
+from sbam_api.tenancy.physical_close import PhysicalCloseGuard
 from sbam_api.tenancy.principal_sessions import (
     PrincipalBinding,
     PrincipalCapability,
@@ -124,7 +125,10 @@ class _Pool:
     last_used: float
     retired: bool = False
     in_use: int = 0
-    sockets: dict[int, ExitStack] = field(default_factory=dict)
+    sockets: dict[int, tuple[ExitStack, list[Any], Any]] = field(default_factory=dict)
+    # Sockets whose physical close could not be verified: admission stays counted, handle held.
+    uncertain: dict[int, tuple[ExitStack, list[Any], Any]] = field(default_factory=dict)
+    guard: PhysicalCloseGuard | None = None
 
 
 class PrincipalPoolManager:
@@ -156,19 +160,26 @@ class PrincipalPoolManager:
     def _dial(self, pool: _Pool) -> Any:
         binding = pool.binding
         stack = ExitStack()
+        leases: list[Any] = (
+            []
+        )  # the ACTUAL lease objects: retained, never GC-finalized, when unsure
         try:
             try:
-                stack.enter_context(PROCESS_CONNECTION_CEILING.admit(binding.tenant_id))
+                leases.append(
+                    stack.enter_context(PROCESS_CONNECTION_CEILING.admit(binding.tenant_id))
+                )
                 if self.shared_budget is not None:
-                    stack.enter_context(self.shared_budget.admit(binding.tenant_id))
+                    leases.append(stack.enter_context(self.shared_budget.admit(binding.tenant_id)))
             except ConnectionBudgetExceededError:
                 stack.close()
-                stack = ExitStack()
+                stack, leases = ExitStack(), []
                 if self._reclaim(except_binding=binding) == 0:
                     raise
-                stack.enter_context(PROCESS_CONNECTION_CEILING.admit(binding.tenant_id))
+                leases.append(
+                    stack.enter_context(PROCESS_CONNECTION_CEILING.admit(binding.tenant_id))
+                )
                 if self.shared_budget is not None:
-                    stack.enter_context(self.shared_budget.admit(binding.tenant_id))
+                    leases.append(stack.enter_context(self.shared_budget.admit(binding.tenant_id)))
             capability = self.issue(binding)  # per physical connection; outside any SQL transaction
             if capability.binding != binding or capability.url.password is None:
                 raise PrincipalUnavailableError("database credential scope mismatch")
@@ -189,7 +200,7 @@ class PrincipalPoolManager:
             stack.close()
             # Never surface provider/driver text: it may carry endpoint or credential detail.
             raise PrincipalUnavailableError("database principal connection unavailable") from None
-        pool.sockets[id(raw)] = stack
+        pool.sockets[id(raw)] = (stack, leases, raw)
         return raw
 
     def _reclaim(self, *, except_binding: PrincipalBinding) -> int:
@@ -225,13 +236,30 @@ class PrincipalPoolManager:
         pool.engine = engine
         weak = weakref.ref(pool)
 
-        @event.listens_for(engine, "close")
-        def _closed(dbapi: Any, record: ConnectionPoolEntry) -> None:
+        def _on_closed(dbapi: Any) -> None:
+            # Called by the guard only AFTER the driver close was verified (the pool "close" event
+            # fires BEFORE the driver call and is not a receipt): now admission may be released.
             owner = weak()
-            if owner is not None:
-                stack = owner.sockets.pop(id(dbapi), None)
-                if stack is not None:
-                    stack.close()  # releases process + shared admission with the socket
+            if owner is None:
+                return
+            entry = owner.sockets.pop(id(dbapi), None)
+            if entry is not None:
+                entry[0].close()
+                if owner.guard is not None and owner.guard.confirmed(dbapi):
+                    owner.guard.forget(dbapi)
+
+        def _on_uncertain(dbapi: Any) -> None:
+            owner = weak()
+            if owner is None:
+                return
+            entry = owner.sockets.pop(id(dbapi), None) or owner.uncertain.get(id(dbapi))
+            if entry is None:
+                return
+            for lease in entry[1]:
+                lease.retain()  # terminal: this admission is never returned on a guess
+            owner.uncertain[id(dbapi)] = entry  # the unknown socket stays referenced and counted
+
+        pool.guard = PhysicalCloseGuard(engine, on_closed=_on_closed, on_uncertain=_on_uncertain)
 
         @event.listens_for(engine, "checkin")
         def _checkin(dbapi: Any, record: ConnectionPoolEntry) -> None:
@@ -358,6 +386,8 @@ class PrincipalPoolManager:
     def _dispose_locked(self, pool: _Pool) -> None:
         self._pools.pop(pool.binding, None)
         pool.engine.dispose()
+        if pool.uncertain:  # unverified sockets keep counting: never forget a pool holding one
+            self._retired.append(pool)
 
     def _dispose(self, pool: _Pool) -> None:
         with self._lock:
@@ -368,17 +398,24 @@ class PrincipalPoolManager:
             return {
                 "pools": len(self._pools),
                 "retired_pools": len(self._retired),
-                "sockets": sum(len(p.sockets) for p in (*self._pools.values(), *self._retired)),
+                "sockets": sum(
+                    len(p.sockets) + len(p.uncertain)
+                    for p in (*self._pools.values(), *self._retired)
+                ),
+                "uncertain": sum(len(p.uncertain) for p in (*self._pools.values(), *self._retired)),
                 "in_use": sum(p.in_use for p in self._pools.values()),
             }
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
-            for pool in (*self._pools.values(), *self._retired):
+            everything = (*self._pools.values(), *self._retired)
+            for pool in everything:
                 pool.retired = True
                 pool.engine.dispose()
             self._pools.clear()
+            # Pools holding an unverified socket stay referenced and counted (no "0 sockets").
+            self._retired = [p for p in everything if p.uncertain]
 
 
 class _PooledSession(Session):
