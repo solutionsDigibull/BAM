@@ -27,9 +27,10 @@ from sbam_contracts.api import ErrorCode
 from sbam_api.core.auth_cache import AuthState, AuthStateCache
 from sbam_api.core.bulkhead import KEYCLOAK_JWKS, BulkheadFullError
 from sbam_api.core.conventions import ApiError, not_found
-from sbam_api.core.request_session import bind_request_tenant
+from sbam_api.core.request_session import arm_request_guard, bind_request_tenant
 from sbam_api.core.telemetry import set_request_context
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.write_guard import WriteAuthority
 
 ALLOWED_ALGORITHMS = ["RS256"]
 LEEWAY_SECONDS = 30
@@ -456,6 +457,17 @@ def current_user(request: Request) -> CurrentUser:
             user = CurrentUser(
                 **{**user.__dict__, "roles": effective_roles(user.roles, state.granted_roles)}
             )
+    if user.tenant_id is not None and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        enforcer = getattr(request.app.state, "session_enforcer", None)
+        arm_request_guard(
+            WriteAuthority(
+                tenant_id=user.tenant_id,
+                user_id=user.user_id,
+                roles=user.roles,
+                sid=user.session_id,
+                issuer=enforcer.issuer if enforcer is not None else None,
+            )
+        )
     return user
 
 

@@ -187,3 +187,56 @@ def test_session_t08_a_token_without_session_id_cannot_be_enforced(world) -> Non
             issued_at=None,
             activity=Activity.BACKGROUND,
         )
+
+
+def test_session_t09_missing_or_future_auth_time_is_refused_not_replaced_by_now(world) -> None:  # type: ignore[no-untyped-def]
+    session, clock, enforcer = world
+    for auth_time in (None, 0, int((clock.now + timedelta(minutes=5)).timestamp())):
+        with pytest.raises(ApiError):
+            enforcer.admit(
+                session,
+                tenant_id=TENANT,
+                subject=str(USER),
+                sid="x",
+                client_id="sbam-admin",
+                roles=frozenset({"sbam-admin"}),
+                auth_time=auth_time,
+                issued_at=None,
+                activity=Activity.BACKGROUND,
+            )
+    assert session.scalars(select(UserSession)).first() is None  # nothing was enrolled
+
+
+def test_session_t10_the_enrolled_binding_must_match_subject_and_client(world) -> None:  # type: ignore[no-untyped-def]
+    session, clock, enforcer = world
+    admit(world)
+    for subject, client in ((str(uuid.uuid4()), "sbam-admin"), (str(USER), "sbam-fde")):
+        with pytest.raises(ApiError):
+            enforcer.admit(
+                session,
+                tenant_id=TENANT,
+                subject=subject,
+                sid=SID,
+                client_id=client,
+                roles=frozenset({"sbam-admin"}),
+                auth_time=int(clock.now.timestamp()),
+                issued_at=None,
+                activity=Activity.BACKGROUND,
+            )
+    with pytest.raises(ApiError):  # and the lease is now burned for the rightful holder too
+        admit(world)
+
+
+def test_session_t11_caps_only_tighten_over_the_life_of_a_lease(world) -> None:  # type: ignore[no-untyped-def]
+    session, clock, _ = world
+    admit(world, roles=frozenset({"sbam-fde"}))  # enrolled as FDE: 30 min idle
+    admit(world, roles=frozenset({"sbam-fde", "sbam-admin"}))  # demoted view: 10 min applies now
+    row = session.scalars(select(UserSession)).one()
+    assert row.idle_seconds == 600
+    session.refresh(row)
+    admit(world, roles=frozenset({"sbam-fde"}))  # a later loosening must not lengthen it
+    session.refresh(row)
+    assert row.idle_seconds == 600
+    clock.advance(minutes=11)
+    with pytest.raises(ApiError):
+        admit(world, roles=frozenset({"sbam-fde"}))

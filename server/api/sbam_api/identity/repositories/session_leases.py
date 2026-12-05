@@ -47,6 +47,7 @@ log = logging.getLogger("sbam_api.session")
 ROLE_ORDER = (SessionRole.OPERATOR, SessionRole.ADMIN, SessionRole.FDE)  # strictest first
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 TOUCH_INTERVAL = timedelta(seconds=15)
+AUTH_TIME_LEEWAY = timedelta(seconds=30)
 
 
 def session_expired(reason: str) -> ApiError:
@@ -150,7 +151,14 @@ class SessionEnforcer:
         now = self.clock()
         policy = roles_to_policy(roles)
         current = limits_for(roles, self.overrides)
-        authenticated = datetime.fromtimestamp(auth_time or issued_at or now.timestamp(), UTC)
+        # The authentication anchor is the SIGNED active-authentication time and nothing else: a
+        # missing one is never replaced by "now" (it would grant a fresh absolute lifetime), and one
+        # in the future (beyond clock-skew leeway) is refused instead of silently clamped.
+        if auth_time is None or auth_time <= 0:
+            raise session_expired("token carries no authentication time")
+        authenticated = datetime.fromtimestamp(auth_time, UTC)
+        if authenticated > now + AUTH_TIME_LEEWAY:
+            raise session_expired("authentication time is in the future")
         authenticated = min(authenticated, now)
         user_id = uuid.UUID(subject) if _is_uuid(subject) else None
         horizon = None
@@ -192,6 +200,19 @@ class SessionEnforcer:
             )
             session.add(row)
             session.flush()
+        # Exact retained binding: this request must be the enrolled issuer/subject/sid/client.
+        if row.subject != subject or (row.client_id or None) != (client_id or None):
+            row.revoked_at, row.revoked_reason = row.revoked_at or now, "binding_changed"
+            session.commit()
+            raise session_expired(Denial.BINDING.value)
+        current_idle = int(min(lim.idle for lim in current).total_seconds())
+        current_abs = int(min(lim.absolute for lim in current).total_seconds())
+        if current_idle < row.idle_seconds or current_abs < row.absolute_seconds:
+            # Caps only ever tighten for the life of a lease (demotion applies at once, a later
+            # loosening of configuration or roles never lengthens an enrolled session).
+            row.idle_seconds = min(row.idle_seconds, current_idle)
+            row.absolute_seconds = min(row.absolute_seconds, current_abs)
+            row.updated_at = now
         lease = Lease(
             binding=_binding(row),
             created_at=_utc(row.authenticated_at),  # policy needs ordering only
@@ -257,6 +278,12 @@ class SessionEnforcer:
         """Logout everywhere: revoke every live lease AND raise the subject's horizon so a token
         minted before this instant cannot enroll a new lease. Idempotent; the caller commits."""
         now = self.clock()
+        if _is_uuid(subject):  # protocol order: user/grants (R4) BEFORE leases (R5)
+            session.execute(
+                update(User)
+                .where(User.tenant_id == tenant_id, User.id == uuid.UUID(subject))
+                .values(sessions_valid_after=now)
+            )
         result: Any = session.execute(
             update(UserSession)
             .where(
@@ -267,26 +294,7 @@ class SessionEnforcer:
             )
             .values(revoked_at=now, revoked_reason=reason[:64], updated_at=now)
         )
-        if _is_uuid(subject):
-            session.execute(
-                update(User)
-                .where(User.tenant_id == tenant_id, User.id == uuid.UUID(subject))
-                .values(sessions_valid_after=now)
-            )
         return int(result.rowcount)
-
-    def mark_step_up(self, session: Session, *, tenant_id: uuid.UUID, sid: str) -> None:
-        now = self.clock()
-        session.execute(
-            update(UserSession)
-            .where(
-                UserSession.tenant_id == tenant_id,
-                UserSession.issuer == self.issuer,
-                UserSession.keycloak_sid == sid,
-                UserSession.revoked_at.is_(None),
-            )
-            .values(step_up_at=now, updated_at=now)
-        )
 
 
 def _evaluate(
