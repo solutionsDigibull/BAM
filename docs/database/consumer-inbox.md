@@ -22,7 +22,10 @@ ID identifies an enrolled effect/projection, not a fresh deployment. Observation
 may legitimately drive separate correction effects; the economic ledger must still arbitrate
 the underlying economic identity. Inbox deduplication cannot replace that ledger arbitration.
 
-`ConsumerInbox.consume` requires a clean, active, nonnested caller root. Acquire current
+`ConsumerInbox.consume` requires a clean, active caller root. An existing joined-command
+business savepoint is supported: the inbox nests its own savepoint and pins the exact parent,
+root and connection. Later rollback of the joined business savepoint removes both receipt
+and effect while leaving the outer root available for security-only denial. Acquire current
 authority and required financial/domain guards first on that SAME connection; flush staged
 security changes before entry. The inbox does not acquire those guards or treat Delivery as
 proof. Its source values must come from an authenticated immutable outbox/fact adapter, not
@@ -69,8 +72,11 @@ Owner leases, timeout or absent acknowledgement never refund uncertain provider 
 
 Validation: focused SQLite cases exercise rollback, exact replay, changed-tenant/payload
 quarantine, commit refusal, source revisions and unsupported raw commit UNKNOWN. SQLite lacks
-the PostgreSQL deferred trigger and is explicitly not proof of it. Nine canonical PostgreSQL
+the PostgreSQL deferred trigger and is explicitly not proof of it. The real joined coordinator
+is separately exercised with its synthetic authority fixture for allow and late denial;
+these establish savepoint composition, not actual grant enforcement. Ten canonical PostgreSQL
 cases are prepared for an independently owned fixture: upgrade/check/empty roundtrip and ACL,
 pending-commit rollback, retained downgrade refusal, concurrent winner wait/replay, immutable
-update/delete/truncate, default-grant refusal and busy-parent atomic refusal. They are NOT RUN
+update/delete/truncate, default-grant refusal, busy-parent atomic refusal and outer business
+rollback retaining a security-only root. They are NOT RUN
 while Claude's owned PostgreSQL regression is active. No full make-check/production claim.
