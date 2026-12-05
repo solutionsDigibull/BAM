@@ -677,3 +677,102 @@ def test_step_up_pg_expiry_after_update_requires_security_evidence_rollback(
             )
             is None
         )
+
+
+def _publication_owner(
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    clock: list[Any],
+) -> Any:
+    from sbam_api.identity.authentication_commit import AuthenticationCommitOwner
+
+    proof, capture, permit = evidence
+    return AuthenticationCommitOwner(
+        session,
+        proof,
+        cast(CustomerAuthorityGuard, FixtureAuthority(session, proof, capture, permit)),
+        permit,
+        clock=lambda: clock[0],
+    )
+
+
+def test_authentication_commit_pg_acknowledges_exact_first_enrollment_root(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+) -> None:
+    clock = [NOW + timedelta(seconds=2)]
+    result = _publication_owner(session, evidence, clock).execute(
+        lambda current: _stage(current, evidence, now=clock)
+    )
+    assert result.published and result.cleanup_complete
+    assert _counts(database[0], evidence[0]) == [1, 1, 1, 1]
+
+
+def test_authentication_commit_pg_callback_commit_is_refused_before_publication(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+) -> None:
+    from sbam_api.identity.session_transactions import Commit
+
+    clock = [NOW + timedelta(seconds=2)]
+
+    def premature(current: Session) -> Any:
+        staged = _stage(current, evidence, now=clock)
+        current.commit()
+        return staged
+
+    result = _publication_owner(session, evidence, clock).execute(premature)
+    assert result.committed == Commit.NO and not result.published
+    assert _counts(database[0], evidence[0]) == [0, 0, 0, 0]
+
+
+def test_authentication_commit_pg_lost_ack_is_unknown_not_automatic_retry(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sbam_api.identity.session_transactions import Commit
+
+    clock = [NOW + timedelta(seconds=2)]
+    commit = session.commit
+
+    def lost_ack() -> None:
+        commit()
+        raise OSError("synthetic acknowledgement lost")
+
+    monkeypatch.setattr(session, "commit", lost_ack)
+    owner = _publication_owner(session, evidence, clock)
+    result = owner.execute(lambda current: _stage(current, evidence, now=clock))
+    assert result.committed == Commit.UNKNOWN and not result.published
+    assert _counts(database[0], evidence[0]) == [1, 1, 1, 1]
+    assert owner.execute(lambda _: pytest.fail("must reconcile, not retry")).committed == Commit.NO
+
+
+def test_authentication_commit_pg_final_flush_expiry_rolls_back_all_staged_evidence(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sbam_api.identity.session_transactions import Commit
+
+    clock = [NOW + timedelta(seconds=2)]
+    owner = _publication_owner(session, evidence, clock)
+    flush = session.flush
+
+    def stage(current: Session) -> Any:
+        receipt = _stage(current, evidence, now=clock)
+
+        def delayed_flush(*args: Any, **kwargs: Any) -> None:
+            flush(*args, **kwargs)
+            clock[0] = evidence[0].valid_until
+
+        monkeypatch.setattr(current, "flush", delayed_flush)
+        return receipt
+
+    result = owner.execute(stage)
+    assert result.committed == Commit.NO and not result.published
+    assert _counts(database[0], evidence[0]) == [0, 0, 0, 0]

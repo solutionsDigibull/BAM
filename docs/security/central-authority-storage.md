@@ -425,3 +425,36 @@ reused nonce rollback, idle expiry, superseded generation and post-update proof 
 Existing enrollment/reauthentication PG evidence predates this new module and is not
 credit for its behavior. No runtime activation, SQL routine grant or reconciliation with
 an alternate `user_sessions` authority is implied.
+
+## Authentication staging commit owner (disabled)
+
+`identity/authentication_commit.py` adopts one already-active verified PostgreSQL root
+and its exact Connection transaction. `AuthenticationCommitOwner.execute(stage)` accepts
+only a trusted SQL-only staging callback using that same Session, proof, current authority
+and independent recovery permit. The callback must perform the existing guarded enrollment,
+full reauthentication or step-up logic; this wrapper is not a token verifier, enrolment
+shortcut, HTTP route or business authorization. It does not start a new root or issue a cookie.
+
+The owner refuses dirty input, mismatched receipts or a changed root, intercepts normal
+callback Session.commit attempts, flushes before checking proof/authority/expiry, and repeats
+that fence in its own commit listener after earlier class callbacks. It returns separate
+NO/UNKNOWN/YES commit acknowledgement. A thrown commit acknowledgement is UNKNOWN even if
+the database committed; retry must reconcile the exact journal in a fresh guarded root.
+There is no automatic restaging. Post-commit proof/permit/lease expiry withholds publication,
+while retaining the known commit result. Retained replay rolls back its read root and never
+produces a fresh publication receipt. Cancellation preserves the initiating exception and
+attempts rollback. Rollback/listener cleanup uncertainty suppresses the staged result.
+
+`receipt.published` means only acknowledged, still-fresh STAGED completion of this trusted
+path. It is not a reusable business capability. The browser callback owner must still bind
+its initiating browser/nonce, perform the selected authority cutover and issue transport
+only after that exact result. No arbitrary Python/driver containment is claimed: low-level
+transaction replacement is detected as uncertain ownership, not sandboxed; no process can
+make a network commit acknowledgement atomic with a browser response. The caller retains
+responsibility for verified connection cleanup and unknown-outcome reconciliation.
+
+Qualification at this checkpoint:17 additional mocked Session/Connection/event fault tests
+pass. Four real PostgreSQL composition cases are prepared (fresh commit, premature callback
+commit refusal, actual commit with lost acknowledgement, final-flush expiry rollback) but
+NOT RUN while the shared runtime is active. Step-up PostgreSQL cases are likewise pending.
+No previous PostgreSQL result is credit for this new owner or its callback integration.
