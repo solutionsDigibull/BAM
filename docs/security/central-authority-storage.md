@@ -397,3 +397,31 @@ expiry rollback.
 This is not real Keycloak, production purpose ACL, browser callback or activation proof.
 Ordinary step-up, central registration, request/refresh/logout integration, external
 recovery custody and real browser/IdP acceptance remain unfinished.
+
+## Ordinary MFA step-up staging (disabled)
+
+`repositories/step_up.py` provides `GuardedStepUp(...).stage(StepUpTarget,
+retain_until=...)`. The caller supplies the same trusted FullAuthenticationProof and
+held current-authority/recovery ports used for enrollment. This path additionally
+requires ACR2 and exact retained admission/generation/revision/lease identity and lease
+revision. It is not a `mark_step_up(sid)` setter, a token verifier, or an enabled route.
+
+The transaction acquires admission then lease, refuses revocation, stale generation,
+recovery changes, regressed clocks and already expired idle/absolute limits, and checks
+fresh assurance after blocking reads. Signed authentication time must strictly advance
+previous assurance. The lease's original authentication anchor, activity timestamp and
+admission generation stay unchanged; policy caps can only tighten. Step-up does not
+renew idle time or absolute lifetime. The one-use nonce marker, conditional assurance
+update, exact operation journal and security audit share the same root. Exact retries
+are nonauthorizing replay; changed ceremony, target or journal identity refuses. The
+owner must roll back every staged write on SQL/proof/fence failure and perform final
+commit fencing. A staging receipt does not acknowledge a commit or issue a cookie.
+
+Focused mocked-SQL tests cover one-time step-up/replay, unchanged lifetime/generation,
+ACR1 refusal, revoked/stale generation/revision/recovery/clock/nonadvancing proof and
+cumulative policy tightening. Six additional owned PostgreSQL cases are prepared but
+NOT RUN in this checkpoint: positive/replay anchor preservation, insufficient assurance,
+reused nonce rollback, idle expiry, superseded generation and post-update proof expiry.
+Existing enrollment/reauthentication PG evidence predates this new module and is not
+credit for its behavior. No runtime activation, SQL routine grant or reconciliation with
+an alternate `user_sessions` authority is implied.

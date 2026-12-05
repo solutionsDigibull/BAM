@@ -533,3 +533,147 @@ def test_reauthentication_pg_expiry_after_generation_update_requires_whole_rollb
             )
             == 1
         )
+
+
+def _step_up_stage(
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    first: Any,
+    *,
+    clock: list[Any] | None = None,
+) -> Any:
+    from sbam_api.identity.repositories.reauthentication import ReplacementTarget
+    from sbam_api.identity.repositories.step_up import GuardedStepUp, StepUpTarget
+
+    proof, capture, permit = evidence
+    return GuardedStepUp(
+        session,
+        proof,
+        cast(CustomerAuthorityGuard, FixtureAuthority(session, proof, capture, permit)),
+        permit,
+        clock=lambda: clock[0] if clock else NOW + timedelta(seconds=12),
+    ).stage(
+        StepUpTarget(ReplacementTarget(first.admission_id, first.lease_id, 1, 1), 1),
+        retain_until=NOW + timedelta(days=1),
+    )
+
+
+def _step_up_evidence(
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    first: Any,
+) -> tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit]:
+    proof, capture, permit = _reauth_evidence(evidence)
+    return (
+        replace(
+            proof,
+            binding=replace(proof.binding, lease_id=str(first.lease_id)),
+            user=replace(proof.user, acr="2"),
+        ),
+        capture,
+        permit,
+    )
+
+
+def test_step_up_pg_mfa_consumed_once_preserves_auth_activity_and_generation(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+) -> None:
+    first = _stage(session, evidence)
+    session.commit()
+    fresh = _step_up_evidence(evidence, first)
+    session.connection()
+    receipt = _step_up_stage(session, fresh, first)
+    assert receipt.stage == EnrollmentStage.STAGED and receipt.lease_id == first.lease_id
+    session.commit()
+    with database[0].connect() as connection:
+        row = connection.execute(
+            text(
+                "SELECT initial_auth_at,last_interactive_at,auth_generation,step_up_at,row_version "
+                "FROM sbam.customer_session_leases WHERE id=:id"
+            ),
+            {"id": first.lease_id},
+        ).one()
+        assert tuple(row) == (NOW, NOW + timedelta(seconds=2), 1, fresh[0].authenticated_at, 2)
+    session.connection()
+    assert _step_up_stage(session, fresh, first).stage == EnrollmentStage.REPLAY
+    session.commit()
+    assert _counts(database[0], fresh[0]) == [1, 1, 2, 2]
+
+
+@pytest.mark.parametrize("fault", ["acr", "nonce", "expired-idle", "generation"])
+def test_step_up_pg_invalid_or_terminal_state_never_renews_session(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    fault: str,
+) -> None:
+    from sbam_api.core.conventions import ApiError
+
+    first = _stage(session, evidence)
+    session.commit()
+    fresh = _step_up_evidence(evidence, first)
+    if fault == "acr":
+        fresh = (replace(fresh[0], user=replace(fresh[0].user, acr="1")), fresh[1], fresh[2])
+    elif fault == "nonce":
+        fresh = (replace(fresh[0], nonce_digest=evidence[0].nonce_digest), fresh[1], fresh[2])
+    elif fault == "expired-idle":
+        with database[0].begin() as connection:
+            connection.execute(
+                text("UPDATE sbam.customer_session_leases SET idle_seconds=5 WHERE id=:id"),
+                {"id": first.lease_id},
+            )
+    else:
+        with database[0].begin() as connection:
+            connection.execute(
+                text("UPDATE sbam.customer_session_admissions SET auth_generation=2 WHERE id=:id"),
+                {"id": first.admission_id},
+            )
+    session.connection()
+    with pytest.raises((ValueError, RuntimeError, IntegrityError, ApiError)):
+        _step_up_stage(session, fresh, first)
+    session.rollback()
+    assert _counts(database[0], fresh[0]) == [1, 1, 1, 1]
+    with database[0].connect() as connection:
+        row = connection.execute(
+            text(
+                "SELECT row_version,step_up_at,last_interactive_at "
+                "FROM sbam.customer_session_leases WHERE id=:id"
+            ),
+            {"id": first.lease_id},
+        ).one()
+        assert tuple(row) == (1, None, NOW + timedelta(seconds=2))
+
+
+def test_step_up_pg_expiry_after_update_requires_security_evidence_rollback(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = _stage(session, evidence)
+    session.commit()
+    fresh = _step_up_evidence(evidence, first)
+    session.connection()
+    clock = [NOW + timedelta(seconds=12)]
+    original = session.execute
+
+    def delayed(statement: Any, *args: Any, **kwargs: Any) -> Any:
+        result = original(statement, *args, **kwargs)
+        if statement.is_update:
+            clock[0] = fresh[0].valid_until
+        return result
+
+    monkeypatch.setattr(session, "execute", delayed)
+    with pytest.raises(ValueError, match="expired"):
+        _step_up_stage(session, fresh, first, clock=clock)
+    session.rollback()
+    assert _counts(database[0], fresh[0]) == [1, 1, 1, 1]
+    with database[0].connect() as connection:
+        assert (
+            connection.scalar(
+                text("SELECT step_up_at FROM sbam.customer_session_leases WHERE id=:id"),
+                {"id": first.lease_id},
+            )
+            is None
+        )

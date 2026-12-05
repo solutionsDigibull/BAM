@@ -517,3 +517,96 @@ def test_enrollment_replay_refuses_stored_observed_clock_regression() -> None:
     w.rows["customer_session_leases"].observed_at = w.now + timedelta(seconds=1)
     with pytest.raises(RuntimeError):
         w.enroll()
+
+
+def _step_up_world() -> tuple[World, Any, Any]:
+    from sbam_api.identity.repositories.step_up import StepUpTarget
+
+    w, target, old = _replacement_world()
+    w.proof = replace(
+        w.proof,
+        binding=replace(w.proof.binding, lease_id=str(old.id)),
+        user=replace(w.proof.user, acr="2"),
+    )
+    w.authority.current.return_value = replace(
+        w.authority.current.return_value, binding=w.proof.binding
+    )
+    return w, StepUpTarget(target, 1), old
+
+
+def _step_up(w: World, target: Any) -> Any:
+    from sbam_api.identity.repositories.step_up import GuardedStepUp
+
+    return GuardedStepUp(
+        cast(Session, w.mock),
+        w.proof,
+        w.authority,
+        w.permit,
+        clock=lambda: w.now,
+    ).stage(target, retain_until=NOW + timedelta(days=1))
+
+
+def test_step_up_consumes_mfa_once_without_renewing_idle_absolute_or_generation() -> None:
+    w, target, lease = _step_up_world()
+    anchors = (lease.initial_auth_at, lease.last_interactive_at, lease.auth_generation)
+    result = _step_up(w, target)
+    assert result.stage == EnrollmentStage.STAGED and result.lease_id == lease.id
+    assert (lease.initial_auth_at, lease.last_interactive_at, lease.auth_generation) == anchors
+    assert lease.step_up_at == w.proof.authenticated_at and lease.row_version == 2
+    assert w.rows["customer_session_admissions"].auth_generation == 1
+    assert w.rows["audit_log"].action == "customer_session.step_up"
+    assert w.rows["customer_session_challenges"].consumed_at == w.now
+    count = len(w.writes)
+    assert _step_up(w, target).stage == EnrollmentStage.REPLAY
+    assert len(w.writes) == count
+    w.mock.commit.assert_not_called()
+    w.mock.begin.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "fault", ["acr", "revoked", "generation", "revision", "recovery", "clock", "not-new", "binding"]
+)
+def test_step_up_rejects_insufficient_proof_or_stale_security_state(fault: str) -> None:
+    w, target, lease = _step_up_world()
+    if fault == "acr":
+        w.proof = replace(w.proof, user=replace(w.proof.user, acr="1"))
+    elif fault == "revoked":
+        lease.revoked, lease.terminal_reason = True, "revoked"
+    elif fault == "generation":
+        lease.auth_generation = 2
+    elif fault == "revision":
+        target = replace(target, lease_revision=3)
+    elif fault == "recovery":
+        lease.recovery_generation = 2
+    elif fault == "clock":
+        lease.observed_at = w.now + timedelta(seconds=1)
+    elif fault == "not-new":
+        lease.step_up_at = w.proof.authenticated_at
+        lease.observed_at = lease.step_up_at
+    else:
+        w.proof = replace(w.proof, binding=replace(w.proof.binding, lease_id=str(uuid4())))
+    count = len(w.writes)
+    with pytest.raises((ValueError, RuntimeError, ApiError)):
+        _step_up(w, target)
+    assert len(w.writes) == count
+
+
+def test_step_up_tightens_caps_without_mutating_auth_anchor() -> None:
+    w, target, lease = _step_up_world()
+    w.authority.current.return_value = replace(
+        w.authority.current.return_value, limits=(defaults(SessionRole.ADMIN),)
+    )
+    result = _step_up(w, target)
+    assert result.expires_at == lease.last_interactive_at + defaults(SessionRole.ADMIN).idle
+    assert lease.absolute_seconds == 28800 and lease.idle_seconds == 600
+    assert lease.initial_auth_at == NOW
+
+
+def test_step_up_replay_different_ceremony_never_reuses_assurance() -> None:
+    w, target, _ = _step_up_world()
+    _step_up(w, target)
+    w.proof = replace(w.proof, proof_id=uuid4())
+    count = len(w.writes)
+    with pytest.raises((RuntimeError, ValueError)):
+        _step_up(w, target)
+    assert len(w.writes) == count
