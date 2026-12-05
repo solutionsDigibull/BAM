@@ -49,6 +49,10 @@
   {
    "id": "INBOX-1",
    "text": "Migration 0093_accounting_inbox allocated to 9adc59 (down 0092); 0094 unclaimed. Merged af8ede08 storage source catalogue."
+  },
+  {
+   "id": "D12-1",
+   "text": "Merged 9adc59 8e6ee9c2: recovery/manifest.py offline preflight (22 tests). D12 remains PARTIAL: no capture/restore/release provider, no custody/fencing runtime."
   }
  ],
  "statuses": [

@@ -10,6 +10,7 @@ Updated 2026-12-05 · branch `claude/integration-local` · head migration `0092_
 - **DB-1** Accepted 9adc59 physical-close commit 57bc3012 (PhysicalCloseGuard), cherry-picked and wired into principal_pools.py. 0086 in this branch is an OLDER copy of 9adc59's source anchor (their frozen 71565ad1 has a 75-case proof); exact source diff required before claiming that evidence. Migration 0093 unclaimed. 9adc59 register is HISTORICAL_DESIGN_AND_EVIDENCE_SNAPSHOT_ONLY; this file is the live authority.
 - **D11-1** Merged 9adc59 599c1145 (metering/resource_counters.py, 45 unit tests, docs). D11 remains PARTIAL: lifecycle/gauge/byte-seconds, exclusive hierarchy allocation/rollups, collectors/verifier/custody outstanding. Receipt/source enrollment must persist one canonical producer + counter sequence/reset lineage.
 - **INBOX-1** Migration 0093_accounting_inbox allocated to 9adc59 (down 0092); 0094 unclaimed. Merged af8ede08 storage source catalogue.
+- **D12-1** Merged 9adc59 8e6ee9c2: recovery/manifest.py offline preflight (22 tests). D12 remains PARTIAL: no capture/restore/release provider, no custody/fencing runtime.
 
 ## Upstream note
 upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.
