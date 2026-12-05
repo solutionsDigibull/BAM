@@ -15,10 +15,13 @@ from sbam_api.financial_reservations.exposure import (
     Reservation,
 )
 from sbam_api.llm_admission.finance_ports import (
+    AttemptClosure,
     Attestation,
     BoundCertificate,
     Capability,
     DispatchRequest,
+    InvocationAttempt,
+    InvocationReconciliation,
     MeterCeiling,
     RetainedEffect,
     TerminalCertificate,
@@ -114,7 +117,12 @@ STATEMENT = ExpenseStatement(
     0,
 )
 EFFECT = RetainedEffect(uuid.UUID(int=1112), STATEMENT)
-TERMINAL = TerminalRequest(REQUEST, RESERVATION, (EFFECT,), H)
+CENSUS = InvocationReconciliation(
+    INVOCATION,
+    (InvocationAttempt(ATTEMPT, 1, 3, H, AttemptClosure.VERIFIED_FINAL, HOLD, 2, CLAIM, H),),
+    1,
+)
+TERMINAL = TerminalRequest(REQUEST, RESERVATION, (EFFECT,), H, CENSUS)
 CERTIFICATE = TerminalCertificate(
     attestation(TERMINAL.fingerprint()), TerminalStatus.FINALIZED, Decimal(2)
 )
@@ -350,12 +358,23 @@ def test_finance16_current_projection_reconciliation_and_hold_coverage_required(
 
 def test_finance17_old_claim_revision_and_mode_content_cannot_reuse_verifier_result() -> None:
     changed = replace(
-        TERMINAL, reservation=replace(RESERVATION, state=HoldState.UNCERTAIN, revision=3)
+        TERMINAL,
+        reservation=replace(RESERVATION, state=HoldState.UNCERTAIN, revision=3),
+        invocation_reconciliation=replace(
+            CENSUS, attempts=(replace(CENSUS.attempts[0], reservation_revision=3),)
+        ),
     )
     for terminal in (
         changed,
         replace(TERMINAL, request=replace(REQUEST, mode_generation=2)),
-        replace(TERMINAL, reconciliation_sha256="sha256:" + "b" * 64),
+        replace(
+            TERMINAL,
+            reconciliation_sha256="sha256:" + "b" * 64,
+            invocation_reconciliation=replace(
+                CENSUS,
+                attempts=(replace(CENSUS.attempts[0], reconciliation_sha256="sha256:" + "b" * 64),),
+            ),
+        ),
     ):
         with pytest.raises(ExposureError):
             plan_resolution(
@@ -422,7 +441,13 @@ def test_finance21_cap_overflow_does_not_round_or_shrink_a_bound() -> None:
 def test_finance22_held_intent_is_not_a_claim_and_changed_claim_cannot_reuse_proof() -> None:
     with pytest.raises(ExposureError):
         replace(TERMINAL, reservation=replace(RESERVATION, state=HoldState.HELD, claim_id=None))
-    terminal = replace(TERMINAL, reservation=replace(RESERVATION, claim_id=uuid.UUID(int=1199)))
+    terminal = replace(
+        TERMINAL,
+        reservation=replace(RESERVATION, claim_id=uuid.UUID(int=1199)),
+        invocation_reconciliation=replace(
+            CENSUS, attempts=(replace(CENSUS.attempts[0], claim_id=uuid.UUID(int=1199)),)
+        ),
+    )
     with pytest.raises(ExposureError):
         plan_resolution(
             terminal,
@@ -441,3 +466,110 @@ def test_finance23_discrete_token_ceiling_cannot_understate_whole_billable_token
 ) -> None:
     with pytest.raises(ExposureError, match="whole tokens"):
         MeterCeiling("input/v1", "TOKEN", quantity)
+
+
+@pytest.mark.parametrize("closure", [AttemptClosure.UNKNOWN, AttemptClosure.INCOMPLETE])
+def test_finance24_unknown_sibling_blocks_release_even_with_fresh_final_target_proof(
+    closure: AttemptClosure,
+) -> None:
+    sibling = InvocationAttempt(uuid.UUID(int=1199), 2, 1, H, closure, None, None, None, None)
+    census = replace(CENSUS, attempts=(*CENSUS.attempts, sibling), retained_attempt_count=2)
+    terminal = replace(TERMINAL, invocation_reconciliation=census)
+    certificate = replace(CERTIFICATE, attestation=attestation(terminal.fingerprint()))
+    with pytest.raises(ExposureError, match="unknown/incomplete attempts"):
+        plan_resolution(
+            terminal,
+            certificate,
+            ENROLLMENT,
+            SNAPSHOT,
+            expected_budget_revision=3,
+            expected_reservation_revision=2,
+            now=NOW,
+        )
+    assert SNAPSHOT.held == 4 and RESERVATION.state is HoldState.CLAIMED
+
+
+def test_finance25_complete_verified_unsent_sibling_has_explicit_retained_evidence() -> None:
+    sibling = InvocationAttempt(
+        uuid.UUID(int=1199), 2, 1, H, AttemptClosure.VERIFIED_UNSENT, None, None, None, H
+    )
+    census = replace(CENSUS, attempts=(*CENSUS.attempts, sibling), retained_attempt_count=2)
+    terminal = replace(TERMINAL, invocation_reconciliation=census)
+    certificate = replace(CERTIFICATE, attestation=attestation(terminal.fingerprint()))
+    assert (
+        plan_resolution(
+            terminal,
+            certificate,
+            ENROLLMENT,
+            SNAPSHOT,
+            expected_budget_revision=3,
+            expected_reservation_revision=2,
+            now=NOW,
+        ).next_budget.held
+        == 1
+    )
+    with pytest.raises(ExposureError):
+        replace(sibling, reconciliation_sha256=None)
+    with pytest.raises(ExposureError):
+        replace(sibling, claim_id=CLAIM)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"retained_attempt_count": 2},
+        {"retained_attempt_count": True},
+        {"attempts": ()},
+        {"attempts": (CENSUS.attempts[0], CENSUS.attempts[0]), "retained_attempt_count": 2},
+        {"attempts": (replace(CENSUS.attempts[0], ordinal=2),)},
+    ],
+)
+def test_finance26_count_gap_duplicate_or_missing_attempt_census_refuses(
+    change: dict[str, Any],
+) -> None:
+    with pytest.raises(ExposureError):
+        replace(CENSUS, **change)
+
+
+def test_finance27_changed_sibling_revision_or_inventory_cannot_reuse_old_certificate() -> None:
+    sibling = InvocationAttempt(
+        uuid.UUID(int=1199), 2, 1, H, AttemptClosure.VERIFIED_UNSENT, None, None, None, H
+    )
+    terminal = replace(
+        TERMINAL,
+        invocation_reconciliation=replace(
+            CENSUS, attempts=(*CENSUS.attempts, sibling), retained_attempt_count=2
+        ),
+    )
+    certificate = replace(CERTIFICATE, attestation=attestation(terminal.fingerprint()))
+    changed = replace(
+        terminal,
+        invocation_reconciliation=replace(
+            terminal.invocation_reconciliation,
+            attempts=(CENSUS.attempts[0], replace(sibling, revision=2)),
+        ),
+    )
+    with pytest.raises(ExposureError):
+        plan_resolution(
+            changed,
+            certificate,
+            ENROLLMENT,
+            SNAPSHOT,
+            expected_budget_revision=3,
+            expected_reservation_revision=2,
+            now=NOW,
+        )
+
+
+def test_finance28_other_invocation_or_wrong_target_census_cannot_release() -> None:
+    with pytest.raises(ExposureError):
+        replace(
+            TERMINAL, invocation_reconciliation=replace(CENSUS, invocation_id=uuid.UUID(int=1199))
+        )
+    with pytest.raises(ExposureError):
+        replace(
+            TERMINAL,
+            invocation_reconciliation=replace(
+                CENSUS, attempts=(replace(CENSUS.attempts[0], reservation_id=uuid.UUID(int=1199)),)
+            ),
+        )
