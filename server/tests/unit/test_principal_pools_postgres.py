@@ -245,3 +245,35 @@ def test_pool_pg07_rotation_evicts_old_generation_and_terminates_old_backends(ri
             )
         with psycopg.connect(rig._maintenance, autocommit=True) as root:
             root.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(new_login)))
+
+
+def test_pool_pg08_failed_physical_close_keeps_admission_counted_and_never_reports_free(
+    world: World,
+) -> None:
+    rig = Rig(world, limit=2)
+    real_connect = rig.connect
+    sockets: list[psycopg.Connection[tuple[object, ...]]] = []
+
+    def failing(capability: PrincipalCapability) -> psycopg.Connection[tuple[object, ...]]:
+        raw = real_connect(capability)
+        sockets.append(raw)
+
+        def refuse() -> None:
+            raise OSError("driver close failed")
+
+        raw.close = refuse  # type: ignore[method-assign]
+        return raw
+
+    rig.manager._connect = failing
+    try:
+        with rig.manager.session(A, PrincipalPurpose.READ) as session:
+            _rows(session)
+        assert rig.budget.snapshot().active == 1
+        rig.manager.evict_idle()
+        rig.manager.close()  # tries to close the socket: the driver refuses
+        stats = rig.manager.stats()
+        assert stats["uncertain"] == 1 and stats["sockets"] >= 1  # the unknown socket is not "0"
+        assert rig.budget.snapshot().active == 1  # admission retained, not returned on a guess
+        assert not sockets[0].closed
+    finally:
+        sockets[0].__class__.close(sockets[0])  # the test, not the pool, finally closes it

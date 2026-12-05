@@ -175,7 +175,6 @@ def recheck_before_commit(session: Session) -> None:
         return
     if authority.issuer is None:
         return
-    now = authority.clock()
     row = (
         session.connection()
         .execute(
@@ -187,6 +186,7 @@ def recheck_before_commit(session: Session) -> None:
         )
         .one_or_none()
     )
+    now = authority.clock()  # read AFTER the SELECT returned, never before it
     if row is None or (
         now >= _aware(row[0]) + timedelta(seconds=row[1])
         or now >= _aware(row[2]) + timedelta(seconds=row[3])

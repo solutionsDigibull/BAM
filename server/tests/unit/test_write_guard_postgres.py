@@ -425,3 +425,24 @@ def test_guard_pg15_expiry_during_the_lease_lock_wait_is_judged_after_the_wait(p
     assert caught.value.status == 401
     session.rollback()
     session.close()
+
+
+def test_guard_pg16_expiry_during_the_final_recheck_query_is_judged_after_it(pg) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import event
+
+    _, sessions, clock = pg
+    session = sessions()
+    install(session, lambda: authority(clock), lambda: True)
+    session.execute(text("UPDATE sbam.projects SET name='slow' WHERE id=:p"), {"p": PA})
+    conn = session.connection()
+
+    @event.listens_for(conn, "after_cursor_execute")
+    def _slow_recheck(c, cur, statement, *rest):  # type: ignore[no-untyped-def]
+        if statement.lstrip().startswith("SELECT last_activity_at"):
+            clock.offset = timedelta(minutes=11)  # the recheck query itself outlasts the limit
+
+    with pytest.raises(ApiError) as caught:
+        session.commit()
+    assert caught.value.status == 401
+    session.rollback()
+    session.close()
