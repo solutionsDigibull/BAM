@@ -7,7 +7,7 @@ from alembic import op
 from sqlalchemy import Column, Uuid, text
 
 revision: str = "0096_terminal_finance_resolution"
-down_revision: str | Sequence[str] | None = "0095_llm_admission_foundation"
+down_revision: str | Sequence[str] | None = "0099_derivative_lineage"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

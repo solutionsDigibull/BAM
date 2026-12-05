@@ -29,7 +29,7 @@ def test_terminal_sql01_single_successor_head_and_stable_parent() -> None:
     scripts = ScriptDirectory.from_config(config())
     assert scripts.get_heads() == ["0096_terminal_finance_resolution"]
     assert len(M.revision) <= 32
-    assert M.down_revision == "0095_llm_admission_foundation"
+    assert M.down_revision == "0099_derivative_lineage"
 
 
 def test_terminal_sql02_all_six_frozen_tables_match_discovered_metadata() -> None:
