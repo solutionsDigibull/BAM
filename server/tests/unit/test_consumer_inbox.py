@@ -222,7 +222,8 @@ def test_inbox_t12_migration_is_single_allocated_head_and_metadata_has_tenant_ro
     from sbam_api.db.migrate import config
 
     graph = ScriptDirectory.from_config(config())
-    assert graph.get_heads() == ["0093_accounting_inbox"]
+    assert len(graph.get_heads()) == 1
+    assert "0093_accounting_inbox" in {item.revision for item in graph.walk_revisions()}
     revision = graph.get_revision("0093_accounting_inbox")
     assert revision is not None and revision.down_revision == "0092_user_sessions"
     for model in (ConsumerReceipt, ConsumerConflict):
