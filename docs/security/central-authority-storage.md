@@ -458,3 +458,92 @@ pass. Four real PostgreSQL composition cases are prepared (fresh commit, prematu
 commit refusal, actual commit with lost acknowledgement, final-flush expiry rollback) but
 NOT RUN while the shared runtime is active. Step-up PostgreSQL cases are likewise pending.
 No previous PostgreSQL result is credit for this new owner or its callback integration.
+
+
+## Coordinated actual PostgreSQL publication qualification
+
+The frozen local e24c441c source now passes all24 enrollment, full-reauthentication,
+ordinary MFA step-up and commit-owner PostgreSQL cases (3.40s, zero fail/error/skip).
+This supersedes the pending-PG labels in the preceding milestone notes for these ten
+new cases; earlier test counts remain historical and are not added to24. In particular,
+the six step-up cases prove unchanged lifetime/generation, one-time proof/replay,
+insufficient assurance/reused nonce/expired idle/superseded generation refusal and
+post-update proof expiry rollback. Four owner cases exercise actual commit acknowledgement,
+premature callback commit refusal, a real commit followed by lost acknowledgement reported
+UNKNOWN without retry, and final-flush expiry rolling back all evidence.
+
+Evidence is retained outside the repository in
+`/home/Fool/bam-hosting-lab/auth-publication-pg-20261205-082704/` with exact source hashes,
+JUnit results, resource ledger and cleanup identity. The fixture used cached PostgreSQL16.15,
+384MiB RAM=swap,1CPU,networknone, its own private Unix socket and tmpfs data, with the
+unchanged3072MiB three-sample guard. Concurrent Claude fixture ownership was explicitly
+coordinated; no other task's socket or database was used. The exact owned container was
+removed and test process reaped. No service/host change, real credential, live schema,
+HTTP route, cookie issuance, real Keycloak proof, production SQL grant or all-writer
+activation is accepted by this fixture. Full make check remains not run.
+
+## Single-authority HTTP integration ports (disabled)
+
+`identity/request_adapters.py` is the auth-owned adapter boundary; HTTP/core/pool wiring
+remains owned by the integrating task. `prepare_customer_session(session, *, user,
+context, binding, capture, tenant_binding_revision, required_role, permit,
+assert_execution_boundary_held, assert_credential_held, clock)` adopts an already-active
+verified root. The Session may come from a pool: it need not originate from the
+`PrincipalSessions.open` class, but must satisfy the identical actual-root guarantees.
+The factory never begins, commits or switches connection, role or tenant. It constructs
+central R0, customer R2-R4 and the scoped admission/lease reader in that order after C0.
+
+Caller inputs are INTERNAL trusted values. Resolve the immutable issuer/principal/family,
+local actor, reviewed current epoch/binding version and app lease UUID through the
+server-owned identity/transport context. A bearer sid is not an app lease identifier;
+unknown ordinary access must not generate a new UUID and enroll it. Issuer URI comes
+from the verifier's accepted issuer, never a request field. Neither a tenant SQL LOGIN,
+a route/project UUID, a mutable Session.info value nor a contract-label string proves
+human authorization. Missing central identity/family/enrollment remains a refusal until
+the separately verified registration/active-callback path exists.
+
+The two required assertions are independent fail-closed infrastructure ports:
+
+- `assert_execution_boundary_held(session, context)` must reject unless the actual
+  execution role/approved SQL boundary permits the selected guarded command. Tenant
+  COMMAND purpose is insufficient for raw global/critical ORM tables. This callback
+  does not create or approve a definer routine, and no production no-op is supplied.
+- `assert_credential_held(session, context)` must attest the already-held C0 mapping
+  guard for the same Session, physical Connection and current root: authenticated
+  session_user/OID, tenant, database, credential generation and purpose. Verify the
+  protected mapping/current role flags and post-wait lifetime BEFORE handing out the
+  root; maintain a root-bound internal receipt and revalidate at each new root. The
+  assertion itself must not perform provider I/O, change roles or acquire C0 below R0.
+  A pool's dictionary bookkeeping alone is not that receipt. Warm checkout and
+  savepoint release must not silently replace the root or loosen the credential scope.
+
+The returned one-use `CustomerSessionPorts` exposes:
+
+- `admit(request, *, retain_until, audit)` for an ordinary security-only request check.
+  It delegates to the joined evaluator with no business callback. Unknown leases deny;
+  no implicit first-seen bearer enrollment occurs. Even a committed ALLOW cannot be
+  reused by a later handler: mutating work must rebuild guards in its own fresh root.
+- `command(request, business, *, command_digest, retain_until, audit)` for the actual
+  joined business/root commit. The SQL-only callback, its audit/outbox and security
+  changes share the same Session/root. Strongest affected authority/finance modes and
+  complete source/domain closure must be declared before locks; this helper does not
+  add unreviewed multi-actor guards or silently retrofit authority writers.
+- `first_login(proof, *, retain_until)`, `reauthenticate(proof, target, *, retain_until)`
+  and `step_up(proof, target, *, retain_until)` for a trusted active callback. The exact
+  verified user/context/binding must match the prepared ports. These call the existing
+  guarded stagers through AuthenticationCommitOwner and return its acknowledgement,
+  not HTTP cookies. Fresh nonce/PKCE/initiating-browser and cryptographic verification
+  remain prerequisites. A replay is never fresh publication.
+
+Each port consumes the root once; an admission check followed by a business call on the
+same ports refuses. A caller owns rollback on preparation/input refusal, and verified
+connection cleanup afterward. Unknown commits require journal reconciliation, not retry.
+Tenant/project/global revoke, new principal/family registration, the trusted SQL execution
+boundary and complete all-writer rollout remain unfinished; do not enable the central
+request cutover or grant raw critical DML merely because these Python signatures exist.
+The interim `user_sessions` path must be retired in one reviewed cutover, not dual-written.
+
+Seventeen additional focused tests exercise connected ordinary unknown denial, joined
+business/audit/journal, one-use request-check isolation, real stager-to-commit-owner wiring
+under synthetic authority, binding refusals and execution/C0 checks before any global
+query. This is orchestration/SQLite/mock evidence, not PostgreSQL role/HTTP cutover proof.
