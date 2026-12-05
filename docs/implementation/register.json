@@ -96,6 +96,10 @@
   {
    "id": "FIN-4",
    "text": "Merged 9adc59 9a67f4ba: 0095_llm_admission_foundation (7 owner-only relations incl admission_attempt_events; TemporalRun gains scope_key anchor), disabled, no worker callers/grants. Verified here on owned PG: upgrade, alembic check, downgrade 0094 + re-upgrade, owner-only ACLs on all 7, lineage/catalogue tests (43 passed; their 30 PG cases need their own fixture, not run by me; author claims 120 passed). Slice A done (partial D10); B/D 9adc59, C 69a986, E (workers/llm callers) mine, still held."
+  },
+  {
+   "id": "FIN-5",
+   "text": "Merged 9adc59 ca47b0f7 (slice B finance ports) and 23ad8748 (slice D workers/llm/admission_adapter.py, pure async adapter with fake gateway, unwired). Merge check: 84 unit tests, ruff/mypy clean. Slice E (my caller edits in workers/llm/{client,store,budget,meter,embed}.py) waits for: production gateway (C0/R0/R1 SQL via 69a986's outer boundary), 0096 receipt/terminal-state SQL, token-cap writer guards. Not started."
   }
  ],
  "statuses": [
