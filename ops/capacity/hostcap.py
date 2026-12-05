@@ -153,7 +153,7 @@ def normalize(cfg: dict[str, Any]) -> dict[str, dict[str, Any]]:
         r = {
             k: v
             for k, v in w.items()
-            if k in ("psi_max", "max_concurrent", "observe", "priority", "cpu_threads")
+            if k in ("psi_max", "max_concurrent", "observe", "priority", "cpu_threads", "adapter")
         }
         if w.get("mode", "fixed") == "fixed":
             r.update(floor_mib=int(w["mem_mib"]), static_mib=int(w["mem_mib"]))
@@ -282,6 +282,13 @@ def alive(row: dict[str, Any]) -> bool:
 # ---------------------------------------------------------------- ledger
 
 
+def boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
 class Leases:
     """flock-guarded ledger: leases, waiting tickets, fair-queue clock. All mutation happens under the lock; every read reaps what is dead."""
 
@@ -297,17 +304,21 @@ class Leases:
             directory / "queue.json",
             directory / "queue-meta.json",
         )
+        self.spath = directory / "state.json"
         if readonly:
             return  # a missing or unwritable ledger reads as empty (nothing is leased)
         try:
             directory.mkdir(parents=True, exist_ok=True)
-            self.lock = open(
-                directory / "lock", "a+"
-            )  # noqa: SIM115 - held for the object's lifetime
+            fd = os.open(directory / "lock", os.O_RDWR | os.O_CREAT, 0o664)
+            try:
+                os.fchmod(fd, 0o664)  # several runtimes' users share the ledger through the directory's group
+            except PermissionError:
+                pass  # not our file: its owner already set the mode
+            self.lock = os.fdopen(fd, "a+")  # held for the object's lifetime
         except OSError as exc:
             raise LedgerError(
                 f"ledger directory {directory} is not usable ({exc.strerror}); it is created by the installer "
-                "(tmpfiles: d /run/digibull/capacity 0775 root sbam-ci-ctl): refusing (fail closed)"
+                "(tmpfiles: d /run/digibull/capacity 2775 root digibull-capacity): refusing (fail closed)"
             ) from exc
 
     def __enter__(self) -> "Leases":
@@ -351,7 +362,35 @@ class Leases:
     def _save(p: Path, obj: Any) -> None:
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(obj))
+        os.chmod(tmp, 0o664)
         os.replace(tmp, p)
+
+    def state_ok(self) -> tuple[bool, str]:
+        """A ledger may be trusted for admission only when it was initialised in THIS boot: /run is wiped at boot, so a ledger without a state marker (fresh
+        directory, lost file) or with another boot's marker says nothing about what is running. Fail closed."""
+        try:
+            st = json.loads(self.spath.read_text())
+        except FileNotFoundError:
+            return False, "ledger not initialised (run `hostcap.py init-ledger`; the boot-time unit does this)"
+        except (OSError, ValueError):
+            return False, "ledger state marker unreadable or corrupt (run `hostcap.py init-ledger` after checking the running guests)"
+        if not isinstance(st, dict) or st.get("boot_id") != boot_id() or not boot_id():
+            return False, "ledger is from a previous boot or its boot id is unknown (run `hostcap.py init-ledger`)"
+        return True, "ok"
+
+    def init_state(self) -> str:
+        """Idempotent. Same boot: keep the leases. Another boot or a corrupt marker: leases of the old boot are moved aside, never trusted."""
+        ok, _ = self.state_ok()
+        note = "kept"
+        if not ok and self.spath.exists():
+            stamp = time.strftime("%Y%m%dT%H%M%S")
+            for p in (self.path, self.qpath, self.mpath):
+                if p.exists():
+                    os.replace(p, p.with_name(f"{p.name}.stale-{stamp}"))
+            note = "stale ledger moved aside"
+        if ok or not self.spath.exists() or note != "kept":
+            self._save(self.spath, {"boot_id": boot_id(), "initialised": time.time(), "version": 3})
+        return note
 
     def read(self) -> list[dict[str, Any]]:
         rows = self._load(self.path, [])
@@ -418,6 +457,18 @@ def reserved_cpu(cfg: dict[str, Any], leases: list[dict[str, Any]]) -> dict[str,
         if lease["runtime"] in out:
             out[lease["runtime"]] += int(lease.get("cpus", 0))
     return out
+
+
+def ledger_complete(cfg: dict[str, Any], leases: list[dict[str, Any]]) -> tuple[bool, str]:
+    """A runtime whose adapter is adopted (`"adapter": true`) must appear in the ledger whenever it is running. If it is observed using memory but holds no
+    lease and no static reservation, the ledger is incomplete: CI must not assume that memory is free."""
+    for name, r in normalize(cfg).items():
+        if not r.get("adapter") or int(r.get("static_mib", 0)):
+            continue
+        obs = observed(r.get("observe"), cheap=True)
+        if obs and obs > 256 and not any(lease["runtime"] == name for lease in host_leases(leases)):
+            return False, f"ledger incomplete: {name} uses {obs} MiB but holds no lease"
+    return True, "ok"
 
 
 def threads_of(cfg: dict[str, Any]) -> int:
@@ -710,6 +761,10 @@ def _acquire(
         with d or Leases() as ls:
             leases, tickets = ls.read(), ls.tickets()
             now = time.time()
+            if not observe:
+                for ready, why_not in (ls.state_ok(), ledger_complete(cfg, leases)):
+                    if not ready:
+                        return False, f"ledger not trustworthy: {why_not}"
             queued = (wait_s > 0 or queue) and not observe
             me: dict[str, Any] = {
                 "id": tid,
@@ -853,6 +908,8 @@ def observed(spec: dict[str, Any] | None, cheap: bool = False) -> int | None:
 def report(cfg: dict[str, Any]) -> dict[str, Any]:
     with Leases(readonly=True) as ls:
         leases, tk = ls.read(), ls.tickets()
+        health = ls.state_ok()
+    complete = ledger_complete(cfg, leases)
     res, cpu, mi = reserved(cfg, leases), reserved_cpu(cfg, leases), meminfo()
     rows = {}
     for n, r in normalize(cfg).items():
@@ -880,6 +937,11 @@ def report(cfg: dict[str, Any]) -> dict[str, Any]:
         "psi_io_some_avg10": psi_some_avg10("io"),
         "psi_cpu_some_avg10": psi_some_avg10("cpu"),
         "capabilities": capabilities(),
+        "ledger": {
+            "trusted_for_admission": health[0] and complete[0],
+            "state": health[1],
+            "completeness": complete[1],
+        },
         "runtimes": rows,
         "leases": leases,
         "queue": tk,
@@ -1029,6 +1091,7 @@ def _main(argv: list[str]) -> int:  # noqa: C901
         "cmd",
         choices=[
             "repair",
+            "init-ledger",
             "reclaim",
             "emergency",
             "shadow",
@@ -1065,6 +1128,7 @@ def _main(argv: list[str]) -> int:  # noqa: C901
     ap.add_argument("--execute", action="store_true")
     ap.add_argument("--strict", action="store_true")
     ap.add_argument("--queue", action="store_true")
+    ap.add_argument("--auto", action="store_true", help="init-ledger from the timer: never overrides an operator hold, a corrupt or foreign state")
     ap.add_argument("--observe", action="store_true", help="adapter mode: record the lease, never refuse or wait (S1)")
     ap.add_argument("--out", default="")
     ap.add_argument("--force", action="store_true")
@@ -1130,18 +1194,42 @@ def _main(argv: list[str]) -> int:  # noqa: C901
                     ls.write(rows)
         print(f"{a.cmd} {ident}")
         return 0
+    if a.cmd == "init-ledger":
+        hold = LEASE_DIR / "needs-operator"
+        if a.auto and hold.exists():
+            print("operator hold present (after `repair`): not initialising automatically; run `hostcap.py init-ledger` once the guests are checked")
+            return 0
+        with Leases() as ls:
+            if a.auto and ls.spath.exists() and not ls.state_ok()[0]:
+                print("ledger state exists but is corrupt or from another boot: not initialising automatically; run `hostcap.py init-ledger`")
+                return 0
+            note = ls.init_state()
+        if not a.auto:
+            hold.unlink(missing_ok=True)
+        print(f"ledger initialised for boot {boot_id()[:8]} ({note})")
+        return 0
     if a.cmd == "repair":
         d = LEASE_DIR
         d.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%dT%H%M%S")
-        for name in ("leases.json", "queue.json", "queue-meta.json"):
+        for name in ("leases.json", "queue.json", "queue-meta.json", "state.json"):
             if (d / name).exists():
                 os.replace(d / name, d / f"{name}.corrupt-{stamp}")
+        (d / "needs-operator").write_text(stamp + "\n")
         print(
-            f"ledger moved aside as *.corrupt-{stamp}; admissions restart from an empty ledger: running VMs are NOT reserved until their owners re-acquire"
+            f"ledger moved aside as *.corrupt-{stamp}; governed admissions (CI) stay REFUSED until `hostcap.py init-ledger` is run after the running guests are checked"
         )
         return 0
-    cfg = load(a.config)
+    try:
+        cfg = load(a.config)
+    except (OSError, ValueError, KeyError) as exc:
+        # a missing or unreadable capacity config must never read as "no constraints": governed requests are refused, observers are never blocked
+        msg = f"capacity config {a.config} unusable ({type(exc).__name__}: {exc})"
+        if a.observe:
+            print(f"observe-only: not recorded, {msg}")
+            return 0
+        print(f"ledger error: {msg}: refusing (fail closed)")
+        return 5
     if a.cmd == "shadow":
         with Leases(readonly=True) as ls:
             res = shadow(cfg, ls.read())

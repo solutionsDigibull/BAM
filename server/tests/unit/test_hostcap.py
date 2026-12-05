@@ -67,6 +67,9 @@ def host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(hc, "unit_alive", lambda unit: unit.startswith("alive-"))
     monkeypatch.setattr(hc, "hw_threads", lambda: 20)
     monkeypatch.setattr(hc, "capabilities", lambda: ["kvm", "psi"])
+    monkeypatch.setattr(hc, "boot_id", lambda: "boot-A")
+    with hc.Leases() as ls:  # the boot-time unit does this in production
+        ls.init_state()
 
 
 def lease(i: str, rt: str, mem: int, **kw: Any) -> dict[str, Any]:
@@ -417,6 +420,9 @@ def test_a_corrupt_ledger_fails_closed_and_repair_moves_it_aside(
     )  # nothing is granted on a ledger nobody can trust
     assert hc.main(["repair"]) == 0
     assert list(hc.LEASE_DIR.glob("leases.json.corrupt-*"))
+    # repair never re-opens governed admission: the operator checks the guests, then initialises
+    assert hc.main(["acquire", "ci", "1024", "--id", "b", "--config", str(cfgp)]) == 3
+    assert hc.main(["init-ledger"]) == 0
     assert hc.main(["acquire", "ci", "1024", "--id", "b", "--config", str(cfgp)]) == 0
 
 
@@ -630,3 +636,133 @@ def test_an_observed_guest_that_crashes_is_reaped_and_its_nested_children_go_wit
         ls.write(rows)
     with hc.Leases() as ls:
         assert ls.read() == [] and "guest" in ls.reaped
+
+
+# ---- ledger health: a bad ledger must never read as free capacity
+def _governed_ci(cfg: dict[str, Any] | None = None) -> tuple[bool, str]:
+    ok, why = hc.acquire(cfg or v3(), None, "ci", 1024, "j1", pid=os.getpid())
+    return bool(ok), str(why)
+
+
+def test_a_fresh_uninitialised_ledger_refuses_governed_admission_but_not_observers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(hc, "LEASE_DIR", tmp_path / "fresh")
+    ok, why = _governed_ci()
+    assert not ok and "not initialised" in why
+    assert hc.acquire(v3(), None, "dev", 100, "obs", observe=True)[0]  # observers are never blocked
+
+
+def test_init_ledger_makes_admission_possible_and_is_idempotent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(hc, "LEASE_DIR", tmp_path / "fresh")
+    with hc.Leases() as ls:
+        assert ls.init_state() == "kept"
+    assert _governed_ci()[0]
+    with hc.Leases() as ls:
+        assert ls.init_state() == "kept"
+        assert [r["id"] for r in ls.read()] == ["j1"]  # same boot: leases are kept
+
+
+def test_a_ledger_from_another_boot_is_never_trusted_and_is_moved_aside_by_init(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert _governed_ci()[0]
+    monkeypatch.setattr(
+        hc, "boot_id", lambda: "boot-B"
+    )  # a reboot wiped /run in real life; a persisted copy must not be believed
+    ok, why = hc.acquire(v3(), None, "ci", 1024, "j2", pid=os.getpid())
+    assert not ok and "previous boot" in why
+    with hc.Leases() as ls:
+        assert "stale ledger moved aside" in ls.init_state()
+        assert ls.read() == []
+    assert any(p.name.startswith("leases.json.stale-") for p in hc.LEASE_DIR.iterdir())
+    assert hc.acquire(v3(), None, "ci", 1024, "j2", pid=os.getpid())[0]
+
+
+def test_a_corrupt_state_marker_fails_closed_until_reinitialised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (hc.LEASE_DIR / "state.json").write_text("{not json")
+    ok, why = _governed_ci()
+    assert not ok and "corrupt" in why
+    with hc.Leases() as ls:
+        ls.init_state()
+    assert _governed_ci()[0]
+
+
+def test_repair_leaves_governed_admission_refused_until_init_ledger() -> None:
+    (hc.LEASE_DIR / "leases.json").write_text("{broken")
+    assert hc.main(["repair"]) == 0
+    ok, why = _governed_ci()
+    assert not ok and "not initialised" in why
+    assert hc.main(["init-ledger"]) == 0 and _governed_ci()[0]
+
+
+def test_an_adopted_adapter_runtime_that_runs_without_a_lease_makes_the_ledger_incomplete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = v3()
+    cfg["runtimes"]["dev"]["adapter"] = True
+    cfg["runtimes"]["dev"]["observe"] = {"proc_regex": "x"}
+    monkeypatch.setattr(hc, "observed", lambda spec, cheap=False: 6000 if spec else None)
+    ok, why = _governed_ci(cfg)
+    assert not ok and "incomplete" in why and "dev" in why
+    assert hc.acquire(cfg, None, "dev", 6000, "devvm", pid=os.getpid(), observe=True)[
+        0
+    ]  # the adapter registers it
+    assert _governed_ci(cfg)[0]
+
+
+def test_report_states_whether_the_ledger_can_be_trusted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert hc.report(v3())["ledger"]["trusted_for_admission"] is True
+    monkeypatch.setattr(hc, "LEASE_DIR", tmp_path / "nothing")
+    rep = hc.report(v3())
+    assert (
+        rep["ledger"]["trusted_for_admission"] is False
+        and "not initialised" in rep["ledger"]["state"]
+    )
+
+
+def test_ledger_files_are_group_writable_so_every_runtime_user_can_share_them() -> None:
+    assert _governed_ci()[0]
+    for name in ("lock", "leases.json", "state.json"):
+        assert (hc.LEASE_DIR / name).stat().st_mode & 0o060 == 0o060, name
+
+
+def test_auto_init_recreates_a_lost_ledger_but_never_overrides_an_operator_hold_or_foreign_state(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(hc, "LEASE_DIR", tmp_path / "gone")
+    assert (
+        hc.main(["init-ledger", "--auto"]) == 0 and _governed_ci()[0]
+    )  # directory lost at runtime: timer heals it
+    # an operator repair leaves a hold that the timer must respect
+    assert hc.main(["repair"]) == 0
+    assert hc.main(["init-ledger", "--auto"]) == 0
+    assert not _governed_ci()[0]
+    assert (
+        hc.main(["init-ledger"]) == 0 and _governed_ci()[0]
+    )  # the operator command clears the hold
+    # state from another boot is not auto-trusted either
+    monkeypatch.setattr(hc, "boot_id", lambda: "boot-Z")
+    assert hc.main(["init-ledger", "--auto"]) == 0
+    ok, why = _governed_ci()
+    assert not ok and "previous boot" in why
+
+
+def test_a_missing_or_corrupt_capacity_config_refuses_governed_requests_but_never_blocks_observers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing, bad = tmp_path / "nope.json", tmp_path / "bad.json"
+    bad.write_text("{broken")
+    for cfgp in (missing, bad):
+        assert hc.main(["acquire", "ci", "1", "--id", "a", "--config", str(cfgp)]) == 5
+        assert "fail closed" in capsys.readouterr().out
+        assert (
+            hc.main(["acquire", "dev", "1", "--id", "o", "--observe", "--config", str(cfgp)]) == 0
+        )
+        assert "not recorded" in capsys.readouterr().out

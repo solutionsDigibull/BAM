@@ -1,7 +1,7 @@
 [Unit]
 Description=Shared CI controller (queued GitHub jobs -> ephemeral job VMs)
-After=network-online.target sbam-ci-nft.service
-Wants=network-online.target
+After=network-online.target sbam-ci-nft.service hostcap-ledger-init.service
+Wants=network-online.target hostcap-ledger-init.service
 ConditionPathExists=@CI_TOKEN_FILE@
 Requires=sbam-ci-nft.service
 

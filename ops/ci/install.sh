@@ -16,7 +16,7 @@ ENVFILE="${CI_ENV:-/etc/digibull/ci.env}"; [ -r "$ENVFILE" ] && { set -a; . "$EN
 ROOT="${CI_INSTALL_ROOT:-/opt/digibull/ci}"; DATA="${CI_DATA_ROOT:-/srv/data/ci}"
 CTL="${CI_CONTROLLER_USER:-sbam-ci-ctl}"; VMU="${CI_VM_USER:-sbam-ci-vm}"; DNS="${CI_DNS_ALLOW:-100.100.100.100}"
 UNITDIR=/etc/systemd/system; KEEP=5; PATHS=(ops/ci ops/capacity docs/runbooks/ci-runbook.md)
-UNITS=(sbam-ci.slice sbam-ci-nft.service sbam-ci-controller.service sbam-ci-gc.service sbam-ci-gc.timer sbam-ci-metrics.service sbam-ci-metrics.timer)
+UNITS=(sbam-ci.slice sbam-ci-nft.service sbam-ci-controller.service sbam-ci-gc.service sbam-ci-gc.timer sbam-ci-metrics.service sbam-ci-metrics.timer hostcap-ledger-init.service hostcap-ledger-init.timer)
 die() { echo "install: $*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "run as root (sudo)"
 git_() { sudo -u "${SUDO_USER:-admin}" git -C "$REPO" "$@"; }
@@ -41,6 +41,9 @@ id="$(git_ rev-parse --short=12 HEAD)"
 getent group kvm >/dev/null || die "group kvm missing"
 id "$CTL" >/dev/null 2>&1 || useradd --system --home-dir "$DATA/state" --shell /usr/sbin/nologin "$CTL"
 id "$VMU" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --groups kvm "$VMU"
+# HostCap ledger group and directory lifecycle (tmpfiles recreates /run/digibull/capacity every boot; sysusers recreates the group membership)
+install -m 0644 "$HERE/units/digibull-capacity.sysusers" /etc/sysusers.d/digibull-capacity.conf; systemd-sysusers /etc/sysusers.d/digibull-capacity.conf
+install -m 0644 "$HERE/units/digibull-capacity.tmpfiles" /etc/tmpfiles.d/digibull-capacity.conf; systemd-tmpfiles --create /etc/tmpfiles.d/digibull-capacity.conf
 install -d -m 0755 "$DATA" "$ROOT" "$ROOT/releases"; install -d -m 0750 -o "$CTL" -g "$CTL" "$DATA/state" "$DATA/logs"
 install -d -m 0755 -o "$CTL" -g "$CTL" "$DATA/status"; install -d -m 0755 "$DATA/images"; install -d -m 0755 "$DATA/jobs"; install -d -m 0700 -o "$CTL" -g "$CTL" "$DATA/secrets"
 chmod 0711 "$DATA" 2>/dev/null || true
@@ -63,8 +66,8 @@ mv /etc/sudoers.d/sbam-ci.new /etc/sudoers.d/sbam-ci
 render() { sed -e "s#@INSTALL_ROOT@#$ROOT#g; s#@CI_DATA_ROOT@#$DATA#g; s#@CI_ENV@#$ENVFILE#g; s#@CI_CONTROLLER_USER@#$CTL#g; s#@CI_METRICS_USER@#${CI_METRICS_USER:-admin}#g; s#@CI_TOKEN_FILE@#${CI_TOKEN_FILE:-$DATA/secrets/github.token}#g; s#@CI_SLICE_CPU_WEIGHT@#${CI_SLICE_CPU_WEIGHT:-20}#g; s#@CI_SLICE_IO_WEIGHT@#${CI_SLICE_IO_WEIGHT:-20}#g; s#@CI_SLICE_MEM_MAX_MB@#${CI_SLICE_MEM_MAX_MB:-10240}#g; s#@CI_SLICE_MEM_HIGH_MB@#$(( ${CI_SLICE_MEM_MAX_MB:-10240} * ${CI_SLICE_MEM_HIGH_PCT:-90} / 100 ))#g; s#@CI_SLICE_IO_LINE@#${CI_SLICE_IO_WRITE_MAX:+IOWriteBandwidthMax=$DATA $CI_SLICE_IO_WRITE_MAX}#g" "$1"; }
 for u in "${UNITS[@]}"; do render "$ROOT/releases/$id/units/$u" | cmp -s - "$UNITDIR/$u" || { render "$ROOT/releases/$id/units/$u" > "$UNITDIR/$u"; chmod 0644 "$UNITDIR/$u"; }; done
 was="$(current_id)"; activate "$id"
-systemctl enable sbam-ci-nft.service sbam-ci-gc.timer sbam-ci-metrics.timer >/dev/null 2>&1
+systemctl enable sbam-ci-nft.service sbam-ci-gc.timer sbam-ci-metrics.timer hostcap-ledger-init.timer >/dev/null 2>&1
 # The controller is deliberately NOT enabled here: it would start by itself after a reboot and take jobs. Activation is an explicit step: systemctl enable --now sbam-ci-controller
-restart_all; systemctl start sbam-ci-gc.timer sbam-ci-metrics.timer
+restart_all; systemctl start sbam-ci-gc.timer sbam-ci-metrics.timer hostcap-ledger-init.timer
 echo "active release: $(current_id) (was ${was:-none})"
 ls -1t "$ROOT/releases" | tail -n +$((KEEP + 1)) | while read -r old; do [ "$old" = "$(current_id)" ] || rm -rf "${ROOT:?}/releases/$old"; done

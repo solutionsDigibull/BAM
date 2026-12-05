@@ -1,0 +1,18 @@
+[Unit]
+Description=HostCap ledger directory and boot-time initialisation
+Documentation=file://@INSTALL_ROOT@/current/docs/ci-hostcap-live-integration-plan.md
+After=systemd-tmpfiles-setup.service systemd-sysusers.service
+Before=sbam-ci-controller.service
+
+[Service]
+Type=oneshot
+User=@CI_CONTROLLER_USER@
+SupplementaryGroups=digibull-capacity
+# recreate the directory if it is missing (root only for this one step), then stamp it for THIS boot; idempotent, never overrides an operator hold
+ExecStartPre=+/usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/digibull-capacity.conf
+ExecStart=/usr/bin/python3 -I @INSTALL_ROOT@/current/ops/capacity/hostcap.py init-ledger --auto
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadWritePaths=/run/digibull/capacity
