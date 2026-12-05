@@ -205,6 +205,11 @@
    "commit": "integration be3b7ff1 (m2 9fd10f20)",
    "run": "C0 receipt contract: 6 unit + 4 receipt PG + 12 C0 PG on my owned fixture",
    "result": "22 passed = 6 unit + 16 actual PG (not 22 actual PG). 69a986 independently rechecked the delta with mock probes only (no PG rerun)."
+  },
+  {
+   "commit": "9adc59 5c7d2f36 (merged here as ed38d8e5)",
+   "run": "expense->inbox adapter: 71 unit/SQLite + 16 actual PG on 9adc59's fixture (author evidence)",
+   "result": "87 passed, 0 skips/fail/errors; real ledger->retained source->inbox replay, corroborating raw + transport retry, correction, signed credit, rollback, callback-commit refusal. Owner-only/synthetic scope verifier; no financial runtime grants, provider truth, billing or wallet. My merge check: 40 unit passed, 16 PG skipped (not run by me)."
   }
  ],
  "defects": {

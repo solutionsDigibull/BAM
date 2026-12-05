@@ -53,6 +53,7 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | `m2 (merged) 428968c8+` | my owned PG: pool 9, creator faults 2, write guard 26, session locks 3, scope lineage 7; ON-mode API 13 | 47 passed; 13 passed |
 | `integration (this merge)` | C0 credential PG 12 + receipt PG 3 on my owned fixture (container released) | 15 passed |
 | `integration be3b7ff1 (m2 9fd10f20)` | C0 receipt contract: 6 unit + 4 receipt PG + 12 C0 PG on my owned fixture | 22 passed = 6 unit + 16 actual PG (not 22 actual PG). 69a986 independently rechecked the delta with mock probes only (no PG rerun). |
+| `9adc59 5c7d2f36 (merged here as ed38d8e5)` | expense->inbox adapter: 71 unit/SQLite + 16 actual PG on 9adc59's fixture (author evidence) | 87 passed, 0 skips/fail/errors; real ledger->retained source->inbox replay, corroborating raw + transport retry, correction, signed credit, rollback, callback-commit refusal. Owner-only/synthetic scope verifier; no financial runtime grants, provider truth, billing or wallet. My merge check: 40 unit passed, 16 PG skipped (not run by me). |
 
 ## Defects
 - A-01: fixed
