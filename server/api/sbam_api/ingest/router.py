@@ -168,6 +168,13 @@ def document_content(
         ) from None
     if user.tenant_id != tenant_id:  # a link never crosses tenants, whatever its signature says
         raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
+    # The link authorizes nothing by itself: the holder must STILL hold the project grant now (an
+    # FDE removed from the project loses every previously issued link at once).
+    if project_id not in user.assigned_project_ids and not user.roles & {
+        "sbam-admin",
+        "super-admin",
+    }:
+        raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
     access.verify(
         secret.get_secret_value() if secret else None,
         tenant_id,

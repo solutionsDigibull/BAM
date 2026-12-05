@@ -299,3 +299,11 @@ def test_a04_a_copied_document_link_is_useless_without_the_issuing_session(h: Ha
     foreign = h.realm.token(FDE_A1, tenant_id=[str(TENANT_B)])
     problem(h.fetch(url, foreign), 403, "TENANT_MISMATCH")  # never across tenants
     assert PDF in h.fetch(url).content  # the issuing account still gets it
+
+
+def test_a04_a_link_dies_when_the_holders_project_assignment_is_revoked(h: Harness) -> None:
+    document_id = h.released()
+    url = h.link(document_id)
+    assert PDF in h.fetch(url).content
+    h.members.assigned[FDE_A1] = set()  # the assignment is removed after the link was issued
+    problem(h.fetch(url), 403, "FORBIDDEN")
