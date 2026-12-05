@@ -166,6 +166,13 @@ _FIN: tuple[RelationPolicy, ...] = (
     _p("financial_budgets", _S, tenant=None),
     _p("financial_budget_events", _S, tenant=None),
     _p("financial_reservations", _S),
+    # Disabled0096 global finance evidence: no generic tenant or worker exposure.
+    _p("financial_verifier_enrollments", _S, tenant=None),
+    _p("financial_terminal_resolutions", _S, tenant=None),
+    _p("financial_resolution_effects", _S, tenant=None),
+    _p("financial_resolution_attempts", _S, tenant=None),
+    _p("financial_resolution_conflicts", _S, tenant=None),
+    _p("financial_resolution_outbox", _S, tenant=None),
     # Disabled0095: durable backend/attempt/quota evidence, never generic SQL authority.
     _p("account_admission_modes", _S, tenant=None),
     _p("admission_policy_snapshots", _S, project=_PRJ),

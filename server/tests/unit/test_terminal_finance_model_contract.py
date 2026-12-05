@@ -33,7 +33,12 @@ before=set(Base.metadata.tables)
 import sbam_api.financial_reservations.terminal_models
 engine=create_mock_engine('postgresql://',lambda *a,**k:None)
 new={}
-for key in set(Base.metadata.tables)-before:
+for key in set(Base.metadata.tables):
+ if key.rsplit('.',1)[-1] not in (
+  'financial_verifier_enrollments','financial_terminal_resolutions',
+  'financial_resolution_attempts','financial_resolution_effects',
+  'financial_resolution_conflicts','financial_resolution_outbox'):
+  continue
  t=Base.metadata.tables[key]
  new[t.name]={
   'columns':list(t.columns.keys()),'pk':list(t.primary_key.columns.keys()),
@@ -59,11 +64,11 @@ print(json.dumps({'before':sorted(before),'new':new}))
     return value
 
 
-def test_terminal_model01_six_draft_relations_are_not_enabled_by_normal_discovery(
+def test_terminal_model01_six_relations_have_exact_global_finance_metadata(
     draft: dict[str, Any],
 ) -> None:
     assert set(draft["new"]) == TARGETS
-    assert not any("sbam." + name in draft["before"] for name in TARGETS)
+    assert all("sbam." + name in draft["before"] for name in TARGETS)
     for table in draft["new"].values():
         assert "tenant_id" not in table["columns"]  # privileged global finance, no wildcard context
         assert table["pk"] and table["fks"]

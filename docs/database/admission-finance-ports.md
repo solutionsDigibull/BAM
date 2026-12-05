@@ -51,8 +51,8 @@ the cap remain recorded; the plan never reprices, clips or subtracts an actual e
 current eligible enrollment, fresh bound receipt and covered outstanding hold. It returns
 an immutable *plan* reducing only that original hold and preserving net actual expense.
 It does not change the existing `Reservation` state, commit, release SQL funds, authorize
-an RPC, or confer a reusable capability. Existing0094 intentionally still refuses all
-post-claim terminal transitions. Persisting a plan requires the reviewed successor schema,
+an RPC, or confer a reusable capability. The original0094 intentionally refuses all post-claim terminal transitions; the local0096
+candidate adds a private guarded transition but is NOT PG-qualified or enabled. Persisting a plan requires the reviewed successor schema,
 one-time receipt/operation arbitration, same-root current rereads/CAS, append-only event,
 audit/outbox and financial role boundary; never act on a detached plan later.
 
@@ -60,8 +60,8 @@ audit/outbox and financial role boundary; never act on a detached plan later.
 
 No real provider verifier, custody implementation, operator enrollment SQL, financial role
 or terminal settlement routine is present here. These remain prerequisites to FINANCIAL
-traffic, alongside the phased C0/R0->R1->R2+ human/job boundary. No new revision is consumed
-by these ports. A successor migration must preserve all0094 evidence, add durable terminal
+traffic, alongside the phased C0/R0->R1->R2+ human/job boundary. The pure ports consumed no revision; the following local schema candidate uses the
+reserved0096 successor. A successor migration must preserve all0094 evidence, add durable terminal
 receipts and explicit resolved-state transitions, refuse nonempty/unsafe rollback, and
 prove actual restricted-role and crash/replay tests before installation. A provider can
 still report later corrections: retain them and account overrun even after a correctly

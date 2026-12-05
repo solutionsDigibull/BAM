@@ -84,7 +84,8 @@ class FinancialTerminalResolution(Base):
         UniqueConstraint("budget_id", "operation_id"),
         CheckConstraint(
             "expected_reservation_revision>=1 AND expected_budget_revision>=1 AND "
-            "census_count BETWEEN 1 AND 100",
+            "census_count BETWEEN 1 AND 100 AND "
+            "expected_reservation_state IN ('CLAIMED','UNCERTAIN')",
             name="captures_valid",
         ),
         CheckConstraint(
@@ -113,6 +114,8 @@ class FinancialTerminalResolution(Base):
     invocation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("admission_invocations.id", ondelete="RESTRICT")
     )
+    expected_reservation_state: Mapped[str] = mapped_column(String(16))
+    dispatch_fingerprint: Mapped[str] = mapped_column(String(71))
     expected_reservation_revision: Mapped[int] = mapped_column(BigInteger)
     expected_budget_revision: Mapped[int] = mapped_column(BigInteger)
     claim_id: Mapped[uuid.UUID] = mapped_column(Uuid)
@@ -159,7 +162,12 @@ class FinancialResolutionAttempt(Base):
     __tablename__ = "financial_resolution_attempts"
     __table_args__ = (
         UniqueConstraint("resolution_id", "ordinal"),
-        CheckConstraint("ordinal>=1 AND attempt_revision>=1", name="captures_positive"),
+        CheckConstraint(
+            "ordinal BETWEEN 1 AND 100 AND attempt_revision BETWEEN 1 AND 9007199254740991 "
+            "AND (reservation_revision IS NULL OR "
+            "reservation_revision BETWEEN 1 AND 9007199254740991)",
+            name="captures_positive",
+        ),
         CheckConstraint(
             "(reservation_id IS NULL)=(reservation_revision IS NULL)", name="reservation_pair"
         ),

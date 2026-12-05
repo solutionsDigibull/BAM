@@ -85,6 +85,7 @@ class HoldState(StrEnum):
     CLAIMED = "CLAIMED"
     UNCERTAIN = "UNCERTAIN"
     RELEASED = "RELEASED"
+    RESOLVED = "RESOLVED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +132,7 @@ class Reservation:
         object.__setattr__(self, "changed_at", _instant(self.changed_at))
         if self.changed_at < self.admitted_at:
             raise ExposureError("reservation clock regressed")
-        claimed = self.state in (HoldState.CLAIMED, HoldState.UNCERTAIN)
+        claimed = self.state in (HoldState.CLAIMED, HoldState.UNCERTAIN, HoldState.RESOLVED)
         if claimed != (self.claim_id is not None):
             raise ExposureError("claim lineage must match exposure state")
         if self.claim_id is not None:
