@@ -175,3 +175,14 @@ fixture import was removed; it is preserved as NOT_PASSED, not credited. Correct
 `/home/Fool/bam-hosting-lab/auth-identity-sql-pg-20261205-151251/`. Both owned fixtures were
 removed with child cleanup verified, using unchanged384MiB equal memory/swap,1CPU,
 networknone and3072MiB three-sample pressure guard. No live or remote changes occurred.
+
+R0 follow-up qualification now passes22 actual C0/R0 PostgreSQL cases (3.19s, zero
+fail/error/skip), replacing the18-case count above. Four new cases add mismatched family
+sid, permit expiry more than60seconds ahead, and both actual epoch-writer orderings:
+a completed R0 SHARE guard blocks a concurrent epoch UPDATE until its transaction commits;
+a prior epoch UPDATE blocks the guard, then after committing makes its stale epoch input
+fail with fixed28000. Wait state is observed via `pg_stat_activity`, not inferred from
+elapsed time. The original SQL body is unchanged. Synthetic parent-schema limits and
+missing canonical trigger/installer/role/human-command acceptance still apply.
+Final evidence: `/home/Fool/bam-hosting-lab/auth-identity-sql-pg-20261205-154101/`.
+Owned fixture absent and child reaped; no live infrastructure or remote changes.

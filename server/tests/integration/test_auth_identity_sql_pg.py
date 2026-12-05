@@ -1,6 +1,8 @@
 """R0 SQL guard against minimal synthetic parents, not canonical migration or activation."""
 
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -9,6 +11,7 @@ import psycopg
 import pytest
 from psycopg import sql
 from sbam_api.db.auth_identity_sql import IDENTITY_SIGNATURE, identity_ddl
+from sqlalchemy import text
 
 from . import test_auth_command_credential_pg as credential_fixture
 from .test_auth_command_credential_pg import (
@@ -93,7 +96,9 @@ def test_identity_sql_pg_current_exact_lineage_holds_capture(
         assert row[5] == c.info.backend_pid and row[7] < row[8]
 
 
-@pytest.mark.parametrize("fault", ["principal", "family", "subject", "epoch", "expired-permit"])
+@pytest.mark.parametrize(
+    "fault", ["principal", "family", "subject", "sid", "epoch", "expired-permit", "long-permit"]
+)
 def test_identity_sql_pg_stale_or_cross_identity_refuses(
     identity_world: dict[str, Any], lineage: tuple[Any, ...], fault: str
 ) -> None:
@@ -105,12 +110,97 @@ def test_identity_sql_pg_stale_or_cross_identity_refuses(
         values[2] = uuid4()
     elif fault == "subject":
         values[4] = "other"
+    elif fault == "sid":
+        values[5] = "different-sid"
     elif fault == "epoch":
         values[6] = 2
-    until = datetime.now(UTC) + timedelta(seconds=-1 if fault == "expired-permit" else 30)
+    seconds = -1 if fault == "expired-permit" else 61 if fault == "long-permit" else 30
+    until = datetime.now(UTC) + timedelta(seconds=seconds)
     with _connect(w, w["names"][0]) as c:
         with pytest.raises(
             psycopg.errors.InvalidAuthorizationSpecification,
             match="authentication identity authority unavailable",
         ):
             c.execute(QUERY, (*_args(w), *values, until))
+
+
+@pytest.mark.parametrize("writer_first", [False, True])
+def test_identity_sql_pg_epoch_writer_and_guard_serialize(
+    identity_world: dict[str, Any],
+    lineage: tuple[Any, ...],
+    writer_first: bool,
+) -> None:
+    w = identity_world
+    args = (*_args(w), *lineage, datetime.now(UTC) + timedelta(seconds=30))
+    with _connect(w, w["names"][0]) as guard_connection:
+        observer_pid = guard_connection.info.backend_pid
+        owner = w["engine"].connect()
+        transaction = owner.begin()
+        owner_pid = owner.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        if writer_first:
+            owner.execute(
+                text(
+                    "UPDATE sbam.global_principals SET principal_security_epoch=2 "
+                    "WHERE principal_id=:id"
+                ),
+                {"id": lineage[1]},
+            )
+        else:
+            assert guard_connection.execute(QUERY, args).fetchone() is not None
+
+        def competing() -> str:
+            if writer_first:
+                try:
+                    guard_connection.execute(QUERY, args)
+                except psycopg.Error as error:
+                    assert (
+                        error.diag.message_primary
+                        == "authentication identity authority unavailable"
+                    )
+                    return str(error.sqlstate)
+                return "UNEXPECTED_ALLOW"
+            owner.execute(text("SET LOCAL statement_timeout='5000ms'"))
+            owner.execute(
+                text(
+                    "UPDATE sbam.global_principals SET principal_security_epoch=2 "
+                    "WHERE principal_id=:id"
+                ),
+                {"id": lineage[1]},
+            )
+            transaction.commit()
+            return "COMMITTED"
+
+        executor = ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(competing)
+        try:
+            waiting = False
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                with w["engine"].connect() as observer:
+                    waiting = bool(
+                        observer.execute(
+                            text(
+                                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=:pid "
+                                "AND wait_event_type='Lock')"
+                            ),
+                            {"pid": observer_pid if writer_first else owner_pid},
+                        ).scalar_one()
+                    )
+                if waiting:
+                    break
+                time.sleep(0.02)
+            assert waiting and not future.done()
+            if writer_first:
+                transaction.commit()
+                assert future.result(timeout=4) == "28000"
+            else:
+                guard_connection.commit()
+                assert future.result(timeout=4) == "COMMITTED"
+                with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
+                    guard_connection.execute(QUERY, args)
+        finally:
+            guard_connection.rollback()
+            if transaction.is_active:
+                transaction.rollback()
+            executor.shutdown(wait=True)
+            owner.close()
