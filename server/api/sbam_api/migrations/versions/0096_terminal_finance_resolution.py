@@ -1233,7 +1233,7 @@ def upgrade() -> None:
         schema="sbam",
     )
     op.drop_constraint(
-        "ck_financial_reservations_claim_state_valid",
+        op.f("ck_financial_reservations_claim_state_valid"),
         "financial_reservations",
         schema="sbam",
         type_="check",
@@ -1242,7 +1242,7 @@ def upgrade() -> None:
         "claim_state_valid", "financial_reservations", CLAIMS_NEW, schema="sbam"
     )
     op.drop_constraint(
-        "ck_financial_budget_events_source_kind_valid",
+        op.f("ck_financial_budget_events_source_kind_valid"),
         "financial_budget_events",
         schema="sbam",
         type_="check",
@@ -1310,7 +1310,7 @@ def downgrade() -> None:
     for ddl in OLD_FUNCTIONS.values():
         op.execute(ddl)
     op.drop_constraint(
-        "ck_financial_reservations_claim_state_valid",
+        op.f("ck_financial_reservations_claim_state_valid"),
         "financial_reservations",
         schema="sbam",
         type_="check",
@@ -1319,7 +1319,7 @@ def downgrade() -> None:
         "claim_state_valid", "financial_reservations", CLAIMS_OLD, schema="sbam"
     )
     op.drop_constraint(
-        "ck_financial_budget_events_source_kind_valid",
+        op.f("ck_financial_budget_events_source_kind_valid"),
         "financial_budget_events",
         schema="sbam",
         type_="check",
