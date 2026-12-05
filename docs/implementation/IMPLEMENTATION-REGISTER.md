@@ -12,6 +12,7 @@ Updated 2026-12-05 · branch `claude/integration-local` · head migration `0093_
 - **INBOX-1** Migration 0093_accounting_inbox allocated to 9adc59 (down 0092); 0094 unclaimed. Merged af8ede08 storage source catalogue.
 - **D12-1** Merged 9adc59 8e6ee9c2: recovery/manifest.py offline preflight (22 tests). D12 remains PARTIAL: no capture/restore/release provider, no custody/fencing runtime.
 - **INBOX-2** Merged 9adc59 6848e1c2 (0093_accounting_inbox, consumer_inbox package). Verified here on owned PG: fresh upgrade to head, alembic check clean, downgrade 0092 + re-upgrade, owner-only ACLs on both tables. Their 9 canonical PG cases (own fixture BAM_INBOX_TEST_DSN) were NOT run by me. Catalogue: consumer_receipts/consumer_conflicts owner-only authority. 0094 unclaimed.
+- **AUTH-SEL-1** Selected authority for the M5/M6 cutover: the APPROVED central authority (issuer/principal/family + tenant/project/grants + admission/lease, R0-R9 lock order, joined command). user_sessions (0092) + write_guard R2-R5 is TRANSITIONAL and is retired in the single cutover; no dual-write. Merged 69a986 commits ca6b5eaa..e24c441c (enrollment, reauth, step-up, AuthenticationCommitOwner) cherry-picked, disabled and unwired; 214 tests incl. their PG enrollment/migration suites pass on the owned fixture.
 
 ## Upstream note
 upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.

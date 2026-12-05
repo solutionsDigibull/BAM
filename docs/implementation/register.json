@@ -58,6 +58,10 @@
   {
    "id": "INBOX-2",
    "text": "Merged 9adc59 6848e1c2 (0093_accounting_inbox, consumer_inbox package). Verified here on owned PG: fresh upgrade to head, alembic check clean, downgrade 0092 + re-upgrade, owner-only ACLs on both tables. Their 9 canonical PG cases (own fixture BAM_INBOX_TEST_DSN) were NOT run by me. Catalogue: consumer_receipts/consumer_conflicts owner-only authority. 0094 unclaimed."
+  },
+  {
+   "id": "AUTH-SEL-1",
+   "text": "Selected authority for the M5/M6 cutover: the APPROVED central authority (issuer/principal/family + tenant/project/grants + admission/lease, R0-R9 lock order, joined command). user_sessions (0092) + write_guard R2-R5 is TRANSITIONAL and is retired in the single cutover; no dual-write. Merged 69a986 commits ca6b5eaa..e24c441c (enrollment, reauth, step-up, AuthenticationCommitOwner) cherry-picked, disabled and unwired; 214 tests incl. their PG enrollment/migration suites pass on the owned fixture."
   }
  ],
  "statuses": [
@@ -195,11 +199,9 @@
   "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986"
  },
  "next": [
-  "real Keycloak+browser journeys (not run)",
-  "declared intents/closure for remaining writers; joint authority protocol with 69a986 (M5/M6 BLOCKED)",
-  "worker routing + legacy GUC RLS removal (M3/M4)",
-  "derived-data lineage/deletion generation (M7), picker/expiry UI (M8)",
-  "quota admission/finance roles (M9/M10), 0084_sow_verification reconciliation, performance (M11)",
-  "merge 0093 inbox from 9adc59 when delivered"
+  "CUTOVER (one change): current_user -> ordinary unknown-session denial + active-callback enrollment via GuardedFirstEnrollment; reauth/step-up via GuardedReauthentication/GuardedStepUp/AuthenticationCommitOwner; logout/logout-all/MFA reset/deactivation/role writers into central epochs; remove user_sessions + SessionEnforcer; write_guard replaced by joined-command guards with C0/R0..R9 order; need joint review of lock order with 69a986",
+  "real Keycloak+browser journeys",
+  "worker routing + legacy GUC RLS removal",
+  "derived lineage/deletion generation, picker/expiry UI, quota admission/finance roles, 0084_sow_verification reconciliation, performance"
  ]
 }
