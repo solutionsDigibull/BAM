@@ -186,3 +186,51 @@ elapsed time. The original SQL body is unchanged. Synthetic parent-schema limits
 missing canonical trigger/installer/role/human-command acceptance still apply.
 Final evidence: `/home/Fool/bam-hosting-lab/auth-identity-sql-pg-20261205-154101/`.
 Owned fixture absent and child reaped; no live infrastructure or remote changes.
+
+## Exact-family revocation candidate
+
+`db/auth_revocation_sql.py` emits `bam_auth.revoke_family_v1` only. It installs
+nothing, allocates no migration, grants no caller EXECUTE, and is not wired to HTTP.
+Only a separately reviewed trusted authentication component may eventually invoke it
+with an exact verified issuer/subject/sid family and server-issued operation/audit IDs.
+The credential guard proves the configured database caller, not the human. Generic
+COMMAND, READ and JOB credentials must not receive this privilege. This is not an
+administrator disable-account or global revoke-all API.
+
+The entry acquires C0, issuer SHARE, principal UPDATE, identity SHARE and family UPDATE
+in that order. Principal UPDATE serializes journal identities for the same principal.
+Do not call it after an ordinary SHARE-only identity guard: the mutation modes must be
+selected at entry, without upgrades. It validates current identity, captured epoch,
+family generation and permit after waits. Audit, family tombstone/generation advance
+and immutable operation receipt are staged on the same root. The caller owns commit;
+`STAGED` is not an acknowledgement or permission to perform a business effect.
+
+An exact retry returns `REPLAY` without extending session activity, reopening a family
+or writing another audit. A changed intent, request collision, stale generation,
+wrong identity or expired permit fails closed. Retention is never reduced. The trusted
+caller must supply a reviewed retention horizon covering every issued app lease,
+recovery/replay window and legal hold; the family/operation retain the larger existing
+horizon. No purge permission is provided. Other global or tenant revocations may make
+an unknown-commit retry fail closed; a separate authorized receipt-recovery reader is
+still required and must not turn a receipt into a fresh ALLOW.
+
+The routine rechecks permit/credential time after its mutations; an error removes all
+its effects. This does not bound the caller's later COMMIT statement. The commit owner,
+external recovery permit issuer, verified human-proof ingress, deadline enforcement and
+HTTP logout/Keycloak behavior remain integration requirements. Low-level SQL errors for
+identifier collisions, constraint failures and overflows are replaced with a fixed
+28000 diagnostic. Cancellation and operational errors are not swallowed.
+
+The restricted-LOGIN fixture uses the actual six central model definitions and their
+transition triggers, with synthetic tenant/user parents and a real audit table. It
+checks atomic audit/journal/tombstone, rollback, exact replay across timezone changes,
+changed intents, generic-caller denial, guard/revoke ordering and expiry after waits
+and during mutation. It is not a canonical whole-schema migration, hosted Keycloak or
+production allowlist acceptance test.
+
+Qualification for this candidate:17 actual PostgreSQL cases pass (1.95s, zero skips,
+failures or errors);32 existing C0/R0 static contract checks also pass (0.29s), as do
+Ruff, Black and strict mypy for the two new Python files. The first attempt retained
+one passing case and11 setup errors caused by a reused unique issuer URI; the fixture
+now uses an independent issuer URI for each retained lineage. The final owned fixture
+was removed after execution. Full `make check` and real IdP/HTTP acceptance were not run.
