@@ -200,7 +200,8 @@
   "principal_pools-close": "fixed (checked physical close, retained leases, uncertain counted); pooled-runtime acceptance pending",
   "prepared-stmt": "fixed (prepare_threshold=None)",
   "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial",
-  "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986"
+  "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986",
+  "pool-creator": "fixed (SQLite fault tests t01/t02); NOT yet rerun on PostgreSQL: pool PG suite (9) + ON-mode API (13) must be rerun when a PG slot is free"
  },
  "next": [
   "CUTOVER (one change): current_user -> ordinary unknown-session denial + active-callback enrollment via GuardedFirstEnrollment; reauth/step-up via GuardedReauthentication/GuardedStepUp/AuthenticationCommitOwner; logout/logout-all/MFA reset/deactivation/role writers into central epochs; remove user_sessions + SessionEnforcer; write_guard replaced by joined-command guards with C0/R0..R9 order; need joint review of lock order with 69a986",

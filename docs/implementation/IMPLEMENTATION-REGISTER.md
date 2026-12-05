@@ -73,3 +73,4 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 - prepared-stmt: fixed (prepare_threshold=None)
 - G-1: open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial
 - G-2: open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986
+- pool-creator: fixed (SQLite fault tests t01/t02); NOT yet rerun on PostgreSQL: pool PG suite (9) + ON-mode API (13) must be rerun when a PG slot is free
