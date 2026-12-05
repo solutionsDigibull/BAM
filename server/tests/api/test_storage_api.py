@@ -24,8 +24,8 @@ HOLDER = link_holder(USER, SID)  # links are bound to the issuing account and se
 REALM = Realm()
 
 
-def _headers(sub: uuid.UUID = USER, sid: str = SID) -> dict[str, str]:
-    token = REALM.token(sub, tenant_id=[str(TENANT_A)], sid=sid)
+def _headers(sub: uuid.UUID = USER, sid: str = SID, role: str = "sbam-admin") -> dict[str, str]:
+    token = REALM.token(sub, tenant_id=[str(TENANT_A)], sid=sid, realm_access={"roles": [role]})
     return {"authorization": f"Bearer {token}"}
 
 
@@ -232,3 +232,28 @@ def test_a04_a_copied_link_is_not_a_credential(client: TestClient, tmp_path: Pat
     held = client.get(url, headers=_headers())
     assert held.status_code == 200 and held.content == b"report bytes"
     assert held.headers["cache-control"] == "private, no-store"
+
+
+class Members:
+    def __init__(self) -> None:
+        self.projects: set[uuid.UUID] = set()
+
+    def assigned_projects(self, tenant_id: uuid.UUID, user_id: uuid.UUID) -> frozenset[uuid.UUID]:
+        return frozenset(self.projects)
+
+
+def test_a04_a_link_dies_when_the_holders_project_grant_is_revoked(tmp_path: Path) -> None:
+    members = Members()
+    auth = Auth(TokenVerifier(ISSUER, AUDIENCE, FakeJwks(REALM)), memberships=members)
+    client = TestClient(
+        create_app(make_settings(tmp_path, storage_signing_key=SECRET), ALL_OK, auth)
+    )
+    key = stored(tmp_path)
+    project = uuid.UUID(key.split("/")[1])
+    url = signed_url(SECRET, key, TenantContext(TENANT_A), 60, holder=HOLDER)
+    fde = _headers(role="sbam-fde")
+    assert client.get(url, headers=fde).status_code == 403  # never assigned: no grant, no bytes
+    members.projects.add(project)
+    assert client.get(url, headers=fde).status_code == 200
+    members.projects.clear()  # revoked after the link was issued
+    assert client.get(url, headers=fde).status_code == 403
