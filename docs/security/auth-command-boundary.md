@@ -139,3 +139,39 @@ expiry-after-rollback test without changing the SQL body. Current evidence repla
 11-case count, rather than being added to it. Final run:
 `/home/Fool/bam-hosting-lab/auth-credential-pg-20261205-084519/`; exact owned container absent
 and test child reaped. Pooled root-receipt validation remains the pool owner's next step.
+
+## Credential-first R0 SQL guard
+
+`db/auth_identity_sql.py` emits `bam_auth.lock_identity_v1` with exact typed credential,
+issuer/principal/family, external issuer/subject/sid, expected epoch/generation and
+external permit-expiry arguments. It executes C0 first, then locks issuer, principal,
+identity binding and family FOR SHARE in the approved order. Each row is read under its
+lock and matched to current ACTIVE identity and exact captured values. Wall clock is
+checked after all waits against credential and permit expiry. The return is scoped
+capture/backend/transaction identity and a deadline, never a business ALLOW.
+
+This is a fresh-root entry BEFORE R0/R2-R9. Do not call it to reacquire C0 below domain
+locks. Permit expiry is trusted-component input, not proof of independent recovery custody;
+the existing external provider assertion is still required. Neither this entry nor the
+C0 wrapper grants human authority to arbitrary UUID arguments. Only an independently
+allowlisted trusted auth command component may eventually invoke it; no caller EXECUTE
+is emitted. A generic COMMAND credential remains insufficient.
+
+The limited NOLOGIN owner needs SELECT and column UPDATE(row_version) on the four global
+relations because PostgreSQL locking SELECT requires UPDATE permission. Those privileges
+belong to the function owner only, never authenticated callers; existing transition
+triggers remain mandatory. The function does not mutate rows or install anything.
+Registration, revocation, tenant/grant/admission SQL routines and the joined business
+command boundary remain unfinished. Python adapters cannot inherit definer privilege
+after the function returns; do not add raw caller grants to bridge that gap.
+
+Qualification:14 static/source tests and six actual PostgreSQL guard cases pass, with the
+existing12 C0 cases in one18-case run (3.06s, zero skip/error/failure). The R0 fixture uses
+minimal synthetic global table parents, not canonical migrations/triggers or production
+ACLs; it proves exact-lineage success and wrong principal/family/subject/epoch/expired
+permit refusal. Actual global-revoke wait barriers and per-function owner/ACL census
+remain acceptance requirements. The first harness run skipped six new cases after a
+fixture import was removed; it is preserved as NOT_PASSED, not credited. Corrected run:
+`/home/Fool/bam-hosting-lab/auth-identity-sql-pg-20261205-151251/`. Both owned fixtures were
+removed with child cleanup verified, using unchanged384MiB equal memory/swap,1CPU,
+networknone and3072MiB three-sample pressure guard. No live or remote changes occurred.
