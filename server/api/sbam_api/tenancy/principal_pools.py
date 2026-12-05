@@ -187,6 +187,11 @@ class PrincipalPoolManager:
             if not capability.issued_at <= now < capability.expires_at:
                 raise PrincipalUnavailableError("database capability expired or invalid")
             raw = self._connect(capability)
+            # Register the live socket at ONCE, before any configuration or cancellation point: from
+            # here on every failure is a failure of a connection that really exists.
+            pool.sockets[id(raw)] = (stack, leases, raw)
+            if pool.guard is not None:
+                pool.guard.watch(raw)
             # DISCARD ALL at check-in deallocates server-side prepared statements; the driver must
             # not cache any (it would reuse a statement the server no longer has).
             raw.prepare_threshold = None
@@ -197,11 +202,27 @@ class PrincipalPoolManager:
             stack.close()
             raise
         except BaseException:
-            stack.close()
+            if raw is not None:
+                # A created socket failed after connect: close it through the CHECKED physical
+                # close. Verified close releases admission (on_closed); an unverified one retains
+                # the leases and the handle (on_uncertain). Never release on a guess.
+                self._abandon(pool, raw)
+            else:
+                stack.close()
             # Never surface provider/driver text: it may carry endpoint or credential detail.
             raise PrincipalUnavailableError("database principal connection unavailable") from None
-        pool.sockets[id(raw)] = (stack, leases, raw)
         return raw
+
+    @staticmethod
+    def _abandon(pool: _Pool, raw: Any) -> None:
+        guard = pool.guard
+        try:
+            if guard is not None:
+                guard.close(raw)
+            else:  # no guard (cannot happen for pools made here): keep the handle, do not guess
+                pool.uncertain[id(raw)] = pool.sockets.pop(id(raw))
+        except BaseException:  # noqa: S110 - PhysicalCloseError: retained by on_uncertain already
+            pass
 
     def _reclaim(self, *, except_binding: PrincipalBinding) -> int:
         """Dispose idle least-recently-used pools of other principals to free budget."""
