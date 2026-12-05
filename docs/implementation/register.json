@@ -41,6 +41,10 @@
   {
    "id": "DB-1",
    "text": "Accepted 9adc59 physical-close commit 57bc3012 (PhysicalCloseGuard), cherry-picked and wired into principal_pools.py. 0086 in this branch is an OLDER copy of 9adc59's source anchor (their frozen 71565ad1 has a 75-case proof); exact source diff required before claiming that evidence. Migration 0093 unclaimed. 9adc59 register is HISTORICAL_DESIGN_AND_EVIDENCE_SNAPSHOT_ONLY; this file is the live authority."
+  },
+  {
+   "id": "D11-1",
+   "text": "Merged 9adc59 599c1145 (metering/resource_counters.py, 45 unit tests, docs). D11 remains PARTIAL: lifecycle/gauge/byte-seconds, exclusive hierarchy allocation/rollups, collectors/verifier/custody outstanding. Receipt/source enrollment must persist one canonical producer + counter sequence/reset lineage."
   }
  ],
  "statuses": [
