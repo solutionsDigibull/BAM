@@ -70,6 +70,10 @@
   {
    "id": "AUTH-SEL-3",
    "text": "Merged 69a986 ad63ad89 (identity/request_adapters.py: prepare_customer_session ports admit/command/first_login/reauthenticate/step_up), disabled and unwired; 100 unit tests pass. HTTP cutover and retirement of 0092 remain BLOCKED on: (a) the reviewed trusted SQL execution/role boundary for critical auth DML and global issuer/principal/family reads (tenant COMMAND grants stay without them), (b) central principal/family registration and revoke writers, (c) server-owned verified app lease UUID from the BFF, (d) a pooled C0 held-proof callable, (e) shared SQL/C0 agreement. Owner of (a),(b),(d): 69a986 with 9adc59 (credential guard); owner of (c) and the HTTP adapter: this session, frozen only after (a)-(e)."
+  },
+  {
+   "id": "C0-1",
+   "text": "Merged 69a986 2b5b9df4 (db/auth_command_sql.py: bam_auth.assert_credential_v1, never auto-installed, no caller grants) + 428968c8 (PG qualification test). Author evidence: 11 actual PG pass on their fixture (12th retire-wait case prepared). Pooled C0 receipt (call C0 once before R0; cache exact Session+Connection+root/backend/xid/binding/expiry; invalidate on root end/reconnect) is MINE and NOT yet implemented."
   }
  ],
  "statuses": [
@@ -182,6 +186,11 @@
    "commit": "9adc59 96ba308c (merged here as 4e72d26d)",
    "run": "consumer inbox: 51 unit/SQLite + 10 actual PG on 9adc59's own fixture (author evidence)",
    "result": "61 passed, 0 skipped/errors; canonical 0093 upgrade/check/empty roundtrip, nonempty downgrade and busy/default-ACL refusals, owner-only ACL, pending-commit abort, unique-winner/replay, immutable facts, nested business rollback. Not production grants, real authority, financial consumers or full make check."
+  },
+  {
+   "commit": "m2 (merged) 428968c8+",
+   "run": "my owned PG: pool 9, creator faults 2, write guard 26, session locks 3, scope lineage 7; ON-mode API 13",
+   "result": "47 passed; 13 passed"
   }
  ],
  "defects": {
@@ -210,7 +219,7 @@
   "prepared-stmt": "fixed (prepare_threshold=None)",
   "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial",
   "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986",
-  "pool-creator": "fixed (SQLite fault tests t01/t02); NOT yet rerun on PostgreSQL: pool PG suite (9) + ON-mode API (13) must be rerun when a PG slot is free"
+  "pool-creator": "fixed; PG rerun done: pool PG 9 + ON API 13 pass"
  },
  "next": [
   "CUTOVER (one change): current_user -> ordinary unknown-session denial + active-callback enrollment via GuardedFirstEnrollment; reauth/step-up via GuardedReauthentication/GuardedStepUp/AuthenticationCommitOwner; logout/logout-all/MFA reset/deactivation/role writers into central epochs; remove user_sessions + SessionEnforcer; write_guard replaced by joined-command guards with C0/R0..R9 order; need joint review of lock order with 69a986",
