@@ -116,6 +116,7 @@ class ClaimReceipt:
     claim_id: uuid.UUID | None = None
     issued_at: datetime | None = None
     valid_until: datetime | None = None
+    reservation_id: uuid.UUID | None = None
 
     def __post_init__(self) -> None:
         _hash(self.request_fingerprint)
@@ -125,12 +126,18 @@ class ClaimReceipt:
             if self.claim_id is None or self.issued_at is None or self.valid_until is None:
                 raise ValueError("fresh claim identity and clock required")
             _uuid(self.claim_id)
+            if self.reservation_id is None:
+                raise ValueError("fresh claim must bind the exact admitted reservation")
+            _uuid(self.reservation_id)
             issued, until = _instant(self.issued_at), _instant(self.valid_until)
             if not issued < until <= issued + timedelta(seconds=60):
                 raise ValueError("bounded fresh committed claim receipt required")
             object.__setattr__(self, "issued_at", issued)
             object.__setattr__(self, "valid_until", until)
-        elif any(v is not None for v in (self.claim_id, self.issued_at, self.valid_until)):
+        elif any(
+            v is not None
+            for v in (self.claim_id, self.issued_at, self.valid_until, self.reservation_id)
+        ):
             raise ValueError("replay/refusal/unknown cannot carry a fresh send capability")
 
 
@@ -283,6 +290,8 @@ class WorkerAdmissionAdapter[T]:
                 if claim.status is ClaimStatus.DENIED
                 else OutcomeStatus.UNCERTAIN
             )
+        if claim.reservation_id != admission.reservation_id:
+            raise AdmissionUnavailableError("claim does not bind the admitted reservation")
         failed = False
         completion: ProviderCompletion[T] | None = None
         try:

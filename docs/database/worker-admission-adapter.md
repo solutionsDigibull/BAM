@@ -70,3 +70,10 @@ ledger cases), no skips/errors/failures. Ruff, Black and strict mypy pass on bot
 test files; full `make check` and runtime suites NOT RUN. Exact logs/XML/source hashes are
 retained under `local-work/worker-admission-adapter-evidence` in the DBA artifact directory.
 No running container or resource slot was used by this milestone.
+
+Claim interface hardening: a fresh WON receipt must explicitly name the SAME reservation
+UUID as the committed admission, in addition to original request/claim/expiry binding.
+Missing or changed reservation identity refuses before transport. This adds no caller
+permission; it makes accidental/malformed cross-hold gateway receipts unusable.
+Focused combined follow-up:135PASS (36 adapter +51 finance-port +48 existing pure cases),
+strict type/lint/format checks pass. Earlier132/134 results remain pinned to their sources.
