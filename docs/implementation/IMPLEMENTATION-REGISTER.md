@@ -1,6 +1,6 @@
 # IMPLEMENTATION-REGISTER (generated from register.json — edit the JSON)
 
-Updated 2026-12-05 · branch `claude/integration-local` · head migration `0094_financial_reservations`
+Updated 2026-12-05 · branch `claude/integration-local` · head migration `0095_llm_admission_foundation`
 
 ## Decisions
 - **OWN-1** User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence.
@@ -20,6 +20,7 @@ Updated 2026-12-05 · branch `claude/integration-local` · head migration `0094_
 - **FIN-1** Merged 9adc59 1c087f5a/4f8e72bc/a9f6eb1a: pure exposure math + 0094_financial_reservations (financial_budgets, financial_reservations, financial_budget_events), owner-only, DISABLED, legacy llm_budget_reservations/token caps untouched; single-admission cutover, terminal release verifier and finance roles remain open (D10 PARTIAL). Catalogue: 3 owner-only authority entries with no exposure (own entries, equivalent to their a7ad5529, not cherry-picked). Verified here on owned PG: upgrade to head, alembic check, downgrade 0093 + re-upgrade, owner-only ACLs. Their 41 PG cases (own fixture) not run by me; author claims 156 passed. Also merged 69a986 pool repair 0e5bb6ad+d4252ede (pool failure tests 17 unit).
 - **FIN-2** Agreed 9adc59 single-admission cutover plan (docs/database/single-admission-cutover-plan.md): one backend per retained invocation, one admission per provider attempt, no FINANCIAL->legacy fallback, all-or-none account/producer coverage, lock order C0/R0->R1 account/budget->R2 tenant->R3 project->R4/R5->sources/audit in one root, financial roles/terminal verifier are real gates. Slices A,B,D (9adc59), C (69a986 outer boundary + 9adc59 inner), E worker caller edits (workers/llm/* and token-budget writers) = this session ONLY after A-D reviewed, F recovery. 0095 unclaimed.
 - **FIN-3** Merged 9adc59 d51cfc29: llm_admission/policy_snapshot.py (pure, reuses BudgetCaps) + 0095 model plan (SEVEN relations incl admission_attempt_events). 0095_llm_admission_foundation allocated to 9adc59, not yet built. Merge check: 102 admission/policy tests pass.
+- **FIN-4** Merged 9adc59 9a67f4ba: 0095_llm_admission_foundation (7 owner-only relations incl admission_attempt_events; TemporalRun gains scope_key anchor), disabled, no worker callers/grants. Verified here on owned PG: upgrade, alembic check, downgrade 0094 + re-upgrade, owner-only ACLs on all 7, lineage/catalogue tests (43 passed; their 30 PG cases need their own fixture, not run by me; author claims 120 passed). Slice A done (partial D10); B/D 9adc59, C 69a986, E (workers/llm callers) mine, still held.
 
 ## Upstream note
 upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.

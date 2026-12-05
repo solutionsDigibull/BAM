@@ -6,7 +6,7 @@
   "checkpoint": "753b9446",
   "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
  },
- "migration_chain_head": "0094_financial_reservations",
+ "migration_chain_head": "0095_llm_admission_foundation",
  "migration_chain": [
   "0083_project_member_scope",
   "0084_project_tenant_root",
@@ -19,7 +19,8 @@
   "0091_scope_lineage_validate",
   "0092_user_sessions",
   "0093_accounting_inbox",
-  "0094_financial_reservations"
+  "0094_financial_reservations",
+  "0095_llm_admission_foundation"
  ],
  "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.",
  "decisions": [
@@ -91,6 +92,10 @@
   {
    "id": "FIN-3",
    "text": "Merged 9adc59 d51cfc29: llm_admission/policy_snapshot.py (pure, reuses BudgetCaps) + 0095 model plan (SEVEN relations incl admission_attempt_events). 0095_llm_admission_foundation allocated to 9adc59, not yet built. Merge check: 102 admission/policy tests pass."
+  },
+  {
+   "id": "FIN-4",
+   "text": "Merged 9adc59 9a67f4ba: 0095_llm_admission_foundation (7 owner-only relations incl admission_attempt_events; TemporalRun gains scope_key anchor), disabled, no worker callers/grants. Verified here on owned PG: upgrade, alembic check, downgrade 0094 + re-upgrade, owner-only ACLs on all 7, lineage/catalogue tests (43 passed; their 30 PG cases need their own fixture, not run by me; author claims 120 passed). Slice A done (partial D10); B/D 9adc59, C 69a986, E (workers/llm callers) mine, still held."
   }
  ],
  "statuses": [
