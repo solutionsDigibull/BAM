@@ -33,6 +33,10 @@
   {
    "id": "LIM-1",
    "text": "No purge, production activation, destructive migration, push/PR, live DB. Original worktrees untouched."
+  },
+  {
+   "id": "SPLIT-1",
+   "text": "Peer session 9adc59 owns: principal_sessions.py/connection_budget.py physical-close fix, storage/source_catalog.py + tests + docs, and D10/D11/D12 in NEW modules on branch codex/local-governance-recovery (from eb7cc4fd), migrations from 0093 only by asking this register. Peer session 69a986 owns auth central/session models, GuardedStepUp, joined commands, 0085 and hosting; no dual runtime authority: user_sessions (0092) is the only runtime session path until a reviewed cutover."
   }
  ],
  "statuses": [
@@ -69,12 +73,12 @@
   "M5": {
    "title": "Joined commands + all-writer lock retrofit",
    "status": "code_written",
-   "notes": "session lease lock protocol proven with two real connections (revoke-first, admit-first, no deadlock). NOT done: joined-command retrofit of ~40 domain writers; tenant/project lock-order tests"
+   "notes": "write_guard (approved Tenant>Project>User/grants>lease order, cursor-level DML enforcement, declared exclusive intent, late-expiry after flush) + 24 real-PG tests + 12 ON-mode API tests; wired for update_user/set_members. NOT done: global R0, joined central authority, closure over remaining ~40 writers, invitation/provisioning/SOW/ingest/masters declared intents, unknown-commit surface"
   },
   "M6": {
    "title": "Session enforcement + account lifecycle",
    "status": "runtime_exercised",
-   "notes": "server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel"
+   "notes": "server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel; lease hardening: signed auth_time required, exact binding, cumulative caps; mark_step_up removed (no ceremony proof). session_enforcement=auto is ON in deployed environments"
   },
   "M7": {
    "title": "Private-object gateway + derived-data isolation",
@@ -115,6 +119,16 @@
    "commit": "m2 dde1ab5c",
    "run": "client vitest/lint/format/typecheck Node 22",
    "result": "1245 passed, lint 0 errors"
+  },
+  {
+   "commit": "integration 86323cab / m2 5ca6f714",
+   "run": "targeted PG: write_guard 24, routing ON API 12, session enforcement/locks, principal pools 7",
+   "result": "all passed"
+  },
+  {
+   "commit": "reg-eb7cc4fd (eb7cc4fd)",
+   "run": "full server `pytest tests` with owned PG fixtures, Node 22",
+   "result": "IN PROGRESS at checkpoint: results/reg-eb7cc4fd-server.txt"
   }
  ],
  "defects": {
@@ -138,6 +152,16 @@
   "A-07": "fixed",
   "A-08": "fixed (budget primitive; not yet wired into callers)",
   "A-21": "open",
-  "A-22": "open"
- }
+  "A-22": "open",
+  "principal_pools-close": "open: release must move to AFTER checked physical close and retain leases on uncertain close (contract from 9adc59 pending)",
+  "prepared-stmt": "fixed (prepare_threshold=None)",
+  "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial"
+ },
+ "next": [
+  "wait for full regression result at eb7cc4fd, fix real regressions",
+  "apply 9adc59 checked-close contract in principal_pools.py",
+  "declared lock intents for invitations/provisioning/sow/ingest/masters writers",
+  "worker/background routing (M3)",
+  "M7 derived lineage, M8 picker/expiry UI, M9-M11"
+ ]
 }

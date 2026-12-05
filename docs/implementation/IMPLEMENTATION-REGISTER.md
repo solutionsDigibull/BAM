@@ -6,6 +6,7 @@ Updated 2026-12-05 · branch `claude/integration-local` · head migration `0092_
 - **OWN-1** User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence.
 - **ARCH-1** Co-located PostgreSQL authority, fixed LOGIN tenant isolation, restrictive RLS, joined auth+business transactions, deferral of dedicated DB-cell placement (chain 0084_tenant_placements and tenancy/sessions.py excluded), unified customer /login, separate restricted internal Super-admin auth.
 - **LIM-1** No purge, production activation, destructive migration, push/PR, live DB. Original worktrees untouched.
+- **SPLIT-1** Peer session 9adc59 owns: principal_sessions.py/connection_budget.py physical-close fix, storage/source_catalog.py + tests + docs, and D10/D11/D12 in NEW modules on branch codex/local-governance-recovery (from eb7cc4fd), migrations from 0093 only by asking this register. Peer session 69a986 owns auth central/session models, GuardedStepUp, joined commands, 0085 and hosting; no dual runtime authority: user_sessions (0092) is the only runtime session path until a reviewed cutover.
 
 ## Upstream note
 upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.
@@ -17,8 +18,8 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | M2 | Tenant/project integrity + D07 completion | runtime_exercised | composite tenant/project FKs for all 39 project tables + 44 parent refs; 0090 NOT VALID, 0091 validate; PG tests incl. refusal w/o repair; documented exceptions (audit_log, approvals, provisioning). Scalar FK removal deferred |
 | M3 | Runtime fixed-login routing | security_enforced | principal-keyed bounded pools, shared budget, rotation fencing, lifecycle termination; RoutingMode off|shadow|on; ON verified through real app requests on restricted LOGINs |
 | M4 | Privilege exposure and RLS rollout | runtime_exercised | reviewed exposure specs per table+purpose, barriers (ENABLE+FORCE) installed, sbam_app stripped in disposable env; NOT done: replacing legacy 0079 GUC policy / removing tenant_guc (still present, off in ON mode), private-store routing for workers |
-| M5 | Joined commands + all-writer lock retrofit | code_written | session lease lock protocol proven with two real connections (revoke-first, admit-first, no deadlock). NOT done: joined-command retrofit of ~40 domain writers; tenant/project lock-order tests |
-| M6 | Session enforcement + account lifecycle | runtime_exercised | server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel |
+| M5 | Joined commands + all-writer lock retrofit | code_written | write_guard (approved Tenant>Project>User/grants>lease order, cursor-level DML enforcement, declared exclusive intent, late-expiry after flush) + 24 real-PG tests + 12 ON-mode API tests; wired for update_user/set_members. NOT done: global R0, joined central authority, closure over remaining ~40 writers, invitation/provisioning/SOW/ingest/masters declared intents, unknown-commit surface |
+| M6 | Session enforcement + account lifecycle | runtime_exercised | server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel; lease hardening: signed auth_time required, exact binding, cumulative caps; mark_step_up removed (no ceremony proof). session_enforcement=auto is ON in deployed environments |
 | M7 | Private-object gateway + derived-data isolation | runtime_exercised | links bound to issuing account+session, session required, client proxies attach token. NOT done: derived-data lineage/deletion generation, private-owner object checks |
 | M8 | Unified authentication UI | code_written | neutral /login, legacy redirects, auto workspace continue; unit tested. NOT done: real browser journeys, workspace picker for multi-tenant, expiry warning UI |
 | M9 | D08-D12 | planned |  |
@@ -33,6 +34,8 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | `integration 4f7abc51` | server unit+api+contract+temporal+security | 13611 passed, 211 skipped, 48 errors (test fixture FK, fixed in later commit) |
 | `integration 4f7abc51` | actual-PG sweep | 324 passed, 0 failed, 413 skipped (compose-stack/non-owned fixtures) |
 | `m2 dde1ab5c` | client vitest/lint/format/typecheck Node 22 | 1245 passed, lint 0 errors |
+| `integration 86323cab / m2 5ca6f714` | targeted PG: write_guard 24, routing ON API 12, session enforcement/locks, principal pools 7 | all passed |
+| `reg-eb7cc4fd (eb7cc4fd)` | full server `pytest tests` with owned PG fixtures, Node 22 | IN PROGRESS at checkpoint: results/reg-eb7cc4fd-server.txt |
 
 ## Defects
 - A-01: fixed
@@ -56,3 +59,6 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 - A-08: fixed (budget primitive; not yet wired into callers)
 - A-21: open
 - A-22: open
+- principal_pools-close: open: release must move to AFTER checked physical close and retain leases on uncertain close (contract from 9adc59 pending)
+- prepared-stmt: fixed (prepare_threshold=None)
+- G-1: open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial
