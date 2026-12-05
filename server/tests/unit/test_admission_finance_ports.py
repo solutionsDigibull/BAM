@@ -433,3 +433,11 @@ def test_finance22_held_intent_is_not_a_claim_and_changed_claim_cannot_reuse_pro
             expected_reservation_revision=2,
             now=NOW,
         )
+
+
+@pytest.mark.parametrize("quantity", [Decimal("0.1"), Decimal("1.999999999")])
+def test_finance23_discrete_token_ceiling_cannot_understate_whole_billable_tokens(
+    quantity: Decimal,
+) -> None:
+    with pytest.raises(ExposureError, match="whole tokens"):
+        MeterCeiling("input/v1", "TOKEN", quantity)
