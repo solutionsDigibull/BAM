@@ -10,12 +10,16 @@ from decimal import Decimal
 import psycopg
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from sbam_api.accounting.ledger.repository import ExpenseResult
+from sbam_api.db.migrate import config as _alembic_config
 from sbam_api.db.session import make_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from test_expense_ledger import ACCOUNT, FACT, ingest, prepare, statement, submit
 from test_metering_ingestion_postgres import configuration, database  # noqa: F401
+
+CURRENT_HEAD = ScriptDirectory.from_config(_alembic_config()).get_current_head()
 
 
 def seeded(url: str) -> None:
@@ -223,7 +227,7 @@ def test_expense_pg08_nonempty_rollback_retains_economic_identity(
         command.downgrade(configuration(database), "0088_price_catalog")
     with psycopg.connect(database) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-            "0091_scope_lineage_validate",  # whole downgrade transaction rolled back
+            CURRENT_HEAD,  # whole downgrade transaction rolled back
         )
         assert conn.execute("SELECT count(*) FROM sbam.expense_postings").fetchone() == (1,)
 
