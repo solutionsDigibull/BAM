@@ -234,3 +234,19 @@ Ruff, Black and strict mypy for the two new Python files. The first attempt reta
 one passing case and11 setup errors caused by a reused unique issuer URI; the fixture
 now uses an independent issuer URI for each retained lineage. The final owned fixture
 was removed after execution. Full `make check` and real IdP/HTTP acceptance were not run.
+
+The caller must retain its verified credential receipt on the exact Session, physical
+Connection and active root for the entire call/result consumption. The returned
+`STAGED` value has no independent backend/xid capability and becomes unusable after
+commit, rollback, reconnect or root replacement; only the commit owner's acknowledged
+result may drive a logout response. Family revocation changes only that family's state
+and generation. It does not change `principal_security_epoch`; principal-wide revoke,
+MFA reset and account disable require their own reviewed epoch-advancing writer.
+
+The follow-up PostgreSQL run passes18 cases (2.23s). The added case catches the fixed
+constraint diagnostic inside a caller savepoint, rolls back that savepoint while
+keeping the outer root open, and independently acquires principal/family UPDATE NOWAIT
+locks. No operation receipt or family mutation survives; the root remains usable.
+The emitted SQL is byte-identical to the17-case candidate. This is not permission to
+continue business work after an authentication failure; production callers must abort
+or follow the separately reviewed recovery contract.
