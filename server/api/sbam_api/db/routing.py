@@ -13,6 +13,9 @@ import logging
 import threading
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from enum import StrEnum
 from typing import Any
 
@@ -22,6 +25,22 @@ from sbam_api.tenancy.principal_pools import PrincipalPoolManager
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
 
 log = logging.getLogger("sbam_api.db_routing")
+
+
+# Background (worker) code has no request holder: its verified tenant comes from the activity input
+# via `worker_tenant_scope`, and its purpose is always JOB. Nothing else sets this.
+_WORKER_TENANT: ContextVar[uuid.UUID | None] = ContextVar("worker_tenant", default=None)
+
+
+@contextmanager
+def worker_tenant_scope(tenant_id: uuid.UUID) -> Iterator[None]:
+    if not isinstance(tenant_id, uuid.UUID) or not tenant_id.int:
+        raise PrincipalUnavailableError("trusted tenant required for worker database access")
+    token = _WORKER_TENANT.set(tenant_id)
+    try:
+        yield
+    finally:
+        _WORKER_TENANT.reset(token)
 
 
 class RoutingMode(StrEnum):
@@ -70,6 +89,9 @@ class RoutedSessions(sessionmaker[Session]):
     def _context(self) -> tuple[uuid.UUID | None, PrincipalPurpose]:
         from sbam_api.core.request_session import current_route
 
+        worker = _WORKER_TENANT.get()
+        if worker is not None:
+            return worker, PrincipalPurpose.JOB  # background work is never COMMAND/PRIVATE
         return current_route()
 
     def for_tenant(self, tenant_id: uuid.UUID, purpose: PrincipalPurpose) -> Session:
