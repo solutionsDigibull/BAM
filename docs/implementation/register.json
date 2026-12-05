@@ -159,7 +159,7 @@
   {
    "commit": "integration a8f30cb6",
    "run": "full server regression rerun",
-   "result": "IN PROGRESS: /home/Fool/bam-work/results/reg-a8f30cb6-server.txt"
+   "result": "14094 passed, 445 skipped, 1 xfailed, 0 failed, 0 errors (43 min, owned PG fixtures, Node 22). Skips: compose-stack/Keycloak/docker-dependent and fixtures not owned here"
   }
  ],
  "defects": {
@@ -190,10 +190,11 @@
   "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986"
  },
  "next": [
-  "wait for full regression result at eb7cc4fd, fix real regressions",
-  "apply 9adc59 checked-close contract in principal_pools.py",
-  "declared lock intents for invitations/provisioning/sow/ingest/masters writers",
-  "worker/background routing (M3)",
-  "M7 derived lineage, M8 picker/expiry UI, M9-M11"
+  "real Keycloak+browser journeys (not run)",
+  "declared intents/closure for remaining writers; joint authority protocol with 69a986 (M5/M6 BLOCKED)",
+  "worker routing + legacy GUC RLS removal (M3/M4)",
+  "derived-data lineage/deletion generation (M7), picker/expiry UI (M8)",
+  "quota admission/finance roles (M9/M10), 0084_sow_verification reconciliation, performance (M11)",
+  "merge 0093 inbox from 9adc59 when delivered"
  ]
 }

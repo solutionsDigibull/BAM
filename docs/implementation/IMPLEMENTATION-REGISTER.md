@@ -42,7 +42,7 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | `eb7cc4fd` | full server `pytest tests` (owned PG fixtures, Node 22) | 13932 passed, 445 skipped, 1 xfailed, 35 failed. All 35 were test/fixture defects: module-level expired tokens and unauthenticated link fetches in download tests (A-04 change), rbac matrix lacking the 3 new session routes, 4 migration tests pinned to an old head. No product defect found. |
 | `m2 at fixes (merged a8f30cb6)` | the 35 failures' files + rbac + PG migration tests | 1736 passed |
 | `integration a8f30cb6` | client lint/format/typecheck/vitest/production build, Node 22 | lint 0 errors (76 warnings), prettier clean, typecheck clean, 1245 passed, build ok (includes /login and /login/continue) |
-| `integration a8f30cb6` | full server regression rerun | IN PROGRESS: /home/Fool/bam-work/results/reg-a8f30cb6-server.txt |
+| `integration a8f30cb6` | full server regression rerun | 14094 passed, 445 skipped, 1 xfailed, 0 failed, 0 errors (43 min, owned PG fixtures, Node 22). Skips: compose-stack/Keycloak/docker-dependent and fixtures not owned here |
 
 ## Defects
 - A-01: fixed
