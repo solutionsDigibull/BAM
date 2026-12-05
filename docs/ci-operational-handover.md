@@ -2,6 +2,9 @@
 
 One page of "what is where". Detail lives in the linked documents. Evidence is **REAL** (observed on GitHub), **LOCAL** (this host, real VMs), **SIMULATED** (fake GitHub / unit tests), **UNTESTED**.
 
+## 0. Pull request
+PR #1440 `[CI] Self-hosted runners: per-job profile routing, off by default` (`ci/self-hosted-integration` into `dev`): opened 2026-12-05, not merged, branch protection untouched. Checks at the last look: 20 of 26 passed, `unit`/`api`/`rbac-idor`/`playwright-smoke` still running, none failed (see the PR for the final result). `CI_SELF_HOSTED` is unset. Merge and activation are the owner's (`docs/ci-company-rollout.md`).
+
 ## 1. Releases
 | What | Identifier | State |
 |---|---|---|
@@ -44,18 +47,23 @@ Swap finding so far (not final): one swap-out of 290 MiB at 11:24 IST with **0 C
 Controller crash or restart mid-job: REAL (two VMs kept running, re-adopted, scheduling continued). Cancel from GitHub: REAL (VMs gone in about 24 s). Timeout: REAL (`timeout-minutes` shows as `cancelled`). Cleanup after every run: 0 runners, 0 VMs, 0 job directories. Failure table and procedures: `docs/runbooks/ci-runbook.md`. Rollback: variable, PAUSE, `install.sh --rollback`, revert the merge. SIMULATED only: node crash and network partition on hardware.
 
 ## 7. Remaining security gates
-1. Real fork-PR refusal test (`docs/ci-fork-refusal-test.md`): **not run**; fork workloads stay forbidden.
+1. Fork boundary (`docs/ci-fork-security-review.md`): seven layers reviewed, two fixed and unit-tested today (fail-closed head repository; runner-theft hold). Owner must confirm the GitHub settings (layer L1, not readable from this host). Real fork-PR test **not run** (needs a second account; a private isolated dry-run instance is prepared in `docs/ci-fork-refusal-test.md`); fork workloads stay forbidden.
 2. Owner GitHub settings (outside-collaborator approval, read-only workflow permissions): owner action.
 3. PAT is a long-lived repository-scoped token; a GitHub App is the stronger identity (not built).
 4. `sbam-ci-release` (trusted release label) stays refused by `ci-vmctl`; deploy workflows never self-hosted.
 5. Guest sshd hardening at the next image rebuild.
-6. Public exposure of the earlier personal-repository push is **not recallable by branch deletion**; owner decision on a GitHub Support removal request (owner-held record, deliberately not published).
+6. Public exposure of the earlier personal-repository push is **not recallable by branch deletion**: the GitHub Support removal request and the exact commit list are prepared in the owner-held record (not published); the owner submits it.
 
 ## 8. Server 2 relocation
 Needs: `/dev/kvm`, a separate PAT, own `ci.env` (repo, paths, DNS allow, floors), own `capacity.json`, golden image rebuilt from the checksummed base (about 10 min), `acceptance.sh` and `acceptance_github.py` passing, then two controllers briefly (first-come, each capped), PAUSE on node 1, remove its token. Design and node ids: `docs/ci-multinode-design.md`, `docs/ci-integration-plan.md` (stage 10). No controller redesign needed. UNTESTED on real second hardware.
 
-## 9. HostCap integration status (ADR 0056, `docs/ci-hostcap-live-integration-plan.md`)
-Done and unit-tested (40 tests): atomic leases, weighted fair queue, conservative backfill, nested guest accounting, non-borrowable/borrowable floors, lease reconciliation, crash reaping, emergency/reclaim limited to preemptible CI, read-only observation commands, observe-only adapter mode. Running now: S0 shadow collector. Not done (owner approval): S1 adapters in Cube/dev-VM start paths, S2 floors enforced, S3 fail-closed for production admissions, S4 emergency timer; the controller does not use HostCap on the host yet (`CI_CAPACITY_CMD` unset). No existing workload was restarted, throttled or limited.
+## 9. HostCap integration status (ADR 0056, `docs/ci-hostcap-live-integration-plan.md`, `docs/capacity-integration-contract.md`)
+* **Governor:** done and unit-tested (49 tests): atomic leases, weighted fair queue, conservative backfill, nested guest accounting (charged once), borrowable/non-borrowable floors, lease reconciliation, crash reaping, emergency/reclaim limited to preemptible CI, observe-only adapter mode, read-only observation commands.
+* **Ledger runtime setup (LIVE since 2026-12-05, approved):** group `digibull-capacity` (controller user is the only member), `/run/digibull/capacity` `2775 root:digibull-capacity` via `/etc/tmpfiles.d/digibull-capacity.conf` (recreated every boot), initialised for the current boot. The release install adds `hostcap-ledger-init.service` (before the controller; stamps the boot) and a 1-minute self-healing timer. Isolated verification, no reboot: `sudo ops/capacity/verify-ledger-lifecycle.sh` = 27 of 27 (tmpfiles mode, unit syntax and ordering, missing-directory recovery, stale lease reconciliation, foreign-boot / corrupt / operator-held / incomplete ledger, missing or corrupt capacity config, cross-user sharing). Not tested: an actual reboot (not allowed); the unit pair runs from the next release install.
+* **Fail closed for CI:** a missing, uninitialised, foreign-boot, corrupt or incomplete ledger, or a missing/corrupt capacity config, refuses governed admission (exit 3/5; the controller holds the job). Observers fail open so no production start is ever blocked. After `repair` the ledger stays closed until an operator runs `hostcap.py init-ledger`.
+* **S0 shadow:** running (`hostcap-shadow`, 7 days from 2026-12-05 09:50 UTC). At 09:01 UTC developer-VM memory read 14.8 GiB against 11.8 GiB declared (flagged UNDER-DECLARED; server owner asked for the correct declaration). CI cannot take memory beyond all floors regardless.
+* **S1 adapters (approved for development and isolated testing 2026-12-05):** each runtime owner implements its own, observe-only. CubeSandbox + hosted BAM: session `admin-a8` (confirmed the Cube numbers; will not wire anything without the server owner's window); developer VMs: the `server` session (asked 2026-12-05, no reply yet); Instant Shell: `admin-08`/`admin-1a` asked whether they own it. No adapter is attached to any production runtime; no guest is restarted to attach accounting; the user of each adapter must be added to `digibull-capacity` by the server owner at activation.
+* **S2-S4:** separate approval gates (enforced floors, fail-closed production admission, emergency timer). `CI_CAPACITY_CMD` is unset: the controller does not use HostCap on the host yet. No existing workload was restarted, throttled, limited or terminated.
 
 ## 10. Open items and owners
 BAM test defects #1436-#1439 (unassigned, forwarded). Cache not promoted (one measured pair: -7 s of 137 s, +1.25 GB; repeat 3 pairs before any decision). `unit`, `api`, `compose-smoke`, `rbac-idor` stay hosted.
