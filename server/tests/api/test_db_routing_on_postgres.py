@@ -479,3 +479,55 @@ def test_on12_user_deactivation_serializes_with_guarded_writes_without_deadlock(
         headers={"if-match": '"1"'},
     )
     assert patched.status_code in {200, 412}, patched.text
+
+
+def test_on13_member_assignment_and_goal_run_under_the_guard_on_restricted_logins(
+    world: World,
+) -> None:
+    fde = uuid.uuid4()
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version) "
+            "VALUES(%s,%s,%s,'{sbam-fde}','ACTIVE',1)",
+            (fde, TENANT_A, str(fde)),
+        )
+    admin_id = uuid.uuid4()
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version) "
+            "VALUES(%s,%s,%s,'{sbam-admin}','ACTIVE',1)",
+            (admin_id, TENANT_A, str(admin_id)),
+        )
+    admin = _sid_token(world, admin_id, "wg-m")
+    pid = _gated(world, "POST", "/admin/projects", admin, json={"name": "Members"}).json()["id"]
+    put = _gated(
+        world, "PUT", f"/admin/projects/{pid}/members", admin, json={"user_ids": [str(fde)]}
+    )
+    assert put.status_code == 200, put.text
+    member = world.realm.token(
+        fde,
+        tenant_id=[str(TENANT_A)],
+        sid="wg-f",
+        azp="sbam-fde",
+        auth_time=int(world.clock().timestamp()),
+    )
+    goal = _gated(
+        world,
+        "PUT",
+        f"/projects/{pid}/goal",
+        member,
+        json={"goal": "Quote bots"},
+        headers={"if-match": '"1"'},
+    )
+    assert goal.status_code in {200, 412}, goal.text
+    removed = _gated(world, "PUT", f"/admin/projects/{pid}/members", admin, json={"user_ids": []})
+    assert removed.status_code == 200
+    after = _gated(
+        world,
+        "PUT",
+        f"/projects/{pid}/goal",
+        member,
+        json={"goal": "Again"},
+        headers={"if-match": '"2"'},
+    )
+    assert after.status_code in {403, 404}  # the assignment is gone: no write, no 5xx
