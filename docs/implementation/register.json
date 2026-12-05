@@ -6,7 +6,7 @@
   "checkpoint": "753b9446",
   "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
  },
- "migration_chain_head": "0092_user_sessions",
+ "migration_chain_head": "0093_accounting_inbox",
  "migration_chain": [
   "0083_project_member_scope",
   "0084_project_tenant_root",
@@ -17,7 +17,8 @@
   "0089_actual_expenses",
   "0090_scope_lineage_not_valid",
   "0091_scope_lineage_validate",
-  "0092_user_sessions"
+  "0092_user_sessions",
+  "0093_accounting_inbox"
  ],
  "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.",
  "decisions": [
@@ -53,6 +54,10 @@
   {
    "id": "D12-1",
    "text": "Merged 9adc59 8e6ee9c2: recovery/manifest.py offline preflight (22 tests). D12 remains PARTIAL: no capture/restore/release provider, no custody/fencing runtime."
+  },
+  {
+   "id": "INBOX-2",
+   "text": "Merged 9adc59 6848e1c2 (0093_accounting_inbox, consumer_inbox package). Verified here on owned PG: fresh upgrade to head, alembic check clean, downgrade 0092 + re-upgrade, owner-only ACLs on both tables. Their 9 canonical PG cases (own fixture BAM_INBOX_TEST_DSN) were NOT run by me. Catalogue: consumer_receipts/consumer_conflicts owner-only authority. 0094 unclaimed."
   }
  ],
  "statuses": [
