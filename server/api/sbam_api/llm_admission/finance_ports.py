@@ -268,12 +268,116 @@ class RetainedEffect:
             raise ExposureError("verified retained economic statement required")
 
 
+class AttemptClosure(StrEnum):
+    VERIFIED_FINAL = "VERIFIED_FINAL"
+    VERIFIED_ZERO = "VERIFIED_ZERO"
+    VERIFIED_UNSENT = "VERIFIED_UNSENT"
+    UNKNOWN = "UNKNOWN"
+    INCOMPLETE = "INCOMPLETE"
+
+
+@dataclass(frozen=True, slots=True)
+class InvocationAttempt:
+    """One actual retained attempt census row, not a caller-selected list of successes."""
+
+    dispatch_id: uuid.UUID
+    ordinal: int
+    revision: int
+    request_sha256: str
+    closure: AttemptClosure
+    reservation_id: uuid.UUID | None
+    reservation_revision: int | None
+    claim_id: uuid.UUID | None
+    reconciliation_sha256: str | None
+
+    def __post_init__(self) -> None:
+        _uuid(self.dispatch_id)
+        _revision(self.ordinal)
+        _revision(self.revision)
+        _hash(self.request_sha256)
+        if not isinstance(self.closure, AttemptClosure):
+            raise ExposureError("explicit retained per-attempt closure required")
+        if (self.reservation_id is None) != (self.reservation_revision is None):
+            raise ExposureError("exact retained reservation identity/revision pair required")
+        if self.reservation_id is not None:
+            _uuid(self.reservation_id)
+            _revision(self.reservation_revision)  # type: ignore[arg-type]
+        if self.claim_id is not None:
+            _uuid(self.claim_id)
+        if self.closure in (AttemptClosure.VERIFIED_FINAL, AttemptClosure.VERIFIED_ZERO):
+            if self.claim_id is None or self.reservation_id is None:
+                raise ExposureError("final claimed attempt must retain its reservation and claim")
+        if self.closure is AttemptClosure.VERIFIED_UNSENT and self.claim_id is not None:
+            raise ExposureError("claimed effect cannot be called unsent")
+        if self.closure not in (AttemptClosure.UNKNOWN, AttemptClosure.INCOMPLETE):
+            if self.reconciliation_sha256 is None:
+                raise ExposureError("verified attempt needs retained closure evidence")
+        if self.reconciliation_sha256 is not None:
+            _hash(self.reconciliation_sha256)
+
+
+@dataclass(frozen=True, slots=True)
+class InvocationReconciliation:
+    invocation_id: uuid.UUID
+    attempts: tuple[InvocationAttempt, ...]
+    retained_attempt_count: int
+
+    def __post_init__(self) -> None:
+        _uuid(self.invocation_id)
+        if not isinstance(self.attempts, tuple) or any(
+            not isinstance(a, InvocationAttempt) for a in self.attempts
+        ):
+            raise ExposureError("immutable retained invocation attempt census required")
+        if (
+            type(self.retained_attempt_count) is not int
+            or not 1 <= self.retained_attempt_count <= 100
+            or len(self.attempts) != self.retained_attempt_count
+            or len({a.dispatch_id for a in self.attempts}) != len(self.attempts)
+            or sorted(a.ordinal for a in self.attempts) != list(range(1, len(self.attempts) + 1))
+        ):
+            raise ExposureError(
+                "complete bounded census with original contiguous ordinals required"
+            )
+
+    def fingerprint(self) -> str:
+        return sha256_of(
+            [
+                "bam.invocation-reconciliation/v1",
+                str(self.invocation_id),
+                self.retained_attempt_count,
+                [
+                    [
+                        str(a.dispatch_id),
+                        a.ordinal,
+                        a.revision,
+                        a.request_sha256,
+                        a.closure.value,
+                        str(a.reservation_id) if a.reservation_id is not None else None,
+                        a.reservation_revision,
+                        str(a.claim_id) if a.claim_id is not None else None,
+                        a.reconciliation_sha256,
+                    ]
+                    for a in sorted(self.attempts, key=lambda a: a.ordinal)
+                ],
+            ]
+        )
+
+    def require_complete(self) -> None:
+        if any(
+            a.closure in (AttemptClosure.UNKNOWN, AttemptClosure.INCOMPLETE) for a in self.attempts
+        ):
+            raise ExposureError(
+                "invocation contains unknown/incomplete attempts; retain every hold"
+            )
+
+
 @dataclass(frozen=True, slots=True)
 class TerminalRequest:
     request: DispatchRequest
     reservation: Reservation
     effects: tuple[RetainedEffect, ...]
     reconciliation_sha256: str
+    invocation_reconciliation: InvocationReconciliation
 
     def __post_init__(self) -> None:
         if not isinstance(self.request, DispatchRequest) or not isinstance(
@@ -297,6 +401,24 @@ class TerminalRequest:
             or hold.claim_id is None
         ):
             raise ExposureError("exact original claimed financial binding required")
+        census = self.invocation_reconciliation
+        if (
+            not isinstance(census, InvocationReconciliation)
+            or census.invocation_id != request.invocation_id
+        ):
+            raise ExposureError("exact original invocation census required")
+        target = next((a for a in census.attempts if a.dispatch_id == request.dispatch_id), None)
+        if (
+            target is None
+            or target.request_sha256 != request.request_sha256
+            or target.reservation_id != hold.reservation_id
+            or target.reservation_revision != hold.revision
+            or target.claim_id != hold.claim_id
+            or target.reconciliation_sha256 != self.reconciliation_sha256
+        ):
+            raise ExposureError(
+                "target claim/request/reconciliation does not match invocation census"
+            )
         identities = set()
         postings = set()
         for effect in self.effects:
@@ -327,6 +449,7 @@ class TerminalRequest:
                 str(hold.revision),
                 str(hold.claim_id),
                 self.reconciliation_sha256,
+                self.invocation_reconciliation.fingerprint(),
                 sorted(
                     (str(e.posting_id), e.statement.fingerprint(), e.statement.expected_sequence)
                     for e in self.effects
@@ -391,6 +514,7 @@ def plan_resolution(
         certificate, TerminalCertificate
     ):
         raise ExposureError("typed terminal request and authenticated result required")
+    terminal.invocation_reconciliation.require_complete()
     hold = terminal.reservation
     _guard(snapshot, hold, expected_budget_revision)
     _revision(expected_reservation_revision)

@@ -75,3 +75,15 @@ Focused evidence:97PASS (new port cases plus existing pure exposure/expense-ledg
 strict mypy, Ruff and Black checks pass on the two new code/test files. Logs, exact source
 hashes and XML are retained under `local-work/admission-finance-ports-evidence` in the DBA
 artifact directory. No PG or full-suite run is claimed for these pure ports.
+
+Whole-invocation release gate (owner review amendment): `TerminalRequest` now requires an
+`InvocationReconciliation` containing every retained attempt, including failed/unknown
+siblings. All rows have exact IDs/ordinals/revisions, request/hold/claim captures and typed
+closure evidence. Missing/duplicate/gapped/overflow inventory refuses. UNKNOWN/INCOMPLETE
+anywhere blocks a release plan even when the target has a fresh final certificate. The
+inventory is bound into the verifier request fingerprint, so changed siblings require a
+new verification. The SQL reader must independently prove the complete current census
+under the shared financial-account guard; these internal values do not prove that read.
+This amendment does not authorize0096 or enable the old settlement API. Focused combined
+follow-up:145PASS, including unknown siblings, retained unsent evidence, changed inventory
+and missing/cross-invocation/claim mismatch negatives; existing B/D tests remain included.
