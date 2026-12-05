@@ -1,0 +1,234 @@
+import uuid
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from sbam_api.consumer_inbox.models import ConsumerConflict, ConsumerReceipt
+from sbam_api.consumer_inbox.repository import (
+    ConsumerInbox,
+    Delivery,
+    InboxCommitUnknownError,
+    InboxError,
+)
+from sbam_api.db.base import Base
+from sbam_api.db.session import make_engine
+from sbam_api.identity.models import Tenant
+from sbam_api.metering.identity import PhysicalEventKey
+from sqlalchemy import Engine, event, func, select, text
+from sqlalchemy.orm import Session
+
+A, B, CONSUMER, PRODUCER = (uuid.UUID(int=i) for i in (11, 12, 13, 14))
+DELIVERY = Delivery(
+    CONSUMER, PhysicalEventKey(PRODUCER, "source-v1", "event-1"), "sha256:" + "a" * 64, A
+)
+EFFECT = "sha256:" + "b" * 64
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Iterator[Engine]:
+    engine = make_engine("sqlite:///" + str(tmp_path / "inbox.db")).execution_options(
+        schema_translate_map={"sbam": None}
+    )
+
+    @event.listens_for(engine, "connect")
+    def foreign_keys(connection: object, _record: object) -> None:
+        connection.execute("PRAGMA foreign_keys=ON")  # type: ignore[attr-defined]
+        # Explicit real BEGIN is necessary for SQLite SAVEPOINT rollback fidelity.
+        connection.isolation_level = None  # type: ignore[attr-defined]
+
+    @event.listens_for(engine, "begin")
+    def begin(connection: object) -> None:
+        connection.exec_driver_sql("BEGIN")  # type: ignore[attr-defined]
+
+    Base.metadata.create_all(
+        engine,
+        tables=[
+            Base.metadata.tables["sbam." + name]
+            for name in ("tenants", "consumer_receipts", "consumer_conflicts")
+        ],
+    )
+    with engine.begin() as connection:
+        connection.execute(
+            text("CREATE TABLE effects (id INTEGER PRIMARY KEY, value TEXT NOT NULL)")
+        )
+    with Session(engine) as session, session.begin():
+        session.add_all([Tenant(id=t, name=str(t), status="ACTIVE", row_version=1) for t in (A, B)])
+    yield engine
+    engine.dispose()
+
+
+def effect(session: Session) -> str:
+    session.execute(text("INSERT INTO effects(value) VALUES ('one')"))
+    return EFFECT
+
+
+def counts(db: Engine) -> tuple[int, int, int]:
+    with Session(db) as session:
+        return (
+            session.scalar(select(func.count()).select_from(ConsumerReceipt)) or 0,
+            session.scalar(select(func.count()).select_from(ConsumerConflict)) or 0,
+            session.scalar(text("SELECT COUNT(*) FROM effects")) or 0,
+        )
+
+
+def test_inbox_t01_effect_receipt_commit_and_exact_replay(db: Engine) -> None:
+    with Session(db) as session, session.begin():
+        first = ConsumerInbox(session).consume(DELIVERY, effect)
+        assert first.outcome == "APPLIED"
+    with Session(db) as session, session.begin():
+        replay = ConsumerInbox(session).consume(DELIVERY, lambda _s: pytest.fail("replayed effect"))
+        assert replay.outcome == "REPLAY"
+        assert replay.receipt_id == first.receipt_id
+        assert replay.effect_sha256 == EFFECT
+    assert counts(db) == (1, 0, 1)
+
+
+def test_inbox_t02_caller_rollback_removes_effect_and_receipt(db: Engine) -> None:
+    with Session(db) as session:
+        session.begin()
+        ConsumerInbox(session).consume(DELIVERY, effect)
+        session.rollback()
+    assert counts(db) == (0, 0, 0)
+    with Session(db) as session, session.begin():
+        assert ConsumerInbox(session).consume(DELIVERY, effect).outcome == "APPLIED"
+    assert counts(db) == (1, 0, 1)
+
+
+def test_inbox_t03_callback_failure_rolls_back_savepoint_and_caller_may_commit_other_work(
+    db: Engine,
+) -> None:
+    def fail(session: Session) -> str:
+        effect(session)
+        raise ValueError("synthetic failure")
+
+    with Session(db) as session, session.begin():
+        with pytest.raises(ValueError, match="synthetic"):
+            ConsumerInbox(session).consume(DELIVERY, fail)
+        session.execute(text("INSERT INTO effects(value) VALUES ('unrelated')"))
+    assert counts(db) == (0, 0, 1)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [replace(DELIVERY, tenant_id=B), replace(DELIVERY, source_fingerprint="sha256:" + "c" * 64)],
+)
+def test_inbox_t04_changed_attribution_or_payload_quarantines_without_second_effect(
+    db: Engine, changed: Delivery
+) -> None:
+    with Session(db) as session, session.begin():
+        ConsumerInbox(session).consume(DELIVERY, effect)
+    ids = []
+    for _ in range(2):
+        with Session(db) as session, session.begin():
+            result = ConsumerInbox(session).consume(
+                changed, lambda _s: pytest.fail("conflicting effect")
+            )
+            assert result.outcome == "QUARANTINED"
+            ids.append(result.conflict_id)
+    assert ids[0] == ids[1]
+    assert counts(db) == (1, 1, 1)
+
+
+def test_inbox_t05_consumer_identity_and_physical_revision_are_separate_namespaces(
+    db: Engine,
+) -> None:
+    commands = (
+        DELIVERY,
+        replace(DELIVERY, consumer_id=uuid.UUID(int=31)),
+        replace(DELIVERY, source=replace(DELIVERY.source, revision=1)),
+    )
+    for command in commands:
+        with Session(db) as session, session.begin():
+            assert ConsumerInbox(session).consume(command, effect).outcome == "APPLIED"
+    assert counts(db) == (3, 0, 3)
+
+
+def test_inbox_t06_invalid_result_rolls_back_whole_effect(db: Engine) -> None:
+    def bad(session: Session) -> str:
+        effect(session)
+        return "not-canonical"
+
+    with Session(db) as session, session.begin():
+        with pytest.raises(InboxError, match="digest"):
+            ConsumerInbox(session).consume(DELIVERY, bad)
+    assert counts(db) == (0, 0, 0)
+
+
+def test_inbox_t07_callback_commit_refused_before_publication_and_listener_removed(
+    db: Engine,
+) -> None:
+    def bad(session: Session) -> str:
+        effect(session)
+        session.commit()
+        return EFFECT
+
+    with Session(db) as session, session.begin():
+        with pytest.raises(InboxError, match="cannot own"):
+            ConsumerInbox(session).consume(DELIVERY, bad)
+        assert ConsumerInbox(session).consume(DELIVERY, effect).outcome == "APPLIED"
+    assert counts(db) == (1, 0, 1)
+
+
+def test_inbox_t08_no_root_nested_root_or_dirty_state_refused(db: Engine) -> None:
+    with Session(db) as session:
+        with pytest.raises(InboxError, match="caller-owned"):
+            ConsumerInbox(session).consume(DELIVERY, effect)
+        with session.begin():
+            with session.begin_nested():
+                with pytest.raises(InboxError, match="caller-owned"):
+                    ConsumerInbox(session).consume(DELIVERY, effect)
+            session.add(
+                Tenant(id=uuid.UUID(int=99), name="unflushed", status="ACTIVE", row_version=1)
+            )
+            with pytest.raises(InboxError, match="flush staged"):
+                ConsumerInbox(session).consume(DELIVERY, effect)
+            session.rollback()
+    assert counts(db) == (0, 0, 0)
+
+
+def test_inbox_t09_tenant_parent_restrict_and_no_orphan_adoption(db: Engine) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    with Session(db) as session, session.begin():
+        with pytest.raises(IntegrityError):
+            ConsumerInbox(session).consume(replace(DELIVERY, tenant_id=uuid.UUID(int=999)), effect)
+    assert counts(db) == (0, 0, 0)
+
+
+@pytest.mark.parametrize("fingerprint", ["", "a" * 64, "sha256:" + "A" * 64, "sha256:" + "a" * 65])
+def test_inbox_t10_exact_fingerprint_validation(fingerprint: str) -> None:
+    with pytest.raises(InboxError):
+        replace(DELIVERY, source_fingerprint=fingerprint)
+
+
+def test_inbox_t11_lowlevel_callback_commit_is_unknown_not_safe_retry(db: Engine) -> None:
+    def escaped(session: Session) -> str:
+        effect(session)
+        session.connection().commit()
+        return EFFECT
+
+    with Session(db) as session:
+        session.begin()
+        with pytest.raises(InboxCommitUnknownError, match="ownership lost"):
+            ConsumerInbox(session).consume(DELIVERY, escaped)
+        session.rollback()
+    # SQLite has no deferred completion trigger. This explicitly demonstrates why
+    # bypassing transaction ownership is unsupported and must never be ACKed/retried.
+    assert counts(db) == (1, 0, 1)
+
+
+def test_inbox_t12_migration_is_single_allocated_head_and_metadata_has_tenant_roots() -> None:
+    from alembic.script import ScriptDirectory
+    from sbam_api.db.migrate import config
+
+    graph = ScriptDirectory.from_config(config())
+    assert graph.get_heads() == ["0093_accounting_inbox"]
+    revision = graph.get_revision("0093_accounting_inbox")
+    assert revision is not None and revision.down_revision == "0092_user_sessions"
+    for model in (ConsumerReceipt, ConsumerConflict):
+        tenant = model.__table__.columns.tenant_id
+        assert not tenant.nullable
+        assert [(fk.target_fullname, fk.ondelete) for fk in tenant.foreign_keys] == [
+            ("tenants.id", "RESTRICT")
+        ]
