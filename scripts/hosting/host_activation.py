@@ -491,6 +491,10 @@ class HostAdapter:
         if os.path.lexists(ready):
             trusted(ready, 1024 * 1024)
             ready.unlink()
+        barrier = STATE / "reconciliation-required.json"
+        if os.path.lexists(barrier):
+            read_json(barrier)
+            raise ActivationError("activation_reconciliation_required")
         uncertain_command = STATE / "command-uncertain.json"
         if os.path.lexists(uncertain_command):
             read_json(uncertain_command)
@@ -499,12 +503,7 @@ class HostAdapter:
         failure = STATE / "failure.json"
         if failure.exists():
             previous_failure = read_json(failure)
-            if previous_failure.get("activation") != self.activation and (
-                previous_failure.get("daemon_uncertain") is True
-                or previous_failure.get("command_cleanup_uncertain") is True
-                or previous_failure.get("gate_cleanup_uncertain") is True
-                or previous_failure.get("cleanup_errors")
-            ):
+            if self._needs_reconciliation(previous_failure):
                 raise ActivationError("activation_reconciliation_required")
         pending = STATE / "attempt.json"
         if pending.exists():
@@ -811,6 +810,10 @@ class HostAdapter:
         }
 
     def ready(self, activation: Activation, deadline: float) -> None:
+        barrier = STATE / "reconciliation-required.json"
+        if os.path.lexists(barrier):
+            read_json(barrier)
+            raise ActivationError("activation_reconciliation_required")
         if self.commands.uncertain:
             raise ActivationError("activation_controller_children_uncertain")
         if self.gates is None:
@@ -836,6 +839,39 @@ class HostAdapter:
         if primary is not None:
             raise primary
 
+    @staticmethod
+    def _needs_reconciliation(failure: dict[str, Any]) -> bool:
+        return bool(
+            failure.get("daemon_uncertain") is True
+            or failure.get("command_cleanup_uncertain") is True
+            or failure.get("gate_cleanup_uncertain") is True
+            or failure.get("publication_uncertain") is True
+            or failure.get("cleanup_errors")
+        )
+
+    def _retain_first_fault(self, failure: dict[str, Any]) -> None:
+        """Protected activation lock is held. Never replace a retained first fault.
+
+        This is a refusal barrier, not a recovery permit or a claim effects were undone.
+        Preserve complete original nonsecret attempt identity before later diagnostic writes.
+        """
+        barrier = STATE / "reconciliation-required.json"
+        if os.path.lexists(barrier):
+            read_json(barrier)
+            return
+        if not self._needs_reconciliation(failure):
+            return
+        pending = STATE / "attempt.json"
+        atomic_json(
+            barrier,
+            {
+                "schema": 1,
+                "state": "RECONCILIATION_REQUIRED",
+                "first_failure": failure,
+                "attempt": read_json(pending) if os.path.lexists(pending) else None,
+            },
+        )
+
     def record_failure(self, outcome: Outcome, deadline: float) -> None:
         gate_error = False
         try:
@@ -843,22 +879,24 @@ class HostAdapter:
                 self.gates.close_all()
         except BaseException:  # persist cleanup uncertainty
             gate_error = True
-        atomic_json(
-            STATE / "failure.json",
-            {
-                "schema": 1,
-                "activation": self.activation,
-                "state": outcome.state,
-                "error": outcome.error,
-                "cleanup_errors": list(outcome.cleanup_errors),
-                "publication_uncertain": outcome.publication_uncertain,
-                "gate_cleanup_uncertain": gate_error,
-                "command_cleanup_uncertain": self.commands.uncertain,
-                "daemon_uncertain": (self.runtime.creation_uncertain if self.runtime else False),
-                "generation": (str(outcome.staged.generation) if outcome.staged else None),
-                "services": dict(self.runtime.created) if self.runtime else {},
-            },
-        )
+        failure = {
+            "schema": 1,
+            "activation": self.activation,
+            "state": outcome.state,
+            "error": outcome.error,
+            "cleanup_errors": list(outcome.cleanup_errors),
+            "publication_uncertain": outcome.publication_uncertain,
+            "gate_cleanup_uncertain": gate_error,
+            "command_cleanup_uncertain": self.commands.uncertain,
+            "daemon_uncertain": (self.runtime.creation_uncertain if self.runtime else False),
+            "generation": (str(outcome.staged.generation) if outcome.staged else None),
+            "services": dict(self.runtime.created) if self.runtime else {},
+        }
+        previous = STATE / "failure.json"
+        if os.path.lexists(previous):
+            self._retain_first_fault(read_json(previous))
+        self._retain_first_fault(failure)
+        atomic_json(previous, failure)
         pending = STATE / "attempt.json"
         if pending.exists() and read_json(pending).get("activation") == self.activation:
             atomic_json(

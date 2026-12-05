@@ -136,3 +136,20 @@ milestone. Global go-live stays unaccepted until the following disposable server
 - Perform isolated DB/Vault/embedded-store restore with external recovery high-water,
   old-copy fencing, held Temporal/SMTP effects and distinct OTP/JWT/connection-key
   compatibility. Successful source tests are not this recovery evidence.
+
+### Retained first-fault barrier
+
+The controller now retains `/var/lib/sbam-hosting/reconciliation-required.json` before replacing its latest
+`failure.json` diagnostic. It preserves the original nonsecret failure record and complete
+attempt receipt, including any known generation/container binding. Existing uncertain
+failure records are retained in that barrier before later refusals overwrite diagnostics.
+Daemon, controller-child, gate-cleanup, cleanup-error and publication uncertainty all
+require reconciliation; a later clean refusal cannot erase them. Both invalidation and
+READY publication refuse a retained barrier, including in the same activation instance.
+
+There is no automatic barrier-clear or recovery command in this change. Repeated retries,
+elapsed time, an empty container scan or a new activation ID do not reconcile old effects.
+A separately reviewed operator procedure must establish exact host/daemon fencing, custody,
+generations and provider/SMTP/Temporal/database outcomes before any future retirement
+mechanism is enabled. Preserve the record; never remove it just to make activation pass.
+This source/unit change is not cold-boot, loaded-unit, actual daemon cleanup or restore proof.

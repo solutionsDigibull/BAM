@@ -677,3 +677,98 @@ def test_stop_marker_write_fault_preserves_primary_and_fixed_diagnostic(
         host.stop_receipt(100)
     assert result.value is primary
     assert capsys.readouterr().err == "Hosting stop: metadata_write_uncertain\n"
+
+
+def test_first_fault_survives_repeated_clean_refusals_without_attempt_marker(adapter: Any) -> None:
+    adapter.runtime = SimpleNamespace(created={"api": CID}, creation_uncertain=True)
+    first = host.Outcome("CLEANUP_REQUIRED", "first_fault", (), None, ("stop_owned",))
+    adapter.record_failure(first, 100)
+    barrier = host.STATE / "reconciliation-required.json"
+    original = barrier.read_bytes()
+    retained = json.loads(original)
+    assert retained["attempt"] is None
+    assert retained["first_failure"]["activation"] == ACT
+    assert retained["first_failure"]["services"] == {"api": CID}
+    adapter.runtime = None
+    for activation in (ACT, "e" * 32, "a" * 32):
+        adapter.activation = activation
+        with pytest.raises(host.ActivationError, match="activation_reconciliation_required"):
+            adapter.invalidate(100)
+        adapter.record_failure(host.Outcome("FAILED", "refused", (), None), 100)
+        assert barrier.read_bytes() == original
+    assert json.loads((host.STATE / "failure.json").read_text())["error"] == "refused"
+
+
+def test_legacy_uncertainty_is_retained_before_latest_failure_overwrite(adapter: Any) -> None:
+    original = {"activation": "e" * 32, "daemon_uncertain": True, "services": {"api": CID}}
+    (host.STATE / "failure.json").write_text(json.dumps(original))
+    attempt = {
+        "state": "ATTEMPTING",
+        "activation": "e" * 32,
+        "generation": str(GEN),
+        "policy_sha256": "b" * 64,
+        "services": {"api": CID},
+    }
+    (host.STATE / "attempt.json").write_text(json.dumps(attempt))
+    adapter.record_failure(host.Outcome("FAILED", "new_refusal", (), None), 100)
+    retained = json.loads((host.STATE / "reconciliation-required.json").read_text())
+    assert retained["first_failure"] == original and retained["attempt"] == attempt
+
+
+def test_barrier_write_failure_cannot_erase_previous_uncertainty(
+    adapter: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    previous = host.STATE / "failure.json"
+    previous.write_text(json.dumps({"activation": "e" * 32, "gate_cleanup_uncertain": True}))
+    original = previous.read_bytes()
+    real = host.atomic_json
+
+    def fail_barrier(path: Path, value: dict[str, Any]) -> None:
+        if path.name == "reconciliation-required.json":
+            raise host.ActivationError("activation_metadata_write_uncertain")
+        real(path, value)
+
+    monkeypatch.setattr(host, "atomic_json", fail_barrier)
+    with pytest.raises(host.ActivationError, match="activation_metadata_write_uncertain"):
+        adapter.record_failure(host.Outcome("FAILED", "new_refusal", (), None), 100)
+    assert previous.read_bytes() == original
+
+
+def test_latest_failure_write_failure_leaves_first_fault_barrier(
+    adapter: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = host.atomic_json
+
+    def fail_latest(path: Path, value: dict[str, Any]) -> None:
+        if path.name == "failure.json":
+            raise host.ActivationError("activation_metadata_write_uncertain")
+        real(path, value)
+
+    monkeypatch.setattr(host, "atomic_json", fail_latest)
+    adapter.commands.uncertain = True
+    with pytest.raises(host.ActivationError, match="activation_metadata_write_uncertain"):
+        adapter.record_failure(host.Outcome("FAILED", "original", (), None), 100)
+    retained = json.loads((host.STATE / "reconciliation-required.json").read_text())
+    assert retained["first_failure"]["command_cleanup_uncertain"] is True
+    with pytest.raises(host.ActivationError, match="activation_reconciliation_required"):
+        adapter.invalidate(100)
+
+
+def test_ready_cannot_bypass_retained_fault_even_in_same_activation(adapter: Any) -> None:
+    (host.STATE / "reconciliation-required.json").write_text(json.dumps({"schema": 1}))
+    with pytest.raises(host.ActivationError, match="activation_reconciliation_required"):
+        adapter.ready(SimpleNamespace(), 100)
+    assert not (host.ROOT / "ready.json").exists()
+
+
+def test_publication_uncertainty_is_sticky_even_without_daemon_or_cleanup_fault(
+    adapter: Any,
+) -> None:
+    outcome = host.Outcome("FAILED", "publication", (), None, (), True)
+    adapter.record_failure(outcome, 100)
+    retained = json.loads((host.STATE / "reconciliation-required.json").read_text())
+    assert retained["first_failure"]["publication_uncertain"] is True
+    with pytest.raises(host.ActivationError, match="activation_reconciliation_required"):
+        adapter.invalidate(100)
