@@ -103,7 +103,10 @@ def test_object_anchor_pg01_roundtrip_drift_and_existing_frozen_bytes_metadata(
         ).fetchone() == (True,)
     migrate(source_db, "downgrade", BEFORE)
     with psycopg.connect(source_db) as conn:
-        assert head(conn) == BEFORE and retained(conn) == before
+        # The history now has an upstream branch (0084_sow_verification): after stepping back
+        # across the merge a database legitimately holds both branch heads.
+        versions = {r[0] for r in conn.execute("SELECT version_num FROM sbam.alembic_version")}
+        assert BEFORE in versions and THIS not in versions and retained(conn) == before
     migrate(source_db, "upgrade", "head")
     command.check(cfg)
 
