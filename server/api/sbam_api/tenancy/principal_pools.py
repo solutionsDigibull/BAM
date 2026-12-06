@@ -86,6 +86,10 @@ class PoolConfig:
 class StaticDirectory:
     """Explicit allowlist directory: (tenant, purpose) -> binding; the newest generation wins."""
 
+    def tenants(self, purpose: PrincipalPurpose) -> list[uuid.UUID]:
+        """Tenants that have a binding for `purpose`, sorted: the registry, not a database read."""
+        return sorted({b.tenant_id for b in self._bindings() if b.purpose is purpose}, key=str)
+
     def __init__(self, bindings: Callable[[], frozenset[PrincipalBinding]]) -> None:
         self._bindings = bindings
 

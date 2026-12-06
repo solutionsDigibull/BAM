@@ -8,7 +8,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.models import AuditLog, NotificationOutbox
-from sbam_api.db.tenant_guc import bind_tenant_if_unset
 
 
 def record(
@@ -26,7 +25,6 @@ def record(
 ) -> AuditLog:
     if not correlation_id:
         raise ValueError("audit rows need a correlation_id")
-    bind_tenant_if_unset(session, tenant_id)  # #440; a platform row (None) needs a platform_scope
     row = AuditLog(
         tenant_id=tenant_id,
         actor_id=actor_id,
@@ -46,7 +44,6 @@ def record(
 def find_by_key(
     session: Session, tenant_id: uuid.UUID, entity_type: str, entity_id: str, key: str
 ) -> AuditLog | None:
-    bind_tenant_if_unset(session, tenant_id)
     query = select(AuditLog).where(
         AuditLog.tenant_id == tenant_id,
         AuditLog.entity_type == entity_type,
@@ -60,7 +57,6 @@ def entity_history(
     session: Session, tenant_id: uuid.UUID, entity_type: str, entity_id: str
 ) -> list[AuditLog]:
     """An entity's audit trail, oldest first (tenant-scoped)."""
-    bind_tenant_if_unset(session, tenant_id)
     query = (
         select(AuditLog)
         .where(
@@ -90,7 +86,6 @@ def search(
     The tenant is required: platform rows (tenant_id NULL) and other tenants' rows never match.
     `limit + 1` rows tell the caller whether another page exists.
     """
-    bind_tenant_if_unset(session, tenant_id)
     query = select(AuditLog).where(AuditLog.tenant_id == tenant_id)
     for column, value in (
         (AuditLog.entity_type, entity_type),
@@ -116,7 +111,6 @@ def enqueue(
     type: str,
     payload: dict[str, Any],
 ) -> NotificationOutbox:
-    bind_tenant_if_unset(session, tenant_id)
     row = NotificationOutbox(tenant_id=tenant_id, audit_id=audit_id, type=type, payload=payload)
     session.add(row)
     session.flush()

@@ -40,7 +40,7 @@ INS = ("INSERT", "SELECT")
 
 # Tables whose rows are never changed after insert (history, evidence, versions).
 APPEND_ONLY = frozenset(
-    "audit_log notification_outbox master_entry_versions master_snapshots llm_calls sow_exports "
+    "audit_log master_entry_versions master_snapshots llm_calls sow_exports "
     "sow_impacts "
     "sub_skill_edits test_runs gate_results".split()
 )
@@ -60,6 +60,14 @@ TENANT_AUTHORITY = frozenset(
 )
 # Read-only for tenant principals: the tenant's own row; changes are platform operations.
 READ_ONLY = frozenset({"tenants"})
+
+
+# Column-limited extras for background jobs that must touch an authority table narrowly. Table
+# privilege stays empty for the purpose; only these exact columns are granted.
+JOB_COLUMNS: dict[str, tuple[str, tuple[str, ...]]] = {
+    # The identity-provider sync relay reads user rows and clears/sets ONLY its own sync mark.
+    "users": ("UPDATE", ("idp_sync_pending_at", "idp_synced_roles", "updated_at")),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +116,10 @@ def _spec(policy: RelationPolicy) -> TableExposure:
         privileges = {READ: SEL, COMMAND: INS, JOB: INS}
     if table in TENANT_AUTHORITY:
         privileges = {READ: SEL, COMMAND: write}  # jobs never write authority tables
+    if table == "audit_log":
+        privileges[JOB] = ("INSERT", "SELECT")  # jobs append evidence and check their own run row
+    if table in JOB_COLUMNS:
+        privileges[JOB] = SEL  # plus the exact UPDATE columns granted by `grant_exposure`
     if table in AUDIT_APPEND:
         # Reads that are themselves audited (exports, denials) append evidence rows; append-only,
         # confined to the caller's own tenant by the barrier's WITH CHECK.

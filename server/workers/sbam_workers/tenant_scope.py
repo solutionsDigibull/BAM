@@ -44,7 +44,5 @@ class _Inbound(ActivityInboundInterceptor):
 
 
 class TenantScopeInterceptor(Interceptor):
-    def intercept_activity(
-        self, next: ActivityInboundInterceptor
-    ) -> ActivityInboundInterceptor:
+    def intercept_activity(self, next: ActivityInboundInterceptor) -> ActivityInboundInterceptor:
         return _Inbound(next)

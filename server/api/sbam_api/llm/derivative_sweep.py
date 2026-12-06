@@ -16,6 +16,7 @@ days, the document bin's retention) goes, and the next identical request is simp
 """
 
 import logging
+import uuid
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -37,7 +38,11 @@ class SweepResult(BaseModel):
 
 
 def sweep_llm_derivatives(
-    session: Session, as_of: datetime, ttl_days: int, correlation_id: str
+    session: Session,
+    as_of: datetime,
+    ttl_days: int,
+    correlation_id: str,
+    tenant_id: uuid.UUID | None = None,
 ) -> SweepResult:
     result = SweepResult(ttl_days=ttl_days)
     if ttl_days <= 0:
@@ -48,7 +53,7 @@ def sweep_llm_derivatives(
     if result.deleted:
         record(
             session,
-            tenant_id=None,  # a system run covers every tenant
+            tenant_id=tenant_id,  # one evidence row per tenant sweep (None: legacy single pass)
             actor_id=SYSTEM_ACTOR_ID,
             action="LLM_DERIVATIVES_SWEPT",
             entity_type="llm_derivative_sweep",

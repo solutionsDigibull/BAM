@@ -94,6 +94,15 @@ class RoutedSessions(sessionmaker[Session]):
             return worker, PrincipalPurpose.JOB  # background work is never COMMAND/PRIVATE
         return current_route()
 
+    def job_tenants(self) -> list[uuid.UUID]:
+        """Tenants a background job can serve: those with a JOB binding in the trusted registry."""
+        directory = self.manager.directory
+        tenants = getattr(directory, "tenants", None)
+        if tenants is None:
+            raise PrincipalUnavailableError("job tenant listing unavailable")
+        found: list[uuid.UUID] = tenants(PrincipalPurpose.JOB)
+        return found
+
     def for_tenant(self, tenant_id: uuid.UUID, purpose: PrincipalPurpose) -> Session:
         """Explicit scope for workers/jobs that hold a verified tenant outside a request."""
         return self.manager.checkout(tenant_id, purpose)
