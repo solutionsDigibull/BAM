@@ -119,10 +119,8 @@ def test_ws_pg03_routine_through_the_restricted_login(db: str) -> None:
             rows = ws.execute(
                 "SELECT * FROM bam_platform.workspaces_for_subject_v1(%s)", (SUB,)
             ).fetchall()
-            assert [(r[1], r[3], r[4]) for r in rows] == [
-                ("Alpha", ["sbam-admin"], "ACTIVE"),
-                ("Beta", ["sbam-fde"], "INVITED"),
-            ]
+            # ACTIVE users in ACTIVE tenants only: the INVITED row (Beta) is not selectable
+            assert [(r[1], r[3], r[4]) for r in rows] == [("Alpha", ["sbam-admin"], "ACTIVE")]
             assert ws.execute(
                 "SELECT count(*) FROM bam_platform.workspaces_for_subject_v1('nobody')"
             ).fetchone() == (0,)

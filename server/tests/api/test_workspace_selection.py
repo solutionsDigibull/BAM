@@ -294,3 +294,21 @@ def test_ws_an_assurance_policy_fails_closed_when_the_realm_gives_no_acr(h: H) -
     assert h.select(TENANT_X, h.token(acr="1")).status_code == 401  # level 1 < required 2
     assert h.select(TENANT_X, h.token(acr="2")).status_code == 200
     assert h.select(TENANT_Y, no_acr).status_code == 200  # a non-privileged workspace is unaffected
+
+
+def test_ws_an_invited_membership_is_not_selectable_and_overflow_is_refused_not_truncated(
+    h: H,
+) -> None:
+    with h.sessions() as s:
+        s.query(User).filter(User.tenant_id == TENANT_Y).update({"status": "INVITED"})
+        s.commit()
+    assert [w["name"] for w in h.get("/workspaces").json()["workspaces"]] == ["Alpha"]
+    assert h.select(TENANT_Y).status_code == 404  # an invitation is activated elsewhere, not here
+
+    def too_many(subject: str) -> list[Any]:
+        raise OverflowError("too many workspaces")
+
+    h.app.state.auth.workspaces.memberships = too_many  # the directory refuses 51+ memberships
+    body = h.get("/workspaces").json()
+    assert body["decision"] == "deny" and body["workspaces"] == []  # no hidden auto-selection
+    assert h.select(TENANT_X).status_code == 404

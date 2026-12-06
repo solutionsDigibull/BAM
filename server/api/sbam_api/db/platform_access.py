@@ -73,10 +73,16 @@ class _PlatformClient:
 class PlatformWorkspaces(_PlatformClient):
     """The workspace-resolution LOGIN: EXECUTE on `workspaces_for_subject_v1` only."""
 
+    MAX_WORKSPACES = 50
+
     def workspaces_for_subject(self, subject: str) -> list[dict[str, Any]]:
+        """At most MAX_WORKSPACES. More is REFUSED, never a silently truncated list that would hide
+        memberships: the routine returns one extra row exactly to show the overflow."""
         rows = self._call(
             "SELECT * FROM bam_platform.workspaces_for_subject_v1(:s)", {"s": subject}
         )
+        if len(rows) > self.MAX_WORKSPACES:
+            raise PlatformUnavailableError("too many workspaces")
         return [
             {
                 "tenant_id": r[0],

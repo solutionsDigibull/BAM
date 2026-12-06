@@ -37,9 +37,14 @@ BEGIN
   END LOOP;
   IF TG_TABLE_NAME IN ('financial_verifier_enrollments','financial_terminal_resolutions',
                       'financial_resolution_conflicts') THEN aid=NEW.financial_account_id;
-  ELSIF TG_TABLE_NAME='financial_resolution_outbox' AND NEW.conflict_id IS NOT NULL THEN
-    SELECT financial_account_id INTO aid FROM sbam.financial_resolution_conflicts
-      WHERE id=NEW.conflict_id;
+  ELSIF TG_TABLE_NAME='financial_resolution_outbox' THEN
+    IF NEW.conflict_id IS NOT NULL THEN
+      SELECT financial_account_id INTO aid FROM sbam.financial_resolution_conflicts
+        WHERE id=NEW.conflict_id;
+    ELSE
+      SELECT financial_account_id INTO aid FROM sbam.financial_terminal_resolutions
+        WHERE id=NEW.resolution_id;
+    END IF;
   ELSE
     SELECT financial_account_id INTO aid FROM sbam.financial_terminal_resolutions
       WHERE id=NEW.resolution_id;

@@ -171,13 +171,16 @@ def memberships_of_subject(session: Session, keycloak_sub: str) -> list[tuple[An
         .where(
             User.keycloak_sub == keycloak_sub,
             User.deleted_at.is_(None),
-            User.status.in_((UserStatus.ACTIVE.value, UserStatus.INVITED.value)),
+            User.status == UserStatus.ACTIVE.value,
             Tenant.status == TenantStatus.ACTIVE.value,
         )
         .order_by(Tenant.name, User.tenant_id)
-        .limit(50)
+        .limit(51)
     )
-    return [tuple(row) for row in session.execute(query)]
+    rows = [tuple(row) for row in session.execute(query)]
+    if len(rows) > 50:  # never a silently truncated list: the caller refuses an overflow
+        raise OverflowError("too many workspaces")
+    return rows
 
 
 def tenants_of_subs(session: Session, subs: Iterable[str]) -> dict[str, uuid.UUID]:

@@ -20,6 +20,7 @@ from sbam_api.core.auth import (
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.request_session import bind_request_tenant
 from sbam_api.core.workspace import Workspace, decide
+from sbam_api.db.platform_access import PlatformUnavailableError
 from sbam_api.identity.assurance import require_assurance
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
@@ -91,11 +92,20 @@ def _usable(workspace: Workspace, user: CurrentUser) -> frozenset[str]:
     return effective_roles(user.roles, workspace.roles) & PORTAL_ROLE_SET
 
 
+def _memberships(auth: Auth, subject: str) -> list[Workspace]:
+    """BAM's candidate memberships, or NONE when the directory refuses (too many, unavailable): a
+    refusal is a denial, never a truncated or default list."""
+    try:
+        return list(auth.workspaces.memberships(subject))
+    except (OverflowError, PlatformUnavailableError):
+        return []
+
+
 @router.get("", response_model=WorkspaceList)
 def list_workspaces(request: Request, user: Account) -> WorkspaceList:
     auth = _auth(request)
     _signer_or_404(auth)
-    eligible = [w for w in auth.workspaces.memberships(user.keycloak_sub) if _usable(w, user)]
+    eligible = [w for w in _memberships(auth, user.keycloak_sub) if _usable(w, user)]
     return WorkspaceList(
         decision=decide(eligible),
         workspaces=[
@@ -113,11 +123,7 @@ def select_workspace(body: SelectBody, request: Request, user: Account) -> Selec
         raise wrong_portal()
     # the requested id only selects among BAM's own candidates; anything else is "not found"
     target = next(
-        (
-            w
-            for w in auth.workspaces.memberships(user.keycloak_sub)
-            if w.tenant_id == body.tenant_id
-        ),
+        (w for w in _memberships(auth, user.keycloak_sub) if w.tenant_id == body.tenant_id),
         None,
     )
     if target is None:
