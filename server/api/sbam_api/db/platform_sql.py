@@ -15,7 +15,7 @@ routines must see more than one tenant. Justification per privilege:
                                   (`sole_tenant_of_sub`); and `workspaces_for_subject_v1` lists the
                                   candidate memberships of ONE verified subject (ACTIVE users in
                                   ACTIVE tenants only, never INVITED; up to 51 rows so the caller
-                                  REFUSES an overflow, never a truncated list; metadata only, never an
+                                  REFUSES an overflow, never a truncated list; metadata only, not an
                                   authorization decision: a selection is re-read under the tenant
                                   principal's own barrier).
 
