@@ -27,7 +27,9 @@ NAMES = (
 
 def test_admission_pg01_canonical_upgrade_private_acl_empty_roundtrip(inbox_db: str) -> None:
     migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "upgrade", "head")
     migrate(inbox_db, "check")
+    migrate(inbox_db, "downgrade", THIS)
     with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
         assert (
@@ -42,7 +44,9 @@ def test_admission_pg01_canonical_upgrade_private_acl_empty_roundtrip(inbox_db: 
         )
     migrate(inbox_db, "downgrade", BEFORE)
     migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "upgrade", "head")
     migrate(inbox_db, "check")
+    migrate(inbox_db, "downgrade", THIS)
 
 
 def test_admission_pg02_parent_busy_refuses_without_partial_schema(inbox_db: str) -> None:

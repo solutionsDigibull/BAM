@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from test_expense_ledger import ACCOUNT, FACT, ingest, prepare, statement, submit
 from test_metering_ingestion import A
 from test_metering_pricing import PRICE, WHEN
+from test_scope_lineage import _tables
 
 BUDGET = uuid.UUID(int=801)
 HASH = "sha256:" + "b" * 64
@@ -83,8 +84,10 @@ def financial_db(tmp_path: Path) -> Iterator[Engine]:
         "dispatch_price_bindings",
         "financial_budgets",
         "financial_reservations",
+        "financial_terminal_resolutions",
         "financial_budget_events",
     )
+    _tables()  # Resolve the new receipt FK graph; create only this fixture's explicit tables.
     Base.metadata.create_all(engine, tables=[Base.metadata.tables["sbam." + n] for n in names])
     seed_budget(engine)
     yield engine

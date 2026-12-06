@@ -295,6 +295,8 @@ class InvocationAttempt:
         _revision(self.ordinal)
         _revision(self.revision)
         _hash(self.request_sha256)
+        if self.revision > 2**53 - 1:
+            raise ExposureError("census revision exceeds exact canonical integer range")
         if not isinstance(self.closure, AttemptClosure):
             raise ExposureError("explicit retained per-attempt closure required")
         if (self.reservation_id is None) != (self.reservation_revision is None):
@@ -302,6 +304,8 @@ class InvocationAttempt:
         if self.reservation_id is not None:
             _uuid(self.reservation_id)
             _revision(self.reservation_revision)  # type: ignore[arg-type]
+            if self.reservation_revision is not None and self.reservation_revision > 2**53 - 1:
+                raise ExposureError("census reservation revision exceeds canonical integer range")
         if self.claim_id is not None:
             _uuid(self.claim_id)
         if self.closure in (AttemptClosure.VERIFIED_FINAL, AttemptClosure.VERIFIED_ZERO):
@@ -515,6 +519,21 @@ def plan_resolution(
     ):
         raise ExposureError("typed terminal request and authenticated result required")
     terminal.invocation_reconciliation.require_complete()
+    target = next(
+        a
+        for a in terminal.invocation_reconciliation.attempts
+        if a.dispatch_id == terminal.request.dispatch_id
+    )
+    expected_closure = (
+        AttemptClosure.VERIFIED_ZERO
+        if certificate.status is TerminalStatus.VERIFIED_ZERO
+        else AttemptClosure.VERIFIED_FINAL
+    )
+    if (
+        certificate.status in (TerminalStatus.FINALIZED, TerminalStatus.VERIFIED_ZERO)
+        and target.closure is not expected_closure
+    ):
+        raise ExposureError("target census closure and explicit terminal status disagree")
     hold = terminal.reservation
     _guard(snapshot, hold, expected_budget_revision)
     _revision(expected_reservation_revision)

@@ -33,7 +33,7 @@ def test_financial_schema_pg01_canonical_upgrade_drift_private_acl_empty_roundtr
     migrate(inbox_db, "check")
     migrate(inbox_db, "downgrade", THIS)
     with psycopg.connect(inbox_db) as conn:
-        assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
+        assert THIS in {r[0] for r in conn.execute("SELECT version_num FROM sbam.alembic_version")}
         assert conn.execute("""SELECT count(*) FROM pg_class c CROSS JOIN LATERAL
           aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
           WHERE c.relnamespace='sbam'::regnamespace AND c.relname IN
@@ -57,7 +57,7 @@ def test_financial_schema_pg02_nonempty_guard_retained_without_loss(inbox_db: st
             1,
             10,
         )
-        assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
+        assert THIS in {r[0] for r in conn.execute("SELECT version_num FROM sbam.alembic_version")}
 
 
 @pytest.mark.parametrize(

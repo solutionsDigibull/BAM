@@ -254,7 +254,13 @@ def test_finance11_unknown_partial_timeout_never_release_exposure(status: Termin
 
 
 def test_finance12_zero_is_explicit_verified_evidence_not_missing_observation_default() -> None:
-    terminal = replace(TERMINAL, effects=())
+    terminal = replace(
+        TERMINAL,
+        effects=(),
+        invocation_reconciliation=replace(
+            CENSUS, attempts=(replace(CENSUS.attempts[0], closure=AttemptClosure.VERIFIED_ZERO),)
+        ),
+    )
     certificate = TerminalCertificate(
         attestation(terminal.fingerprint()), TerminalStatus.VERIFIED_ZERO, Decimal(0)
     )
@@ -572,4 +578,29 @@ def test_finance28_other_invocation_or_wrong_target_census_cannot_release() -> N
             invocation_reconciliation=replace(
                 CENSUS, attempts=(replace(CENSUS.attempts[0], reservation_id=uuid.UUID(int=1199)),)
             ),
+        )
+
+
+@pytest.mark.parametrize("change", [{"revision": 2**53}, {"reservation_revision": 2**53}])
+def test_finance29_census_capture_must_have_exact_canonical_integer_encoding(
+    change: dict[str, Any],
+) -> None:
+    with pytest.raises(ExposureError, match="canonical integer range"):
+        replace(CENSUS.attempts[0], **change)
+
+
+def test_finance30_verified_zero_and_final_census_classifications_must_agree() -> None:
+    terminal = replace(TERMINAL, effects=())
+    certificate = TerminalCertificate(
+        attestation(terminal.fingerprint()), TerminalStatus.VERIFIED_ZERO, Decimal(0)
+    )
+    with pytest.raises(ExposureError, match="closure and explicit terminal status"):
+        plan_resolution(
+            terminal,
+            certificate,
+            ENROLLMENT,
+            SNAPSHOT,
+            expected_budget_revision=3,
+            expected_reservation_revision=2,
+            now=NOW,
         )

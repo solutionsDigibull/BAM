@@ -50,7 +50,7 @@ class FinancialReservation(Base):
         CheckConstraint("amount>=0 AND revision>=1", name="amount_revision_valid"),
         CheckConstraint(
             "(state IN ('HELD','RELEASED') AND claim_id IS NULL) OR "
-            "(state IN ('CLAIMED','UNCERTAIN') AND claim_id IS NOT NULL)",
+            "(state IN ('CLAIMED','UNCERTAIN','RESOLVED') AND claim_id IS NOT NULL)",
             name="claim_state_valid",
         ),
         Index("ix_financial_reservations_budget_state", "budget_id", "state", "id"),
@@ -85,10 +85,13 @@ class FinancialBudgetEvent(Base):
         CheckConstraint("revision>=2 AND held_after>=0", name="projection_valid"),
         CheckConstraint(
             "(kind='EXPENSE' AND posting_id IS NOT NULL AND reservation_id IS NULL "
-            "AND reservation_revision IS NULL AND next_state IS NULL) OR "
+            "AND reservation_revision IS NULL AND next_state IS NULL AND resolution_id IS NULL) OR "
             "(kind IN ('ADMIT','CLAIM','UNCERTAIN','CANCEL') AND posting_id IS NULL "
             "AND reservation_id IS NOT NULL AND reservation_revision IS NOT NULL "
-            "AND next_state IS NOT NULL)",
+            "AND next_state IS NOT NULL AND resolution_id IS NULL) OR "
+            "(kind='RESOLVE' AND resolution_id IS NOT NULL AND posting_id IS NULL "
+            "AND reservation_id IS NOT NULL AND reservation_revision IS NOT NULL "
+            "AND next_state='RESOLVED')",
             name="source_kind_valid",
         ),
         Index("ix_financial_budget_events_recorded", "budget_id", "recorded_at", "id"),
@@ -105,6 +108,9 @@ class FinancialBudgetEvent(Base):
         Uuid, ForeignKey("financial_reservations.id", ondelete="RESTRICT")
     )
     reservation_revision: Mapped[int | None] = mapped_column(BigInteger)
+    resolution_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("financial_terminal_resolutions.id", ondelete="RESTRICT"), unique=True
+    )
     posting_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("expense_postings.id", ondelete="RESTRICT")
     )
@@ -116,3 +122,7 @@ class FinancialBudgetEvent(Base):
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
+
+
+# Local0096 model discovery; no runtime role or verifier is installed by importing metadata.
+from sbam_api.financial_reservations import terminal_models  # noqa: E402, F401

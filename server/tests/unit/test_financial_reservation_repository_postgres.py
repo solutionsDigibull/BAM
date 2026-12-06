@@ -57,7 +57,7 @@ pytest_plugins = ("test_consumer_inbox_postgres",)
 
 @pytest.fixture
 def financial_pg(inbox_db: str) -> Iterator[Engine]:
-    migrate(inbox_db, "upgrade", "0094_financial_reservations")
+    migrate(inbox_db, "upgrade", "head")
     engine = create_engine(
         inbox_db.replace("postgresql://", "postgresql+psycopg://", 1),
         poolclass=NullPool,

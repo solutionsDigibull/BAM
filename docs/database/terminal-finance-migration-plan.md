@@ -2,7 +2,7 @@
 
 LOCAL design-to-build contract after0095 and finance-portsca47b0f7. This document consumes
 no DDL. Revision0096 is conditionally reserved by the integration owner; requested exact
-revision0096_financial_terminal_resolution ->0095_llm_admission_foundation awaits
+revision0096_terminal_finance_resolution ->0095_llm_admission_foundation awaits
 formal allocation against this amended plan before DDL;
 there is no parallel Alembic head. Preserve0094/0095, expensebdf and all private prototypes.
 
@@ -146,3 +146,50 @@ claims the target alone is final. A constructor/count is not SQL completeness: t
 private reader must produce it from the serialized complete census described above.
 VERIFIED_ZERO remains an explicit resolution + RESOLVE event + outbox, never deletion.
 The current0094 settlement API continues to refuse and no0096 DDL is present yet.
+
+## Local schema and guarded-entry candidate
+
+The local candidate is now `0096_terminal_finance_resolution` (32 characters, avoiding
+Alembic's version column limit), down0095. The earlier34-character sketch name is not a
+second revision. Model discovery includes the six new relations; all are deny-first global
+financial authority with zero generic exposure. No table contains a NULL tenant wildcard.
+The schema is source code only: no application/server database has been migrated.
+
+The self-contained migration freezes all six table/index definitions and the old/new guard
+bodies. It refuses namespace/table collisions, unexpected default privileges, changed
+parent guard owner/body (whitespace-normalized comparison), busy parents and a preflight
+size above100000 existing holds/events. That threshold is a conservative migration-path
+refusal, not capacity evidence. All failure is in the caller migration transaction. Empty
+downgrade restores the old guards/checks, removes the new column and drops only owned
+objects without CASCADE. Any retained enrollment/receipt/effect/census/conflict/outbox,
+RESOLVED state/event or later dependency refuses rollback rather than losing history.
+
+The candidate entry recomputes original dispatch/hold/challenge/census/terminal hashes from
+locked current sources, validates every invocation attempt and latest economic target,
+requires complete account expense reconciliation and active current enrolled authority,
+and then atomically writes RESOLVED state, exact held decrement, zero expense delta,
+explicit event, audit and outbox. Existing net actual expense is preserved. Final flush/
+deferred checks revalidate freshness and refuse regressed clocks. Every attempt transition
+now participates in the financial account guard; actual old/new writer conformance and
+lock/flush barriers still need PG proof and drain review. There is no RPC inside SQL.
+
+The entry is INVOKER in this disabled prototype. All functions and schema access are
+revoked from PUBLIC; ZERO runtime execution/DML grants are installed. Production needs
+reviewed minimal NOLOGIN ownership/security mode and the auth-owned outer authenticated
+command boundary before any EXECUTE grant. A migration owner/superuser can administer the
+prototype; that is not production caller containment. Real verifier trust, evidence/key
+custody, source finality and financial-role qualification remain required activation gates.
+
+Focused offline result:302PASS (unit/metadata/source/migration-import checks), strict mypy,
+Ruff and Black checks on changed code/tests. Five new owned-PG migration cases are written
+but NOT RUN while the auth runtime window is held. Positive financial settlement, full
+restricted-role, wait/crash/replay and nonempty restore/downgrade acceptance are NOT yet
+claimed. Full `make check` and production deployment remain NOT RUN/unauthorized. Do not
+merge/publish/enable this candidate based on offline checks alone.
+
+Final offline compatibility follow-up:333PASS6.40s includes31 existing financial SQL/inbox
+composition cases after the minimal fixture gained its new FK parent and metadata graph.
+The earlier9 missing-table failures and14 incomplete-metadata setup errors remain in
+`local-work/terminal-sql-offline-evidence`, alongside final XML/log/source hashes. They were
+fixture compatibility failures, not waived cases. Seven PostgreSQL cases are collected,
+not executed. No container or remote service was started in this offline phase.
