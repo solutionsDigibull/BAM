@@ -32,21 +32,21 @@ def repo(session: Any, tenant: uuid.UUID = TENANT) -> LlmDerivativeRepository:
     return LlmDerivativeRepository(session, TenantContext(tenant, None))
 
 
-def count(db: Db) -> int:
-    with db.sessions() as s:
+def count(llm_pg: Db) -> int:
+    with llm_pg.sessions() as s:
         return int(s.scalar(select(func.count()).select_from(LlmDerivative)) or 0)
 
 
 def test_lineage_pg01_publication_in_flight_makes_a_deletion_wait_then_remove_the_answer(
-    db: Db,
+    llm_pg: Db,
 ) -> None:
-    writer = db.sessions()
+    writer = llm_pg.sessions()
     assert repo(writer).put(values("a" * 64), sources=[SOURCE], epochs={SOURCE: 0})  # not committed
     done = threading.Event()
     removed: list[int] = []
 
     def delete_source() -> None:
-        with db.sessions() as session:
+        with llm_pg.sessions() as session:
             removed.append(
                 repo(session).retire_sources(PROJECT, SOURCE_DOCUMENT_VERSION, [SOURCE[1]])
             )
@@ -55,7 +55,7 @@ def test_lineage_pg01_publication_in_flight_makes_a_deletion_wait_then_remove_th
 
     thread = threading.Thread(target=delete_source)
     thread.start()
-    with db.engine.connect() as probe:  # the deletion is parked on the source's advisory lock
+    with llm_pg.engine.connect() as probe:  # the deletion is parked on the source's advisory lock
         for _ in range(200):
             waiting = probe.execute(
                 text("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted")
@@ -68,37 +68,37 @@ def test_lineage_pg01_publication_in_flight_makes_a_deletion_wait_then_remove_th
     writer.close()
     thread.join(10)
     assert done.is_set() and removed == [1]  # it saw the committed answer and removed it
-    assert count(db) == 0
+    assert count(llm_pg) == 0
 
 
 def test_lineage_pg02_a_deletion_that_committed_first_refuses_the_stale_writer(
-    db: Db,
+    llm_pg: Db,
 ) -> None:
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         stale = repo(session).epochs([SOURCE])
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         repo(session).retire_sources(PROJECT, SOURCE_DOCUMENT_VERSION, [SOURCE[1]])
         session.commit()
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         assert repo(session).put(values("b" * 64), sources=[SOURCE], epochs=stale) is False
         session.commit()
-    assert count(db) == 0
-    with db.sessions() as session:
+    assert count(llm_pg) == 0
+    with llm_pg.sessions() as session:
         assert repo(session).put(
             values("b" * 64), sources=[SOURCE], epochs=repo(session).epochs([SOURCE])
         )
         session.commit()
-    assert count(db) == 1
+    assert count(llm_pg) == 1
 
 
 def test_lineage_pg03_racing_writers_and_deleters_never_leave_a_stale_answer(
-    db: Db,
+    llm_pg: Db,
 ) -> None:
     """Every round: the writer read epoch 0, then a deletion commits concurrently. Whichever side
     wins the lock, no answer derived from the deleted source may remain."""
     for round_no in range(25):
         source = (SOURCE_DOCUMENT_VERSION, str(uuid.uuid4()))
-        with db.sessions() as session:
+        with llm_pg.sessions() as session:
             epochs = repo(session).epochs([source])
         start = threading.Barrier(2)
         errors: list[BaseException] = []
@@ -112,7 +112,7 @@ def test_lineage_pg03_racing_writers_and_deleters_never_leave_a_stale_answer(
         ) -> None:
             try:
                 start.wait(5)
-                with db.sessions() as session:
+                with llm_pg.sessions() as session:
                     repo(session).put(
                         values(f"{n:02d}".ljust(64, "w")), sources=[source], epochs=epochs
                     )
@@ -127,7 +127,7 @@ def test_lineage_pg03_racing_writers_and_deleters_never_leave_a_stale_answer(
         ) -> None:
             try:
                 start.wait(5)
-                with db.sessions() as session:
+                with llm_pg.sessions() as session:
                     repo(session).retire_sources(PROJECT, SOURCE_DOCUMENT_VERSION, [source[1]])
                     session.commit()
             except BaseException as exc:
@@ -139,13 +139,13 @@ def test_lineage_pg03_racing_writers_and_deleters_never_leave_a_stale_answer(
         for t in threads:
             t.join(15)
         assert not errors, errors
-    assert count(db) == 0  # 25 rounds, 25 deleted sources: nothing survives
+    assert count(llm_pg) == 0  # 25 rounds, 25 deleted sources: nothing survives
 
 
-def test_lineage_pg04_the_database_itself_enforces_scope_and_visibility(db: Db) -> None:
+def test_lineage_pg04_the_database_itself_enforces_scope_and_visibility(llm_pg: Db) -> None:
     def refused(tenant: uuid.UUID, **over: Any) -> bool:
         """`put` turns a constraint violation into False (nothing stored): the database said no."""
-        with db.sessions() as session:
+        with llm_pg.sessions() as session:
             stored = repo(session, tenant).put(values(**over))
             session.commit()
             return stored
@@ -156,23 +156,23 @@ def test_lineage_pg04_the_database_itself_enforces_scope_and_visibility(db: Db) 
         refused(TENANT, key="e" * 64, visibility="PRIVATE", owner_user_id=uuid.uuid4()) is False
     )  # the owner is not a user of this tenant
     assert refused(TENANT, key="f" * 64, owner_user_id=uuid.uuid4()) is False  # PROJECT: no owner
-    assert count(db) == 0
+    assert count(llm_pg) == 0
     assert refused(TENANT, key="1" * 64) is True  # and the legitimate shape is stored
-    assert count(db) == 1
+    assert count(llm_pg) == 1
 
 
-def test_lineage_pg05_epochs_are_per_tenant_and_retiring_is_tenant_scoped(db: Db) -> None:
-    with db.sessions() as session:
+def test_lineage_pg05_epochs_are_per_tenant_and_retiring_is_tenant_scoped(llm_pg: Db) -> None:
+    with llm_pg.sessions() as session:
         assert repo(session).put(values("g" * 64), sources=[SOURCE])
         session.commit()
-    with db.sessions() as session:  # another tenant retiring the same source id removes nothing
+    with llm_pg.sessions() as session:  # another tenant retiring the same source id removes nothing
         other = repo(session, OTHER)
         assert other.retire_sources(PROJECT_OTHER, SOURCE_DOCUMENT_VERSION, [SOURCE[1]]) == 0
         session.commit()
-    assert count(db) == 1
-    with db.sessions() as session:
+    assert count(llm_pg) == 1
+    with llm_pg.sessions() as session:
         assert list(session.scalars(select(LlmSourceEpoch.tenant_id))) == [OTHER]
-    with db.sessions() as session, pytest.raises(IntegrityError):  # cannot mint epochs on a
+    with llm_pg.sessions() as session, pytest.raises(IntegrityError):  # cannot mint epochs on a
         repo(session, OTHER).retire_sources(
             PROJECT, SOURCE_DOCUMENT_VERSION, ["x"]
         )  # foreign project

@@ -13,8 +13,9 @@ routines must see more than one tenant. Justification per privilege:
   `tenants(id,name,status)` SELECT: an identity-provider event is attributed to the tenant of the
                                   user it concerns ONLY when the account has exactly one tenant
                                   (`sole_tenant_of_sub`); and `workspaces_for_subject_v1` lists the
-                                  candidate memberships of ONE verified subject (<= 50 rows, active
-                                  tenants, undeleted ACTIVE/INVITED users; metadata only, never an
+                                  candidate memberships of ONE verified subject (ACTIVE users in
+                                  ACTIVE tenants only, never INVITED; up to 51 rows so the caller
+                                  REFUSES an overflow, never a truncated list; metadata only, never an
                                   authorization decision: a selection is re-read under the tenant
                                   principal's own barrier).
 
@@ -77,8 +78,8 @@ BEGIN
   SELECT u.tenant_id, t.name::text, u.id, u.portal_roles::text[], u.status::text
   FROM sbam.users u JOIN sbam.tenants t ON t.id=u.tenant_id
   WHERE u.keycloak_sub=p_sub AND u.deleted_at IS NULL AND u.tenant_id IS NOT NULL
-    AND u.status IN ('ACTIVE','INVITED') AND t.status='ACTIVE'
-  ORDER BY t.name, u.tenant_id LIMIT 50;
+    AND u.status='ACTIVE' AND t.status='ACTIVE'
+  ORDER BY t.name, u.tenant_id LIMIT 51;  -- row 51 = overflow marker (caller refuses)
 END $$;
 
 CREATE FUNCTION bam_platform.import_audit_events_v1(p_entity text,p_rows jsonb,p_summary jsonb)
