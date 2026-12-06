@@ -82,7 +82,17 @@
     "commit"
    ],
    "layer": "api",
-   "line": 47,
+   "line": 49,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/audit/outbox.py::work": {
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 58,
    "note": "",
    "status": "unmigrated"
   },
@@ -93,7 +103,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 111,
+   "line": 106,
    "note": "",
    "status": "unmigrated"
   },
@@ -104,7 +114,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 14,
+   "line": 13,
    "note": "",
    "status": "unmigrated"
   },
@@ -295,7 +305,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 139,
+   "line": 138,
    "note": "",
    "status": "unmigrated"
   },
@@ -305,7 +315,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 100,
+   "line": 99,
    "note": "",
    "status": "unmigrated"
   },
@@ -502,7 +512,17 @@
     "commit"
    ],
    "layer": "api",
-   "line": 211,
+   "line": 280,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/keycloak_events.py::import_keycloak_events_platform": {
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 214,
    "note": "",
    "status": "unmigrated"
   },
@@ -741,7 +761,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 104,
+   "line": 118,
    "note": "",
    "status": "unmigrated"
   },
@@ -751,7 +771,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 53,
+   "line": 54,
    "note": "",
    "status": "unmigrated"
   },
@@ -762,7 +782,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 53,
+   "line": 54,
    "note": "",
    "status": "unmigrated"
   },
@@ -1149,7 +1169,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 39,
+   "line": 40,
    "note": "",
    "status": "unmigrated"
   },
@@ -3568,7 +3588,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 39,
+   "line": 38,
    "note": "",
    "status": "unmigrated"
   },
@@ -3578,7 +3598,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 89,
+   "line": 87,
    "note": "",
    "status": "unmigrated"
   },

@@ -6,7 +6,7 @@
   "checkpoint": "753b9446",
   "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
  },
- "migration_chain_head": "0095_merge_sow_verification",
+ "migration_chain_head": "0096_remove_guc_rls_policy",
  "migration_chain": [
   "0083_project_member_scope",
   "0084_project_tenant_root",
@@ -21,7 +21,8 @@
   "0093_accounting_inbox",
   "0094_financial_reservations",
   "0095_llm_admission_foundation",
-  "0095_merge_sow_verification"
+  "0095_merge_sow_verification",
+  "0096_remove_guc_rls_policy"
  ],
  "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.",
  "decisions": [
@@ -109,6 +110,10 @@
   {
    "id": "UP-1",
    "text": "Upstream 0084_sow_verification (DF-30 #1431; commits b384d046 + a77b2ace from upstream/1431-df30-sow-verification-backend, 14 files: sow_versions.verification JSONB, sow/staged/generate/versions/service, contract schemas) integrated WITHOUT renumbering or re-parenting: kept its published id and parent 0083; joined by merge revision 0095_merge_sow_verification (down = 0084_sow_verification + 0095_llm_admission_foundation, no DDL). Verified on owned PG: fresh upgrade + alembic check; database already at 0084_sow upgrades through our whole chain and the merge; database at 0095 applies 0084_sow then the merge; downgrade across the merge leaves both branch heads and re-upgrades. 71 SOW/contract/migration unit tests + 88 PG migration tests pass. 9adc59's 0096 must now use down_revision 0095_merge_sow_verification. Canonical main ef9769a3 vs origin/main da6a91c6 divergence is NOT reconciled here (no merge/push)."
+  },
+  {
+   "id": "PLAT-1",
+   "text": "Platform jobs decision implemented: tenant-local iteration (outbox, idp relay/converge/clear, llm sweep, derived sweep, upload reservations, rekey) + 3 reviewed SECURITY DEFINER routines (orphan discovery over ALL tenants' reservations; Keycloak import) owned by bam_platform_owner (NOLOGIN, BYPASSRLS justified per column privilege in db/platform_sql.py) executed by ONE platform-job LOGIN with no table privileges. Orphans are discovered globally and never deleted. 0096_remove_guc_rls_policy takes the single head; 9adc59 re-parents its terminal-finance migration onto it."
   }
  ],
  "statuses": [
@@ -135,12 +140,12 @@
   "M3": {
    "title": "Runtime fixed-login routing",
    "status": "security_enforced",
-   "notes": "principal-keyed bounded pools, shared budget, rotation fencing, lifecycle termination; RoutingMode off|shadow|on; ON verified through real app requests on restricted LOGINs | Worker routing: TenantScopeInterceptor sets the activity tenant (single consistent tenant_id in the activity input) -> JOB principal; mirror.sessions() routes when WorkerSettings.db_routing=on; tenantless access fails closed (4 unit tests, 131 related pass). NOT proven on PG/real Temporal worker. REMAINING: 9 platform jobs (idp_sync, notification outbox, connections rekey, derived/upload/llm sweeps, keycloak events) still use platform_scope and have NO session in ON mode (must iterate tenants or get a reviewed platform-job SQL surface); legacy 0079 GUC policy + tenant_guc.py removal needs a migration (0097 range)."
+   "notes": "API + worker routing + all nine platform jobs on restricted identities (tenant JOB principals; reviewed platform SQL routines db/platform_sql.py with one platform-job LOGIN; rekey via PRIVATE). 9 PG job tests + 13 ON-mode API tests pass. Worker activity interceptor unit-tested; NOT run in a real Temporal worker. Evidence rows are now per tenant (never NULL tenant) for sweeps. Gap: SUPER-ADMIN/operator NULL-tenant approvals (InternalOperatorContext) have no ON-mode access path until the operator channel exists."
   },
   "M4": {
    "title": "Privilege exposure and RLS rollout",
-   "status": "runtime_exercised",
-   "notes": "reviewed exposure specs per table+purpose, barriers (ENABLE+FORCE) installed, sbam_app stripped in disposable env; NOT done: replacing legacy 0079 GUC policy / removing tenant_guc (still present, off in ON mode), private-store routing for workers"
+   "status": "security_enforced",
+   "notes": "exposure specs + JOB column grants; legacy GUC policy REMOVED (0096_remove_guc_rls_policy; verified on PG: plain DB loses RLS, barrier DB gets bam_fixed_identity, downgrade refused under barrier); tenant_guc.py deleted; no runtime code reads/sets app.* (test_no_guc_authority). Residual defensive checks for info[rls_bypass] remain in 69a986-owned central files (inert; nothing sets it)."
   },
   "M5": {
    "title": "Joined commands + all-writer lock retrofit",
