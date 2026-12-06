@@ -308,11 +308,17 @@ def test_job03_llm_derivative_sweep_deletes_only_each_tenants_expired_rows(world
         for tenant in (A, B):
             for n, age in enumerate((40, 1)):
                 root.execute(
-                    "INSERT INTO sbam.llm_derivatives(id,tenant_id,cache_key,alias,prompt_id,"
-                    "prompt_version,output,tokens_in,tokens_out,cost_usd,hits,row_version,"
-                    "created_at) VALUES(%s,%s,%s,'a','p','1','{}',0,0,0,0,1,"
+                    "INSERT INTO sbam.llm_derivatives(id,tenant_id,project_id,cache_key,alias,"
+                    "prompt_id,prompt_version,output,tokens_in,tokens_out,cost_usd,hits,"
+                    "row_version,created_at) VALUES(%s,%s,%s,%s,'a','p','1','{}',0,0,0,0,1,"
                     "now()-make_interval(days=>%s))",
-                    (uuid.uuid4(), tenant, f"{tenant}-{n}", age),
+                    (
+                        uuid.uuid4(),
+                        tenant,
+                        PROJECT_A if tenant == A else PROJECT_B,
+                        f"{tenant}-{n}",
+                        age,
+                    ),
                 )
     as_of = datetime.now(UTC)
     total = run_per_tenant(

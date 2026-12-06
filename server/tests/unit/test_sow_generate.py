@@ -16,7 +16,13 @@ import pytest
 from knowledge_db import World, versions
 from llm_db import FakeBifrost, completion, make_client, scope
 from sbam_api.db.repository import TenantContext
-from sbam_api.llm.models import LlmCall, LlmDerivative, LlmInflight
+from sbam_api.llm.models import (
+    LlmCall,
+    LlmDerivative,
+    LlmDerivativeSource,
+    LlmInflight,
+    LlmSourceEpoch,
+)
 from sbam_api.llm.repository import LlmCallRepository
 from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.sow.service import canonical_sha256
@@ -74,6 +80,8 @@ class Gen:
         for table in (
             LlmCall,
             LlmDerivative,
+            LlmDerivativeSource,
+            LlmSourceEpoch,
             LlmInflight,
             ProjectTokenCapsRow,
             Sow,

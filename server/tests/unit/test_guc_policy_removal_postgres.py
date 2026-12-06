@@ -47,7 +47,9 @@ def test_guc_removal_pg01_plain_database_loses_the_policy_and_row_security(db: s
 
 
 def test_guc_removal_pg02_with_a_fixed_barrier_the_identity_entry_replaces_it(db: str) -> None:
-    migrate(db, "upgrade", BEFORE)
+    """The barrier is installed for the CURRENT catalogue, so the pre-0096 state is rebuilt on the
+    current schema (legacy policy back) and 0096 alone is replayed over it via a stamp."""
+    migrate(db, "upgrade", "head")
     assert DSN is not None
     with psycopg.connect(DSN, autocommit=True) as admin:
         assert (
@@ -59,9 +61,18 @@ def test_guc_removal_pg02_with_a_fixed_barrier_the_identity_entry_replaces_it(db
         db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
     )
     try:
+        with psycopg.connect(db, autocommit=True) as conn:
+            for table in TABLES:  # exactly the 0079 shape that 0096 removes
+                conn.execute(f"ALTER TABLE sbam.{table} ENABLE ROW LEVEL SECURITY")
+                conn.execute(
+                    f"CREATE POLICY identity_scope ON sbam.{table} USING ("
+                    "current_setting('app.rls_bypass', true) = 'on' OR "
+                    "tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)"
+                )
         with engine.begin() as conn:
             install_registry(conn)
             install_barriers(conn)  # barrier ANDed over the legacy permissive policy
+        migrate(db, "stamp", BEFORE)  # the database "is at" 0095; replay 0096 only
         migrate(db, "upgrade", THIS)
         with psycopg.connect(db) as conn:
             for table in TABLES:
