@@ -246,6 +246,11 @@
    "commit": "integration 19ddacba (full server `pytest tests`, owned PG fixtures, Node 22)",
    "run": "complete repository server suite incl. contracts, unit, api, temporal, security, integration",
    "result": "14582 passed, 506 skipped, 1 xfailed, 0 failed, 0 errors (41 min). Skips = compose-stack/Keycloak/docker-needing tests and peer-owned inbox/financial/admission PG fixtures (BAM_INBOX_TEST_DSN) that I do not own. The earlier 35600d0e run failed with 13 failures/255 errors, all test/environment defects, fixed. Commits after 19ddacba (e194b13c: uninstalled auth SQL) have targeted checks only."
+  },
+  {
+   "commit": "integration 8341dd1a",
+   "run": "client lint/format/typecheck/vitest/production build, Node 22",
+   "result": "lint 0 errors (76 warnings), prettier clean, typecheck clean, 180 files/1253 tests passed, build ok in 19s; static JS 6.9 MB over 76 files (audit baseline 6.1 MB at 753b9446: +0.8 MB, not investigated)"
   }
  ],
  "defects": {
@@ -278,9 +283,11 @@
   "regression": "35600d0e failures diagnosed+fixed; 19ddacba full run clean"
  },
  "next": [
-  "CUTOVER (one change): current_user -> ordinary unknown-session denial + active-callback enrollment via GuardedFirstEnrollment; reauth/step-up via GuardedReauthentication/GuardedStepUp/AuthenticationCommitOwner; logout/logout-all/MFA reset/deactivation/role writers into central epochs; remove user_sessions + SessionEnforcer; write_guard replaced by joined-command guards with C0/R0..R9 order; need joint review of lock order with 69a986",
-  "real Keycloak+browser journeys",
-  "worker routing + legacy GUC RLS removal",
-  "derived lineage/deletion generation, picker/expiry UI, quota admission/finance roles, 0084_sow_verification reconciliation, performance"
+  "BLOCKED on 69a986: trusted proof ingress + same-root receipt composer + cross-principal operator/reset authority -> then ONE cutover change (current_user/logout/logout-all/enrollment) and retirement of 0092 user_sessions",
+  "BLOCKED on 9adc59: 0096 terminal resolution qualification (down_revision must be 0095_merge_sow_verification), then slice E caller edits in workers/llm/*",
+  "DESIGN DECISION needed (user): platform jobs are genuinely cross-tenant (derived-file orphan report, upload orphans, outbox, idp relay, keycloak events): naive per-tenant iteration is WRONG (orphan misclassification). Options: explicit maintenance role with per-table grants (allowed by the brief: 'explicit maintenance roles') or reviewed definer routines. Until then they have no session in ON mode.",
+  "DESIGN DECISION needed: multi-tenant workspace picker needs an identity design (token tenant claim list >1 currently resolves to no tenant)",
+  "M7 derived lineage/deletion generation: llm_derivatives has no source link; wiring source version ids needs the LlmClient caller path (slice E surface) + migration",
+  "real Keycloak + browser journeys; M11 performance (1000-tenant outlier experiment not run)"
  ]
 }
