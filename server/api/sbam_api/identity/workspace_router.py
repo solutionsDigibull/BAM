@@ -1,5 +1,6 @@
 """Workspace API: list the account's eligible workspaces and select one (server-authorized)."""
 
+import time
 import uuid
 from typing import Annotated
 
@@ -19,7 +20,6 @@ from sbam_api.core.auth import (
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.request_session import bind_request_tenant
 from sbam_api.core.workspace import Workspace, decide
-from sbam_api.identity.assurance import require_assurance
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
@@ -51,6 +51,27 @@ class Selected(BaseModel):
     tenant_id: uuid.UUID
     name: str
     roles: list[str]
+
+
+FUTURE_SKEW_SECONDS = 5
+
+
+def _require_recent_authentication(user: CurrentUser, max_age: int) -> None:
+    """Entering a privileged workspace needs the account to have authenticated within `max_age`
+    seconds (RFC 9470 challenge). Freshness only, from the SIGNED `auth_time`: ADR 0045 declines an
+    `acr` requirement, and a missing `auth_time` is never assumed fresh (fail closed)."""
+    now = time.time()
+    if user.auth_time is not None and -FUTURE_SKEW_SECONDS <= now - user.auth_time <= max_age:
+        return
+    raise ApiError(
+        401,
+        ErrorCode.UNAUTHENTICATED,
+        "Sign-in verification required",
+        headers={
+            "WWW-Authenticate": 'Bearer error="insufficient_user_authentication", '
+            f'max_age="{max_age}"'
+        },
+    )
 
 
 def _auth(request: Request) -> Auth:
@@ -105,7 +126,7 @@ def select_workspace(body: SelectBody, request: Request, user: Account) -> Selec
         raise not_found()
     if ROLE_ADMIN in roles:  # entering a privileged context needs a recent authentication
         settings = request.app.state.settings
-        require_assurance(user, minimum=1, max_age=settings.workspace_privileged_max_age)
+        _require_recent_authentication(user, settings.workspace_privileged_max_age)
     chosen = CurrentUser(
         **{
             **user.__dict__,
