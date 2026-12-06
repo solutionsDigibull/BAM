@@ -127,22 +127,28 @@ test("ws_e2e_03 BAM, not Keycloak, grants roles per workspace: no escalation acr
   await context.close();
 });
 
-test("ws_e2e_04 a stale page is refused after another tab switched workspace", async ({
+test("ws_e2e_04 a stale page is refused by the page's own guard after another tab switched workspace", async ({
   browser,
 }) => {
   const { page: tab1, context } = await login(browser, "fde", "fde-ab");
   await tab1.waitForURL("**/workspace");
   await open(tab1, "Tenant A").click();
   await tab1.waitForURL("**/projects");
-  expect((await me(tab1, TENANT_A)).status).toBe(200);
+  expect((await me(tab1)).body.tenant?.id).toBe(TENANT_A); // the guard adds the expected workspace
 
   const tab2 = await context.newPage();
   await tab2.goto("/workspace?switch=1");
   await open(tab2, "Tenant B").click();
   await tab2.waitForURL("**/projects");
+  expect((await me(tab2)).body.tenant?.id).toBe(TENANT_B);
 
-  expect(await status(tab1, "/me", TENANT_A)).toBe(409); // still believes it is in A
-  expect(await status(tab1, "/me", TENANT_B)).toBe(200);
+  // tab 1 still shows workspace A: its own API call (no header set by the test) is refused, never
+  // answered from tenant B, and the page stops and asks for a reload
+  expect((await me(tab1)).status).toBe(409);
+  await expect(tab1.getByRole("alert")).toContainText("Reload to continue");
+  await tab1.getByRole("button", { name: "Reload" }).click();
+  await tab1.waitForLoadState("load");
+  expect((await me(tab1)).body.tenant?.id).toBe(TENANT_B); // after the reload it IS workspace B
   await context.close();
 });
 
