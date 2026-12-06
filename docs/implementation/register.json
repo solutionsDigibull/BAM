@@ -6,7 +6,7 @@
   "checkpoint": "753b9446",
   "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
  },
- "migration_chain_head": "0095_llm_admission_foundation",
+ "migration_chain_head": "0095_merge_sow_verification",
  "migration_chain": [
   "0083_project_member_scope",
   "0084_project_tenant_root",
@@ -20,7 +20,8 @@
   "0092_user_sessions",
   "0093_accounting_inbox",
   "0094_financial_reservations",
-  "0095_llm_admission_foundation"
+  "0095_llm_admission_foundation",
+  "0095_merge_sow_verification"
  ],
  "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.",
  "decisions": [
@@ -104,6 +105,10 @@
   {
    "id": "FIN-6",
    "text": "0096_financial_terminal_resolution (down 0095) formally allocated to 9adc59 on plan 1c51add7 (six owner-only relations, RESOLVED retains claim identity, no deletion, complete invocation census under account UPDATE, bam_finance.apply_terminal_v1 with zero runtime grantees until the outer auth scope review). Merged plan + census ports (pure; 97 tests). No DDL yet."
+  },
+  {
+   "id": "UP-1",
+   "text": "Upstream 0084_sow_verification (DF-30 #1431; commits b384d046 + a77b2ace from upstream/1431-df30-sow-verification-backend, 14 files: sow_versions.verification JSONB, sow/staged/generate/versions/service, contract schemas) integrated WITHOUT renumbering or re-parenting: kept its published id and parent 0083; joined by merge revision 0095_merge_sow_verification (down = 0084_sow_verification + 0095_llm_admission_foundation, no DDL). Verified on owned PG: fresh upgrade + alembic check; database already at 0084_sow upgrades through our whole chain and the merge; database at 0095 applies 0084_sow then the merge; downgrade across the merge leaves both branch heads and re-upgrades. 71 SOW/contract/migration unit tests + 88 PG migration tests pass. 9adc59's 0096 must now use down_revision 0095_merge_sow_verification. Canonical main ef9769a3 vs origin/main da6a91c6 divergence is NOT reconciled here (no merge/push)."
   }
  ],
  "statuses": [

@@ -1,6 +1,6 @@
 # IMPLEMENTATION-REGISTER (generated from register.json — edit the JSON)
 
-Updated 2026-12-05 · branch `claude/integration-local` · head migration `0095_llm_admission_foundation`
+Updated 2026-12-05 · branch `claude/integration-local` · head migration `0095_merge_sow_verification`
 
 ## Decisions
 - **OWN-1** User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence.
@@ -23,6 +23,7 @@ Updated 2026-12-05 · branch `claude/integration-local` · head migration `0095_
 - **FIN-4** Merged 9adc59 9a67f4ba: 0095_llm_admission_foundation (7 owner-only relations incl admission_attempt_events; TemporalRun gains scope_key anchor), disabled, no worker callers/grants. Verified here on owned PG: upgrade, alembic check, downgrade 0094 + re-upgrade, owner-only ACLs on all 7, lineage/catalogue tests (43 passed; their 30 PG cases need their own fixture, not run by me; author claims 120 passed). Slice A done (partial D10); B/D 9adc59, C 69a986, E (workers/llm callers) mine, still held.
 - **FIN-5** Merged 9adc59 ca47b0f7 (slice B finance ports) and 23ad8748 (slice D workers/llm/admission_adapter.py, pure async adapter with fake gateway, unwired). Merge check: 84 unit tests, ruff/mypy clean. Slice E (my caller edits in workers/llm/{client,store,budget,meter,embed}.py) waits for: production gateway (C0/R0/R1 SQL via 69a986's outer boundary), 0096 receipt/terminal-state SQL, token-cap writer guards. Not started.
 - **FIN-6** 0096_financial_terminal_resolution (down 0095) formally allocated to 9adc59 on plan 1c51add7 (six owner-only relations, RESOLVED retains claim identity, no deletion, complete invocation census under account UPDATE, bam_finance.apply_terminal_v1 with zero runtime grantees until the outer auth scope review). Merged plan + census ports (pure; 97 tests). No DDL yet.
+- **UP-1** Upstream 0084_sow_verification (DF-30 #1431; commits b384d046 + a77b2ace from upstream/1431-df30-sow-verification-backend, 14 files: sow_versions.verification JSONB, sow/staged/generate/versions/service, contract schemas) integrated WITHOUT renumbering or re-parenting: kept its published id and parent 0083; joined by merge revision 0095_merge_sow_verification (down = 0084_sow_verification + 0095_llm_admission_foundation, no DDL). Verified on owned PG: fresh upgrade + alembic check; database already at 0084_sow upgrades through our whole chain and the merge; database at 0095 applies 0084_sow then the merge; downgrade across the merge leaves both branch heads and re-upgrades. 71 SOW/contract/migration unit tests + 88 PG migration tests pass. 9adc59's 0096 must now use down_revision 0095_merge_sow_verification. Canonical main ef9769a3 vs origin/main da6a91c6 divergence is NOT reconciled here (no merge/push).
 
 ## Upstream note
 upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.
