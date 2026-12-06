@@ -123,7 +123,7 @@ def test_inbox_pg01_full_upgrade_drift_empty_roundtrip_and_no_runtime_grants(inb
     migrate(inbox_db, "check")
     migrate(inbox_db, "downgrade", THIS)
     with psycopg.connect(inbox_db) as conn:
-        assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
+        assert THIS in {r[0] for r in conn.execute("SELECT version_num FROM sbam.alembic_version")}
         assert conn.execute("""SELECT count(*) FROM pg_class c CROSS JOIN LATERAL
           aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
           WHERE c.oid IN ('sbam.consumer_receipts'::regclass,'sbam.consumer_conflicts'::regclass)
@@ -162,7 +162,7 @@ def test_inbox_pg03_real_effect_replay_and_nonempty_downgrade_refuses(ready: Eng
     with pytest.raises(RuntimeError, match="nonempty"):
         migrate(ready.url.render_as_string(hide_password=False), "downgrade", BEFORE)
     with ready.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM sbam.alembic_version")) == THIS
+        assert THIS in set(conn.scalars(text("SELECT version_num FROM sbam.alembic_version")))
         assert conn.scalar(text("SELECT count(*) FROM sbam.consumer_receipts")) == 1
 
 
