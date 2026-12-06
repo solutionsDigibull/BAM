@@ -14,6 +14,7 @@ import { landing } from "@/lib/landing";
 import { isAdmin, isFde, isUuid } from "@/lib/roles";
 import { getSession } from "@/lib/session";
 import { loginUrl } from "@/lib/login-routing";
+import { contextHint, cookieName } from "@/lib/tenant-workspace";
 
 // Where the browser uploads to in local development (the API returns the same URL, compose.yaml).
 const DEV_UPLOAD_URL = process.env.TUSD_PUBLIC_URL || "http://localhost:1080/files/";
@@ -26,11 +27,24 @@ export async function proxy(req: NextRequest) {
   return isPrivateResponse(req.nextUrl.pathname) ? privateResponse(res) : res;
 }
 
+/**
+ * Workspace selection is on when the deployment sets WORKSPACE_SELECTION=on (together with the API's
+ * context key). Then a signed-in user without a live, server-issued workspace context is sent to the
+ * picker; the cookie is only a UI hint here, the API verifies it on every request.
+ */
+function needsWorkspace(req: NextRequest): boolean {
+  if (process.env.WORKSPACE_SELECTION !== "on") return false;
+  const secure = (process.env.AUTH_URL ?? "").startsWith("https://");
+  const hint = contextHint(req.cookies.get(cookieName(secure))?.value);
+  return !hint || hint.expires * 1000 <= Date.now();
+}
+
 async function route(req: NextRequest, nonce: string, csp: string) {
   const { pathname } = req.nextUrl;
   if (!isProtectedPage(pathname)) return passThrough(req, nonce, csp);
   const portal = pathname.startsWith("/admin") ? "admin" : "fde";
   const session = await getSession();
+  if (session && needsWorkspace(req)) return NextResponse.redirect(new URL("/workspace", req.url));
   if (pathname === "/") {
     // Same landing choice as app/page.tsx, but as a real 307 before the streamed render starts.
     const home = !session
