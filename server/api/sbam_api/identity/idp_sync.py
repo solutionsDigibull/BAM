@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.core.auth import UserAdmin
 from sbam_api.core.conventions import ApiError
-from sbam_api.db.tenant_guc import platform_scope
+from sbam_api.db.platform_jobs import job_session, run_per_tenant
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.repository import clear_idp_sync, pending_idp_sync
 
@@ -27,9 +27,17 @@ RELAY_MIN_AGE = timedelta(seconds=60)  # younger ones are still being converged 
 RELAY_BATCH = 100
 
 
-def converge_user(sessions: sessionmaker[Session], users: UserAdmin, user_id: uuid.UUID) -> bool:
-    """Make Keycloak match the user's row. True when it does (or nothing was pending)."""
-    with sessions() as session, platform_scope(session, "idp sync converge"):
+def converge_user(
+    sessions: sessionmaker[Session],
+    users: UserAdmin,
+    user_id: uuid.UUID,
+    tenant_id: uuid.UUID | None = None,
+) -> bool:
+    """Make Keycloak match the user's row. True when it does (or nothing was pending).
+
+    `tenant_id` is the user's tenant, known to the caller; with fixed-LOGIN routing the row is read
+    and cleared through that tenant's own JOB principal."""
+    with job_session(sessions, "idp sync converge", tenant_id) as session:
         row = session.get(User, user_id)
         if row is None or row.idp_sync_pending_at is None:
             return True
@@ -51,7 +59,7 @@ def converge_user(sessions: sessionmaker[Session], users: UserAdmin, user_id: uu
     except ApiError:
         log.warning("keycloak sync pending", extra={"target": str(user_id)})
         return False
-    with sessions() as session, platform_scope(session, "idp sync clear mark"):
+    with job_session(sessions, "idp sync clear mark", tenant_id) as session:
         clear_idp_sync(session, user_id, stamp)
         session.commit()
     return True
@@ -62,7 +70,18 @@ def converge_pending(
 ) -> tuple[int, int]:
     """Converge the users whose mark is older than `RELAY_MIN_AGE`. Returns (done, failed). One
     failing user never stops the others; the next run tries again."""
-    with sessions() as session, platform_scope(session, "idp sync relay"):
+
+    def work(tenant: uuid.UUID | None, session: Session) -> tuple[int, int]:
         ids = pending_idp_sync(session, now - RELAY_MIN_AGE, RELAY_BATCH)
-    done = sum(converge_user(sessions, users, user_id) for user_id in ids)
-    return done, len(ids) - done
+        session.rollback()  # no connection or lock is held while Keycloak answers
+        done = sum(converge_user(sessions, users, user_id, tenant) for user_id in ids)
+        return done, len(ids) - done
+
+    # One restricted JOB session per bound tenant: the relay never needs a cross-tenant identity.
+    return run_per_tenant(
+        sessions,
+        "idp sync relay",
+        work,
+        lambda a, b: (a[0] + b[0], a[1] + b[1]),
+        (0, 0),
+    )

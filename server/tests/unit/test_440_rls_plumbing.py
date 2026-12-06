@@ -162,17 +162,22 @@ def test_440b_the_idp_relay_runs_in_a_platform_scope(monkeypatch: pytest.MonkeyP
         def __exit__(self, *a: object) -> None:
             return None
 
+        def rollback(self) -> None:
+            return None
+
     def fake_scope(session: Any, reason: str) -> Any:
         from contextlib import nullcontext
 
         reasons.append(reason)
         return nullcontext()
 
-    monkeypatch.setattr(idp_sync, "platform_scope", fake_scope)
+    from sbam_api.db import platform_jobs
+
+    monkeypatch.setattr(platform_jobs, "platform_scope", fake_scope)
     monkeypatch.setattr(
         idp_sync,
         "pending_idp_sync",
         lambda s, c, n: seen.append(True) or [],  # type: ignore[func-returns-value]
     )
     assert idp_sync.converge_pending(lambda: FakeSession(), None, datetime.now(UTC)) == (0, 0)  # type: ignore[arg-type]
-    assert reasons == ["idp sync relay"] and seen == [True]
+    assert reasons == ["idp sync relay"] and seen == [True]  # legacy mode: one explicit scope
