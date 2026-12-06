@@ -52,12 +52,15 @@ from sbam_api.core.settings import (
     load_settings,
 )
 from sbam_api.core.telemetry import configure_telemetry
+from sbam_api.core.workspace import NoWorkspaces, WorkspaceDirectory, WorkspaceSigner
+from sbam_api.db.platform_access import PlatformWorkspaces
 from sbam_api.db.session import app_sessions
 from sbam_api.identity.keycloak_admin import KeycloakOrgs, KeycloakUsers
 from sbam_api.identity.repositories.session_leases import SessionEnforcer
 from sbam_api.identity.revocation import SqlSessionRevocations
 from sbam_api.identity.service import SqlUserDirectory
 from sbam_api.identity.session_gate import SqlSessionGate
+from sbam_api.identity.workspace_directory import PlatformWorkspaceDirectory, SqlWorkspaceDirectory
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.registry.preflight import prerequisite_checks
 
@@ -126,6 +129,23 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     revocations: SessionRevocations = (
         NoRevocations() if enforcer else SqlSessionRevocations(lambda: app_sessions(app.state))
     )
+    workspaces: WorkspaceDirectory
+    if settings.workspace_config is not None:
+        workspaces = PlatformWorkspaceDirectory(
+            PlatformWorkspaces.from_config(settings.workspace_config)
+        )
+    elif settings.db_routing == "on":
+        workspaces = (
+            NoWorkspaces()
+        )  # routed and no reviewed interface configured: deny, no fallback
+    else:
+        workspaces = SqlWorkspaceDirectory(lambda: app_sessions(app.state))
+    key = settings.workspace_context_key
+    signer = (
+        WorkspaceSigner(key.get_secret_value().encode(), settings.workspace_context_seconds)
+        if key
+        else None
+    )
     return Auth(
         TokenVerifier(
             str(settings.keycloak_issuer),
@@ -142,6 +162,8 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         orgs=KeycloakOrgs(*kc) if kc else NoOrgs(),
         users=KeycloakUsers(*kc) if kc else NoUserAdmin(),
         state_cache=AuthStateCache(settings.auth_state_cache_seconds),
+        workspaces=workspaces,
+        workspace_signer=signer,
     )
 
 

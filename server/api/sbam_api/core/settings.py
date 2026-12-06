@@ -98,6 +98,13 @@ class Settings(BaseSettings):
     # Ordered authority locks around every tenant write (M5). `auto` = on when deployed or when
     # fixed-LOGIN routing is on; a write without an acquired authority is refused when armed.
     write_guard: Literal["auto", "on", "off"] = "auto"
+    # Workspace selection (one account, several tenants). The context key signs the server-issued
+    # workspace context; unset = the feature is off and only the single-tenant claim path exists.
+    workspace_context_key: SecretStr | None = None
+    workspace_context_seconds: int = Field(default=600, ge=30, le=3600)
+    workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN (0600)
+    # A switch INTO a privileged (admin) workspace needs an authentication this recent (seconds).
+    workspace_privileged_max_age: int = Field(default=900, ge=60, le=86400)
     # Authorized-client enforcement: a token whose `azp` is absent is refused when the client
     # allowlist is active. Only an explicit dev-environment opt-out disables it.
     keycloak_require_azp: bool = True

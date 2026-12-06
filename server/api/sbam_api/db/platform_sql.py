@@ -9,8 +9,14 @@ routines must see more than one tenant. Justification per privilege:
 * `audit_log(entity_type,entity_id,at)` SELECT + `audit_log` INSERT: the Keycloak event import
                                   de-duplicates against, and appends to, the audit trail (platform
                                   rows have a NULL tenant by design).
-* `users(keycloak_sub,tenant_id)` SELECT: an identity-provider event is attributed to the tenant of
-                                  the user it concerns.
+* `users(keycloak_sub,tenant_id,id,portal_roles,status,deleted_at)` SELECT and
+  `tenants(id,name,status)` SELECT: an identity-provider event is attributed to the tenant of the
+                                  user it concerns ONLY when the account has exactly one tenant
+                                  (`sole_tenant_of_sub`); and `workspaces_for_subject_v1` lists the
+                                  candidate memberships of ONE verified subject (<= 50 rows, active
+                                  tenants, undeleted ACTIVE/INVITED users; metadata only, never an
+                                  authorization decision: a selection is re-read under the tenant
+                                  principal's own barrier).
 
 Every routine: fixed `search_path`, schema-qualified objects, PUBLIC execute revoked, argument shape
 and size validated, bounded batch, returns only what the caller needs, no dynamic SQL, no relation
@@ -52,6 +58,29 @@ BEGIN
  RETURN newest;
 END $$;
 
+CREATE FUNCTION bam_platform.sole_tenant_of_sub(p_sub text)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,pg_temp AS $$
+ SELECT CASE WHEN count(DISTINCT u.tenant_id)=1 THEN min(u.tenant_id::text)::uuid END
+ FROM sbam.users u WHERE u.keycloak_sub=p_sub AND u.tenant_id IS NOT NULL
+$$;
+
+CREATE FUNCTION bam_platform.workspaces_for_subject_v1(p_sub text)
+RETURNS TABLE(tenant_id uuid, tenant_name text, user_id uuid, portal_roles text[], status text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF p_sub IS NULL OR length(p_sub) NOT BETWEEN 1 AND 64 THEN
+  RAISE EXCEPTION 'platform operation refused' USING ERRCODE='22023';
+ END IF;
+ RETURN QUERY
+  SELECT u.tenant_id, t.name::text, u.id, u.portal_roles::text[], u.status::text
+  FROM sbam.users u JOIN sbam.tenants t ON t.id=u.tenant_id
+  WHERE u.keycloak_sub=p_sub AND u.deleted_at IS NULL AND u.tenant_id IS NOT NULL
+    AND u.status IN ('ACTIVE','INVITED') AND t.status='ACTIVE'
+  ORDER BY t.name, u.tenant_id LIMIT 50;
+END $$;
+
 CREATE FUNCTION bam_platform.import_audit_events_v1(p_entity text,p_rows jsonb,p_summary jsonb)
 RETURNS SETOF text LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path=pg_catalog,pg_temp AS $$
@@ -78,10 +107,10 @@ BEGIN
   sub_about := nullif(item->>'about_sub','');
   sub_actor := nullif(item->>'actor_sub','');
   IF sub_about IS NOT NULL THEN
-   SELECT u.tenant_id INTO tenant FROM sbam.users u WHERE u.keycloak_sub=sub_about;
+   tenant := bam_platform.sole_tenant_of_sub(sub_about);
   END IF;
   IF tenant IS NULL AND sub_actor IS NOT NULL THEN
-   SELECT u.tenant_id INTO tenant FROM sbam.users u WHERE u.keycloak_sub=sub_actor;
+   tenant := bam_platform.sole_tenant_of_sub(sub_actor);
   END IF;
   INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,
    correlation_id,at)
@@ -100,9 +129,13 @@ BEGIN
 END $$;
 """
 
-_OWNERSHIP = tuple(
-    f"ALTER FUNCTION {signature} OWNER TO {OWNER}" for signature in SIGNATURES
-) + tuple(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC" for signature in SIGNATURES)
+WORKSPACE_SIGNATURES = ("bam_platform.workspaces_for_subject_v1(text)",)
+_INTERNAL = ("bam_platform.sole_tenant_of_sub(text)",)  # called only by the owner's routines
+_ALL = (*SIGNATURES, *WORKSPACE_SIGNATURES, *_INTERNAL)
+
+_OWNERSHIP = tuple(f"ALTER FUNCTION {signature} OWNER TO {OWNER}" for signature in _ALL) + tuple(
+    f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC" for signature in _ALL
+)
 
 
 def platform_ddl() -> tuple[str, ...]:
@@ -114,15 +147,18 @@ def platform_ddl() -> tuple[str, ...]:
         f"GRANT USAGE ON SCHEMA sbam TO {OWNER}",
         f"GRANT SELECT(id) ON sbam.upload_reservations TO {OWNER}",
         f"GRANT SELECT(entity_type,entity_id,at),INSERT ON sbam.audit_log TO {OWNER}",
-        f"GRANT SELECT(keycloak_sub,tenant_id) ON sbam.users TO {OWNER}",
+        f"GRANT SELECT(keycloak_sub,tenant_id,id,portal_roles,status,deleted_at) "
+        f"ON sbam.users TO {OWNER}",
+        f"GRANT SELECT(id,name,status) ON sbam.tenants TO {OWNER}",
         ROUTINES_SQL,
         *_OWNERSHIP,
     )
 
 
-def execute_grants(login: str) -> tuple[str, ...]:
-    """The exact reviewed caller allowlist for ONE dedicated platform-job LOGIN."""
+def execute_grants(login: str, signatures: tuple[str, ...] = SIGNATURES) -> tuple[str, ...]:
+    """The exact reviewed caller allowlist for ONE dedicated LOGIN: the platform-job LOGIN gets the
+    job routines, the workspace-resolution LOGIN gets `WORKSPACE_SIGNATURES` and nothing else."""
     return (
         f"GRANT USAGE ON SCHEMA bam_platform TO {login}",
-        *(f"GRANT EXECUTE ON FUNCTION {signature} TO {login}" for signature in SIGNATURES),
+        *(f"GRANT EXECUTE ON FUNCTION {signature} TO {login}" for signature in signatures),
     )

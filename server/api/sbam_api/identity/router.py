@@ -211,7 +211,11 @@ def _session_info(request: Request) -> SessionInfo:
 
 @router.get("/me")
 def me(user: Annotated[CurrentUser, Depends(authenticated)], session: Db) -> Me:
-    row = repository.user_by_sub(session, user.keycloak_sub) if user.tenant_id else None
+    row = (
+        repository.user_by_sub(session, user.keycloak_sub, user.tenant_id)
+        if user.tenant_id
+        else None
+    )
     tenant = session.get(Tenant, user.tenant_id) if user.tenant_id else None
     return Me(
         user=UserProfile.model_validate(row, from_attributes=True) if row else None,
@@ -219,3 +223,9 @@ def me(user: Annotated[CurrentUser, Depends(authenticated)], session: Db) -> Me:
         roles=sorted(user.roles & set(service.PORTAL_ROLES)),
         assigned_projects=sorted(user.assigned_project_ids),
     )
+
+
+# Workspace selection shares the identity prefix; included last so every route above is registered.
+from sbam_api.identity.workspace_router import router as _workspace_router  # noqa: E402
+
+router.include_router(_workspace_router)

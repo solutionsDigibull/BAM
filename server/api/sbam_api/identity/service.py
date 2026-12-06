@@ -406,7 +406,7 @@ class SqlUserDirectory:
                 raise tenant_mismatch()
             if tenant.status != TenantStatus.ACTIVE:
                 raise tenant_suspended()
-            row = repository.user_by_sub(session, user.keycloak_sub)
+            row = repository.user_by_sub(session, user.keycloak_sub, user.tenant_id)
             bindings = ProvisioningRepository(
                 session, user.context()
             ).invitation_creations_for_subject(user.keycloak_sub)
@@ -422,9 +422,12 @@ class SqlUserDirectory:
                 self._deny(user, "provisioning membership not active")
                 raise unauthenticated()
             created = False
+            if row is None and user.via_context:  # a selected workspace never creates membership
+                self._deny(user, "membership missing")
+                raise unauthenticated()
             if row is None:
                 created = self._insert(session, user)
-                row = repository.user_by_sub(session, user.keycloak_sub)
+                row = repository.user_by_sub(session, user.keycloak_sub, user.tenant_id)
             if row is None or row.tenant_id != tenant.id:  # never move a user between tenants
                 self._deny(user, "tenant mismatch")
                 raise tenant_mismatch()
