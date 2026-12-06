@@ -1,12 +1,15 @@
 """Positive settlement on owned canonical PG; synthetic verifier, never source finality proof."""
 
+import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import psycopg
 import pytest
+from psycopg import sql
 from sbam_api.accounting.expenses import ExpenseKind
 from sbam_api.accounting.ledger.models import ExpensePosting
 from sbam_api.accounting.repository import DispatchAuthorization, PriceCatalog
@@ -48,6 +51,7 @@ from sbam_api.projects.models import Project
 from sbam_contracts.budget import BudgetCaps
 from sbam_contracts.state_machines import ProjectPipelineState
 from sqlalchemy import Engine, create_engine, select, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from test_consumer_inbox_postgres import migrate
@@ -56,7 +60,52 @@ from test_financial_reservation_repository import BUDGET, HASH, seed_budget
 from test_metering_ingestion import A
 from test_metering_pricing import PRICE, WHEN
 
-pytest_plugins = ("test_consumer_inbox_postgres",)
+SOCKET = "/tmp/bam-terminal-9adc59-socket"  # noqa: S108 - unique owned fixture selector
+
+
+@pytest.fixture(scope="module")
+def settlement_template() -> Iterator[tuple[str, str]]:
+    dsn = os.environ.get("BAM_TERMINAL_TEST_DSN")
+    if dsn is None:
+        pytest.skip("explicit independently owned terminal PostgreSQL fixture required")
+    url = make_url(dsn)
+    if (
+        url.username != "harness_owner"
+        or url.database != "terminal_control"
+        or url.host is not None
+        or url.query != {"host": SOCKET}
+    ):
+        pytest.fail("only the independently owned terminal fixture is accepted")
+    name = "terminal_template_" + uuid.uuid4().hex
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        assert conn.execute("SELECT current_setting('bam.terminal_fixture',true)").fetchone() == (
+            "owned-9adc59",
+        )
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    try:
+        template = url.set(database=name).render_as_string(hide_password=False)
+        migrate(template, "upgrade", "head")
+        yield dsn, name
+    finally:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+@pytest.fixture
+def settlement_db(settlement_template: tuple[str, str]) -> Iterator[str]:
+    dsn, template = settlement_template
+    name = "terminal_case_" + uuid.uuid4().hex
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute(
+            sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                sql.Identifier(name), sql.Identifier(template)
+            )
+        )
+    try:
+        yield make_url(dsn).set(database=name).render_as_string(hide_password=False)
+    finally:
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
 def now() -> datetime:
@@ -86,10 +135,9 @@ def event(session: Session, attempt: AdmissionAttempt, prior: str | None) -> Non
 
 
 @pytest.fixture
-def settlement_engine(inbox_db: str) -> Iterator[Engine]:
-    migrate(inbox_db, "upgrade", "head")
+def settlement_engine(settlement_db: str) -> Iterator[Engine]:
     engine = create_engine(
-        inbox_db.replace("postgresql://", "postgresql+psycopg://", 1),
+        settlement_db.replace("postgresql://", "postgresql+psycopg://", 1),
         poolclass=NullPool,
         hide_parameters=True,
     )

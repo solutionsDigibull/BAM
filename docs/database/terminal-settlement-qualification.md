@@ -105,3 +105,14 @@ census on the SAME root before R1. Its names/signatures are not frozen. Database
 not invent that shared contract or call the protocol/fake gateway a production adapter.
 The positive inner-finance fixture remains independently useful and explicitly synthetic;
 it supplies no current actor/job authority, provider-finality verifier or activation proof.
+
+## Independent runtime selector
+
+The positive suite uses its OWN `BAM_TERMINAL_TEST_DSN`, control database
+`terminal_control`, marker `bam.terminal_fixture=owned-9adc59` and socket selector
+`/tmp/bam-terminal-9adc59-socket`. It rejects any other username/database/host/query/marker.
+It does not use the historical inbox alias that Claude currently points at its own fixture.
+Its template is a fresh canonical-head database, cloned per case; only UUID-named owned
+case/template databases are dropped. The external DBA runner uses its own labelled
+`bam-terminal-9adc59-owned` container. Neither shared socket alias nor peer services are
+removed or adopted. Envelope and explicit peer runtime release remain mandatory.
