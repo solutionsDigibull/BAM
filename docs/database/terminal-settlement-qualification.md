@@ -88,3 +88,20 @@ Claude owns existing workers/llm caller edits once these concrete ports are inte
 reviewed. The DB task owns this qualification and subsequent private finance integration;
 auth owns the purpose-specific outer authority. Remaining hosted recovery/scale/provider
 acceptance and live changes stay separately gated/local-only.
+
+## Auth-owner current interface disposition
+
+Auth-owner handoff41482 explicitly confirms settlement/job C0-R0 is NOT IMPLEMENTED:
+there is no production outer signature, owner/caller allowlist or trusted service evidence
+validator to consume. The current `bam_auth.assert_credential_v1`, `lock_identity_v1` and
+`admit_session_v1` bind HUMAN COMMAND and exact issuer/subject/family. They MUST NOT be
+reused by a JOB/settlement component or supplied a fabricated originating family. Likewise,
+`prepare_customer_session` goes R0 directly to R2+ and cannot be a finance R1 prelude.
+No new finance EXECUTE grant to `bam_auth_owner` is permitted by this disposition.
+
+The future outer service boundary must pin the component credential's purpose, current
+global-stop/enrollment eligibility, retained job/run/source/claim and complete evidence
+census on the SAME root before R1. Its names/signatures are not frozen. Database code must
+not invent that shared contract or call the protocol/fake gateway a production adapter.
+The positive inner-finance fixture remains independently useful and explicitly synthetic;
+it supplies no current actor/job authority, provider-finality verifier or activation proof.
