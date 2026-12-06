@@ -112,6 +112,9 @@ class SowVersion(Stateful, ProjectOwned, Base):
     schema_version: Mapped[str] = mapped_column(String(20), default="1.0")
     structured: Mapped[dict[str, Any] | None] = mapped_column(SowJson)  # SowDocument
     content_tiptap: Mapped[dict[str, Any] | None] = mapped_column(Json)  # E6.3 editor document
+    # DF-30: what the generation could not check (`SowVerification`); None when it checked all,
+    # for FDE-saved versions and for generations before this column
+    verification: Mapped[dict[str, Any] | None] = mapped_column(Json)
     sha256: Mapped[str | None] = mapped_column(String(64))  # of the canonical `structured` JSON
     error_reason: Mapped[str | None] = mapped_column(String(300))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

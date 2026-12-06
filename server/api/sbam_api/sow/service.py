@@ -39,6 +39,7 @@ class Generation:
     llm_call_id: uuid.UUID | None
     error_reason: str | None = None  # a code, never document text
     parent_version_id: uuid.UUID | None = None  # default: the version that was current
+    verification: dict[str, Any] | None = None  # DF-30: a `SowVerification` when partial
 
 
 def record_generation(
@@ -78,6 +79,7 @@ def record_generation(
         content_tiptap=None if structured is None else to_tiptap(structured),
         sha256=None if structured is None else canonical_sha256(structured),
         error_reason=gen.error_reason,
+        verification=gen.verification,
     )
     event = "generation_failed" if failed else "generated"
     apply_create(
