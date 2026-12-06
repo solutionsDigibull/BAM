@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { providerId, signIn, signOut as authSignOut, type Portal } from "@/auth";
 import { revokeApiSession } from "@/lib/api-logout";
+import { cookieName } from "@/lib/tenant-workspace";
 import { landing, safeCallback } from "@/lib/landing";
 import { loginUrl } from "@/lib/login-routing";
 import { MAX_LOGIN_HINT, loginHint } from "@/lib/login-hint";
@@ -75,7 +76,11 @@ export async function switchPortal(formData: FormData) {
 }
 
 export async function signOut() {
-  (await cookies()).delete(DEV_ROLES_COOKIE);
+  const jar = await cookies();
+  jar.delete(DEV_ROLES_COOKIE);
+  // The workspace context is bound to this session; drop it with the session (both cookie names).
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
   if (keycloakEnabled()) {
     let hint: Awaited<ReturnType<typeof logoutHint>> = {};
     try {

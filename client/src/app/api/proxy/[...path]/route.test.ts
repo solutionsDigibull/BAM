@@ -56,6 +56,25 @@ describe("API proxy (E1.14)", () => {
     expect(await res.text()).not.toContain("session-token");
   });
 
+  it("ws01 forwards the workspace context ONLY from the httpOnly cookie, never from a header", async () => {
+    await call(GET, "api/v1/me", {
+      headers: {
+        cookie: "bam-ws=signed.context",
+        "x-bam-workspace": "forged.value",
+        "x-bam-workspace-id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      },
+    });
+    const sent = new Headers(upstream.mock.calls[0]![1]?.headers);
+    expect(sent.get("x-bam-workspace")).toBe("signed.context"); // the cookie wins; the forged header is gone
+    expect(sent.get("x-bam-workspace-id")).toBe("0f8fad5b-d9cb-469f-a165-70867728950e");
+    expect(sent.get("cookie")).toBeNull();
+  });
+
+  it("ws02 sends no workspace context when there is no cookie, even if a header is supplied", async () => {
+    await call(GET, "api/v1/me", { headers: { "x-bam-workspace": "forged.value" } });
+    expect(new Headers(upstream.mock.calls[0]![1]?.headers).get("x-bam-workspace")).toBeNull();
+  });
+
   it("passes a download's file name and no-store through (masters export, E3.4)", async () => {
     upstream.mockResolvedValue(
       new Response("xlsx", {

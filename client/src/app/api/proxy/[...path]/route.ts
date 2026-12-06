@@ -9,6 +9,8 @@ import { auth } from "@/auth";
 
 import { privateResponse } from "@/lib/auth-browser-policy";
 import { upstreamPath } from "@/lib/proxy-path";
+import { sameOrigin } from "@/lib/same-origin";
+import { CONTEXT_HEADER, EXPECTED_HEADER, cookieName } from "@/lib/tenant-workspace";
 
 const API_URL = process.env.SBAM_API_URL ?? "http://localhost:8000";
 const FORWARD_REQUEST = [
@@ -17,6 +19,7 @@ const FORWARD_REQUEST = [
   "if-match",
   "idempotency-key",
   "x-correlation-id",
+  EXPECTED_HEADER, // the tenant this page believes it is in: a stale page is refused (409)
 ];
 const FORWARD_RESPONSE = [
   "cache-control", // no-store on downloads of tenant data (masters export)
@@ -34,19 +37,7 @@ const problem = (status: number, title: string, detail?: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
-function sameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  if (!origin || !host) return false;
-  try {
-    const incoming = new URL(origin);
-    if (process.env.AUTH_URL) return incoming.origin === new URL(process.env.AUTH_URL).origin;
-    // Local container development may expose a host differing from the bind address.
-    return incoming.host === host && incoming.protocol === req.nextUrl.protocol;
-  } catch {
-    return false; // "null" or malformed Origin
-  }
-}
+const isSecure = () => (process.env.AUTH_URL ?? "").startsWith("https://");
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
@@ -69,6 +60,11 @@ async function forward(req: NextRequest & { auth?: { accessToken?: string } | nu
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+
+  // The server-signed workspace context comes ONLY from the httpOnly cookie, never from a request
+  // header the page could set (the allowlist above drops any browser-supplied x-bam-workspace).
+  const context = req.cookies.get(cookieName(isSecure()))?.value;
+  if (context) headers.set(CONTEXT_HEADER, context);
 
   let upstream: Response;
   try {
