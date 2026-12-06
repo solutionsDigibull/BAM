@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from psycopg import sql
-from sbam_api.tenancy.exposure_specs import all_exposures
+from sbam_api.tenancy.exposure_specs import JOB_COLUMNS, all_exposures
 from sbam_api.tenancy.policy_catalog import barrier_targets
 from sbam_api.tenancy.principal_registry import register_principal
 from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpose
@@ -92,6 +92,18 @@ def grant_exposure(connection: Connection, binding: PrincipalBinding) -> int:
             .as_string()
         )
         count += 1
+    if binding.purpose is PrincipalPurpose.JOB:
+        for table, (privilege, columns) in JOB_COLUMNS.items():
+            connection.exec_driver_sql(
+                sql.SQL("GRANT {} ({}) ON TABLE {} TO {}")
+                .format(
+                    sql.SQL(privilege),
+                    sql.SQL(", ").join(sql.Identifier(c) for c in columns),
+                    sql.Identifier(SCHEMA, table),
+                    sql.Identifier(binding.login),
+                )
+                .as_string()
+            )
     if binding.purpose is PrincipalPurpose.COMMAND:
         # The ordered authority guard takes the tenant row FOR SHARE, which PostgreSQL gates on a
         # column UPDATE privilege. One harmless audit column only: the row stays unchangeable.
@@ -205,3 +217,31 @@ def exposure_summary() -> dict[str, int]:
             if exposure.for_purpose(purpose):
                 counts[purpose.value] += 1
     return counts
+
+
+def install_platform_interface(connection: Connection, *, job_login: str, password: str) -> None:
+    """Maintenance install of the reviewed platform SQL interface (`db/platform_sql.py`).
+
+    Creates the NOLOGIN routine owner (BYPASSRLS only so its definer routines can see all tenants;
+    it holds just the column privileges listed in `platform_sql`), the routines, and ONE dedicated
+    platform-job LOGIN (no BYPASSRLS, no table privileges) with EXECUTE on exactly those routines.
+    """
+    from sbam_api.db.platform_sql import OWNER, execute_grants, platform_ddl
+
+    connection.exec_driver_sql(
+        sql.SQL("CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS")
+        .format(sql.Identifier(OWNER))
+        .as_string()
+    )
+    connection.exec_driver_sql(
+        sql.SQL(
+            "CREATE ROLE {} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
+            "NOBYPASSRLS CONNECTION LIMIT 4 PASSWORD {}"
+        )
+        .format(sql.Identifier(job_login), sql.Literal(password))
+        .as_string()
+    )
+    for statement in platform_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for statement in execute_grants(job_login):
+        connection.exec_driver_sql(statement)

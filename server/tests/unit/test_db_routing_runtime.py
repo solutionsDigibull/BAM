@@ -69,8 +69,16 @@ def test_exposure_read_purpose_never_writes_and_jobs_never_write_authority() -> 
     for name, spec in all_exposures().items():
         allowed = {"SELECT", "INSERT"} if name in AUDIT_APPEND else {"SELECT"}
         assert set(spec.for_purpose(PrincipalPurpose.READ)) <= allowed, name
-    for name in ("users", "project_members", "invitations"):
+    for name in ("project_members", "invitations"):
         assert not exposure_for(name).for_purpose(PrincipalPurpose.JOB)
+    # users: SELECT only at table level; the sync relay's UPDATE is two named columns (JOB_COLUMNS).
+    assert exposure_for("users").for_purpose(PrincipalPurpose.JOB) == ("SELECT",)
+    from sbam_api.tenancy.exposure_specs import JOB_COLUMNS
+
+    assert JOB_COLUMNS["users"] == (
+        "UPDATE",
+        ("idp_sync_pending_at", "idp_synced_roles", "updated_at"),
+    )
 
 
 def _config(tmp_path: Path, mode: int = 0o600) -> Path:
