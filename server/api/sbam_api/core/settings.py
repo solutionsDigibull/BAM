@@ -105,6 +105,10 @@ class Settings(BaseSettings):
     workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN (0600)
     # A switch INTO a privileged (admin) workspace needs an authentication this recent (seconds).
     workspace_privileged_max_age: int = Field(default=900, ge=60, le=86400)
+    # Assurance to enter a privileged workspace. 0 = freshness ONLY (a recent auth_time proves
+    # recency, NOT MFA). 1 or 2 = the realm's signed `acr` must also reach that level (and be
+    # fresh); a realm that emits no `acr` then refuses every privileged switch (fail closed).
+    workspace_privileged_acr: int = Field(default=0, ge=0, le=2)
     # Authorized-client enforcement: a token whose `azp` is absent is refused when the client
     # allowlist is active. Only an explicit dev-environment opt-out disables it.
     keycloak_require_azp: bool = True
