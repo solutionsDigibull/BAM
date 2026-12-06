@@ -159,3 +159,25 @@ refused before any container/DDL because a newly observed peer `bam-ws-recheck` 
 was outside the prior overlap allowlist; owner handoff is pending. A prelaunch cwd mistake
 was corrected before the test edit; no service was changed. The earlier10-case actual
 PASS remains pinned to attempt03/source3b5fcb04 and is not replaced by collection alone.
+
+## Combined qualification completed
+
+After explicit peer release41517, the SAME frozen candidate at
+`b7ea70125b9cccc468ab69e9772ac3236b4d40fe` executed all17 PostgreSQL cases and passed35.87s
+with zero skips/errors/failures. This supersedes the combined-run pending status above;
+the previous10-case proof and failure logs remain historical, not additive totals.
+The seven reused structural cases and ten positive cases now share the corrected SQL,
+current0099-parent migration chain and independently owned fixture. Exact committed-source
+hashes match the tested files. No further code change was needed after this combined run.
+
+Evidence: DBA artifact `local-work/terminal-settlement-pg-evidence/attempt04` plus
+`COMBINED-FINAL.json` records XML, full logs, resource samples, launch and cleanup. Actual
+minimum available memory3787.8359375MiB, zero samples below3072MiB. The isolated container
+used384MiB memory=memoryswap,1CPU and networknone; container/fullID, volume, private socket,
+short selector and child process were verified removed. Peer paths stayed untouched.
+Runtime slot release was sent41519. This is not sustained capacity or real provider proof.
+
+The SQL integrity/settlement milestone is now locally qualified within this17-case scope.
+Production gateway, purpose-specific service/job C0-R0, financial role/enrollment/trusted
+provider evidence implementation, full make check and hosted recovery/activation remain
+open. No tenant EXECUTE grant or enabled caller was introduced by this qualification.
