@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-05",
+ "updated": "2026-12-07",
  "authoritative_branch": "claude/integration-local",
  "worktree": "/home/Fool/bam-work/integration",
  "base": {
   "checkpoint": "753b9446",
   "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
  },
- "migration_chain_head": "0096_remove_guc_rls_policy",
+ "migration_chain_head": "0099_derivative_lineage",
  "migration_chain": [
   "0083_project_member_scope",
   "0084_project_tenant_root",
@@ -22,7 +22,9 @@
   "0094_financial_reservations",
   "0095_llm_admission_foundation",
   "0095_merge_sow_verification",
-  "0096_remove_guc_rls_policy"
+  "0096_remove_guc_rls_policy",
+  "0097_workspace_memberships",
+  "0099_derivative_lineage"
  ],
  "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.",
  "decisions": [
@@ -159,13 +161,13 @@
   },
   "M7": {
    "title": "Private-object gateway + derived-data isolation",
-   "status": "runtime_exercised",
-   "notes": "links bound to issuing account+session, session required, client proxies attach token. NOT done: derived-data lineage/deletion generation, private-owner object checks"
+   "status": "partially_enforced",
+   "notes": "LLM derivatives: key binds tenant+project+visibility+owner (inflight inherits); llm_derivatives is project-owned with PROJECT/PRIVATE+owner constraint (0099); lineage table + per-source epoch; exact invalidation on document delete/restore/purge; publication fence with advisory locks (25-round two-connection PG race, no stale survivor). NOT DONE (docs/security/derived-data-inventory.md): embedding_cache, Cognee graph/vector stores, assistant threads, SOW/export artifacts, PRIVATE-owner callers (no worker call site sets visibility=PRIVATE)."
   },
   "M8": {
    "title": "Unified authentication UI",
-   "status": "runtime_exercised_partial",
-   "notes": "neutral /login + legacy redirects + auto workspace continue + server-authoritative session-expiry warning with explicit Continue (reads never extend), 1253 client tests. NOT done: multi-tenant workspace picker (needs backend: a token with >1 tenant claim currently resolves to NO tenant; server-side membership listing + switch endpoint required), real browser/Keycloak journeys, invitation/recovery journeys, a11y audit"
+   "status": "runtime_exercised",
+   "notes": "neutral /login, auto continue, session-expiry warning, AND tenant workspace selection (0 deny / 1 auto / N picker): BAM-authoritative memberships via reviewed routine workspaces_for_subject_v1 (NOLOGIN owner, own LOGIN, EXECUTE only that routine), server-signed context (sid+sub bound, httpOnly cookie via BFF, stale-workspace 409, tenant-keyed auth cache, privileged switch needs fresh auth_time, super-admin excluded). VERIFIED: 16 HTTP-level tests + 3 real-PG tests (restricted LOGIN) + 13 real-browser journeys (7 existing E2.5 + 6 workspace) on REAL Keycloak 26.8 / Auth.js / API / PostgreSQL / production Next standalone build. LIMITS: the browser stack ran with DB routing OFF (single owner login); ON mode is proven separately by PG suites, not through the browser. Not run: 300s silent refresh (e2_5_t07), Keycloak-down (e2_5_t08), invitation/approval/recovery/break-glass/logout-all/refresh-reuse journeys, restricted super-admin channel beyond login. No admin/ops flow creates a SECOND membership for an existing account (invitations skip existing accounts by design): owner 69a986."
   },
   "M9": {
    "title": "D08-D12",
@@ -256,6 +258,11 @@
    "commit": "integration 8341dd1a",
    "run": "client lint/format/typecheck/vitest/production build, Node 22",
    "result": "lint 0 errors (76 warnings), prettier clean, typecheck clean, 180 files/1253 tests passed, build ok in 19s; static JS 6.9 MB over 76 files (audit baseline 6.1 MB at 753b9446: +0.8 MB, not investigated)"
+  },
+  {
+   "commit": "integration a3ff7f33",
+   "run": "targeted current-tree (NOT the full regression; different commits from the earlier 14,582 / 1,253)",
+   "result": "tests/api 1775 passed (pre-0099); lineage+workspace+policy+catalog+guc+jobs targeted all passed; client vitest 1284 (+proxy tests) passed; real browser 13 passed (t07/t08 excluded); real PG: workspace 3, lineage 5, derivatives 8, jobs 9, routing-on 22"
   }
  ],
  "defects": {
@@ -285,7 +292,12 @@
   "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial",
   "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986",
   "pool-creator": "fixed; PG rerun done: pool PG 9 + ON API 13 pass",
-  "regression": "35600d0e failures diagnosed+fixed; 19ddacba full run clean"
+  "regression": "35600d0e failures diagnosed+fixed; 19ddacba full run clean",
+  "D-REALM-AUTHTIME": "fixed (critical: every customer request would 401 where session enforcement is on; realm dropped auth_time; found only with a REAL Keycloak; realm owner must confirm staging/prod renders)",
+  "D-FORBIDDEN-STATUS": "open (low: real Next runtime serves the forbidden rewrite with 200; unit test sees 403; no data exposed; pre-existing)",
+  "D-E2E-T04-STALE": "fixed (info: e2e t04 asserted pre-M8 refusal)",
+  "D-SOW-VERIFICATION-UNCLASSIFIED": "fixed (low: upstream sow_versions.verification undeclared JSON carrier)",
+  "D-EMBED-CACHE-TENANT-WIDE": "open (medium: embedding_cache tenant-wide, no lineage/fence; needs its own migration)"
  },
  "next": [
   "BLOCKED on 69a986: trusted proof ingress + same-root receipt composer + cross-principal operator/reset authority -> then ONE cutover change (current_user/logout/logout-all/enrollment) and retirement of 0092 user_sessions",
