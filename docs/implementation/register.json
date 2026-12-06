@@ -6,7 +6,7 @@
   "checkpoint": "753b9446",
   "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
  },
- "migration_chain_head": "0099_derivative_lineage",
+ "migration_chain_head": "0096_terminal_finance_resolution",
  "migration_chain": [
   "0083_project_member_scope",
   "0084_project_tenant_root",
@@ -24,9 +24,10 @@
   "0095_merge_sow_verification",
   "0096_remove_guc_rls_policy",
   "0097_workspace_memberships",
-  "0099_derivative_lineage"
+  "0099_derivative_lineage",
+  "0096_terminal_finance_resolution"
  ],
- "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.",
+ "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation. | 2026-12-07: verified analysis in docs/implementation/upstream-divergence.md (nothing merged; DB02 and email-header commits are patch-identical duplicates; 8 of 11 independent origin/main commits apply cleanly; DOMPurify fixed twice differently).",
  "decisions": [
   {
    "id": "OWN-1",
@@ -116,6 +117,14 @@
   {
    "id": "PLAT-1",
    "text": "Platform jobs decision implemented: tenant-local iteration (outbox, idp relay/converge/clear, llm sweep, derived sweep, upload reservations, rekey) + 3 reviewed SECURITY DEFINER routines (orphan discovery over ALL tenants' reservations; Keycloak import) owned by bam_platform_owner (NOLOGIN, BYPASSRLS justified per column privilege in db/platform_sql.py) executed by ONE platform-job LOGIN with no table privileges. Orphans are discovered globally and never deleted. 0096_remove_guc_rls_policy takes the single head; 9adc59 re-parents its terminal-finance migration onto it."
+  },
+  {
+   "id": "FIN-CARRY",
+   "text": "9adc59 (terminal-finance) work carried forward by the integration owner: 0096_terminal_finance_resolution re-parented onto 0099_derivative_lineage (id unchanged), trigger defect (TG_TABLE_NAME outbox + NEW.conflict_id on attempts) fixed by 9adc59 in 3b5fcb04 and verified with 10 positive + 7 structural = 17 combined real-PG cases. Finance is NOT production complete: no ProductionAdmissionGateway, zero runtime grants, no provider verifier / outer-settlement eligibility / exposure-release authorization; slice E callers deliberately NOT wired (no fake gateway)."
+  },
+  {
+   "id": "WS-ASSURANCE",
+   "text": "Workspace privileged switch: default policy is authentication FRESHNESS only (not MFA/assurance). workspace_privileged_acr (0/1/2) opts in to a signed-acr requirement that fails closed when the realm emits none. No acr is emitted today (ADR 0045)."
   }
  ],
  "statuses": [
@@ -297,7 +306,13 @@
   "D-FORBIDDEN-STATUS": "open (low: real Next runtime serves the forbidden rewrite with 200; unit test sees 403; no data exposed; pre-existing)",
   "D-E2E-T04-STALE": "fixed (info: e2e t04 asserted pre-M8 refusal)",
   "D-SOW-VERIFICATION-UNCLASSIFIED": "fixed (low: upstream sow_versions.verification undeclared JSON carrier)",
-  "D-EMBED-CACHE-TENANT-WIDE": "open (medium: embedding_cache tenant-wide, no lineage/fence; needs its own migration)"
+  "D-EMBED-CACHE-TENANT-WIDE": "open (medium: embedding_cache tenant-wide, no lineage/fence; needs its own migration)",
+  "D-WS-INVITED-TRUNCATION": "fixed (reviewer finding: INVITED was selectable, LIMIT 50 silently truncated; now ACTIVE only, >50 refused as deny)",
+  "D-TERMINAL-TRIGGER": "fixed by 9adc59 (guard_terminal_evidence evaluated a nonexistent NEW.conflict_id on financial_resolution_attempts; found only by running positive cases on real PG)",
+  "D-FIXTURE-SHADOWING": "fixed (module-level pytest fixtures named db collided across PG modules: renamed inbox_db / llm_pg)",
+  "D-CLEANUP-SETTINGS": "fixed (cleanup activity required WorkerSettings in the test seam; found by the full regression, tests/temporal)",
+  "D-RBAC-WORKSPACE": "fixed (two new workspace routes had no rbac_matrix entry; security suite caught it)",
+  "D-REALM-EXISTING": "open for realm owner (harden_realm.py --auth-time-only plan/apply exists locally; nothing applied to any live realm; staging/prod state unknown)"
  },
  "next": [
   "BLOCKED on 69a986: trusted proof ingress + same-root receipt composer + cross-principal operator/reset authority -> then ONE cutover change (current_user/logout/logout-all/enrollment) and retirement of 0092 user_sessions",

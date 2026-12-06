@@ -1,6 +1,6 @@
 # IMPLEMENTATION-REGISTER (generated from register.json — edit the JSON)
 
-Updated 2026-12-07 · branch `claude/integration-local` · head migration `0099_derivative_lineage`
+Updated 2026-12-07 · branch `claude/integration-local` · head migration `0096_terminal_finance_resolution`
 
 ## Decisions
 - **OWN-1** User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence.
@@ -25,9 +25,11 @@ Updated 2026-12-07 · branch `claude/integration-local` · head migration `0099_
 - **FIN-6** 0096_financial_terminal_resolution (down 0095) formally allocated to 9adc59 on plan 1c51add7 (six owner-only relations, RESOLVED retains claim identity, no deletion, complete invocation census under account UPDATE, bam_finance.apply_terminal_v1 with zero runtime grantees until the outer auth scope review). Merged plan + census ports (pure; 97 tests). No DDL yet.
 - **UP-1** Upstream 0084_sow_verification (DF-30 #1431; commits b384d046 + a77b2ace from upstream/1431-df30-sow-verification-backend, 14 files: sow_versions.verification JSONB, sow/staged/generate/versions/service, contract schemas) integrated WITHOUT renumbering or re-parenting: kept its published id and parent 0083; joined by merge revision 0095_merge_sow_verification (down = 0084_sow_verification + 0095_llm_admission_foundation, no DDL). Verified on owned PG: fresh upgrade + alembic check; database already at 0084_sow upgrades through our whole chain and the merge; database at 0095 applies 0084_sow then the merge; downgrade across the merge leaves both branch heads and re-upgrades. 71 SOW/contract/migration unit tests + 88 PG migration tests pass. 9adc59's 0096 must now use down_revision 0095_merge_sow_verification. Canonical main ef9769a3 vs origin/main da6a91c6 divergence is NOT reconciled here (no merge/push).
 - **PLAT-1** Platform jobs decision implemented: tenant-local iteration (outbox, idp relay/converge/clear, llm sweep, derived sweep, upload reservations, rekey) + 3 reviewed SECURITY DEFINER routines (orphan discovery over ALL tenants' reservations; Keycloak import) owned by bam_platform_owner (NOLOGIN, BYPASSRLS justified per column privilege in db/platform_sql.py) executed by ONE platform-job LOGIN with no table privileges. Orphans are discovered globally and never deleted. 0096_remove_guc_rls_policy takes the single head; 9adc59 re-parents its terminal-finance migration onto it.
+- **FIN-CARRY** 9adc59 (terminal-finance) work carried forward by the integration owner: 0096_terminal_finance_resolution re-parented onto 0099_derivative_lineage (id unchanged), trigger defect (TG_TABLE_NAME outbox + NEW.conflict_id on attempts) fixed by 9adc59 in 3b5fcb04 and verified with 10 positive + 7 structural = 17 combined real-PG cases. Finance is NOT production complete: no ProductionAdmissionGateway, zero runtime grants, no provider verifier / outer-settlement eligibility / exposure-release authorization; slice E callers deliberately NOT wired (no fake gateway).
+- **WS-ASSURANCE** Workspace privileged switch: default policy is authentication FRESHNESS only (not MFA/assurance). workspace_privileged_acr (0/1/2) opts in to a signed-acr requirement that fails closed when the realm emits none. No acr is emitted today (ADR 0045).
 
 ## Upstream note
-upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation.
+upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation. | 2026-12-07: verified analysis in docs/implementation/upstream-divergence.md (nothing merged; DB02 and email-header commits are patch-identical duplicates; 8 of 11 independent origin/main commits apply cleanly; DOMPurify fixed twice differently).
 
 ## Milestones
 | ID | Title | Status | Notes |
@@ -99,3 +101,9 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 - D-E2E-T04-STALE: fixed (info: e2e t04 asserted pre-M8 refusal)
 - D-SOW-VERIFICATION-UNCLASSIFIED: fixed (low: upstream sow_versions.verification undeclared JSON carrier)
 - D-EMBED-CACHE-TENANT-WIDE: open (medium: embedding_cache tenant-wide, no lineage/fence; needs its own migration)
+- D-WS-INVITED-TRUNCATION: fixed (reviewer finding: INVITED was selectable, LIMIT 50 silently truncated; now ACTIVE only, >50 refused as deny)
+- D-TERMINAL-TRIGGER: fixed by 9adc59 (guard_terminal_evidence evaluated a nonexistent NEW.conflict_id on financial_resolution_attempts; found only by running positive cases on real PG)
+- D-FIXTURE-SHADOWING: fixed (module-level pytest fixtures named db collided across PG modules: renamed inbox_db / llm_pg)
+- D-CLEANUP-SETTINGS: fixed (cleanup activity required WorkerSettings in the test seam; found by the full regression, tests/temporal)
+- D-RBAC-WORKSPACE: fixed (two new workspace routes had no rbac_matrix entry; security suite caught it)
+- D-REALM-EXISTING: open for realm owner (harden_realm.py --auth-time-only plan/apply exists locally; nothing applied to any live realm; staging/prod state unknown)
