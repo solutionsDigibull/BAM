@@ -2,13 +2,14 @@
 
 import os
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import psycopg
 import pytest
+import test_terminal_finance_postgres as structural
 from psycopg import sql
 from sbam_api.accounting.expenses import ExpenseKind
 from sbam_api.accounting.ledger.models import ExpensePosting
@@ -84,7 +85,7 @@ def settlement_template() -> Iterator[tuple[str, str]]:
         conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     try:
         template = url.set(database=name).render_as_string(hide_password=False)
-        migrate(template, "upgrade", "head")
+        migrate(template, "upgrade", "0092_user_sessions")
         yield dsn, name
     finally:
         with psycopg.connect(dsn, autocommit=True) as conn:
@@ -136,6 +137,7 @@ def event(session: Session, attempt: AdmissionAttempt, prior: str | None) -> Non
 
 @pytest.fixture
 def settlement_engine(settlement_db: str) -> Iterator[Engine]:
+    migrate(settlement_db, "upgrade", "head")
     engine = create_engine(
         settlement_db.replace("postgresql://", "postgresql+psycopg://", 1),
         poolclass=NullPool,
@@ -716,3 +718,30 @@ def test_terminal_settlement_pg08_latest_correction_not_sum_of_targets(
         assert s.scalar(
             text("SELECT actual_total FROM sbam.financial_terminal_resolutions")
         ) == Decimal("0.5")
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        structural.test_terminal_pg01_canonical_private_upgrade_drift_empty_roundtrip,
+        structural.test_terminal_pg02_busy_financial_parent_refuses_atomically,
+        structural.test_terminal_pg03_namespace_collision_is_not_adopted,
+        structural.test_terminal_pg04_unknown_default_acl_refuses_before_creation,
+        structural.test_terminal_pg05_parent_guard_drift_is_not_overwritten,
+        structural.test_terminal_pg06_restricted_actual_login_has_no_execute_or_raw_finance_dml,
+        structural.test_terminal_pg07_retained_enrollment_blocks_nonempty_downgrade,
+    ],
+    ids=[
+        "cycle-acl",
+        "busy",
+        "collision",
+        "default-acl",
+        "guard-drift",
+        "restricted-login",
+        "retention",
+    ],
+)
+def test_terminal_settlement_pg09_existing_structural_cases_same_owned_fixture(
+    settlement_db: str, case: Callable[[str], None]
+) -> None:
+    case(settlement_db)

@@ -146,3 +146,16 @@ This does NOT supply production admission/service/job authority, real provider f
 finance runtime roles. No worker caller is enabled, no runtime EXECUTE grant is added, no
 live DDL or remote action occurred. Full make check, actual provider/custody/hosted recovery,
 all-writer lock closure and purpose-specific outer boundary remain open requirements.
+
+## Combined same-source regression queue
+
+A follow-up parametrized wrapper reuses the seven existing structural migration/ACL case
+bodies against this leaf's independent terminal fixture, alongside the ten positive cases.
+Its template starts at0092; each positive case upgrades to current head, while structural
+cases perform their own exact upgrade/downgrade sequences. This avoids borrowing Claude's
+inbox socket or duplicating the structural test logic. Seventeen cases are collected and
+static-checked, NOT yet credited as a combined PG run. The initial follow-up launch was
+refused before any container/DDL because a newly observed peer `bam-ws-recheck` container
+was outside the prior overlap allowlist; owner handoff is pending. A prelaunch cwd mistake
+was corrected before the test edit; no service was changed. The earlier10-case actual
+PASS remains pinned to attempt03/source3b5fcb04 and is not replaced by collection alone.
