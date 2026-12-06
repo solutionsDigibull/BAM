@@ -236,6 +236,11 @@
    "commit": "9adc59 5c7d2f36 (merged here as ed38d8e5)",
    "run": "expense->inbox adapter: 71 unit/SQLite + 16 actual PG on 9adc59's fixture (author evidence)",
    "result": "87 passed, 0 skips/fail/errors; real ledger->retained source->inbox replay, corroborating raw + transport retry, correction, signed credit, rollback, callback-commit refusal. Owner-only/synthetic scope verifier; no financial runtime grants, provider truth, billing or wallet. My merge check: 40 unit passed, 16 PG skipped (not run by me)."
+  },
+  {
+   "commit": "integration 19ddacba (full server `pytest tests`, owned PG fixtures, Node 22)",
+   "run": "complete repository server suite incl. contracts, unit, api, temporal, security, integration",
+   "result": "14582 passed, 506 skipped, 1 xfailed, 0 failed, 0 errors (41 min). Skips = compose-stack/Keycloak/docker-needing tests and peer-owned inbox/financial/admission PG fixtures (BAM_INBOX_TEST_DSN) that I do not own. The earlier 35600d0e run failed with 13 failures/255 errors, all test/environment defects, fixed. Commits after 19ddacba (e194b13c: uninstalled auth SQL) have targeted checks only."
   }
  ],
  "defects": {
@@ -264,7 +269,8 @@
   "prepared-stmt": "fixed (prepare_threshold=None)",
   "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial",
   "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986",
-  "pool-creator": "fixed; PG rerun done: pool PG 9 + ON API 13 pass"
+  "pool-creator": "fixed; PG rerun done: pool PG 9 + ON API 13 pass",
+  "regression": "35600d0e failures diagnosed+fixed; 19ddacba full run clean"
  },
  "next": [
   "CUTOVER (one change): current_user -> ordinary unknown-session denial + active-callback enrollment via GuardedFirstEnrollment; reauth/step-up via GuardedReauthentication/GuardedStepUp/AuthenticationCommitOwner; logout/logout-all/MFA reset/deactivation/role writers into central epochs; remove user_sessions + SessionEnforcer; write_guard replaced by joined-command guards with C0/R0..R9 order; need joint review of lock order with 69a986",

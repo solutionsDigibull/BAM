@@ -60,6 +60,7 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | `integration (this merge)` | C0 credential PG 12 + receipt PG 3 on my owned fixture (container released) | 15 passed |
 | `integration be3b7ff1 (m2 9fd10f20)` | C0 receipt contract: 6 unit + 4 receipt PG + 12 C0 PG on my owned fixture | 22 passed = 6 unit + 16 actual PG (not 22 actual PG). 69a986 independently rechecked the delta with mock probes only (no PG rerun). |
 | `9adc59 5c7d2f36 (merged here as ed38d8e5)` | expense->inbox adapter: 71 unit/SQLite + 16 actual PG on 9adc59's fixture (author evidence) | 87 passed, 0 skips/fail/errors; real ledger->retained source->inbox replay, corroborating raw + transport retry, correction, signed credit, rollback, callback-commit refusal. Owner-only/synthetic scope verifier; no financial runtime grants, provider truth, billing or wallet. My merge check: 40 unit passed, 16 PG skipped (not run by me). |
+| `integration 19ddacba (full server `pytest tests`, owned PG fixtures, Node 22)` | complete repository server suite incl. contracts, unit, api, temporal, security, integration | 14582 passed, 506 skipped, 1 xfailed, 0 failed, 0 errors (41 min). Skips = compose-stack/Keycloak/docker-needing tests and peer-owned inbox/financial/admission PG fixtures (BAM_INBOX_TEST_DSN) that I do not own. The earlier 35600d0e run failed with 13 failures/255 errors, all test/environment defects, fixed. Commits after 19ddacba (e194b13c: uninstalled auth SQL) have targeted checks only. |
 
 ## Defects
 - A-01: fixed
@@ -88,3 +89,4 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 - G-1: open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial
 - G-2: open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986
 - pool-creator: fixed; PG rerun done: pool PG 9 + ON API 13 pass
+- regression: 35600d0e failures diagnosed+fixed; 19ddacba full run clean
