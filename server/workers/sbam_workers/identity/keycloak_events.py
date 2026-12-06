@@ -29,7 +29,6 @@ from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel
-    from sbam_api.db.tenant_guc import platform_scope
     from sbam_api.identity.keycloak_events import (
         KeycloakEvents,
         import_keycloak_events,
@@ -83,7 +82,7 @@ def import_events(as_of: datetime) -> ImportOutcome:
         finally:
             platform.close()
     else:
-        with mirror.sessions()() as session, platform_scope(session, "keycloak events import"):
+        with mirror.sessions()() as session:
             done = import_keycloak_events(session, feed, as_of, correlation)
     if done.failed_sources:
         raise ApplicationError(

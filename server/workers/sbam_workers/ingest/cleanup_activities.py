@@ -11,7 +11,6 @@ from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
-from sbam_api.db.tenant_guc import platform_scope
 from sbam_api.ingest.cleanup import cleanup_abandoned_uploads
 from sbam_api.ingest.rules import STAGING
 from sbam_contracts.documents import CleanupResult
@@ -91,7 +90,7 @@ def run_cleanup(as_of: datetime) -> CleanupResult:
     if settings.db_routing == "on":
         result = _cleanup_routed(settings, staging, as_of, correlation)
     else:
-        with mirror.sessions()() as session, platform_scope(session, "abandoned upload cleanup"):
+        with mirror.sessions()() as session:
             result = cleanup_abandoned_uploads(session, staging, as_of, correlation)
     log.info("abandoned uploads cleaned: %s", result.model_dump())
     return result

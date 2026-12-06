@@ -23,7 +23,6 @@ import anyio.to_thread
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from sbam_api.db.tenant_guc import bind_tenant
 from sbam_api.db.write_guard import WriteAuthority
 from sbam_api.db.write_guard import install as install_guard
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
@@ -59,7 +58,7 @@ class RequestSession:
             if self._session is None:
                 self._session = factory()
                 if self._tenant_id is not None:
-                    bind_tenant(self._session, self._tenant_id)
+                    self._session.info["tenant_id"] = self._tenant_id
                 if self.guard_enabled:
                     install_guard(self._session, lambda: self.authority, lambda: self.armed)
             return self._session
@@ -91,7 +90,7 @@ class RequestSession:
         with self._lock:
             self._tenant_id = tenant_id
             if self._session is not None:
-                bind_tenant(self._session, tenant_id)
+                self._session.info["tenant_id"] = tenant_id
 
     def close(self) -> None:
         with self._lock:

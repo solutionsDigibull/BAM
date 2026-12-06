@@ -6,8 +6,8 @@ ONE restricted JOB principal session per tenant. There is no cross-tenant
 database identity: a tenant's session can only ever see that tenant's rows (fixed-LOGIN barrier).
 
 * `routed`  : `for_each_tenant` yields `(tenant_id, session)` per bound tenant, closing each.
-* `legacy`  : (DB routing off: tests, development) one session in the old explicit
-              `platform_scope`, yielded once with `tenant_id=None`; behaviour is unchanged.
+* `legacy`  : (DB routing off: tests, development) one plain session, yielded once with
+              `tenant_id=None`; behaviour is unchanged.
 
 Jobs aggregate their per-tenant results and write their evidence rows per tenant (never a NULL
 tenant). A job that truly needs a global fact (the Keycloak event import) uses the reviewed platform
@@ -22,7 +22,6 @@ from contextlib import contextmanager
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.db.routing import RoutedSessions
-from sbam_api.db.tenant_guc import platform_scope
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
 
 log = logging.getLogger("sbam_api.platform_jobs")
@@ -39,7 +38,7 @@ def for_each_tenant(
             finally:
                 session.close()
         return
-    with sessions() as session, platform_scope(session, reason):
+    with sessions() as session:
         yield None, session
 
 
@@ -76,7 +75,7 @@ def job_session(
     """One session for tenant-local background work whose tenant is KNOWN to the caller.
 
     Routed: the tenant's own JOB principal (a missing tenant fails closed). Legacy: the old
-    explicit `platform_scope` session."""
+    plain session."""
     if isinstance(sessions, RoutedSessions):
         if tenant_id is None:
             raise PrincipalUnavailableError("background database access needs a tenant")
@@ -86,5 +85,5 @@ def job_session(
         finally:
             session.close()
         return
-    with sessions() as session, platform_scope(session, reason):
+    with sessions() as session:
         yield session
