@@ -32,11 +32,14 @@ pytestmark = pytest.mark.skipif(
 THIS = "0037_llm_derivatives"
 BEFORE = "0036_workflow_schemas"
 TENANT, OTHER = uuid.uuid4(), uuid.uuid4()
+PROJECT, PROJECT_OTHER = uuid.uuid4(), uuid.uuid4()
+PROJECT_OF = {TENANT: PROJECT, OTHER: PROJECT_OTHER}
 
 
 def values(key: str, output: dict[str, Any] | None = None, **over: Any) -> dict[str, Any]:
     return {
         "cache_key": key,
+        "project_id": PROJECT,
         "alias": "sbam-sow",
         "prompt_id": "smoke",
         "prompt_version": "1",
@@ -84,19 +87,43 @@ class Db:
 
 
 @pytest.fixture
-def db() -> Iterator[Db]:
+def old() -> Iterator[Db]:
     database = Db(DSN or "")
     database.migrate("upgrade", THIS)  # from nothing to this revision: its own parents included
     yield database
     database.close()
 
 
-def test_420_t09_the_migration_goes_down_and_up_again(db: Db) -> None:
-    assert db.has_table()
-    db.migrate("downgrade", BEFORE)
-    assert not db.has_table()
-    db.migrate("upgrade", THIS)
-    assert db.has_table()
+@pytest.fixture
+def db() -> Iterator[Db]:
+    """The current schema (project-owned answers) with one project per tenant."""
+    database = Db(DSN or "")
+    database.migrate("upgrade", "head")
+    with database.engine.begin() as conn:
+        for tenant, project in PROJECT_OF.items():
+            conn.execute(
+                text(
+                    "INSERT INTO sbam.tenants(id,name,status,row_version) VALUES(:t,:n,'ACTIVE',1)"
+                ),
+                {"t": tenant, "n": f"t-{tenant}"},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO sbam.projects(id,tenant_id,name,state,status,row_version,"
+                    "allow_restricted) VALUES(:p,:t,:n,'IDLE','ACTIVE',1,false)"
+                ),
+                {"p": project, "t": tenant, "n": str(project)},
+            )
+    yield database
+    database.close()
+
+
+def test_420_t09_the_migration_goes_down_and_up_again(old: Db) -> None:
+    assert old.has_table()
+    old.migrate("downgrade", BEFORE)
+    assert not old.has_table()
+    old.migrate("upgrade", THIS)
+    assert old.has_table()
 
 
 def test_420_t09_the_output_column_is_jsonb_and_round_trips_nested_json(db: Db) -> None:
@@ -168,7 +195,9 @@ def test_420_t10_the_key_is_unique_per_tenant_not_globally(db: Db) -> None:
     key = "c" * 64
     for tenant in (TENANT, OTHER):
         with db.sessions() as session:
-            assert LlmDerivativeRepository(session, TenantContext(tenant, None)).put(values(key))
+            assert LlmDerivativeRepository(session, TenantContext(tenant, None)).put(
+                values(key, project_id=PROJECT_OF[tenant])
+            )
             session.commit()
     with db.sessions() as session:
         assert len(list(session.scalars(select(LlmDerivative)))) == 2
@@ -204,6 +233,7 @@ def test_497_the_ttl_delete_runs_on_postgres_keeps_used_rows_and_honours_the_lim
             session.add(
                 LlmDerivative(
                     tenant_id=tenant,
+                    project_id=PROJECT_OF[tenant],
                     cache_key=name * 64,
                     alias="sbam-sow",
                     prompt_id="smoke",

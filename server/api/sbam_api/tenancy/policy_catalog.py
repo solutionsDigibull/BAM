@@ -206,8 +206,10 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     _p("audit_log", _A, redacted=True),
     # Rebuildable derivatives and caches; generation/model/source scoped service only.
     _p("embedding_cache", _DV, redacted=True),
-    _p("llm_derivatives", _DV, redacted=True),
+    _p("llm_derivatives", _DV, project=_PRJ, redacted=True),
     _p("llm_inflight", _DV, redacted=True),
+    _p("llm_derivative_sources", _DV, project=_PRJ, redacted=True),
+    _p("llm_source_epochs", _DV, project=_PRJ, redacted=True),
     # Platform catalogs: published safe fields only, written by a reviewed publisher.
     _p("filetype_row_versions", _PC, tenant=None),
     _p("runtime_registries", _PC, tenant=None),

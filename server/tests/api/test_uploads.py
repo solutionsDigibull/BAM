@@ -29,6 +29,7 @@ from sbam_api.ingest.models import (
     UploadReservation,
 )
 from sbam_api.ingest.rules import ALLOWED_EXTENSIONS
+from sbam_api.llm.models import LlmDerivative, LlmDerivativeSource, LlmSourceEpoch
 from sbam_api.temporal.models import TemporalRun
 from sbam_contracts.documents import MAX_ACTIVE_FILES, MAX_FILE_BYTES
 from sbam_contracts.state_machines import DocumentVersionState as S
@@ -50,7 +51,15 @@ class Harness(ProjectsHarness):
         state.settings.tusd_hook_secret = SecretStr(SECRET)
         state.temporal = self.temporal
         bind = self.sessions.kw["bind"]
-        for table in (Document, DocumentVersion, UploadReservation, TemporalRun):
+        for table in (
+            Document,
+            DocumentVersion,
+            UploadReservation,
+            TemporalRun,
+            LlmDerivative,
+            LlmDerivativeSource,
+            LlmSourceEpoch,
+        ):
             table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
         self.project = self.create("Quote Bot")["id"]
         self.members.assigned[FDE_A1] = {uuid.UUID(self.project)}

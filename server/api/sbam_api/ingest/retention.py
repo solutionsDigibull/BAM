@@ -242,6 +242,20 @@ def list_documents(
 # --- DELETE /projects/{id}/documents/{document_id} -----------------------------------------
 
 
+def _retire_derived(
+    session: Session, ctx: TenantContext, project_id: uuid.UUID, version_ids: Sequence[uuid.UUID]
+) -> None:
+    """A document was deleted, restored or purged: move the epochs of its versions and of the
+    project's documents as a whole, and delete exactly the model answers derived from them. In the
+    caller's transaction: either the document change and the answers go together or neither does."""
+    from sbam_api.llm.models import SOURCE_DOCUMENT_VERSION, SOURCE_PROJECT_DOCUMENTS
+    from sbam_api.llm.repository import LlmDerivativeRepository
+
+    repo = LlmDerivativeRepository(session, ctx)
+    repo.retire_sources(project_id, SOURCE_DOCUMENT_VERSION, [str(v) for v in version_ids])
+    repo.retire_sources(project_id, SOURCE_PROJECT_DOCUMENTS, [str(project_id)])
+
+
 def delete_document(
     session: Session,
     user: CurrentUser,
@@ -277,6 +291,7 @@ def delete_document(
     document.deleted_by = str(user.user_id)
     document.purge_after = now + RETENTION
     DocumentRepository(session, ctx).update(document, document.row_version)
+    _retire_derived(session, ctx, project_id, [v.id for v in versions])  # no answer outlives it
     context_changed = project.state in _APPROVED
     _audit(
         session,
@@ -369,6 +384,7 @@ def restore_document(
         {"title": document.title, "knowledge_outdated": True},
         correlation,
     )
+    _retire_derived(session, ctx, project_id, [v.id for v in versions])  # fence in-flight writers
     session.commit()
     restored = version_repo.of_documents([document.id])
     return to_out(document, restored[document.id])
@@ -520,6 +536,7 @@ def purge_document(
     for key in dict.fromkeys(keys):
         purge.storage.delete(key)
     purge.cleanup.remove_references(session, ctx, document.id)
+    _retire_derived(session, ctx, target.project_id, [v.id for v in pending])
 
     for version in pending:
         result = apply_transition(

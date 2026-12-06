@@ -260,6 +260,8 @@ def test_cat06_projects_have_a_project_gate_and_redaction_gated_relations() -> N
         "notification_outbox",
         "embedding_cache",
         "llm_derivatives",
+        "llm_derivative_sources",
+        "llm_source_epochs",
         "llm_inflight",
     }
     assert all(Gate.REDACTION_CONTRACT in CATALOG[n].gates for n in redacted)

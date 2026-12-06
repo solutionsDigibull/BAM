@@ -176,7 +176,8 @@ master_snapshots:entries,documents notification_outbox:payload project_connectio
 project_token_caps:raised_builds registered_workflows:tools,ui_bundle rule_settings:doc
 runtime_registry_packages:top_level_modules sandbox_runs:summary
 sow_impacts:report,affected_sub_skill_ids
-sow_versions:structured,content_tiptap sub_skill_edits:old,new sub_skill_manifests:manifest
+sow_versions:structured,content_tiptap,verification
+sub_skill_edits:old,new sub_skill_manifests:manifest
 sub_skills:isatvon,sow_refs,validation_errors tenant_licenses:rows tenant_srim_defaults:defaults
  tenant_system_settings:rows test_cases:input,initial_state,state_script,expected_output,assertions
  test_runs:results usage_conflicts:payload usage_observations:payload usage_price_versions:payload
