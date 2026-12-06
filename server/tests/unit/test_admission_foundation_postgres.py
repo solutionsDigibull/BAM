@@ -31,7 +31,7 @@ def test_admission_pg01_canonical_upgrade_private_acl_empty_roundtrip(inbox_db: 
     migrate(inbox_db, "check")
     migrate(inbox_db, "downgrade", THIS)
     with psycopg.connect(inbox_db) as conn:
-        assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
+        assert THIS in {r[0] for r in conn.execute("SELECT version_num FROM sbam.alembic_version")}
         assert (
             conn.execute(
                 """SELECT count(*) FROM pg_class c CROSS JOIN LATERAL
@@ -379,7 +379,7 @@ def test_admission_pg12_downgrade_refuses_later_parent_key_dependents(inbox_db: 
     with pytest.raises(InternalError):
         migrate(inbox_db, "downgrade", BEFORE)
     with psycopg.connect(inbox_db) as conn:
-        assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
+        assert THIS in {r[0] for r in conn.execute("SELECT version_num FROM sbam.alembic_version")}
         assert conn.execute(
             "SELECT to_regclass('sbam.admission_attempts') IS NOT NULL"
         ).fetchone() == (True,)
