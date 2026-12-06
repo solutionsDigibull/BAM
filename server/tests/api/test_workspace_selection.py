@@ -282,3 +282,15 @@ def test_ws_without_a_context_the_legacy_single_claim_path_is_unchanged(h: H) ->
     token = h.token(tenant_id=[str(TENANT_X)])
     assert h.get("/me", token).json()["tenant"]["id"] == str(TENANT_X)
     assert h.get("/me").json().get("tenant") in (None, {})  # two claims and no selection: no tenant
+
+
+def test_ws_an_assurance_policy_fails_closed_when_the_realm_gives_no_acr(h: H) -> None:
+    """Freshness is not assurance: with a required level, a fresh login without the signed `acr`
+    (this realm emits none, ADR 0045) cannot enter a privileged workspace, and one with it can."""
+    h.app.state.settings.workspace_privileged_acr = 2
+    no_acr = h.token(acr=None, auth_time=int(time.time()) - 5)
+    refused = h.select(TENANT_X, no_acr)
+    assert refused.status_code == 401 and "acr_values" in refused.headers["www-authenticate"]
+    assert h.select(TENANT_X, h.token(acr="1")).status_code == 401  # level 1 < required 2
+    assert h.select(TENANT_X, h.token(acr="2")).status_code == 200
+    assert h.select(TENANT_Y, no_acr).status_code == 200  # a non-privileged workspace is unaffected

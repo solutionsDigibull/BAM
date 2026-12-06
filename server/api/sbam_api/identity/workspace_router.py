@@ -20,6 +20,7 @@ from sbam_api.core.auth import (
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.request_session import bind_request_tenant
 from sbam_api.core.workspace import Workspace, decide
+from sbam_api.identity.assurance import require_assurance
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
 
@@ -126,7 +127,14 @@ def select_workspace(body: SelectBody, request: Request, user: Account) -> Selec
         raise not_found()
     if ROLE_ADMIN in roles:  # entering a privileged context needs a recent authentication
         settings = request.app.state.settings
-        _require_recent_authentication(user, settings.workspace_privileged_max_age)
+        if settings.workspace_privileged_acr:  # an approved assurance policy: acr AND freshness
+            require_assurance(
+                user,
+                minimum=settings.workspace_privileged_acr,
+                max_age=settings.workspace_privileged_max_age,
+            )
+        else:  # freshness only: NOT an assurance level (see settings.workspace_privileged_acr)
+            _require_recent_authentication(user, settings.workspace_privileged_max_age)
     chosen = CurrentUser(
         **{
             **user.__dict__,

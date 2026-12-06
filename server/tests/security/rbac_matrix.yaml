@@ -68,6 +68,37 @@ routes:
       fde_a_unassigned: "200"
       fde_b: "200"
 
+  # Tenant workspace selection (one account, several tenants). The RBAC world has no workspace context
+  # key, so the feature is NOT configured on this server: every ordinary account gets 404 (the same
+  # answer as no such route; BAM never offers a selection it cannot sign). The tenant-less platform
+  # channel (super-admin) never selects a customer workspace: 403 whatever the configuration.
+  # The configured behaviour (list, select, stale, step-up, no escalation) is in
+  # tests/api/test_workspace_selection.py and the real-browser journeys.
+  list_workspaces_api_v1_workspaces_get:
+    request: {method: GET, path: /api/v1/workspaces}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "403 WRONG_PORTAL"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
+
+  select_workspace_api_v1_workspaces_select_post:
+    request:
+      method: POST
+      path: /api/v1/workspaces/select
+      json: {tenant_id: "00000000-0000-4000-8000-000000000001"}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "403 WRONG_PORTAL"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
+
   # A signed-in user ends their own session (A-32): 204 for every role, the tenant-less super-admin
   # included. The route takes no id, so there is no foreign session to name, and no token is refused.
   logout_api_v1_auth_logout_post:
