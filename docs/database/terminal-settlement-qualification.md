@@ -1,0 +1,90 @@
+# Current-base terminal settlement qualification
+
+Local branch `codex/terminal-settlement-qualification-local`, based on exact integrated
+`5c6c72ef190e66ccccdf049446063bd9d852e3df`. The earlier DB branch is preserved. This leaf
+changes only this document and NEW `tests/unit/test_terminal_finance_settlement_postgres.py`.
+It does not re-parent the migration again or edit shared auth, workers, roles or the register.
+Claude retains the carried-forward0096/0099 integration and runtime qualification ownership.
+
+## Evidence and prepared cases
+
+The new fixture uses actual current-head migrations, real financial admission/claim and
+expense repositories, actual0095 invocation/attempt lifecycle events, retained audit,
+current verifier enrollment and the private resolution entry. Provider verification remains
+explicitly SYNTHETIC; no credential, real provider, customer data or server is accessed.
+
+Ten prepared PostgreSQL cases:
+
+1. Explicit VERIFIED_ZERO produces one RESOLVED claim, held decrement, audit and outbox;
+   exact replay never repeats the decrement or the event.
+2. Receipt/census without applying the financial effect cannot commit.
+3. Caller root rollback removes resolution/audit/outbox while preserving the prior claim.
+4. Omitting an unresolved sibling from a fresh target proof refuses release.
+5. A NULL validation-phase argument cannot skip guarded validation.
+6. Positive actual expense, credit and above-cap cost retain their exact values (three cases).
+7. A proof expiring in real server time refuses and preserves the claim/hold.
+8. A later correction settles its latest target; original and corrected targets are not summed.
+
+All ten are collected and static-checked; execution is pending an owned runtime slot.
+Do not infer PASS from collection, a synthetic verifier or existing structural migration tests.
+The existing current-base pure model/migration/port/adapter/exposure/ledger suite separately
+passed161 tests5.87s; these counts exclude the ten unexecuted PG cases. Ruff/Black/strict
+mypy pass on the new test. Full `make check` is NOT RUN. No production activation is implied.
+
+The earlier DB-owned structural run at exact6cbe19ff passed7actualPG13.53s on its original
+0095 parent. Its first run failed on double-applied check names and was corrected before
+attempt02; both logs/cleanup manifests are retained under the DBA artifact root at
+`local-work/terminal-finance-pg-evidence`. Claude independently carried/re-parented and
+qualified the migration on the newer chain; use that owner's evidence for the newer graph,
+not the old7-case source hash. Do not add overlapping counts together.
+
+Current leaf evidence: `local-work/terminal-settlement-current-base-evidence` under the DBA
+artifact directory contains exact-base static-suite XML/logs. The runtime slot request was
+sent to the current owner; no second fixture was launched while its PG/Keycloak containers
+were active. Do not borrow their socket or dispose of their services.
+
+## Exact slice-E interface and readiness
+
+`sbam_workers.llm.admission_adapter.AdmissionGateway[T]` is a PROTOCOL. No production
+implementation exists in this base. `WorkerAdmissionAdapter[T].execute(DispatchRequest,
+send_bifrost)` is the concrete coordinator, but injecting an in-memory gateway is not
+production readiness. Its asynchronous operations are:
+
+- `prepare(request) -> Preparation[T]`: bind the original invocation/backend/generation;
+  a retained result replay must be authorized now, not solely when it was first generated.
+- `admit(request) -> AdmissionReceipt`: COMMITTED only after complete bound, current caps,
+  financial and scoped quota holds, current authority, audit/outbox commit on one root.
+- `claim(request, admission) -> ClaimReceipt`: only this commit's fresh winner returns WON
+  with exact reservation UUID, original claim and bounded server-clock interval. REPLAY or
+  UNKNOWN never authorizes a second send. No request/claim receipt accepts mutable rebinding.
+- `publish(request, claim, completion) -> PublicationReceipt`: new joined current-authority
+  check and atomic business/evidence publication. Denial must still preserve incurred usage.
+- `uncertain(request, claim, fixed_reason)`: durable idempotent uncertainty recording; never
+  release/refund by lease expiry, finally cleanup or an old generation fallback.
+
+The worker receives no raw SQL Session, admin credential or generic COMMAND authority.
+A deployment-owned authenticated client must reach purpose-specific trusted server entries;
+those entries own the verified root and phased C0/R0 -> R1 account/mode/budget -> R2 tenant /
+R3 project -> current job grants -> source/claim/domain/audit locks. Broker/credential I/O
+and provider verification occur outside SQL locks. A prior ALLOW/cookie or model constructor
+cannot replace current authorization. Existing customer prepare ports immediately acquire
+R2+ and cannot be wrapped around a later R1 finance call.
+
+Three concrete dependencies are still absent, so slice E is NOT READY to enable:
+
+- Auth-owned purpose-specific retained-job/service C0/R0 entry and current global-stop,
+  retained grant/run/source/revocation/fence assertions. Do not fabricate a human issuer/
+  family for a worker. Existing `bam_auth_owner` does NOT authenticate settlement-service
+  eligibility and receives NO finance EXECUTE grant (auth disposition40506).
+- Database gateway/repository performing same-root current scoped quota admission and
+  unique backend/attempt arbitration. Current pure receipt values are not that implementation.
+- Real operator-enrolled provider evidence/bound/finality adapter, custody and private
+  financial execution role. The INVOKER owner-only terminal prototype has ZERO runtime
+  execution grantees; not even a tenant COMMAND login may call it. A NOLOGIN owner name
+  alone does not establish an authenticated caller boundary.
+
+No worker client fallback or new attempt should be added to disguise a missing dependency.
+Claude owns existing workers/llm caller edits once these concrete ports are integrated and
+reviewed. The DB task owns this qualification and subsequent private finance integration;
+auth owns the purpose-specific outer authority. Remaining hosted recovery/scale/provider
+acceptance and live changes stay separately gated/local-only.
