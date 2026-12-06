@@ -85,9 +85,11 @@ def _cleanup_routed(
 def run_cleanup(as_of: datetime) -> CleanupResult:
     """`as_of` is the workflow clock (workflow.now()), so a retry judges the same moment."""
     correlation = f"cleanup-{activity.info().workflow_run_id}"
-    settings = WorkerSettings()  # type: ignore[call-arg]
     staging = _staging()
-    if settings.db_routing == "on":
+    # `configure()` (tests, scripts) selects the plain session and needs no settings. In a worker
+    # the settings are REQUIRED: missing ones raise; there is no fallback to the legacy path.
+    settings = None if _staging_dir is not None else WorkerSettings()  # type: ignore[call-arg]
+    if settings is not None and settings.db_routing == "on":
         result = _cleanup_routed(settings, staging, as_of, correlation)
     else:
         with mirror.sessions()() as session:
