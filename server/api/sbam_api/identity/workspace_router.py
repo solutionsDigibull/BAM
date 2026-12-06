@@ -1,0 +1,134 @@
+"""Workspace API: list the account's eligible workspaces and select one (server-authorized)."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict
+from sbam_contracts.api import ErrorCode
+
+from sbam_api.core.auth import (
+    PORTAL_ROLE_SET,
+    ROLE_ADMIN,
+    Auth,
+    CurrentUser,
+    effective_roles,
+    verified_identity,
+    wrong_portal,
+)
+from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.core.request_session import bind_request_tenant
+from sbam_api.core.workspace import Workspace, decide
+from sbam_api.identity.assurance import require_assurance
+
+router = APIRouter(prefix="/workspaces", tags=["workspaces"])
+
+Account = Annotated[CurrentUser, Depends(verified_identity)]
+
+
+class WorkspaceOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tenant_id: uuid.UUID
+    name: str
+    roles: list[str]
+
+
+class WorkspaceList(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: str  # deny | auto | pick
+    workspaces: list[WorkspaceOut]
+
+
+class SelectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tenant_id: uuid.UUID
+
+
+class Selected(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    context: str
+    expires_in: int
+    tenant_id: uuid.UUID
+    name: str
+    roles: list[str]
+
+
+def _auth(request: Request) -> Auth:
+    auth: Auth = request.app.state.auth
+    return auth
+
+
+def _signer_or_404(auth: Auth):  # type: ignore[no-untyped-def]
+    if auth.workspace_signer is None:
+        raise not_found()  # the feature is not configured on this server
+    return auth.workspace_signer
+
+
+def _usable(workspace: Workspace, user: CurrentUser) -> frozenset[str]:
+    """The portal roles this ACCOUNT may use there: token roles that the tenant's own row grants."""
+    return effective_roles(user.roles, workspace.roles) & PORTAL_ROLE_SET
+
+
+@router.get("", response_model=WorkspaceList)
+def list_workspaces(request: Request, user: Account) -> WorkspaceList:
+    auth = _auth(request)
+    _signer_or_404(auth)
+    eligible = [w for w in auth.workspaces.memberships(user.keycloak_sub) if _usable(w, user)]
+    return WorkspaceList(
+        decision=decide(eligible),
+        workspaces=[
+            WorkspaceOut(tenant_id=w.tenant_id, name=w.tenant_name, roles=sorted(_usable(w, user)))
+            for w in eligible
+        ],
+    )
+
+
+@router.post("/select", response_model=Selected)
+def select_workspace(body: SelectBody, request: Request, user: Account) -> Selected:
+    auth = _auth(request)
+    signer = _signer_or_404(auth)
+    if user.session_id is None:
+        raise wrong_portal()
+    # the requested id only selects among BAM's own candidates; anything else is "not found"
+    target = next(
+        (
+            w
+            for w in auth.workspaces.memberships(user.keycloak_sub)
+            if w.tenant_id == body.tenant_id
+        ),
+        None,
+    )
+    if target is None:
+        raise not_found()
+    roles = _usable(target, user)
+    if not roles:
+        raise not_found()
+    if ROLE_ADMIN in roles:  # entering a privileged context needs a recent authentication
+        settings = request.app.state.settings
+        require_assurance(user, minimum=1, max_age=settings.workspace_privileged_max_age)
+    chosen = CurrentUser(
+        **{
+            **user.__dict__,
+            "tenant_id": target.tenant_id,
+            "user_id": target.user_id,
+            "via_context": True,
+        }
+    )
+    bind_request_tenant(target.tenant_id)  # the target's own principal does the validation
+    granted = auth.directory.sync(chosen)  # raises: tenant suspended, deactivated, no membership
+    if granted is not None and not (effective_roles(user.roles, granted) & PORTAL_ROLE_SET):
+        raise ApiError(403, ErrorCode.WRONG_PORTAL, "This account has no role in that workspace")
+    auth.sessions.admit(chosen, request)  # enrol the session in THIS tenant (limits, revocation)
+    context = signer.mint(
+        sid=user.session_id,
+        subject=user.keycloak_sub,
+        tenant_id=target.tenant_id,
+        user_id=target.user_id,
+    )
+    return Selected(
+        context=context,
+        expires_in=signer.ttl,
+        tenant_id=target.tenant_id,
+        name=target.tenant_name,
+        roles=sorted(roles),
+    )

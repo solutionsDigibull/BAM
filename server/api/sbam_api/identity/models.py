@@ -56,9 +56,12 @@ class User(TenantOwned, Base):
     __table_args__ = (
         status_check(UserStatus),
         UniqueConstraint("tenant_id", "id"),  # also the exact-scope key for tenant lineage
+        # An account (Keycloak subject) has at most one membership row per tenant (0097).
+        UniqueConstraint("tenant_id", "keycloak_sub", name="uq_users_tenant_keycloak_sub"),
+        Index("ix_users_keycloak_sub", "keycloak_sub"),
     )
 
-    keycloak_sub: Mapped[str] = mapped_column(String(64), unique=True)
+    keycloak_sub: Mapped[str] = mapped_column(String(64))
     email: Mapped[str | None] = mapped_column(String(254))
     display_name: Mapped[str | None] = mapped_column(String(255))
     portal_roles: Mapped[list[str]] = mapped_column(

@@ -29,6 +29,13 @@ from sbam_api.core.bulkhead import KEYCLOAK_JWKS, BulkheadFullError
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.request_session import arm_request_guard, bind_request_tenant
 from sbam_api.core.telemetry import set_request_context
+from sbam_api.core.workspace import (
+    CONTEXT_HEADER,
+    EXPECTED_HEADER,
+    NoWorkspaces,
+    WorkspaceDirectory,
+    WorkspaceSigner,
+)
 from sbam_api.db.repository import TenantContext
 from sbam_api.db.write_guard import WriteAuthority
 
@@ -128,6 +135,7 @@ class CurrentUser:
     acr: str | None = None  # signed authentication context; only known realm values are assurance
     auth_time: int | None = None  # active authentication time, independent of access-token `iat`
     email_verified: bool = False
+    via_context: bool = False  # tenant/user chosen by a server-signed workspace context
 
     def context(self, project_id: uuid.UUID | None = None) -> TenantContext:
         """For the tenant-scoped repository (#36). Only call on tenant routes."""
@@ -414,17 +422,73 @@ class Auth:
     state_cache: AuthStateCache = field(default_factory=lambda: AuthStateCache(0))  # off (A-12)
     revocations: SessionRevocations = field(default_factory=NoRevocations)
     sessions: SessionGate = field(default_factory=NoSessionGate)
+    workspaces: WorkspaceDirectory = field(default_factory=NoWorkspaces)
+    workspace_signer: WorkspaceSigner | None = None  # None: workspace selection is off
 
 
 # --- Dependencies ----------------------------------------------------------------------------
 
 
-def current_user(request: Request) -> CurrentUser:
+def _verified(request: Request) -> tuple[Auth, CurrentUser]:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise unauthenticated()
     auth: Auth = request.app.state.auth
-    user = auth.verifier.verify(token.strip())
+    return auth, auth.verifier.verify(token.strip())
+
+
+def verified_identity(request: Request) -> CurrentUser:
+    """A verified ACCOUNT with no tenant: the workspace list/select routes. The token's tenant claim
+    list is deliberately ignored (BAM's membership rows are the authority) and no workspace context
+    is applied; the platform channel (super-admin) never selects a customer workspace."""
+    _, user = _verified(request)
+    if ROLE_SUPER_ADMIN in user.roles:
+        raise wrong_portal()
+    limiter = getattr(request.app.state, "limiter", None)
+    if limiter is not None:
+        limiter.check(str(user.user_id), request.method, request.url.path, privileged=False)
+    return CurrentUser(**{**user.__dict__, "tenant_id": None})
+
+
+def _apply_workspace(request: Request, auth: Auth, user: CurrentUser) -> CurrentUser:
+    """Replace the token's tenant by the SERVER-SELECTED workspace, when one is presented.
+
+    The context proves only that this server once selected (tenant, membership row) for exactly this
+    session and subject; every later check (tenant active, membership active, roles granted in that
+    tenant, session lease) still runs on this request. Anything wrong is one 401: no oracle."""
+    presented = request.headers.get(CONTEXT_HEADER)
+    if presented is None:
+        return user
+    signer = auth.workspace_signer
+    if signer is None or ROLE_SUPER_ADMIN in user.roles:
+        raise unauthenticated()
+    claim = signer.verify(presented)
+    if (
+        claim is None
+        or user.session_id is None
+        or claim.sid != user.session_id
+        or claim.subject != user.keycloak_sub
+    ):
+        raise unauthenticated()
+    expected = request.headers.get(EXPECTED_HEADER)
+    if expected is not None and expected != str(claim.tenant_id):
+        # a request from a page that still shows another workspace: refuse, never reinterpret
+        raise ApiError(
+            409, ErrorCode.CONFLICT, "Workspace changed", detail="Reload the selected workspace."
+        )
+    return CurrentUser(
+        **{
+            **user.__dict__,
+            "tenant_id": claim.tenant_id,
+            "user_id": claim.user_id,
+            "via_context": True,
+        }
+    )
+
+
+def current_user(request: Request) -> CurrentUser:
+    auth, user = _verified(request)
+    user = _apply_workspace(request, auth, user)
     if user.tenant_id is not None:  # verified: before the revocation and membership lookups
         bind_request_tenant(user.tenant_id)
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
@@ -442,13 +506,13 @@ def current_user(request: Request) -> CurrentUser:
         )
     if user.tenant_id is not None:
         set_request_context(tenant_id=str(user.tenant_id))  # logs + span, only after verification
-        state = auth.state_cache.get(user.keycloak_sub, user.session_id)
+        state = auth.state_cache.get(user.keycloak_sub, user.session_id, user.tenant_id)
         if state is None:
             assigned = auth.memberships.assigned_projects(user.tenant_id, user.user_id)
             user = CurrentUser(**{**user.__dict__, "assigned_project_ids": assigned})
             granted = auth.directory.sync(user)  # raises for a deactivated user: never cached
             state = AuthState(assigned, granted)
-            auth.state_cache.put(user.keycloak_sub, user.session_id, state)
+            auth.state_cache.put(user.keycloak_sub, user.session_id, state, user.tenant_id)
         else:
             user = CurrentUser(
                 **{**user.__dict__, "assigned_project_ids": state.assigned_project_ids}
@@ -525,7 +589,7 @@ def internal() -> None:
 
 
 POLICIES: frozenset[Callable[..., Any]] = frozenset(
-    {admin, fde, super_admin, admin_or_fde, authenticated, internal}
+    {admin, fde, super_admin, admin_or_fde, authenticated, internal, verified_identity}
 )
 
 

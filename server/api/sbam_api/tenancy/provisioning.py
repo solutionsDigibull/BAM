@@ -219,7 +219,14 @@ def exposure_summary() -> dict[str, int]:
     return counts
 
 
-def install_platform_interface(connection: Connection, *, job_login: str, password: str) -> None:
+def install_platform_interface(
+    connection: Connection,
+    *,
+    job_login: str,
+    password: str,
+    workspace_login: str | None = None,
+    workspace_password: str | None = None,
+) -> None:
     """Maintenance install of the reviewed platform SQL interface (`db/platform_sql.py`).
 
     Creates the NOLOGIN routine owner (BYPASSRLS only so its definer routines can see all tenants;
@@ -245,3 +252,18 @@ def install_platform_interface(connection: Connection, *, job_login: str, passwo
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in execute_grants(job_login):
         connection.exec_driver_sql(statement)
+    if workspace_login is not None:
+        from sbam_api.db.platform_sql import WORKSPACE_SIGNATURES
+
+        if workspace_password is None or workspace_login == job_login:
+            raise ValueError("a distinct workspace login and password are required")
+        connection.exec_driver_sql(
+            sql.SQL(
+                "CREATE ROLE {} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
+                "NOBYPASSRLS CONNECTION LIMIT 8 PASSWORD {}"
+            )
+            .format(sql.Identifier(workspace_login), sql.Literal(workspace_password))
+            .as_string()
+        )
+        for statement in execute_grants(workspace_login, WORKSPACE_SIGNATURES):
+            connection.exec_driver_sql(statement)

@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from sqlalchemy import URL, Engine, text
 from sqlalchemy.pool import QueuePool
@@ -24,12 +24,12 @@ class PlatformUnavailableError(RuntimeError):
     """The platform interface could not be used; no detail (it could carry endpoint contents)."""
 
 
-class PlatformJobs:
+class _PlatformClient:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
     @classmethod
-    def from_config(cls, path: Path) -> "PlatformJobs":
+    def from_config(cls, path: Path) -> Self:
         try:
             if path.stat().st_mode & 0o077:
                 raise PlatformUnavailableError("platform configuration permissions unsafe")
@@ -66,6 +66,30 @@ class PlatformJobs:
         except Exception:
             raise PlatformUnavailableError("platform interface unavailable") from None
 
+    def close(self) -> None:
+        self._engine.dispose()
+
+
+class PlatformWorkspaces(_PlatformClient):
+    """The workspace-resolution LOGIN: EXECUTE on `workspaces_for_subject_v1` only."""
+
+    def workspaces_for_subject(self, subject: str) -> list[dict[str, Any]]:
+        rows = self._call(
+            "SELECT * FROM bam_platform.workspaces_for_subject_v1(:s)", {"s": subject}
+        )
+        return [
+            {
+                "tenant_id": r[0],
+                "tenant_name": r[1],
+                "user_id": r[2],
+                "portal_roles": list(r[3] or []),
+                "status": r[4],
+            }
+            for r in rows
+        ]
+
+
+class PlatformJobs(_PlatformClient):
     def known_upload_ids(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
         """Which of these upload ids have a reservation in ANY tenant (orphan discovery)."""
         wanted = sorted(set(ids), key=str)
@@ -102,6 +126,3 @@ class PlatformJobs:
             )
             written += [row[0] for row in result]
         return written
-
-    def close(self) -> None:
-        self._engine.dispose()
