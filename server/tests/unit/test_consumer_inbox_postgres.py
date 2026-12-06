@@ -45,7 +45,7 @@ def migrate(url: str, action: str, revision: str | None = None) -> None:
 
 
 @pytest.fixture(scope="module")
-def template() -> Iterator[tuple[str, str]]:
+def inbox_template() -> Iterator[tuple[str, str]]:
     dsn = os.environ.get("BAM_INBOX_TEST_DSN")
     if not dsn:
         pytest.skip("explicit owned inbox PostgreSQL fixture required")
@@ -73,8 +73,8 @@ def template() -> Iterator[tuple[str, str]]:
 
 
 @pytest.fixture
-def db(template: tuple[str, str]) -> Iterator[str]:
-    dsn, template_name = template
+def inbox_db(inbox_template: tuple[str, str]) -> Iterator[str]:
+    dsn, template_name = inbox_template
     name = "inbox_case_" + uuid.uuid4().hex
     with psycopg.connect(dsn, autocommit=True) as conn:
         conn.execute(
@@ -90,9 +90,9 @@ def db(template: tuple[str, str]) -> Iterator[str]:
 
 
 @pytest.fixture
-def ready(db: str) -> Iterator[Engine]:
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+def ready(inbox_db: str) -> Iterator[Engine]:
+    migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         conn.execute(
             "INSERT INTO sbam.tenants(id,name,status,row_version) "
             "VALUES(%s,'synthetic','ACTIVE',1)",
@@ -102,7 +102,7 @@ def ready(db: str) -> Iterator[Engine]:
             "CREATE TABLE sbam.inbox_probe(id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY)"
         )
     engine = create_engine(
-        db.replace("postgresql://", "postgresql+psycopg://", 1),
+        inbox_db.replace("postgresql://", "postgresql+psycopg://", 1),
         poolclass=NullPool,
         hide_parameters=True,
     )
@@ -117,21 +117,21 @@ def effect(session: Session) -> str:
     return EFFECT
 
 
-def test_inbox_pg01_full_upgrade_drift_empty_roundtrip_and_no_runtime_grants(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    migrate(db, "upgrade", "head")
-    migrate(db, "check")
-    migrate(db, "downgrade", THIS)
-    with psycopg.connect(db) as conn:
+def test_inbox_pg01_full_upgrade_drift_empty_roundtrip_and_no_runtime_grants(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "upgrade", "head")
+    migrate(inbox_db, "check")
+    migrate(inbox_db, "downgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
         assert conn.execute("""SELECT count(*) FROM pg_class c CROSS JOIN LATERAL
           aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
           WHERE c.oid IN ('sbam.consumer_receipts'::regclass,'sbam.consumer_conflicts'::regclass)
           AND a.grantee<>c.relowner""").fetchone() == (0,)
-    migrate(db, "downgrade", BEFORE)
-    migrate(db, "upgrade", THIS)
-    migrate(db, "upgrade", "head")
-    migrate(db, "check")
+    migrate(inbox_db, "downgrade", BEFORE)
+    migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "upgrade", "head")
+    migrate(inbox_db, "check")
 
 
 def test_inbox_pg02_pending_cannot_commit_and_no_effect_or_receipt_survives(ready: Engine) -> None:
@@ -227,25 +227,25 @@ def test_inbox_pg05_retained_identity_rejects_mutation(ready: Engine, statement:
         assert conn.scalar(text("SELECT count(*) FROM sbam.consumer_receipts")) == 1
 
 
-def test_inbox_pg06_explicit_default_grants_refused_before_table_creation(db: str) -> None:
-    with psycopg.connect(db) as conn:
+def test_inbox_pg06_explicit_default_grants_refused_before_table_creation(inbox_db: str) -> None:
+    with psycopg.connect(inbox_db) as conn:
         conn.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA sbam GRANT SELECT ON TABLES TO PUBLIC")
     with pytest.raises(RuntimeError, match="default privileges"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT to_regclass('sbam.consumer_receipts'),version_num FROM sbam.alembic_version"
         ).fetchone() == (None, BEFORE)
 
 
-def test_inbox_pg07_busy_parent_refuses_atomically(db: str) -> None:
+def test_inbox_pg07_busy_parent_refuses_atomically(inbox_db: str) -> None:
     from sqlalchemy.exc import OperationalError
 
-    with psycopg.connect(db) as blocker:
+    with psycopg.connect(inbox_db) as blocker:
         blocker.execute("LOCK TABLE sbam.tenants IN ROW EXCLUSIVE MODE")
         with pytest.raises(OperationalError, match="lock"):
-            migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+            migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT to_regclass('sbam.consumer_receipts'),version_num FROM sbam.alembic_version"
         ).fetchone() == (None, BEFORE)
