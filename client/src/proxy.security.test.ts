@@ -84,6 +84,12 @@ describe("tenant workspace selection gate (WORKSPACE_SELECTION=on)", () => {
     expect(ok.headers.get("x-middleware-next")).toBe("1");
   });
 
+  it("the internal super-admin channel is never sent to the customer workspace picker", async () => {
+    session.mockResolvedValue({ roles: ["super-admin"] });
+    const out = await proxy(new NextRequest("https://app.example/admin/projects"));
+    expect(out.headers.get("x-middleware-next")).toBe("1");
+  });
+
   it("without a session the login redirect still wins, and the gate is off by default", async () => {
     session.mockResolvedValue(null);
     const out = await proxy(new NextRequest("https://app.example/projects"));

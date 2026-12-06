@@ -44,7 +44,10 @@ async function route(req: NextRequest, nonce: string, csp: string) {
   if (!isProtectedPage(pathname)) return passThrough(req, nonce, csp);
   const portal = pathname.startsWith("/admin") ? "admin" : "fde";
   const session = await getSession();
-  if (session && needsWorkspace(req)) return NextResponse.redirect(new URL("/workspace", req.url));
+  // The internal super-admin channel never selects a customer workspace (it has its own, separate path).
+  if (session && !session.roles.includes("super-admin") && needsWorkspace(req)) {
+    return NextResponse.redirect(new URL("/workspace", req.url));
+  }
   if (pathname === "/") {
     // Same landing choice as app/page.tsx, but as a real 307 before the streamed render starts.
     const home = !session
