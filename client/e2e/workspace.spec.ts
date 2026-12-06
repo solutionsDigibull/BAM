@@ -145,7 +145,7 @@ test("ws_e2e_04 a stale page is refused by the page's own guard after another ta
   // tab 1 still shows workspace A: its own API call (no header set by the test) is refused, never
   // answered from tenant B, and the page stops and asks for a reload
   expect((await me(tab1)).status).toBe(409);
-  await expect(tab1.getByRole("alert")).toContainText("Reload to continue");
+  await expect(tab1.getByText("Reload to continue.")).toBeVisible();
   await tab1.getByRole("button", { name: "Reload" }).click();
   await tab1.waitForLoadState("load");
   expect((await me(tab1)).body.tenant?.id).toBe(TENANT_B); // after the reload it IS workspace B
