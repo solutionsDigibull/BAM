@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   clearTenantScopedBrowserState,
+  liveContextTenant,
   contextHint,
   cookieName,
   isTenantId,
@@ -37,6 +38,13 @@ describe("tenant workspace helpers", () => {
     `${"a".repeat(800)}.s`,
   ])("treats %j as no selection", (cookie) => {
     expect(contextHint(cookie as string | undefined)).toBeNull();
+  });
+
+  it("names the tenant only for an unexpired context", () => {
+    const cookie = `${b64({ tid: T, exp: 1000 })}.sig`;
+    expect(liveContextTenant(cookie, 999_000)).toBe(T);
+    expect(liveContextTenant(cookie, 1_000_000)).toBeNull();
+    expect(liveContextTenant(undefined)).toBeNull();
   });
 
   it("validates tenant ids", () => {

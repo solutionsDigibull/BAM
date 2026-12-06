@@ -43,6 +43,15 @@ export function contextHint(
   }
 }
 
+/** The tenant a LIVE (unexpired) context cookie names, else null. A UI hint only (see `contextHint`). */
+export function liveContextTenant(
+  cookie: string | undefined,
+  nowMs: number = Date.now(),
+): string | null {
+  const hint = contextHint(cookie);
+  return hint && hint.expires * 1000 > nowMs ? hint.tenantId : null;
+}
+
 /** Where to go after a selection: the portal landing for the roles usable in that workspace. */
 export function workspaceLanding(roles: readonly string[]): string {
   return roles.includes("sbam-admin") || roles.includes("super-admin")
