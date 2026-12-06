@@ -61,7 +61,10 @@ def test_catalog_pg02_retained_history_refuses_mutation(
     database: str, statement: str  # noqa: F811
 ) -> None:
     seeded(database)
-    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(database) as conn:
+    # Since 0094 a TRUNCATE of the referenced bindings table is refused by PostgreSQL itself
+    # (FeatureNotSupported: it is a foreign-key target); every other mutation hits the trigger.
+    refusals = (psycopg.errors.RaiseException, psycopg.errors.FeatureNotSupported)
+    with pytest.raises(refusals), psycopg.connect(database) as conn:
         conn.execute(statement)
 
 

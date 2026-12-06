@@ -25,10 +25,10 @@ NAMES = (
 )
 
 
-def test_admission_pg01_canonical_upgrade_private_acl_empty_roundtrip(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    migrate(db, "check")
-    with psycopg.connect(db) as conn:
+def test_admission_pg01_canonical_upgrade_private_acl_empty_roundtrip(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "check")
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
         assert (
             conn.execute(
@@ -40,44 +40,44 @@ def test_admission_pg01_canonical_upgrade_private_acl_empty_roundtrip(db: str) -
             ).fetchone()
             == (0,)
         )
-    migrate(db, "downgrade", BEFORE)
-    migrate(db, "upgrade", THIS)
-    migrate(db, "check")
+    migrate(inbox_db, "downgrade", BEFORE)
+    migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "check")
 
 
-def test_admission_pg02_parent_busy_refuses_without_partial_schema(db: str) -> None:
+def test_admission_pg02_parent_busy_refuses_without_partial_schema(inbox_db: str) -> None:
     from sqlalchemy.exc import OperationalError
 
-    migrate(db, "upgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+    migrate(inbox_db, "upgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         conn.execute("LOCK TABLE sbam.temporal_runs IN ROW EXCLUSIVE MODE")
         with pytest.raises(OperationalError, match="lock"):
-            migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+            migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT to_regclass('sbam.account_admission_modes'),version_num "
             "FROM sbam.alembic_version"
         ).fetchone() == (None, BEFORE)
 
 
-def test_admission_pg03_collision_is_not_adopted(db: str) -> None:
-    migrate(db, "upgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+def test_admission_pg03_collision_is_not_adopted(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         conn.execute("CREATE TABLE sbam.admission_attempts(id integer PRIMARY KEY)")
         conn.execute("INSERT INTO sbam.admission_attempts VALUES(17)")
     with pytest.raises(RuntimeError, match="collision"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT id FROM sbam.admission_attempts").fetchone() == (17,)
 
 
-def test_admission_pg04_unknown_default_grants_refused(db: str) -> None:
-    migrate(db, "upgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+def test_admission_pg04_unknown_default_grants_refused(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         conn.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA sbam GRANT SELECT ON TABLES TO PUBLIC")
     with pytest.raises(RuntimeError, match="default privileges"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT to_regclass('sbam.account_admission_modes'),version_num "
             "FROM sbam.alembic_version"
@@ -163,23 +163,26 @@ def stage(conn: psycopg.Connection[tuple[object, ...]], *, events: bool = True) 
         )
 
 
-def test_admission_pg05_complete_retained_history_and_nonempty_refusal(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+def test_admission_pg05_complete_retained_history_and_nonempty_refusal(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         stage(conn)
     with pytest.raises(RuntimeError, match="nonempty"):
-        migrate(db, "downgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+        migrate(inbox_db, "downgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT held,consumed FROM sbam.scoped_quota_reservations"
         ).fetchone() == (10, 0)
 
 
-def test_admission_pg06_projection_without_event_cannot_commit(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    with pytest.raises(psycopg.errors.RaiseException, match="event"), psycopg.connect(db) as conn:
+def test_admission_pg06_projection_without_event_cannot_commit(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    with (
+        pytest.raises(psycopg.errors.RaiseException, match="event"),
+        psycopg.connect(inbox_db) as conn,
+    ):
         stage(conn, events=False)
-    with psycopg.connect(db) as conn:
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT count(*) FROM sbam.admission_attempts").fetchone() == (0,)
 
 
@@ -195,17 +198,19 @@ def test_admission_pg06_projection_without_event_cannot_commit(db: str) -> None:
         "TRUNCATE sbam.admission_attempts CASCADE",
     ],
 )
-def test_admission_pg07_history_and_projection_mutation_refused(db: str, statement: str) -> None:
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+def test_admission_pg07_history_and_projection_mutation_refused(
+    inbox_db: str, statement: str
+) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         stage(conn)
-    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(db) as conn:
+    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(inbox_db) as conn:
         conn.execute(statement)
 
 
-def test_admission_pg08_same_tenant_wrong_project_parent_denied(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+def test_admission_pg08_same_tenant_wrong_project_parent_denied(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         stage(conn)
         other = uuid.uuid4()
         conn.execute(
@@ -213,7 +218,7 @@ def test_admission_pg08_same_tenant_wrong_project_parent_denied(db: str) -> None
             "VALUES(%s,%s,'other',%s,'ACTIVE',1)",
             (other, T, next(iter(ProjectPipelineState)).value),
         )
-    with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(db) as conn:
+    with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(inbox_db) as conn:
         conn.execute(
             "INSERT INTO sbam.admission_attempts(id,tenant_id,project_id,row_version,invocation_id,"
             "ordinal,policy_snapshot_id,request_sha256,authority_ref_sha256,original_fence_sha256,"
@@ -263,10 +268,10 @@ def quota_event(
     )
 
 
-def test_admission_pg09_claim_and_unknown_retain_original_exposure(db: str) -> None:
-    migrate(db, "upgrade", THIS)
+def test_admission_pg09_claim_and_unknown_retain_original_exposure(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", THIS)
     claim = uuid.uuid4()
-    with psycopg.connect(db) as conn:
+    with psycopg.connect(inbox_db) as conn:
         stage(conn)
         conn.execute(
             "UPDATE sbam.admission_attempts SET state='ADMITTED',transition_version=2,"
@@ -286,19 +291,19 @@ def test_admission_pg09_claim_and_unknown_retain_original_exposure(db: str) -> N
             (claim,),
         )
         quota_event(conn, 2, "HELD", "CLAIMED", "REPORTED")
-    with psycopg.connect(db) as conn:
+    with psycopg.connect(inbox_db) as conn:
         conn.execute("UPDATE sbam.admission_attempts SET state='UNCERTAIN',transition_version=4")
         attempt_event(conn, 4, "CLAIMED", "UNCERTAIN")
         conn.execute(
             "UPDATE sbam.scoped_quota_reservations SET state='UNCERTAIN',transition_version=3"
         )
         quota_event(conn, 3, "CLAIMED", "UNCERTAIN", "UNKNOWN")
-    with psycopg.connect(db) as conn:
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT claim_id FROM sbam.admission_attempts").fetchone() == (claim,)
         assert conn.execute(
             "SELECT held,consumed FROM sbam.scoped_quota_reservations"
         ).fetchone() == (10, 0)
-    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(db) as conn:
+    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(inbox_db) as conn:
         conn.execute(
             "UPDATE sbam.admission_attempts SET state='OBSERVED',transition_version=5,"
             "claim_id=%s,observed_at=%s",
@@ -306,9 +311,11 @@ def test_admission_pg09_claim_and_unknown_retain_original_exposure(db: str) -> N
         )
 
 
-def test_admission_pg10_generation_can_advance_but_old_invocation_cannot_retry(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+def test_admission_pg10_generation_can_advance_but_old_invocation_cannot_retry(
+    inbox_db: str,
+) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         stage(conn)
         audit = uuid.uuid4()
         conn.execute(
@@ -317,13 +324,16 @@ def test_admission_pg10_generation_can_advance_but_old_invocation_cannot_retry(d
             (audit, str(ACCOUNT)),
         )
         conn.execute("UPDATE sbam.account_admission_modes SET generation=2,audit_id=%s", (audit,))
-    with pytest.raises(psycopg.errors.RaiseException, match="stale"), psycopg.connect(db) as conn:
+    with (
+        pytest.raises(psycopg.errors.RaiseException, match="stale"),
+        psycopg.connect(inbox_db) as conn,
+    ):
         conn.execute(
             "UPDATE sbam.admission_attempts SET state='ADMITTED',transition_version=2,"
             "admitted_at=%s",
             (NOW,),
         )
-    with psycopg.connect(db) as conn:
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT mode_generation FROM sbam.admission_invocations"
         ).fetchone() == (1,)
@@ -343,28 +353,28 @@ def test_admission_pg10_generation_can_advance_but_old_invocation_cannot_retry(d
     ],
 )
 def test_admission_pg11_nonfinite_quantity_or_missing_clock_refused(
-    db: str, statement: str
+    inbox_db: str, statement: str
 ) -> None:
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+    migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         stage(conn)
-    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(db) as conn:
+    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(inbox_db) as conn:
         conn.execute(statement)
 
 
-def test_admission_pg12_downgrade_refuses_later_parent_key_dependents(db: str) -> None:
+def test_admission_pg12_downgrade_refuses_later_parent_key_dependents(inbox_db: str) -> None:
     from sqlalchemy.exc import InternalError
 
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+    migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         conn.execute(
             "CREATE TABLE sbam.future_execution_probe(tenant_id uuid,project_id uuid,id uuid,"
             "FOREIGN KEY(tenant_id,project_id,id) REFERENCES "
             "sbam.temporal_runs(tenant_id,project_id,id))"
         )
     with pytest.raises(InternalError):
-        migrate(db, "downgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+        migrate(inbox_db, "downgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
         assert conn.execute(
             "SELECT to_regclass('sbam.admission_attempts') IS NOT NULL"

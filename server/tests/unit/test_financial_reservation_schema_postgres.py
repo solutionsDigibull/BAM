@@ -11,8 +11,8 @@ BEFORE, THIS = "0093_accounting_inbox", "0094_financial_reservations"
 ACCOUNT, BUDGET = uuid.UUID(int=711), uuid.UUID(int=712)
 
 
-def seed(db: str) -> None:
-    with psycopg.connect(db) as conn:
+def seed(inbox_db: str) -> None:
+    with psycopg.connect(inbox_db) as conn:
         conn.execute(
             """INSERT INTO sbam.financial_accounts(id,provider,external_account_ref,
           verification_sha256) VALUES(%s,'synthetic','synthetic-account',%s)""",
@@ -25,31 +25,33 @@ def seed(db: str) -> None:
         )
 
 
-def test_financial_schema_pg01_canonical_upgrade_drift_private_acl_empty_roundtrip(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    migrate(db, "upgrade", "head")
-    migrate(db, "check")
-    migrate(db, "downgrade", THIS)
-    with psycopg.connect(db) as conn:
+def test_financial_schema_pg01_canonical_upgrade_drift_private_acl_empty_roundtrip(
+    inbox_db: str,
+) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "upgrade", "head")
+    migrate(inbox_db, "check")
+    migrate(inbox_db, "downgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
         assert conn.execute("""SELECT count(*) FROM pg_class c CROSS JOIN LATERAL
           aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
           WHERE c.relnamespace='sbam'::regnamespace AND c.relname IN
           ('financial_budgets','financial_reservations','financial_budget_events')
           AND a.grantee<>c.relowner""").fetchone() == (0,)
-    migrate(db, "downgrade", BEFORE)
-    migrate(db, "upgrade", THIS)
-    migrate(db, "upgrade", "head")
-    migrate(db, "check")
-    migrate(db, "downgrade", THIS)
+    migrate(inbox_db, "downgrade", BEFORE)
+    migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "upgrade", "head")
+    migrate(inbox_db, "check")
+    migrate(inbox_db, "downgrade", THIS)
 
 
-def test_financial_schema_pg02_nonempty_guard_retained_without_loss(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    seed(db)
+def test_financial_schema_pg02_nonempty_guard_retained_without_loss(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", THIS)
+    seed(inbox_db)
     with pytest.raises(RuntimeError, match="nonempty"):
-        migrate(db, "downgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+        migrate(inbox_db, "downgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT id,revision,cap FROM sbam.financial_budgets").fetchone() == (
             BUDGET,
             1,
@@ -69,50 +71,50 @@ def test_financial_schema_pg02_nonempty_guard_retained_without_loss(db: str) -> 
     ],
 )
 def test_financial_schema_pg03_projection_or_policy_cannot_change_without_evidence(
-    db: str, statement: str
+    inbox_db: str, statement: str
 ) -> None:
-    migrate(db, "upgrade", THIS)
-    seed(db)
-    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(db) as conn:
+    migrate(inbox_db, "upgrade", THIS)
+    seed(inbox_db)
+    with pytest.raises(psycopg.errors.RaiseException), psycopg.connect(inbox_db) as conn:
         conn.execute(statement)
-    with psycopg.connect(db) as conn:
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT revision,net_expense,held,cap FROM sbam.financial_budgets"
         ).fetchone() == (1, 0, 0, 10)
 
 
-def test_financial_schema_pg04_busy_financial_parent_refuses_atomically(db: str) -> None:
+def test_financial_schema_pg04_busy_financial_parent_refuses_atomically(inbox_db: str) -> None:
     from sqlalchemy.exc import OperationalError
 
-    migrate(db, "upgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+    migrate(inbox_db, "upgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         conn.execute("LOCK TABLE sbam.financial_accounts IN ROW EXCLUSIVE MODE")
         with pytest.raises(OperationalError, match="lock"):
-            migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+            migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT to_regclass('sbam.financial_budgets'),version_num FROM sbam.alembic_version"
         ).fetchone() == (None, BEFORE)
 
 
-def test_financial_schema_pg05_unknown_default_grant_refuses_before_creating(db: str) -> None:
-    migrate(db, "upgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+def test_financial_schema_pg05_unknown_default_grant_refuses_before_creating(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         conn.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA sbam GRANT SELECT ON TABLES TO PUBLIC")
     with pytest.raises(RuntimeError, match="default privileges"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute(
             "SELECT to_regclass('sbam.financial_budgets'),version_num FROM sbam.alembic_version"
         ).fetchone() == (None, BEFORE)
 
 
-def test_financial_schema_pg06_collision_is_not_adopted(db: str) -> None:
-    migrate(db, "upgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+def test_financial_schema_pg06_collision_is_not_adopted(inbox_db: str) -> None:
+    migrate(inbox_db, "upgrade", BEFORE)
+    with psycopg.connect(inbox_db) as conn:
         conn.execute("CREATE TABLE sbam.financial_reservations(id integer PRIMARY KEY)")
         conn.execute("INSERT INTO sbam.financial_reservations VALUES(37)")
     with pytest.raises(RuntimeError, match="collision"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(inbox_db, "upgrade", THIS)
+    with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT id FROM sbam.financial_reservations").fetchone() == (37,)
