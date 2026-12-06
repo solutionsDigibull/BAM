@@ -514,10 +514,10 @@ def test_terminal_settlement_pg01_explicit_zero_has_one_resolved_claim_audit_out
 def test_terminal_settlement_pg02_receipt_without_effect_cannot_commit(
     settlement_engine: Engine,
 ) -> None:
-    from sqlalchemy.exc import InternalError
+    from sqlalchemy.exc import DBAPIError
 
     request, hold = prepare_claim(settlement_engine)
-    with pytest.raises(InternalError), Session(settlement_engine) as s, s.begin():
+    with pytest.raises(DBAPIError), Session(settlement_engine) as s, s.begin():
         stage_resolution(s, request, hold)
     with Session(settlement_engine) as s:
         assert s.scalar(select(FinancialReservation.state)) == "CLAIMED"
@@ -581,11 +581,11 @@ def unknown_sibling(engine: Engine, request: DispatchRequest) -> None:
 def test_terminal_settlement_pg04_omitted_unresolved_sibling_never_releases(
     settlement_engine: Engine,
 ) -> None:
-    from sqlalchemy.exc import InternalError
+    from sqlalchemy.exc import DBAPIError
 
     request, hold = prepare_claim(settlement_engine)
     unknown_sibling(settlement_engine, request)
-    with pytest.raises(InternalError, match="census"), Session(settlement_engine) as s, s.begin():
+    with pytest.raises(DBAPIError, match="census"), Session(settlement_engine) as s, s.begin():
         resolution = stage_resolution(s, request, hold)
         s.execute(text("SELECT bam_finance.apply_terminal_v1(:id)"), {"id": resolution})
     with Session(settlement_engine) as s:
@@ -597,11 +597,11 @@ def test_terminal_settlement_pg04_omitted_unresolved_sibling_never_releases(
 def test_terminal_settlement_pg05_missing_phase_cannot_bypass_validation(
     settlement_engine: Engine,
 ) -> None:
-    from sqlalchemy.exc import InternalError
+    from sqlalchemy.exc import DBAPIError
 
     request, hold = prepare_claim(settlement_engine)
     with (
-        pytest.raises(InternalError, match="explicit resolution phase"),
+        pytest.raises(DBAPIError, match="explicit resolution phase"),
         Session(settlement_engine) as s,
         s.begin(),
     ):
@@ -658,11 +658,11 @@ def test_terminal_settlement_pg06_actual_credit_and_overcap_are_not_clipped(
 def test_terminal_settlement_pg07_expired_proof_retains_claim_and_hold(
     settlement_engine: Engine,
 ) -> None:
-    from sqlalchemy.exc import InternalError
+    from sqlalchemy.exc import DBAPIError
 
     request, hold = prepare_claim(settlement_engine)
     with (
-        pytest.raises(InternalError, match="freshness"),
+        pytest.raises(DBAPIError, match="freshness"),
         Session(settlement_engine) as s,
         s.begin(),
     ):

@@ -116,3 +116,33 @@ Its template is a fresh canonical-head database, cloned per case; only UUID-name
 case/template databases are dropped. The external DBA runner uses its own labelled
 `bam-terminal-9adc59-owned` container. Neither shared socket alias nor peer services are
 removed or adopted. Envelope and explicit peer runtime release remain mandatory.
+
+## Actual positive qualification and correction
+
+The10 positive/negative settlement cases executed on owned PostgreSQL16.15 and passed
+13.66s with zero failures/errors/skips at final attempt03. The current-base existing pure
+suite separately passed161 cases5.33s. These counts are separate and not added to earlier
+runs. Exact source hashes, full errors/XML/resources/startup/cleanup are retained under
+`local-work/terminal-settlement-pg-evidence` in the DBA artifact directory, final summary
+`FINAL.json`. The authorized overlap was with Claude's exact75a9 container; its services
+and inbox/q socket paths were untouched. The owned container, volume, private socket,
+short selector and child process are gone. This is synthetic inner-finance acceptance only.
+
+The first positive execution found a REAL shared-trigger defect: combining the outbox
+relation test with `NEW.conflict_id` in one SQL expression accessed that nonexistent field
+when inserting a resolution-attempt row. The minimal fix selects the relation first, then
+checks the outbox field inside its own nested IF. The runtime SQL provider and frozen0096
+body have the same correction; no parent, schema shape, privilege or role changes. The
+positive case fails before the fix and passes after it. Initial complete failure logs remain.
+
+Attempt02 then passed the positive case and reached an intended commit refusal, whose test
+incorrectly expected SQLAlchemy InternalError rather than its actual ProgrammingError/
+DBAPIError mapping. The tests now expect DBAPIError with exact refusal messages where
+applicable; no guard was weakened. Attempt03 passed all10, including explicit-zero replay,
+whole-root rollback, omitted unresolved siblings, NULL validation phase, actual expense,
+credit, over-cap cost, real-time expiry and latest correction without double counting.
+
+This does NOT supply production admission/service/job authority, real provider finality or
+finance runtime roles. No worker caller is enabled, no runtime EXECUTE grant is added, no
+live DDL or remote action occurred. Full make check, actual provider/custody/hosted recovery,
+all-writer lock closure and purpose-specific outer boundary remain open requirements.
