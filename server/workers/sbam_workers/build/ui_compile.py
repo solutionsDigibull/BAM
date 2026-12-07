@@ -1,17 +1,19 @@
 """Compile a Workflow's UI bundle (the `sbam-ui-builder` container), never inside a worker.
 
-The certified bundle is source: a React + Vite + TypeScript project the drift gate checks file by file
-(ADR 0033). A browser cannot run it (`index.html` loads `/src/main.tsx`), so Staging has nothing to show
-unless something compiles it. This is that step's port, like `gates/toolchain.py` for the static tools:
+The certified bundle is source: a React + Vite + TypeScript project the drift gate checks file by
+file (ADR 0033). A browser cannot run it (`index.html` loads `/src/main.tsx`), so Staging has
+nothing to show unless something compiles it. This is that step's port, like `gates/toolchain.py`
+for the static tools:
 
 * `JobDirCompiler` hands the source files to the `sbam-ui-builder` container through a shared job
-  directory and reads back the compiled files. The container has no network, and the template's pinned
-  packages are installed in its image, so a build needs nothing from outside and nothing in the bundle is
-  installed or run at build time except `tsc` and `vite build`.
+  directory and reads back the compiled files. The container has no network, and the template's
+  pinned packages are installed in its image, so a build needs nothing from outside and nothing in
+  the bundle is installed or run at build time except `tsc` and `vite build`.
 * Tests use a fake that implements the same protocol.
 
-A compile that cannot run (no directory, no container, a TypeScript error) raises `UiCompileError`; the
-stage records it and goes on, so a deployment without the container builds everything else as before.
+A compile that cannot run (no directory, no container, a TypeScript error) raises `UiCompileError`;
+the stage records it and goes on, so a deployment without the container builds everything else as
+before.
 """
 
 import json
@@ -66,7 +68,9 @@ class JobDirCompiler:
         self.clock, self.sleep = clock, sleep
 
     def compile(self, files: Mapping[str, bytes]) -> dict[str, bytes]:
-        if not self.jobs_dir.is_dir():  # not mounted: never invent it and wait for a runner that cannot see it
+        if (
+            not self.jobs_dir.is_dir()
+        ):  # not mounted: never invent it and wait for a runner that cannot see it
             raise UiCompileError("JOBS_DIR_MISSING", "the UI build jobs directory is not mounted")
         job = self.jobs_dir / uuid.uuid4().hex
         try:
@@ -85,13 +89,19 @@ class JobDirCompiler:
             result = json.loads((job / "result.json").read_text(encoding="utf-8"))
             if not result.get("ok"):
                 raise UiCompileError(
-                    "BUILD_FAILED", str(result.get("error") or "the build failed")[:200], str(result.get("log", ""))
+                    "BUILD_FAILED",
+                    str(result.get("error") or "the build failed")[:200],
+                    str(result.get("log", "")),
                 )
             return self._read(job, result.get("files"))
         except OSError as exc:
-            raise UiCompileError("JOBS_DIR_FAILED", f"the jobs directory failed: {type(exc).__name__}") from None
+            raise UiCompileError(
+                "JOBS_DIR_FAILED", f"the jobs directory failed: {type(exc).__name__}"
+            ) from None
         except ValueError:
-            raise UiCompileError("RESULT_UNREADABLE", "the UI builder answered with something unreadable") from None
+            raise UiCompileError(
+                "RESULT_UNREADABLE", "the UI builder answered with something unreadable"
+            ) from None
         finally:
             shutil.rmtree(job, ignore_errors=True)
 
@@ -106,7 +116,9 @@ class JobDirCompiler:
             if not isinstance(name, str):
                 raise UiCompileError("OUTPUT_INVALID", "a file name is not text")
             path = (root / name).resolve()
-            if root not in path.parents or path.is_symlink():  # nothing outside the job's own output
+            if (
+                root not in path.parents or path.is_symlink()
+            ):  # nothing outside the job's own output
                 raise UiCompileError("OUTPUT_INVALID", "a file is outside the build output")
             data = path.read_bytes()
             total += len(data)

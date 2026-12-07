@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
-from sbam_workers.llm import client as client_module
 from sbam_workers.llm.client import (
     CLI_MODEL_PREFIX,
     LlmClient,
@@ -54,11 +53,12 @@ def run_with(handler: Any, monkeypatch_env: bool = True) -> Any:
         os.environ["AGENT_RUNNER_SECRET"] = "s3cret"  # noqa: S105 - a test value
     real = httpx.AsyncClient
     transport = httpx.MockTransport(handler)
-    client_module.httpx.AsyncClient = lambda *a, **k: real(*a, transport=transport, **k)  # type: ignore[assignment,misc]
+    # the client module uses this same httpx module object, so patching it here reaches `_post_cli`
+    setattr(httpx, "AsyncClient", lambda *a, **k: real(*a, transport=transport, **k))  # noqa: B010
     try:
         return asyncio.run(make_client()._post_cli("sbam-reviewer", MESSAGES, SCOPE))
     finally:
-        client_module.httpx.AsyncClient = real  # type: ignore[misc]
+        setattr(httpx, "AsyncClient", real)  # noqa: B010
         for key, name in (("url", "AGENT_RUNNER_URL"), ("secret", "AGENT_RUNNER_SECRET")):
             if seen[key] is None:
                 os.environ.pop(name, None)
@@ -96,7 +96,7 @@ def test_cli_t02_a_good_answer_becomes_a_reply() -> None:
     assert (reply.tokens_in, reply.tokens_out, reply.cost_usd) == (1200, 20, 0.05)
     assert captured["path"] == "/v1/ask"
     assert captured["token"] == "s3cret"  # noqa: S105 - a test value
-    assert "\"role\":\"system\"" in captured["body"] and "spec and diff" in captured["body"]
+    assert '"role":"system"' in captured["body"] and "spec and diff" in captured["body"]
 
 
 def test_cli_t03_a_cli_reply_is_never_called_a_fallback() -> None:

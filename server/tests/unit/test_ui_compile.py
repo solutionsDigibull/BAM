@@ -1,7 +1,7 @@
 """The UI build client (`build/ui_compile.py`) and the `sbam-ui-builder` image's package list.
 
-The job directory protocol is the sbam-toolchain's: files in, READY last, the container writes `out/`,
-`result.json`, then DONE. A thread plays the container here; no Docker or Node is needed.
+The job directory protocol is the sbam-toolchain's: files in, READY last, the container writes
+`out/`, `result.json`, then DONE. A thread plays the container here; no Docker or Node is needed.
 """
 
 import json
@@ -11,13 +11,20 @@ from pathlib import Path
 
 import pytest
 import yaml
-from sbam_workers.build.ui_compile import DisabledCompiler, JobDirCompiler, UiCompileError, make_compiler
+from sbam_workers.build.ui_compile import (
+    DisabledCompiler,
+    JobDirCompiler,
+    UiCompileError,
+    make_compiler,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 FILES = {"index.html": b"<html/>", "package.json": b"{}", "vite.config.ts": b"export default {}"}
 
 
-def container(jobs: Path, answer: dict[str, object], out: dict[str, bytes] | None = None) -> threading.Thread:
+def container(
+    jobs: Path, answer: dict[str, object], out: dict[str, bytes] | None = None
+) -> threading.Thread:
     """A stand-in for the container: take the first READY job, write its answer, then DONE."""
 
     def work() -> None:
@@ -100,6 +107,8 @@ def test_ui_build_t07_the_image_installs_exactly_the_templates_pinned_packages()
     template = yaml.safe_load(
         (ROOT / "server/templates/workflow-ui/1.0.0/template.yaml").read_text(encoding="utf-8")
     )
-    image = json.loads((ROOT / "compose/docker/ui-builder/package.json").read_text(encoding="utf-8"))
+    image = json.loads(
+        (ROOT / "compose/docker/ui-builder/package.json").read_text(encoding="utf-8")
+    )
     assert image["dependencies"] == dict(sorted(template["dependencies"].items()))
     assert image["devDependencies"] == dict(sorted(template["dev_dependencies"].items()))

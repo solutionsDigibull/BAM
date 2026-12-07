@@ -84,7 +84,9 @@ class MemoryUiStore:
                 return row
         return None
 
-    def save_dist(self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject) -> uuid.UUID:
+    def save_dist(
+        self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject
+    ) -> uuid.UUID:
         self.saved.append(record)
         return uuid.UUID(int=len(self.saved))
 
@@ -385,7 +387,7 @@ def test_ui_dist_t04_without_a_compiler_the_bundle_stays_source(tmp_path: Path) 
 
 
 class TamperedDist(LocalDiskBackend):
-    """Storage whose compiled tar holds one changed file, as a build altered after it was recorded."""
+    """Storage whose compiled tar holds one changed file, as if altered after it was recorded."""
 
     def get(self, key: str, *, verify: bool = False) -> bytes:
         files = {}

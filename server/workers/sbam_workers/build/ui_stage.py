@@ -56,7 +56,6 @@ from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
 from sbam_workers.build.gates.ui_gate import check_ui_bundle_files
-from sbam_workers.build.ui_compile import UiCompileError, UiCompiler, make_compiler
 from sbam_workers.build.ui_bundle import (
     SubCopy,
     UiBundleError,
@@ -66,6 +65,7 @@ from sbam_workers.build.ui_bundle import (
     load_ui_template,
     workflow_spec,
 )
+from sbam_workers.build.ui_compile import UiCompileError, UiCompiler, make_compiler
 from sbam_workers.llm.client import ContextTooLarge, LlmClient, LlmRequestRejected
 from sbam_workers.llm.reask import SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
@@ -295,8 +295,9 @@ class SqlUiStore:
                 after=record.model_dump(mode="json"),
                 idempotency_key=self._key(record.digest),
             )
-            # The stage only saves a bundle whose check passed (`check_ui_bundle_files` above), so the
-            # Workflow-level UI_BUNDLE evidence that Commit and certification read is written here.
+            # The stage only saves a bundle whose check passed (`check_ui_bundle_files` above), so
+            # the Workflow-level UI_BUNDLE evidence that Commit and certification read is written
+            # here.
             ctx = self._ctx(inp)
             GateResultRepository(session, ctx).record_workflow_gate(
                 {
@@ -334,11 +335,12 @@ class SqlUiStore:
                 session.commit()
             return row.id
 
-
     def newest_record(self, inp: WorkflowRef, digest: str) -> WorkflowUiRecord | None:
-        """The newest stored row of this bundle digest (it carries the compiled files once there are some)."""
+        """The newest stored row of this bundle digest (it has the compiled files once built)."""
         with self.sessions() as session:
-            for row in reversed(audit.entity_history(session, inp.tenant_id, ENTITY, str(inp.workflow_id))):
+            for row in reversed(
+                audit.entity_history(session, inp.tenant_id, ENTITY, str(inp.workflow_id))
+            ):
                 if row.action != BUILT_ACTION or row.after is None:
                     continue
                 found = WorkflowUiRecord.model_validate(row.after)
@@ -346,7 +348,9 @@ class SqlUiStore:
                     return found
             return None
 
-    def save_dist(self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject) -> uuid.UUID:
+    def save_dist(
+        self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject
+    ) -> uuid.UUID:
         """The same row as the source's, plus the compiled files: a newer row of the same digest."""
         with self.sessions() as session:
             ArtifactRepository(session, self._ctx(inp)).index(
@@ -396,11 +400,12 @@ async def add_dist(
     record: WorkflowUiRecord,
     files: Mapping[str, bytes],
 ) -> uuid.UUID | None:
-    """Compile the bundle's source and record the compiled files next to it (a newer row of the same digest).
+    """Compile the bundle's source and record the compiled files next to it (a newer row of the same
+    digest).
 
-    The source is what is certified; the compiled build is what a browser can run, so it is what Staging
-    serves. A compile that cannot run is recorded as `workflow_ui_compile_failed` and the stage goes on.
-    Returns the new row, or None when nothing was compiled."""
+    The source is what is certified; the compiled build is what a browser can run, so it is what
+    Staging serves. A compile that cannot run is recorded as `workflow_ui_compile_failed` and the
+    stage goes on. Returns the new row, or None when nothing was compiled."""
     if record.dist_tar_key is not None:
         return None  # already compiled: an activity retry
     try:

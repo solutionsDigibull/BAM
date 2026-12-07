@@ -38,9 +38,10 @@ class WorkflowUiRecord(BaseModel):
     tar_key: str  # storage key of the tar holding `files`
     files: dict[str, str]  # path -> sha256 of the file
     copy_source: Literal["model", "manifest"] = "manifest"  # where the screens' text came from
-    # The compiled bundle (`tsc` + `vite build` of the source above, by the sbam-ui-builder container): what
-    # Staging serves, because a browser cannot run the source. The certified digest stays the source's; these
-    # hashes are written by the same stage in the same row. None: not compiled (Staging has nothing to show).
+    # The compiled bundle (`tsc` + `vite build` of the source above, by the sbam-ui-builder
+    # container): what Staging serves, because a browser cannot run the source. The certified digest
+    # stays the source's; these hashes are written by the same stage in the same row. None: not
+    # compiled (Staging has nothing to show).
     dist_tar_key: str | None = None
     dist_files: dict[str, str] | None = None
 

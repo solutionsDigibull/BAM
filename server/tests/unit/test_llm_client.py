@@ -512,6 +512,7 @@ def test_e6_1_shipped_prompts_match_their_manifest() -> None:
         "change-note",
         "codegen-bodies",
         "correct-code",
+        "diagnose-failure",
         "input-format",
         "isatvon-macros",
         "isatvon-sub-skills",
