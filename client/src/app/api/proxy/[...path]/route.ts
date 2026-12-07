@@ -16,6 +16,8 @@ const FORWARD_REQUEST = [
   "if-match",
   "idempotency-key",
   "x-correlation-id",
+  "mcp-session-id", // the workflow UI's MCP client in Staging (staging/mcp): the session its server opened
+  "mcp-protocol-version",
 ];
 const FORWARD_RESPONSE = [
   "cache-control", // no-store on downloads of tenant data (masters export)
@@ -25,6 +27,8 @@ const FORWARD_RESPONSE = [
   "location",
   "retry-after",
   "x-correlation-id",
+  "mcp-session-id", // the Staging MCP server's reply to `initialize`: without it the next call has no session
+  "mcp-protocol-version",
 ];
 
 const problem = (status: number, title: string, detail?: string) =>

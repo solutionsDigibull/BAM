@@ -72,6 +72,34 @@ describe("API proxy (E1.14)", () => {
     expect(direct.get("x-forwarded-proto")).toBe("http");
   });
 
+  it("staging_mcp_t01 carries the MCP session id both ways (the workflow UI's session)", async () => {
+    upstream.mockResolvedValue(
+      new Response("{}", {
+        headers: { "content-type": "application/json", "mcp-session-id": "sess-1" },
+      }),
+    );
+    const res = await call(
+      POST,
+      "api/v1/projects/0190f3a2-7b1c-7d4e-8f00-000000000001/workflows/0190f3a2-7b1c-7d4e-8f00-0000000000c1/staging/mcp",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "mcp-session-id": "sess-0",
+          cookie: "a=b",
+          origin: ORIGIN,
+          host: "localhost:3000",
+        },
+        body: "{}",
+      },
+    );
+    const [, init] = upstream.mock.calls[0]!;
+    const sent = new Headers(init?.headers);
+    expect(sent.get("mcp-session-id")).toBe("sess-0");
+    expect(sent.get("cookie")).toBeNull(); // the allow-list still holds for everything else
+    expect(res.headers.get("mcp-session-id")).toBe("sess-1");
+  });
+
   it("passes a download's file name and no-store through (masters export, E3.4)", async () => {
     upstream.mockResolvedValue(
       new Response("xlsx", {
