@@ -29,6 +29,7 @@ from sbam_api.audit.models import AuditLog, NotificationOutbox
 from sbam_api.core.auth import CurrentUser
 from sbam_api.ingest import retention
 from sbam_api.ingest.models import Document, DocumentVersion, UploadReservation
+from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
 from sbam_api.llm.models import (
     EmbeddingCacheEntry,
     LlmDerivative,
@@ -37,8 +38,11 @@ from sbam_api.llm.models import (
 )
 from sbam_api.masters.models import MasterDocument
 from sbam_api.projects.models import Project
+from sbam_api.schema_sql.models import WorkflowSchema
+from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope, StorageUnavailable
 from sbam_api.storage.local import LocalDiskBackend
+from sbam_api.versioning.models import WorkflowVersionRow
 from sbam_contracts.documents import (
     PURGE_CRON,
     PURGE_DELETED,
@@ -108,6 +112,13 @@ def make_sessions() -> sessionmaker[Session]:
         LlmDerivative,
         LlmDerivativeSource,
         LlmSourceEpoch,
+        # DF-18: the purge leaves a document alone when it feeds a frozen Workflow version
+        KnowledgeVersion,
+        KnowledgeSource,
+        Sow,
+        SowVersion,
+        WorkflowVersionRow,
+        WorkflowSchema,
     ):
         model.__table__.create(engine, checkfirst=True)  # type: ignore[attr-defined]
     return sessionmaker(engine, expire_on_commit=False)

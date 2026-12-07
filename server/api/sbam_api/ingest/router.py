@@ -110,10 +110,13 @@ def create_upload_token(
 
 
 def _usage(request: Request) -> retention.DocumentUsage:
-    """What knows which documents a frozen workflow version uses. Replaced by the workflow module
-    (E10) through `app.state.document_usage`; until then nothing is frozen."""
+    """What knows which documents a frozen workflow version uses: the frozen `workflow_versions`
+    (DF-18). `app.state.document_usage` replaces it, e.g. in tests."""
+    # Imported here: the versioning package loads its router, which reaches back into ingest.
+    from sbam_api.versioning.usage import FrozenDocumentUsage
+
     usage: retention.DocumentUsage = getattr(request.app.state, "document_usage", None) or (
-        retention.NoUsage()
+        FrozenDocumentUsage()
     )
     return usage
 

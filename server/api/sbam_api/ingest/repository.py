@@ -201,7 +201,13 @@ def due_for_purge(
     """System job only (the PurgeDeleted schedule): soft-deleted documents of every tenant whose
     `purge_after` has passed and that still have a DELETED version, oldest first. Never reachable
     from a request. Restored documents (deleted_at cleared) and purged ones are not returned.
-    `exclude`: documents this run already failed on, so they do not starve the others."""
+    `exclude`: documents this run already failed on, so they do not starve the others. A document
+    that feeds a frozen Workflow version is never listed (DF-18): its files stay, and so does its
+    knowledge. The filter is in the query, so the limit counts only purgeable documents."""
+    from sbam_api.versioning.repository import (
+        feeds_frozen_version,  # versioning reads ingest models
+    )
+
     deleted_versions = select(DocumentVersion.document_id).where(
         DocumentVersion.state == S.DELETED.value
     )
@@ -212,6 +218,7 @@ def due_for_purge(
             Document.purge_after <= as_of,
             Document.id.in_(deleted_versions),
             Document.id.not_in(exclude),
+            ~feeds_frozen_version(Document.id),
         )
         .order_by(Document.id)
         .limit(limit)

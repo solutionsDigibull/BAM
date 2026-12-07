@@ -29,8 +29,12 @@ from sbam_api.ingest.models import (
     UploadReservation,
 )
 from sbam_api.ingest.rules import ALLOWED_EXTENSIONS
+from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
 from sbam_api.llm.models import LlmDerivative, LlmDerivativeSource, LlmSourceEpoch
+from sbam_api.schema_sql.models import WorkflowSchema
+from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.temporal.models import TemporalRun
+from sbam_api.versioning.models import WorkflowVersionRow
 from sbam_contracts.documents import MAX_ACTIVE_FILES, MAX_FILE_BYTES
 from sbam_contracts.state_machines import DocumentVersionState as S
 from sqlalchemy import func, select
@@ -39,6 +43,8 @@ from test_projects import Harness as ProjectsHarness
 
 SECRET = "hook-secret-for-tests"  # noqa: S105 - a test value
 HOOKS = "/internal/tusd/hooks"
+# What delete / retry read to know a document feeds a frozen Workflow version (DF-18).
+LINEAGE = (KnowledgeVersion, KnowledgeSource, Sow, SowVersion, WorkflowVersionRow, WorkflowSchema)
 PDF = b"%PDF-1.7 a small test document\n" * 40
 
 
@@ -56,6 +62,7 @@ class Harness(ProjectsHarness):
             DocumentVersion,
             UploadReservation,
             TemporalRun,
+            *LINEAGE,
             LlmDerivative,
             LlmDerivativeSource,
             LlmSourceEpoch,
