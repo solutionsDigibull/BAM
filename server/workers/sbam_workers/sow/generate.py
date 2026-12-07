@@ -50,6 +50,7 @@ from sbam_contracts.okf import BundleManifest
 from sbam_contracts.pipeline import IdResult, SowGenerateInput, StageRef
 from sbam_contracts.runs import TaskQueue
 from sbam_contracts.sow import SECTIONS, AnyCitation, FdeCitation, SowDocument
+from sbam_contracts.sow_api import SowVerification
 from sbam_contracts.state_machines import KnowledgeVersionState, SowVersionState
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
@@ -299,11 +300,12 @@ async def generate_version(
     embed = deps.embed if deps.embed_for is None else deps.embed_for(inp.tenant_id)
     map_reduce = deps.mode == "map_reduce"
     staged = deps.mode == "staged"
+    verification: SowVerification | None = None  # DF-30: only staged mode can leave gaps
     if not map_reduce and not staged:
         context = await build_context(bundle, embed, budget_tokens=deps.budget_tokens, hint=hint)
     try:
         if staged:  # a plan pass, then one call per module that writes its features in full
-            result, context = await run_staged(
+            result, context, verification = await run_staged(
                 deps.llm,
                 bundle,
                 embed,
@@ -351,7 +353,13 @@ async def generate_version(
         ) from None
 
     structured = finalize(result.output, context)
-    gen = Generation(inp.run_id, inp.ref_id, structured, result.llm_call_id)
+    gen = Generation(
+        inp.run_id,
+        inp.ref_id,
+        structured,
+        result.llm_call_id,
+        verification=None if verification is None else verification.model_dump(mode="json"),
+    )
     version_id = await asyncio.to_thread(_record, deps, inp, gen)
     log.info(
         "SOW generated",
