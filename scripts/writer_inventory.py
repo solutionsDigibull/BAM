@@ -48,6 +48,84 @@ def discover() -> dict[str, dict[str, object]]:
     return found
 
 
+# --- classification -----------------------------------------------------------------------------
+# Not every writer is a customer command. The category decides WHICH authority and transaction
+# contract it must satisfy; an ordered rule list keeps it deterministic and regenerable. The first
+# matching rule wins, so more specific rules come first.
+CATEGORIES: dict[str, str] = {
+    "financial": (
+        "Finance gateway: purpose-specific job/service authority (never a tenant COMMAND credential), "
+        "complete finance bound, one-use claim, immutable economic identity, append-only correction, "
+        "uncertain exposure retained (never released on lease expiry)."
+    ),
+    "authority": (
+        "The central authority itself (sessions, enrollment, revocation, credentials): runs inside "
+        "the same-root C0/R0 authority; not itself a customer of it. Single session authority, no "
+        "dual-write."
+    ),
+    "platform_maintenance": (
+        "No customer authority exists. Per-tenant restricted JOB iteration where tenant-local, or one "
+        "reviewed platform routine where genuinely cross-tenant; bounded, audited, discovery separate "
+        "from deletion."
+    ),
+    "derived_publication": (
+        "Derived-state writer: scope/owner/source-version lineage required (missing lineage fails "
+        "closed), publication fenced by the source epoch, safe cleanup by exact source."
+    ),
+    "privileged_admin": (
+        "Joined customer command + current admin role in THIS tenant + privileged workspace assurance "
+        "policy; business, audit and outbox in one transaction; last-admin and revocation rules."
+    ),
+    "customer_command": (
+        "Joined customer command: current authority held through commit (identity, session, tenant, "
+        "project, grants), approved lock order, business+audit+outbox atomic, replay/idempotency, "
+        "unknown-commit handling, external effects published only after commit and fenced."
+    ),
+    "tenant_job": (
+        "Tenant background job: JOB principal bound to the workflow run; authority is the run lease, "
+        "not a human session; revalidates tenant/project state at commit; idempotent activity writes; "
+        "publication of derived output fenced."
+    ),
+    "primitive": (
+        "Repository primitive: has NO independent authority. It must only be reachable from a command "
+        "or job that holds one (checked by the command adapter; direct callers are defects)."
+    ),
+}
+_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("financial", ("/accounting/", "financial_reservations", "llm_admission", "token_budget", "/llm/budget", "/llm/meter", "/metering", "usage_")),
+    ("authority", ("identity/authentication_commit", "identity/session_gate", "identity/session_", "identity/repositories/session", "identity/repositories/enrollment", "identity/repositories/customer_authority", "identity/revocation", "identity/enrollment", "identity/central_", "core/auth", "tenancy/credential")),
+    ("platform_maintenance", ("cleanup", "keycloak_events", "derivative_sweep", "purge", "rekey", "idp_sync", "platform_", "/outbox", "dispatch", "schedule", "email/", "notifications/", "posthog", "audit/")),
+    ("derived_publication", ("/knowledge/", "/llm/", "embed", "cognee", "/artifacts/", "ingest/parsing", "ingest/ocr", "ingest/relevance", "ingest/derived", "/registry/", "workflow_manifest", "/manifest")),
+    ("privileged_admin", ("/masters/", "/identity/", "/invitations/", "/filetypes", "/srim_defaults", "/admin_", "/tenants", "/rules", "/org")),
+)
+
+
+# Writers of the nine platform jobs, proven through REAL restricted PostgreSQL identities
+# (tests/api/test_platform_jobs_on_postgres.py): tenant JOB principals or the reviewed platform routines.
+RESTRICTED_JOB_FILES = (
+    "workers/sbam_workers/ingest/cleanup_activities.py",
+    "workers/sbam_workers/identity/keycloak_events.py",
+    "api/sbam_api/llm/derivative_sweep.py",
+    "api/sbam_api/ingest/cleanup.py",
+    "api/sbam_api/connections/rekey.py",
+    "api/sbam_api/identity/idp_sync.py",
+    "api/sbam_api/email/outbox.py",
+    "api/sbam_api/notifications/outbox.py",
+)
+
+
+def classify(key: str, layer: str) -> str:
+    path = key.split("::")[0]
+    for category, needles in _RULES:
+        if any(n in path for n in needles):
+            return category
+    if layer == "worker":
+        return "tenant_job"
+    if path.endswith("/repository.py") or "/repositories/" in path:
+        return "primitive"
+    return "customer_command"
+
+
 def main() -> int:
     current = json.loads(OUT.read_text()) if OUT.exists() else {"writers": {}}
     old = current["writers"]
@@ -63,11 +141,34 @@ def main() -> int:
             # cursor-level ordered authority guard; worker writes run on the activity tenant's JOB
             # principal (restricted LOGIN) when DB_ROUTING=on. Neither is the final joined boundary.
             "interim_boundary": "request write_guard R2-R5" if api else "tenant JOB principal",
-            "status": prev.get("status", "unmigrated"),
+            "category": classify(key, "api" if api else "worker"),
+            "status": (
+                "restricted_identity"
+                if any(key.split("::")[0].endswith(f) for f in RESTRICTED_JOB_FILES)
+                and prev.get("status", "unmigrated") == "unmigrated"
+                else prev.get("status", "unmigrated")
+            ),
             "note": prev.get("note", ""),
         }
     removed = sorted(set(old) - set(found))
-    OUT.write_text(json.dumps({"writers": merged, "removed_since_last": removed}, indent=1, sort_keys=True))
+    by_category: dict[str, dict[str, int]] = {}
+    for rec in merged.values():
+        row = by_category.setdefault(str(rec["category"]), {})
+        row[str(rec["status"])] = row.get(str(rec["status"]), 0) + 1
+    OUT.write_text(
+        json.dumps(
+            {
+                "contracts": CATEGORIES,
+                "by_category": by_category,
+                "writers": merged,
+                "removed_since_last": removed,
+            },
+            indent=1,
+            sort_keys=True,
+        )
+    )
+    for name in sorted(by_category):
+        print(f"  {name:22} {sum(by_category[name].values()):4}  {by_category[name]}")
     counts: dict[str, int] = {}
     for rec in merged.values():
         counts[str(rec["status"])] = counts.get(str(rec["status"]), 0) + 1

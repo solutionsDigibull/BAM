@@ -1,7 +1,48 @@
 {
+ "by_category": {
+  "authority": {
+   "exempt": 5,
+   "unmigrated": 6
+  },
+  "customer_command": {
+   "declared_intent": 1,
+   "unmigrated": 82
+  },
+  "derived_publication": {
+   "unmigrated": 63
+  },
+  "financial": {
+   "unmigrated": 13
+  },
+  "platform_maintenance": {
+   "restricted_identity": 5,
+   "unmigrated": 17
+  },
+  "primitive": {
+   "unmigrated": 15
+  },
+  "privileged_admin": {
+   "declared_intent": 1,
+   "unmigrated": 58
+  },
+  "tenant_job": {
+   "unmigrated": 115
+  }
+ },
+ "contracts": {
+  "authority": "The central authority itself (sessions, enrollment, revocation, credentials): runs inside the same-root C0/R0 authority; not itself a customer of it. Single session authority, no dual-write.",
+  "customer_command": "Joined customer command: current authority held through commit (identity, session, tenant, project, grants), approved lock order, business+audit+outbox atomic, replay/idempotency, unknown-commit handling, external effects published only after commit and fenced.",
+  "derived_publication": "Derived-state writer: scope/owner/source-version lineage required (missing lineage fails closed), publication fenced by the source epoch, safe cleanup by exact source.",
+  "financial": "Finance gateway: purpose-specific job/service authority (never a tenant COMMAND credential), complete finance bound, one-use claim, immutable economic identity, append-only correction, uncertain exposure retained (never released on lease expiry).",
+  "platform_maintenance": "No customer authority exists. Per-tenant restricted JOB iteration where tenant-local, or one reviewed platform routine where genuinely cross-tenant; bounded, audited, discovery separate from deletion.",
+  "primitive": "Repository primitive: has NO independent authority. It must only be reachable from a command or job that holds one (checked by the command adapter; direct callers are defects).",
+  "privileged_admin": "Joined customer command + current admin role in THIS tenant + privileged workspace assurance policy; business, audit and outbox in one transaction; last-admin and revocation rules.",
+  "tenant_job": "Tenant background job: JOB principal bound to the workflow run; authority is the run lease, not a human session; revalidates tenant/project state at commit; idempotent activity writes; publication of derived output fenced."
+ },
  "removed_since_last": [],
  "writers": {
   "server/api/sbam_api/accounting/ledger/repository.py::_conflict": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -13,6 +54,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/accounting/ledger/repository.py::submit": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -24,6 +66,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/admin_licenses/service.py::put": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -35,6 +78,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/admin_settings/service.py::put": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -46,6 +90,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/analytics/posthog.py::send": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -56,6 +101,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/artifacts/repository.py::index": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -66,6 +112,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/assistant/service.py::put": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -77,6 +124,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/outbox.py::dispatch_pending": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -87,6 +135,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/outbox.py::work": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -97,6 +146,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/repository.py::enqueue": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -108,6 +158,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/repository.py::record": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -119,6 +170,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/security.py::denied": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -129,6 +181,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/security.py::event": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -139,6 +192,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/builds/repository.py::record": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -149,6 +203,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/builds/router.py::_decide": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -159,6 +214,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/builds/workflow_repos.py::repositories": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -169,6 +225,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/certifications/repository.py::record": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -179,6 +236,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/connections/expected.py::expected_connections": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -189,6 +247,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/connections/inject.py::resolve_env": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -199,6 +258,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/connections/rekey.py::rekey": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -206,9 +266,10 @@
    "layer": "api",
    "line": 45,
    "note": "",
-   "status": "unmigrated"
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/connections/routes.py::clear_connection_value": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -219,6 +280,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/connections/service.py::_create": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -229,6 +291,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/connections/service.py::clear_value": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -239,6 +302,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/connections/service.py::record_test": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -249,6 +313,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/connections/service.py::set_value": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -259,6 +324,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/connections/service.py::update_entry": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -269,6 +335,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/consumer_inbox/repository.py::consume": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush",
@@ -280,6 +347,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/core/ratelimit.py::hit": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -290,6 +358,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/db/rate_windows.py::sweep": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -300,6 +369,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/db/repository.py::_flush": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -310,6 +380,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/db/repository.py::add": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -320,6 +391,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/email/dispatch.py::_claim": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -330,6 +402,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/email/dispatch.py::_deliver": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -340,6 +413,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/evals/repository.py::latest_per_sub_skill": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -350,6 +424,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/filetypes/importer.py::_write": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -361,6 +436,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/filetypes/importer.py::import_filetypes": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -371,6 +447,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/repository.py::_append": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -382,6 +459,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/repository.py::reserve": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -393,6 +471,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/repository.py::transition": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -403,6 +482,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/approval_repository.py::add": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -413,6 +493,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/authentication_commit.py::_before_commit": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -423,6 +504,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/authentication_commit.py::execute": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -434,6 +516,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/idp_sync.py::converge_user": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -441,9 +524,10 @@
    "layer": "api",
    "line": 30,
    "note": "",
-   "status": "unmigrated"
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/invitation_provisioning.py::_commit": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -455,6 +539,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/invitation_provisioning.py::_mirror": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -465,6 +550,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/invitation_provisioning.py::step": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -475,6 +561,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/joined_commands.py::_execute": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -486,6 +573,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/keycloak_admin.py::delete": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -496,6 +584,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/keycloak_admin.py::invite": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -506,6 +595,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/keycloak_events.py::import_keycloak_events": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -517,6 +607,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/keycloak_events.py::import_keycloak_events_platform": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -527,6 +618,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repositories/enrollment.py::_stage_lineage": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "insert"
@@ -537,6 +629,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repositories/reauthentication.py::stage": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -547,6 +640,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repositories/session_leases.py::admit": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -559,6 +653,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/identity/repositories/session_leases.py::revoke_session": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -569,6 +664,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/identity/repositories/session_leases.py::revoke_subject": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -579,6 +675,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/identity/repositories/session_mutations.py::apply": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush",
@@ -591,6 +688,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repositories/step_up.py::stage": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "insert",
@@ -602,46 +700,62 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repository.py::add_revoked_session": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
    ],
    "layer": "api",
-   "line": 181,
+   "line": 215,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repository.py::clear_idp_sync": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
    ],
    "layer": "api",
-   "line": 101,
+   "line": 108,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repository.py::sweep_revoked_sessions": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
    ],
    "layer": "api",
-   "line": 177,
+   "line": 211,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/repository.py::tenants_of_subs": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 186,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repository.py::update_user_if": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
    ],
    "layer": "api",
-   "line": 51,
+   "line": 58,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/revocation.py::revoke": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -652,6 +766,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/seed.py::seed": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -663,26 +778,29 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/service.py::_insert": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 439,
+   "line": 442,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/service.py::_refresh": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 460,
+   "line": 463,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/service.py::_skipped_invite": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -693,6 +811,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/service.py::invite_user": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -705,6 +824,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/service.py::update_user": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -715,6 +835,7 @@
    "status": "declared_intent"
   },
   "server/api/sbam_api/identity/session_gate.py::revoke_all": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -725,6 +846,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/identity/session_gate.py::revoke_current": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -735,6 +857,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/identity/session_transactions.py::execute": {
+   "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -746,6 +869,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/access.py::issue_access": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -756,6 +880,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/cleanup.py::_pass": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -763,9 +888,10 @@
    "layer": "api",
    "line": 118,
    "note": "",
-   "status": "unmigrated"
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/cleanup.py::cleanup_abandoned_uploads": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -773,9 +899,10 @@
    "layer": "api",
    "line": 54,
    "note": "",
-   "status": "unmigrated"
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/derived_sweep.py::sweep_derived_files": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -787,6 +914,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/ingestion.py::_defer": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -797,6 +925,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/ingestion.py::_mark_started": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -807,6 +936,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/repository.py::delete_reservations": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -817,57 +947,63 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/retention.py::delete_document": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 245,
+   "line": 259,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/retention.py::purge_document": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
     "delete"
    ],
    "layer": "api",
-   "line": 495,
+   "line": 511,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/retention.py::restore_document": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 311,
+   "line": 326,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/retention.py::retry_document": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 388,
+   "line": 404,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/retention.py::undo_retry": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 453,
+   "line": 469,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/router.py::delete_document": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -878,6 +1014,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/router.py::document_content": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -888,6 +1025,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/service.py::post_finish": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -899,6 +1037,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/service.py::pre_create": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -909,6 +1048,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/service.py::refuse": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -919,6 +1059,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/service.py::request_upload": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -930,6 +1071,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/outbox.py::enqueue": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -940,6 +1082,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/repository.py::accept_by_hash": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -950,6 +1093,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/repository.py::activate_invited": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -960,6 +1104,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/repository.py::expire_where": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -970,6 +1115,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/service.py::accept": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -980,6 +1126,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/service.py::create": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -991,6 +1138,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/service.py::expire_due": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1001,6 +1149,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/service.py::resend": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1011,6 +1160,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/invitations/service.py::revoke": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1021,6 +1171,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/edits.py::_log_edits": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1032,6 +1183,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/edits.py::_renumber": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -1042,6 +1194,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/edits.py::delete_sub_skill": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -1052,6 +1205,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/export.py::export_workbook": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1062,6 +1216,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/generate.py::_commit": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1072,6 +1227,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/rebuild.py::_commit": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1082,6 +1238,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/regenerate.py::_commit": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1092,6 +1249,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/router.py::delete_sub_skill": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -1103,6 +1261,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/router.py::edit_macro_skill": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1113,6 +1272,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/router.py::edit_sub_skill": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1123,6 +1283,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/knowledge/service.py::_commit_rebuild": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1133,6 +1294,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/knowledge/service.py::finish_version": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -1143,6 +1305,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/knowledge/service.py::record_source": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1154,6 +1317,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/knowledge/service.py::request_cancel": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1164,6 +1328,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/derivative_sweep.py::sweep_llm_derivatives": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1171,121 +1336,158 @@
    "layer": "api",
    "line": 40,
    "note": "",
+   "status": "restricted_identity"
+  },
+  "server/api/sbam_api/llm/repository.py::_record_sources": {
+   "category": "derived_publication",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add",
+    "delete",
+    "flush"
+   ],
+   "layer": "api",
+   "line": 331,
+   "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::claim": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "insert"
    ],
    "layer": "api",
-   "line": 281,
+   "line": 427,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::delete_unused_derivatives": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
    ],
    "layer": "api",
-   "line": 433,
+   "line": 579,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::extend": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
    ],
    "layer": "api",
-   "line": 302,
+   "line": 448,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::hit": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
    ],
    "layer": "api",
-   "line": 231,
+   "line": 234,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::insert": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
     "flush"
    ],
    "layer": "api",
-   "line": 31,
+   "line": 34,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::invalidate": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
    ],
    "layer": "api",
-   "line": 216,
+   "line": 219,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::purge_versions": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
    ],
    "layer": "api",
-   "line": 509,
+   "line": 655,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::put": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
     "flush"
    ],
    "layer": "api",
-   "line": 241,
+   "line": 244,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::put_many": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "insert"
    ],
    "layer": "api",
-   "line": 470,
+   "line": 616,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::release": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
    ],
    "layer": "api",
-   "line": 421,
+   "line": 567,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::reserve": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
    ],
    "layer": "api",
-   "line": 354,
+   "line": 500,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/llm/repository.py::retire_sources": {
+   "category": "derived_publication",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete",
+    "insert"
+   ],
+   "layer": "api",
+   "line": 351,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/router.py::invalidate": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1296,16 +1498,18 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm_admission/finance_ports.py::__post_init__": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
    ],
    "layer": "api",
-   "line": 382,
+   "line": 386,
    "note": "",
    "status": "unmigrated"
   },
   "server/api/sbam_api/manifests/repository.py::record": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1316,6 +1520,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/manifests/repository.py::record_stage": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1326,6 +1531,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/manifests/repository.py::record_workflow_gate": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1336,6 +1542,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/manifests/service.py::_distinct": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1346,6 +1553,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/bulk.py::bulk_rows": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1357,6 +1565,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/context.py::build_master_context": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1367,6 +1576,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/documents.py::attach": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1378,6 +1588,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/documents.py::reroute": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1388,6 +1599,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/exporter.py::export": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1398,6 +1610,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/importer.py::_apply": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1408,6 +1621,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/importer.py::_create": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1418,6 +1632,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/importer.py::_scan": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1428,6 +1643,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/importer.py::import_workbook": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -1439,6 +1655,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/lists.py::put_list": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1450,6 +1667,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/repository.py::add_snapshot": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1461,6 +1679,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/repository.py::add_version": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1472,6 +1691,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/router.py::merge_rule": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "merge"
@@ -1482,6 +1702,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/rule_settings.py::put_setting": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1493,6 +1714,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/rules_hygiene.py::_dismissed": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1503,6 +1725,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/rules_hygiene.py::dismiss": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1513,6 +1736,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/rules_service.py::_append": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1523,6 +1747,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/samples.py::load_samples": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1533,6 +1758,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/scans.py::_abandon": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -1544,6 +1770,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/scans.py::_store": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1554,6 +1781,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/service.py::create_entry": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1565,6 +1793,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/service.py::create_snapshot": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1575,6 +1804,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/service.py::new_version": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1585,6 +1815,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/masters/service.py::retire_entry": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1595,6 +1826,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/metering/pricing.py::__post_init__": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1605,6 +1837,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/metering/repository.py::_quarantine": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1616,6 +1849,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/metering/repository.py::ingest": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1627,6 +1861,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/repository.py::mark_read": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -1637,6 +1872,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/router.py::read_all": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1647,6 +1883,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/router.py::read_one": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1657,6 +1894,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/sink.py::send": {
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1667,6 +1905,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/pipeline/service.py::_commit_start": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1677,6 +1916,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/projects/repository.py::remove": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -1687,6 +1927,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/projects/service.py::archive": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1697,6 +1938,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/projects/service.py::create": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1707,6 +1949,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/projects/service.py::set_goal": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1717,6 +1960,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/projects/service.py::set_members": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1728,6 +1972,7 @@
    "status": "declared_intent"
   },
   "server/api/sbam_api/projects/service.py::update": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1738,6 +1983,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/recovery/manifest.py::reconciliation_requirements": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1748,6 +1994,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/registry/repository.py::upsert_registry": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1761,6 +2008,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/registry/sync.py::sync": {
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1771,6 +2019,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/repo_catalog/parse.py::parse_cell": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1781,6 +2030,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/repo_catalog/service.py::build_for": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1791,6 +2041,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/request_change/new_version.py::_commit": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1801,6 +2052,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/request_change/new_version.py::_open": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -1812,6 +2064,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/request_change/service.py::_outcome": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1822,6 +2075,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/request_change/service.py::_store": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1832,6 +2086,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sandbox/repository.py::claim": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1842,6 +2097,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/schema_sql/repository.py::add_version": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1852,6 +2108,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/schema_sql/router.py::set_schema_sql_source": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1862,6 +2119,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/approve.py::_claim": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1872,6 +2130,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/approve.py::_mark_sent": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1882,6 +2141,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/approve.py::_prepare": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -1892,6 +2152,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/approve.py::_release": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1902,6 +2163,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/impact.py::_derives_from": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1912,6 +2174,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/impact.py::record_impact": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1922,6 +2185,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/new_version.py::start_new_version": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1932,6 +2196,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/regenerate.py::_commit": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1942,6 +2207,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/repository.py::claim_delivery": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -1952,6 +2218,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/repository.py::release_delivery": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -1962,6 +2229,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/service.py::record_generation": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1972,6 +2240,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/versions.py::_check_citations": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -1982,6 +2251,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/versions.py::save": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -1992,6 +2262,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/srim_defaults/router.py::reset_srim_defaults": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -2002,6 +2273,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/srim_defaults/service.py::put": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2013,6 +2285,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/srim_defaults/service.py::reset": {
+   "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -2024,6 +2297,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/staging/router.py::staging_mcp_delete": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -2034,6 +2308,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/state_machine/service.py::_record_denied": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2044,6 +2319,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/state_machine/service.py::apply_create": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2054,6 +2330,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/state_machine/service.py::transition": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2064,6 +2341,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/storage/local.py::put": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -2074,6 +2352,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/temporal/service.py::_record": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2085,6 +2364,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/tenancy/physical_close.py::_invoke": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2095,6 +2375,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/tenancy/privilege_repository.py::_apply": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2105,6 +2386,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/testgen/router.py::delete_case": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -2116,6 +2398,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/testgen/router.py::post_case": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2126,6 +2409,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/testgen/router.py::put_case": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2136,6 +2420,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/testgen/seed_fit.py::_insert": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2146,6 +2431,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/testgen/service.py::write_version": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2156,6 +2442,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/testruns/repository.py::record": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2166,6 +2453,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/token_budget/repository.py::create": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2176,6 +2464,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/token_budget/service.py::put_caps": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2186,6 +2475,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/token_budget/service.py::raise_cap": {
+   "category": "financial",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2196,6 +2486,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/versioning/freezer.py::freeze": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -2206,6 +2497,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/versioning/patch_generate.py::_commit": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2216,6 +2508,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/versioning/patch_generate.py::_prepare": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit",
@@ -2227,6 +2520,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/versioning/repository.py::record": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2237,6 +2531,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/versioning/service.py::start_patch": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2247,6 +2542,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/workflow_commit/checks.py::evaluate": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2257,6 +2553,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/workflow_commit/ports.py::freeze": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -2267,6 +2564,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/workflow_commit/service.py::_approve": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2277,6 +2575,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/workflow_registry/service.py::register": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -2287,6 +2586,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/workflows/repository.py::set_error_reason": {
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -2297,6 +2597,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/workflows/service.py::rename": {
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2307,6 +2608,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/assemble.py::assembled": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2317,6 +2619,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/assemble.py::failed": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2327,6 +2630,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/assemble.py::run": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2337,6 +2641,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/bodies.py::record": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2347,6 +2652,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/bodies.py::reuse_stored": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2357,6 +2663,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/change_note.py::settle": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2367,6 +2674,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/allowlist.py::_bound_names": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2377,6 +2685,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::_decorators": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2387,6 +2696,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::module": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2397,6 +2707,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_Attribute": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2407,6 +2718,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_BinOp": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2417,6 +2729,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_Call": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2427,6 +2740,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_Constant": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2437,6 +2751,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_ImportFrom": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2447,6 +2762,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_JoinedStr": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2457,6 +2773,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_Name": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2467,6 +2784,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_While": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2477,6 +2795,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/codegen/render.py::_annotation": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2487,6 +2806,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/correct.py::record": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2497,6 +2817,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/gates/ast_checks.py::_dict_keys": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2507,6 +2828,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/gates/ast_checks.py::_module_bindings": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2517,6 +2839,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/gates/ast_gate.py::_record": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2527,6 +2850,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/gates/ast_rules.py::_literal_strings": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2537,6 +2861,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/gates/ast_rules.py::_recursive": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2547,6 +2872,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/gates/ast_rules.py::reaches": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2557,6 +2883,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/gates/static_gate.py::_quarantine": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2567,6 +2894,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/gates/stored_bundle.py::record_verdicts": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2577,6 +2905,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/image_stage.py::failed": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2587,6 +2916,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/image_stage.py::save": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2597,6 +2927,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/libraries.py::check": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2607,6 +2938,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/libraries.py::run": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2617,6 +2949,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/manifest.py::gate_failed": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add",
@@ -2628,6 +2961,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/manifest.py::save": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2638,6 +2972,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/repo_attach.py::put": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2648,6 +2983,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/repo_choice.py::_put": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2658,6 +2994,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/schema_sql/activity.py::save": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add",
@@ -2669,6 +3006,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/schema_sql/apply.py::_check": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2679,6 +3017,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/schema_sql/merge.py::declared": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2689,6 +3028,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/schema_sql/merge.py::merge": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2699,6 +3039,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/server_stage.py::failed": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2709,6 +3050,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/server_stage.py::load": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2719,6 +3061,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/server_stage.py::save": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2729,6 +3072,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/ui_stage.py::failed": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2739,6 +3083,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/ui_stage.py::save": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2749,6 +3094,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/workflow_manifest.py::_reject": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2759,6 +3105,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/workflow_manifest.py::save": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2769,6 +3116,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/build/workflow_server.py::execution_order": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2779,6 +3127,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/certify/reuse_step.py::_reuse": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2789,6 +3138,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/certify/reuse_step.py::reuse_all": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2799,6 +3149,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/certify/subskill.py::_certify": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2809,6 +3160,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/certify/workflow.py::certify_macros": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2819,6 +3171,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/certify/workflow.py::certify_workflow": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2829,6 +3182,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/certify/workflow.py::validate_workflow": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2839,6 +3193,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/certify/workflow_checks.py::dag_findings": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2849,6 +3204,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/commit/activities.py::_abandon": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2859,6 +3215,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/commit/activities.py::freeze": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2869,6 +3226,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/commit/activities.py::register": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2879,6 +3237,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/commit/activities.py::start_staging": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2889,6 +3248,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/evals/golden.py::_repeats": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2899,6 +3259,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/evals/render.py::_shade": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add",
@@ -2910,6 +3271,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/exports/activities.py::_alert": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2920,6 +3282,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/exports/activities.py::run": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2930,6 +3293,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/attachments.py::_register": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add",
@@ -2942,6 +3306,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/attachments.py::finish_attachments_for": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2952,6 +3317,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/isolation.py::parse_slot": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -2962,6 +3328,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/master_documents.py::_fail": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2972,6 +3339,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/master_documents.py::parse_master_document_for": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2982,6 +3350,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/master_documents.py::store_and_finish": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -2992,6 +3361,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/masters_scan.py::_forget": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "delete"
@@ -3002,6 +3372,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/masters_scan.py::_outcome": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3012,6 +3383,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_complete": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3022,6 +3394,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_drop_superseded": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "delete"
@@ -3032,6 +3405,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_fail": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3042,6 +3416,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_pending_ocr": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3052,16 +3427,18 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/relevance.py::_store": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 194,
+   "line": 196,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/scan.py::_remove_original": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "delete"
@@ -3072,6 +3449,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/scan.py::mark_failed": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3082,6 +3460,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/scan.py::scan_version": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3092,6 +3471,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/type_detection.py::detect_version": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3102,6 +3482,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/carry_over.py::carry_over": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3112,6 +3493,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/macros.py::_failed": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3122,6 +3504,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/macros.py::_store": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3132,6 +3515,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/macros.py::_uncovered_modules": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3142,6 +3526,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/macros.py::check": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3152,6 +3537,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/macros.py::check_coverage": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3162,6 +3548,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/regenerate.py::_replace": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add",
@@ -3173,6 +3560,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/regenerate.py::_store": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3183,6 +3571,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/regenerate.py::_unique": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3193,6 +3582,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::_failed": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3203,6 +3593,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::_store": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3213,6 +3604,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::_store_rework": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3223,6 +3615,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::check": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3233,6 +3626,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::check_coverage": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3243,6 +3637,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/build.py::_add_masters": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3253,6 +3648,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/build.py::_add_one": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3263,6 +3659,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/build.py::_allocate": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3273,6 +3670,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/build.py::_finish": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3283,6 +3681,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/build.py::_pin_masters": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3293,6 +3692,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/build.py::_record": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3303,6 +3703,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/build.py::_save_coverage": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3313,6 +3714,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/build.py::_stamp_extraction": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3323,6 +3725,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/bundle.py::_finish": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3333,6 +3736,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/cognee_adapter.py::_check_items": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3343,6 +3747,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/cognee_adapter.py::add": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3353,6 +3758,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/cognee_adapter.py::classify": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3363,6 +3769,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/cognee_backend.py::add": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3373,6 +3780,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/knowledge/okf.py::graph_records": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3383,6 +3791,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/budget.py::note": {
+   "category": "financial",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3393,6 +3802,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/embed.py::_embed_answered": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3403,6 +3813,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/embed.py::put": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3413,6 +3824,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/spend_metrics.py::record": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3423,96 +3835,106 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::add": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 131,
+   "line": 146,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::alert": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 255,
+   "line": 297,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::claim": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 167,
+   "line": 209,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::derivative": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 149,
+   "line": 164,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::extend": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 175,
+   "line": 217,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::put_derivative": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 159,
+   "line": 174,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::release": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 183,
+   "line": 225,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::release_reservation": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 224,
+   "line": 266,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/store.py::reserve": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 197,
+   "line": 239,
    "note": "",
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/trace.py::record": {
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3523,6 +3945,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/mirror.py::_apply": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3533,6 +3956,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/pipeline/build_scheduler.py::finished": {
+   "category": "platform_maintenance",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3543,6 +3967,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::_build": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3553,6 +3978,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::_first": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3563,6 +3989,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::_schedule": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3573,6 +4000,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::_with_unblocked": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3583,6 +4011,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/pipeline_state.py::apply_pipeline_transition": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3593,6 +4022,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/pipeline_state.py::notify": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3603,6 +4033,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/registry.py::run_preflight": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3613,6 +4044,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/registry.py::run_startup": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3623,6 +4055,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/repo_fetch/hosts.py::for_urls": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3633,6 +4066,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sandbox/policy.py::plan_network": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3643,6 +4077,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sandbox/store.py::claim": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3653,6 +4088,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sandbox/store.py::finish": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3663,6 +4099,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sandbox/store.py::record_vm": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3673,6 +4110,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/context.py::_assemble": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3683,6 +4121,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/context.py::_pick": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3693,6 +4132,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/context.py::build_context": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3703,6 +4143,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/export/activity.py::export_version": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add",
@@ -3714,6 +4155,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/generate.py::_record": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3724,6 +4166,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/mapreduce.py::run_map_reduce": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3734,6 +4177,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/staged.py::check": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3744,6 +4188,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/staged.py::check_outline": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3754,6 +4199,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/staging/runtime.py::_failed": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3764,6 +4210,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/staging/runtime.py::_start": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3774,6 +4221,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/staging/runtime.py::_supersede": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
@@ -3784,6 +4232,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/staging/runtime.py::_verify": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3794,6 +4243,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/test/mocks.py::mock_definitions": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3804,6 +4254,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/test/mocks.py::remove": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "delete"
@@ -3814,6 +4265,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/test/suite.py::_assertions": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
@@ -3824,6 +4276,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/test/testgen.py::_write": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add",
@@ -3835,6 +4288,7 @@
    "status": "unmigrated"
   },
   "server/workers/sbam_workers/workflows/create.py::create_for_approval": {
+   "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
