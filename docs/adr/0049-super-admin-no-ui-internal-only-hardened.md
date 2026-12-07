@@ -1,7 +1,12 @@
-# ADR 0049: The super-admin has no customer UI; platform operations are internal-only and hardened
+# 0049 — The super-admin has no customer UI; platform operations are internal-only and hardened
 
-Status: Proposed (written to close the audit gap of 2026-12-07: issues #1270, #1279 and #1408 refer to
-this ADR, which was never merged). Refines ADR 0002, 0004 and 0050.
+- Status: Proposed
+- Runtime: operator tool only (`identity/tenant_cli.py`); the internal client and step-up are not built
+- Date: 2026-12-08
+- Related: #1270, #1279, #1408, ADR 0002, 0004, 0050; audit 2026-12-07
+
+Written to close the audit gap of 2026-12-07: issues #1270, #1279 and #1408 refer to this ADR, which
+was never merged.
 
 ## Context
 
