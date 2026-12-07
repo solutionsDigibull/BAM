@@ -20,6 +20,7 @@ from alembic import command
 from psycopg import sql
 from sbam_api.db.migrate import config as alembic_config
 from sbam_api.db.session import make_engine
+from sbam_api.tenancy.exposure_specs import all_exposures
 from sbam_api.tenancy.principal_registry import retire_principal
 from sbam_api.tenancy.principal_security_sql import install_registry
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
@@ -28,7 +29,11 @@ from sbam_api.tenancy.provisioning import (
     provision_principal,
     revoke_legacy_runtime,
 )
-from sbam_api.tenancy.runtime_groups import ensure_runtime_group, runtime_group
+from sbam_api.tenancy.runtime_groups import (
+    convert_logins_to_groups,
+    ensure_runtime_group,
+    runtime_group,
+)
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
@@ -309,3 +314,86 @@ def test_scale06_a_login_can_never_assume_the_group_identity(world: Scale) -> No
 
 def _unused(_: Any) -> None:  # pragma: no cover - keep typing import honest
     return None
+
+
+def test_scale07_an_environment_provisioned_the_old_way_converts_without_changing_access(
+    world: Scale,
+) -> None:
+    """Logins that hold their own table grants (the old model) keep working through the conversion and
+    end up with no direct grants. Built on a throwaway tenant so the shared world is untouched."""
+    tenant = uuid.uuid4()
+    login = "bt_" + tenant.hex + "_r9"
+    url = make_url(world.dsn).set(database=world.name, drivername="postgresql+psycopg")
+    engine = make_engine(url.render_as_string(hide_password=False), poolclass=NullPool)
+    try:
+        with engine.begin() as sa:
+            sa.exec_driver_sql(
+                "INSERT INTO sbam.tenants(id,name,status,row_version) VALUES(%s,%s,'ACTIVE',1)",
+                (tenant, f"legacy-{tenant}"),
+            )
+            sa.exec_driver_sql(
+                "INSERT INTO sbam.projects(id,tenant_id,name,state,status,row_version,allow_restricted)"
+                " VALUES(gen_random_uuid(),%s,'legacy','IDLE','ACTIVE',1,false)",
+                (tenant,),
+            )
+            sa.exec_driver_sql(
+                sql.SQL(
+                    "CREATE ROLE {} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE "
+                    "NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 8"
+                )
+                .format(sql.Identifier(login))
+                .as_string()
+            )
+            oid = sa.exec_driver_sql(
+                "SELECT oid FROM pg_roles WHERE rolname=%s", (login,)
+            ).scalar_one()
+            sa.exec_driver_sql(
+                "INSERT INTO bam_guard.principal_bindings(role_oid,role_name,tenant_id,"
+                "credential_generation,purpose,state,valid_until,last_operation_id) "
+                "VALUES(%s,%s,%s,9,'read','ACTIVE',now()+interval '1 hour',%s)",
+                (oid, login, tenant, uuid.uuid4()),
+            )
+            # the OLD model, written out: usage + execute + every table privilege straight to the login
+            sa.exec_driver_sql(
+                sql.SQL("GRANT USAGE ON SCHEMA bam_guard, sbam TO {}")
+                .format(sql.Identifier(login))
+                .as_string()
+            )
+            sa.exec_driver_sql(
+                sql.SQL("GRANT EXECUTE ON FUNCTION bam_guard.tenant_binding() TO {}")
+                .format(sql.Identifier(login))
+                .as_string()
+            )
+            for name, exposure in sorted(all_exposures().items()):
+                privileges = exposure.for_purpose(PrincipalPurpose.READ)
+                if privileges:
+                    sa.exec_driver_sql(
+                        sql.SQL("GRANT {} ON TABLE {} TO {}")
+                        .format(
+                            sql.SQL(", ").join(sql.SQL(p) for p in privileges),
+                            sql.Identifier("sbam", name),
+                            sql.Identifier(login),
+                        )
+                        .as_string()
+                    )
+            # the legacy login is NOT in a group yet: its binding must be refused only because of the
+            # membership rule (none) or accepted (zero memberships is allowed); access is its own grants
+        with world.as_login(login) as conn:
+            assert conn.execute("SELECT count(*) FROM sbam.projects").fetchone() == (1,)
+        with engine.begin() as sa:
+            assert convert_logins_to_groups(sa) >= 1
+            assert convert_logins_to_groups(sa) >= 1  # idempotent
+        with world.root() as root:
+            direct = root.execute(
+                "SELECT count(*) FROM pg_class c, aclexplode(c.relacl) a JOIN pg_roles r ON r.oid=a.grantee "
+                "WHERE r.rolname=%s",
+                (login,),
+            ).fetchone()
+            assert direct == (0,)  # nothing is granted to the login directly any more
+        with world.as_login(login) as conn:  # the same access, now inherited from the shared group
+            assert conn.execute("SELECT count(*) FROM sbam.projects").fetchone() == (1,)
+            assert conn.execute("SELECT tenant_id FROM bam_guard.tenant_binding()").fetchone() == (
+                tenant,
+            )
+    finally:
+        engine.dispose()

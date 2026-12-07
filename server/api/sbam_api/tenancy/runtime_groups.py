@@ -170,3 +170,35 @@ def enroll_login(connection: Connection, binding: PrincipalBinding, *, tables: b
 
 def exposure_count(purpose: PrincipalPurpose) -> int:
     return sum(1 for e in all_exposures().values() if e.for_purpose(purpose))
+
+
+def convert_logins_to_groups(connection: Connection) -> int:
+    """One-time, idempotent conversion of an environment provisioned the OLD way (privileges granted
+    to every tenant login) to the shared-group model. Run by the database owner in one transaction.
+
+    For each registered principal: enroll it in its purpose's group (privileges are now inherited),
+    then revoke every privilege granted to the login directly (table, column, schema and binding
+    helper), so its ACL entries disappear and table ACLs shrink back to a constant size. A login
+    keeps exactly the same effective privileges, so a conversion changes no tenant's access. Nothing
+    is created for an unregistered role and no registry row is touched."""
+    rows = connection.exec_driver_sql(
+        "SELECT role_name, purpose FROM bam_guard.principal_bindings ORDER BY role_name"
+    ).all()
+    for purpose in {PrincipalPurpose(str(r[1])) for r in rows}:
+        ensure_runtime_group(connection, purpose, tables=True)
+    for login, purpose_text in rows:
+        who = sql.Identifier(str(login))
+        group = sql.Identifier(runtime_group(PrincipalPurpose(str(purpose_text))))
+        connection.exec_driver_sql(
+            sql.SQL("GRANT {} TO {} WITH INHERIT TRUE, SET FALSE").format(group, who).as_string()
+        )
+        for statement in (
+            "REVOKE ALL ON ALL TABLES IN SCHEMA {schema} FROM {who}",
+            "REVOKE ALL ON SCHEMA {schema} FROM {who}",
+            "REVOKE ALL ON SCHEMA bam_guard FROM {who}",
+            "REVOKE ALL ON FUNCTION bam_guard.tenant_binding() FROM {who}",
+        ):
+            connection.exec_driver_sql(
+                sql.SQL(statement).format(schema=sql.Identifier(SCHEMA), who=who).as_string()
+            )
+    return len(rows)
