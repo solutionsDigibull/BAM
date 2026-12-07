@@ -7,7 +7,7 @@ import { AcceptMembership } from "./accept-membership";
 const fetchMock = vi.fn<typeof fetch>();
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const TOKEN = "0123456789abcdef0123456789abcdef0123456789a";
+const TOKEN = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
