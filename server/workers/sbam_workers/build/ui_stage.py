@@ -40,11 +40,13 @@ from sbam_api.builds.workflow_ui import (
 )
 from sbam_api.db.repository import TenantContext
 from sbam_api.isatvon.repository import SubSkillRepository
-from sbam_api.manifests.repository import SubSkillManifestRepository
+from sbam_api.manifests.repository import GateResultRepository, SubSkillManifestRepository
+from sbam_api.manifests.ui_bundle import CONFIG_SHA256, GATE_VERSION
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope, StoredObject
 from sbam_api.storage.factory import make_backend
 from sbam_api.workflows.repository import WorkflowRepository
+from sbam_contracts.build_dashboard import GateName, GateStatus
 from sbam_contracts.manifest import SkillManifest
 from sbam_contracts.pipeline import IdResult, WorkflowRef
 from sbam_contracts.runs import TaskQueue
@@ -63,6 +65,7 @@ from sbam_workers.build.ui_bundle import (
     load_ui_template,
     workflow_spec,
 )
+from sbam_workers.build.ui_compile import UiCompileError, UiCompiler, make_compiler
 from sbam_workers.llm.client import ContextTooLarge, LlmClient, LlmRequestRejected
 from sbam_workers.llm.reask import SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
@@ -79,6 +82,7 @@ IDS_MISMATCH: Final = "BuildIdsMismatch"
 SERVER_NOT_BUILT: Final = "SERVER_NOT_BUILT"
 SKILL_NOT_BUILT: Final = "SKILL_NOT_BUILT"
 UI_GATE_FAILED: Final = "UI_GATE_FAILED"
+COMPILE_FAILED_ACTION: Final = "workflow_ui_compile_failed"
 _MARKUP: Final = re.compile(r"[<>`]|https?:|wss?:|//\w|\bwww\.", re.IGNORECASE)
 
 
@@ -107,6 +111,14 @@ class UiStore(Protocol):
     ) -> uuid.UUID: ...
 
     def failed(self, inp: WorkflowRef, error: UiBundleError) -> uuid.UUID: ...
+
+    def newest_record(self, inp: WorkflowRef, digest: str) -> WorkflowUiRecord | None: ...
+
+    def save_dist(
+        self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject
+    ) -> uuid.UUID: ...
+
+    def compile_failed(self, inp: WorkflowRef, digest: str, error: UiCompileError) -> uuid.UUID: ...
 
 
 class Copier(Protocol):
@@ -283,6 +295,23 @@ class SqlUiStore:
                 after=record.model_dump(mode="json"),
                 idempotency_key=self._key(record.digest),
             )
+            # The stage only saves a bundle whose check passed (`check_ui_bundle_files` above), so
+            # the Workflow-level UI_BUNDLE evidence that Commit and certification read is written
+            # here.
+            ctx = self._ctx(inp)
+            GateResultRepository(session, ctx).record_workflow_gate(
+                {
+                    "workflow_id": inp.workflow_id,
+                    "project_id": ctx.project_id,
+                    "gate": GateName.UI_BUNDLE.value,
+                    "status": GateStatus.PASSED.value,
+                    "findings": [],
+                    "tool_version": GATE_VERSION,
+                    "config_sha256": CONFIG_SHA256,
+                    "bundle_sha256": record.entry.digest.removeprefix("sha256:"),
+                    "created_by": "SYSTEM",
+                }
+            )
             session.commit()
             return row.id
 
@@ -306,12 +335,106 @@ class SqlUiStore:
                 session.commit()
             return row.id
 
+    def newest_record(self, inp: WorkflowRef, digest: str) -> WorkflowUiRecord | None:
+        """The newest stored row of this bundle digest (it has the compiled files once built)."""
+        with self.sessions() as session:
+            for row in reversed(
+                audit.entity_history(session, inp.tenant_id, ENTITY, str(inp.workflow_id))
+            ):
+                if row.action != BUILT_ACTION or row.after is None:
+                    continue
+                found = WorkflowUiRecord.model_validate(row.after)
+                if found.digest == digest:
+                    return found
+            return None
+
+    def save_dist(
+        self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject
+    ) -> uuid.UUID:
+        """The same row as the source's, plus the compiled files: a newer row of the same digest."""
+        with self.sessions() as session:
+            ArtifactRepository(session, self._ctx(inp)).index(
+                ArtifactKind.CODE_BUNDLE, stored, "sbam-worker"
+            )
+            row = audit.record(
+                session,
+                tenant_id=inp.tenant_id,
+                actor_id=SYSTEM_ACTOR_ID,
+                action=BUILT_ACTION,
+                entity_type=ENTITY,
+                entity_id=str(inp.workflow_id),
+                correlation_id=inp.correlation_id,
+                after=record.model_dump(mode="json"),
+                idempotency_key=f"{self._key(record.digest)}:dist",
+            )
+            session.commit()
+            return row.id
+
+    def compile_failed(self, inp: WorkflowRef, digest: str, error: UiCompileError) -> uuid.UUID:
+        key = f"workflow_ui_compile_failed:{digest.removeprefix('sha256:')[:16]}:{error.code}"
+        with self.sessions() as session:
+            row = audit.find_by_key(session, inp.tenant_id, ENTITY, str(inp.workflow_id), key)
+            if row is None:
+                row = audit.record(
+                    session,
+                    tenant_id=inp.tenant_id,
+                    actor_id=SYSTEM_ACTOR_ID,
+                    action=COMPILE_FAILED_ACTION,
+                    entity_type=ENTITY,
+                    entity_id=str(inp.workflow_id),
+                    correlation_id=inp.correlation_id,
+                    after={"code": error.code, "message": str(error)[:300], "log": error.log},
+                    idempotency_key=key,
+                )
+                session.commit()
+            return row.id
+
 
 # --- the stage -----------------------------------------------------------------------------------
 
 
+async def add_dist(
+    store: UiStore,
+    compiler: UiCompiler,
+    inp: WorkflowRef,
+    record: WorkflowUiRecord,
+    files: Mapping[str, bytes],
+) -> uuid.UUID | None:
+    """Compile the bundle's source and record the compiled files next to it (a newer row of the same
+    digest).
+
+    The source is what is certified; the compiled build is what a browser can run, so it is what
+    Staging serves. A compile that cannot run is recorded as `workflow_ui_compile_failed` and the
+    stage goes on. Returns the new row, or None when nothing was compiled."""
+    if record.dist_tar_key is not None:
+        return None  # already compiled: an activity retry
+    try:
+        compiled = await asyncio.to_thread(compiler.compile, files)
+    except UiCompileError as exc:
+        await asyncio.to_thread(store.compile_failed, inp, record.digest, exc)
+        return None
+    stored = await asyncio.to_thread(
+        store.storage.put,
+        bundle_tar(compiled),
+        StorageScope(inp.tenant_id, inp.project_id, inp.workflow_id),
+        Kind.CODE,
+        UI_TAR_TYPE,
+    )
+    done = record.model_copy(
+        update={
+            "dist_tar_key": stored.storage_key,
+            "dist_files": {p: hashlib.sha256(d).hexdigest() for p, d in compiled.items()},
+        }
+    )
+    return await asyncio.to_thread(store.save_dist, inp, done, stored)
+
+
 async def build_for(
-    store: UiStore, copier: Copier, inp: WorkflowRef, temporal_workflow_id: str = "test"
+    store: UiStore,
+    copier: Copier,
+    inp: WorkflowRef,
+    temporal_workflow_id: str = "test",
+    compiler: UiCompiler | None = None,
 ) -> IdResult:
     """The whole stage (tests call it directly; the activity runs it)."""
     try:
@@ -336,22 +459,28 @@ async def build_for(
         return IdResult(id=await asyncio.to_thread(store.failed, inp, exc))
     found = await asyncio.to_thread(store.recorded, inp, bundle.digest)
     if found is not None:  # an activity retry, or a rebuild that gave the same bytes
-        return IdResult(id=found)
-    stored = await asyncio.to_thread(
-        store.storage.put,
-        bundle_tar(bundle.files),
-        StorageScope(inp.tenant_id, inp.project_id, inp.workflow_id),
-        Kind.CODE,
-        UI_TAR_TYPE,
-    )
-    record = WorkflowUiRecord(
-        entry=bundle.entry,
-        template=bundle.template,
-        tar_key=stored.storage_key,
-        files={p: hashlib.sha256(d).hexdigest() for p, d in bundle.files.items()},
-        copy_source="model" if copy is not None else "manifest",
-    )
-    return IdResult(id=await asyncio.to_thread(store.save, inp, record, stored))
+        row_id, record = found, await asyncio.to_thread(store.newest_record, inp, bundle.digest)
+    else:
+        stored = await asyncio.to_thread(
+            store.storage.put,
+            bundle_tar(bundle.files),
+            StorageScope(inp.tenant_id, inp.project_id, inp.workflow_id),
+            Kind.CODE,
+            UI_TAR_TYPE,
+        )
+        record = WorkflowUiRecord(
+            entry=bundle.entry,
+            template=bundle.template,
+            tar_key=stored.storage_key,
+            files={p: hashlib.sha256(d).hexdigest() for p, d in bundle.files.items()},
+            copy_source="model" if copy is not None else "manifest",
+        )
+        row_id = await asyncio.to_thread(store.save, inp, record, stored)
+    if compiler is not None and record is not None:
+        compiled_row = await add_dist(store, compiler, inp, record, bundle.files)
+        if compiled_row is not None:
+            row_id = compiled_row
+    return IdResult(id=row_id)
 
 
 @lru_cache(maxsize=1)
@@ -367,4 +496,6 @@ def _stage() -> tuple[SqlUiStore, LlmCopier]:
 async def build_workflow_ui(inp: WorkflowRef) -> IdResult:
     """Render, check and store the Workflow's UI bundle and record its `ui_bundle` entry (#768)."""
     store, copier = _stage()
-    return await build_for(store, copier, inp, activity.info().workflow_id or "")
+    settings = WorkerSettings()  # type: ignore[call-arg]
+    compiler = make_compiler(settings.ui_build_jobs_dir, settings.ui_build_timeout_seconds)
+    return await build_for(store, copier, inp, activity.info().workflow_id or "", compiler)
