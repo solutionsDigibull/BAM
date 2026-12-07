@@ -65,6 +65,7 @@ from sbam_contracts import (
     runs,
     runtime_registry,
     sandbox,
+    schema_review,
     schema_sql,
     sow,
     sow_api,
@@ -317,6 +318,7 @@ def test_e1_2_registry_covers_every_module_schema() -> None:
             ("workflow_versions", workflow_versions),
             ("exports", exports),
             ("rules_workspace", rules_workspace),
+            ("schema_review", schema_review),
         )
         for stem in module.schemas()
     }
