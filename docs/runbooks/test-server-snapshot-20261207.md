@@ -84,3 +84,26 @@ unaccepted cold-boot/rotation/recovery gates; its new controller is not automati
 - Current tracked-snapshot secret scan passes. The added-history scan flags only two
   deliberately public invitation-test fixtures in an earlier commit; they are not
   issued credentials. Their current source uses an obviously synthetic fixture value.
+
+### Publication terminal checks
+
+Lint/formatting, backend mypy (1,609 files), client typing, contract drift (227 generated
+files), the single-head check, all1,297 client tests and the production Next.js build pass.
+ESLint reports76 warnings and zero errors. The tracked-source secret scan finds no secrets.
+
+The monolithic backend run was interrupted for host memory pressure below1GiB available
+after13,393 passes,342 skips,1 expected failure and1 stale test assertion. The assertion
+expected finance0096 to remain the head after the legitimate0100 successor; it is corrected
+to assert a single head and0096 ancestry while preserving its frozen parent and shape
+checks. The corrected file plus the interrupted/remaining unit-test tail passed separately:
+1,118 passed,20 skipped. These counts overlap; do not add them or claim a fresh monolithic
+`make check` pass. All files before the interrupted upload-cleanup file completed, and that
+whole file is included in the final tail batch. PostgreSQL/hosted fixtures without their
+explicit owned DSNs remain skipped and are not credited as runtime acceptance.
+
+An initial client test run inherited NODE_ENV=production and failed on unavailable React
+test APIs; the correctly configured NODE_ENV=test run passed. An initial production build
+used an external node_modules symlink rejected by Turbopack; a frozen offline install
+inside this worktree fixed the setup, and the final production build passed. No dependency
+or lockfile source change was needed. The memory-stop and setup-failure logs are retained
+locally; neither a code failure nor an unrun check is reported as passing.
