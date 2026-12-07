@@ -78,6 +78,7 @@ import {
   sowPath,
   statusOf,
   tiptapBytes,
+  unverifiedWarning,
   versionPath,
   versionsPath,
 } from "./sow-api";
@@ -472,6 +473,7 @@ export function SowScreen({
 
   const version = detail.result.data;
   const isCurrent = shownVersion === current.version;
+  const unverified = unverifiedWarning(version?.verification); // DF-30
   const locked = isLocked(version?.status) || (isCurrent && lockedByServer);
   const failed = version?.status === "GENERATION_FAILED";
   const editable = Boolean(version) && isCurrent && !locked && !failed && !generating;
@@ -658,6 +660,17 @@ export function SowScreen({
         />
       ) : null}
 
+      {unverified ? (
+        <Alert
+          type="warning"
+          showIcon
+          data-testid="sow-unverified"
+          style={{ marginBottom: 12 }}
+          message={unverified.message}
+          description={unverified.description}
+        />
+      ) : null}
+
       <Row gutter={16}>
         <Col xs={24} lg={16}>
           <Card size="small">
@@ -754,6 +767,7 @@ export function SowScreen({
           version={version.version}
           sha256={version.sha256}
           impact={scopeChange && isCurrent ? impactData : undefined}
+          unverified={unverified}
           busy={approve.mutation.isPending}
           onConfirm={() => onApprove(version.version, version.sha256 ?? "")}
           onCancel={() => setApproveOpen(false)}
