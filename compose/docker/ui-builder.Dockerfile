@@ -8,7 +8,8 @@ LABEL org.opencontainers.image.source="https://github.com/solutionsDigibull/BAM"
       org.opencontainers.image.vendor="Digibull" \
       org.opencontainers.image.title="sbam-ui-builder"
 COPY compose/docker/ui-builder/package.json /opt/ui/package.json
-RUN cd /opt/ui && npm install --ignore-scripts --no-audit --no-fund \
+WORKDIR /opt/ui
+RUN npm install --ignore-scripts --no-audit --no-fund \
  && groupadd --gid 10001 sbam \
  && useradd --uid 10001 --gid sbam --no-create-home --shell /usr/sbin/nologin sbam \
  && mkdir -p /work && chown 10001:10001 /work
