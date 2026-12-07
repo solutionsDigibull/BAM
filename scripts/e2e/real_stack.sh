@@ -8,6 +8,9 @@
 #   scripts/e2e/real_stack.sh run-all also the 5-minute silent refresh and the Keycloak-down journey
 #   scripts/e2e/real_stack.sh down    stop and remove everything it started
 #
+# Optional environment: PG_SOCKET, PG_CONTAINER, PG_ADMIN_DB (which owned PostgreSQL to use),
+# SESSION_ENFORCEMENT=on (server-side idle/absolute session limits, off in a development API).
+#
 # Prerequisites (this script checks them, it installs nothing):
 #   * Docker; an owned PostgreSQL with its Unix socket at $PG_SOCKET, user harness_owner, database
 #     labcontrol, marker `bam.fixed_login_fixture='owned-9adc59'` (see the DBA fixture notes);
@@ -81,7 +84,7 @@ up() {
   done
 
   # BAM side: scratch database at head + memberships. ws-multi is admin in A but ONLY fde in B.
-  docker exec bam-impl-pg psql -U harness_owner labcontrol -qc "drop database if exists $DB WITH (FORCE)" -c "create database $DB" >/dev/null
+  docker exec "${PG_CONTAINER:-bam-impl-pg}" psql -U harness_owner "${PG_ADMIN_DB:-labcontrol}" -qc "drop database if exists $DB WITH (FORCE)" -c "create database $DB" >/dev/null
   (cd "$ROOT/server" && DATABASE_URL="postgresql+psycopg://harness_owner@/$DB?host=$PG_SOCKET" \
     PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" uv run --offline python - <<PY
 import uuid, psycopg
@@ -109,6 +112,7 @@ PY
   (cd "$ROOT/server" && DATABASE_URL="postgresql+psycopg://harness_owner@/$DB?host=$PG_SOCKET" \
     TEMPORAL_HOST=127.0.0.1:1 KEYCLOAK_ISSUER="http://localhost:$KC_PORT/realms/bullm" \
     KEYCLOAK_AUDIENCE=sbam-api STORAGE_ROOT="$STATE/storage" SBAM_ENV=development \
+    SESSION_ENFORCEMENT="${SESSION_ENFORCEMENT:-auto}" \
     WORKSPACE_CONTEXT_KEY="$WS_KEY" PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
     setsid nohup uv run --offline python -m uvicorn sbam_api.main:create_app --factory \
       --host 127.0.0.1 --port "$API_PORT" >"$STATE/api.log" 2>&1 </dev/null & disown)
@@ -127,7 +131,8 @@ run() { # fast journeys (the 5-minute silent refresh and the Keycloak-down test 
   secrets
   (cd "$ROOT/client" && E2E_BASE_URL="http://localhost:$WEB_PORT" E2E_KEYCLOAK=1 \
     E2E_SEED_PASSWORD="$SEED_PW" E2E_KEYCLOAK_URL="http://localhost:$KC_PORT" \
-    npx playwright test e2e/keycloak.spec.ts e2e/workspace.spec.ts --project=keycloak --workers=1 \
+    E2E_PG_CONTAINER="${PG_CONTAINER:-bam-impl-pg}" E2E_PG_DB="$DB" \
+    npx playwright test e2e/keycloak.spec.ts e2e/workspace.spec.ts e2e/session-lifecycle.spec.ts --project=keycloak --workers=1 \
       --reporter=list -g '^(?!.*(e2_5_t07|e2_5_t08))')
 }
 
@@ -136,14 +141,15 @@ run_all() { # everything, including the ~5 min silent refresh and stopping/start
   (cd "$ROOT/client" && E2E_BASE_URL="http://localhost:$WEB_PORT" E2E_KEYCLOAK=1 E2E_SLOW=1 \
     E2E_KEYCLOAK_CONTAINER="$KC_NAME" E2E_SEED_PASSWORD="$SEED_PW" \
     E2E_KEYCLOAK_URL="http://localhost:$KC_PORT" \
-    npx playwright test e2e/keycloak.spec.ts e2e/workspace.spec.ts --project=keycloak --workers=1 \
+    E2E_PG_CONTAINER="${PG_CONTAINER:-bam-impl-pg}" E2E_PG_DB="$DB" \
+    npx playwright test e2e/keycloak.spec.ts e2e/workspace.spec.ts e2e/session-lifecycle.spec.ts --project=keycloak --workers=1 \
       --reporter=list)
 }
 
 down() {
   for port in "$WEB_PORT" "$API_PORT"; do pid=$(listener_pid "$port"); [ -n "$pid" ] && kill "$pid" || true; done
   docker rm -fv "$KC_NAME" >/dev/null 2>&1 || true
-  docker exec bam-impl-pg psql -U harness_owner labcontrol -qc "drop database if exists $DB WITH (FORCE)" >/dev/null 2>&1 || true
+  docker exec "${PG_CONTAINER:-bam-impl-pg}" psql -U harness_owner "${PG_ADMIN_DB:-labcontrol}" -qc "drop database if exists $DB WITH (FORCE)" >/dev/null 2>&1 || true
   echo "real stack down (state kept in $STATE; delete it to discard the synthetic credentials)"
 }
 

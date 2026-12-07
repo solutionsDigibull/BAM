@@ -121,6 +121,16 @@ def _identity(
     if row_label is not None and row_label.strip() != label:
         message = f"row_label must equal the {ID_HEADER[master_type]} ({label})"
         raise _invalid([FieldError(path="row_label", message=message)])
+    if master_type is MasterType.RULES and not str(model.rule_type_description or "").strip():
+        # A rule without its Rule / Type / Description is unusable data (DIG-9).
+        raise _invalid(
+            [
+                FieldError(
+                    path="payload.rule_type_description",
+                    message="Rule / Type / Description is required",
+                )
+            ]
+        )
     identity = row_identity(master_type, label, model)
     return model.model_dump(mode="json", by_alias=True), identity, status_of(model) is not None
 

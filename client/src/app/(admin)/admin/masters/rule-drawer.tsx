@@ -87,7 +87,25 @@ export function RuleDrawer({
   const ruleTab = (
     <>
       {info.columns.map((c) => (
-        <Form.Item key={c.field} name={c.field} label={c.header} tooltip={c.description}>
+        <Form.Item
+          key={c.field}
+          name={c.field}
+          label={c.header}
+          tooltip={c.description}
+          // A rule without its Rule / Type / Description is unusable (DIG-9); spaces do not count.
+          rules={
+            c.field === "rule_type_description"
+              ? [
+                  {
+                    validator: (_, value?: string) =>
+                      value && value.trim()
+                        ? Promise.resolve()
+                        : Promise.reject(new Error(`${c.header} is required`)),
+                  },
+                ]
+              : undefined
+          }
+        >
           {c.field === "record_status" ? (
             <Select aria-label={c.header} options={RULE_STATUSES.map((s) => ({ value: s }))} />
           ) : (

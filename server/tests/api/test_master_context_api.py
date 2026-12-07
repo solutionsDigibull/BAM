@@ -61,7 +61,13 @@ def seed(h: MastersHarness, project_id: str) -> None:
         "TOOLING",
         payload={"tooling_id": "TOOL-COST", "category": "Costing", "owner_access": "Restricted"},
     )
-    h.entry(payload={"rule_id": "RULE-SAMPLE", "record_status": "Illustrative"})
+    h.entry(
+        payload={
+            "rule_id": "RULE-SAMPLE",
+            "rule_type_description": "Policy: sample",
+            "record_status": "Illustrative",
+        }
+    )
 
 
 def export(h: MastersHarness, tmp_path: Path, project_id: str, snapshot_project: str) -> Any:
