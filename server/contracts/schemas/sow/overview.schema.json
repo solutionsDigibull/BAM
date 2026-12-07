@@ -2,6 +2,27 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:sbam:contracts:sow/overview:0.1.0",
   "$defs": {
+    "SowVerification": {
+      "additionalProperties": false,
+      "description": "How much of a generated SOW was checked (DF-30). Staged generation rewrites each module's\nfeatures in a second call; a module whose answer kept failing its checks keeps the first pass's\ndraft features, which nobody checked, and when the merged document fails its final check the\nfirst pass's SOW is used as it is. The FDE sees a warning; approval is not blocked.",
+      "properties": {
+        "unverified_modules": {
+          "items": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "title": "Unverified Modules",
+          "type": "array"
+        },
+        "first_pass_used": {
+          "default": false,
+          "title": "First Pass Used",
+          "type": "boolean"
+        }
+      },
+      "title": "SowVerification",
+      "type": "object"
+    },
     "SowVersionSource": {
       "enum": [
         "GENERATED",
@@ -122,6 +143,17 @@
           ],
           "default": null,
           "title": "Approved At"
+        },
+        "verification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SowVerification"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
