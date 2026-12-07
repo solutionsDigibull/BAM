@@ -35,9 +35,9 @@ def test_every_portal_client_receives_the_basic_scope() -> None:
 
 
 def test_the_email_scope_maps_email_verified_as_a_boolean_into_the_access_token() -> None:
-    """Membership acceptance and privileged assurance require a VERIFIED email. The realm's own `email`
-    scope once carried only the address, so every account looked unverified (found only when a real
-    existing account tried to accept a real invitation)."""
+    """Membership acceptance and privileged assurance require a VERIFIED email. The realm's own
+    `email` scope once carried only the address, so every account looked unverified (found only
+    when a real existing account tried to accept a real invitation)."""
     scopes = {s["name"]: s for s in _realm()["clientScopes"]}  # type: ignore[attr-defined]
     mappers = {m["name"]: m for m in scopes["email"]["protocolMappers"]}
     config = mappers["email verified"]["config"]
