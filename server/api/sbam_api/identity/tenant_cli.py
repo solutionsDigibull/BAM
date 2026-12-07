@@ -1,6 +1,7 @@
 """`python -m sbam_api.identity.tenant_cli`: the platform operator's tenant tool (audit R5, #1270).
 
   create  --name N --operator ME [--admin-email E]   new tenant + organization (+ first admin)
+  invite-admin --tenant-id ID --email E --operator ME   (re)send the first admin's invitation
   list                                               every tenant, status and user count
   suspend --tenant-id ID --operator ME --reason R    refuse every request, end Keycloak sessions
   reactivate --tenant-id ID --operator ME --reason R
@@ -43,6 +44,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     create.add_argument("--name", required=True)
     create.add_argument("--operator", required=True)
     create.add_argument("--admin-email")
+    invite_cmd = sub.add_parser("invite-admin")
+    invite_cmd.add_argument("--tenant-id", required=True, type=uuid.UUID)
+    invite_cmd.add_argument("--email", required=True)
+    invite_cmd.add_argument("--operator", required=True)
     sub.add_parser("list")
     for name in ("suspend", "reactivate"):
         p = sub.add_parser(name)
@@ -59,6 +64,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.cmd == "list":
                 for t in admin.list_tenants(session):
                     print(f"{t.id}\t{t.status}\t{t.users}\t{t.name}")
+                return 0
+            if args.cmd == "invite-admin":
+                done_id = admin.invite_first_admin(
+                    session,
+                    tenant_id=args.tenant_id,
+                    email=args.email,
+                    operator=args.operator,
+                    config=InvitationConfig.from_env(),
+                )
+                print(f"first administrator invited (invitation {done_id})")
                 return 0
             if args.cmd == "create":
                 made = admin.create_tenant(session, _orgs(), name=args.name, operator=args.operator)

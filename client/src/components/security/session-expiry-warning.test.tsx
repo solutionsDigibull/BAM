@@ -38,6 +38,18 @@ describe("session expiry warning", () => {
     expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
   });
 
+  it("does not poll or sign anyone out when the session is not server-managed (dev cookie)", async () => {
+    // A dev-cookie session has no token and no endpoint: reading the 401 as "ended" signed it out.
+    const fetcher = vi.fn().mockResolvedValue(new Response("{}", { status: 401 }));
+    vi.stubGlobal("fetch", fetcher);
+    render(<SessionExpiryWarning enabled={false} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(ended).not.toHaveBeenCalled();
+  });
+
   it("warns inside the window, and only the explicit Continue posts", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(reply(30)).mockResolvedValue(reply(600));
     vi.stubGlobal("fetch", fetcher);

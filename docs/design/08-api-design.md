@@ -21,7 +21,7 @@ Paths below are relative to `/api/v1`. **P** = `/projects/{project_id}` (project
 | Method   | Endpoint                   | Request                                     | Response                               | Role        | Errors         |
 | -------- | -------------------------- | ------------------------------------------- | -------------------------------------- | ----------- | -------------- |
 | GET      | `/me`                    | —                                          | user, tenant, roles, assigned projects | any         | 401            |
-| GET/POST | `/admin/tenants`         | `name`                                    | tenants                                | super-admin | 409            |
+| —        | ~~`/admin/tenants`~~     | removed (#1235/#1236); operator tool, ADR 0049 | tenants                       | operator    | —              |
 | GET      | `/admin/users`           | filters                                     | users of tenant                        | admin       | —             |
 | POST     | `/admin/users/invite`    | `email, roles[]`                          | user (Keycloak invite)                 | admin       | 409, 422       |
 | PATCH    | `/admin/users/{user_id}` | `roles[], active`                         | user                                   | admin       | 409 last admin |

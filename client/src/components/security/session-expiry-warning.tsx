@@ -19,7 +19,7 @@ const SESSION = "/api/proxy/api/v1/auth/session";
  * server's expiry (a GET: never activity); only the Continue button posts, which the server counts
  * as human activity. At expiry the page leaves for sign-in; nothing here extends a session.
  */
-export function SessionExpiryWarning() {
+export function SessionExpiryWarning({ enabled = true }: { enabled?: boolean }) {
   const [state, setState] = useState<ExpiryState>({ kind: "unmanaged" });
   const info = useRef<SessionInfo | null>(null);
   const skew = useRef(0);
@@ -57,7 +57,7 @@ export function SessionExpiryWarning() {
   );
 
   useEffect(() => {
-    if (!isProtectedPage(window.location.pathname)) return;
+    if (!enabled || !isProtectedPage(window.location.pathname)) return;
     void load("GET");
     const poll = window.setInterval(() => void load("GET"), POLL_MS);
     const tick = window.setInterval(apply, 1000);
@@ -65,7 +65,7 @@ export function SessionExpiryWarning() {
       window.clearInterval(poll);
       window.clearInterval(tick);
     };
-  }, [load, apply]);
+  }, [enabled, load, apply]);
 
   useEffect(() => {
     if (state.kind === "expired") endSession();

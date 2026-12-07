@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -161,3 +162,60 @@ def test_the_first_admin_gets_a_normal_invitation_for_the_new_tenant(session: Se
     assert row.created_by == "operator:manish" and row.state == "PENDING"
     assert session.scalars(select(EmailOutbox)).first() is not None  # the email is queued
     assert Tenant.__tablename__ == "tenants" and datetime.now(UTC)
+
+
+def test_the_command_line_creates_lists_suspends_and_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from sbam_api.identity import tenant_cli
+
+    url = f"sqlite:///{tmp_path}/t.db"
+    engine = create_engine(url, execution_options={"schema_translate_map": {"sbam": None}})
+    tables = cast(
+        "list[Table]",
+        [
+            Tenant.__table__,
+            User.__table__,
+            Invitation.__table__,
+            EmailOutbox.__table__,
+            AuditLog.__table__,
+        ],
+    )
+    Base.metadata.create_all(engine, tables=tables)
+    engine.dispose()
+    for key, value in {
+        "DATABASE_URL": url,
+        "STORAGE_ROOT": str(tmp_path),
+        "TEMPORAL_HOST": "127.0.0.1:1",
+        "KEYCLOAK_ISSUER": "http://127.0.0.1:1/realms/sbam",
+        "KEYCLOAK_AUDIENCE": "sbam-api",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(tenant_cli, "_orgs", lambda: FakeOrgs())
+    monkeypatch.setattr(
+        "sbam_api.db.session.make_engine",
+        lambda u, **kw: create_engine(
+            u, execution_options={"schema_translate_map": {"sbam": None}}
+        ),
+    )
+    monkeypatch.setattr(
+        tenant_cli,
+        "make_engine",
+        lambda u, **kw: create_engine(
+            u, execution_options={"schema_translate_map": {"sbam": None}}
+        ),
+    )
+
+    assert tenant_cli.main(["create", "--name", "Acme", "--operator", "me"]) == 0
+    out = capsys.readouterr().out
+    tenant_id = out.split()[1]
+    assert tenant_cli.main(["list"]) == 0 and "Acme" in capsys.readouterr().out
+    assert (
+        tenant_cli.main(
+            ["suspend", "--tenant-id", tenant_id, "--operator", "me", "--reason", "unpaid"]
+        )
+        == 0
+    )
+    assert "SUSPENDED" in capsys.readouterr().out
+    assert tenant_cli.main(["create", "--name", "acme", "--operator", "me"]) == 2  # duplicate
+    assert "refused" in capsys.readouterr().err

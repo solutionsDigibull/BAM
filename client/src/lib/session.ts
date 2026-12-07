@@ -42,22 +42,34 @@ export async function sessionToken(): Promise<JWT | null> {
   });
 }
 
+/** A usable Auth.js session: no refresh error and a bounded, non-future sign-in time. */
+function liveToken(token: JWT | null): token is JWT {
+  if (!token || token.error) return false;
+  const signedInAt = token.signedInAt;
+  const now = Math.floor(Date.now() / 1000);
+  return (
+    typeof signedInAt === "number" &&
+    Number.isFinite(signedInAt) &&
+    signedInAt <= now &&
+    !pastMaxLifespan(signedInAt, now)
+  );
+}
+
+/**
+ * True when the server manages this session (a Keycloak/Auth.js token), so the API can report its
+ * expiry. A dev-cookie session has no token and no server-side expiry to poll.
+ */
+export async function serverManagedSession(): Promise<boolean> {
+  return liveToken(await sessionToken());
+}
+
 // Keep this signature: the (admin)/(fde) layout guards call it. The Keycloak session when Keycloak is
 // configured; the dev cookie only for local work without Keycloak.
 export async function getSession(): Promise<Session | null> {
   // Read the request first so guarded routes are always rendered per request, never prerendered.
   const jar = await cookies();
   const token = await sessionToken();
-  const signedInAt = token?.signedInAt;
-  const now = Math.floor(Date.now() / 1000);
-  if (
-    token &&
-    !token.error &&
-    typeof signedInAt === "number" &&
-    Number.isFinite(signedInAt) &&
-    signedInAt <= now &&
-    !pastMaxLifespan(signedInAt, now)
-  ) {
+  if (liveToken(token)) {
     const roles = parseRoles(((token.roles as string[] | undefined) ?? []).join(","));
     const user = (token.email ?? token.name ?? undefined) as string | undefined;
     if (roles.length) return { roles, user };

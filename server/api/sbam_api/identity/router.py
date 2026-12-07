@@ -1,7 +1,7 @@
 """Identity API: the caller's own profile (E2.3) and tenant users (E2.4).
 
-The super-admin tenant API (`/admin/tenants`) was removed (#1235): tenants are seeded, not
-managed from the portal.
+There is no tenant API (`/admin/tenants` was removed, #1235): tenants are created, suspended and
+reactivated by the platform operator tool (`identity/tenant_cli.py`, ADR 0049), not from a portal.
 `/admin/users` and `/admin/audit` are the caller's tenant only (another tenant's user: 404).
 `/me` answers for any signed-in user.
 """

@@ -91,5 +91,6 @@ test("a11_t04 portal screens run under the CSP without a violation", async ({ pa
 
 test("a11_t05 the guard still applies: no session is sent to sign in", async ({ page }) => {
   await page.goto("/projects");
-  await expect(page).toHaveURL(/\/login-fde\?callbackUrl=/);
+  // the single customer login (M8): no portal is named, the return URL is kept
+  await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fprojects$/);
 });

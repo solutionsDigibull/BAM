@@ -59,15 +59,19 @@ test("mui_6_t09 theme toggle persists across reloads and the account menu signs 
   await expect(avatar).toBeFocused();
   await avatar.click();
   await menu.getByRole("menuitem", { name: "Sign out" }).click();
-  await page.waitForURL(/\/login-(admin|fde)/);
+  await page.waitForURL(/\/login(\?|$)/); // the unified login (M8)
 });
 
-test("mui_6_t10 /login-admin is the BuLLM login with the admin choices", async ({ page }) => {
+test("mui_6_t10 the legacy /login-admin lands on the one BuLLM login with the admin choices", async ({
+  page,
+}) => {
   await page.goto("/login-admin");
+  await expect(page).toHaveURL(/\/login\?workspace=admin$/); // legacy URL, one login (M8)
   await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in as Admin" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in as Super-admin" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "FDE? Use the FDE login" })).toBeVisible();
+  // the login never asks "which portal are you": there is no switch to another portal's login
+  await expect(page.getByRole("link", { name: /Use the FDE login/ })).toHaveCount(0);
 });
 
 // MUI-9 (#972) PR 1: the admin pages in the FDE Workbench frame.
