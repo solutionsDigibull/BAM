@@ -48,7 +48,9 @@ def _default_adapter() -> CogneeAdapter:
 
 def _due(sessions: sessionmaker[Session], req: PurgeRequest) -> list[uuid.UUID] | None:
     with sessions() as session:
-        return retention.due_versions(session, req.target, req.as_of)
+        from sbam_api.versioning.usage import FrozenDocumentUsage  # see ingest/router.py
+
+        return retention.due_versions(session, req.target, req.as_of, FrozenDocumentUsage())
 
 
 async def remove_knowledge(

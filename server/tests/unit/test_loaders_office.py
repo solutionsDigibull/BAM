@@ -166,11 +166,19 @@ def test_e4_5_a_zip_that_is_not_a_word_document_is_corrupt() -> None:
 def test_e4_5_a_container_that_unpacks_too_large_is_refused_before_it_is_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The docx loader's own guard, run in this process: the patched limits never reach the child
+    # that parses docx in production (DF-25), so the loader is called directly.
+    from sbam_workers.ingest.loaders.word import load_docx
+
     monkeypatch.setattr(base, "MAX_UNPACKED_BYTES", 1000)
-    assert refused("docx", sample_docx()) is ErrorCode.PARSE_ERROR
+    with pytest.raises(ParseError) as caught:
+        load_docx(sample_docx(), no_heartbeat)
+    assert caught.value.code is ErrorCode.PARSE_ERROR
     monkeypatch.setattr(base, "MAX_UNPACKED_BYTES", 10**9)
     monkeypatch.setattr(base, "MAX_ZIP_ENTRIES", 2)
-    assert refused("docx", sample_docx()) is ErrorCode.PARSE_ERROR
+    with pytest.raises(ParseError) as caught:
+        load_docx(sample_docx(), no_heartbeat)
+    assert caught.value.code is ErrorCode.PARSE_ERROR
 
 
 # --- XLSX -----------------------------------------------------------------------------------------
