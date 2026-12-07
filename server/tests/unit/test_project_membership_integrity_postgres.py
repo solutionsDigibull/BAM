@@ -253,8 +253,10 @@ def test_db02_t08_empty_database_upgrades_to_head(template: str) -> None:
     try:
         migrate(dsn, "upgrade", "head")
         with psycopg.connect(dsn) as conn:
+            # The current head, not THIS: a later migration moves the head on (#1434).
+            head = ScriptDirectory.from_config(config()).get_current_head()
             assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (
-                ScriptDirectory.from_config(config()).get_current_head(),
+                head,
             )
     finally:
         drop(DSN, name)

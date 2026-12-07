@@ -67,6 +67,7 @@ from sbam_contracts.testgen import (
     MAX_FILE_BYTES,
     CaseBody,
     CaseKind,
+    ExpectedTerminal,
     TestgenOutput,
     dataset_sha256,
 )
@@ -77,11 +78,15 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers.llm.client import LlmClient, LlmResult
 from sbam_workers.llm.store import LlmScope
 from sbam_workers.test import seed_check
+from sbam_workers.test.input_format import InputFormats
 from sbam_workers.test.mocks import definition_bytes, definition_hash, mock_definitions
 
 STAGE: Final = "generate_tests"
 ALIAS: Final = "sbam-testgen"
 PROMPT_ID: Final = "testgen"
+# Without an input format (every deployment but agent mode) the stage keeps the prompt it used
+# before 1.2.0 existed: the registry would otherwise serve the newest version to everyone.
+LEGACY_PROMPT_VERSION: Final = "1.1.0"
 FILE_FORMATS: Final = ("csv", "json", "xlsx")
 SYSTEM_ACTOR: Final = "sbam-worker"
 TEST_DATA_STALE: Final = "TestDataStale"  # error type: an FDE's tests no longer fit the bounds
@@ -99,13 +104,33 @@ def allowed_kinds(isatvon: Mapping[str, Any]) -> list[CaseKind]:
     """The kinds the model may use. `PASS_AFTER_RETRY` also needs a table to seed: only a
     `state_script` makes a later pass see different data, and it writes declared tables (#746)."""
     kinds = _bound_kinds(isatvon)
+    if _no_op_never_fires(isatvon):
+        kinds = [k for k in kinds if k is not CaseKind.NO_OP]
     if declared_tables(isatvon):
         return kinds
     return [k for k in kinds if k is not CaseKind.PASS_AFTER_RETRY]
 
 
-def request_context(isatvon: Mapping[str, Any], schema_sql: str = "") -> dict[str, str]:
-    """The `<data>` blocks of the request, from this Sub-Skill's ISATVON only."""
+def _no_op_never_fires(isatvon: Mapping[str, Any]) -> bool:
+    """True when no_op_condition reads only `max_iterations` and is false at the bound (the
+    placeholder `max_iterations < 1`): no input can end the loop NO_OP, so a NO_OP case would
+    fail whatever the code does."""
+    model = SubSkillModel.model_validate(isatvon).isatvon_definition.v_variables
+    try:
+        expr = gate_expr.parse(model.no_op_condition)
+        if gate_expr.identifiers(expr) != {"max_iterations"}:
+            return False
+        return not gate_expr.evaluate(expr, {}, {}, {"max_iterations": model.max_iterations})
+    except (gate_expr.ExpressionError, TypeError, ValueError):
+        return False
+
+
+def request_context(
+    isatvon: Mapping[str, Any], schema_sql: str = "", input_format: str = ""
+) -> dict[str, str]:
+    """The `<data>` blocks of the request, from this Sub-Skill's ISATVON only. `input_format`
+    (agent mode) is the structure of its string inputs, read from the package code: structure only,
+    no client document and no expected outcome."""
     model = SubSkillModel.model_validate(isatvon)
     limits = {
         "max_iterations": model.isatvon_definition.v_variables.max_iterations,
@@ -119,7 +144,24 @@ def request_context(isatvon: Mapping[str, Any], schema_sql: str = "") -> dict[st
     }
     if schema_sql:  # the real tables and columns the seed statements must use
         context["workflow_schema_sql"] = schema_sql
+    if input_format:
+        context["input_format"] = input_format
     return context
+
+
+def tagged_fingerprint(plain: str, action: str = "") -> str:
+    """The fingerprint of a dataset written with an input format. It does not hash the format's
+    text (the model words it differently each time): a later correction that leaves the bounds
+    alone keeps its tests, and a dataset written before the format existed is regenerated once.
+    The action text is part of it: it names the input fields and their columns, and the cases are
+    written from it, so a changed wording (an approved spec patch) must not reuse data written for
+    the old one. The plain fingerprint (an FDE's own dataset) does not include it, so it is the
+    same as before the input format existed."""
+    # `:4` = the Grid names its input fields in the action text (submitted_at); `:3` = no NO_OP
+    # case (kind or expected outcome) for a no-op condition that cannot fire; older datasets
+    # regenerate once
+    digest = hashlib.sha256(action.encode()).hexdigest()
+    return hashlib.sha256(f"{plain}:input-format:4:{digest}".encode()).hexdigest()
 
 
 def fingerprint(isatvon: Mapping[str, Any]) -> str:
@@ -225,6 +267,14 @@ def check_output(
             lines.append(
                 f"case {index}: /input does not satisfy no_op_condition, so it is not a NO_OP case"
             )
+    # A no_op_condition that can never fire also rules out an EDGE case that expects NO_OP.
+    if _no_op_never_fires(isatvon):
+        for index, case in enumerate(out.cases):
+            if case.expected_terminal is ExpectedTerminal.NO_OP:
+                lines.append(
+                    f"case {index}: no_op_condition can never be true, so no case ends in NO_OP:"
+                    " use another expected_terminal"
+                )
     # A step runs before pass i + 2, so only max_iterations - 1 steps can ever run; one more ended
     # the whole run in the VM as "state_script keys [4] are not passes 1..3" (DATASET_INVALID).
     limit = SubSkillModel.model_validate(isatvon).isatvon_definition.v_variables.max_iterations
@@ -261,13 +311,15 @@ async def generate(
     isatvon: Mapping[str, Any],
     schema_sql: str = "",
     rubric_grading: bool = False,
+    input_format: str = "",
 ) -> LlmResult[TestgenOutput]:
     return await client.run(
         ALIAS,
         PROMPT_ID,
         TestgenOutput,
-        request_context(isatvon, schema_sql),
+        request_context(isatvon, schema_sql, input_format),
         scope,
+        prompt_version=None if input_format else LEGACY_PROMPT_VERSION,
         validate=lambda out: check_output(isatvon, out, schema_sql, rubric_grading),
     )
 
@@ -525,7 +577,9 @@ class GenerateTests:
         store: SqlDatasetStore,
         schema_of: Callable[[BuildStageInput], Awaitable[str]] | None = None,
         rubric_grading: bool = False,
+        formats: InputFormats | None = None,
     ) -> None:
+        self.formats = formats  # agent mode: the structure of the inputs, read from the package
         self.rubric_grading = rubric_grading  # the grader sidecar is configured: llm_rubric is kept
         self.isatvon_of = isatvon_of
         self.client = client
@@ -539,6 +593,15 @@ class GenerateTests:
         schema = await self.schema_of(inp) if self.schema_of is not None else None
         tables = seed_fit.tables_of(schema) if schema else {}
         newest = self.store.newest(inp)
+        input_format = ""
+        if self.formats is not None and not (newest is not None and newest.edited_by_fde):
+            names = list(input_schema(isatvon).get("properties", {}))
+            workflow = activity.info().workflow_id
+            if workflow is not None:  # an FDE's own dataset keeps its plain fingerprint
+                input_format = await self.formats.describe(inp, stage_scope(inp, workflow), names)
+            if input_format:
+                definition = SubSkillModel.model_validate(isatvon).isatvon_definition
+                wanted = tagged_fingerprint(wanted, definition.i_instructions.action)
         replaces: uuid.UUID | None = None
         if newest is not None and newest.generated_for == wanted:
             variables = SubSkillModel.model_validate(isatvon).isatvon_definition.v_variables
@@ -566,6 +629,7 @@ class GenerateTests:
             isatvon,
             schema_sql,
             self.rubric_grading,
+            input_format,
         )
         cases = [
             (c.kind, CaseBody.model_validate(c.model_dump(exclude={"kind"})))

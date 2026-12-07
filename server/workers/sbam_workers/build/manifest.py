@@ -84,6 +84,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.build.codegen.package import agent_mode
 from sbam_workers.build.codegen.store import load_template
 from sbam_workers.registry import activity_for
 
@@ -92,6 +93,7 @@ MANIFEST_INVALID: Final = "ManifestInvalid"
 IDS_MISMATCH: Final = "BuildIdsMismatch"  # the run's tenant / project / workflow ≠ the Sub-Skill's
 PROVENANCE_MISSING: Final = "ProvenanceMissing"
 TEMPLATE: Final = ("fastmcp-loopy", "1.0.1")
+AGENT_TEMPLATE: Final = ("fastmcp-loopy", "1.1.0")  # SBAM_CODEGEN_MODE=agent
 SKILL_TYPE: Final = "Deterministic_Loopy_MCP"  # O-15
 PLATFORM_OWNER: Final = "SBAM Platform"
 FIRST_VERSION: Final = (1, 0, 0)  # C-32; MAJOR / PATCH bumps come with re-certification (E14)
@@ -246,7 +248,9 @@ def _failure(kind: str, message: str) -> ApplicationError:
 
 @lru_cache(maxsize=1)
 def _template() -> TemplateRef:
-    template = load_template(*TEMPLATE)
+    template = load_template(
+        *(AGENT_TEMPLATE if agent_mode() else TEMPLATE)
+    )  # 1.1.0: package modules
     if FRAMEWORK_VERSION not in template.supports_isatvon:
         raise _failure(PROVENANCE_MISSING, f"{template.name} {template.version} lacks ISATVON 1.4")
     return template.ref
@@ -315,6 +319,47 @@ def _schema_sha256(session: Session, ctx: TenantContext, workflow_id: uuid.UUID)
     return row.sha256 if row is not None and row.sha256 else EMPTY_SCHEMA_SQL_SHA256
 
 
+CONTRACT_TOOL: Final = "validate_sub_skill (TD 10.4)"  # build_skill_manifest, run before `save`
+SCHEMA_TOOL: Final = "schema_sql gate"  # the gate that passed the schema.sql this manifest names
+
+
+def passing_gate_rows(
+    inp: BuildStageInput, manifest_schema_sha256: str, passed_schema_sha256: str | None
+) -> list[dict[str, Any]]:
+    """The evidence the certifier requires for this build (`certify.checklist.REQUIRED_GATES`).
+
+    Neither row is a check run here; each records a check that really ran, and says which:
+    * ISATVON_CONTRACT: `build_skill_manifest` runs the TD 10.4 validator on the Sub-Skill and
+      raises `ManifestInvalid` on any violation, so this stage only reaches `save` when it found
+      nothing (`tool_version` names it).
+    * SCHEMA_SQL: PASSED only when the schema hash this manifest names is the hash of a
+      `schema.sql` whose own gate passed (`WorkflowSchemaRepository.latest(status=PASSED)`);
+      otherwise no row is written and the certifier reports the missing evidence, as before.
+    A failure is never recorded here."""
+    stage = {
+        "sub_skill_id": inp.sub_skill_id,
+        "build_no": inp.build_no,
+        "cycle": inp.cycle,
+        "attempt": inp.attempt,
+        "status": GateStatus.PASSED.value,
+        "findings": [],
+        "created_by": "SYSTEM",
+    }
+    rows = [{**stage, "gate": GateName.ISATVON_CONTRACT.value, "tool_version": CONTRACT_TOOL}]
+    if passed_schema_sha256 and manifest_schema_sha256.removeprefix("sha256:") == (
+        passed_schema_sha256.removeprefix("sha256:")
+    ):
+        schema = passed_schema_sha256.removeprefix("sha256:")[:12]
+        rows.append(
+            {
+                **stage,
+                "gate": GateName.SCHEMA_SQL.value,
+                "tool_version": f"{SCHEMA_TOOL}, schema {schema}",
+            }
+        )
+    return rows
+
+
 class SqlManifestStore:
     def __init__(self, sessions: sessionmaker[Session]) -> None:
         self.sessions = sessions
@@ -380,6 +425,16 @@ class SqlManifestStore:
                     "created_by": "SYSTEM",
                 }
             )
+            passed_schema = WorkflowSchemaRepository(session, ctx).latest(
+                inp.workflow_id, status=GateStatus.PASSED
+            )
+            gates = GateResultRepository(session, ctx)
+            for gate_row in passing_gate_rows(
+                inp,
+                str(manifest.dump()["sbam_build_record"]["build"]["schema_sql_sha256"]),
+                None if passed_schema is None else passed_schema.sha256,
+            ):
+                gates.record_stage(gate_row)
             if rejected:
                 record(
                     session,

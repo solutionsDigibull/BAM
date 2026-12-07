@@ -20,6 +20,8 @@ const FORWARD_REQUEST = [
   "idempotency-key",
   "x-correlation-id",
   EXPECTED_HEADER, // the tenant this page believes it is in: a stale page is refused (409)
+  "mcp-session-id", // the workflow UI's MCP client in Staging (staging/mcp): the session its server opened
+  "mcp-protocol-version",
 ];
 const FORWARD_RESPONSE = [
   "cache-control", // no-store on downloads of tenant data (masters export)
@@ -29,6 +31,8 @@ const FORWARD_RESPONSE = [
   "location",
   "retry-after",
   "x-correlation-id",
+  "mcp-session-id", // the Staging MCP server's reply to `initialize`: without it the next call has no session
+  "mcp-protocol-version",
 ];
 
 const problem = (status: number, title: string, detail?: string) =>
@@ -60,6 +64,14 @@ async function forward(req: NextRequest & { auth?: { accessToken?: string } | nu
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // DIG-5: the site the browser used, so the API can point uploads at this site's /files/ instead of a
+  // localhost default. The edge proxy's value wins; in a container nextUrl is the bind address.
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (host) headers.set("x-forwarded-host", host);
+  headers.set(
+    "x-forwarded-proto",
+    req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(/:$/, ""),
+  );
 
   // The server-signed workspace context comes ONLY from the httpOnly cookie, never from a request
   // header the page could set (the allowlist above drops any browser-supplied x-bam-workspace).

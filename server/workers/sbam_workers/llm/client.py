@@ -35,6 +35,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 import uuid
@@ -42,7 +43,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Final
 
 import httpx
 from pydantic import BaseModel
@@ -84,9 +85,19 @@ PRIMARY_MODEL: Mapping[str, str] = {
 _DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")  # OpenRouter may answer `openai/gpt-4o-2024-08-06`
 
 
+CLI_MODEL_PREFIX: Final = "claude-cli/"  # the model name of a reply the Claude Code CLI wrote
+
+
+def cli_aliases(value: str) -> frozenset[str]:
+    """The aliases `LLM_CLI_ALIASES` names (comma separated; blanks ignored)."""
+    return frozenset(part.strip() for part in value.split(",") if part.strip())
+
+
 def is_fallback(alias: str, model: str) -> bool:
     """True when `model` is not the alias's primary. The mock names its models `<alias>-primary`
-    and `<alias>-fallback`."""
+    and `<alias>-fallback`. A reply the CLI wrote is configured, so it is not a fallback."""
+    if model.startswith(CLI_MODEL_PREFIX):
+        return False
     if model.endswith("-primary"):
         return False
     if model.endswith("-fallback"):
@@ -671,6 +682,52 @@ class LlmClient:
                 with contextlib.suppress(Exception):  # the reservation expires on its own
                     await asyncio.to_thread(self.store.release_reservation, scope, owner)
 
+    async def _post_cli(self, alias: str, messages: list[Message], scope: LlmScope) -> Reply:
+        """The Claude Code CLI sidecar answers this alias (`LLM_CLI_ALIASES`): same `Reply`, so the
+        schema check, re-asks, budget and call log around it are unchanged. Failures that a retry
+        can cure (sidecar down, the CLI failing or timing out) are transport errors."""
+        url = os.environ.get("AGENT_RUNNER_URL", "")
+        secret = os.environ.get("AGENT_RUNNER_SECRET", "")
+        if not url or not secret:
+            raise LlmRequestRejected(
+                "LLM_CLI_ALIASES is set but AGENT_RUNNER_URL / AGENT_RUNNER_SECRET are not"
+            )
+        body = {
+            "job_id": f"{alias}:{scope.activity_id}"[:120].replace(" ", "_"),
+            "messages": [{"role": m["role"], "content": str(m["content"])} for m in messages],
+        }
+        began = time.monotonic()
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.post(
+                    f"{url.rstrip('/')}/v1/ask",
+                    json=body,
+                    headers={"X-Agent-Token": secret},
+                    timeout=self.settings.llm_timeout_seconds,
+                )
+        except httpx.HTTPError as exc:
+            raise LlmTransportError(f"{type(exc).__name__} calling the CLI sidecar") from exc
+        if response.status_code in (401, 400):
+            raise LlmRequestRejected(
+                f"the CLI sidecar refused the request ({response.status_code})"
+            )
+        if response.status_code != 200:
+            raise LlmTransportError(f"the CLI sidecar answered {response.status_code}")
+        try:
+            data = response.json()
+            if data.get("status") != "ok":
+                raise LlmTransportError(f"the CLI sidecar failed: {str(data.get('reason'))[:200]}")
+            return Reply(
+                text=str(data["text"]),
+                model=f"{CLI_MODEL_PREFIX}{data['model']}",
+                tokens_in=int(data.get("tokens_in") or 0),
+                tokens_out=int(data.get("tokens_out") or 0),
+                cost_usd=float(data.get("cost_usd") or 0.0),
+                latency_ms=int((time.monotonic() - began) * 1000),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LlmTransportError("the CLI sidecar answered with an unreadable body") from exc
+
     async def _post(
         self,
         alias: str,
@@ -679,6 +736,8 @@ class LlmClient:
         scope: LlmScope,
         metadata: Mapping[str, str] | None,
     ) -> Reply:
+        if alias in cli_aliases(self.settings.llm_cli_aliases):
+            return await self._post_cli(alias, messages, scope)
         body: dict[str, Any] = {
             "model": alias,
             "max_tokens": MAX_OUTPUT_TOKENS[alias],

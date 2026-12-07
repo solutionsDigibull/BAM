@@ -1,0 +1,2 @@
+alias: sbam-testgen
+description: The format of each input of a code package, read from its code, so the test generator writes realistic inputs (agent mode).

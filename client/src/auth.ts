@@ -7,6 +7,7 @@ import Keycloak from "next-auth/providers/keycloak";
 
 import { landing, type Portal } from "@/lib/landing";
 import { loginUrl } from "@/lib/login-routing";
+import { PORTAL_SCOPE } from "@/lib/oidc-scope";
 import { isAdmin, isFde, parseRoles, type Role } from "@/lib/roles";
 import { pastMaxLifespan, SSO_IDLE_SECONDS } from "@/lib/session-lifetime";
 import { needsRefresh, refreshShared, type KeycloakTokens } from "@/lib/token-refresh";
@@ -58,6 +59,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       clientSecret: "", // public client
       client: { token_endpoint_auth_method: "none" },
       checks: ["pkce", "state", "nonce"],
+      // DIG-8: the FDE portal asks for `organization`, so a two-tenant FDE picks a tenant in Keycloak.
+      ...(PORTAL_SCOPE[portal]
+        ? { authorization: { params: { scope: PORTAL_SCOPE[portal] } } }
+        : {}),
       [customFetch]: keycloakFetch,
     }),
   ),
