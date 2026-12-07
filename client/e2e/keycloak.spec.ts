@@ -122,19 +122,24 @@ test("e2_5_t07 the session refreshes silently after the 300 s access token expir
 
 test("e2_5_t08 Keycloak down: sign-in unavailable with a reference id", async ({ page }) => {
   test.setTimeout(6 * 60_000);
+  // E2E_KEYCLOAK_CONTAINER: a disposable container started by scripts/e2e/real_stack.sh. Without it
+  // the Compose stack's `keycloak` service is stopped and started, as before.
+  const container = process.env.E2E_KEYCLOAK_CONTAINER;
   const compose = (...args: string[]) =>
-    execFileSync(
-      "docker",
-      [
-        "compose",
-        "--env-file",
-        path.resolve(REPO, process.env.ENV_FILE ?? "compose/.env"),
-        "-f",
-        path.resolve(REPO, "compose/compose.yaml"),
-        ...args,
-      ],
-      { stdio: "inherit" },
-    );
+    container
+      ? execFileSync("docker", [args[0] ?? "stop", container], { stdio: "inherit" })
+      : execFileSync(
+          "docker",
+          [
+            "compose",
+            "--env-file",
+            path.resolve(REPO, process.env.ENV_FILE ?? "compose/.env"),
+            "-f",
+            path.resolve(REPO, "compose/compose.yaml"),
+            ...args,
+          ],
+          { stdio: "inherit" },
+        );
   compose("stop", "keycloak");
   try {
     await page.goto("/login-fde");

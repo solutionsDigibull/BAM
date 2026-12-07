@@ -25,8 +25,8 @@ export function AcceptMembership() {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("token");
     window.history.replaceState(null, "", window.location.pathname); // the token leaves the URL
-    if (!token) return setState({ kind: "missing" });
     void (async () => {
+      if (!token) return setState({ kind: "missing" });
       try {
         const res = await fetch("/api/proxy/api/v1/memberships/accept", {
           method: "POST",
@@ -48,7 +48,9 @@ export function AcceptMembership() {
     <main style={{ maxWidth: 480, margin: "10vh auto", padding: 24 }}>
       <Typography.Title level={3}>Join a workspace</Typography.Title>
       {state.kind === "loading" && <Spin aria-label="Accepting the invitation" />}
-      {state.kind === "missing" && <Alert type="warning" showIcon message="This link has no invitation." />}
+      {state.kind === "missing" && (
+        <Alert type="warning" showIcon message="This link has no invitation." />
+      )}
       {state.kind === "signin" && (
         <Alert
           type="info"
@@ -66,14 +68,20 @@ export function AcceptMembership() {
           description="It may have expired, been used already or been withdrawn, or it was sent to a different account than the one you are signed in with."
         />
       )}
-      {state.kind === "error" && <Alert type="error" showIcon message="Could not reach the server. Try again." />}
+      {state.kind === "error" && (
+        <Alert type="error" showIcon message="Could not reach the server. Try again." />
+      )}
       {state.kind === "joined" && (
         <Alert
           type="success"
           showIcon
           message={`You joined ${state.name}`}
           description={`Your role there: ${state.roles.map((r) => r.replace("sbam-", "")).join(", ")}. Your access in your other workspaces is unchanged.`}
-          action={<Button type="primary" href="/workspace?switch=1">Choose a workspace</Button>}
+          action={
+            <Button type="primary" href="/workspace?switch=1">
+              Choose a workspace
+            </Button>
+          }
         />
       )}
     </main>
