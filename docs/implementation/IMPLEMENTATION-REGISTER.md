@@ -107,5 +107,5 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 - D-CLEANUP-SETTINGS: fixed (cleanup activity required WorkerSettings in the test seam; found by the full regression, tests/temporal)
 - D-RBAC-WORKSPACE: fixed (two new workspace routes had no rbac_matrix entry; security suite caught it)
 - D-REALM-EXISTING: open for realm owner (harden_realm.py --auth-time-only plan/apply exists locally; nothing applied to any live realm; staging/prod state unknown)
-- D-RLS-BINDING-COST: open (measured ~20x barrier overhead at 1,000 tenants; tenant_binding() reads ~16k buffers per call; DB owner to index/cache and re-measure)
-- D-PRINCIPAL-ACL-CEILING: open (measured: per-principal GRANTs overflow pg_class row between 1,000 and 3,000 principals; provisioning super-linear; needs group-role grants, DB owner + security review)
+- D-RLS-BINDING-COST: fixed (7.82 -> 1.59 ms p50 at 1,000; flat 10..10,000 principals; 16,320 -> 41 buffers per binding lookup; ~1.1 ms/statement residual from two policy evaluations)
+- D-PRINCIPAL-ACL-CEILING: fixed (shared NOLOGIN runtime groups; ACLs <= 8 entries at any N; 10,000 principals provisioned in ~2 min; converter for old-model environments)
