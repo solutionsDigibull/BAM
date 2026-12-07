@@ -11,7 +11,9 @@ package = false
 # ponytail: pillow 12.x has CRITICAL CVE-2026-112393/112403/112900 (fixed in 13.0.0), but
 # cognee -> fastembed caps it below 13. Nothing of ours uses fastembed's image paths (embeddings go
 # through Bifrost). Drop this once a fastembed that cognee accepts allows pillow 13 (#273).
-override-dependencies = ["pillow>=13.0.0"]
+# filelock 3.x has ~25 CVEs (CVE-2026-1443xx/1444xx, fixed in 4.3.0), but cognee 1.6.5 caps it below 4
+# (cognee 1.6.12 no longer does). Drop the filelock override once cognee is upgraded (#1446).
+override-dependencies = ["pillow>=13.0.0", "filelock>=4.3.0"]
 
 [tool.uv.workspace]
 members = ["api", "workers", "contracts"]
