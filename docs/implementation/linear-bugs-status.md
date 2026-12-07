@@ -16,7 +16,8 @@ production Next build). Nothing here has been run on the hosted test server.
 | DIG-11 | RBAC/Guardrails/Costing tabs: 500 | Not reproducible | A fresh migration to head gives the runtime role read access to `rule_settings`, and an unsaved key answers defaults. Points to the hosted database's migration or grant state; needs the correlation ids in the API log. |
 | DIG-12 | Tool Factory CSV has two Status columns | Fixed | `grid-tools.test.ts` |
 | DIG-13 | Cancelling a knowledge build: intermittent 500 | Fixed (probable cause) | A concurrent worker update raised an unhandled stale-row error; the request now retries once (202 or 409). Two race tests. The cause was inferred from the code, not observed. |
-| DIG-14 | Keycloak sign-in page not branded | Fixed for new realms | `loginTheme: bullm` in the realm file (`test_dig14_login_theme.py`). An already-imported realm needs `harden_realm.py` to set it (69a986's file). |
+| DIG-14 | Keycloak sign-in page not branded | Fixed for new realms | `render_realm.py` now sets `loginTheme: bullm` on every deployed realm (`test_dig14_login_theme.py`); the committed realm file stays free of it by an existing rule (`test_719_t09`). An already-imported realm needs `harden_realm.py` to set it (69a986's file). |
 | DIG-18 | No visible invite button | Fixed | "Invite user" button (`users-screen.test.tsx`) |
+| (new) | Sign out everywhere | Built | Portal action + buttons on the projects page and the account menu; real browser `sess_03`/`sess_04` (both browsers ended, Keycloak asks for credentials again). |
 | DIG-19 | FDE not logged out for inactivity with the Workbench open | Verified, real browser | `session-lifecycle.spec.ts` sess_01 (server enforcement on). |
 | DIG-20 | Idle page does not leave for sign-in | Verified, real browser | `session-lifecycle.spec.ts` sess_02. |

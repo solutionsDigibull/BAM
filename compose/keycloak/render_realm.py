@@ -62,6 +62,10 @@ SMTP_PASSWORD_ENV = "SBAM_SMTP_PASSWORD"  # noqa: S105
 NO_SMTP = "SBAM_SMTP_HOST is not set: no mail server, so self-service password reset stays off"
 
 
+# The BuLLM login theme (compose/keycloak/themes/bullm), selected by every deployed realm (#719).
+LOGIN_THEME = "bullm"
+
+
 def smtp_server(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
     """Keycloak's `smtpServer` block (string values, as Keycloak stores them) without the password,
     or None when SBAM_SMTP_HOST is unset. ValueError for a bad port or a missing from address."""
@@ -292,6 +296,7 @@ def render(
             "the realm still references localhost after rendering; update LOCAL_ORIGIN handling"
         )
     realm = harden(json.loads(rendered), mfa)
+    realm["loginTheme"] = LOGIN_THEME  # compose mounts the theme; the realm must select it (DIG-14)
     realm["resetPasswordAllowed"] = bool(realm.get("resetPasswordAllowed")) and smtp is not None
     if smtp is not None:
         realm["smtpServer"] = dict(smtp)

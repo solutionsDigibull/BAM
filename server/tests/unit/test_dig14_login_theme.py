@@ -2,7 +2,8 @@
 
 The theme directory is mounted by compose, and the local seed script set `loginTheme`, but a realm
 rendered for a deployed environment never named it, so staging and production fell back to the
-unbranded page. The realm file now names it, and rendering keeps it."""
+unbranded page. The renderer now sets it. The committed realm FILE stays free of it (test_719_t09:
+the file is imported once and many tests pin its content)."""
 
 import importlib.util
 import json
@@ -26,9 +27,9 @@ def _render() -> dict[str, object]:
     return rendered
 
 
-def test_the_committed_realm_names_the_bullm_login_theme_and_the_theme_exists() -> None:
-    assert json.loads(REALM.read_text())["loginTheme"] == "bullm"
+def test_the_theme_the_renderer_selects_exists_and_the_realm_file_is_untouched() -> None:
     assert (THEME / "theme.properties").is_file() and (THEME / "template.ftl").is_file()
+    assert "loginTheme" not in json.loads(REALM.read_text())
 
 
 def test_a_realm_rendered_for_a_deployed_environment_keeps_the_login_theme() -> None:

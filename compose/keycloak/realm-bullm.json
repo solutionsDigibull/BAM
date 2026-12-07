@@ -3,7 +3,6 @@
   "enabled": true,
   "organizationsEnabled": true,
   "sslRequired": "external",
-  "loginTheme": "bullm",
   "registrationAllowed": false,
   "verifyEmail": false,
   "resetPasswordAllowed": true,
