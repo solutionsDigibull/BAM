@@ -127,7 +127,7 @@ def test_scale01_table_acls_do_not_grow_with_the_number_of_principals(world: Sca
         ).fetchone()
         assert longest is not None and longest[0] is not None
         assert (
-            longest[0] <= 8
+            int(str(longest[0])) <= 8
         ), f"ACL has {longest[0]} items for {N} principals"  # owner + a few groups
         # and nothing was granted to a tenant login directly
         direct = conn.execute(
