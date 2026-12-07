@@ -32,3 +32,18 @@ def test_every_portal_client_receives_the_basic_scope() -> None:
     clients = {c["clientId"]: c for c in _realm()["clients"]}  # type: ignore[attr-defined]
     for name in ("sbam-admin", "sbam-fde"):
         assert "basic" in clients[name]["defaultClientScopes"]
+
+
+def test_the_email_scope_maps_email_verified_as_a_boolean_into_the_access_token() -> None:
+    """Membership acceptance and privileged assurance require a VERIFIED email. The realm's own `email`
+    scope once carried only the address, so every account looked unverified (found only when a real
+    existing account tried to accept a real invitation)."""
+    scopes = {s["name"]: s for s in _realm()["clientScopes"]}  # type: ignore[attr-defined]
+    mappers = {m["name"]: m for m in scopes["email"]["protocolMappers"]}
+    config = mappers["email verified"]["config"]
+    assert mappers["email verified"]["protocolMapper"] == "oidc-usermodel-property-mapper"
+    assert config["user.attribute"] == "emailVerified" and config["claim.name"] == "email_verified"
+    assert config["jsonType.label"] == "boolean" and config["access.token.claim"] == "true"
+    clients = {c["clientId"]: c for c in _realm()["clients"]}  # type: ignore[attr-defined]
+    for name in ("sbam-admin", "sbam-fde"):
+        assert "email" in clients[name]["defaultClientScopes"]
