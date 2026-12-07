@@ -15,9 +15,9 @@ the worker sends everything the agent needs as files, and gets the agent's files
        | {"status": "failed", "reason": "..."}
     GET /healthz        -> 200
 
-One job at a time (the seat has its own rate limits); a second request waits for the first. There is
-no size limit on the files in either direction: the product owner removed the byte and file-count caps
-for agent-written code (2026-11-30).
+One job at a time (the seat has its own rate limits); a second request waits for the first. The
+platform's bundle limits (file count, bytes per file, total bytes) apply to what the agent returns; the
+agent is told them in INTERFACE.md, and the build refuses a bigger bundle.
 """
 
 import hmac
