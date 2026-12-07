@@ -71,10 +71,7 @@ async function route(req: NextRequest, nonce: string, csp: string) {
     );
   }
   if (!(portal === "admin" ? isAdmin : isFde)(session.roles)) {
-    return NextResponse.rewrite(new URL(`/forbidden/${portal}`, req.url), {
-      status: 403,
-      request: withNonce(req, nonce, csp),
-    });
+    return forbiddenResponse(portal, nonce);
   }
   // /projects/<projectId>/workflows/<workflowId>/...: ids are checked before any data fetch.
   const [, root, projectId, , workflowId] = pathname.split("/");
@@ -88,6 +85,30 @@ async function route(req: NextRequest, nonce: string, csp: string) {
     });
   }
   return passThrough(req, nonce, csp);
+}
+
+/**
+ * The wrong-portal answer: a REAL HTTP 403 with fixed text and no data. A rewrite to a page cannot
+ * carry its status (the app streams its pages inside a Suspense, so the 200 is already sent), and
+ * `forbidden()` has the same problem, so the proxy answers itself. Nothing of the requested page is
+ * rendered or fetched; only these constant strings are sent.
+ */
+function forbiddenResponse(portal: "admin" | "fde", nonce: string): NextResponse {
+  const admin = portal === "admin";
+  const need = admin ? "sbam-admin" : "sbam-fde";
+  const home = admin ? "/projects" : "/admin/projects";
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Forbidden · SBAM</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style nonce="${nonce}">
+body{font:16px system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;color:#1f2937}
+main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .5rem}
+a{display:inline-block;margin-top:1rem;padding:.5rem 1rem;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none}
+</style></head><body><main><h1>Forbidden</h1>
+<p>The ${admin ? "Admin" : "FDE"} portal needs the ${need} role.</p>
+<a href="${home}">Go to the ${admin ? "FDE" : "Admin"} portal</a></main></body></html>`;
+  return new NextResponse(body, {
+    status: 403,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
 }
 
 /** Next reads the nonce from the request's CSP header while rendering and stamps its own scripts. */

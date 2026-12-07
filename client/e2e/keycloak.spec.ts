@@ -50,10 +50,8 @@ test("e2_5_t03 FDE session on an admin route gets the wrong-portal page and no a
     if (r.url().includes("/api/proxy/")) proxied.push(r.url());
   });
   const res = await page.goto("/admin/masters");
-  // KNOWN DEFECT (register D-FORBIDDEN-STATUS): the unit test sees the proxy's 403 rewrite, but the real
-  // Next runtime serves the forbidden page with 200. The access control itself holds (the page shows
-  // only "forbidden", and no admin data is fetched below); only the status code is wrong.
-  expect([200, 403]).toContain(res?.status());
+  // A REAL 403 (forbidden()): the rewrite status alone was not honoured by the Next runtime.
+  expect(res?.status()).toBe(403);
   await expect(page.getByText("The Admin portal needs the sbam-admin role.")).toBeVisible();
   expect(proxied.filter((u) => u.includes("/admin"))).toEqual([]);
 });

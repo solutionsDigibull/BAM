@@ -35,6 +35,11 @@ describe("protected navigation requires this browser's session", () => {
     expect(result.status).toBe(403);
     expect(result.headers.get("cache-control")).toContain("private, no-store");
     expect(result.headers.get("referrer-policy")).toBe("no-referrer");
+    // fixed text only: nothing of the requested admin page, and the nonce is the request's own
+    const html = await result.text();
+    expect(html).toContain("The Admin portal needs the sbam-admin role.");
+    expect(html).not.toMatch(/ag-grid|__next|<script/);
+    expect(result.headers.get("content-type")).toContain("text/html");
   });
 });
 
