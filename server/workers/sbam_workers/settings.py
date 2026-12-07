@@ -23,6 +23,7 @@ class WorkerSettings(BaseSettings):
     db_routing: Literal["off", "on"] = "off"
     db_routing_config: Path | None = None
     platform_jobs_config: Path | None = None  # trusted JSON for the platform-job LOGIN
+    workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN
     db_routing_connection_budget: int = Field(default=8, ge=1, le=32)
     db_routing_pool_size: int = Field(default=1, ge=1, le=4)
     db_routing_idle_seconds: float = Field(default=120.0, gt=0)

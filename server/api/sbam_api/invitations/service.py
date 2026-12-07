@@ -20,7 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
-from sbam_api.core.auth import CurrentUser
+from sbam_api.core.auth import ROLE_ADMIN, ROLE_FDE, CurrentUser
 from sbam_api.core.conventions import ApiError, check_if_match, not_found
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.identity import repository as identity_repository
@@ -92,6 +92,7 @@ def _queue_email(
     config: InvitationConfig,
     key: str,
 ) -> None:
+    base = config.membership_accept_url_base if row.membership else config.accept_url_base
     inviter = session.get(User, actor.user_id)
     inviter_name = (inviter.display_name or inviter.email) if inviter else None
     enqueue(
@@ -104,7 +105,7 @@ def _queue_email(
             context={
                 "tenant_name": tenant.name,
                 "inviter_name": inviter_name or "An administrator",
-                "accept_url": f"{config.accept_url_base}?token={token}",
+                "accept_url": f"{base}?token={token}",
                 "expires_at": _aware(row.expires_at).strftime("%Y-%m-%d %H:%M UTC"),
                 "roles": list(row.roles),
             },
@@ -132,7 +133,12 @@ def _expire_row(session: Session, row: Invitation, now: datetime) -> None:
 
 
 def create(
-    session: Session, actor: CurrentUser, body: InvitationCreate, config: InvitationConfig
+    session: Session,
+    actor: CurrentUser,
+    body: InvitationCreate,
+    config: InvitationConfig,
+    *,
+    membership: bool = False,
 ) -> Invitation:
     tenant = session.get(Tenant, actor.tenant_id)
     if tenant is None:
@@ -156,6 +162,7 @@ def create(
             Invitation(
                 email=email,
                 roles=sorted(map(str, body.roles)),
+                membership=membership,
                 state=InvitationState.PENDING.value,
                 token_hash=tokens.hash_token(token),
                 expires_at=now + timedelta(seconds=config.ttl_seconds),
@@ -176,7 +183,12 @@ def create(
         str(actor.user_id),
         "INVITATION_SENT",
         row.id,
-        {"email": email, "roles": row.roles, "expires_at": row.expires_at.isoformat()},
+        {
+            "email": email,
+            "roles": row.roles,
+            "membership": membership,
+            "expires_at": row.expires_at.isoformat(),
+        },
     )
     session.commit()
     return row
@@ -304,6 +316,74 @@ def accept(session: Session, body: InvitationAccept, now: datetime | None = None
         {"email": email, "roles": list(hit["roles"])},
     )
     session.commit()
+
+
+PORTAL_MEMBER_ROLES = frozenset({ROLE_ADMIN, ROLE_FDE})
+
+
+def accept_membership(
+    session: Session, account: CurrentUser, token: str, now: datetime | None = None
+) -> tuple[Tenant, list[str]]:
+    """An EXISTING account accepts an invitation to join one more tenant.
+
+    * The caller is a verified, signed-in account whose VERIFIED email equals the invited address;
+      anything else is the same single 404 (and the token is NOT consumed by the wrong person).
+    * Single use and expiry are decided by one UPDATE ... WHERE PENDING; a concurrent revoke or
+      second accept loses cleanly. The match on the address is part of that same statement.
+    * The membership is exactly the roles the invitation names (portal roles only, never
+      super-admin) in exactly that tenant, as its own tenant-local user row. Nothing is copied from
+      the account's other tenants, and an existing row (even a deactivated one) is never revived.
+    """
+    now = now or _now()
+    email = (account.email or "").lower()
+    token_hash = tokens.hash_token(token)
+    ok = bool(email) and account.email_verified
+    hit = (
+        repository.accept_by_hash(session, token_hash, now, membership=True, email=email)
+        if ok
+        else None
+    )
+    if hit is None:
+        tokens.matches(token, tokens.DUMMY_HASH)  # the same work as a hit: no timing oracle
+        session.rollback()
+        raise not_found()
+    roles = [r for r in hit["roles"] if r in PORTAL_MEMBER_ROLES]
+    tenant = session.get(Tenant, hit["tenant_id"])
+    already = identity_repository.user_by_sub(session, account.keycloak_sub, hit["tenant_id"])
+    if not roles or tenant is None or tenant.status != "ACTIVE" or already is not None:
+        session.rollback()  # the token is not consumed for a membership that cannot be created
+        raise not_found()
+    membership_id = uuid.uuid5(hit["tenant_id"], account.keycloak_sub)
+    created = identity_repository.insert_user_if_new(
+        session,
+        {
+            "id": membership_id,
+            "tenant_id": hit["tenant_id"],
+            "keycloak_sub": account.keycloak_sub,
+            "email": email,
+            "display_name": account.display_name,
+            "portal_roles": sorted(roles),
+            "status": "ACTIVE",
+            "last_login_at": now,
+            "created_by": f"invitation:{hit['id']}",
+            # Keycloak is told about the new roles through the same outbox as every role change
+            "idp_sync_pending_at": now,
+            "idp_synced_roles": [],
+        },
+    )
+    if not created:
+        session.rollback()
+        raise not_found()
+    _audit(
+        session,
+        hit["tenant_id"],
+        f"member:{account.keycloak_sub}",
+        "MEMBERSHIP_ACCEPTED",
+        hit["id"],
+        {"email": email, "roles": sorted(roles), "user_id": str(membership_id)},
+    )
+    session.commit()
+    return tenant, sorted(roles)
 
 
 def expire_due(session: Session, now: datetime | None = None) -> int:

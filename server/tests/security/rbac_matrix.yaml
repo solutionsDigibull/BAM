@@ -206,6 +206,34 @@ routes:
       admin_a: "201"
       admin_b: "201"
 
+  # An admin invites an address to join THIS tenant as an EXISTING account (same roles as an invite).
+  invite_existing_account_api_v1_admin_memberships_invitations_post:
+    request:
+      method: POST
+      path: /api/v1/admin/memberships/invitations
+      json: {email: existing.person@gamma-corp.test, roles: [sbam-fde]}
+    expect:
+      <<: *tenant_admin_list
+      admin_a: "201"
+      admin_b: "201"
+
+  # The signed-in ACCOUNT accepts. Any customer account may call it; without a valid, unconsumed
+  # token for ITS OWN verified address the answer is the single 404 for everyone (no tenant is
+  # selected yet, so a tenant admin is no different from anyone else). The platform channel is 403.
+  accept_membership_api_v1_memberships_accept_post:
+    request:
+      method: POST
+      path: /api/v1/memberships/accept
+      json: {token: "0123456789abcdef0123456789abcdef0123456789a"}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "403 WRONG_PORTAL"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
+
   get_invitation_api_v1_admin_invitations__invitation_id__get:
     request:
       method: GET

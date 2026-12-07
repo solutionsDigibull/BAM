@@ -106,6 +106,7 @@ def patch_user(
         if_match,
         invalidate=auth.state_cache.invalidate,
         revoke_sessions=enforcer.revoke_subject if enforcer else None,
+        memberships=auth.workspaces.memberships,
     )
     return tenant_user(row, response)
 

@@ -63,7 +63,25 @@ def relay_idp_sync(as_of: datetime) -> RelayResult:
     if users is None:
         log.info("keycloak sync not relayed: KEYCLOAK_ADMIN_CLIENT_SECRET / URL not set")
         return RelayResult(skipped="not configured")
-    synced, failed = converge_pending(mirror.sessions(), users, as_of)
+    # Keycloak serves every tenant an account belongs to: the sync must see ALL its memberships.
+    if settings.db_routing == "on":
+        if settings.workspace_config is None:
+            log.warning("keycloak sync not relayed: routed without a workspace-resolution login")
+            return RelayResult(skipped="workspace directory not configured")
+        from sbam_api.db.platform_access import PlatformWorkspaces
+        from sbam_api.identity.workspace_directory import PlatformWorkspaceDirectory
+
+        client = PlatformWorkspaces.from_config(settings.workspace_config)
+        try:
+            lookup = PlatformWorkspaceDirectory(client).memberships
+            synced, failed = converge_pending(mirror.sessions(), users, as_of, memberships=lookup)
+        finally:
+            client.close()
+    else:
+        from sbam_api.identity.workspace_directory import SqlWorkspaceDirectory
+
+        lookup = SqlWorkspaceDirectory(mirror.sessions).memberships
+        synced, failed = converge_pending(mirror.sessions(), users, as_of, memberships=lookup)
     if synced or failed:
         log.info("keycloak sync relayed: synced=%s failed=%s", synced, failed)
     return RelayResult(synced=synced, failed=failed)
