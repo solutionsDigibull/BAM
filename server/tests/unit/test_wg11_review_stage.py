@@ -21,6 +21,7 @@ from sbam_workers.build.codegen import LoadedTemplate, load_template
 from sbam_workers.build.gates.errors import GATE_INPUT_MISMATCH
 from sbam_workers.build.review import (
     ALIAS,
+    LEGACY_PROMPT_VERSION,
     PROMPT,
     Review,
     ReviewInputs,
@@ -69,11 +70,13 @@ class FakeReviewer:
         context: Mapping[str, str],
         scope: LlmScope,
         *,
+        prompt_version: str | None = None,
         subject: Mapping[str, str] | None = None,
     ) -> LlmResult[ReviewAnswer]:
         self.calls.append(
             {
                 "alias": alias,
+                "prompt_version": prompt_version,
                 "prompt": prompt_id,
                 "output_type": output_type,
                 "context": dict(context),
@@ -166,6 +169,8 @@ def test_wg11_the_reviewer_gets_the_alias_the_prompt_and_the_data_blocks(
     assert '"skill_id": "MS01.1"' in call["context"]["spec"]
     assert "+++ b/action_tool.py" in call["context"]["diff"]
     assert call["subject"] == {"sub_skill_id": str(inp.sub_skill_id)}
+    # no SOW is given (not agent mode): the prompt used before 1.1.0 existed, not the newest
+    assert call["prompt_version"] == LEGACY_PROMPT_VERSION == "1.0.0"
 
 
 def test_wg11_the_replay_key_is_the_stage_not_the_temporal_attempt(

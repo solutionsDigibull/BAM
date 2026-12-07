@@ -26,7 +26,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from sbam_workers.build.agent_stage import AgentBodies, AgentRunner
 from sbam_workers.build.codegen.bodies import GeneratedBodies, generate_bodies
+from sbam_workers.build.codegen.package import agent_mode
 from sbam_workers.build.codegen.render import RenderedSkeleton
 from sbam_workers.build.codegen.store import LoadedTemplate
 from sbam_workers.llm.client import LlmClient
@@ -116,6 +118,37 @@ class SqlAttemptStore:
             session.commit()
             return row.id
 
+    def record_package(
+        self, inp: BuildStageInput, given: BodiesInputs, out: AgentBodies
+    ) -> uuid.UUID:
+        """Agent package mode: the glue bodies plus the agent's modules, no `llm_calls` rows."""
+        with self.sessions() as session:
+            row: CodeAttempt = CodeAttemptRepository(session, self._ctx(inp)).record(
+                {
+                    "workflow_id": inp.workflow_id,
+                    "sub_skill_id": inp.sub_skill_id,
+                    "manifest_id": given.manifest_id,
+                    "build_no": inp.build_no,
+                    "cycle": inp.cycle,
+                    "attempt": inp.attempt,
+                    "template_name": given.template.name,
+                    "template_version": given.template.version,
+                    "template_sha256": given.template.sha256,
+                    "status": (
+                        CodeAttemptStatus.PRECHECK_FAILED
+                        if out.findings
+                        else CodeAttemptStatus.BODIES_GENERATED
+                    ),
+                    "bodies": out.bodies,
+                    "llm_call_ids": [],
+                    "trace_id": out.trace_id,
+                    "findings": [finding.as_dict() for finding in out.findings],
+                    "created_by": "sbam-agent",
+                }
+            )
+            session.commit()
+            return row.id
+
     def record(
         self, inp: BuildStageInput, scope: LlmScope, given: BodiesInputs, out: GeneratedBodies
     ) -> uuid.UUID:
@@ -168,10 +201,12 @@ class GenerateBodies:
         inputs: Callable[[BuildStageInput], Awaitable[BodiesInputs]],
         client: LlmClient,
         attempts: SqlAttemptStore,
+        agent: AgentRunner | None = None,
     ) -> None:
         self.inputs = inputs
         self.client = client
         self.attempts = attempts
+        self.agent = agent
 
     @activity.defn(name=STAGE)
     async def run(self, inp: BuildStageInput) -> IdResult:
@@ -187,6 +222,16 @@ class GenerateBodies:
         reused = self.attempts.reuse_stored(inp, given)
         if reused is not None:  # #925: restarted after BUILD_ERROR: stored bodies, no new call
             return IdResult(id=reused)
+        if agent_mode() and self.agent is not None:  # the agent sidecar instead of the model
+            built = await self.agent.bodies(inp, given.params)
+            attempt_id = self.attempts.record_package(inp, given, built)
+            if built.findings:
+                activity.logger.info(
+                    "agent package rejected by the pre-check",
+                    extra={"codes": sorted({f.code.value for f in built.findings})},
+                )
+                raise precheck_failed(attempt_id)
+            return IdResult(id=attempt_id)
         workflow_id = activity.info().workflow_id
         if workflow_id is None:  # the replay key needs the parent workflow
             raise RuntimeError(f"{STAGE} runs only inside a workflow")
