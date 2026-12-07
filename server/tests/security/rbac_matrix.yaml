@@ -224,7 +224,7 @@ routes:
     request:
       method: POST
       path: /api/v1/memberships/accept
-      json: {token: "0123456789abcdef0123456789abcdef0123456789a"}
+      json: {token: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
     expect:
       anon: "401 UNAUTHENTICATED"
       super_admin: "403 WRONG_PORTAL"
