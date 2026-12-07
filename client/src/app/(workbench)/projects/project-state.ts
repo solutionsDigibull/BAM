@@ -2,6 +2,10 @@
 import type { ProjectPipelineState } from "@/contracts";
 
 export const EMPTY_PROJECTS = "No projects assigned — ask your Admin.";
+// DIG-8: the project list itself answers 404 only when the session has no tenant, for example an FDE in two
+// organisations who signed in before the portal asked Keycloak to pick one. Retrying cannot help; signing in again can.
+export const NO_TENANT =
+  "We could not tell which organisation to open. If you work in more than one, sign out and sign in again, then choose the organisation.";
 
 export type Tone = "idle" | "busy" | "review" | "done" | "failed";
 
