@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     storage_signing_key: SecretStr | None = None
     s3_bucket: str | None = None
     s3_endpoint_url: AnyHttpUrl | None = None
+    # Server-side encryption of every object written to S3 (audit R4). `none` leaves it to the
+    # bucket's default and is refused in a deployed environment.
+    s3_sse: Literal["AES256", "aws:kms", "none"] = "AES256"
+    s3_kms_key_id: str | None = None
     temporal_host: str = Field(pattern=r"^[^:\s]+:\d+$", description="host:port")
     # Temporal (#40): Compose creates namespace `sbam` and registers the search attributes.
     temporal_namespace: str = Field(default="sbam", min_length=1)
@@ -189,6 +193,13 @@ class Settings(BaseSettings):
                     f"{', '.join(bad)} still hold the `{PLACEHOLDER}` template value "
                     f"while SBAM_ENV={self.sbam_env}. Provision real secrets."
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _s3_encrypted_when_deployed(self) -> "Settings":
+        """Objects at rest are encrypted by S3 itself in a deployed environment (audit R4)."""
+        if self.storage_backend == "s3" and deployed_env(self.sbam_env) and self.s3_sse == "none":
+            raise SettingsError("S3_SSE=none is not allowed in a deployed environment")
         return self
 
     @model_validator(mode="after")

@@ -136,3 +136,14 @@ def test_plain_role_passes_and_privileged_roles_are_named(
             assert any(expect in p for p in privilege_problems(c)), key
         with pytest.raises(RuntimeError, match="too privileged"):
             assert_plain_runtime_role(_as(names[key]))
+
+
+def test_deployed_s3_storage_must_be_encrypted(tmp_path: Path) -> None:
+    with pytest.raises(SettingsError, match="S3_SSE=none"):
+        _settings(tmp_path, storage_backend="s3", s3_bucket="b", s3_sse="none")
+    default = _settings(tmp_path, sbam_env="development", storage_backend="s3", s3_bucket="b")
+    assert default.s3_sse == "AES256"  # encrypted unless someone opts out
+    dev = _settings(
+        tmp_path, sbam_env="development", storage_backend="s3", s3_bucket="b", s3_sse="none"
+    )
+    assert dev.s3_sse == "none"  # a local MinIO may opt out
