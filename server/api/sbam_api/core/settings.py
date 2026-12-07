@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     # bounded read-only probe checks the tenant principal; on = every session is the verified
     # tenant's own principal and the legacy engine is never opened (fail closed, no fallback).
     db_routing: Literal["off", "shadow", "on"] = "off"
+    # PostgreSQL transport policy (audit R3): `auto` = verified TLS whenever SBAM_ENV is deployed.
+    db_tls: Literal["auto", "required", "off"] = "auto"
     db_routing_config: Path | None = None  # trusted JSON: bindings + secret directory (0600)
     db_routing_connection_budget: int = Field(default=24, ge=1, le=32)  # process-wide sockets
     db_routing_pool_size: int = Field(default=1, ge=1, le=8)  # per principal
@@ -187,6 +189,19 @@ class Settings(BaseSettings):
                     f"{', '.join(bad)} still hold the `{PLACEHOLDER}` template value "
                     f"while SBAM_ENV={self.sbam_env}. Provision real secrets."
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _database_tls_when_deployed(self) -> "Settings":
+        """Credentials and tenant rows must not cross the network in clear (audit R3)."""
+        from sbam_api.db.transport_security import tls_problem, tls_required
+
+        try:
+            needed = tls_required(self.db_tls, deployed_env(self.sbam_env))
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from None
+        if needed and (problem := tls_problem(self.database_url)):
+            raise SettingsError(problem)  # a reason, never the URL
         return self
 
     @model_validator(mode="after")

@@ -697,6 +697,12 @@ def _write_secrets(directory: Path, **overrides: str | None) -> None:
         path = directory / name
         path.write_text(value + "\n", encoding="utf-8")
         path.chmod(0o400)
+    for name in ("postgres_ca", "postgres_tls_cert", "postgres_tls_key"):
+        if name in overrides and overrides[name] is None:
+            continue
+        pem = directory / name
+        pem.write_text("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+        pem.chmod(0o400)
 
 
 def _check_secrets(
@@ -727,8 +733,12 @@ def test_e16_3_secrets_names_match_compose_secrets_and_script() -> None:
         deploy,
         re.MULTILINE,
     )
-    assert [a for a, _ in declared] == SECRET_NAMES and all(a == b for a, b in declared)
+    tls = ["postgres_ca", "postgres_tls_cert", "postgres_tls_key"]  # PEM files, checked separately
+    assert [a for a, _ in declared if a not in tls] == SECRET_NAMES
+    assert all(a == b for a, b in declared)
+    assert [a for a, _ in declared if a in tls] == tls
     script = (REPO / "scripts" / "check-secrets.sh").read_text(encoding="utf-8")
+    assert re.search(r'TLS_FILES="([^"]+)"', script).group(1).split() == tls  # type: ignore[union-attr]
     listed = re.search(r'DB_SECRETS="([^"]+)"', script), re.search(
         r'OTHER_SECRETS="([^"]+)"', script
     )

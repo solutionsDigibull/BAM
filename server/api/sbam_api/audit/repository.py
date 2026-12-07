@@ -42,10 +42,11 @@ def record(
 
 
 def find_by_key(
-    session: Session, tenant_id: uuid.UUID, entity_type: str, entity_id: str, key: str
+    session: Session, tenant_id: uuid.UUID | None, entity_type: str, entity_id: str, key: str
 ) -> AuditLog | None:
+    """The row an earlier attempt wrote. `tenant_id=None` finds a platform (NULL-tenant) row."""
     query = select(AuditLog).where(
-        AuditLog.tenant_id == tenant_id,
+        AuditLog.tenant_id.is_(None) if tenant_id is None else AuditLog.tenant_id == tenant_id,
         AuditLog.entity_type == entity_type,
         AuditLog.entity_id == entity_id,
         AuditLog.idempotency_key == key,

@@ -17,11 +17,13 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
     String,
     UniqueConstraint,
     Uuid,
     func,
+    literal_column,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -37,6 +39,16 @@ class AuditLog(Base):
     __table_args__ = (
         # An activity retry with the same key finds the row instead of writing a second one.
         UniqueConstraint("tenant_id", "entity_type", "entity_id", "idempotency_key"),
+        # PostgreSQL treats NULL tenants as distinct, so the constraint above never dedupes platform
+        # events (audit R14): this partial unique index does, for keyed platform rows only.
+        Index(
+            "uq_audit_log_platform_idempotency",
+            "entity_type",
+            literal_column("coalesce(entity_id, '')"),
+            "idempotency_key",
+            unique=True,
+            postgresql_where=literal_column("tenant_id IS NULL AND idempotency_key IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
