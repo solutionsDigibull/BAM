@@ -47,6 +47,11 @@ def register_principal(
             operation_id,
         ),
     )
+    # A registered login reaches the binding helpers (and, once provisioned, its table privileges)
+    # only through its purpose's shared group: no per-login GRANT exists.
+    from sbam_api.tenancy.runtime_groups import enroll_login
+
+    enroll_login(connection, binding, tables=False)
 
 
 def retire_principal(connection: Connection, *, role_oid: int, operation_id: uuid.UUID) -> None:
