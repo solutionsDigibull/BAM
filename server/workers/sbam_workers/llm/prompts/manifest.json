@@ -14,6 +14,7 @@
   "correct-code/1.5.0": "c8f56c73994e9e4eb457cb55fd4fc269fe96d92e3e069eda2c229312a91ff91b",
   "diagnose-failure/1.0.0": "1e7db968806174a62076f7f4e574ca2457524ac58c73743a7e74f0ec1c0bb0e4",
   "diagnose-failure/1.1.0": "1bc3b19f296fd9a172a0a53fba7f92bcc6c3da2f909dc5d18c6dba5cf2793548",
+  "input-format/1.0.0": "0bc008c2e27094709ffd4a4eadec9c4ef25804fbdb6b7adcf252d5fba788aac3",
   "isatvon-macros/1.0.0": "6ad4b8210c9ff9c7b1b22ccc14164786eefa69643639cb3becb8d72843dc3bb6",
   "isatvon-macros/1.1.0": "5d8a2a91bb16af1ad5752f38e8db897edae13cef00011222dbbe8a6057be85df",
   "isatvon-sub-skills/1.0.0": "7c7edc9071630f182e50c04dee330b57a71b7146da05d641cc930f7137e3010d",
@@ -47,5 +48,6 @@
   "sow-reduce/1.0.0": "8e0333b09a954c0997c449dbcb7246e1ec0104b2b90e048ce438c32bd0c60d1f",
   "testgen/1.0.0": "9e0764c14c84d3ebed0b6623c584b4cb052043dbd4bf2cf9345a269c964f1385",
   "testgen/1.1.0": "a8a6b169ff6817ded9fcb07f4434682088a159d7b30a8d8463eeae3fdbd13d1b",
+  "testgen/1.2.0": "eedec252e71304bff9cacc0b10b322413c08fea2819b1270b54206bcde79ccdf",
   "ui-copy/1.0.0": "0824f0bf3b8c5fb5047a3b4c84ec8e98799325b4fed20c7824f277907d912445"
 }
