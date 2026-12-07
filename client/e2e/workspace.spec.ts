@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 import { keycloakLogin } from "./stack/stack";
@@ -189,4 +191,77 @@ test("ws_e2e_06 a context copied into another session is useless; signing out dr
   await first.page.waitForURL(/\/login|\/realms\//);
   expect((await first.context.cookies()).find((c) => c.name === "bam-ws")?.value ?? "").toBe("");
   await first.context.close();
+});
+
+// --- an EXISTING account joins a second tenant (real Keycloak, real accept route) -------------------
+
+function inviteToken(email: string): string {
+  // The invitation email is queued in the outbox (no SMTP here); read the link the recipient would get.
+  const sql =
+    "select context->>'accept_url' from sbam.email_outbox " +
+    `where to_email='${email}' order by created_at desc limit 1`;
+  const out = execFileSync(
+    "docker",
+    [
+      "exec",
+      process.env.E2E_PG_CONTAINER ?? "bam-impl-pg",
+      "psql",
+      "-U",
+      "harness_owner",
+      process.env.E2E_DB ?? "e2e_ws",
+      "-qAt",
+      "-c",
+      sql,
+    ],
+    { encoding: "utf8" },
+  ).trim();
+  return new URL(out).searchParams.get("token") ?? "";
+}
+
+test("ws_e2e_07 an existing account is invited to a second tenant, accepts once, and then holds two independent memberships", async ({
+  browser,
+}) => {
+  // tenant A's admin invites fde-b1 (an account that already lives in tenant B) as an FDE
+  const admin = await login(browser, "admin", "admin-a");
+  await admin.page.waitForURL("**/admin/**");
+  const created = await admin.page.evaluate(async () => {
+    const res = await fetch("/api/proxy/api/v1/admin/memberships/invitations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "fde-b1@sbam.test", roles: ["sbam-fde"] }),
+    });
+    return res.status;
+  });
+  expect(created).toBe(201);
+  const token = inviteToken("fde-b1@sbam.test");
+  expect(token.length).toBeGreaterThan(20);
+  await admin.context.close();
+
+  // a DIFFERENT account opens the link: it is refused and the invitation survives
+  const stranger = await login(browser, "fde", "fde-a2");
+  await stranger.page.waitForURL("**/projects");
+  await stranger.page.goto(`/accept-membership?token=${token}`);
+  await expect(stranger.page.getByText("This invitation cannot be used")).toBeVisible();
+  expect(stranger.page.url()).not.toContain("token="); // the token left the address bar
+  await stranger.context.close();
+
+  // the invited account accepts, once
+  const member = await login(browser, "fde", "fde-b1");
+  await member.page.waitForURL("**/projects"); // its only workspace so far: tenant B, selected automatically
+  expect((await me(member.page)).body.tenant?.id).toBe(TENANT_B);
+  await member.page.goto(`/accept-membership?token=${token}`);
+  await expect(member.page.getByText("You joined Tenant A")).toBeVisible();
+  await member.page.goto(`/accept-membership?token=${token}`);
+  await expect(member.page.getByText("This invitation cannot be used")).toBeVisible(); // single use
+
+  // now there are two workspaces, each with its own roles; the new one grants only what was invited
+  await member.page.goto("/workspace?switch=1");
+  await expect(member.page.getByText("Tenant A", { exact: true })).toBeVisible();
+  await expect(member.page.getByText("Tenant B", { exact: true })).toBeVisible();
+  await open(member.page, "Tenant A").click();
+  await member.page.waitForURL("**/projects");
+  const inA = await me(member.page);
+  expect(inA.body.tenant?.id).toBe(TENANT_A);
+  expect(await status(member.page, "/admin/users")).toBe(403); // an FDE in A, no admin anywhere
+  await member.context.close();
 });

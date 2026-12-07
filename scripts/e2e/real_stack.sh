@@ -4,7 +4,8 @@
 # (standalone) build. Local only; synthetic generated credentials; private ports; nothing published.
 #
 #   scripts/e2e/real_stack.sh up      build the web app, start everything, seed it
-#   scripts/e2e/real_stack.sh run     run the real-browser specs against it
+#   scripts/e2e/real_stack.sh run     run the fast real-browser specs against it
+#   scripts/e2e/real_stack.sh run-all also the 5-minute silent refresh and the Keycloak-down journey
 #   scripts/e2e/real_stack.sh down    stop and remove everything it started
 #
 # Prerequisites (this script checks them, it installs nothing):
@@ -122,12 +123,21 @@ PY
   echo "real stack up: web http://localhost:$WEB_PORT  api :$API_PORT  keycloak :$KC_PORT  (credentials in $STATE/env)"
 }
 
-run() {
+run() { # fast journeys (the 5-minute silent refresh and the Keycloak-down test excluded)
   secrets
   (cd "$ROOT/client" && E2E_BASE_URL="http://localhost:$WEB_PORT" E2E_KEYCLOAK=1 \
     E2E_SEED_PASSWORD="$SEED_PW" E2E_KEYCLOAK_URL="http://localhost:$KC_PORT" \
     npx playwright test e2e/keycloak.spec.ts e2e/workspace.spec.ts --project=keycloak --workers=1 \
       --reporter=list -g '^(?!.*(e2_5_t07|e2_5_t08))')
+}
+
+run_all() { # everything, including the ~5 min silent refresh and stopping/starting Keycloak
+  secrets
+  (cd "$ROOT/client" && E2E_BASE_URL="http://localhost:$WEB_PORT" E2E_KEYCLOAK=1 E2E_SLOW=1 \
+    E2E_KEYCLOAK_CONTAINER="$KC_NAME" E2E_SEED_PASSWORD="$SEED_PW" \
+    E2E_KEYCLOAK_URL="http://localhost:$KC_PORT" \
+    npx playwright test e2e/keycloak.spec.ts e2e/workspace.spec.ts --project=keycloak --workers=1 \
+      --reporter=list)
 }
 
 down() {
@@ -137,4 +147,4 @@ down() {
   echo "real stack down (state kept in $STATE; delete it to discard the synthetic credentials)"
 }
 
-case "${1:-}" in up) up ;; run) run ;; down) down ;; *) die "usage: $0 up|run|down" ;; esac
+case "${1:-}" in up) up ;; run) run ;; run-all) run_all ;; down) down ;; *) die "usage: $0 up|run|run-all|down" ;; esac

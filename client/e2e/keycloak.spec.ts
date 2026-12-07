@@ -145,7 +145,7 @@ test("e2_5_t08 Keycloak down: sign-in unavailable with a reference id", async ({
     await page.goto("/login-fde");
     await page.getByLabel("Username or email").fill("fde-a1");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.waitForURL(/\/login-fde\?error=/);
+    await page.waitForURL(/\/login(-fde)?\?[^#]*error=/); // the neutral login (M8) carries the portal as a query
     await expect(page.getByText("Sign-in is unavailable, try again later.")).toBeVisible();
     await expect(page.getByText(/^Reference: [0-9a-f-]{36}$/)).toBeVisible();
   } finally {
