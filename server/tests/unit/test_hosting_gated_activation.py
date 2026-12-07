@@ -1,6 +1,7 @@
 """Gated migration/daemon sequencing with synthetic Docker and verifier observations."""
 
 import importlib
+import os
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -246,11 +247,12 @@ def test_gated_dependency_policy_faults(fault: str) -> None:
 
 
 def test_gated_overlay_uses_strict_capability_command_overrides(tmp_path: Path) -> None:
+    uid, gid = os.getuid(), os.getgid()  # a foreign uid needs root; CI runs unprivileged
     root = tmp_path / "gates"
     root.mkdir(mode=0o700)
     manager = importlib.import_module("activation_gate").ActivationGates(root, ACT)
-    service = gated.ServiceStart("job", ("/bin/echo", "private-value"), 1000, 1000, {})
-    manager.prepare("migrate", 1000, 1000)
+    service = gated.ServiceStart("job", ("/bin/echo", "private-value"), uid, gid, {})
+    manager.prepare("migrate", uid, gid)
     try:
         raw = gated.render_gated_overlay(
             b'{"services":{"migrate":{"restart":"no"}},"secrets":{}}',

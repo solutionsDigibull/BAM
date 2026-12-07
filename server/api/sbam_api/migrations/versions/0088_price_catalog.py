@@ -148,7 +148,9 @@ def upgrade() -> None:
       RETURN NEW;
     END $$""")
     for table in ("financial_accounts", "usage_price_versions", "dispatch_price_bindings"):
-        op.execute(f"REVOKE ALL ON sbam.{table} FROM PUBLIC,sbam_app")
+        op.execute(f"REVOKE ALL ON sbam.{table} FROM PUBLIC")
+        if op.get_bind().scalar(sa.text("SELECT to_regrole('sbam_app') IS NOT NULL")):
+            op.execute(f"REVOKE ALL ON sbam.{table} FROM sbam_app")
         op.execute(
             f"CREATE TRIGGER {table}_guard BEFORE INSERT OR UPDATE OR DELETE "
             f"ON sbam.{table} FOR EACH ROW EXECUTE FUNCTION sbam.guard_price_catalog()"

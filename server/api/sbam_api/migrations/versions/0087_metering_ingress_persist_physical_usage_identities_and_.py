@@ -160,7 +160,9 @@ def upgrade() -> None:
             initially="DEFERRED",
         )
     for table in ("metering_producers", "usage_observations", "usage_conflicts", "metering_outbox"):
-        op.execute(f"REVOKE ALL ON TABLE sbam.{table} FROM PUBLIC, sbam_app")
+        op.execute(f"REVOKE ALL ON TABLE sbam.{table} FROM PUBLIC")
+        if op.get_bind().scalar(sa.text("SELECT to_regrole('sbam_app') IS NOT NULL")):
+            op.execute(f"REVOKE ALL ON TABLE sbam.{table} FROM sbam_app")
     op.execute("""CREATE FUNCTION sbam.guard_usage_fact() RETURNS trigger
     LANGUAGE plpgsql SET search_path=pg_catalog AS $$ DECLARE claimed text; BEGIN
       IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'physical measurement evidence is immutable'; END IF;

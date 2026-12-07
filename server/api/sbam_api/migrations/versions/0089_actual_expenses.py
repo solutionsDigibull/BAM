@@ -279,7 +279,9 @@ def upgrade() -> None:
         operations = (
             "UPDATE OR DELETE" if table == "expense_outbox" else "INSERT OR UPDATE OR DELETE"
         )
-        op.execute(f"REVOKE ALL ON sbam.{table} FROM PUBLIC,sbam_app")
+        op.execute(f"REVOKE ALL ON sbam.{table} FROM PUBLIC")
+        if op.get_bind().scalar(text("SELECT to_regrole('sbam_app') IS NOT NULL")):
+            op.execute(f"REVOKE ALL ON sbam.{table} FROM sbam_app")
         op.execute(
             f"CREATE TRIGGER {table}_guard BEFORE {operations} ON sbam.{table} "
             f"FOR EACH ROW EXECUTE FUNCTION sbam.{function}()"
