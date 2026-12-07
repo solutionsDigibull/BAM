@@ -1,5 +1,6 @@
 """Synthetic scratch PostgreSQL ingress invariants; no live DSN or provider call."""
 
+import contextlib
 import os
 import time
 import uuid
@@ -42,10 +43,20 @@ def configuration(url: str) -> Config:
 
 @pytest.fixture
 def database() -> Iterator[str]:
+    """A migrated scratch database. The tests built on it assert what the legacy runtime role
+    `sbam_app` can NOT do, which only means something if that role existed when the migrations ran.
+    A bare instance (CI's service container) has none, so a SYNTHETIC restricted role is created
+    first and removed again afterwards, and only if this fixture created it."""
     if DSN is None:
         pytest.skip("SCHEMA_CHECK_TEST_DSN names no owned scratch PostgreSQL")
     name = "metering_" + uuid.uuid4().hex[:12]
+    created_role = False
     with psycopg.connect(DSN, autocommit=True) as conn:
+        if conn.execute("SELECT to_regrole('sbam_app') IS NULL").fetchone() == (True,):
+            conn.execute(
+                "CREATE ROLE sbam_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
+            )
+            created_role = True
         conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     url = make_url(DSN).set(database=name).render_as_string(hide_password=False)
     try:
@@ -54,6 +65,9 @@ def database() -> Iterator[str]:
     finally:
         with psycopg.connect(DSN, autocommit=True) as conn:
             conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+            if created_role:
+                with contextlib.suppress(psycopg.errors.DependentObjectsStillExist):
+                    conn.execute("DROP ROLE sbam_app")
 
 
 def prepare(url: str) -> None:
