@@ -9,6 +9,7 @@ registered tool is called. The whole chain runs in process: the skeleton's model
 `payload`.
 """
 
+import re
 import sys
 import types
 from pathlib import Path
@@ -145,7 +146,8 @@ def test_pkg_ws_t05_database_code_is_off_by_default() -> None:
 
 def test_pkg_ws_t06_the_tools_connect_as_a_limited_role_not_the_superuser() -> None:
     source = render_server([], "Plain Workflow", database=True)
-    flat = " ".join(source.split())  # the rendered text is wrapped; compare it on one line
+    # the rendered text is wrapped and long strings are split in two literals: join them to compare
+    flat = " ".join(re.sub(r'"\s+"', "", source).split())
     # the superuser only applies schema.sql and creates the application role...
     assert source.count("user=postgres") == 1
     assert "CREATE ROLE workflow_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS" in flat
