@@ -69,6 +69,13 @@ def test_pkg_fmt_t04_tagged_fingerprint_is_stable_and_differs() -> None:
     assert tagged_fingerprint(plain) != plain and len(tagged_fingerprint(plain)) == 64
 
 
+def test_pkg_fmt_t04b_a_changed_action_text_changes_the_tagged_fingerprint() -> None:
+    plain = "a" * 64
+    old, new = "Read submitted_at.", "Read created_at."
+    assert tagged_fingerprint(plain, old) == tagged_fingerprint(plain, old)
+    assert tagged_fingerprint(plain, old) != tagged_fingerprint(plain, new)
+
+
 def test_pkg_fmt_t05_request_context_adds_the_block_only_when_given() -> None:
     isatvon = sample()
     assert "input_format" not in request_context(isatvon)

@@ -76,10 +76,10 @@ PRIMARY_MODEL: Mapping[str, str] = {
     "sbam-sow": "openai/gpt-4.1",
     "sbam-isatvon": "openai/gpt-4o",
     "sbam-codegen": "openai/gpt-4o",
-    "sbam-testgen": "openai/gpt-5.4",
+    "sbam-testgen": "openai/gpt-4o-mini",
     "sbam-corrector": "openai/gpt-4o-mini",
     "sbam-relevance": "openai/gpt-4o-mini",
-    "sbam-reviewer": "openai/gpt-5.4",
+    "sbam-reviewer": "openai/gpt-4o-mini",
     "sbam-repo-scout": "openai/gpt-4o-mini",
 }
 _DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")  # OpenRouter may answer `openai/gpt-4o-2024-08-06`
@@ -117,10 +117,10 @@ MAX_OUTPUT_TOKENS: Mapping[str, int] = {
     "sbam-sow": 16000,
     "sbam-isatvon": 16000,
     "sbam-codegen": 16000,
-    "sbam-testgen": 16000,  # a reasoning model spends part of the cap on hidden thinking
+    "sbam-testgen": 8000,
     "sbam-corrector": 8000,
     "sbam-relevance": 2000,
-    "sbam-reviewer": 16000,  # a reasoning model spends part of the cap on hidden thinking
+    "sbam-reviewer": 2000,
     "sbam-repo-scout": 2000,
 }
 _DATA_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")

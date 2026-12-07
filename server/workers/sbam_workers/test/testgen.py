@@ -146,14 +146,19 @@ def request_context(
     return context
 
 
-def tagged_fingerprint(plain: str) -> str:
+def tagged_fingerprint(plain: str, action: str = "") -> str:
     """The fingerprint of a dataset written with an input format. It does not hash the format's
     text (the model words it differently each time): a later correction that leaves the bounds
-    alone keeps its tests, and a dataset written before the format existed is regenerated once."""
+    alone keeps its tests, and a dataset written before the format existed is regenerated once.
+    The action text is part of it: it names the input fields and their columns, and the cases are
+    written from it, so a changed wording (an approved spec patch) must not reuse data written for
+    the old one. The plain fingerprint (an FDE's own dataset) does not include it, so it is the
+    same as before the input format existed."""
     # `:4` = the Grid names its input fields in the action text (submitted_at); `:3` = no NO_OP
     # case (kind or expected outcome) for a no-op condition that cannot fire; older datasets
     # regenerate once
-    return hashlib.sha256(f"{plain}:input-format:4".encode()).hexdigest()
+    digest = hashlib.sha256(action.encode()).hexdigest()
+    return hashlib.sha256(f"{plain}:input-format:4:{digest}".encode()).hexdigest()
 
 
 def fingerprint(isatvon: Mapping[str, Any]) -> str:
@@ -170,10 +175,6 @@ def fingerprint(isatvon: Mapping[str, Any]) -> str:
     # request must not change every Sub-Skill's fingerprint (an FDE-edited dataset would go stale).
     raw = SubSkillModel.model_validate(isatvon).isatvon_definition.v_variables.tables
     parts["tables"] = json.dumps(raw)
-    # The action text names the input fields and their columns, and the cases are written from it:
-    # a changed wording (an approved spec patch) must not reuse data written for the old one.
-    action = SubSkillModel.model_validate(isatvon).isatvon_definition.i_instructions.action
-    parts["action"] = hashlib.sha256(action.encode()).hexdigest()
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
@@ -595,7 +596,8 @@ class GenerateTests:
             if workflow is not None:  # an FDE's own dataset keeps its plain fingerprint
                 input_format = await self.formats.describe(inp, stage_scope(inp, workflow), names)
             if input_format:
-                wanted = tagged_fingerprint(wanted)
+                definition = SubSkillModel.model_validate(isatvon).isatvon_definition
+                wanted = tagged_fingerprint(wanted, definition.i_instructions.action)
         replaces: uuid.UUID | None = None
         if newest is not None and newest.generated_for == wanted:
             variables = SubSkillModel.model_validate(isatvon).isatvon_definition.v_variables
