@@ -11,7 +11,7 @@ import type { Project } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import "./projects-landing.css";
-import { EMPTY_PROJECTS, actionLabel, stateOf, workbenchHref } from "./project-state";
+import { EMPTY_PROJECTS, NO_TENANT, actionLabel, stateOf, workbenchHref } from "./project-state";
 
 export function ProjectsLanding({ user, signOut }: { user: string; signOut: () => Promise<void> }) {
   const { result, query } = useList<Project, ApiError>({
@@ -20,6 +20,8 @@ export function ProjectsLanding({ user, signOut }: { user: string; signOut: () =
   });
   const projects = result.data ?? [];
   const status = query.error?.statusCode;
+  // A retry cannot fix a forbidden or tenant-less (DIG-8) answer.
+  const final = status === 403 || status === 404;
 
   return (
     <main className="pl-page">
@@ -56,9 +58,11 @@ export function ProjectsLanding({ user, signOut }: { user: string; signOut: () =
             <p>
               {status === 403
                 ? "You do not have access to these projects."
-                : (query.error.message ?? "Your projects could not be loaded.")}
+                : status === 404
+                  ? NO_TENANT
+                  : (query.error.message ?? "Your projects could not be loaded.")}
             </p>
-            {status !== 403 && (
+            {!final && (
               <button type="button" className="pl-btn" onClick={() => void query.refetch()}>
                 Try again
               </button>

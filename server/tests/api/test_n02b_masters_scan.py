@@ -163,8 +163,9 @@ def test_n02b_t01_the_request_answers_202_while_the_scan_would_take_seconds(
     h: ScanHarness, clamd: FakeClamd
 ) -> None:
     clamd.delay = 3.0
+    payload, token = workbook(), h.admin_a()
     started = time.monotonic()
-    res = h.go(workbook())
+    res = h.go(payload, token=token)
     assert time.monotonic() - started < 2.0 and res.status_code == 202, res.text
     body = res.json()
     assert res.headers["preference-applied"] == "respond-async"
@@ -174,7 +175,7 @@ def test_n02b_t01_the_request_answers_202_while_the_scan_would_take_seconds(
     assert clamd.scans == 0 and h.entries() == 0  # nothing was scanned or written by the request
     inp = h.started()
     assert str(inp.scan_id) == body["scan_id"] and inp.tenant_id == TENANT_A
-    assert h.pending(inp).read_bytes() == workbook()  # waits in the scan's own scope
+    assert h.pending(inp).read_bytes() == payload  # waits in the scan's own scope
     assert f"/{inp.scan_id}/uploads/" in inp.pending_key
     [accepted] = h.actions("MASTERS_SCAN_ACCEPTED")
     assert accepted.after is not None and accepted.after["sha256"] == inp.sha256
@@ -204,6 +205,32 @@ def test_n02b_t02_a_retried_activity_returns_the_stored_outcome(h: ScanHarness) 
     again = h.work()  # the bytes are gone and the outcome is stored: the same answer, no rerun
     assert again == first and len(h.actions("MASTERS_SCAN_DONE")) == 1
     assert len(h.actions("MASTERS_IMPORTED")) == 1
+
+
+def test_df15_a_crash_before_the_outcome_rolls_the_import_back_and_the_retry_redoes_it(
+    h: ScanHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DF-15: the import used to commit before the DONE outcome. A crash between the two left the
+    entries in place, and the retry wrote a second MASTERS_IMPORTED row and a report saying
+    nothing was created. Now they commit together, so a crash keeps neither."""
+    from sbam_api.audit.repository import record as real
+
+    scan_id = h.go(workbook()).json()["scan_id"]
+
+    def crash_at_outcome(session: Any, **kw: Any) -> Any:
+        if kw["action"] in scans.OUTCOMES:
+            raise RuntimeError("the worker died here")
+        return real(session, **kw)
+
+    monkeypatch.setattr("sbam_workers.ingest.masters_scan.record", crash_at_outcome)
+    with pytest.raises(RuntimeError):
+        h.work()
+    assert h.entries() == 0 and h.actions("MASTERS_IMPORTED") == []
+    monkeypatch.setattr("sbam_workers.ingest.masters_scan.record", real)
+    assert h.work().state is MastersScanState.DONE  # the activity retry
+    assert len(h.actions("MASTERS_IMPORTED")) == 1 and len(h.actions("MASTERS_SCAN_DONE")) == 1
+    report = h.status(scan_id).json()["import_report"]
+    assert sum(t["created"] for t in report["tabs"]) == h.entries() > 0  # the real counts
 
 
 # --- T03: infected ------------------------------------------------------------------------------

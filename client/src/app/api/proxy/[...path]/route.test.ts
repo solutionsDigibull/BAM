@@ -56,6 +56,22 @@ describe("API proxy (E1.14)", () => {
     expect(await res.text()).not.toContain("session-token");
   });
 
+  it("dig5 tells the API which site the browser used, so uploads go to that site", async () => {
+    await call(GET, "api/v1/me", {
+      headers: { "x-forwarded-host": "bam-test.example", "x-forwarded-proto": "https" },
+    });
+    const sent = new Headers(upstream.mock.calls[0]![1]?.headers);
+    expect(sent.get("x-forwarded-host")).toBe("bam-test.example");
+    expect(sent.get("x-forwarded-proto")).toBe("https");
+
+    upstream.mockClear();
+    // no edge proxy in front: the Host the browser sent, and the request's own scheme
+    await call(GET, "api/v1/me", { headers: { host: "localhost:3000" } });
+    const direct = new Headers(upstream.mock.calls[0]![1]?.headers);
+    expect(direct.get("x-forwarded-host")).toBe("localhost:3000");
+    expect(direct.get("x-forwarded-proto")).toBe("http");
+  });
+
   it("passes a download's file name and no-store through (masters export, E3.4)", async () => {
     upstream.mockResolvedValue(
       new Response("xlsx", {

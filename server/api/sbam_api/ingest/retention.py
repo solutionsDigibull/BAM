@@ -148,15 +148,19 @@ class DerivedFiles:
         EmbeddingCacheRepository(session, TenantContext(ctx.tenant_id)).purge_versions(pending)
 
 
-def due_versions(session: Session, target: PurgeTarget, as_of: datetime) -> list[uuid.UUID] | None:
+def due_versions(
+    session: Session, target: PurgeTarget, as_of: datetime, usage: DocumentUsage
+) -> list[uuid.UUID] | None:
     """The DELETED versions of a document that is still deleted and due at `as_of`; None when
-    there is nothing to purge (gone, restored, not due yet, already purged). Read only: the
-    purge itself re-checks under the row lock."""
+    there is nothing to purge (gone, restored, not due yet, already purged, or feeding a frozen
+    Workflow version: DF-18). Read only: the purge itself re-checks under the row lock."""
     ctx = TenantContext(target.tenant_id, target.project_id)
     document = DocumentRepository(session, ctx).get(target.document_id, include_deleted=True)
     if document is None or document.deleted_at is None or document.purge_after is None:
         return None
     if _aware(document.purge_after) > _aware(as_of):
+        return None
+    if usage.is_frozen(session, ctx, document.id):
         return None
     versions = DocumentVersionRepository(session, ctx).of_document(document.id)
     return [v.id for v in versions if v.state == S.DELETED.value] or None
@@ -490,6 +494,7 @@ class PurgeContext:
     storage: StorageBackend
     cleanup: PurgeCleanup
     correlation_id: str
+    usage: DocumentUsage  # DF-18: a document feeding a frozen Workflow version is never purged
 
 
 def purge_document(
@@ -510,6 +515,9 @@ def purge_document(
     version_repo = DocumentVersionRepository(session, ctx)
     pending = [v for v in version_repo.of_document(document.id) if v.state == S.DELETED.value]
     if not pending:  # already purged
+        return PurgeOutcome.SKIPPED
+    if purge.usage.is_frozen(session, ctx, document.id):  # frozen since it was listed (DF-18)
+        log.warning("purge skipped: document %s feeds a frozen workflow version", document.id)
         return PurgeOutcome.SKIPPED
 
     keys: list[str] = list(purge.cleanup.derived_keys(session, ctx, document.id))

@@ -3,7 +3,8 @@
 // The build worker hands this container work through a shared directory and nothing else:
 //
 //   /jobs/<id>/request.json   {"alias": "sbam-rubric", "cases": [{"name", "rubric", "output"}]}
-//   /jobs/<id>/READY          written last: the job may be taken
+//   /jobs/<id>/READY          written last; runner atomically renames it to TAKEN
+//   /jobs/<id>/TAKEN          claimed; never automatically requeued
 //   /jobs/<id>/result.json    {"verdicts": {"<name>": true|false}, "error": null|"...", "version"}
 //   /jobs/<id>/DONE           written after result.json
 //
@@ -15,7 +16,7 @@
 
 import { spawnSync } from "node:child_process";
 import {
-  existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync,
+  existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -143,7 +144,14 @@ function writeResult(job, result) {
   writeFileSync(join(job, "DONE"), "");
 }
 
-function take(job) {
+export function take(job) {
+  if (existsSync(join(job, "DONE")) || existsSync(join(job, "TAKEN"))) return false;
+  try {
+    renameSync(join(job, "READY"), join(job, "TAKEN"));
+  } catch (error) {
+    if (error.code === "ENOENT") return false; // another consumer claimed it, or cleanup won
+    throw error;
+  }
   let result;
   try {
     const request = checkRequest(JSON.parse(readFileSync(join(job, "request.json"), "utf8")));
@@ -154,6 +162,7 @@ function take(job) {
     result = { verdicts: {}, error: message.slice(0, 120), version: "" };
   }
   writeResult(job, result);
+  return true;
 }
 
 function pass() {
@@ -166,7 +175,7 @@ function pass() {
   for (const id of readdirSync(JOBS)) {
     const job = join(JOBS, id);
     if (!statSync(job).isDirectory()) continue;
-    if (existsSync(join(job, "READY")) && !existsSync(join(job, "DONE"))) take(job);
+    take(job);
   }
 }
 

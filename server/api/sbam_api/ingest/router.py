@@ -51,6 +51,7 @@ from sbam_api.db.repository import TenantContext
 from sbam_api.db.session import app_sessions
 from sbam_api.ingest import access, relevance, retention, service, tusd
 from sbam_api.ingest.ingestion import start_ingestion_run, start_waiting
+from sbam_api.ingest.public_url import tus_endpoint_for
 from sbam_api.ingest.rules import STAGING
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.base import CHUNK
@@ -105,14 +106,23 @@ def create_upload_token(
 ) -> UploadToken:
     settings: Settings = request.app.state.settings
     key = _token_key(settings)
-    return service.request_upload(session, user, project_id, body, key, settings.tusd_public_url)
+    # DIG-5: never hand a hosted site's browser a localhost endpoint (see ingest/public_url.py)
+    endpoint = tus_endpoint_for(
+        settings.tusd_public_url,
+        request.headers.get("x-forwarded-host"),
+        request.headers.get("x-forwarded-proto"),
+    )
+    return service.request_upload(session, user, project_id, body, key, endpoint)
 
 
 def _usage(request: Request) -> retention.DocumentUsage:
-    """What knows which documents a frozen workflow version uses. Replaced by the workflow module
-    (E10) through `app.state.document_usage`; until then nothing is frozen."""
+    """What knows which documents a frozen workflow version uses: the frozen `workflow_versions`
+    (DF-18). `app.state.document_usage` replaces it, e.g. in tests."""
+    # Imported here: the versioning package loads its router, which reaches back into ingest.
+    from sbam_api.versioning.usage import FrozenDocumentUsage
+
     usage: retention.DocumentUsage = getattr(request.app.state, "document_usage", None) or (
-        retention.NoUsage()
+        FrozenDocumentUsage()
     )
     return usage
 

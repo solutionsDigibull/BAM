@@ -290,6 +290,29 @@ def test_e4_3_mark_failed_works_on_a_version_whose_scan_never_started(h: Harness
     assert h.audit(inp.ref_id) == ["scan_started", "scan_unavailable"]
 
 
+def test_df15_mark_scan_failed_twice_returns_the_same_answer_and_writes_nothing(
+    h: Harness,
+) -> None:
+    """DF-15: a retry of `mark_scan_failed` after it committed (the worker died before Temporal
+    heard back) used to raise NotScannable and fail the whole ingestion run."""
+    inp = h.add_version()
+    first = mark_failed(h.deps, inp)
+    audit = h.audit(inp.ref_id)
+    again = mark_failed(h.deps, inp)
+    assert again == first and again.verdict is ScanStatus.SCAN_FAILED
+    assert h.audit(inp.ref_id) == audit == ["scan_started", "scan_unavailable"]
+    assert h.version(inp.ref_id).state == "SCAN_FAILED"
+
+
+def test_df15_a_new_run_after_an_fde_retry_is_still_marked_failed(h: Harness) -> None:
+    """After an FDE retry the version is SCANNING again but still says scan_status=SCAN_FAILED:
+    the guard keys on the state, so the new run's last attempt still marks it."""
+    inp = h.add_version(state="SCANNING", scan_status="SCAN_FAILED")
+    assert mark_failed(h.deps, inp).verdict is ScanStatus.SCAN_FAILED
+    assert h.version(inp.ref_id).state == "SCAN_FAILED"
+    assert h.audit(inp.ref_id) == ["scan_unavailable"]
+
+
 # --- permanent problems -------------------------------------------------------------------------
 
 

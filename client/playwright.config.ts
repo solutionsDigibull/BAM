@@ -15,7 +15,11 @@ export default defineConfig({
     trace: "retain-on-failure",
     video: "retain-on-failure",
   },
-  reporter: stack ? [["list"], ["html", { open: "never" }]] : "list",
+  reporter: stack
+    ? [["list"], ["html", { open: "never" }]]
+    : process.env.E2E_KEYCLOAK
+      ? [["list", { printFailuresInline: true }]]
+      : "list",
   // "keycloak" logs in through the real realm, so it needs a running stack (E2E_BASE_URL) and opts in
   // with E2E_KEYCLOAK=1 (#51). The default project keeps using the dev role cookie.
   projects: [

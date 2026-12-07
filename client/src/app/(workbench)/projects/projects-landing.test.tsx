@@ -68,6 +68,18 @@ describe("the FDE project landing (#719)", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  // DIG-8 / FDE-PRJ-14: a session with no tenant (an FDE in two organisations) gets 404 on the list.
+  test("dig8_t01_a_tenantless_404_says_to_sign_in_again_and_choose_not_not_found", async () => {
+    fakeApi({ [LIST]: problem(404, "NOT_FOUND", "Not found") });
+    show();
+    expect(
+      await screen.findByText(/sign out and sign in again, then choose the organisation/),
+    ).toBeDefined();
+    expect(screen.queryByText("Not found")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeDefined();
+  });
+
   test("test_719_project_and_client_names_are_shown_as_text_never_as_markup", async () => {
     const evil = project({ name: "<img src=x onerror=alert(1)>", client_name: "<b>Acme</b>" });
     fakeApi({ [LIST]: { body: { items: [evil] } } });

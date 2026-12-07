@@ -1,159 +1,24 @@
 """EXEC: independent sessions, fences, ownership and uncertain provider outcomes (#1384)."""
 
-from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
-from typing import Any, cast
-from uuid import UUID, uuid4
+from typing import Any
+from uuid import uuid4
 
 import pytest
-from sbam_api.audit.models import AuditLog
-from sbam_api.db.base import Base
+from invitation_execution import NOW, World
 from sbam_api.db.repository import TenantContext
 from sbam_api.identity.invitation_provisioning import step
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_provider import (
-    ProvisioningConflictError,
     ProvisioningTarget,
-    ProvisioningUnavailableError,
 )
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from sbam_api.identity.repository import UserRepository
 from sbam_api.invitations.models import Invitation
-from sbam_api.invitations.repository import InvitationRepository
-from sqlalchemy import Table, create_engine, event
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import NullPool
-
-NOW = datetime(2026, 12, 3, tzinfo=UTC)
-
-
-class World:
-    def __init__(self, path: Path) -> None:
-        self.engine = create_engine(
-            f"sqlite:///{path}",
-            poolclass=NullPool,
-            execution_options={"schema_translate_map": {"sbam": None}},
-        )
-        self.checked_out = 0
-        event.listen(self.engine, "checkout", self.checkout)
-        event.listen(self.engine, "checkin", self.checkin)
-        Base.metadata.create_all(
-            self.engine,
-            tables=[
-                cast(Table, m.__table__)
-                for m in (Tenant, User, Invitation, ProvisioningOperation, AuditLog)
-            ],
-        )
-        self.sessions = sessionmaker(self.engine, expire_on_commit=False)
-        self.ctx = TenantContext(uuid4())
-        self.actor, self.invitation, self.operation, self.subject = (uuid4() for _ in range(4))
-        self.now = NOW
-        self.calls: list[str] = []
-        self.fail: str | None = None
-        self.conflict = False
-        self.after: Callable[[], None] = lambda: None
-        with self.sessions() as s:
-            s.add(
-                Tenant(
-                    id=self.ctx.tenant_id,
-                    name="Synthetic",
-                    status="ACTIVE",
-                    keycloak_org_id=str(uuid4()),
-                )
-            )
-            UserRepository(s, self.ctx).add(
-                User(
-                    id=self.actor,
-                    keycloak_sub=str(self.actor),
-                    email="admin@example.test",
-                    portal_roles=["sbam-admin"],
-                    status="ACTIVE",
-                )
-            )
-            InvitationRepository(s, self.ctx).add(
-                Invitation(
-                    id=self.invitation,
-                    email="recipient@example.test",
-                    roles=["sbam-fde"],
-                    state="ACCEPTED",
-                    token_hash="a" * 64,
-                    expires_at=NOW + timedelta(days=1),
-                    accepted_at=NOW - timedelta(seconds=1),
-                    created_by=str(self.actor),
-                )
-            )
-            ProvisioningRepository(s, self.ctx).add(
-                ProvisioningOperation(
-                    tenant_id=self.ctx.tenant_id,
-                    id=self.operation,
-                    source_kind="INVITATION",
-                    source_id=self.invitation,
-                    request_snapshot={"email": "recipient@example.test", "roles": ["sbam-fde"]},
-                    ownership_marker=uuid4(),
-                    state="PENDING",
-                    created_by=str(self.actor),
-                )
-            )
-            s.commit()
-
-    def checkout(self, connection: Any, record: Any, proxy: Any) -> None:
-        self.checked_out += 1
-
-    def checkin(self, connection: Any, record: Any) -> None:
-        self.checked_out -= 1
-
-    def call(self, stage: str) -> None:
-        assert self.checked_out == 0
-        with self.sessions() as s:
-            operation = ProvisioningRepository(s, self.ctx).get(self.operation)
-            assert operation is not None and operation.lease_owner is not None
-            assert operation.state == stage
-        self.calls.append(stage)
-        self.after()
-        if self.fail == stage:
-            raise ProvisioningConflictError() if self.conflict else ProvisioningUnavailableError()
-
-    def prepare(self, target: ProvisioningTarget) -> str:
-        self.call("PENDING")
-        return str(self.subject)
-
-    def activate(self, target: ProvisioningTarget, subject: str) -> None:
-        assert subject == str(self.subject)
-        self.call("PREPARED")
-        with self.sessions() as s:
-            user = UserRepository(s, self.ctx).get(self.subject)
-            assert user is not None and user.status in {"INVITED", "ACTIVE", "DEACTIVATED"}
-
-    def deliver_setup(self, target: ProvisioningTarget, subject: str) -> None:
-        self.call("ACTIVE")
-        with self.sessions() as s:
-            user = UserRepository(s, self.ctx).get(self.subject)
-            assert user is not None and user.status == "ACTIVE"
-
-    def run(self, operation: UUID | None = None, ctx: TenantContext | None = None) -> str:
-        return step(
-            self.sessions,
-            ctx or self.ctx,
-            operation or self.operation,
-            self,
-            clock=lambda: self.now,
-        )
-
-    def edit(self, table: type[Any], id: UUID, **values: Any) -> None:
-        with self.sessions() as s:
-            row = s.get(table, id)
-            assert row is not None
-            for key, value in values.items():
-                setattr(row, key, value)
-            s.commit()
-
-    def row(self) -> ProvisioningOperation:
-        with self.sessions() as s:
-            row = ProvisioningRepository(s, self.ctx).get(self.operation)
-            assert row is not None
-            return row
+from sqlalchemy.orm import Session
 
 
 @pytest.fixture
@@ -455,3 +320,35 @@ def test_exec_t16_delayed_final_writes_rollback_membership_and_checkpoint(
     with world.sessions() as s:
         user = UserRepository(s, world.ctx).get(world.subject)
         assert user is not None and user.status == "INVITED"
+
+
+def test_exec_login_gate_t01_late_remote_enable_requires_durable_active(world: World) -> None:
+    from sbam_api.core.auth import CurrentUser, LogSecurityAudit
+    from sbam_api.core.conventions import ApiError
+    from sbam_api.identity.service import SqlUserDirectory
+
+    assert world.run() == "PREPARED"
+    identity = CurrentUser(
+        world.subject,
+        str(world.subject),
+        world.ctx.tenant_id,
+        frozenset({"sbam-fde"}),
+        email="recipient@example.test",
+        email_verified=True,
+        session_id="synthetic-session",
+    )
+    directory = SqlUserDirectory(lambda: world.sessions, LogSecurityAudit())
+    # The provider finishes enabling after the claimant's two-minute lease.
+    world.after = lambda: setattr(world, "now", NOW + timedelta(minutes=3))
+    assert world.run() == "LOST_LEASE"
+    assert world.row().state == world.row().checkpoint == "PREPARED"
+    with pytest.raises(ApiError) as failure:
+        directory.sync(identity)
+    assert failure.value.status == 401
+    with world.sessions() as session:
+        mirror = UserRepository(session, world.ctx).get(world.subject)
+        assert mirror is not None and mirror.status == "INVITED"
+    # A current claim reconciles the same subject and commits ACTIVE first.
+    world.after = lambda: None
+    assert world.run() == "ACTIVE"
+    assert directory.sync(identity) == frozenset({"sbam-fde"})

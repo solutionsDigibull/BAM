@@ -151,12 +151,14 @@ def test_model_t01_downgrade_cannot_discard_failed_checkpoint(database: Engine) 
     cfg.set_main_option(
         "sqlalchemy.url", database.url.render_as_string(hide_password=False).replace("%", "%%")
     )
+    with Session(database) as before:
+        starting_revision = before.scalar(text("SELECT version_num FROM sbam.alembic_version"))
     with pytest.raises(RuntimeError, match="before downgrade"):
         command.downgrade(cfg, "0079_account_provisioning")
     with Session(database) as session:
         assert (
             session.scalar(text("SELECT version_num FROM sbam.alembic_version"))
-            == "0080_provisioning_checkpoint"
+            == starting_revision
         )
         restored = ProvisioningRepository(session, TenantContext(TENANT)).get(identifier)
         assert restored is not None and restored.checkpoint == "ACTIVE"

@@ -63,6 +63,16 @@ class ProvisioningOperation(IdentityRecord, Base):
     last_error_code: Mapped[str | None] = mapped_column(String(64))
 
 
+_INVITATIONS = ProvisioningOperation.source_kind == "INVITATION"
+Index(
+    "ix_identity_provisioning_invitation_subject",
+    ProvisioningOperation.tenant_id,
+    ProvisioningOperation.idp_subject,
+    postgresql_where=_INVITATIONS,
+    sqlite_where=_INVITATIONS,
+)
+
+
 def validate_operation(mapper: object, connection: object, row: ProvisioningOperation) -> None:
     from sbam_contracts.account_approval import PrivilegedAccountIntent
     from sbam_contracts.invitations import InvitationCreate

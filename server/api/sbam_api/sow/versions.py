@@ -31,6 +31,7 @@ from sbam_contracts.sow_api import (
     SowOverview,
     SowSaveRequest,
     SowSectionDiff,
+    SowVerification,
     SowVersionDetail,
     SowVersionList,
     SowVersionSource,
@@ -96,6 +97,9 @@ def summary(row: SowVersion, numbers: dict[uuid.UUID, int]) -> SowVersionSummary
         created_at=row.created_at,
         approved_by=row.approved_by if row.approved_at is not None else None,
         approved_at=_aware(row.approved_at),
+        verification=(
+            None if row.verification is None else SowVerification.model_validate(row.verification)
+        ),
     )
 
 

@@ -8,7 +8,18 @@ import uuid
 
 from sbam_contracts.projects import GOAL_MAX, ProjectStatus
 from sbam_contracts.state_machines import MachineName
-from sqlalchemy import Boolean, ForeignKey, Index, String, Text, UniqueConstraint, Uuid, false, func
+from sqlalchemy import (
+    Boolean,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    false,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.db.base import Base, TenantOwned, status_check
@@ -20,7 +31,11 @@ class Project(Stateful, TenantOwned, Base):
     """`state` (exposed as `pipeline_state`) changes only through the state-machine service."""
 
     __tablename__ = "projects"
-    __table_args__ = (status_check(ProjectStatus), state_check(MachineName.PROJECT_PIPELINE))
+    __table_args__ = (
+        status_check(ProjectStatus),
+        state_check(MachineName.PROJECT_PIPELINE),
+        UniqueConstraint("tenant_id", "id"),
+    )
     machine = MachineName.PROJECT_PIPELINE
 
     name: Mapped[str] = mapped_column(String(120))
@@ -42,7 +57,21 @@ class ProjectMember(TenantOwned, Base):
     """Unassigning deletes the row (no soft delete); the audit log keeps the history."""
 
     __tablename__ = "project_members"
-    __table_args__ = (UniqueConstraint("project_id", "user_id"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "user_id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            name="fk_project_members_tenant_project",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_project_members_tenant_user",
+            ondelete="CASCADE",
+        ),
+    )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE")

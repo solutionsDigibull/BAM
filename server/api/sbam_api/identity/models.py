@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 
 from sbam_contracts.identity import TenantStatus, UserStatus
-from sqlalchemy import JSON, DateTime, Index, Integer, String, Uuid, func
+from sqlalchemy import JSON, DateTime, Index, Integer, String, UniqueConstraint, Uuid, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,7 +43,7 @@ class User(TenantOwned, Base):
     An invited user's row exists before their first login (status INVITED)."""
 
     __tablename__ = "users"
-    __table_args__ = (status_check(UserStatus),)
+    __table_args__ = (status_check(UserStatus), UniqueConstraint("tenant_id", "id"))
 
     keycloak_sub: Mapped[str] = mapped_column(String(64), unique=True)
     email: Mapped[str | None] = mapped_column(String(254))

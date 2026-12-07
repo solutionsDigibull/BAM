@@ -17,7 +17,7 @@ Rules worth knowing
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sbam_contracts.identity import Email
 
@@ -48,6 +48,20 @@ class EmailMessage(BaseModel):
     kind: EmailKind
     to: Email
     subject: str = Field(max_length=SUBJECT_MAX)
-    template: str = Field(max_length=TEMPLATE_MAX)
+    template: str = Field(min_length=1, max_length=TEMPLATE_MAX)
     context: dict[str, Any] = Field(default_factory=dict)
     idempotency_key: str = Field(max_length=IDEMPOTENCY_KEY_MAX)
+
+    @field_validator("subject")
+    @classmethod
+    def _subject_header(cls, value: str) -> str:
+        if any(ord(c) < 32 or 127 <= ord(c) <= 159 or c in "\u2028\u2029" for c in value):
+            raise ValueError("subject must not contain controls or line separators")
+        return value
+
+    @field_validator("template")
+    @classmethod
+    def _template_identifier(cls, value: str) -> str:
+        if any(not c.isascii() or not (c.isalnum() or c in "_-") for c in value):
+            raise ValueError("template must be a plain catalog identifier")
+        return value
