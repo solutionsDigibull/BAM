@@ -20,10 +20,14 @@ from datetime import datetime
 from pathlib import Path
 
 from psycopg import sql
-from sbam_api.tenancy.exposure_specs import JOB_COLUMNS, all_exposures
+from sbam_api.tenancy.exposure_specs import all_exposures
 from sbam_api.tenancy.policy_catalog import barrier_targets
 from sbam_api.tenancy.principal_registry import register_principal
 from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpose
+from sbam_api.tenancy.runtime_groups import (
+    enroll_login,
+    exposure_count,
+)
 from sbam_api.tenancy.tenant_policy_repository import (
     TenantPolicyTarget,
     install_fixed_tenant_policy,
@@ -71,48 +75,10 @@ def install_barriers(connection: Connection) -> list[str]:
 
 
 def grant_exposure(connection: Connection, binding: PrincipalBinding) -> int:
-    """GRANT the reviewed per-table privileges of the binding's purpose to its LOGIN only."""
-    connection.exec_driver_sql(
-        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}")
-        .format(sql.Identifier(SCHEMA), sql.Identifier(binding.login))
-        .as_string()
-    )
-    count = 0
-    for name, exposure in sorted(all_exposures().items()):
-        privileges = exposure.for_purpose(binding.purpose)
-        if not privileges:
-            continue
-        connection.exec_driver_sql(
-            sql.SQL("GRANT {} ON TABLE {} TO {}")
-            .format(
-                sql.SQL(", ").join(sql.SQL(p) for p in privileges),
-                sql.Identifier(SCHEMA, name),
-                sql.Identifier(binding.login),
-            )
-            .as_string()
-        )
-        count += 1
-    if binding.purpose is PrincipalPurpose.JOB:
-        for table, (privilege, columns) in JOB_COLUMNS.items():
-            connection.exec_driver_sql(
-                sql.SQL("GRANT {} ({}) ON TABLE {} TO {}")
-                .format(
-                    sql.SQL(privilege),
-                    sql.SQL(", ").join(sql.Identifier(c) for c in columns),
-                    sql.Identifier(SCHEMA, table),
-                    sql.Identifier(binding.login),
-                )
-                .as_string()
-            )
-    if binding.purpose is PrincipalPurpose.COMMAND:
-        # The ordered authority guard takes the tenant row FOR SHARE, which PostgreSQL gates on a
-        # column UPDATE privilege. One harmless audit column only: the row stays unchangeable.
-        connection.exec_driver_sql(
-            sql.SQL("GRANT UPDATE (updated_at) ON TABLE {} TO {}")
-            .format(sql.Identifier(SCHEMA, "tenants"), sql.Identifier(binding.login))
-            .as_string()
-        )
-    return count
+    """Give the LOGIN its purpose's privileges: ONE membership in the shared group, no per-table
+    grant (see `runtime_groups`). Returns how many relations the purpose reaches."""
+    enroll_login(connection, binding, tables=True)
+    return exposure_count(binding.purpose)
 
 
 def revoke_legacy_runtime(connection: Connection, role: str = "sbam_app") -> None:

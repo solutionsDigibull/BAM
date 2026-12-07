@@ -78,16 +78,19 @@ class PrincipalCapability:
     expires_at: datetime
 
 
+# `owns_relations` is ONE indexed ownership probe (pg_shdepend) covering every owned object kind;
+# the three flags after it are kept false so the checked field list is unchanged. `membership` is
+# true unless the login belongs to at most its own purpose's inert runtime group.
 # No tenant/context GUC or SET ROLE is used. The protected helper reads immutable
 # authenticated session_user + role OID mapping and returns zero rows for retired scope.
 _CHECK = """SELECT session_user AS login,current_user AS execution_role,
  current_database() AS database,r.rolsuper,r.rolbypassrls,r.rolcreaterole,
  r.rolcreatedb,r.rolreplication,r.rolcanlogin,
- EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members WHERE member=r.oid) AS membership,
- EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE relowner=r.oid) AS owns_relations,
- EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspowner=r.oid) AS owns_schema,
- EXISTS(SELECT 1 FROM pg_catalog.pg_proc WHERE proowner=r.oid) AS owns_routines,
- EXISTS(SELECT 1 FROM pg_catalog.pg_database WHERE datdba=r.oid) AS owns_database,
+ NOT bam_guard.runtime_membership_ok(r.oid,b.purpose) AS membership,
+ EXISTS(SELECT 1 FROM pg_catalog.pg_shdepend d
+        WHERE d.refclassid='pg_catalog.pg_authid'::pg_catalog.regclass
+          AND d.refobjid=r.oid AND d.deptype='o') AS owns_relations,
+ false AS owns_schema,false AS owns_routines,false AS owns_database,
  b.tenant_id,b.credential_generation,b.purpose
  FROM pg_catalog.pg_roles r CROSS JOIN bam_guard.tenant_binding() b
  WHERE r.rolname=session_user"""
