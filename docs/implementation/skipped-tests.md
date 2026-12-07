@@ -23,6 +23,14 @@ comparable with either number above; it is not used.
 | 1 / 1 | `fastmcp` not installed | Optional dependency | Contract test needs the extra |
 | 0 / 1 | `sbam_app` exists on this instance | The bare-cluster case needs a cluster without the role; CI has one | Runs in CI |
 
+## The owned-fixture suites, run on this branch's head
+
+The suites CI skips were run against a disposable owned PostgreSQL 16.15 container (`bam-impl-pg`,
+markers `bam.fixed_login_fixture` / `bam.inbox_fixture`, removed afterwards) at `4d4f99f0`:
+**264 passed + 58 passed in the `integration` marker = 322 passed, 0 failed**. Still skipped:
+17 terminal-finance tests (9adc59's independent fixture) and 5 that need the Compose stack. These
+322 are NOT part of any CI job and are not combined with the counts above.
+
 ## What this means
 
 - **221 of CI's 244 skips are security-critical PostgreSQL suites** (fixed-login principals, inbox,
