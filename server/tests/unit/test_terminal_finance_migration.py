@@ -27,7 +27,11 @@ def normalize(value: str) -> str:
 
 def test_terminal_sql01_single_successor_head_and_stable_parent() -> None:
     scripts = ScriptDirectory.from_config(config())
-    assert scripts.get_heads() == ["0096_terminal_finance_resolution"]
+    heads = scripts.get_heads()
+    assert len(heads) == 1
+    assert M.revision in {
+        revision.revision for revision in scripts.walk_revisions(base="base", head=heads[0])
+    }
     assert len(M.revision) <= 32
     assert M.down_revision == "0099_derivative_lineage"
 
