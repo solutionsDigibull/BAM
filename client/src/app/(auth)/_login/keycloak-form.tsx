@@ -6,7 +6,7 @@ import { MAX_LOGIN_HINT } from "@/lib/login-hint";
 
 import { keycloakSignIn } from "../actions";
 import { Alert } from "./icons";
-import { USERNAME_REQUIRED, type LoginPortal } from "./portals";
+import { USERNAME_REQUIRED, usernameCutOff, type LoginPortal } from "./portals";
 
 /**
  * "Sign in" goes to Keycloak, which asks for the password on its own page; a username or email typed here travels
@@ -22,7 +22,14 @@ export function KeycloakForm({
 }) {
   const [username, setUsername] = useState("");
   const [missing, setMissing] = useState(false);
+  // DIG-10: the field's maxlength drops whatever goes past it without a word; say so instead.
+  const [cutOff, setCutOff] = useState(false);
   const usernameRef = useRef<HTMLInputElement>(null);
+
+  /** Would adding `added` characters (in place of the selection) go past the cap? */
+  const overflows = (field: HTMLInputElement, added: number) =>
+    field.value.length - ((field.selectionEnd ?? 0) - (field.selectionStart ?? 0)) + added >
+    MAX_LOGIN_HINT;
 
   const refuseBlank = (e: FormEvent<HTMLFormElement>) => {
     if (username.trim()) return;
@@ -55,15 +62,33 @@ export function KeycloakForm({
           onChange={(e) => {
             setUsername(e.target.value);
             setMissing(false);
+            if (e.target.value.length < MAX_LOGIN_HINT) setCutOff(false);
+          }}
+          onPaste={(e) => {
+            if (overflows(e.currentTarget, e.clipboardData.getData("text").length)) setCutOff(true);
+          }}
+          onKeyDown={(e) => {
+            const typed = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+            if (typed && overflows(e.currentTarget, 1)) setCutOff(true);
           }}
           aria-required="true"
           aria-invalid={missing || undefined}
-          aria-describedby={missing ? "login-username-error login-pw-note" : "login-pw-note"}
+          aria-describedby={
+            [missing && "login-username-error", cutOff && "login-username-cut", "login-pw-note"]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
         />
         {missing && (
           <p id="login-username-error" className="login-err" role="alert">
             <Alert />
             {USERNAME_REQUIRED}
+          </p>
+        )}
+        {cutOff && (
+          <p id="login-username-cut" className="login-err" role="alert">
+            <Alert />
+            {usernameCutOff(MAX_LOGIN_HINT)}
           </p>
         )}
         <p id="login-pw-note" className="login-hint">
