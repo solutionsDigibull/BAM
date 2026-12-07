@@ -110,6 +110,7 @@ from sbam_workers.sandbox.factory import make_sandbox
 from sbam_workers.settings import WorkerSettings
 from sbam_workers.test import promptfoo_suite as suite_stage
 from sbam_workers.test import testgen as testgen_stage
+from sbam_workers.test.input_format import InputFormats
 from sbam_workers.test.promptfoo_suite import BuildPromptfooSuite
 from sbam_workers.test.testgen import GenerateTests, SqlDatasetStore
 
@@ -508,12 +509,14 @@ def _compliance_gates() -> ComplianceGates:
 @lru_cache(maxsize=1)
 def _generate_tests() -> GenerateTests:
     settings, sessions = WorkerSettings(), mirror.sessions()  # type: ignore[call-arg]
+    client = _llm(settings, sessions)
     return GenerateTests(
         SqlBuildInputs(sessions).tests_sub_skill,
-        _llm(settings, sessions),
+        client,
         SqlDatasetStore(sessions, make_backend(settings)),
         SqlBuildInputs(sessions, make_backend(settings)).schema_text,
         rubric_grading=bool(settings.promptfoo_jobs_dir),
+        formats=InputFormats(sessions, make_backend(settings), client) if agent_mode() else None,
     )
 
 

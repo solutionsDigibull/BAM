@@ -15,9 +15,9 @@ from sbam_workers.llm.registry import PromptRegistry
 PROMPT = PromptRegistry().get("testgen")
 
 
-def test_e13_4_the_newest_testgen_prompt_is_1_1_0_and_1_0_0_is_untouched() -> None:
+def test_e13_4_the_newest_testgen_prompt_is_1_2_0_and_1_0_0_is_untouched() -> None:
     registry = PromptRegistry()
-    assert PROMPT.version == "1.1.0"
+    assert PROMPT.version == "1.2.0"
     assert registry.get("testgen", "1.0.0").sha256 == (
         "9e0764c14c84d3ebed0b6623c584b4cb052043dbd4bf2cf9345a269c964f1385"
     )  # a released version is never edited
