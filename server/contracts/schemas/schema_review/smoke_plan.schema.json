@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:schema_review/smoke_plan:0.1.0",
+  "$defs": {
+    "SmokeQuery": {
+      "additionalProperties": false,
+      "description": "One read a Sub-Skill needs. The harness accepts only a single plain SELECT.",
+      "properties": {
+        "purpose": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "sql": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Sql",
+          "type": "string"
+        },
+        "must_return_rows": {
+          "default": true,
+          "title": "Must Return Rows",
+          "type": "boolean"
+        },
+        "requirement_ids": {
+          "items": {
+            "pattern": "^REQ-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Requirement Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "purpose",
+        "sql",
+        "requirement_ids"
+      ],
+      "title": "SmokeQuery",
+      "type": "object"
+    },
+    "SmokeReject": {
+      "additionalProperties": false,
+      "description": "A write the schema must refuse (a missing mandatory field, a duplicate key).",
+      "properties": {
+        "purpose": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "sql": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Sql",
+          "type": "string"
+        },
+        "requirement_ids": {
+          "items": {
+            "pattern": "^REQ-[0-9a-f]{12}$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Requirement Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "purpose",
+        "sql",
+        "requirement_ids"
+      ],
+      "title": "SmokeReject",
+      "type": "object"
+    },
+    "SmokeRow": {
+      "additionalProperties": false,
+      "properties": {
+        "table": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Table",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxProperties": 200,
+          "minProperties": 1,
+          "propertyNames": {
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "title": "Values",
+          "type": "object"
+        }
+      },
+      "required": [
+        "table",
+        "values"
+      ],
+      "title": "SmokeRow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Sample rows and reads for one Sub-Skill, validated by a deterministic harness first.",
+  "properties": {
+    "subskill_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Subskill Id",
+      "type": "string"
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/SmokeRow"
+      },
+      "maxItems": 200,
+      "title": "Rows",
+      "type": "array"
+    },
+    "queries": {
+      "items": {
+        "$ref": "#/$defs/SmokeQuery"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Queries",
+      "type": "array"
+    },
+    "rejects": {
+      "items": {
+        "$ref": "#/$defs/SmokeReject"
+      },
+      "maxItems": 20,
+      "title": "Rejects",
+      "type": "array"
+    }
+  },
+  "required": [
+    "subskill_id",
+    "queries"
+  ],
+  "title": "SmokePlan",
+  "type": "object"
+}

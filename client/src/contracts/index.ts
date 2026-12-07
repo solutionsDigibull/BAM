@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:dc4d884db2acb4eaeeb3aa39670e6ad7705c0acc89f78f586eb3e9c91954dfb2
+// source-sha256:8897029ddf641af962ec085274673dccfafe72df9f082ae0a6ad798355bb049b
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -273,6 +273,73 @@ export type ReviewVerdict = "PASS" | "FAIL";
  */
 export type ReviewCategory =
   "SPEC_MISMATCH" | "MISSING_REQUIREMENT" | "WRONG_OUTPUT" | "HANDOFF" | "STATE_WRITE" | "SAFETY" | "OTHER";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ReviewType".
+ */
+export type ReviewType = "INITIAL" | "REPAIR_RECHECK" | "SCHEMA_GAP_ASSESSMENT";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ReviewStatus".
+ */
+export type ReviewStatus = "APPROVED" | "NEEDS_REPAIR" | "BLOCKED";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ArtifactType".
+ */
+export type ArtifactType = "SOW" | "ISATVON" | "CUSTOMER_DOCUMENT" | "MASTERS" | "GOAL" | "SMOKE_TEST";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RequirementResult".
+ */
+export type RequirementResult =
+  "COVERED" | "PARTIALLY_COVERED" | "NOT_COVERED" | "INCORRECTLY_MAPPED" | "AMBIGUOUS" | "NOT_APPLICABLE";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "FindingCategory".
+ */
+export type FindingCategory =
+  | "MISSING_FIELD"
+  | "INCORRECT_TYPE"
+  | "WRONG_TABLE"
+  | "MISSING_TABLE"
+  | "MISSING_RELATIONSHIP"
+  | "INCORRECT_CONSTRAINT"
+  | "DUPLICATE_DATA"
+  | "REQUIREMENT_CONFLICT"
+  | "OTHER";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ReviewSeverity".
+ */
+export type ReviewSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ProposedAction".
+ */
+export type ProposedAction =
+  "ADD_FIELD" | "MODIFY_FIELD" | "MOVE_FIELD" | "ADD_TABLE" | "ADD_RELATIONSHIP" | "MODIFY_CONSTRAINT" | "OTHER";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RecommendationAction".
+ */
+export type RecommendationAction = "APPROVE" | "REPAIR" | "ESCALATE";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "GapVerdict".
+ */
+export type GapVerdict =
+  "GENUINE_GAP" | "ALREADY_REPRESENTED" | "AGENT_MISUNDERSTANDING" | "UNSUPPORTED_BY_REQUIREMENTS" | "AMBIGUOUS";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RequirementPersistence".
+ */
+export type RequirementPersistence = "PERSISTENT" | "TRANSIENT_ONLY";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvidenceDisposition".
+ */
+export type EvidenceDisposition = "REQUIREMENTS" | "NO_DATA_REQUIREMENT";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ChangeNoteStatus".
@@ -817,6 +884,14 @@ export interface SbamContracts {
   GatesResponse?: GatesResponse;
   BuildTimelineResponse?: BuildTimelineResponse;
   ReviewAnswer?: ReviewAnswer;
+  SchemaReview?: SchemaReview;
+  SchemaReviewAnswer?: SchemaReviewAnswer;
+  SchemaReviewRequest?: SchemaReviewRequest;
+  RequirementExtraction?: RequirementExtraction;
+  RequirementList?: RequirementList;
+  SchemaGapReport?: SchemaGapReport;
+  SchemaFragmentRecord?: SchemaFragmentRecord;
+  SmokePlan?: SmokePlan;
   HeldPatchResponse?: HeldPatchResponse;
   PatchDecision?: PatchDecision;
   PatchDecided?: PatchDecided;
@@ -2112,6 +2187,984 @@ export interface ReviewFinding {
   file?: string | null;
   line?: number | null;
   expected?: string | null;
+}
+/**
+ * One review of one exact schema version, built by the platform; validators are the rules.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SchemaReview".
+ */
+export interface SchemaReview {
+  review_id: string;
+  schema_version: number;
+  /**
+   * Pattern: `^[0-9a-f]{64}$`
+   */
+  schema_sha256: string;
+  review_type: ReviewType;
+  round?: number;
+  status: ReviewStatus;
+  summary: string;
+  coverage: Coverage;
+  /**
+   * @maxItems 2000
+   */
+  requirement_assessments?: RequirementAssessment[];
+  /**
+   * @maxItems 300
+   */
+  findings?: SchemaFinding[];
+  repair_request: RepairRequest;
+  recommendation: Recommendation;
+  blocked_reason?: string | null;
+  gap_assessment?: GapAssessment | null;
+  previous_review_id?: string | null;
+  /**
+   * @maxItems 300
+   */
+  regressions?: string[];
+  evidence_ledger?: EvidenceLedgerSummary | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Coverage".
+ */
+export interface Coverage {
+  total_requirements: number;
+  covered: number;
+  partially_covered: number;
+  not_covered: number;
+  incorrectly_mapped: number;
+  ambiguous: number;
+  not_applicable: number;
+}
+/**
+ * One data-bearing requirement and how the schema answers it.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RequirementAssessment".
+ */
+export interface RequirementAssessment {
+  /**
+   * Pattern: `^REQ-[0-9a-f]{12}$`
+   */
+  requirement_id: string;
+  requirement: string;
+  /**
+   * @minItems 1
+   * @maxItems 50
+   */
+  source_references: [SourceReference, ...SourceReference[]];
+  skill_id?: string | null;
+  subskill_id?: string | null;
+  expected_table?: string | null;
+  /**
+   * @maxItems 100
+   */
+  expected_fields?: string[];
+  /**
+   * @maxItems 100
+   */
+  actual_mapping?: ActualMapping[];
+  result: RequirementResult;
+  explanation: string;
+}
+/**
+ * Where a requirement or a finding comes from. Never invented: it must exist there.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SourceReference".
+ */
+export interface SourceReference {
+  artifact_type: ArtifactType;
+  artifact_id: string;
+  location: string;
+}
+/**
+ * Where the schema really keeps something.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ActualMapping".
+ */
+export interface ActualMapping {
+  table: string;
+  field?: string | null;
+  actual_type?: string | null;
+}
+/**
+ * A problem in the schema, traceable to the requirements it breaks.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SchemaFinding".
+ */
+export interface SchemaFinding {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,40}$`
+   */
+  finding_id: string;
+  category: FindingCategory;
+  severity: ReviewSeverity;
+  title: string;
+  description: string;
+  expected_state: string;
+  actual_state: string;
+  proposed_change: ProposedChange;
+  /**
+   * @minItems 1
+   * @maxItems 100
+   *
+   * Items: Pattern: `^REQ-[0-9a-f]{12}$`
+   */
+  requirement_ids: [string, ...string[]];
+  /**
+   * @maxItems 50
+   */
+  source_references?: SourceReference[];
+  /**
+   * @maxItems 100
+   */
+  affected_skills?: string[];
+  /**
+   * @maxItems 100
+   */
+  affected_subskills?: string[];
+  /**
+   * @maxItems 100
+   */
+  affected_tables?: string[];
+  confidence: number;
+  requires_clarification?: boolean;
+}
+/**
+ * A recommendation for the separate repair step. It is never applied by the reviewer.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ProposedChange".
+ */
+export interface ProposedChange {
+  action: ProposedAction;
+  table?: string | null;
+  field?: string | null;
+  suggested_type?: string | null;
+  details: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RepairRequest".
+ */
+export interface RepairRequest {
+  required: boolean;
+  /**
+   * @maxItems 300
+   */
+  repair_instructions?: RepairInstruction[];
+  /**
+   * @maxItems 200
+   */
+  affected_tables?: string[];
+  /**
+   * @maxItems 200
+   */
+  affected_subskills?: string[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RepairInstruction".
+ */
+export interface RepairInstruction {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,40}$`
+   */
+  finding_id: string;
+  table: string;
+  owner_subskill_id?: string | null;
+  instruction: string;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Recommendation".
+ */
+export interface Recommendation {
+  action: RecommendationAction;
+  reason: string;
+}
+/**
+ * The reviewer's verdict on a gap a coding agent reported (never taken at the agent's word).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "GapAssessment".
+ */
+export interface GapAssessment {
+  gap_id: string;
+  verdict: GapVerdict;
+  explanation: string;
+  /**
+   * @maxItems 50
+   */
+  existing_mapping?: ActualMapping[];
+  /**
+   * @maxItems 100
+   */
+  affected_tables?: string[];
+  /**
+   * @maxItems 100
+   */
+  affected_subskills?: string[];
+  /**
+   * @maxItems 500
+   */
+  affected_tasks?: string[];
+}
+/**
+ * Proof that all the customer evidence was read: every unit accounted for, none dropped.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvidenceLedgerSummary".
+ */
+export interface EvidenceLedgerSummary {
+  units: number;
+  batches: number;
+  accounted: number;
+  /**
+   * @maxItems 2000
+   */
+  documents?: DocumentLedger[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DocumentLedger".
+ */
+export interface DocumentLedger {
+  document_version_id: string;
+  units: number;
+  accounted: number;
+}
+/**
+ * The reviewer model's analysis. The platform derives the record (`SchemaReview`) from it.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SchemaReviewAnswer".
+ */
+export interface SchemaReviewAnswer {
+  summary: string;
+  /**
+   * @maxItems 2000
+   */
+  requirement_assessments?: RequirementAssessment[];
+  /**
+   * @maxItems 300
+   */
+  findings?: SchemaFinding[];
+  gap_assessment?: GapAssessment | null;
+  blocked_reason?: string | null;
+}
+/**
+ * What one review is asked to look at: versioned and traceable, by reference not by copy.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SchemaReviewRequest".
+ */
+export interface SchemaReviewRequest {
+  review_id: string;
+  review_type: ReviewType;
+  workflow_id: string;
+  schema_version: number;
+  /**
+   * Pattern: `^[0-9a-f]{64}$`
+   */
+  schema_sha256: string;
+  schema_storage_key: string;
+  dialect?: "postgresql-16";
+  structural: StructuralReport;
+  sow_version_id: string;
+  knowledge_version_id?: string | null;
+  /**
+   * @maxItems 500
+   */
+  sub_skill_ids?: string[];
+  requirement_list_sha256?: string | null;
+  previous_review_id?: string | null;
+  round?: number;
+  gap?: SchemaGapReport | null;
+}
+/**
+ * The deterministic check's result, passed on unchanged: the reviewer never repeats it.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "StructuralReport".
+ */
+export interface StructuralReport {
+  status: GateStatus;
+  /**
+   * @maxItems 500
+   */
+  findings?: Finding[];
+}
+/**
+ * A coding agent's report that the approved schema lacks something. A claim, not a change.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SchemaGapReport".
+ */
+export interface SchemaGapReport {
+  event_type?: "SCHEMA_GAP";
+  gap_id: string;
+  schema_version: number;
+  task_id: string;
+  skill_id: string;
+  subskill_id: string;
+  table: string;
+  missing_field: string;
+  expected_type: string;
+  business_reason: string;
+  /**
+   * @maxItems 50
+   */
+  requirement_references?: string[];
+  code_evidence: string;
+  /**
+   * @maxItems 500
+   */
+  affected_tasks?: string[];
+}
+/**
+ * The answer for one evidence batch: requirements, and a ledger line per unit shown.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RequirementExtraction".
+ */
+export interface RequirementExtraction {
+  /**
+   * @maxItems 2000
+   */
+  requirements?: ExtractedRequirement[];
+  /**
+   * @maxItems 5000
+   */
+  ledger?: EvidenceLedgerEntry[];
+}
+/**
+ * A data-bearing requirement found in the evidence. The platform assigns its id.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ExtractedRequirement".
+ */
+export interface ExtractedRequirement {
+  text: string;
+  /**
+   * @minItems 1
+   * @maxItems 50
+   */
+  source_references: [SourceReference, ...SourceReference[]];
+  skill_id?: string | null;
+  subskill_id?: string | null;
+  expected_table?: string | null;
+  /**
+   * @maxItems 100
+   */
+  expected_fields?: string[];
+  persistence?: RequirementPersistence;
+  mandatory?: boolean | null;
+  unique?: boolean | null;
+  type_hint?: string | null;
+  /**
+   * @maxItems 50
+   */
+  relationships?: string[];
+}
+/**
+ * What the reviewer concluded about one evidence unit it was shown.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvidenceLedgerEntry".
+ */
+export interface EvidenceLedgerEntry {
+  evidence_id: string;
+  disposition: EvidenceDisposition;
+  /**
+   * @maxItems 100
+   */
+  requirement_indexes?: number[];
+}
+/**
+ * The merged, de-duplicated requirements of a review, re-used by every later round.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "RequirementList".
+ */
+export interface RequirementList {
+  /**
+   * @maxItems 2000
+   */
+  requirements?: StoredRequirement[];
+  ledger: EvidenceLedgerSummary;
+  /**
+   * Pattern: `^[0-9a-f]{64}$`
+   */
+  list_sha256: string;
+}
+/**
+ * An extracted requirement with its stable id (same text and sources, same id).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "StoredRequirement".
+ */
+export interface StoredRequirement {
+  text: string;
+  /**
+   * @minItems 1
+   * @maxItems 50
+   */
+  source_references: [SourceReference, ...SourceReference[]];
+  skill_id?: string | null;
+  subskill_id?: string | null;
+  expected_table?: string | null;
+  /**
+   * @maxItems 100
+   */
+  expected_fields?: string[];
+  persistence?: RequirementPersistence;
+  mandatory?: boolean | null;
+  unique?: boolean | null;
+  type_hint?: string | null;
+  /**
+   * @maxItems 50
+   */
+  relationships?: string[];
+  /**
+   * Pattern: `^REQ-[0-9a-f]{12}$`
+   */
+  requirement_id: string;
+}
+/**
+ * The accepted fragments of one schema version: a repair reuses unaffected ones as they are.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SchemaFragmentRecord".
+ */
+export interface SchemaFragmentRecord {
+  version_id: string;
+  workflow_id: string;
+  schema_version: number;
+  /**
+   * Pattern: `^[0-9a-f]{64}$`
+   */
+  schema_sha256: string;
+  base_sha256?: string | null;
+  /**
+   * @maxItems 500
+   */
+  fragments?: FragmentRef[];
+  /**
+   * Pattern: `^[0-9a-f]{64}$`
+   */
+  record_sha256: string;
+}
+/**
+ * One Sub-Skill's accepted DDL fragment: inline when small, else a StorageBackend reference.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "FragmentRef".
+ */
+export interface FragmentRef {
+  owner_subskill_id: string;
+  /**
+   * Pattern: `^[0-9a-f]{64}$`
+   */
+  sha256: string;
+  /**
+   * @minItems 1
+   * @maxItems 200
+   */
+  tables: [string, ...string[]];
+  sql?: string | null;
+  storage_key?: string | null;
+  size: number;
+  generation?: FragmentGeneration | null;
+}
+/**
+ * How a fragment was produced, for the record.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "FragmentGeneration".
+ */
+export interface FragmentGeneration {
+  prompt_id: string;
+  prompt_version: string;
+  alias: string;
+  model?: string | null;
+  round?: number;
+  repair?: boolean;
+}
+/**
+ * Sample rows and reads for one Sub-Skill, validated by a deterministic harness first.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SmokePlan".
+ */
+export interface SmokePlan {
+  subskill_id: string;
+  /**
+   * @maxItems 200
+   */
+  rows?: SmokeRow[];
+  /**
+   * @minItems 1
+   * @maxItems 20
+   */
+  queries:
+    | [SmokeQuery]
+    | [SmokeQuery, SmokeQuery]
+    | [SmokeQuery, SmokeQuery, SmokeQuery]
+    | [SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery]
+    | [SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery]
+    | [SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery]
+    | [SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery]
+    | [SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery]
+    | [SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery, SmokeQuery]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ]
+    | [
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery,
+        SmokeQuery
+      ];
+  /**
+   * @maxItems 20
+   */
+  rejects?:
+    | []
+    | [SmokeReject]
+    | [SmokeReject, SmokeReject]
+    | [SmokeReject, SmokeReject, SmokeReject]
+    | [SmokeReject, SmokeReject, SmokeReject, SmokeReject]
+    | [SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject]
+    | [SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject]
+    | [SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject]
+    | [SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject, SmokeReject]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ]
+    | [
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject,
+        SmokeReject
+      ];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SmokeRow".
+ */
+export interface SmokeRow {
+  table: string;
+  values: {
+    [k: string]: string | number | boolean | null | undefined;
+  };
+}
+/**
+ * One read a Sub-Skill needs. The harness accepts only a single plain SELECT.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SmokeQuery".
+ */
+export interface SmokeQuery {
+  purpose: string;
+  sql: string;
+  must_return_rows?: boolean;
+  /**
+   * @minItems 1
+   * @maxItems 50
+   *
+   * Items: Pattern: `^REQ-[0-9a-f]{12}$`
+   */
+  requirement_ids: [string, ...string[]];
+}
+/**
+ * A write the schema must refuse (a missing mandatory field, a duplicate key).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SmokeReject".
+ */
+export interface SmokeReject {
+  purpose: string;
+  sql: string;
+  /**
+   * @minItems 1
+   * @maxItems 50
+   *
+   * Items: Pattern: `^REQ-[0-9a-f]{12}$`
+   */
+  requirement_ids: [string, ...string[]];
 }
 /**
  * `held` is null when no patch is waiting (none was proposed, or it was already decided).
