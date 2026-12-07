@@ -126,6 +126,8 @@ class BodyFindingCode(StrEnum):
     DISALLOWED_SYNTAX = "DISALLOWED_SYNTAX"  # a construct a tool body may not use (class, del, ...)
     PRIVATE_ATTRIBUTE = "PRIVATE_ATTRIBUTE"  # `_x` / dunder attribute or interpreter internals
     RESOURCE_BOMB = "RESOURCE_BOMB"  # a literal repeat, range or integer of absurd size
+    # Agent package mode (template 1.1.0): pkg_action_main.py / pkg_check_main.py must define run().
+    PACKAGE_ENTRY_MISSING = "PACKAGE_ENTRY_MISSING"
 
 
 @dataclass(frozen=True)

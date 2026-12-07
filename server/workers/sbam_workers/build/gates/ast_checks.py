@@ -29,7 +29,7 @@ from sbam_contracts.build_dashboard import GateName, GateStatus
 from sbam_contracts.canonical import canonical_json
 
 from sbam_workers.build.codegen.bodies import _MARKER
-from sbam_workers.build.codegen.bundle import _FILE_NAME, bundle_sha256
+from sbam_workers.build.codegen.bundle import _FILE_NAME, PKG_FILE, bundle_sha256
 from sbam_workers.build.codegen.render import RenderedSkeleton, build_context, identifier
 from sbam_workers.build.codegen.store import LoadedTemplate
 
@@ -364,7 +364,7 @@ def check_skeleton(
     findings: list[Finding] = []
     expected_names = {entry.output for entry in template.files}
     for name in sorted(files):
-        if name.endswith(".py") and name not in expected_names:
+        if name.endswith(".py") and name not in expected_names and not PKG_FILE.fullmatch(name):
             findings.append(Finding(gate, "UNEXPECTED_FILE", "not a file of the template", name))
     for entry in template.files:
         if entry.output not in files:

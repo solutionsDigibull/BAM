@@ -63,6 +63,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.build.codegen.package import agent_mode
 from sbam_workers.build.repo_attach import BUNDLE_MISSING, read_tree
 from sbam_workers.build.workflow_server import (
     SkillPart,
@@ -209,6 +210,7 @@ class SqlServerStore:
                 schema_sql=schema_sql,
                 base_image=f"skill-runtime@{normalize_digest(digests.pop())}",
                 vendor=vendor or None,
+                database=agent_mode(),
             )
 
     def _tar(self, key: str) -> dict[str, bytes]:

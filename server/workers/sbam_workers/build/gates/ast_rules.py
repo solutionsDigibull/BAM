@@ -36,6 +36,7 @@ from typing import Any, Final
 
 from sbam_contracts.build_dashboard import GateName
 
+from sbam_workers.build.codegen import state_sql
 from sbam_workers.build.codegen.bodies import (
     _SQL,
     FORBIDDEN_ATTRS,
@@ -51,6 +52,54 @@ from sbam_workers.build.gates.ast_checks import CheckResult, Finding, _result
 ACTION_FILE: Final = "action_tool.py"
 CHECK_FILE: Final = "check_tool.py"
 TOOL_FILES: Final = (ACTION_FILE, CHECK_FILE)
+# Agent package mode (template 1.1.0): modules beside the skeleton, split by which side of the
+# action/check independence rule they are on. `pkg_shared_*` may be used by both sides.
+PKG_SHARED: Final = re.compile(r"^pkg_shared_[a-z0-9_]+$")
+PKG_ACTION: Final = re.compile(r"^pkg_action_[a-z0-9_]+$")
+PKG_CHECK: Final = re.compile(r"^pkg_check_[a-z0-9_]+$")
+PKG_READ_BASE: Final = frozenset(
+    {"models", "state"}
+)  # a package module may read, never write the handoff
+
+
+def _pkg_import_ok(file: str, module: str) -> bool:
+    """Which sibling a file may import by relative import, in package mode.
+
+    The action glue (`action_tool.py`) takes `pkg_action_*` and `pkg_shared_*`; the check glue takes
+    `pkg_check_*` and `pkg_shared_*`. A package module takes its own side, `pkg_shared_*`, `models`
+    and `state` (the read-only `state.read_rows`); `pkg_shared_*` takes only `pkg_shared_*`,
+    `models`
+    and `state`. Nothing but `action_tool.py` imports `state_handoff`, so the handoff is written
+    from one place only.
+    """
+    stem = file.removesuffix(".py")
+    shared = bool(PKG_SHARED.fullmatch(module))
+    if stem == "action_tool":
+        return shared or bool(PKG_ACTION.fullmatch(module))
+    if stem == "check_tool":
+        return shared or bool(PKG_CHECK.fullmatch(module))
+    if PKG_SHARED.fullmatch(stem):
+        return shared or module in PKG_READ_BASE
+    if PKG_ACTION.fullmatch(stem):
+        return shared or bool(PKG_ACTION.fullmatch(module)) or module in PKG_READ_BASE
+    if PKG_CHECK.fullmatch(stem):
+        return shared or bool(PKG_CHECK.fullmatch(module)) or module in PKG_READ_BASE
+    return False
+
+
+def _relative_targets(tree: ast.Module) -> set[str]:
+    """The sibling modules a tree imports by relative import (`from . import x`, `from .x import
+    y`)."""
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 1:
+            if node.module:
+                out.add(node.module.split(".")[0])
+            else:
+                out |= {a.name for a in node.names}
+    return out
+
+
 RETRY_NAMES: Final = frozenset(
     {"retry", "retrying", "backoff", "tenacity", "retry_if", "on_exception"}
 )
@@ -201,7 +250,37 @@ def check_decoupling(trees: Mapping[str, ast.Module], params: Mapping[str, Any])
             if problem:
                 message = f"{file} {problem}: the action and check tools must stay independent"
                 findings.append(_at(gate, "CROSS_IMPORT", message, file, node))
+    findings += _package_closure(trees, gate)
     return findings
+
+
+def _package_closure(trees: Mapping[str, ast.Module], gate: GateName) -> list[Finding]:
+    """Package mode: the check's whole import closure never reaches the action's code.
+
+    `check_tool.py` and every `pkg_check_*` / `pkg_shared_*` module it reaches must stay clear of
+    `action_tool.py` and every `pkg_action_*` module, however many hops away. The per-file import
+    rule already forbids the direct edges; this measures the transitive closure.
+    """
+    check = trees.get(CHECK_FILE)
+    if check is None:
+        return []
+    action_side = {ACTION_FILE} | {f for f in trees if PKG_ACTION.fullmatch(f.removesuffix(".py"))}
+    seen: set[str] = set()
+    stack = [CHECK_FILE]
+    while stack:
+        current = stack.pop()
+        for target in _relative_targets(trees[current]):
+            name = f"{target}.py"
+            if name in trees and name not in seen:
+                seen.add(name)
+                stack.append(name)
+    # A direct import of action_tool.py is already reported by the per-file rule above: say it once.
+    direct = {f"{t}.py" for t in _relative_targets(check)} & {ACTION_FILE}
+    reached = sorted((seen & action_side) - direct)
+    if not reached:
+        return []
+    message = f"the check tool reaches {reached[0]} through its imports: it must stay independent"
+    return [_at(gate, "CROSS_IMPORT", message, CHECK_FILE, check)]
 
 
 # --- AST_NO_MANUAL_LOOP -----
@@ -491,12 +570,20 @@ def _import_findings(
     if isinstance(node, ast.ImportFrom) and node.level:
         tools = {"action_tool", "check_tool"} if file == "server.py" else set()
         siblings = SIBLING_MODULES | tools
-        ok = node.level == 1 and (
-            (node.module is None and {a.name for a in node.names} <= siblings)
-            or (node.module in siblings)
-        )
+        named = (
+            {a.name for a in node.names} if node.module is None else {node.module}
+        )  # `from . import a, b` names a and b; `from .a import x` names a
+        # A package file (template 1.1.0) may not import the handoff writer; the glue is the
+        # only caller.
+        pkg_file = bool(re.match(r"^pkg_(shared|action|check)_", file))
+        base = siblings - {"state_handoff"} if pkg_file else siblings
+        ok = node.level == 1 and all(n in base or _pkg_import_ok(file, n) for n in named)
         if not ok:
-            message = "relative imports may only name models, state or state_handoff"
+            message = (
+                "relative imports may only name models, state or state_handoff, and the "
+                "package modules this file's side may use (pkg_shared_*, and pkg_action_* or "
+                "pkg_check_* for its own side)"
+            )
             out.append(_at(gate, "IMPORT_NOT_ALLOWED", message, file, node))
         return out
     modules = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
@@ -655,6 +742,59 @@ def _safe_execute_arg(arg: ast.expr, literals: set[str]) -> bool:
     return False
 
 
+def _literal_values(tree: ast.Module) -> dict[str, str]:
+    """Names bound at module level to a plain string literal, with the text."""
+    return {
+        t.id: n.value.value
+        for n in tree.body
+        if isinstance(n, ast.Assign)
+        and isinstance(n.value, ast.Constant)
+        and isinstance(n.value.value, str)
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+
+
+def _package_sql(
+    file: str, node: ast.Call, tree: ast.Module, literals: set[str], gate: GateName
+) -> list[Finding]:
+    """A package module reads only through `state.read_rows(<constant SELECT>, params)`.
+
+    The text must be a literal (or a module-level constant bound once to one) and must pass the
+    same parser the fresh-state queries use: one plain SELECT, no CTE, no set operation, only the
+    allowed functions, no system table (no JSON function: the rule that makes the handoff columns
+    necessary). `.execute` and friends are not available to a package module at all.
+    """
+    func = node.func
+    if not isinstance(func, ast.Attribute):
+        return []
+    if func.attr in EXECUTE_METHODS:
+        message = (
+            "a package module reads with state.read_rows(...); it has no connection to execute on"
+        )
+        return [_at(gate, "SQL_NOT_LITERAL", message, file, node)]
+    if func.attr != "read_rows" or _dotted(func.value).split(".")[-1] != "state":
+        return []
+    if not node.args or not _safe_execute_arg(node.args[0], literals):
+        message = "state.read_rows() must be given a string literal or a module-level constant"
+        return [_at(gate, "SQL_NOT_LITERAL", message, file, node)]
+    arg = node.args[0]
+    text = (
+        arg.value
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+        else _literal_values(tree).get(arg.id if isinstance(arg, ast.Name) else "", "")
+    )
+    if not text:
+        if isinstance(arg, ast.Name):  # bound in a function, so its text cannot be read here
+            message = "state.read_rows() constant must be defined at module level"
+            return [_at(gate, "SQL_NOT_LITERAL", message, file, node)]
+        return []
+    return [
+        _at(gate, "SQL_NOT_ALLOWED", f"state.read_rows query: {problem}", file, node)
+        for problem in state_sql.problems(" ".join(text.split()))
+    ]
+
+
 def check_sql_safety(trees: Mapping[str, ast.Module]) -> list[Finding]:
     gate = GateName.AST_SQL_SAFETY
     findings: list[Finding] = []
@@ -683,6 +823,8 @@ def check_sql_safety(trees: Mapping[str, ast.Module]) -> list[Finding]:
             ):
                 message = "SQL text is built at runtime; use a literal with %s placeholders"
                 findings.append(_at(gate, "DYNAMIC_SQL", message, file, built))
+            if file.startswith("pkg_") and isinstance(node, ast.Call):
+                findings += _package_sql(file, node, tree, literals, gate)
             if (
                 file in TOOL_FILES
                 and isinstance(node, ast.Call)
