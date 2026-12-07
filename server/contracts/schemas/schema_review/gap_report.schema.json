@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:schema_review/gap_report:0.1.0",
+  "additionalProperties": false,
+  "description": "A coding agent's report that the approved schema lacks something. A claim, not a change.",
+  "properties": {
+    "event_type": {
+      "const": "SCHEMA_GAP",
+      "default": "SCHEMA_GAP",
+      "title": "Event Type",
+      "type": "string"
+    },
+    "gap_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Gap Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "minimum": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "task_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Task Id",
+      "type": "string"
+    },
+    "skill_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Skill Id",
+      "type": "string"
+    },
+    "subskill_id": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Subskill Id",
+      "type": "string"
+    },
+    "table": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Table",
+      "type": "string"
+    },
+    "missing_field": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Missing Field",
+      "type": "string"
+    },
+    "expected_type": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Expected Type",
+      "type": "string"
+    },
+    "business_reason": {
+      "maxLength": 8000,
+      "minLength": 1,
+      "title": "Business Reason",
+      "type": "string"
+    },
+    "requirement_references": {
+      "items": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Requirement References",
+      "type": "array"
+    },
+    "code_evidence": {
+      "maxLength": 8000,
+      "minLength": 1,
+      "title": "Code Evidence",
+      "type": "string"
+    },
+    "affected_tasks": {
+      "items": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 500,
+      "title": "Affected Tasks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "gap_id",
+    "schema_version",
+    "task_id",
+    "skill_id",
+    "subskill_id",
+    "table",
+    "missing_field",
+    "expected_type",
+    "business_reason",
+    "code_evidence"
+  ],
+  "title": "SchemaGapReport",
+  "type": "object"
+}
