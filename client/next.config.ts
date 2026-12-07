@@ -44,6 +44,8 @@ const nextConfig: NextConfig = {
   // mount, and every rebuild reloads the open page, so a form could not be filled in (#719). Dev only: `next build`
   // keeps its own cache setting. Webpack does not loop; this keeps Turbopack and its speed.
   experimental: {
+    // `forbidden()` returns a real HTTP 403 for the wrong-portal page (see app/forbidden/*).
+    authInterrupts: true,
     turbopackFileSystemCacheForDev: false,
     optimizePackageImports: [
       "@tabler/icons-react",
