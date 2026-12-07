@@ -21,14 +21,18 @@ from sbam_api.core.conventions import (
 )
 from sbam_api.core.health import Check, default_checks
 from sbam_api.core.middleware import NoStoreMiddleware, SecurityHeadersMiddleware
-from sbam_api.core.settings import Settings, load_settings
+from sbam_api.core.settings import Settings, deployed_env, load_settings
 from sbam_api.main import create_app, discover_routers
 from sbam_contracts.api import PROBLEM_JSON, ProblemDetail
 
+# A deployed environment must reach PostgreSQL over verified TLS (audit R3); development need not.
+VERIFIED_TLS = "?sslmode=verify-full&sslrootcert=/etc/sbam/postgres-ca.pem"
+
 
 def make_settings(tmp_path: Path, **overrides: object) -> Settings:
+    tls = VERIFIED_TLS if deployed_env(str(overrides.get("sbam_env", "development"))) else ""
     values: dict[str, object] = {
-        "database_url": "postgresql://sbam@127.0.0.1:1/sbam",
+        "database_url": f"postgresql://sbam@127.0.0.1:1/sbam{tls}",
         "storage_root": tmp_path,
         "temporal_host": "127.0.0.1:1",
         "keycloak_issuer": "http://127.0.0.1:1/realms/sbam",

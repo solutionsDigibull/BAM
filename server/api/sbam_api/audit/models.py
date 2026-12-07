@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    ColumnClause,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -34,6 +35,11 @@ from sbam_api.db.base import Base, utcnow
 Json = JSON().with_variant(JSONB(), "postgresql")
 
 
+_PLATFORM_KEYED: ColumnClause[Any] = literal_column(
+    "tenant_id IS NULL AND idempotency_key IS NOT NULL"
+)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_log"
     __table_args__ = (
@@ -47,7 +53,8 @@ class AuditLog(Base):
             literal_column("coalesce(entity_id, '')"),
             "idempotency_key",
             unique=True,
-            postgresql_where=literal_column("tenant_id IS NULL AND idempotency_key IS NOT NULL"),
+            postgresql_where=_PLATFORM_KEYED,
+            sqlite_where=_PLATFORM_KEYED,  # unit suites run on SQLite: stay partial there
         ),
     )
 
