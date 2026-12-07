@@ -21,7 +21,7 @@ does NOT mean it has run in a deployed stack. No deployed environment has been t
 | R5 | No tenant create/suspend | Built (operator tool) | `identity/tenant_admin.py` + `tenant_cli.py`, audited, suspension ends Keycloak sessions: `test_audit_r5_tenant_admin.py` (12). Deliberately NOT an HTTP API (ADR 0049). |
 | R6 | No super-admin path to create an admin | Built (operator tool) + documented | `tenant_cli create --admin-email` / `invite-admin`; `docs/runbooks/tenant-and-super-admin-bootstrap.md`; ADR 0049 written (Proposed). The super-admin role stays non-assignable through the customer API by design. |
 | R7 | Invitation flow not connected | Partly built | Membership invitations (existing account joins another tenant) are built and tested. **Open:** the account-creation accept path still does not create the Keycloak user (S2), executor unregistered (S4). |
-| R8 | No deletion / erasure | Open | No code. Decision needed: audit rows are append-only and keep emails; see "Decisions needed". |
+| R8 | No deletion / erasure | Built (operator tool) + one open decision | `identity/erasure.py`, `tenant_cli erase-user`: requires a prior deactivation, deletes the Keycloak account only when it was the last live membership, scrubs the mirror row, project assignments, invitations and queued mail, writes a PII-free `USER_ERASED` audit row; nothing is half-erased if Keycloak fails (`test_audit_r8_erasure.py`, 5). **Open:** earlier append-only audit rows still hold the address; see "Decisions needed". |
 | R9 | `keycloak_sub` globally unique vs multi-tenant FDE | Built + proven | `0097_workspace_memberships`, workspace picker. |
 | R10 | API may run as the owner role | Built + proven | `db/role_guard.py`; readiness check `db_role` in deployed environments; tested against real superuser, BYPASSRLS and owner roles. |
 | R11 | `sbam_app` has DELETE on users/tenants/projects | Built + proven | `0102_revoke_core_delete` (`test_audit_r11_core_delete_postgres.py`). |
@@ -45,7 +45,7 @@ does NOT mean it has run in a deployed stack. No deployed environment has been t
 | P1-4 finish #1265/#1267 | Partly: accept-membership page and invitation API built; account-creation executor, dev mail catcher open. |
 | P1-5 harden the bypass | Built (GUC removed) but routing is not enabled by default. |
 | P1-6 multi-tenant user key | Built (0097). |
-| P1-7 erasure | Open. |
+| P1-7 erasure | Built (see R8); tenant export/purge tool still open. |
 | P1-8 sweeps | Built. |
 | P2-9 step-up on routes, MFA for FDE | Open. |
 | P2-10 role-based session lifetimes | See R17. |

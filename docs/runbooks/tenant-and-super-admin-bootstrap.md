@@ -49,7 +49,15 @@ A deployed realm imports with no users. Two people, so no single person holds th
 Until `#1279` ships, a super-admin token cannot act on tenants over HTTP. Tenant administration is
 the operator tool above.
 
-## Not covered here
+## Erase a person (right to erasure)
 
-Removing a user's personal data (erasure) is a separate decision: see
-`docs/security/audit-2026-12-07-traceability.md`.
+Deactivate the user first (admin portal), then:
+
+```
+python -m sbam_api.identity.tenant_cli erase-user --tenant-id <uuid> --user-id <uuid> --operator <you> --reason "request 2026-12-08"
+```
+
+The Keycloak account is deleted only if this was the person's last live membership (the account is
+global; another tenant keeps theirs). The tenant's mirror row, project assignments, invitations and
+queued mail to the address are scrubbed and one audit row without personal data is written. Earlier
+audit rows are append-only and still hold the address; see `docs/security/audit-2026-12-07-traceability.md`.

@@ -2,6 +2,7 @@
 
   create  --name N --operator ME [--admin-email E]   new tenant + organization (+ first admin)
   invite-admin --tenant-id ID --email E --operator ME   (re)send the first admin's invitation
+  erase-user --tenant-id ID --user-id ID --operator ME --reason R   erase a deactivated member
   list                                               every tenant, status and user count
   suspend --tenant-id ID --operator ME --reason R    refuse every request, end Keycloak sessions
   reactivate --tenant-id ID --operator ME --reason R
@@ -22,8 +23,10 @@ from sbam_contracts.identity import TenantStatus
 from sbam_api.core.logging import configure_logging
 from sbam_api.core.settings import keycloak_realm_url, load_settings
 from sbam_api.db.session import make_engine, make_sessionmaker
+from sbam_api.identity import erasure
 from sbam_api.identity import tenant_admin as admin
 from sbam_api.identity.keycloak_admin import KeycloakOrgs
+from sbam_api.identity.keycloak_erasure import KeycloakAccounts
 from sbam_api.invitations.config import InvitationConfig
 
 
@@ -33,6 +36,16 @@ def _orgs() -> KeycloakOrgs:
     if secret is None:
         raise admin.TenantAdminError("KEYCLOAK_ADMIN_CLIENT_SECRET is not set")
     return KeycloakOrgs(
+        keycloak_realm_url(settings), settings.keycloak_admin_client_id, secret.get_secret_value()
+    )
+
+
+def _accounts() -> KeycloakAccounts:
+    settings = load_settings()
+    secret = settings.keycloak_admin_client_secret
+    if secret is None:
+        raise admin.TenantAdminError("KEYCLOAK_ADMIN_CLIENT_SECRET is not set")
+    return KeycloakAccounts(
         keycloak_realm_url(settings), settings.keycloak_admin_client_id, secret.get_secret_value()
     )
 
@@ -48,6 +61,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     invite_cmd.add_argument("--tenant-id", required=True, type=uuid.UUID)
     invite_cmd.add_argument("--email", required=True)
     invite_cmd.add_argument("--operator", required=True)
+    erase = sub.add_parser("erase-user")
+    erase.add_argument("--tenant-id", required=True, type=uuid.UUID)
+    erase.add_argument("--user-id", required=True, type=uuid.UUID)
+    erase.add_argument("--operator", required=True)
+    erase.add_argument("--reason", required=True)
     sub.add_parser("list")
     for name in ("suspend", "reactivate"):
         p = sub.add_parser(name)
@@ -64,6 +82,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.cmd == "list":
                 for t in admin.list_tenants(session):
                     print(f"{t.id}\t{t.status}\t{t.users}\t{t.name}")
+                return 0
+            if args.cmd == "erase-user":
+                out = erasure.erase_user(
+                    session,
+                    _accounts(),
+                    tenant_id=args.tenant_id,
+                    user_id=args.user_id,
+                    operator=args.operator,
+                    reason=args.reason,
+                )
+                print(
+                    f"erased {out.user_id}: account_deleted={out.account_deleted} "
+                    f"invitations={out.invitations_scrubbed} mail={out.mail_scrubbed} "
+                    f"assignments={out.assignments_removed}"
+                )
                 return 0
             if args.cmd == "invite-admin":
                 done_id = admin.invite_first_admin(
