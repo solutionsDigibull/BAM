@@ -65,6 +65,14 @@ async function forward(req: NextRequest & { auth?: { accessToken?: string } | nu
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // DIG-5: the site the browser used, so the API can point uploads at this site's /files/ instead of a
+  // localhost default. The edge proxy's value wins; in a container nextUrl is the bind address.
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (host) headers.set("x-forwarded-host", host);
+  headers.set(
+    "x-forwarded-proto",
+    req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(/:$/, ""),
+  );
 
   let upstream: Response;
   try {
