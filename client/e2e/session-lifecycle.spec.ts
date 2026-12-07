@@ -62,3 +62,55 @@ test("sess_02 an idle page leaves for sign-in by itself when the server's idle h
   await page.goto("/projects");
   await page.waitForURL(/\/login(\?|$)/);
 });
+
+test("sess_03 logout-everywhere ends the account's OTHER browser session at the next request", async ({
+  browser,
+}) => {
+  const first = await (await browser.newContext()).newPage();
+  const second = await (await browser.newContext()).newPage();
+  await keycloakLogin(first, "fde", "fde-a1");
+  await first.waitForURL("**/projects");
+  await keycloakLogin(second, "fde", "fde-a1");
+  await second.waitForURL("**/projects");
+  const call = (page: typeof first, method: string, path: string) =>
+    page.evaluate(
+      async ([m, p]) =>
+        (await fetch(`/api/proxy/api/v1${p}`, { method: m, headers: { origin: location.origin } }))
+          .status,
+      [method, path] as const,
+    );
+  expect(await call(second, "GET", "/me")).toBe(200);
+  expect(await call(first, "POST", "/auth/logout-all")).toBe(204);
+  // the OTHER session is refused by the server on its very next request
+  expect(await call(second, "GET", "/me")).toBe(401);
+  await second.reload();
+  await second.waitForURL(/\/login(\?|$)/, { timeout: 30_000 });
+  // and the account can sign in again afterwards: a fresh sign-in always re-authenticates, so its
+  // authentication time is newer than the logout-everywhere horizon (which only ends OLDER sessions)
+  const again = await (await browser.newContext()).newPage();
+  await keycloakLogin(again, "fde", "fde-a1");
+  await again.waitForURL("**/projects");
+  expect(await call(again, "GET", "/me")).toBe(200);
+});
+
+test("sess_04 the projects page's Sign out everywhere ends this browser AND the other one, and Keycloak asks for credentials again", async ({
+  browser,
+}) => {
+  const here = await (await browser.newContext()).newPage();
+  const there = await (await browser.newContext()).newPage();
+  await keycloakLogin(here, "fde", "fde-a2");
+  await here.waitForURL("**/projects");
+  await keycloakLogin(there, "fde", "fde-a2");
+  await there.waitForURL("**/projects");
+  await here.getByRole("button", { name: "Sign out everywhere" }).click();
+  await here.waitForURL(/\/login(\?|$)/, { timeout: 30_000 });
+  // the other browser is refused at its next request, and its page leaves for sign-in
+  const status = await there.evaluate(async () => (await fetch("/api/proxy/api/v1/me")).status);
+  expect(status).toBe(401);
+  await there.reload();
+  await there.waitForURL(/\/login(\?|$)/, { timeout: 30_000 });
+  // Keycloak itself no longer holds a session: the next sign-in asks for credentials
+  await here.getByLabel("Username or email").fill("fde-a2");
+  await here.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(here.locator("#username")).toBeVisible();
+});

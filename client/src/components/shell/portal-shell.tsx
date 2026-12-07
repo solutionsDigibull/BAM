@@ -34,7 +34,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { signOut, switchPortal } from "@/app/(auth)/actions";
+import { signOut, signOutEverywhere, switchPortal } from "@/app/(auth)/actions";
 import { NotificationCenter } from "@/components/ui-kit";
 
 import { setAdminTheme, useAdminTheme } from "./admin-theme";
@@ -524,6 +524,14 @@ function AccountMenu({
           >
             <button type="submit" role="menuitem" className="portal-menu-item">
               Sign out
+            </button>
+          </form>
+          <form
+            action={signOutEverywhere}
+            onSubmit={() => clearTenantScopedBrowserState(window.localStorage)}
+          >
+            <button type="submit" role="menuitem" className="portal-menu-item">
+              Sign out everywhere
             </button>
           </form>
         </div>

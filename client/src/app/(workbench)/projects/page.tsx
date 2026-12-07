@@ -2,7 +2,7 @@ import { Button } from "antd";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { signOut } from "@/app/(auth)/actions";
+import { signOut, signOutEverywhere } from "@/app/(auth)/actions";
 import { Forbidden } from "@/components/ui-kit";
 import { isAdmin, isFde } from "@/lib/roles";
 import { getSession, sessionToken } from "@/lib/session";
@@ -35,6 +35,7 @@ export default async function MyProjectsPage() {
     <ProjectsLanding
       user={typeof token?.email === "string" ? token.email : "FDE"}
       signOut={signOut}
+      signOutEverywhere={signOutEverywhere}
     />
   );
 }

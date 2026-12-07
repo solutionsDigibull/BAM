@@ -75,7 +75,8 @@ export async function switchPortal(formData: FormData) {
   );
 }
 
-export async function signOut() {
+/** End this session and, with `everywhere`, every other session of the account (M6). */
+async function endSession(everywhere: boolean): Promise<never> {
   const jar = await cookies();
   jar.delete(DEV_ROLES_COOKIE);
   // The workspace context is bound to this session; drop it with the session (both cookie names).
@@ -91,7 +92,10 @@ export async function signOut() {
     }
     const { portal = "fde", idToken, accessToken } = hint;
     // Revoke a usable access token even if the logout hint/id token is missing.
-    await revokeApiSession(accessToken, process.env.SBAM_API_URL ?? "http://localhost:8000");
+    const apiUrl = process.env.SBAM_API_URL ?? "http://localhost:8000";
+    await (everywhere
+      ? revokeApiSession(accessToken, apiUrl, undefined, true)
+      : revokeApiSession(accessToken, apiUrl));
     if (idToken) {
       // RP-initiated logout: clear the Auth.js session, then end the Keycloak SSO session too, so
       // the next "Sign in" asks for credentials again. Keycloak returns to this portal's login.
@@ -106,4 +110,13 @@ export async function signOut() {
     }
   }
   redirect(loginUrl());
+}
+
+export async function signOut() {
+  return endSession(false);
+}
+
+/** Sign out here AND on every other device: the API ends all of the account's sessions. */
+export async function signOutEverywhere() {
+  return endSession(true);
 }

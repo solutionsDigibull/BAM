@@ -90,7 +90,7 @@ test("e2_5_t06 no token reaches browser JS", async ({ page, context }) => {
 test("e2_5 logout ends the Keycloak session too", async ({ page }) => {
   await keycloakLogin(page, "fde", "fde-a2");
   await page.waitForURL("**/projects");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.waitForURL("**/login-fde");
   await page.getByLabel("Username or email").fill("fde-a2");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

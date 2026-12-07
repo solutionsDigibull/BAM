@@ -19,7 +19,7 @@ vi.mock("@/lib/session", () => ({
   keycloakEnabled: () => true,
   logoutHint: mocks.hint,
 }));
-import { signOut } from "./actions";
+import { signOut, signOutEverywhere } from "./actions";
 
 afterEach(() => {
   vi.resetAllMocks();
@@ -56,5 +56,20 @@ describe("logout local clearance", () => {
       "https://app.example/login-admin",
     );
     expect(target.searchParams.get("id_token_hint")).toBe("synthetic-id");
+  });
+  it("sign out everywhere asks the API to end ALL the account's sessions, then still ends SSO", async () => {
+    vi.stubEnv("KEYCLOAK_ISSUER", "https://idp.example/realms/bullm");
+    vi.stubEnv("AUTH_URL", "https://app.example");
+    mocks.hint.mockResolvedValue({ portal: "fde", idToken: "id", accessToken: "access" });
+    mocks.revoke.mockResolvedValue(true);
+    await expect(signOutEverywhere()).rejects.toThrow("REDIRECT https://idp.example/");
+    expect(mocks.revoke).toHaveBeenCalledWith("access", expect.any(String), undefined, true);
+    expect(mocks.clear).toHaveBeenCalledWith({ redirect: false }); // local session cleared too
+    expect(new URL(mocks.redirect.mock.calls[0]![0]).searchParams.get("id_token_hint")).toBe("id");
+  });
+  it("a plain sign out does not ask for the account-wide revocation", async () => {
+    mocks.hint.mockResolvedValue({ accessToken: "access" });
+    await expect(signOut()).rejects.toThrow("REDIRECT /login");
+    expect(mocks.revoke).toHaveBeenCalledWith("access", expect.any(String));
   });
 });

@@ -13,7 +13,15 @@ import type { ApiError } from "@/providers/data-provider";
 import "./projects-landing.css";
 import { EMPTY_PROJECTS, NO_TENANT, actionLabel, stateOf, workbenchHref } from "./project-state";
 
-export function ProjectsLanding({ user, signOut }: { user: string; signOut: () => Promise<void> }) {
+export function ProjectsLanding({
+  user,
+  signOut,
+  signOutEverywhere,
+}: {
+  user: string;
+  signOut: () => Promise<void>;
+  signOutEverywhere?: () => Promise<void>;
+}) {
   const { result, query } = useList<Project, ApiError>({
     resource: "projects",
     pagination: { mode: "off" },
@@ -40,6 +48,11 @@ export function ProjectsLanding({ user, signOut }: { user: string; signOut: () =
           <button type="submit" className="pl-link">
             Sign out
           </button>
+          {signOutEverywhere && (
+            <button type="submit" formAction={signOutEverywhere} className="pl-link">
+              Sign out everywhere
+            </button>
+          )}
         </form>
       </header>
 

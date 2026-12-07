@@ -58,7 +58,7 @@ test("mui_6_t09 theme toggle persists across reloads and the account menu signs 
   await expect(menu).toHaveCount(0);
   await expect(avatar).toBeFocused();
   await avatar.click();
-  await menu.getByRole("menuitem", { name: "Sign out" }).click();
+  await menu.getByRole("menuitem", { name: "Sign out", exact: true }).click();
   await page.waitForURL(/\/login(\?|$)/); // the unified login (M8)
 });
 

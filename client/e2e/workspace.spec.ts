@@ -187,7 +187,7 @@ test("ws_e2e_06 a context copied into another session is useless; signing out dr
   expect((await me(second.page)).status).toBe(401); // bound to the first session's id
   await second.context.close();
 
-  await first.page.getByRole("button", { name: "Sign out" }).click();
+  await first.page.getByRole("button", { name: "Sign out", exact: true }).click();
   await first.page.waitForURL(/\/login|\/realms\//);
   expect((await first.context.cookies()).find((c) => c.name === "bam-ws")?.value ?? "").toBe("");
   await first.context.close();
