@@ -16,7 +16,7 @@ becomes ACTIVE on first sight; a DEACTIVATED one gets 401 even with an unexpired
 
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -52,6 +52,7 @@ from sbam_api.core.request_session import (
     request_guard_exclusive,
     request_guard_users,
 )
+from sbam_api.core.workspace import Workspace
 from sbam_api.identity import repository
 from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.keycloak_admin import user_exists
@@ -233,6 +234,7 @@ def update_user(
     if_match: str | None,
     invalidate: Callable[[str], None] | None = None,
     revoke_sessions: Callable[..., int] | None = None,
+    memberships: Callable[[str], Sequence[Workspace]] | None = None,
 ) -> User:
     """`invalidate(keycloak_sub)` is called after a real role or status change commits: the caller
     drops that user's auth-state cache entries (#670). `revoke_sessions` ends every server-side
@@ -289,7 +291,8 @@ def update_user(
     session.commit()  # the tenant lock ends here, before any Keycloak call
     if invalidate is not None:  # roles_changed or status_changed: the no-op case returned above
         invalidate(row.keycloak_sub)
-    converge_user(sessionmaker(bind=session.get_bind()), users, row.id)  # False: the relay retries
+    # False: the relay retries. `memberships` makes the sync account-wide (several tenants).
+    converge_user(sessionmaker(bind=session.get_bind()), users, row.id, memberships=memberships)
     return row
 
 

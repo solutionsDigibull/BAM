@@ -10,6 +10,7 @@ minute) retries it, so the two never stay apart.
 
 import logging
 import uuid
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
 from sbam_contracts.identity import TenantStatus, UserStatus
@@ -17,11 +18,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.core.auth import UserAdmin
 from sbam_api.core.conventions import ApiError
+from sbam_api.core.workspace import Workspace
 from sbam_api.db.platform_jobs import job_session, run_per_tenant
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.repository import clear_idp_sync, pending_idp_sync
 
 log = logging.getLogger("sbam_api.identity")
+
+# The account's memberships in EVERY tenant (BAM's own records). One Keycloak account serves all,
+# so what is true of Keycloak is decided across all of them, never from one tenant's row alone.
+MembershipLookup = Callable[[str], Sequence[Workspace]]
 
 RELAY_MIN_AGE = timedelta(seconds=60)  # younger ones are still being converged by their request
 RELAY_BATCH = 100
@@ -32,8 +38,16 @@ def converge_user(
     users: UserAdmin,
     user_id: uuid.UUID,
     tenant_id: uuid.UUID | None = None,
+    *,
+    memberships: MembershipLookup | None = None,
 ) -> bool:
     """Make Keycloak match the user's row. True when it does (or nothing was pending).
+
+    An account may belong to several tenants. Deactivating it in ONE tenant must not lock it out of
+    the others, and removing a role in one must not remove a role another still grants: the account
+    stays enabled while ANY other active membership exists, and realm roles are the union over all
+    active memberships. If the other memberships cannot be read the sync is NOT done (it returns
+    False and the relay retries): never "disable because we could not tell".
 
     `tenant_id` is the user's tenant, known to the caller; with fixed-LOGIN routing the row is read
     and cleared through that tenant's own JOB principal."""
@@ -42,18 +56,32 @@ def converge_user(
         if row is None or row.idp_sync_pending_at is None:
             return True
         sub, status, roles = row.keycloak_sub, row.status, list(row.portal_roles)
+        own_tenant = row.tenant_id
         stamp, held = row.idp_sync_pending_at, row.idp_synced_roles
         tenant = session.get(Tenant, row.tenant_id)
         # #795: a suspended tenant's sessions end; the account stays enabled, so reactivating the
         # tenant restores access without touching each user.
         suspended = tenant is not None and tenant.status != TenantStatus.ACTIVE
     # No connection or lock is held while Keycloak answers.
+    others: list[Workspace] = []
+    if memberships is not None:
+        try:
+            others = [w for w in memberships(sub) if w.tenant_id != own_tenant]
+        except Exception:
+            log.warning(
+                "keycloak sync pending: memberships unreadable", extra={"target": str(user_id)}
+            )
+            return False
+    other_roles = sorted({r for w in others for r in w.roles})
     deactivated = status == UserStatus.DEACTIVATED
     roles_changed = held is not None and sorted(held) != sorted(roles)
     try:
-        users.set_enabled(sub, not deactivated)
+        users.set_enabled(sub, (not deactivated) or bool(others))
         if roles_changed:
-            users.set_roles(sub, list(held or []), roles)
+            before = sorted({*(held or []), *other_roles})
+            after = sorted({*roles, *other_roles})
+            if before != after:
+                users.set_roles(sub, before, after)
         if deactivated or roles_changed or suspended:
             users.logout(sub)
     except ApiError:
@@ -66,7 +94,11 @@ def converge_user(
 
 
 def converge_pending(
-    sessions: sessionmaker[Session], users: UserAdmin, now: datetime
+    sessions: sessionmaker[Session],
+    users: UserAdmin,
+    now: datetime,
+    *,
+    memberships: MembershipLookup | None = None,
 ) -> tuple[int, int]:
     """Converge the users whose mark is older than `RELAY_MIN_AGE`. Returns (done, failed). One
     failing user never stops the others; the next run tries again."""
@@ -74,7 +106,10 @@ def converge_pending(
     def work(tenant: uuid.UUID | None, session: Session) -> tuple[int, int]:
         ids = pending_idp_sync(session, now - RELAY_MIN_AGE, RELAY_BATCH)
         session.rollback()  # no connection or lock is held while Keycloak answers
-        done = sum(converge_user(sessions, users, user_id, tenant) for user_id in ids)
+        done = sum(
+            converge_user(sessions, users, user_id, tenant, memberships=memberships)
+            for user_id in ids
+        )
         return done, len(ids) - done
 
     # One restricted JOB session per bound tenant: the relay never needs a cross-tenant identity.
