@@ -30,10 +30,11 @@ from collections import Counter
 from typing import Any
 
 import openpyxl
+from pydantic import ValidationError
 from sbam_contracts.api import ErrorCode, FieldError
 from sbam_contracts.masters import FiletypePayload, MasterType
 from sbam_contracts.masters_api import ImportMode, ImportReport, ImportRowError, ImportTabReport
-from sbam_contracts.masters_v03 import ID_KEY, STRUCTURE_VERSION, status_of
+from sbam_contracts.masters_v03 import ID_KEY, PAYLOAD_MODELS, STRUCTURE_VERSION, status_of
 from sbam_contracts.masters_workbook import (
     COLUMN_NUMBER_START,
     COLUMNS,
@@ -358,7 +359,7 @@ def _apply(
                 report.created += 1
                 if write:
                     _create(session, user, repo, row, payload, project_id)
-            elif entry.id in current and current[entry.id].payload == payload:
+            elif entry.id in current and _same(master_type, current[entry.id].payload, payload):
                 report.unchanged += 1
             else:
                 report.updated += 1
@@ -366,6 +367,22 @@ def _apply(
                     _new_version(session, user, repo, entry, row, payload)
         report.missing = len(existing.keys() - seen)
     return tabs
+
+
+def _same(master_type: MasterType, stored: dict[str, Any], incoming: dict[str, Any]) -> bool:
+    """The stored version holds what the workbook row says. A version saved before a field existed
+    lacks its key while the row carries the default, so the stored payload is read through today's
+    model first; otherwise an unchanged export comes back as Updated (DIG-36)."""
+    if stored == incoming:
+        return True
+    model = PAYLOAD_MODELS.get(master_type)
+    if model is None:
+        return False
+    try:
+        current = model.model_validate(stored).model_dump(mode="json", by_alias=True)
+    except ValidationError:
+        return False
+    return bool(current == incoming)
 
 
 def _keep_non_columns(
