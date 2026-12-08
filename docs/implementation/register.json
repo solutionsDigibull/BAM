@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-07",
- "authoritative_branch": "claude/integration-local",
+ "updated": "2026-12-08",
+ "authoritative_branch": "claude/final-acceptance (PR #1449 line)",
  "worktree": "/home/Fool/bam-work/integration",
  "base": {
   "checkpoint": "753b9446",
   "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
  },
- "migration_chain_head": "0096_terminal_finance_resolution",
+ "migration_chain_head": "0103_email_outbox_retention",
  "migration_chain": [
   "0083_project_member_scope",
   "0084_project_tenant_root",
@@ -25,7 +25,11 @@
   "0096_remove_guc_rls_policy",
   "0097_workspace_memberships",
   "0099_derivative_lineage",
-  "0096_terminal_finance_resolution"
+  "0096_terminal_finance_resolution",
+  "0100_membership_invitations",
+  "0101_audit_platform_idempotency",
+  "0102_revoke_core_delete",
+  "0103_email_outbox_retention"
  ],
  "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation. | 2026-12-07: verified analysis in docs/implementation/upstream-divergence.md (nothing merged; DB02 and email-header commits are patch-identical duplicates; 8 of 11 independent origin/main commits apply cleanly; DOMPurify fixed twice differently).",
  "decisions": [
@@ -125,6 +129,26 @@
   {
    "id": "WS-ASSURANCE",
    "text": "Workspace privileged switch: default policy is authentication FRESHNESS only (not MFA/assurance). workspace_privileged_acr (0/1/2) opts in to a signed-acr requirement that fails closed when the realm emits none. No acr is emitted today (ADR 0045)."
+  },
+  {
+   "id": "OWN-2",
+   "date": "2026-12-08",
+   "text": "69a986 and 9adc59 did not answer; ownership of the unbuilt central-authority write core transferred to the integrator per the user's goal. Peer branches were searched: everything buildable from 69a986 (auth-schema-local) was already integrated, the SQL write core/operator/reset/joined adapter never existed. NOT built in this pass (see CHECKPOINT)."
+  },
+  {
+   "id": "DEC-MFA",
+   "date": "2026-12-08",
+   "text": "MFA default is `all`: FDE/admin TOTP or WebAuthn with first-sign-in enrolment, super-admin WebAuthn only. Verified on real Keycloak + Chromium. No live realm changed; hardener run by realm owner."
+  },
+  {
+   "id": "DEC-OUTBOX",
+   "date": "2026-12-08",
+   "text": "email_outbox hard deletion only through reviewed platform routine bam_platform.purge_email_outbox_v1 (SENT>30d, DEAD>90d, never held/pending/sending/failed) with count-only audit; no DELETE grant widened for tenant principals."
+  },
+  {
+   "id": "DEC-PLANNER",
+   "date": "2026-12-08",
+   "text": "Privilege planner (9adc59) reconciled with shared runtime groups (mine): membership of reviewed inert bam_rt_* groups allowed, sweeps include the groups, audit unchanged (effective privileges). Found because the gate now runs the previously skipped suite."
   }
  ],
  "statuses": [
@@ -191,6 +215,56 @@
    "title": "Hardening, performance, integrated acceptance",
    "status": "measured_findings_open",
    "notes": "Static JS 6.16 MB raw / 1.90 MB gzip over 78 files vs audit baseline 6.1 MB / 76 files: the reported 6.9 MB growth is NOT reproduced (+~1%); first-load median 1.7 MB raw / 539 KB gzip, admin shell ~2.6 MB raw / ~780 KB gzip (ag-grid + uppy chunks). No optimization warranted without proof those pages avoid grids. RLS: fixed-LOGIN barrier costs ~7.4 ms/statement (~20x owner baseline) at 1,000 represented tenants; two tenant_binding() InitPlans read ~16,300 buffers each (inference: registry scan). 3,000 principals cannot be provisioned (pg_class ACL row limit); 2,000 did not finish in 800 s. See docs/database/rls-overhead-and-principal-scaling.md. Upstream divergence analysed, nothing merged (docs/implementation/upstream-divergence.md). NOT done: pooling/transaction-duration review, finance admission contention, 10,000-tenant run."
+  },
+  "G-PGGATE": {
+   "title": "Mandatory PostgreSQL security gate",
+   "status": "done",
+   "notes": "scripts/ci/pg_security_gate.sh: 524 selected, 523 passed, 0 failed, 1 allowed skip (bare-cluster, runs in unit); CI job pg-security added; NOT yet run on GitHub"
+  },
+  "G-MFA": {
+   "title": "Mandatory MFA defaults",
+   "status": "done",
+   "notes": "real-Keycloak: 15 + 5 tests pass"
+  },
+  "G-OUTBOX": {
+   "title": "Outbox hard-delete retention",
+   "status": "done",
+   "notes": "real restricted-login PG tests 5 pass; migration 0103"
+  },
+  "G-SCALE": {
+   "title": "Scalability 10..10000",
+   "status": "done",
+   "notes": "docs/perf/rls-final-summary.md"
+  },
+  "G-FENCE": {
+   "title": "Route-level revocation fencing",
+   "status": "done",
+   "notes": "74 pass; platform-operator gap recorded as strict xfail"
+  },
+  "G-AUTH-CORE": {
+   "title": "Central authority write core/operator/reset/joined adapter",
+   "status": "NOT STARTED",
+   "notes": "SQL signatures never frozen; gated design; see docs/implementation/CHECKPOINT-20261208.md"
+  },
+  "G-WRITERS": {
+   "title": "Writer migration (398 writers: 0 joined)",
+   "status": "NOT STARTED",
+   "notes": "depends on G-AUTH-CORE"
+  },
+  "G-ROUTING-ON": {
+   "title": "Routing ON acceptance",
+   "status": "blocked by G-AUTH-CORE",
+   "notes": "login sync/invitations need authority-table writes"
+  },
+  "G-FINANCE-RUNTIME": {
+   "title": "Finance admission gateway/grants/verifier",
+   "status": "NOT STARTED",
+   "notes": "design in docs/database/*; depends on authority outer boundary"
+  },
+  "G-RECOVERY": {
+   "title": "D08-D12 runtime wiring",
+   "status": "NOT STARTED",
+   "notes": ""
   }
  },
  "commits": [],
@@ -316,7 +390,11 @@
   "D-RBAC-WORKSPACE": "fixed (two new workspace routes had no rbac_matrix entry; security suite caught it)",
   "D-REALM-EXISTING": "open for realm owner (harden_realm.py --auth-time-only plan/apply exists locally; nothing applied to any live realm; staging/prod state unknown)",
   "D-RLS-BINDING-COST": "fixed (7.82 -> 1.59 ms p50 at 1,000; flat 10..10,000 principals; 16,320 -> 41 buffers per binding lookup; ~1.1 ms/statement residual from two policy evaluations)",
-  "D-PRINCIPAL-ACL-CEILING": "fixed (shared NOLOGIN runtime groups; ACLs <= 8 entries at any N; 10,000 principals provisioned in ~2 min; converter for old-model environments)"
+  "D-PRINCIPAL-ACL-CEILING": "fixed (shared NOLOGIN runtime groups; ACLs <= 8 entries at any N; 10,000 principals provisioned in ~2 min; converter for old-model environments)",
+  "D-PLANNER-GROUPS": "fixed (privilege planner refused runtime-group membership; found by the new gate)",
+  "D-TERMINAL-CHECK-HEAD": "fixed (terminal finance suite ran drift check at 0096, not head; never ran in CI)",
+  "D-OPERATOR-SESSIONS": "open (platform-operator sessions are not admitted through the session gate; strict xfail marks it)",
+  "D-DIG-STATUS": "see docs/implementation/linear-bugs-status.md"
  },
  "next": [
   "BLOCKED on 69a986: trusted proof ingress + same-root receipt composer + cross-principal operator/reset authority -> then ONE cutover change (current_user/logout/logout-all/enrollment) and retirement of 0092 user_sessions",

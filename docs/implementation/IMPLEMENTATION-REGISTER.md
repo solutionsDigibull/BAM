@@ -1,6 +1,6 @@
 # IMPLEMENTATION-REGISTER (generated from register.json — edit the JSON)
 
-Updated 2026-12-07 · branch `claude/integration-local` · head migration `0096_terminal_finance_resolution`
+Updated 2026-12-08 · branch `claude/final-acceptance (PR #1449 line)` · head migration `0103_email_outbox_retention`
 
 ## Decisions
 - **OWN-1** User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence.
@@ -27,6 +27,10 @@ Updated 2026-12-07 · branch `claude/integration-local` · head migration `0096_
 - **PLAT-1** Platform jobs decision implemented: tenant-local iteration (outbox, idp relay/converge/clear, llm sweep, derived sweep, upload reservations, rekey) + 3 reviewed SECURITY DEFINER routines (orphan discovery over ALL tenants' reservations; Keycloak import) owned by bam_platform_owner (NOLOGIN, BYPASSRLS justified per column privilege in db/platform_sql.py) executed by ONE platform-job LOGIN with no table privileges. Orphans are discovered globally and never deleted. 0096_remove_guc_rls_policy takes the single head; 9adc59 re-parents its terminal-finance migration onto it.
 - **FIN-CARRY** 9adc59 (terminal-finance) work carried forward by the integration owner: 0096_terminal_finance_resolution re-parented onto 0099_derivative_lineage (id unchanged), trigger defect (TG_TABLE_NAME outbox + NEW.conflict_id on attempts) fixed by 9adc59 in 3b5fcb04 and verified with 10 positive + 7 structural = 17 combined real-PG cases. Finance is NOT production complete: no ProductionAdmissionGateway, zero runtime grants, no provider verifier / outer-settlement eligibility / exposure-release authorization; slice E callers deliberately NOT wired (no fake gateway).
 - **WS-ASSURANCE** Workspace privileged switch: default policy is authentication FRESHNESS only (not MFA/assurance). workspace_privileged_acr (0/1/2) opts in to a signed-acr requirement that fails closed when the realm emits none. No acr is emitted today (ADR 0045).
+- **OWN-2** 69a986 and 9adc59 did not answer; ownership of the unbuilt central-authority write core transferred to the integrator per the user's goal. Peer branches were searched: everything buildable from 69a986 (auth-schema-local) was already integrated, the SQL write core/operator/reset/joined adapter never existed. NOT built in this pass (see CHECKPOINT).
+- **DEC-MFA** MFA default is `all`: FDE/admin TOTP or WebAuthn with first-sign-in enrolment, super-admin WebAuthn only. Verified on real Keycloak + Chromium. No live realm changed; hardener run by realm owner.
+- **DEC-OUTBOX** email_outbox hard deletion only through reviewed platform routine bam_platform.purge_email_outbox_v1 (SENT>30d, DEAD>90d, never held/pending/sending/failed) with count-only audit; no DELETE grant widened for tenant principals.
+- **DEC-PLANNER** Privilege planner (9adc59) reconciled with shared runtime groups (mine): membership of reviewed inert bam_rt_* groups allowed, sweeps include the groups, audit unchanged (effective privileges). Found because the gate now runs the previously skipped suite.
 
 ## Upstream note
 upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation. | 2026-12-07: verified analysis in docs/implementation/upstream-divergence.md (nothing merged; DB02 and email-header commits are patch-identical duplicates; 8 of 11 independent origin/main commits apply cleanly; DOMPurify fixed twice differently).
@@ -45,6 +49,16 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 | M9 | D08-D12 | planned |  |
 | M10 | Expense, metering, pricing, finance roles | planned |  |
 | M11 | Hardening, performance, integrated acceptance | measured_findings_open | Static JS 6.16 MB raw / 1.90 MB gzip over 78 files vs audit baseline 6.1 MB / 76 files: the reported 6.9 MB growth is NOT reproduced (+~1%); first-load median 1.7 MB raw / 539 KB gzip, admin shell ~2.6 MB raw / ~780 KB gzip (ag-grid + uppy chunks). No optimization warranted without proof those pages avoid grids. RLS: fixed-LOGIN barrier costs ~7.4 ms/statement (~20x owner baseline) at 1,000 represented tenants; two tenant_binding() InitPlans read ~16,300 buffers each (inference: registry scan). 3,000 principals cannot be provisioned (pg_class ACL row limit); 2,000 did not finish in 800 s. See docs/database/rls-overhead-and-principal-scaling.md. Upstream divergence analysed, nothing merged (docs/implementation/upstream-divergence.md). NOT done: pooling/transaction-duration review, finance admission contention, 10,000-tenant run. |
+| G-PGGATE | Mandatory PostgreSQL security gate | done | scripts/ci/pg_security_gate.sh: 524 selected, 523 passed, 0 failed, 1 allowed skip (bare-cluster, runs in unit); CI job pg-security added; NOT yet run on GitHub |
+| G-MFA | Mandatory MFA defaults | done | real-Keycloak: 15 + 5 tests pass |
+| G-OUTBOX | Outbox hard-delete retention | done | real restricted-login PG tests 5 pass; migration 0103 |
+| G-SCALE | Scalability 10..10000 | done | docs/perf/rls-final-summary.md |
+| G-FENCE | Route-level revocation fencing | done | 74 pass; platform-operator gap recorded as strict xfail |
+| G-AUTH-CORE | Central authority write core/operator/reset/joined adapter | NOT STARTED | SQL signatures never frozen; gated design; see docs/implementation/CHECKPOINT-20261208.md |
+| G-WRITERS | Writer migration (398 writers: 0 joined) | NOT STARTED | depends on G-AUTH-CORE |
+| G-ROUTING-ON | Routing ON acceptance | blocked by G-AUTH-CORE | login sync/invitations need authority-table writes |
+| G-FINANCE-RUNTIME | Finance admission gateway/grants/verifier | NOT STARTED | design in docs/database/*; depends on authority outer boundary |
+| G-RECOVERY | D08-D12 runtime wiring | NOT STARTED |  |
 
 ## Commits
 
@@ -109,3 +123,7 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 - D-REALM-EXISTING: open for realm owner (harden_realm.py --auth-time-only plan/apply exists locally; nothing applied to any live realm; staging/prod state unknown)
 - D-RLS-BINDING-COST: fixed (7.82 -> 1.59 ms p50 at 1,000; flat 10..10,000 principals; 16,320 -> 41 buffers per binding lookup; ~1.1 ms/statement residual from two policy evaluations)
 - D-PRINCIPAL-ACL-CEILING: fixed (shared NOLOGIN runtime groups; ACLs <= 8 entries at any N; 10,000 principals provisioned in ~2 min; converter for old-model environments)
+- D-PLANNER-GROUPS: fixed (privilege planner refused runtime-group membership; found by the new gate)
+- D-TERMINAL-CHECK-HEAD: fixed (terminal finance suite ran drift check at 0096, not head; never ran in CI)
+- D-OPERATOR-SESSIONS: open (platform-operator sessions are not admitted through the session gate; strict xfail marks it)
+- D-DIG-STATUS: see docs/implementation/linear-bugs-status.md

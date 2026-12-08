@@ -53,6 +53,11 @@ def discover() -> dict[str, dict[str, object]]:
 # contract it must satisfy; an ordered rule list keeps it deterministic and regenerable. The first
 # matching rule wins, so more specific rules come first.
 CATEGORIES: dict[str, str] = {
+    "operator_tool": (
+        "Platform operator tool (ADR 0049): runs on the operations host with the owner DSN, writes an "
+        "audit row naming the operator, and is NEVER reachable from an API route or a worker "
+        "(tests/unit/test_operator_tools_unreachable.py). Not a customer of the central authority."
+    ),
     "financial": (
         "Finance gateway: purpose-specific job/service authority (never a tenant COMMAND credential), "
         "complete finance bound, one-use claim, immutable economic identity, append-only correction, "
@@ -92,11 +97,96 @@ CATEGORIES: dict[str, str] = {
     ),
 }
 _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("financial", ("/accounting/", "financial_reservations", "llm_admission", "token_budget", "/llm/budget", "/llm/meter", "/metering", "usage_")),
-    ("authority", ("identity/authentication_commit", "identity/session_gate", "identity/session_", "identity/repositories/session", "identity/repositories/enrollment", "identity/repositories/customer_authority", "identity/revocation", "identity/enrollment", "identity/central_", "core/auth", "tenancy/credential")),
-    ("platform_maintenance", ("cleanup", "keycloak_events", "derivative_sweep", "purge", "rekey", "idp_sync", "platform_", "/outbox", "dispatch", "schedule", "email/", "notifications/", "posthog", "audit/")),
-    ("derived_publication", ("/knowledge/", "/llm/", "embed", "cognee", "/artifacts/", "ingest/parsing", "ingest/ocr", "ingest/relevance", "ingest/derived", "/registry/", "workflow_manifest", "/manifest")),
-    ("privileged_admin", ("/masters/", "/identity/", "/invitations/", "/filetypes", "/srim_defaults", "/admin_", "/tenants", "/rules", "/org")),
+    (
+        "operator_tool",
+        OPERATOR_TOOL_FILES := (
+            "identity/tenant_admin.py",
+            "identity/tenant_cli.py",
+            "identity/erasure.py",
+            "identity/keycloak_erasure.py",
+            "identity/repositories/tenant_admin.py",
+            "identity/repositories/erasure.py",
+        ),
+    ),
+    (
+        "financial",
+        (
+            "/accounting/",
+            "financial_reservations",
+            "llm_admission",
+            "token_budget",
+            "/llm/budget",
+            "/llm/meter",
+            "/metering",
+            "usage_",
+        ),
+    ),
+    (
+        "authority",
+        (
+            "identity/authentication_commit",
+            "identity/session_gate",
+            "identity/session_",
+            "identity/repositories/session",
+            "identity/repositories/enrollment",
+            "identity/repositories/customer_authority",
+            "identity/revocation",
+            "identity/enrollment",
+            "identity/central_",
+            "core/auth",
+            "tenancy/credential",
+        ),
+    ),
+    (
+        "platform_maintenance",
+        (
+            "cleanup",
+            "keycloak_events",
+            "derivative_sweep",
+            "purge",
+            "rekey",
+            "idp_sync",
+            "platform_",
+            "/outbox",
+            "dispatch",
+            "schedule",
+            "email/",
+            "notifications/",
+            "posthog",
+            "audit/",
+        ),
+    ),
+    (
+        "derived_publication",
+        (
+            "/knowledge/",
+            "/llm/",
+            "embed",
+            "cognee",
+            "/artifacts/",
+            "ingest/parsing",
+            "ingest/ocr",
+            "ingest/relevance",
+            "ingest/derived",
+            "/registry/",
+            "workflow_manifest",
+            "/manifest",
+        ),
+    ),
+    (
+        "privileged_admin",
+        (
+            "/masters/",
+            "/identity/",
+            "/invitations/",
+            "/filetypes",
+            "/srim_defaults",
+            "/admin_",
+            "/tenants",
+            "/rules",
+            "/org",
+        ),
+    ),
 )
 
 
@@ -150,6 +240,12 @@ def main() -> int:
             ),
             "note": prev.get("note", ""),
         }
+    for rec in merged.values():
+        if rec["category"] == "operator_tool" and rec["status"] == "unmigrated":
+            rec["status"] = "exempt"
+            rec["note"] = (
+                "operator tool (ADR 0049): audited, unreachable from request paths (tested)"
+            )
     removed = sorted(set(old) - set(found))
     by_category: dict[str, dict[str, int]] = {}
     for rec in merged.values():

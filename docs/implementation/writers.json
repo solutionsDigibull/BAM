@@ -14,19 +14,22 @@
   "financial": {
    "unmigrated": 13
   },
+  "operator_tool": {
+   "exempt": 8
+  },
   "platform_maintenance": {
    "restricted_identity": 5,
-   "unmigrated": 17
+   "unmigrated": 18
   },
   "primitive": {
    "unmigrated": 15
   },
   "privileged_admin": {
    "declared_intent": 1,
-   "unmigrated": 58
+   "unmigrated": 59
   },
   "tenant_job": {
-   "unmigrated": 115
+   "unmigrated": 122
   }
  },
  "contracts": {
@@ -34,6 +37,7 @@
   "customer_command": "Joined customer command: current authority held through commit (identity, session, tenant, project, grants), approved lock order, business+audit+outbox atomic, replay/idempotency, unknown-commit handling, external effects published only after commit and fenced.",
   "derived_publication": "Derived-state writer: scope/owner/source-version lineage required (missing lineage fails closed), publication fenced by the source epoch, safe cleanup by exact source.",
   "financial": "Finance gateway: purpose-specific job/service authority (never a tenant COMMAND credential), complete finance bound, one-use claim, immutable economic identity, append-only correction, uncertain exposure retained (never released on lease expiry).",
+  "operator_tool": "Platform operator tool (ADR 0049): runs on the operations host with the owner DSN, writes an audit row naming the operator, and is NEVER reachable from an API route or a worker (tests/unit/test_operator_tools_unreachable.py). Not a customer of the central authority.",
   "platform_maintenance": "No customer authority exists. Per-tenant restricted JOB iteration where tenant-local, or one reviewed platform routine where genuinely cross-tenant; bounded, audited, discovery separate from deletion.",
   "primitive": "Repository primitive: has NO independent authority. It must only be reachable from a command or job that holds one (checked by the command adapter; direct callers are defects).",
   "privileged_admin": "Joined customer command + current admin role in THIS tenant + privileged workspace assurance policy; business, audit and outbox in one transaction; last-admin and revocation rules.",
@@ -153,7 +157,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 106,
+   "line": 107,
    "note": "",
    "status": "unmigrated"
   },
@@ -412,6 +416,18 @@
    "note": "",
    "status": "unmigrated"
   },
+  "server/api/sbam_api/email/repositories/outbox_retention.py::purge_finished": {
+   "category": "platform_maintenance",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit",
+    "delete"
+   ],
+   "layer": "api",
+   "line": 25,
+   "note": "",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/evals/repository.py::latest_per_sub_skill": {
    "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
@@ -515,6 +531,17 @@
    "note": "",
    "status": "unmigrated"
   },
+  "server/api/sbam_api/identity/erasure.py::erase_user": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 49,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
+  },
   "server/api/sbam_api/identity/idp_sync.py::converge_user": {
    "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
@@ -522,7 +549,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 30,
+   "line": 36,
    "note": "",
    "status": "restricted_identity"
   },
@@ -579,7 +606,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 150,
+   "line": 169,
    "note": "",
    "status": "unmigrated"
   },
@@ -590,9 +617,20 @@
     "delete"
    ],
    "layer": "api",
-   "line": 95,
+   "line": 108,
    "note": "",
    "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/keycloak_erasure.py::delete_account": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete"
+   ],
+   "layer": "api",
+   "line": 16,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/keycloak_events.py::import_keycloak_events": {
    "category": "platform_maintenance",
@@ -627,6 +665,39 @@
    "line": 125,
    "note": "",
    "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/repositories/erasure.py::remove_project_assignments": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete"
+   ],
+   "layer": "api",
+   "line": 39,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
+  },
+  "server/api/sbam_api/identity/repositories/erasure.py::scrub_invitations": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "update"
+   ],
+   "layer": "api",
+   "line": 48,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
+  },
+  "server/api/sbam_api/identity/repositories/erasure.py::scrub_outbox": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "update"
+   ],
+   "layer": "api",
+   "line": 59,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repositories/reauthentication.py::stage": {
    "category": "privileged_admin",
@@ -698,6 +769,17 @@
    "line": 52,
    "note": "",
    "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/repositories/tenant_admin.py::mark_users_for_sync": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "update"
+   ],
+   "layer": "api",
+   "line": 35,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repository.py::add_revoked_session": {
    "category": "privileged_admin",
@@ -784,7 +866,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 442,
+   "line": 445,
    "note": "",
    "status": "unmigrated"
   },
@@ -795,7 +877,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 463,
+   "line": 466,
    "note": "",
    "status": "unmigrated"
   },
@@ -806,7 +888,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 194,
+   "line": 195,
    "note": "",
    "status": "unmigrated"
   },
@@ -819,7 +901,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 150,
+   "line": 151,
    "note": "",
    "status": "unmigrated"
   },
@@ -830,7 +912,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 227,
+   "line": 228,
    "note": "tenant/users intent declared; real-PG guard + ON-mode API tests",
    "status": "declared_intent"
   },
@@ -867,6 +949,31 @@
    "line": 273,
    "note": "",
    "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/tenant_admin.py::create_tenant": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add",
+    "commit",
+    "delete",
+    "flush"
+   ],
+   "layer": "api",
+   "line": 74,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
+  },
+  "server/api/sbam_api/identity/tenant_admin.py::set_status": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 115,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
   },
   "server/api/sbam_api/ingest/access.py::issue_access": {
    "category": "customer_command",
@@ -942,7 +1049,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 285,
+   "line": 292,
    "note": "",
    "status": "unmigrated"
   },
@@ -953,7 +1060,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 259,
+   "line": 263,
    "note": "",
    "status": "unmigrated"
   },
@@ -965,7 +1072,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 511,
+   "line": 516,
    "note": "",
    "status": "unmigrated"
   },
@@ -976,7 +1083,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 326,
+   "line": 330,
    "note": "",
    "status": "unmigrated"
   },
@@ -987,7 +1094,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 404,
+   "line": 408,
    "note": "",
    "status": "unmigrated"
   },
@@ -998,7 +1105,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 469,
+   "line": 473,
    "note": "",
    "status": "unmigrated"
   },
@@ -1009,7 +1116,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 222,
+   "line": 232,
    "note": "",
    "status": "unmigrated"
   },
@@ -1020,7 +1127,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 148,
+   "line": 158,
    "note": "",
    "status": "unmigrated"
   },
@@ -1099,7 +1206,7 @@
     "update"
    ],
    "layer": "api",
-   "line": 95,
+   "line": 106,
    "note": "",
    "status": "unmigrated"
   },
@@ -1110,7 +1217,7 @@
     "update"
    ],
    "layer": "api",
-   "line": 74,
+   "line": 85,
    "note": "",
    "status": "unmigrated"
   },
@@ -1121,7 +1228,18 @@
     "commit"
    ],
    "layer": "api",
-   "line": 276,
+   "line": 288,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/invitations/service.py::accept_membership": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 324,
    "note": "",
    "status": "unmigrated"
   },
@@ -1133,7 +1251,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 134,
+   "line": 135,
    "note": "",
    "status": "unmigrated"
   },
@@ -1144,7 +1262,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 309,
+   "line": 389,
    "note": "",
    "status": "unmigrated"
   },
@@ -1155,7 +1273,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 196,
+   "line": 208,
    "note": "",
    "status": "unmigrated"
   },
@@ -1166,7 +1284,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 249,
+   "line": 261,
    "note": "",
    "status": "unmigrated"
   },
@@ -1289,7 +1407,18 @@
     "commit"
    ],
    "layer": "api",
-   "line": 236,
+   "line": 238,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/knowledge/service.py::_request_cancel_once": {
+   "category": "derived_publication",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 365,
    "note": "",
    "status": "unmigrated"
   },
@@ -1300,7 +1429,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 146,
+   "line": 148,
    "note": "",
    "status": "unmigrated"
   },
@@ -1312,18 +1441,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 121,
-   "note": "",
-   "status": "unmigrated"
-  },
-  "server/api/sbam_api/knowledge/service.py::request_cancel": {
-   "category": "derived_publication",
-   "interim_boundary": "request write_guard R2-R5",
-   "kinds": [
-    "commit"
-   ],
-   "layer": "api",
-   "line": 341,
+   "line": 123,
    "note": "",
    "status": "unmigrated"
   },
@@ -1788,7 +1906,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 173,
+   "line": 183,
    "note": "",
    "status": "unmigrated"
   },
@@ -1799,7 +1917,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 353,
+   "line": 363,
    "note": "",
    "status": "unmigrated"
   },
@@ -1810,7 +1928,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 216,
+   "line": 226,
    "note": "",
    "status": "unmigrated"
   },
@@ -1821,7 +1939,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 264,
+   "line": 274,
    "note": "",
    "status": "unmigrated"
   },
@@ -2381,7 +2499,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 717,
+   "line": 756,
    "note": "",
    "status": "unmigrated"
   },
@@ -2526,7 +2644,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 26,
+   "line": 81,
    "note": "",
    "status": "unmigrated"
   },
@@ -2647,7 +2765,18 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 119,
+   "line": 152,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/build/bodies.py::record_package": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 121,
    "note": "",
    "status": "unmigrated"
   },
@@ -2658,7 +2787,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 79,
+   "line": 81,
    "note": "",
    "status": "unmigrated"
   },
@@ -2691,7 +2820,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 304,
+   "line": 306,
    "note": "",
    "status": "unmigrated"
   },
@@ -2702,7 +2831,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 274,
+   "line": 276,
    "note": "",
    "status": "unmigrated"
   },
@@ -2713,7 +2842,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 316,
+   "line": 318,
    "note": "",
    "status": "unmigrated"
   },
@@ -2724,7 +2853,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 326,
+   "line": 328,
    "note": "",
    "status": "unmigrated"
   },
@@ -2735,7 +2864,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 331,
+   "line": 333,
    "note": "",
    "status": "unmigrated"
   },
@@ -2746,7 +2875,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 337,
+   "line": 339,
    "note": "",
    "status": "unmigrated"
   },
@@ -2757,7 +2886,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 285,
+   "line": 287,
    "note": "",
    "status": "unmigrated"
   },
@@ -2768,7 +2897,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 321,
+   "line": 323,
    "note": "",
    "status": "unmigrated"
   },
@@ -2779,7 +2908,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 312,
+   "line": 314,
    "note": "",
    "status": "unmigrated"
   },
@@ -2790,7 +2919,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 298,
+   "line": 300,
    "note": "",
    "status": "unmigrated"
   },
@@ -2812,7 +2941,29 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 193,
+   "line": 357,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/build/correct.py::record_held": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 245,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/build/correct.py::record_package": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 213,
    "note": "",
    "status": "unmigrated"
   },
@@ -2856,7 +3007,18 @@
     "add"
    ],
    "layer": "worker",
-   "line": 640,
+   "line": 727,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/build/gates/ast_rules.py::_package_closure": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add"
+   ],
+   "layer": "worker",
+   "line": 283,
    "note": "",
    "status": "unmigrated"
   },
@@ -2867,7 +3029,18 @@
     "add"
    ],
    "layer": "worker",
-   "line": 254,
+   "line": 333,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/build/gates/ast_rules.py::_relative_targets": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add"
+   ],
+   "layer": "worker",
+   "line": 90,
    "note": "",
    "status": "unmigrated"
   },
@@ -2878,7 +3051,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 265,
+   "line": 344,
    "note": "",
    "status": "unmigrated"
   },
@@ -2956,7 +3129,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 398,
+   "line": 453,
    "note": "",
    "status": "unmigrated"
   },
@@ -2967,7 +3140,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 366,
+   "line": 411,
    "note": "",
    "status": "unmigrated"
   },
@@ -3045,7 +3218,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 249,
+   "line": 251,
    "note": "",
    "status": "unmigrated"
   },
@@ -3056,7 +3229,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 160,
+   "line": 161,
    "note": "",
    "status": "unmigrated"
   },
@@ -3067,7 +3240,18 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 228,
+   "line": 230,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/build/ui_stage.py::compile_failed": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 373,
    "note": "",
    "status": "unmigrated"
   },
@@ -3078,7 +3262,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 289,
+   "line": 318,
    "note": "",
    "status": "unmigrated"
   },
@@ -3089,7 +3273,18 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 270,
+   "line": 282,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/build/ui_stage.py::save_dist": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 351,
    "note": "",
    "status": "unmigrated"
   },
@@ -3122,7 +3317,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 390,
+   "line": 446,
    "note": "",
    "status": "unmigrated"
   },
@@ -3323,7 +3518,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 64,
+   "line": 86,
    "note": "",
    "status": "unmigrated"
   },
@@ -4283,7 +4478,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 436,
+   "line": 488,
    "note": "",
    "status": "unmigrated"
   },
