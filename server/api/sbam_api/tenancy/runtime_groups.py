@@ -40,6 +40,24 @@ def _grant_binding_helpers(connection: Connection, grantee: sql.Identifier) -> N
         )
 
 
+def _grant_authority_entry_points(connection: Connection, grantee: sql.Identifier) -> None:
+    """EXECUTE on the central authority's public entry points (`db/auth_write_sql`), only for the
+    purposes that serve requests, and only once the authority is installed. Every function derives
+    the caller's tenant from its own binding, so this widens nothing across tenants."""
+    from sbam_api.db.auth_write_sql import SIGNATURES
+
+    if connection.exec_driver_sql("SELECT to_regnamespace('bam_auth') IS NOT NULL").scalar_one():
+        connection.exec_driver_sql(
+            sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}").format(grantee).as_string()
+        )
+        for signature in SIGNATURES:
+            connection.exec_driver_sql(
+                sql.SQL("GRANT EXECUTE ON FUNCTION {} TO {}")
+                .format(sql.SQL(signature), grantee)
+                .as_string()
+            )
+
+
 def _grant_table_privileges(connection: Connection, grantee: sql.Identifier, purpose: str) -> int:
     """GRANT the reviewed per-table privileges of `purpose` to ONE role (the shared group)."""
     principal = PrincipalPurpose(purpose)
@@ -84,6 +102,8 @@ def _grant_table_privileges(connection: Connection, grantee: sql.Identifier, pur
             .as_string()
         )
     _grant_binding_helpers(connection, grantee)
+    if principal in (PrincipalPurpose.READ, PrincipalPurpose.COMMAND):
+        _grant_authority_entry_points(connection, grantee)
     return count
 
 

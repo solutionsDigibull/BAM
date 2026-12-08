@@ -25,8 +25,10 @@ from sbam_api.tenancy.policy_catalog import barrier_targets
 from sbam_api.tenancy.principal_registry import register_principal
 from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpose
 from sbam_api.tenancy.runtime_groups import (
+    _grant_authority_entry_points,
     enroll_login,
     exposure_count,
+    runtime_group,
 )
 from sbam_api.tenancy.tenant_policy_repository import (
     TenantPolicyTarget,
@@ -183,6 +185,28 @@ def exposure_summary() -> dict[str, int]:
             if exposure.for_purpose(purpose):
                 counts[purpose.value] += 1
     return counts
+
+
+def install_central_authority(connection: Connection) -> None:
+    """Maintenance install of the central authority SQL core (`db/auth_write_sql.py`).
+
+    Run after `install_registry` and `install_barriers`, by the schema owner. Creates the NOLOGIN
+    routine owner (no attributes, no membership, no BYPASSRLS: tenant tables stay confined to the
+    caller's own tenant by the barrier) and the functions, then grants EXECUTE to the
+    request-serving runtime groups that already exist; later groups receive it when set up."""
+    from sbam_api.db.auth_write_sql import OWNER, authority_ddl
+
+    connection.exec_driver_sql(
+        sql.SQL("CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
+        .format(sql.Identifier(OWNER))
+        .as_string()
+    )
+    for statement in authority_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for purpose in (PrincipalPurpose.READ, PrincipalPurpose.COMMAND):
+        group = runtime_group(purpose)
+        if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
+            _grant_authority_entry_points(connection, sql.Identifier(group))
 
 
 def install_platform_interface(
