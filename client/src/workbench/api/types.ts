@@ -301,6 +301,9 @@ export interface Snapshot {
   /** The Workflow's id once its build has started (real backend only); the evidence panels read the build from it. */
   workflowId?: string
   activeStep: StepId
+  /** The screen where the backend's work is right now (#1461), from the pipeline and Workflow states; undefined while
+   *  ingesting, failed or idle. The workbench follows it forward from the screen of the work that just finished. */
+  work?: string
   steps: StepInfo[]
   uploads: UploadRecord[]
   /** The recycle bin: deleted files that can still be restored (newest first). */
