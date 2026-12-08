@@ -1,5 +1,20 @@
 # Skipped tests, classified (2026-12-08)
 
+## Interim-session tests retired on central-authority cutover (2026-12-08, claude/central-authority-impl)
+
+Objective #8 (safely retire the interim `user_sessions`/`SessionEnforcer` implementation) removed the
+`UserSession` ORM model. Two tests that bound to it were retired, with coverage preserved:
+
+| Retired test | Covered now by |
+|---|---|
+| `tests/unit/test_session_enforcement.py` (SQLite `SessionEnforcer` policy: polling/idle/absolute/logout-all/binding/auth_time) | `tests/unit/test_central_authority_postgres.py` pg05 (idle+absolute terminal), pg06 (polling no-extend), pg07 (deactivated denied), pg10 (logout-all one epoch), pg13 (binding retirement); `test_unified_session_policy.py` t01-t17 (pure policy: strictest role, classify, caps, binding, clock); `session_gate` auth_time refusal |
+| `tests/unit/test_session_locks_postgres.py` (interim PG two-connection locks on `UserSession`) | `tests/unit/test_central_authority_postgres.py` pg08/pg09/pg11 (real restricted-LOGIN two-connection revoke/admit races on `global_session_families`) |
+
+The surviving pure helpers (`limits_for`, `classify`, `roles_to_policy`, `strictest`) remain and are
+exercised by `test_unified_session_policy.py`. Retirement + mapping is flagged for the mandatory
+independent security review.
+
+
 A skipped test is not a passed test. Two exact counts, never added together:
 
 - **CI `unit` job** at `8694083e` (run 47896486224): 10,687 passed, 2 failed (ADR 0049 status line,
