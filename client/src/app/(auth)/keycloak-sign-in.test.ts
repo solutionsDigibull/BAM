@@ -67,7 +67,7 @@ describe("the Keycloak sign-in action refuses a blank username (#1109)", () => {
     expect(signIn).toHaveBeenCalledWith(
       "keycloak-fde",
       expect.objectContaining({ redirectTo: expect.any(String) }),
-      { login_hint: "fde-a1" },
+      { login_hint: "fde-a1", prompt: "login" },
     );
   });
 
