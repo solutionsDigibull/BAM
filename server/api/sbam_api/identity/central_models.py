@@ -22,6 +22,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
@@ -93,6 +94,12 @@ class GlobalPrincipal(_SecurityRevision, Base):
     principal_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
     account_state: Mapped[str] = mapped_column(String(16))
     principal_security_epoch: Mapped[int] = mapped_column(BigInteger)
+    # Authentication-invalidation horizon (0105): a NEW session family whose issuer-verified
+    # auth_time predates this is a stale authentication and is refused at admission. Advanced by
+    # logout-everywhere, credential/MFA reset and disable; monotonic (guard_auth_horizon trigger).
+    auth_valid_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("'1970-01-01 00:00:00+00'")
+    )
     audit_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("audit_log.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED")
     )

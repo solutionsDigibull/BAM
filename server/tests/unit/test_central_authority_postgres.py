@@ -336,10 +336,13 @@ def test_ca_pg10_logout_all_kills_every_session_of_the_account_in_one_epoch_bump
         c.commit()
     for sid in ("s1", "s2", "s3"):
         assert w.admit("a_cmd", SUB_A, UA, sid)[0] == "DENY", sid
-    assert w.admit("a_cmd", SUB_A, UA, "fresh-sign-in") == (
-        "ALLOW",
-        None,
-    )  # new sign-in: no clock race
+    # A pre-logout token (auth_age=5, the default) carrying a NEW sid is now a stale authentication:
+    # logout-everywhere advanced the principal's auth horizon past it.
+    assert w.admit("a_cmd", SUB_A, UA, "stale-new-sid")[:2] == ("DENY", "stale_authentication")
+    # A genuinely fresh Keycloak authentication (real time elapsed, auth_time after the horizon)
+    # signs in again.
+    time.sleep(1.1)
+    assert w.admit("a_cmd", SUB_A, UA, "fresh-sign-in", auth_age=0) == ("ALLOW", None)
     assert count(w, "SELECT principal_security_epoch FROM sbam.global_principals") == 2
 
 
@@ -383,6 +386,56 @@ def test_ca_pg13_retiring_a_binding_kills_old_sessions_even_after_reactivation(w
         )
         c.commit()
     assert w.admit("a_cmd", SUB_A, UA, "sid-new") == ("ALLOW", None)
+
+
+def test_ca_pg14_logout_horizon_blocks_stale_new_families_and_is_monotonic(w: World) -> None:
+    """Logout-everywhere advances an authentication-invalidation horizon. A NEW session family (new
+    sid) whose trusted, issuer-verified auth_time predates it is a stale authentication and is
+    refused even though the sid is new (epoch-only enforcement would admit it). Same-second ties go
+    to the logout (auth_time is second-precision, the horizon sub-second). The horizon is monotonic.
+    """
+    assert w.admit("a_cmd", SUB_A, UA, "h-s1")[0] == "ALLOW"
+    with w.as_("a_cmd") as c:
+        c.execute("SELECT bam_auth.revoke_all_v1(%s,%s,%s)", (ISSUER, SUB_A, "h-s1"))
+        c.commit()
+    with w.root() as r:
+        horizon = r.execute(
+            "SELECT g.auth_valid_after FROM sbam.global_principals g "
+            "JOIN sbam.principal_identities p USING (principal_id) WHERE p.subject=%s",
+            (SUB_A,),
+        ).fetchone()[0]
+    assert horizon.year > 2000  # the logout actually advanced it from the to_timestamp(0) default
+
+    def admit_at(sid: str, auth_time: datetime) -> tuple[str, str | None]:
+        with w.as_("a_cmd") as c:
+            row = c.execute(
+                ADMIT, (ISSUER, SUB_A, sid, "sbam-fde", UA, auth_time, 1800, 36000, True)
+            ).fetchone()
+            c.commit()
+        assert row is not None
+        return (row[0], row[1])
+
+    # authenticated a whole second BEFORE the logout: a stale new sid is refused
+    assert admit_at("h-stale", horizon - timedelta(seconds=1)) == ("DENY", "stale_authentication")
+    # same wall-clock second as the logout (floored to the second, < the sub-second horizon): logout wins
+    assert admit_at("h-same", horizon.replace(microsecond=0)) == ("DENY", "stale_authentication")
+    # a genuinely fresh authentication strictly after the horizon (real time elapsed) signs in
+    time.sleep(1.1)
+    assert admit_at("h-fresh", datetime.now(UTC)) == ("ALLOW", None)
+    # a caller-forged future auth_time beyond skew tolerance is refused, never treated as fresh
+    assert admit_at("h-future", datetime.now(UTC) + timedelta(minutes=5))[0] == "DENY"
+    # the horizon never regresses: a direct owner UPDATE moving it backward is refused by the guard
+    with w.root() as r:
+        try:
+            r.execute(
+                "UPDATE sbam.global_principals SET auth_valid_after=to_timestamp(0),"
+                "updated_at=clock_timestamp(),row_version=row_version+1 "
+                "WHERE principal_id=(SELECT principal_id FROM sbam.principal_identities WHERE subject=%s)",
+                (SUB_A,),
+            )
+            raise AssertionError("a backward horizon move was not refused")
+        except psycopg.Error as exc:
+            assert exc.sqlstate == "SBSEC"
 
 
 # --- operator authority (platform, no tenant) through the dedicated restricted LOGINs ----------
@@ -521,7 +574,9 @@ def test_ca_op02_cross_principal_disable_and_reset_kill_every_session_with_a_two
     assert (
         op.admit("a_cmd", SUB_A, UA, "cust-1")[0] == "DENY"
     )  # the target's session in tenant A is dead
-    assert op.admit("a_cmd", SUB_A, UA, "cust-2") == ("ALLOW", None)  # and it can sign in again
+    # a credential reset advanced the horizon, so only a FRESH authentication can sign in again
+    time.sleep(1.1)
+    assert op.admit("a_cmd", SUB_A, UA, "cust-2", auth_age=0) == ("ALLOW", None)
     with as_login(op, OP) as c:
         # epoch: 1 (register) -> 2 (reset BOTH) -> 3 (disable). One advance per
         # contract (auth-command-boundary.md: revoke/MFA-reset/disable each advance

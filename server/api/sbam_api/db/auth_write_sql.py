@@ -141,6 +141,15 @@ BEGIN
  SELECT f.* INTO fam FROM sbam.global_session_families f
   WHERE f.issuer_id=iss.issuer_id AND f.keycloak_sid=p_sid FOR SHARE;
  IF NOT FOUND THEN
+  -- Authentication-invalidation horizon: a NEW session family (new sid) whose trusted,
+  -- issuer-verified auth_time predates the principal's horizon is a stale authentication
+  -- (logout-everywhere / credential or MFA reset / disable advanced it). Reject it even though
+  -- the sid is new; epochs cover revocation of EXISTING families, the horizon covers new ones.
+  -- Same-second tie goes to the invalidation event (logout wins): strict < on timestamptz, and
+  -- auth_time is second-precision while the horizon is sub-second (clock_timestamp()).
+  IF p_auth_time < princ.auth_valid_after THEN
+   RETURN QUERY SELECT 'DENY'::text,'stale_authentication'::text,NULL::timestamptz,NULL::timestamptz; RETURN;
+  END IF;
   aud := gen_random_uuid();
   INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,correlation_id,at)
    VALUES(aud,t,p_subject,'SESSION_FAMILY_REGISTERED','session_family',p_sid,'central-authority',nowts);
@@ -352,7 +361,11 @@ BEGIN
  INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,correlation_id,at)
   VALUES(aud,t,p_subject,'PRINCIPAL_SESSIONS_REVOKED','principal',adm.principal_id::text,
          'central-authority',nowts);
+ -- logout-everywhere: bump the epoch (kills every EXISTING admission) AND advance the
+ -- authentication horizon (blocks a NEW sid carrying a pre-logout auth_time). Horizon is
+ -- monotonic (greatest), defended further by the guard_auth_horizon trigger.
  UPDATE sbam.global_principals SET principal_security_epoch=principal_security_epoch+1,audit_id=aud,
+  auth_valid_after=greatest(auth_valid_after,nowts),
   updated_at=nowts,row_version=row_version+1 WHERE principal_id=adm.principal_id
   RETURNING principal_security_epoch INTO epoch;
  INSERT INTO sbam.global_security_operations(operation_id,principal_id,operation_kind,request_key,

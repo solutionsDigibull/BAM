@@ -141,6 +141,11 @@ BEGIN
  END IF;
  SELECT f.* INTO fam FROM sbam.global_session_families f WHERE f.issuer_id=iss AND f.keycloak_sid=p_sid FOR SHARE;
  IF NOT FOUND THEN
+  -- authentication-invalidation horizon applies to operators too: a new sid with a pre-horizon
+  -- auth_time is a stale authentication (global logout / credential reset / disable advanced it).
+  IF p_auth_time < pr.auth_valid_after THEN
+   RETURN QUERY SELECT 'DENY'::text,'stale_authentication'::text,NULL::timestamptz,NULL::timestamptz; RETURN;
+  END IF;
   aud := gen_random_uuid();
   INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,entity_id,correlation_id,at)
    VALUES(aud,p_subject,'SESSION_FAMILY_REGISTERED','session_family',p_sid,'operator',nowts);
@@ -221,7 +226,8 @@ BEGIN
  aud := gen_random_uuid();
  INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,entity_id,correlation_id,after,at)
   VALUES(aud,'operator:'||p_actor::text,'PRINCIPAL_DISABLED','principal',p_target::text,'operator',jsonb_build_object('reason',p_reason),nowts);
- UPDATE sbam.global_principals SET account_state='DISABLED',principal_security_epoch=principal_security_epoch+1,audit_id=aud,updated_at=nowts,row_version=row_version+1
+ UPDATE sbam.global_principals SET account_state='DISABLED',principal_security_epoch=principal_security_epoch+1,audit_id=aud,
+  auth_valid_after=greatest(auth_valid_after,nowts),updated_at=nowts,row_version=row_version+1
   WHERE principal_id=p_target AND account_state='ACTIVE' RETURNING principal_security_epoch INTO epoch;
  IF epoch IS NULL THEN RAISE EXCEPTION 'platform operation refused' USING ERRCODE='22023'; END IF;
  INSERT INTO sbam.global_security_operations(operation_id,principal_id,operation_kind,request_key,intent_fingerprint,state,result_fingerprint,retain_until,audit_id,created_at,updated_at,row_version)
@@ -254,7 +260,9 @@ BEGIN
  INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,entity_id,correlation_id,after,at)
   VALUES(aud,'operator:'||p_actor::text,'CREDENTIAL_RESET_AUTHORIZED','principal',p_target::text,'operator',
          jsonb_build_object('factor',p_factor,'reason',p_reason),nowts);
- UPDATE sbam.global_principals SET principal_security_epoch=principal_security_epoch+1,audit_id=aud,updated_at=nowts,row_version=row_version+1
+ -- credential/MFA reset invalidates every prior authentication: bump epoch AND advance horizon.
+ UPDATE sbam.global_principals SET principal_security_epoch=principal_security_epoch+1,audit_id=aud,
+  auth_valid_after=greatest(auth_valid_after,nowts),updated_at=nowts,row_version=row_version+1
   WHERE principal_id=p_target RETURNING principal_security_epoch INTO epoch;
  INSERT INTO sbam.global_security_operations(operation_id,principal_id,operation_kind,request_key,intent_fingerprint,state,result_fingerprint,retain_until,audit_id,created_at,updated_at,row_version)
   VALUES(gen_random_uuid(),p_target,'REVOKE_ALL','reset:'||p_key,encode(sha256(convert_to('RESET:'||p_factor||':'||p_target::text||':'||p_key,'UTF8')),'hex'),
