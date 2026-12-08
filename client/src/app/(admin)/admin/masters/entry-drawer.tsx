@@ -115,6 +115,15 @@ export function EntryDrawer({
         );
         return;
       }
+      // A new entry whose id is taken (409 CONFLICT): say so on the id field, not "someone else changed this".
+      const id = info.columns[0];
+      if (!entryId && err.statusCode === 409 && err.problem?.code === "CONFLICT" && id) {
+        const value = String(values[id.field] ?? "").trim();
+        form.setFields([
+          { name: id.field, errors: [`${id.header} ${value} already exists`.replace(/\s+/g, " ")] },
+        ]);
+        return;
+      }
       setError(err);
     }
   };

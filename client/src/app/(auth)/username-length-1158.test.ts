@@ -61,7 +61,6 @@ describe("the sign-in action refuses a too-long username (#1158)", () => {
     expect(signIn).toHaveBeenCalledWith("keycloak-fde", expect.any(Object), {
       login_hint: longest,
       prompt: "login",
-      max_age: "0",
     });
 
     signIn.mockClear();

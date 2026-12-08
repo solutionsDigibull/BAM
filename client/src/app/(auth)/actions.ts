@@ -47,11 +47,15 @@ export async function keycloakSignIn(formData: FormData) {
     redirect(loginUrl({ workspace: portal, callbackUrl: callback, error: refused }));
   }
   const hint = loginHint(raw);
+  // The login card is an explicit sign-in, so Keycloak always asks for the credentials (OIDC prompt=login, #1471,
+  // DIG-16/DIG-17): a Keycloak SSO session that a failed sign-out left alive never signs the browser back in with
+  // only a username, as whoever was signed in before. The hint pre-fills the typed username. The portal switch
+  // below stays silent: it re-authorises a user who is already signed in.
   // Keycloak down: Auth.js redirects to pages.error (the login card) with error=Configuration.
   await signIn(
     providerId(portal),
     { redirectTo: callback ?? (portal === "admin" ? "/" : landing("fde", [])) },
-    { prompt: "login", max_age: "0", ...(hint ? { login_hint: hint } : {}) },
+    hint ? { login_hint: hint, prompt: "login" } : { prompt: "login" },
   );
 }
 
@@ -62,17 +66,13 @@ const switchTarget = (portal: Portal): string =>
 /**
  * Switch portals (#927). The API only accepts a portal's own client token (`core/auth.py` checks `azp`, #917), and
  * the session holds the token of the portal the user signed in through. So with Keycloak the switch signs in again
- * through the other portal's provider with active authentication, and the session then carries that
+ * through the other portal's provider: the Keycloak SSO session makes it silent, and the session then carries that
  * portal's token. Dev sign-in has no tokens, so it just navigates.
  */
 export async function switchPortal(formData: FormData) {
   const portal: Portal = formData.get("portal") === "admin" ? "admin" : "fde";
   if (!keycloakEnabled()) redirect(switchTarget(portal));
-  await signIn(
-    providerId(portal),
-    { redirectTo: switchTarget(portal) },
-    { prompt: "login", max_age: "0" },
-  );
+  await signIn(providerId(portal), { redirectTo: switchTarget(portal) });
 }
 
 /** End this session and, with `everywhere`, every other session of the account (M6). */

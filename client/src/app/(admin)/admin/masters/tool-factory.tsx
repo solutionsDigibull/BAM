@@ -16,6 +16,15 @@ const KINDS = { Agents: "Agent", Assistants: "Assistant" } as const;
 type KindToggle = keyof typeof KINDS;
 const isKind = (t: string): t is KindToggle => t in KINDS;
 const kindOf = (e: MasterEntry) => cellText(e.payload.kind) || "Agent";
+/** The chip of the tools with no category (#1470, DIG-32), so every tool is in at least one chip. */
+export const UNCATEGORISED = "Uncategorised";
+const categoriesOf = (e: MasterEntry) => {
+  const c = chips(cellText(e.payload.category));
+  return c.length ? c : [UNCATEGORISED];
+};
+/** How the Tool Factory total splits: the menu badge's title and the line above the grid say the same. */
+export const toolFactorySplit = (tools: number, agents: number) =>
+  `${tools} ${tools === 1 ? "tool" : "tools"} · ${agents} ${agents === 1 ? "agent or assistant" : "agents and assistants"}`;
 
 /**
  * Tool Factory (#783, #972 PR 3 after the approved toggle row): one A-Z row of toggles with counts. Agents and
@@ -48,8 +57,7 @@ export function ToolFactory({
     const counts = new Map<string, number>();
     if (tools)
       for (const e of tooling.result.data ?? [])
-        for (const c of chips(cellText(e.payload.category)))
-          counts.set(c, (counts.get(c) ?? 0) + 1);
+        for (const c of categoriesOf(e)) counts.set(c, (counts.get(c) ?? 0) + 1);
     if (agents)
       for (const [toggle, kind] of Object.entries(KINDS))
         counts.set(toggle, (agentRows.result.data ?? []).filter((e) => kindOf(e) === kind).length);
@@ -64,8 +72,7 @@ export function ToolFactory({
         p.includes(t) ? p.filter((x) => x !== t) : [...p.filter((x) => isKind(x) === isKind(t)), t], // a kind clears categories, and back
     );
   const toolFilter = useMemo(
-    () => (e: MasterEntry) =>
-      !picked.length || chips(cellText(e.payload.category)).some((c) => picked.includes(c)),
+    () => (e: MasterEntry) => !picked.length || categoriesOf(e).some((c) => picked.includes(c)),
     [picked],
   );
   const kindFilter = useMemo(
@@ -73,6 +80,13 @@ export function ToolFactory({
     [kinds],
   );
   const single = kinds.length === 1 ? kinds[0] : undefined;
+  const nTools = tooling.result.data?.length;
+  const nAgents = agentRows.result.data?.length;
+  // The menu badge counts both masters; this line says how, so 181 vs "173 of 173 rows" is not a mystery.
+  const summary =
+    tools && agents && nTools !== undefined && nAgents !== undefined
+      ? `${nTools + nAgents} entries: ${toolFactorySplit(nTools, nAgents)}`
+      : undefined;
 
   return (
     <>
@@ -107,6 +121,11 @@ export function ToolFactory({
           />
         )}
       </div>
+      {summary && (
+        <p className="tf-summary" role="status">
+          {summary}
+        </p>
+      )}
       {showAgents && agents ? (
         <MasterGridPanel
           key={`agents-${kinds.join("+")}`}
