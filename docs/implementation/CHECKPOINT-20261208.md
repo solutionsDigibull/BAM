@@ -1,5 +1,26 @@
 # Checkpoint 2026-12-08: what is done, what is not, and how to continue
 
+> **UPDATE 2026-12-08 (ownership taken, branch `claude/central-authority-impl`).** The "NOT STARTED"
+> rows below for the central authority SQL write core, operator/reset authority, epoch semantics and
+> interim-session retirement are **superseded** — those are now implemented and verified on the owned
+> PostgreSQL fixture (restricted LOGINs + two-connection races). See register **IMPL-CA**.
+> Verified this pass: contract frozen incl. epoch semantics (obj #1); write core + operator/reset
+> authority green — `test_central_authority_postgres.py` 16 pass (obj #3/#5); interim `user_sessions`
+> /`SessionEnforcer` retired, cutover migration `0104` (obj #8), session/auth batch 456 pass;
+> platform-operator sessions enforced and the strict xfail resolved — fence suite 77 pass (obj #10).
+> Config3 WIP preserved at `1f4fdde4`. Milestones: `4fcaf725`, `1aaa2622`, `ce2d6c03`. Head `0104`.
+>
+> **Still open (resume in this order):** (#2) trusted proof ingress wired to real routes; (#4)
+> same-transaction receipt composition wired; (#6) BFF lease bootstrap; (#7) joined-command adapter
+> wired to ACTUAL runtime callers — **0/398 writers are `joined`** (adapter+ingress exist with PG
+> atomicity tests but only under *synthetic* authority); (#9) narrow authority-table interfaces;
+> routing-ON full-stack acceptance; then finance Slice E, derived data, audit PII, D08-D12, browser
+> journeys, upstream reconciliation. **First concrete step:** migrate `POST /admin/users/invite`
+> through `JoinedCustomerCommand` with a production-auth two-connection revocation race, then
+> generalize; flip each `writers.json` entry to `joined` only with its tests. Independent security
+> review of the frozen contract + epoch decision remains mandatory (ownership authorizes
+> implementation, not self-approval).
+
 Branch `claude/final-acceptance` (descends from PR #1449 `03bac50f`). Migration head
 `0103_email_outbox_retention`. Read this with `IMPLEMENTATION-REGISTER.md` and
 `docs/security/audit-2026-12-07-traceability.md`.
