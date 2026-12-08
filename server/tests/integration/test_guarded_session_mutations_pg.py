@@ -4,6 +4,8 @@ Reuses the explicitly owned bootstrap fixture. No live/default URL. Minimal pare
 fixture probe privileges are not canonical migrations or approved production permissions.
 """
 
+import threading
+import time
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any, cast
@@ -553,3 +555,91 @@ def test_joined_pg_callback_session_commit_is_refused_before_publication(
     )
     assert _observed(database[0], enrolled[2]) == (1, 0)
     assert _effects(database[0], joined_effects, enrolled[0].tenant_id) == []
+
+
+def test_joined_pg_concurrent_revocation_wins_the_race_denies_and_commits_no_business(
+    database: tuple[Engine, Engine, dict[str, Any]],
+    enrolled: tuple[CustomerContext, Binding, dict[str, Any]],
+    joined_effects: Table,
+) -> None:
+    """Two real PostgreSQL connections: a concurrent revocation that holds the admission row makes
+    the joined command (a restricted probe LOGIN) WAIT at `reader.load` FOR UPDATE, and once the
+    revocation commits the command denies (`admission_revoked`) and commits no business/outbox — only
+    the denial journal and its audit. This is the joined-path equivalent of the write-guard
+    revoke-first race, through the actual lease/admission tables."""
+    from sbam_api.identity.joined_commands import JoinedCustomerCommand
+    from sbam_api.identity.repositories.customer_authority import CustomerAuthorityGuard
+
+    owner, probe, _ = database
+    context, binding, records = enrolled
+    # Connection B: a revocation of the admission, holding its row lock (NOT yet committed).
+    revoker = owner.connect()
+    revoker.execute(
+        text(
+            "UPDATE sbam.customer_session_admissions SET revoked=true,terminal_reason='admission_revoked',"
+            "row_version=row_version+1 WHERE id=(SELECT admission_id FROM sbam.customer_session_leases "
+            "WHERE id=:lease)"
+        ),
+        {"lease": records["lease"]},
+    )
+    out: dict[str, Any] = {}
+
+    def run() -> None:
+        session = Session(probe, expire_on_commit=False)
+        session.info["tenant_id"] = UUID(context.tenant_id)
+        session.connection()
+        reader = GuardedSessionReader(session, context, FixtureGuard(session, context))
+        now = [NOW + timedelta(seconds=1)]
+
+        def body(current: Session) -> str:
+            for kind in ("business", "outbox"):
+                current.execute(
+                    insert(joined_effects).values(
+                        id=uuid4(), tenant_id=UUID(context.tenant_id), kind=kind
+                    )
+                )
+            return "must-not-persist"
+
+        def audit(current: Session, request: Request, result: Any) -> None:
+            current.execute(
+                insert(joined_effects).values(
+                    id=uuid4(), tenant_id=UUID(context.tenant_id), kind="audit"
+                )
+            )
+
+        command = JoinedCustomerCommand(
+            session,
+            cast(CustomerAuthorityGuard, JoinedFixtureAuthority(session, context, binding)),
+            reader,
+            RecoveryPermit(context, "deployment", 1, NOW + timedelta(seconds=30)),
+            clock=lambda: now[0],
+            audit=audit,
+        )
+        try:
+            receipt = command.execute(
+                Request("race", context, binding),
+                body,
+                retain_until=NOW + timedelta(days=1),
+                command_digest="c" * 64,
+            )
+            out["outcome"] = receipt.security.outcome
+            out["reason"] = receipt.security.reason
+            out["value"] = receipt.value
+        except Exception as exc:  # pragma: no cover - surfaced via the assertion below
+            out["exc"] = repr(exc)
+        finally:
+            session.rollback()
+            reader.close()
+            session.close()
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    time.sleep(0.6)
+    assert thread.is_alive(), "the joined command must block on the revoked admission row"
+    revoker.commit()  # the revocation lands; the command unblocks and re-reads it
+    revoker.close()
+    thread.join(5)
+    assert out.get("outcome") == Outcome.DENY, out
+    assert out.get("reason") == "admission_revoked" and out.get("value") is None
+    # business and outbox never persisted; only the denial's audit row is present
+    assert _effects(owner, joined_effects, context.tenant_id) == ["audit"]
