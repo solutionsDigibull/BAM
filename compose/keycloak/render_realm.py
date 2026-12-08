@@ -50,6 +50,10 @@ PASSWORD_POLICY = (
 MFA_ROLE = "mfa-required"
 MFA_ROLES = ("sbam-admin", "super-admin")  # the roles that include MFA_ROLE
 MFA_MODES = ("admins", "all", "off")
+# Mandatory by default: every user signs in with a second factor (TOTP or a WebAuthn key; the first
+# sign-in enrols, so nobody is locked out). `admins` and `off` remain explicit, reviewed choices.
+DEFAULT_MFA = "all"
+SUPER_ADMIN_ROLE = "super-admin"  # phishing-resistant: a WebAuthn key only, never TOTP
 FLOW = "browser-mfa"
 # #795 item 7: set explicitly in the realm file, never left to Keycloak's defaults, and enforced on
 # an existing realm by harden_realm.py. The values live in realm-bullm.json (realm_flags).
@@ -199,18 +203,75 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
             ],
         ),
     ]
+    # The super-admin signs in with a WebAuthn security key ONLY (phishing-resistant: no code to
+    # relay, no TOTP fallback). A super-admin with no key yet registers one at the next sign-in,
+    # straight after the password, so nobody is locked out; losing the key is recovered through a
+    # second super-admin or the break-glass procedure (docs/runbooks/mfa-and-recovery.md).
+    super_flow = f"{FLOW} super-admin key"
+    standard = f"{FLOW} standard factor"
+    is_super = _step(
+        "conditional-user-role", "REQUIRED", 10, authenticatorConfig="super-admin-role"
+    )
+    not_super = _step(
+        "conditional-user-role", "REQUIRED", 10, authenticatorConfig="not-super-admin"
+    )
+    configs.append(
+        {
+            "alias": "super-admin-role",
+            "config": {"condUserRole": SUPER_ADMIN_ROLE, "negate": "false"},
+        }
+    )
+    configs.append(
+        {"alias": "not-super-admin", "config": {"condUserRole": SUPER_ADMIN_ROLE, "negate": "true"}}
+    )
+    factor.append(
+        basic(super_flow, [is_super, _step("webauthn-authenticator", "REQUIRED", 20, setup=True)])
+    )
     if mode == "all":
-        flows.append(basic(forms, [password, _step(second, "REQUIRED", 20, flow=True)]))
+        factor.append(basic(standard, [not_super, _step(second, "REQUIRED", 20, flow=True)]))
+        flows.append(
+            basic(
+                forms,
+                [
+                    password,
+                    _step(super_flow, "CONDITIONAL", 20, flow=True),
+                    _step(standard, "CONDITIONAL", 30, flow=True),
+                ],
+            )
+        )
     else:
         gate = f"{FLOW} admins"
-        flows.append(basic(forms, [password, _step(gate, "CONDITIONAL", 20, flow=True)]))
         role = _step("conditional-user-role", "REQUIRED", 10, authenticatorConfig=MFA_ROLE)
-        flows.append(basic(gate, [role, _step(second, "REQUIRED", 20, flow=True)]))
+        flows.append(
+            basic(
+                forms,
+                [
+                    password,
+                    _step(super_flow, "CONDITIONAL", 20, flow=True),
+                    _step(gate, "CONDITIONAL", 30, flow=True),
+                ],
+            )
+        )
+        factor.append(
+            basic(
+                gate,
+                [
+                    role,
+                    _step(
+                        "conditional-user-role",
+                        "REQUIRED",
+                        15,
+                        authenticatorConfig="not-super-admin",
+                    ),
+                    _step(second, "REQUIRED", 20, flow=True),
+                ],
+            )
+        )
         configs.append({"alias": MFA_ROLE, "config": {"condUserRole": MFA_ROLE, "negate": "false"}})
     return [*flows, *factor], configs
 
 
-def harden(realm: dict, mfa: str = "admins") -> dict:
+def harden(realm: dict, mfa: str = DEFAULT_MFA) -> dict:
     """The deployed sign-in: password policy, and the second factor (see the module docstring)."""
     if mfa not in MFA_MODES:
         raise ValueError(f"--mfa must be one of {', '.join(MFA_MODES)}, got {mfa!r}")
@@ -284,7 +345,7 @@ def public_origin(origin: str) -> str:
 
 
 def render(
-    realm_text: str, origin: str, mfa: str = "admins", smtp: dict[str, str] | None = None
+    realm_text: str, origin: str, mfa: str = DEFAULT_MFA, smtp: dict[str, str] | None = None
 ) -> str:
     """Return the realm JSON text with the local origin replaced by `origin`, the sign-in of a
     deployed environment hardened (`harden`), and its mail server (`smtp_server`, #795): with one,
@@ -319,8 +380,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--mfa",
         choices=MFA_MODES,
-        default="admins",
-        help="who signs in with a second factor: admins (default), all users, or nobody",
+        default=DEFAULT_MFA,
+        help="who signs in with a second factor: all users (default), admins only, or nobody",
     )
     args = parser.parse_args(argv)
     try:

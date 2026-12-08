@@ -452,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
         help="apply the reviewed auth_time-only plan (requires --auth-time-only)",
     )
     parser.add_argument("--admin-user", default="admin")
-    parser.add_argument("--mfa", choices=render_realm.MFA_MODES, default="admins")
+    parser.add_argument("--mfa", choices=render_realm.MFA_MODES, default=render_realm.DEFAULT_MFA)
     parser.add_argument("--rollback", action="store_true", help="undo this script's changes")
     parser.add_argument("--dry-run", action="store_true", help="print the changes, make none")
     parser.add_argument(
