@@ -84,6 +84,15 @@ Operator & reset authority (`db/platform_authority_sql.py`, owner `bam_platform`
 - `bam_platform.operator_disable_principal_v1(target, actor, key, reason)` -> `bigint` new epoch. Two-person rule (actor must be a distinct ACTIVE operator); idempotent by `request_key`.
 - `bam_platform.operator_reset_credentials_v1(target, actor, factor PASSWORD|MFA|BOTH, key, reason)` -> `bigint` new epoch. Break-glass: an operator's own credentials only by a DIFFERENT operator; idempotent by `reset:<key>`.
 
+**Authentication-invalidation horizon (ADR 0054; direction fixed, independent review required):**
+`global_principals.auth_valid_after` is the authoritative horizon. `revoke_all_v1`,
+`operator_reset_credentials_v1` and `operator_disable_principal_v1` advance it monotonically
+(`greatest(auth_valid_after, clock_timestamp())`) in the same root that bumps the epoch.
+`admit_session_v1` / `operator_admit_v1` refuse a NEWLY registered family whose issuer-verified
+`auth_time < auth_valid_after` (`stale_authentication`), closing the new-sid gap epochs do not cover.
+Ties go to the invalidation (second-precision `auth_time` vs sub-second horizon); future `auth_time`
+(>30s) refused; `auth_time` trusted only from verified proof; horizon monotonic (guard_auth_horizon).
+
 **Frozen epoch semantic (flagged for the mandatory independent security review, NOT self-approved):**
 revoke / MFA-reset / disable are each exactly ONE epoch-advancing writer. `BOTH` reset is a
 single advance. A single advance invalidates every session bound to the prior epoch; disable
