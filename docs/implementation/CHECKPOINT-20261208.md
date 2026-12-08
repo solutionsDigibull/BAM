@@ -1,0 +1,53 @@
+# Checkpoint 2026-12-08: what is done, what is not, and how to continue
+
+Branch `claude/final-acceptance` (descends from PR #1449 `03bac50f`). Migration head
+`0103_email_outbox_retention`. Read this with `IMPLEMENTATION-REGISTER.md` and
+`docs/security/audit-2026-12-07-traceability.md`.
+
+## Done and proven in this pass (evidence in the register)
+
+PostgreSQL security gate (524 tests, any skip fails, CI job `pg-security`), planner/group
+reconciliation, mandatory MFA defaults (real Keycloak + Chromium), outbox hard deletion through a
+reviewed platform routine (real restricted login), invitation-expiry routine, route-level revocation
+fencing across every mutating route, writer inventory with an evidence-backed `operator_tool`
+category, scalability 10..10,000, Linear fixes DIG-7/9/12/13/14/18/19/20, sign-out everywhere, tenant
+operator tool and erasure, TLS to PostgreSQL, owner-role refusal, S3 encryption.
+
+## NOT done (genuine, not blocked by an external system)
+
+| Item | State | Why it is not done |
+|---|---|---|
+| Central authority SQL write core, operator/reset authority, session-family registration, trusted proof ingress, same-transaction receipt composer, joined-command adapter | NOT STARTED | `docs/security/auth-command-boundary.md`: `AUTHORITY_ROUTINE_SIGNATURES` is deliberately empty and says "freeze exact typed SQL signatures, result shapes, journal semantics and actual-role tests before adding any family". 69a986 never produced them (searched every peer branch/worktree; only the already-integrated schema and ports exist). Writing security-critical `SECURITY DEFINER` SQL without that frozen review was refused. |
+| Writer migration (398 writers, 0 joined) | NOT STARTED | `joined` requires the adapter above plus a two-connection race test and replay/unknown-commit tests per writer. |
+| DB routing ON acceptance of API/login sync/invitations | BLOCKED by the authority core | A tenant principal has no write path to `users`/`invitations` (authority tables) until the joined command exists. |
+| Retire interim `user_sessions` (0092) and `write_guard` | NOT STARTED | one-cutover rule: no dual authority. |
+| Finance runtime: admission gateway, restricted grants, provider verifier, Slice E | NOT STARTED | design in `docs/database/*`; needs the outer authority boundary first (job entry, not COMMAND credentials). |
+| Private/derived data beyond LLM answers (embeddings, graph, chats, exports) | NOT STARTED | `D-EMBED-CACHE-TENANT-WIDE`: no project purge path exists yet to trigger it. |
+| Audit PII separation (immutable event vs erasable PII) | NOT STARTED | design decision pending; `identity/erasure.py` scrubs everything mutable, audit rows untouched. |
+| D08-D12 recovery wiring; platform-operator session enforcement (strict xfail) | NOT STARTED | |
+
+## Order to continue (dependency order)
+
+1. **Freeze the SQL contract** (needs the auth owner, or an explicit user decision to own it): typed
+   signatures for registration, revocation, admission/lease evaluation, joined command entry/publish.
+   Write them in `docs/security/auth-command-boundary.md` and get an independent review.
+2. **SQL write core** in NEW files `db/auth_write_sql.py`, `db/auth_operator_sql.py`,
+   `db/auth_reset_sql.py` (owner `bam_guard_owner`/`bam_auth_owner`, fixed search_path, PUBLIC revoked,
+   EXECUTE for one LOGIN per purpose), proven on `scripts/ci/pg_security_fixture.sh` with the actual
+   roles (allowed trusted caller, denied generic callers, wrong tenant/login/OID, expiry waits).
+3. **Trusted proof ingress** (HTTP/BFF): verify the JWT/nonce/PKCE proof, bind to the C0 receipt.
+4. **Joined-command adapter** (`identity/request_adapters.py`, `joined_commands.py`) over the real SQL
+   ports; migrate ONE vertical (`POST /admin/users/invite`) end to end with a two-connection
+   revocation race, then generalize; each migrated writer flips to `joined` in `writers.json` only with
+   its tests.
+5. **Cut over**: central authority on, `user_sessions`/`write_guard` retired in one migration; the
+   strict xfail `test_session_fencing_every_mutating_route.py[super_admin]` must then pass.
+6. **Routing ON** acceptance with `scripts/e2e/real_stack.sh` (add a `DB_ROUTING=on` variant that runs
+   `tenancy.provisioning` first); then finance gateway, derived data, D08-D12.
+
+## Verification commands (all local, owned disposable environments)
+
+- `scripts/ci/pg_security_gate.sh` (PostgreSQL gate), `scripts/e2e/real_stack.sh up|run|down`
+  (real Keycloak/Auth.js/API/PG/Next; `SESSION_ENFORCEMENT=on PG_SOCKET=... PG_CONTAINER=...`),
+  `server/scripts/perf/rls_overhead_bench.py`, `scripts/writer_inventory.py`.
+- Never run `pkill -f` with a pattern that appears in your own command line; use PID lists.
