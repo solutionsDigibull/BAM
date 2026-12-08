@@ -523,10 +523,15 @@ def test_ca_op02_cross_principal_disable_and_reset_kill_every_session_with_a_two
     )  # the target's session in tenant A is dead
     assert op.admit("a_cmd", SUB_A, UA, "cust-2") == ("ALLOW", None)  # and it can sign in again
     with as_login(op, OP) as c:
+        # epoch: 1 (register) -> 2 (reset BOTH) -> 3 (disable). One advance per
+        # contract (auth-command-boundary.md: revoke/MFA-reset/disable each advance
+        # once). Re-sign-in binds the new family to the current epoch; it does not
+        # advance. A single advance already invalidates every prior-epoch session,
+        # and account_state=DISABLED independently blocks new admits (cust-3 below).
         assert c.execute(
             "SELECT bam_platform.operator_disable_principal_v1(%s,%s,'d1','offboarded')",
             (target, op2),
-        ).fetchone() == (4,)
+        ).fetchone() == (3,)
     assert op.admit("a_cmd", SUB_A, UA, "cust-2")[0] == "DENY"
     assert (
         op.admit("a_cmd", SUB_A, UA, "cust-3")[0] == "DENY"

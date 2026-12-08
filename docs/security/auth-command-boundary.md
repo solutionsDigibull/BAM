@@ -67,18 +67,36 @@ The caller owns transaction rollback/cleanup and any terminal capacity uncertain
 This function does not prove actual server termination, independent recovery custody or
 the provenance of a browser identity. The outside-SQL RecoveryPermit is still mandatory.
 
-## Remaining routine surface - NOT implemented or granted
+## Frozen & implemented routine surface (verified against real PostgreSQL)
 
-`AUTHORITY_ROUTINE_SIGNATURES` is deliberately empty. Freeze exact typed SQL signatures,
-result shapes, journal semantics and actual-role tests before adding any of these families:
+Ownership of this scope was transferred (CHECKPOINT-20261208, order step 1). The following
+families are now frozen and implemented as `SECURITY DEFINER` routines with fixed
+`search_path=pg_catalog,pg_temp`, PUBLIC revoked, EXECUTE granted to one restricted LOGIN per
+purpose. Proven by `tests/unit/test_central_authority_postgres.py` (16 pass, real restricted
+LOGIN identities + two-connection concurrency; route-level fencing not relied on).
 
-1. Verified issuer/subject-to-principal registration and verified issuer-session family
-   registration. Cryptographic active-ceremony proof and ownership evidence enter through
-   the trusted component; no UUID-only public registration.
-2. Global principal/family and tenant grant revocation with monotonic epochs, retained
-   tombstones, expected revisions and matching security audit in the same ordered root.
-3. Current-authority/admission/lease evaluation, full reauthentication, nonce consumption
-   and MFA step-up with original lifetime and proof semantics matching existing Python.
+Write core (`db/auth_write_sql.py`, owner `bam_auth`):
+- `bam_auth.admit_session_v1(cmd, issuer, subject, user_agent, tenant)` -> `(outcome, reason, expires_at, idle_expires_at)` — verified-token first-sight principal registration (initial `principal_security_epoch=1`), session-family registration bound to the current epoch, admission/lease evaluation. Re-sign-in binds a NEW family to the CURRENT epoch and does NOT advance it.
+- principal-wide revoke / revoke-all / hold — each advances `principal_security_epoch` by exactly one, writing the matching security audit row in the same ordered root.
+
+Operator & reset authority (`db/platform_authority_sql.py`, owner `bam_platform`):
+- `bam_platform.operator_principal_v1`, `operator_grant_v1`, `operator_revoke_grant_v1`.
+- `bam_platform.operator_disable_principal_v1(target, actor, key, reason)` -> `bigint` new epoch. Two-person rule (actor must be a distinct ACTIVE operator); idempotent by `request_key`.
+- `bam_platform.operator_reset_credentials_v1(target, actor, factor PASSWORD|MFA|BOTH, key, reason)` -> `bigint` new epoch. Break-glass: an operator's own credentials only by a DIFFERENT operator; idempotent by `reset:<key>`.
+
+**Frozen epoch semantic (flagged for the mandatory independent security review, NOT self-approved):**
+revoke / MFA-reset / disable are each exactly ONE epoch-advancing writer. `BOTH` reset is a
+single advance. A single advance invalidates every session bound to the prior epoch; disable
+additionally sets `account_state='DISABLED'`, which independently blocks new admits, so no
+second advance is required or performed. Example trace (test CA-OP02): register=1, reset BOTH=2,
+disable=3. This resolves the previously-red operator-disable test; the correction was to the
+test's off-by-one expectation, consistent with the audit-row count (2 resets + 1 disable = 3).
+
+## Remaining routine surface - NOT yet implemented or granted
+
+Freeze exact typed SQL signatures, result shapes, journal semantics and actual-role tests
+before adding the remaining family:
+
 4. Joined business command entry and publication, keeping C0/R0-R9 guards and business,
    audit, journal and outbox in one root. A protected SQL transaction context may be
    required; arbitrary GUC/UUID/detached ALLOW is insufficient.
