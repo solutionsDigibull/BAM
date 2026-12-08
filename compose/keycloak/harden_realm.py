@@ -103,6 +103,11 @@ class Admin:
         result, _ = self._call(method, f"{self.base}/admin/realms/{self.realm}{path}", body)
         return result
 
+    def login_themes(self) -> set[str]:
+        """The login themes this Keycloak has installed (built in and mounted)."""
+        info, _ = self._call("GET", f"{self.base}/admin/serverinfo")
+        return {t["name"] for t in (info or {}).get("themes", {}).get("login", [])}
+
     def post_location(self, path: str, body: Any) -> str:
         _, headers = self._call("POST", f"{self.base}/admin/realms/{self.realm}{path}", body)
         return headers.get("Location", "")
@@ -296,6 +301,29 @@ def enforce_realm_flags(kc: Admin, plan: Plan, smtp_configured: bool = False) ->
         kc.api("PUT", "", {**realm, **diff})
 
 
+# The BuLLM login theme (#719), mounted by compose.yaml at /opt/keycloak/themes/bullm. The realm
+# file has no loginTheme (imported once, pinned by tests): a deployed realm gets it here (#1477).
+LOGIN_THEME = "bullm"
+
+
+def enforce_login_theme(kc: Admin, plan: Plan) -> None:
+    """The realm's login theme is the BuLLM one, as the local seed sets it (DIG-14). Only when this
+    Keycloak has it installed: a realm pointed at a missing theme would break its sign-in page."""
+    realm = kc.api("GET", "")
+    if realm.get("loginTheme") == LOGIN_THEME:
+        return
+    if LOGIN_THEME not in kc.login_themes():
+        print(
+            f"harden_realm: login theme '{LOGIN_THEME}' is not installed; mount "
+            f"compose/keycloak/themes/{LOGIN_THEME} at /opt/keycloak/themes/{LOGIN_THEME} "
+            "(compose.yaml does) and run again",
+            file=sys.stderr,
+        )
+        return
+    if plan.do(f"set loginTheme={LOGIN_THEME}"):
+        kc.api("PUT", "", {**realm, "loginTheme": LOGIN_THEME})
+
+
 def enforce_smtp(
     kc: Admin,
     plan: Plan,
@@ -433,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.smtp_password_changed,
             )
             enforce_realm_flags(kc, plan, smtp_configured=smtp is not None)
+            enforce_login_theme(kc, plan)
             strip_offline_access(kc, plan)
             if smtp is None:
                 print(f"harden_realm: {render_realm.NO_SMTP}", file=sys.stderr)
