@@ -64,7 +64,7 @@ def seed(h: MastersHarness, project_id: str) -> None:
     h.entry(
         payload={
             "rule_id": "RULE-SAMPLE",
-            "rule_type_description": "Policy: sample",
+            "rule_type_description": "Illustrative sample rule.",  # required (#1467)
             "record_status": "Illustrative",
         }
     )

@@ -2,7 +2,7 @@
 // nothing here is sample data and nothing here approves or deploys.
 import { NodeSources } from './NodeSources'
 import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Background, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react'
+import { Background, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps, type Viewport } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import './rag.css'
 import { useUi } from '../lib/store'
@@ -227,9 +227,21 @@ function OkfNode({ data }: NodeProps<Node<OkfNodeData>>) {
 }
 const nodeTypes = { okf: OkfNode }
 const radius = (kind: string) => (kind === 'request' ? 48 : 34)
-// Read-only, fixed canvas: no fitView, zoom, pan, drag or keyboard auto-pan; the viewport is computed, never input-driven.
-const LOCKED = { nodesDraggable: false, nodesConnectable: false, panOnDrag: false, panOnScroll: false, zoomOnScroll: false, zoomOnPinch: false,
+// Read-only graph (#1463): nodes never move or connect, but the person can pan (drag) and zoom (wheel, pinch, buttons)
+// to read a large graph; Fit returns to the whole graph. The viewport is controlled: the fitted one until they move it.
+const READ_ONLY = { nodesDraggable: false, nodesConnectable: false, panOnDrag: true, panOnScroll: false, zoomOnScroll: true, zoomOnPinch: true,
   zoomOnDoubleClick: false, autoPanOnNodeFocus: false, selectionKeyCode: null, multiSelectionKeyCode: null } as const
+export const ZOOM_LIMITS = { min: 0.02, max: 3 } as const
+/** The viewport zoomed by `f` around the canvas centre, within ZOOM_LIMITS. */
+export function zoomAround(v: Viewport, f: number, w: number, h: number): Viewport {
+  const zoom = Math.min(ZOOM_LIMITS.max, Math.max(ZOOM_LIMITS.min, v.zoom * f))
+  const k = zoom / v.zoom
+  return { zoom, x: w / 2 - (w / 2 - v.x) * k, y: h / 2 - (h / 2 - v.y) * k }
+}
+/** The entity types shown before "+N more" (#1463): the rest wrap the chips over the graph. */
+export const CHIPS_SHOWN = 8
+/** A CSS-safe class for an entity type: "database table" must never add the global `table` class. */
+export const chipClass = (type: string) => `c-${type.replace(/[^A-Za-z0-9_-]+/g, '-')}`
 
 /** Canvas content size from a ResizeObserver; sub-pixel and identical measurements are ignored (no write, no loop). */
 function useCanvasSize() {
@@ -248,21 +260,34 @@ function useCanvasSize() {
   return [ref, size] as const
 }
 
-// Layout: the best-connected entity goes at the centre and the rest on a ring grouped by type.
+// Layout: the best-connected entity goes at the centre and the rest on concentric rings, grouped by type (#1463). Each
+// ring holds as many nodes as fit at RING_SPACING apart, so the graph grows with the square root of the node count
+// (362 nodes: about 960px across instead of one 5,000px ring whose nodes were specks once fitted).
+const RING_FIRST = 150
+const RING_GAP = 90
+const RING_SPACING = 80
 type Laid = { id: string; x: number; y: number; r: number; label: string; sub?: string; kind: string }
 const NO_ROOT: Laid = { id: '', x: 400, y: 300, r: 0, label: '', kind: '' }
-function layout(graph: RagState['graphData']): { all: Laid[]; root: Laid; edges: { source: string; target: string; label?: string }[] } {
+export function layout(graph: RagState['graphData']): { all: Laid[]; root: Laid; edges: { source: string; target: string; label?: string }[] } {
   if (!graph || !graph.nodes.length) return { all: [], root: NO_ROOT, edges: [] }
   const deg = new Map<string, number>()
   for (const e of graph.edges) for (const id of [e.source, e.target]) deg.set(id, (deg.get(id) ?? 0) + 1)
   const rootId = graph.nodes.toSorted((a, b) => (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0))[0]?.id
   const ring = graph.nodes.filter(n => n.id !== rootId).sort((a, b) => a.type.localeCompare(b.type))
-  const R = Math.max(220, ring.length * 14)
   const kind = (t: string) => KIND_OF[t.toLowerCase()] ?? 'document'
+  const at = new Map<string, { x: number; y: number }>()
+  for (let i = 0, k = 0; i < ring.length; k++) {
+    const r = RING_FIRST + k * RING_GAP
+    const count = Math.min(ring.length - i, Math.max(1, Math.floor((2 * Math.PI * r) / RING_SPACING)))
+    for (let j = 0; j < count; j++, i++) {
+      const a = (2 * Math.PI * j) / count
+      at.set(ring[i]!.id, { x: 400 + r * Math.cos(a), y: 300 + r * Math.sin(a) })
+    }
+  }
   const all = graph.nodes.map(n => {
     const isRoot = n.id === rootId
-    const a = (2 * Math.PI * ring.indexOf(n)) / Math.max(1, ring.length)
-    return { id: n.id, x: isRoot ? 400 : 400 + R * Math.cos(a), y: isRoot ? 300 : 300 + R * Math.sin(a), r: isRoot ? 48 : 34, label: n.label, sub: n.type, kind: isRoot ? 'request' : kind(n.type) }
+    const p = isRoot ? { x: 400, y: 300 } : at.get(n.id)!
+    return { id: n.id, x: p.x, y: p.y, r: isRoot ? 48 : 34, label: n.label, sub: n.type, kind: isRoot ? 'request' : kind(n.type) }
   })
   return { all, root: all.find(n => n.id === rootId) ?? NO_ROOT, edges: graph.edges }
 }
@@ -273,7 +298,9 @@ const GraphExplorer = memo(function GraphExplorer() {
   const theme = useUi(x => x.theme)
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
-  const [zoom, setZoom] = useState(1)
+  // The person's own viewport, kept only for the fitted view it started from: a new layout or canvas size refits.
+  const [moved, setMoved] = useState<{ from: Viewport; vp: Viewport } | null>(null)
+  const [allChips, setAllChips] = useState(false)
   const [dlg, setDlg] = useState<'info' | 'list' | null>(null)
   const [relQ, setRelQ] = useState('')
   const [boxRef, size] = useCanvasSize()
@@ -284,8 +311,9 @@ const GraphExplorer = memo(function GraphExplorer() {
   const classCounts = useMemo(() => [...(live?.nodes ?? []).reduce((m, n) => m.set(n.type, (m.get(n.type) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]), [live])
   // Scale comes from every laid-out node, not just the visible ones, so filters never rescale.
   const base = useMemo(() => size && laid.all.length ? centredViewport(laid.all, laid.root, size.w, size.h) : null, [laid, size])
-  // Zoom scales around the canvas centre, where the parent node sits, so the parent never moves.
-  const viewport = useMemo(() => base && size && { zoom: base.zoom * zoom, x: size.w / 2 - (size.w / 2 - base.x) * zoom, y: size.h / 2 - (size.h / 2 - base.y) * zoom }, [base, size, zoom])
+  const viewport = base && moved?.from === base ? moved.vp : base
+  const onMove = useCallback((vp: Viewport) => { if (base) setMoved({ from: base, vp }) }, [base])
+  const zoomBy = (f: number) => { if (viewport && size && base) setMoved({ from: base, vp: zoomAround(viewport, f, size.w, size.h) }) }
 
   const typeOf = useMemo(() => new Map((live?.nodes ?? []).map(n => [n.id, n.type])), [live])
   const visibleKey = laid.all.filter(n => !hidden.has(typeOf.get(n.id) ?? '')).map(n => n.id).join()
@@ -327,7 +355,8 @@ const GraphExplorer = memo(function GraphExplorer() {
   else if (!laid.all.length) canvas = <Empty icon="info" title="The graph is empty">The build finished but found no entities in the documents.</Empty>
   else canvas = (
     <div className="graph-box" ref={boxRef}>
-      {viewport && <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} viewport={viewport} colorMode={theme} {...LOCKED}
+      {viewport && <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} viewport={viewport} onViewportChange={onMove}
+        minZoom={ZOOM_LIMITS.min} maxZoom={ZOOM_LIMITS.max} colorMode={theme} {...READ_ONLY}
         onNodeClick={onNodeClick} onPaneClick={onPaneClick} aria-label="Knowledge graph">
         <Background gap={24} size={1} />
       </ReactFlow>}
@@ -345,12 +374,17 @@ const GraphExplorer = memo(function GraphExplorer() {
       <h2 id="center-title" className="sr-only" tabIndex={-1}>Graph explorer</h2>
       <div className="rg-top">
         <div className="class-chips" role="group" aria-label="Filter by entity type">
-          {classCounts.map(([c, n]) => (
-            <button key={c} className={`class-chip c-${c}`} aria-pressed={!hidden.has(c)}
+          {(allChips ? classCounts : classCounts.slice(0, CHIPS_SHOWN)).map(([c, n]) => (
+            <button key={c} className={`class-chip ${chipClass(c)}`} aria-pressed={!hidden.has(c)}
               onClick={() => setHidden(h => { const x = new Set(h); if (x.has(c)) x.delete(c); else x.add(c); return x })}>
               {hidden.has(c) ? <Icon name="minus" size={10} /> : <Icon name="check" size={10} />}{c} {n}
             </button>
           ))}
+          {classCounts.length > CHIPS_SHOWN && (
+            <button className="class-chip more" aria-expanded={allChips} onClick={() => setAllChips(x => !x)}>
+              {allChips ? 'Show fewer' : `+${classCounts.length - CHIPS_SHOWN} more`}
+            </button>
+          )}
         </div>
         <span className="rg-icons">
           <button className="icon-btn sm" aria-label="Graph details" title="Graph details" onClick={() => setDlg('info')}><Icon name="info" size={14} /></button>
@@ -373,9 +407,9 @@ const GraphExplorer = memo(function GraphExplorer() {
           </aside>
         )}
         <div className="rg-zoom">
-          <button className="icon-btn sm" aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(2.5, +(z * 1.2).toFixed(2)))}><Icon name="plus" size={13} /></button>
-          <button className="icon-btn sm" aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(0.5, +(z / 1.2).toFixed(2)))}><Icon name="minus" size={13} /></button>
-          <button className="icon-btn sm" aria-label="Fit" title="Fit" onClick={() => setZoom(1)}><Icon name="expand" size={13} /></button>
+          <button className="icon-btn sm" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.2)}><Icon name="plus" size={13} /></button>
+          <button className="icon-btn sm" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / 1.2)}><Icon name="minus" size={13} /></button>
+          <button className="icon-btn sm" aria-label="Fit" title="Fit the whole graph" onClick={() => setMoved(null)}><Icon name="expand" size={13} /></button>
           <span className="rg-count xs">{rels.length} relations · {nodes.length} nodes</span>
         </div>
       </div>

@@ -22,6 +22,9 @@ const EXTRA = [
 
 type Values = { system: string; micro: MicroPrompt[]; [field: string]: unknown };
 
+/** Fields a rule must have (#1467, DIG-31 and DIG-9): blank or only spaces is refused here and by the API (422). */
+export const REQUIRED_FIELDS: ReadonlySet<string> = new Set(["rule_type_description"]);
+
 const isStale = (e: ApiError) =>
   e.statusCode === 412 || (e.statusCode === 409 && e.problem?.code === "VERSION_CONFLICT");
 
@@ -43,6 +46,7 @@ export function RuleDrawer({
   const [form] = Form.useForm<Values>();
   const [stale, setStale] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [tab, setTab] = useState("rule");
   const { result, query } = useOne<MasterEntry, ApiError>({
     resource,
     id: entryId ?? "",
@@ -80,6 +84,17 @@ export function RuleDrawer({
     } catch (e) {
       const err = e as ApiError;
       if (isStale(err)) return setStale(true); // never overwrite someone else's version silently
+      // A 422 names its fields (`payload.<field>`): show each message on that field, never as raw "payload.x: ..." text.
+      const onForm = Object.entries(err.statusCode === 422 ? (err.errors ?? {}) : {})
+        .map(([path, msgs]) => ({
+          name: path.split(".")[1] ?? "",
+          errors: [msgs].flat().map(String),
+        }))
+        .filter((f) => fields.includes(f.name));
+      if (onForm.length) {
+        setTab("rule");
+        return form.setFields(onForm);
+      }
       setError(err);
     }
   };
@@ -92,17 +107,9 @@ export function RuleDrawer({
           name={c.field}
           label={c.header}
           tooltip={c.description}
-          // A rule without its Rule / Type / Description is unusable (DIG-9); spaces do not count.
           rules={
-            c.field === "rule_type_description"
-              ? [
-                  {
-                    validator: (_, value?: string) =>
-                      value && value.trim()
-                        ? Promise.resolve()
-                        : Promise.reject(new Error(`${c.header} is required`)),
-                  },
-                ]
+            REQUIRED_FIELDS.has(c.field)
+              ? [{ required: true, whitespace: true, message: `${c.header} is required` }]
               : undefined
           }
         >
@@ -186,8 +193,15 @@ export function RuleDrawer({
               <Meta>version {entry.version}</Meta>
             </Flex>
           )}
-          <Form form={form} layout="vertical" onFinish={save} requiredMark={false}>
+          <Form
+            form={form}
+            layout="vertical"
+            onFinish={save}
+            onFinishFailed={() => setTab("rule")} // the required fields are on the Rule tab
+          >
             <Tabs
+              activeKey={tab}
+              onChange={setTab}
               items={[
                 { key: "rule", label: "Rule", children: ruleTab },
                 { key: "prompts", label: "Prompts", forceRender: true, children: promptsTab },

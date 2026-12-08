@@ -9,7 +9,7 @@ import { api, dataProvider } from './api/adapter'
 import type { Snapshot, StepId, StepInfo } from './api/types'
 import { useAction, useSnapshot } from './lib/data'
 import { getUi, setUi, useUi } from './lib/store'
-import { activeScreen, aliasOf, goScreen, navigate, usePath } from './lib/route'
+import { activeScreen, aliasOf, goScreen, navigate, useFollowWork, usePath } from './lib/route'
 import { NavRail, TopBar } from './components/shell'
 import { PaneLayout, PaneGrip, paneHeaderProps } from './components/PaneLayout'
 import { AutoChip, Banner, Confirm, Empty, ErrorState, HitlChip, Icon, PanesContext, Skeleton } from './components/ui'
@@ -148,6 +148,8 @@ function WorkbenchBody() {
   }, [screen?.id])
   useTrackerEvidence(snap)
   Step3.useRunHistory(snap)
+  // #1461: when a step's work finishes and the backend moves on, the person watching it is taken to the next step.
+  useFollowWork(!!snap, snap?.work, screen?.id)
   // Pane geometry never changes with the stage (21 Oct 2026, per user): only the person collapses or opens a pane.
   // Internal diagnostics (scan, quarantine, file detail) have no FDE role in this build: old URLs open Upload.
   useEffect(() => { if (screen?.item.internal) navigate(SCREEN_ROUTES['1.1']!.path, { replace: true }) }, [screen])

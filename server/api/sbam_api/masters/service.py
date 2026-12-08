@@ -121,18 +121,26 @@ def _identity(
     if row_label is not None and row_label.strip() != label:
         message = f"row_label must equal the {ID_HEADER[master_type]} ({label})"
         raise _invalid([FieldError(path="row_label", message=message)])
-    if master_type is MasterType.RULES and not str(model.rule_type_description or "").strip():
-        # A rule without its Rule / Type / Description is unusable data (DIG-9).
-        raise _invalid(
-            [
-                FieldError(
-                    path="payload.rule_type_description",
-                    message="Rule / Type / Description is required",
-                )
-            ]
-        )
     identity = row_identity(master_type, label, model)
     return model.model_dump(mode="json", by_alias=True), identity, status_of(model) is not None
+
+
+# Fields an admin must fill when creating an entry or saving a new version (#1467, DIG-31 and
+# DIG-9): blank or whitespace-only is refused. Approve and reject (rules_service) and the workbook
+# import do not pass through here, so a rule saved empty before this check can still be retired.
+REQUIRED: dict[MasterType, tuple[tuple[str, str], ...]] = {
+    MasterType.RULES: (("rule_type_description", "Rule / Type / Description"),),
+}
+
+
+def _required(master_type: MasterType, payload: dict[str, Any]) -> None:
+    missing = [
+        FieldError(path=f"payload.{key}", message=f"{header} is required")
+        for key, header in REQUIRED.get(master_type, ())
+        if not str(payload.get(key) or "").strip()
+    ]
+    if missing:
+        raise _invalid(missing)
 
 
 def _active_project(session: Session, user: CurrentUser, project_id: uuid.UUID) -> Project:
@@ -188,6 +196,7 @@ def create_entry(
     if body.project_id is not None:
         _active_project(session, user, body.project_id)
     payload = body.payload
+    _required(master_type, payload)
     if not str(payload.get(ID_KEY[master_type], "")).strip():  # a blank id: the server assigns it
         model = _validated(master_type, payload)
         payload = with_id(master_type, payload, next_id(repo, master_type, model, {}))
@@ -242,6 +251,7 @@ def new_version(
         )
     if if_match.strip().removeprefix("W/") != etag(entry.row_version):
         raise version_conflict()  # someone saved a version since this one was loaded
+    _required(master_type, body.payload)
     payload, identity, has_status = _identity(master_type, body.payload)
     if identity.stable_id != entry.stable_id:
         raise _invalid(
