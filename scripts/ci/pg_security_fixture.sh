@@ -9,13 +9,14 @@
 #   . DIR/env                                      export the DSNs the suites read
 #
 # The suites pin the exact socket paths below (their guard refuses any other), so the fixture
-# creates them: /tmp/bam-q-9adc59-socket and the inbox link /tmp/bam-inbox-9adc59-socket.
+# creates them: /tmp/bam-q-9adc59-socket and the links /tmp/bam-inbox-9adc59-socket and
+# /tmp/bam-terminal-9adc59-socket.
 #
 # Resource-aware: one container, 1 GiB, 3 CPUs, `fsync=off` (disposable). Never touches another
 # container. Requires only docker.
 set -euo pipefail
 cmd="${1:-}"; dir="${2:-/tmp/bam-pg-security}"
-sock="${PG_SOCKET_DIR:-/tmp/bam-q-9adc59-socket}"; inbox="${PG_INBOX_SOCKET:-/tmp/bam-inbox-9adc59-socket}"
+sock="${PG_SOCKET_DIR:-/tmp/bam-q-9adc59-socket}"; inbox="${PG_INBOX_SOCKET:-/tmp/bam-inbox-9adc59-socket}"; terminal="${PG_TERMINAL_SOCKET:-/tmp/bam-terminal-9adc59-socket}"
 name="${PG_FIXTURE_NAME:-bam-pg-security-fixture}"
 image="postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea"
 marker="owned-9adc59"   # the literal the suites check; it is a guard, not a secret
@@ -27,7 +28,7 @@ teardown() {
   if [ -d "$sock" ] && [ -n "$(ls -A "$sock" 2>/dev/null)" ]; then
     docker run --rm --entrypoint sh -v "$sock:/s" "$image" -c 'rm -rf /s/.s.PGSQL.* /s/* 2>/dev/null' || true
   fi
-  rm -rf "$dir" "$inbox"  # the socket directory itself may belong to the container user: keep it
+  rm -rf "$dir" "$inbox" "$terminal"  # the socket directory itself may belong to the container user: keep it
 }
 case "$cmd" in
 up)
@@ -45,9 +46,11 @@ up)
   psql_() { docker exec "$name" psql -v ON_ERROR_STOP=1 -q -U harness_owner "$@"; }
   psql_ -d labcontrol -c "ALTER DATABASE labcontrol SET bam.fixed_login_fixture='$marker'" \
     -c "CREATE ROLE sbam_app NOLOGIN NOSUPERUSER NOBYPASSRLS" \
-    -c "CREATE DATABASE central_auth_bootstrap" -c "CREATE DATABASE inbox_control"
-  psql_ -d postgres -c "ALTER DATABASE inbox_control SET bam.inbox_fixture='$marker'"
-  ln -sfn "$sock" "$inbox"
+    -c "CREATE DATABASE central_auth_bootstrap" -c "CREATE DATABASE inbox_control" \
+    -c "CREATE DATABASE terminal_control"
+  psql_ -d postgres -c "ALTER DATABASE inbox_control SET bam.inbox_fixture='$marker'" \
+    -c "ALTER DATABASE terminal_control SET bam.terminal_fixture='$marker'"
+  ln -sfn "$sock" "$inbox"; ln -sfn "$sock" "$terminal"
   s="$sock"
   cat >"$dir/env" <<ENV
 export BAM_FIXED_LOGIN_TEST_DSN="postgresql://harness_owner@/labcontrol?host=$s"
@@ -56,6 +59,7 @@ export CENTRAL_AUTH_TEST_URL="postgresql+psycopg://harness_owner@/central_auth_b
 export CENTRAL_AUTH_DISPOSABLE_ACK=owned-synthetic
 export IDENTITY_PERSISTENCE_TEST_URL="\$CENTRAL_AUTH_TEST_URL"
 export BAM_INBOX_TEST_DSN="postgresql://harness_owner@/inbox_control?host=$inbox"
+export BAM_TERMINAL_TEST_DSN="postgresql://harness_owner@/terminal_control?host=$terminal"
 ENV
   echo "fixture up: . $dir/env" ;;
 down)

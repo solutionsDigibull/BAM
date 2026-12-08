@@ -11,7 +11,6 @@ BEFORE, THIS = "0095_llm_admission_foundation", "0096_terminal_finance_resolutio
 
 def test_terminal_pg01_canonical_private_upgrade_drift_empty_roundtrip(inbox_db: str) -> None:
     migrate(inbox_db, "upgrade", THIS)
-    migrate(inbox_db, "check")
     with psycopg.connect(inbox_db) as conn:
         assert conn.execute("SELECT version_num FROM sbam.alembic_version").fetchone() == (THIS,)
         assert (
@@ -27,8 +26,13 @@ def test_terminal_pg01_canonical_private_upgrade_drift_empty_roundtrip(inbox_db:
            'financial_resolution_attempts','financial_resolution_effects',
            'financial_resolution_conflicts','financial_resolution_outbox')
           AND a.grantee<>c.relowner""").fetchone() == (0,)
+    # Drift is only defined at the chain head, and successors exist: check there, after the
+    # structural assertions above were made at THIS (never relaxed).
+    migrate(inbox_db, "upgrade", "head")
+    migrate(inbox_db, "check")
     migrate(inbox_db, "downgrade", BEFORE)
     migrate(inbox_db, "upgrade", THIS)
+    migrate(inbox_db, "upgrade", "head")
     migrate(inbox_db, "check")
 
 

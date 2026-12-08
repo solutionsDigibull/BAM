@@ -270,13 +270,52 @@ def revoke_statements(
     ]
 
 
+# The only bam_guard routines a runtime login may execute besides its reviewed grants: the barrier's
+# binding lookup, and the read-only membership predicate the pool manager calls as the login after
+# connecting (`principal_sessions`). Both are SECURITY DEFINER with a fixed search_path.
+REVIEWED_GUARD_HELPERS = frozenset(
+    {"bam_guard.tenant_binding()", "bam_guard.runtime_membership_ok(oid,text)"}
+)
+
+# A runtime login may be a member of the shared per-purpose runtime group
+# (`tenancy/runtime_groups`): an inert NOLOGIN role with no attributes. Any OTHER membership is
+# still refused. The groups are
+# the grant vehicle for the logins' reviewed exposure, so every raw-path sweep below includes them,
+# and the audit evaluates EFFECTIVE privileges (inheritance included): nothing can hide in a group.
+_REVIEWED_GROUP = (
+    "(left(g.rolname,7)='bam_rt_' AND NOT g.rolcanlogin AND NOT g.rolsuper "
+    "AND NOT g.rolbypassrls AND NOT g.rolcreaterole AND NOT g.rolcreatedb "
+    "AND NOT g.rolreplication)"
+)
+
+
+def _reviewed_groups(conn: Connection, logins: tuple[str, ...]) -> tuple[str, ...]:
+    """The reviewed runtime groups these logins belong to (empty when none)."""
+    if not logins:
+        return ()
+    query = (  # constants only: _REVIEWED_GROUP is a module literal, the names are bound parameters
+        "SELECT DISTINCT g.rolname FROM pg_catalog.pg_auth_members m "  # noqa: S608
+        "JOIN pg_catalog.pg_roles u ON u.oid=m.member "
+        "JOIN pg_catalog.pg_roles g ON g.oid=m.roleid "
+        "WHERE u.rolname=ANY(%s) AND " + _REVIEWED_GROUP + " ORDER BY 1"
+    )
+    rows = conn.exec_driver_sql(
+        query,
+        (list(logins),),
+    ).scalars()
+    return tuple(rows)
+
+
 def _roles_ok(conn: Connection, names: set[str], *, login: bool | None) -> dict[str, int]:
     found: dict[str, int] = {}
     for name in sorted(names):
         row = conn.exec_driver_sql(
-            "SELECT r.oid,r.rolcanlogin,(r.rolsuper OR r.rolbypassrls OR r.rolcreaterole "
+            "SELECT r.oid,r.rolcanlogin,(r.rolsuper OR r.rolbypassrls OR r.rolcreaterole "  # noqa: S608
             "OR r.rolcreatedb OR r.rolreplication),"
-            "EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member=r.oid),"
+            "EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members m "
+            "JOIN pg_catalog.pg_roles g ON g.oid=m.roleid WHERE m.member=r.oid AND NOT "
+            + _REVIEWED_GROUP
+            + "),"
             "EXISTS(SELECT 1 FROM pg_catalog.pg_database d WHERE d.datdba=r.oid) OR "
             "EXISTS(SELECT 1 FROM pg_catalog.pg_class c WHERE c.relowner=r.oid) OR "
             "EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.proowner=r.oid) OR "
@@ -640,7 +679,7 @@ def _violations(conn: Connection, plan: PrivilegePlan, grants: dict[str, set[str
             "WHERE n.nspname IN (%s,'bam_guard')",
             (SCHEMA,),
         ):
-            if ident == "bam_guard.tenant_binding()" or oid in reviewed:
+            if ident in REVIEWED_GUARD_HELPERS or oid in reviewed:
                 continue
             if conn.exec_driver_sql(
                 "SELECT pg_catalog.has_function_privilege(%s,%s::oid,'EXECUTE')", (role, oid)
@@ -780,7 +819,8 @@ def _apply(
         )
     # Revokes first so a stale broad grant cannot survive beside a new narrow one.
     revoke: list[str] = []
-    sweep_roles = tuple(dict.fromkeys([*plan.revoke_roles, *sorted(grant_roles)]))
+    logins = tuple(dict.fromkeys([*plan.revoke_roles, *sorted(grant_roles)]))
+    sweep_roles = tuple(dict.fromkeys([*logins, *_reviewed_groups(conn, logins)]))
     for name in plan.relations:
         columns = tuple(
             conn.exec_driver_sql(
