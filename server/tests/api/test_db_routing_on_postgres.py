@@ -6,6 +6,7 @@ access, and an app whose session factory has NO legacy engine (`RoutingMode.ON`)
 """
 
 import os
+import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -22,9 +23,8 @@ from sbam_api.core.auth import Auth, TokenVerifier
 from sbam_api.db.migrate import config as alembic_config
 from sbam_api.db.routing import RoutedSessions, RoutingMode
 from sbam_api.db.session import make_engine
-from sbam_api.identity.repositories.session_leases import SessionEnforcer
 from sbam_api.identity.service import SqlUserDirectory
-from sbam_api.identity.session_gate import SqlSessionGate
+from sbam_api.identity.session_gate import CentralSessionGate
 from sbam_api.main import create_app
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.tenancy.connection_budget import PrincipalConnectionBudget
@@ -34,6 +34,7 @@ from sbam_api.tenancy.principal_security_sql import install_registry
 from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpose
 from sbam_api.tenancy.provisioning import (
     install_barriers,
+    install_central_authority,
     provision_principal,
     revoke_legacy_runtime,
 )
@@ -83,6 +84,20 @@ class World:
         url = make_url(self.dsn).set(database=database or self.database)
         return psycopg.connect(url.render_as_string(hide_password=False), autocommit=True)
 
+    def age(self, **delta: float) -> None:
+        """Move every central session lease backward (the central authority uses the DB clock, so
+        simulated elapsed time is modelled by ageing the lease rows, not an injectable clock)."""
+        secs = timedelta(**delta).total_seconds()
+        with self.root() as r:
+            r.execute(
+                "UPDATE sbam.customer_session_leases SET "
+                "initial_auth_at=initial_auth_at - make_interval(secs=>%s),"
+                "last_interactive_at=last_interactive_at - make_interval(secs=>%s),"
+                "observed_at=observed_at - make_interval(secs=>%s),"
+                "created_at=created_at - make_interval(secs=>%s)",
+                (secs, secs, secs, secs),
+            )
+
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
@@ -129,6 +144,15 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
                 ),
                 {"a": TENANT_A, "b": TENANT_B, "c": TENANT_C},
             )
+            # the central authority admits on the tenant's own membership row; seed the admins
+            for admin, tenant in ((ADMIN_A, TENANT_A), (ADMIN_B, TENANT_B)):
+                conn.execute(
+                    text(
+                        "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version)"
+                        " VALUES(:i,:t,:s,'{sbam-admin}','ACTIVE',1)"
+                    ),
+                    {"i": admin, "t": tenant, "s": str(admin)},
+                )
             install_barriers(conn)
             revoke_legacy_runtime(conn)
             for tenant in (TENANT_A, TENANT_B):
@@ -182,6 +206,27 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             connect=connect,
             terminator=PgBackendTerminator(maintenance),
         )
+        # install the central authority functions (owned by bam_auth_owner) and grant EXECUTE to the
+        # shared runtime groups; register the realm issuer (an operator action) so first-sight
+        # principal registration is possible.
+        with admin_engine.begin() as conn:
+            install_central_authority(conn)
+            aud = uuid.uuid4()
+            conn.execute(
+                text(
+                    "INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,correlation_id)"
+                    " VALUES(:a,'op','ISSUER_REGISTERED','issuer','t')"
+                ),
+                {"a": aud},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO sbam.identity_issuers(issuer_id,issuer_uri,config_version,"
+                    "client_policy_ref,lifecycle,audit_id,created_at,updated_at,row_version)"
+                    " VALUES(gen_random_uuid(),:u,1,'p','ACTIVE',:a,now(),now(),1)"
+                ),
+                {"u": ISSUER, "a": aud},
+            )
         sessions = RoutedSessions(manager, mode=RoutingMode.ON)
         realm = Realm()
         audit = Audit()
@@ -195,19 +240,17 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         app = create_app(make_settings(Path(tmp)), ALL_OK, auth)
         app.state.sessions = sessions
         client = TestClient(app, raise_server_exceptions=False)
-        clock = Clock()
-        enforcer = SessionEnforcer(ISSUER, clock=clock)
-        app.state.session_enforcer = enforcer
+        clock = Clock()  # only used to stamp token auth_time; the authority uses the DB clock
         gated_auth = Auth(
             TokenVerifier(ISSUER, AUDIENCE, FakeJwks(realm)),
             audit=audit,
             directory=SqlUserDirectory(lambda: sessions, audit),
             memberships=SqlMemberships(lambda: sessions),
-            sessions=SqlSessionGate(lambda: sessions, enforcer),
+            sessions=CentralSessionGate(lambda: sessions, ISSUER),
         )
         gated_app = create_app(make_settings(Path(tmp), write_guard="on"), ALL_OK, gated_auth)
         gated_app.state.sessions = sessions
-        gated_app.state.session_enforcer = enforcer
+        gated_app.state.session_authority = gated_auth.sessions
         gated = TestClient(gated_app, raise_server_exceptions=False)
         yield World(maintenance, name, client, realm, manager, bindings, budget, gated, clock)
     finally:
@@ -374,14 +417,17 @@ def test_on08_sessions_are_enforced_on_the_server_through_the_tenant_principal(
     """Idle expiry (admin 10 min) with real PostgreSQL leases written by the COMMAND principal."""
     token = _sid_token(world, ADMIN_A, "sess-idle")
     assert _gated(world, "GET", "/admin/projects", token).status_code == 200  # enrolled
-    world.clock.offset += timedelta(minutes=6)
+    world.age(minutes=6)
     assert _gated(world, "GET", "/admin/projects", token).status_code == 200  # poll: no extension
-    world.clock.offset += timedelta(minutes=5)  # 11 min since enrollment, 5 since the poll
+    world.age(minutes=5)  # 11 min since enrollment, 5 since the poll
     res = _gated(world, "GET", "/admin/projects", token)
     assert res.status_code == 401 and res.headers["x-session-state"] == "expired"
     with world.root() as root:
         assert root.execute(
-            "SELECT revoked_reason FROM sbam.user_sessions WHERE keycloak_sid='sess-idle'"
+            "SELECT l.terminal_reason FROM sbam.customer_session_leases l "
+            "JOIN sbam.customer_session_admissions a "
+            "ON a.tenant_id=l.tenant_id AND a.id=l.admission_id "
+            "WHERE a.keycloak_sid='sess-idle'"
         ).fetchone() == ("idle_expired",)
 
 
@@ -390,10 +436,10 @@ def test_on09_human_command_extends_and_logout_all_revokes_every_device(world: W
     two = _sid_token(world, ADMIN_A, "dev-2")
     assert _gated(world, "GET", "/admin/projects", one).status_code == 200
     assert _gated(world, "GET", "/admin/projects", two).status_code == 200
-    world.clock.offset += timedelta(minutes=9)
+    world.age(minutes=9)
     made = _gated(world, "POST", "/admin/projects", one, json={"name": "Active"})
     assert made.status_code == 201  # a human command moved the idle horizon of dev-1 only
-    world.clock.offset += timedelta(minutes=3)
+    world.age(minutes=3)
     assert _gated(world, "GET", "/admin/projects", one).status_code == 200
     assert _gated(world, "GET", "/admin/projects", two).status_code == 401  # idle since 12 min
     three = _sid_token(world, ADMIN_A, "dev-3")
@@ -401,6 +447,9 @@ def test_on09_human_command_extends_and_logout_all_revokes_every_device(world: W
     assert _gated(world, "POST", "/auth/logout-all", one).status_code == 204
     for token in (one, three):
         assert _gated(world, "GET", "/admin/projects", token).status_code == 401
+    # logout-everywhere advanced the central authentication horizon: a token authenticated BEFORE it,
+    # even with a brand-new sid, is a stale authentication and is refused (the central equivalent of
+    # the retired user_sessions `sessions_valid_after`). This is the on09 security guarantee.
     stale = world.realm.token(
         ADMIN_A,
         tenant_id=[str(TENANT_A)],
@@ -410,7 +459,8 @@ def test_on09_human_command_extends_and_logout_all_revokes_every_device(world: W
         **ADMIN,
     )
     assert _gated(world, "GET", "/admin/projects", stale).status_code == 401  # pre-horizon login
-    world.clock.offset += timedelta(seconds=2)
+    # a genuinely fresh authentication (real time elapsed past the horizon's second) signs in
+    time.sleep(1.1)
     fresh = _sid_token(world, ADMIN_A, "dev-5")
     assert _gated(world, "GET", "/admin/projects", fresh).status_code == 200
 
@@ -421,7 +471,7 @@ def test_on10_explicit_continue_extends_and_reports_server_expiry_without_extend
     token = _sid_token(world, ADMIN_A, "cont-1")
     state = _gated(world, "GET", "/auth/session", token)
     assert state.status_code == 200 and state.json()["enforced"] is True
-    world.clock.offset += timedelta(minutes=8)
+    world.age(minutes=8)
     before = _gated(world, "GET", "/auth/session", token).json()["idle_expires_at"]
     again = _gated(world, "GET", "/auth/session", token).json()["idle_expires_at"]
     assert before == again  # reading the session state never extends it
@@ -437,10 +487,12 @@ def test_on11_writes_run_under_the_ordered_guard_and_a_revoked_session_cannot_wr
     assert made.status_code == 201, made.text
     out = _gated(world, "POST", "/auth/logout-all", _sid_token(world, ADMIN_A, "wg-2"))
     assert out.status_code == 204
-    with world.root() as root:  # the revocation reached the lease rows
+    with world.root() as root:  # logout-all bumped the epoch; both admissions are now behind it
         assert root.execute(
-            "SELECT count(*) FROM sbam.user_sessions WHERE keycloak_sid IN ('wg-1','wg-2') "
-            "AND revoked_at IS NOT NULL"
+            "SELECT count(*) FROM sbam.customer_session_admissions a "
+            "JOIN sbam.global_principals g USING (principal_id) "
+            "WHERE a.keycloak_sid IN ('wg-1','wg-2') "
+            "AND a.principal_security_epoch < g.principal_security_epoch"
         ).fetchone() == (2,)
     denied = _gated(world, "POST", "/admin/projects", token, json={"name": "After"})
     assert denied.status_code == 401
