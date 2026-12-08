@@ -47,11 +47,15 @@ export async function keycloakSignIn(formData: FormData) {
     redirect(`/login-${portal}?${back.toString()}`);
   }
   const hint = loginHint(raw);
+  // The login card is an explicit sign-in, so Keycloak always asks for the credentials (OIDC prompt=login, #1471,
+  // DIG-16/DIG-17): a Keycloak SSO session that a failed sign-out left alive never signs the browser back in with
+  // only a username, as whoever was signed in before. The hint pre-fills the typed username. The portal switch
+  // below stays silent: it re-authorises a user who is already signed in.
   // Keycloak down: Auth.js redirects to pages.error (the login card) with error=Configuration.
   await signIn(
     providerId(portal),
     { redirectTo: callback ?? (portal === "admin" ? "/" : landing("fde", [])) },
-    hint ? { login_hint: hint } : undefined,
+    hint ? { login_hint: hint, prompt: "login" } : { prompt: "login" },
   );
 }
 
