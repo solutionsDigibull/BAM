@@ -85,6 +85,9 @@ test("sess_03 logout-everywhere ends the account's OTHER browser session at the 
   expect(await call(second, "GET", "/me")).toBe(401);
   await second.reload();
   await second.waitForURL(/\/login(\?|$)/, { timeout: 30_000 });
+  // `auth_time` has whole-second resolution, so a sign-in within the SAME second as the horizon is
+  // refused (the safe choice). A person cannot sign in again that fast; automation must wait.
+  await first.waitForTimeout(1500);
   // and the account can sign in again afterwards: a fresh sign-in always re-authenticates, so its
   // authentication time is newer than the logout-everywhere horizon (which only ends OLDER sessions)
   const again = await (await browser.newContext()).newPage();

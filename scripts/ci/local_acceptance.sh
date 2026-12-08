@@ -8,6 +8,8 @@ set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; cd "$root"
 log="${1:-/tmp/bam-acceptance}"; mkdir -p "$log"; : >"$log/summary.txt"
 export UV_NO_SYNC=1
+# The shared local virtualenv's editable install may point at ANOTHER worktree: import this checkout.
+export PYTHONPATH="$root/server/api:$root/server/contracts:$root/server/workers:$root/server/tests:$root/server/tests/unit:$root/server/tests/security"
 commit="$(git rev-parse HEAD)"; echo "commit $commit" >>"$log/summary.txt"
 stage() { # name, command...
   local name="$1"; shift; local t0=$SECONDS
