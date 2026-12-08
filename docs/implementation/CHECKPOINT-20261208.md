@@ -10,6 +10,16 @@
 > platform-operator sessions enforced and the strict xfail resolved — fence suite 77 pass (obj #10).
 > Config3 WIP preserved at `1f4fdde4`. Milestones: `4fcaf725`, `1aaa2622`, `ce2d6c03`. Head `0104`.
 >
+> **MANDATORY PG GATE IS CURRENTLY RED.** Cause: the inherited WIP cutover removed `SessionEnforcer`
+> /`UserSession` but did not migrate `tests/api/test_db_routing_on_postgres.py` (routing-ON suite),
+> which still imports `SessionEnforcer` and queries the dropped `sbam.user_sessions`. Each milestone
+> above is green on its own suites; the gate as a whole fails. Completing it surfaces a REAL review
+> decision: `on09` requires logout-everywhere to block a token whose `auth_time` predates the logout
+> (interim `sessions_valid_after` horizon); the central epoch model would admit a new sid with an
+> older `auth_time`. That auth_time-horizon semantic is an ADR/contract decision + independent
+> review, NOT a silent test edit. Resume step 0 = decide it, then do the mechanical migration (see
+> register IMPL-CA resume list). Do not ship a rushed migration or self-approve the semantic.
+>
 > **Still open (resume in this order):** (#2) trusted proof ingress wired to real routes; (#4)
 > same-transaction receipt composition wired; (#6) BFF lease bootstrap; (#7) joined-command adapter
 > wired to ACTUAL runtime callers — **0/398 writers are `joined`** (adapter+ingress exist with PG
