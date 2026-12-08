@@ -27,6 +27,7 @@ import {
   type MasterSlug,
 } from "./masters-api";
 import "./masters.css";
+import { toolFactorySplit } from "./tool-factory";
 
 /** The master types behind each tree item, for its row count and its ⓘ field guide. */
 const TYPES: Record<MasterSlug, MasterType[]> = {
@@ -87,6 +88,11 @@ export function MastersNav({
           (n, t) => (totals[t] === undefined ? n : (n ?? 0) + (totals[t] ?? 0)),
           undefined,
         );
+  // Tool Factory holds two masters (#1470, DIG-32): its count is both, and its title says how it splits.
+  const countTitle = (slug: MasterSlug, n: number) =>
+    slug === "tools" && totals.TOOLING !== undefined && totals.AGENTS !== undefined
+      ? toolFactorySplit(totals.TOOLING, totals.AGENTS)
+      : `${n} rows`;
   const infos = (slug: MasterSlug) =>
     layout?.types.filter((t) => TYPES[slug].includes(t.master_type)) ?? [];
   const readme = (layout?.readme.rows ?? []) as (string | null)[][];
@@ -104,7 +110,7 @@ export function MastersNav({
         >
           <span className="mt-label">{MASTERS[slug]}</span>
           {n !== undefined && (
-            <small className="mt-count" title={`${n} rows`}>
+            <small className="mt-count" title={countTitle(slug, n)}>
               {n}
             </small>
           )}
