@@ -363,3 +363,187 @@ def test_ca_pg12_the_central_triggers_still_refuse_tampering_by_a_session_owner(
             "UPDATE sbam.global_principals SET principal_security_epoch=principal_security_epoch+5"
         )
     assert e.value.sqlstate == "SBSEC"
+
+
+def test_ca_pg13_retiring_a_binding_kills_old_sessions_even_after_reactivation(w: World) -> None:
+    assert w.admit("a_cmd", SUB_A, UA, "sid-old")[0] == "ALLOW"
+    with w.as_("a_cmd") as c:
+        assert c.execute(
+            "SELECT bam_auth.retire_binding_v1(%s,%s)", (SUB_A, "deactivated")
+        ).fetchone() == (1,)
+        assert c.execute(
+            "SELECT bam_auth.retire_binding_v1(%s,%s)", ("nobody", "x")
+        ).fetchone() == (0,)
+        c.commit()
+    assert w.admit("a_cmd", SUB_A, UA, "sid-old") == ("DENY", "binding_changed")  # reactivated user
+    assert w.admit("a_cmd", SUB_A, UA, "sid-new") == ("ALLOW", None)  # a new sign-in works
+    with w.as_("b_cmd") as c:  # another tenant cannot retire this tenant's binding
+        assert c.execute("SELECT bam_auth.retire_binding_v1(%s,%s)", (SUB_A, "x")).fetchone() == (
+            0,
+        )
+        c.commit()
+    assert w.admit("a_cmd", SUB_A, UA, "sid-new") == ("ALLOW", None)
+
+
+# --- operator authority (platform, no tenant) through the dedicated restricted LOGINs ----------
+
+
+OP, OPS = "bam_op_t", "bam_ops_t"
+
+
+@pytest.fixture
+def op(w: World):  # type: ignore[no-untyped-def]
+    from sbam_api.tenancy.provisioning import install_operator_authority, install_platform_interface
+
+    engine = create_engine(
+        w.db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+    )
+    for role in ("bam_platform_owner", OP, OPS, "bam_pj_t"):
+        with psycopg.connect(DSN or "", autocommit=True) as root:
+            assert not root.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone()
+    try:
+        with engine.begin() as conn:
+            install_platform_interface(conn, job_login="bam_pj_t", password="j")
+            install_operator_authority(
+                conn, operator_login=OP, password="o", session_login=OPS, session_password="s"
+            )
+        yield w
+    finally:
+        engine.dispose()
+        with psycopg.connect(w.db, autocommit=True) as c:
+            for role in ("bam_platform_owner", OP, OPS, "bam_pj_t"):
+                c.execute(f'DROP OWNED BY "{role}" CASCADE')
+        with psycopg.connect(DSN or "", autocommit=True) as root:
+            for role in ("bam_platform_owner", OP, OPS, "bam_pj_t"):
+                root.execute(f'DROP ROLE IF EXISTS "{role}"')
+
+
+def as_login(w: World, login: str) -> Any:
+    base: dict[str, Any] = dict(psycopg.conninfo.conninfo_to_dict(w.db))
+    base.update(user=login)
+    return psycopg.connect(autocommit=True, **base)
+
+
+OADMIT = "SELECT * FROM bam_platform.operator_admit_v1(%s,%s,%s,%s::timestamptz,%s,%s,%s)"
+
+
+def test_ca_op01_operator_sessions_need_a_grant_and_are_enforced(op: World) -> None:
+    root_issuer = "https://kc.example/realms/other"
+    with as_login(op, OP) as c:
+        c.execute(
+            "SELECT bam_platform.operator_register_issuer_v1(%s,'policy','tester')", (root_issuer,)
+        )
+        p1 = c.execute(
+            "SELECT bam_platform.operator_grant_v1(%s,'op-sub-1','tester')", (root_issuer,)
+        ).fetchone()
+        assert p1 is not None
+    now = datetime.now(UTC) - timedelta(seconds=5)
+    with as_login(op, OPS) as s:
+        # a realm role alone is not enough: an unknown subject has no grant
+        assert s.execute(
+            OADMIT, (root_issuer, "stranger", "sid-x", now, 300, 14400, True)
+        ).fetchone()[:2] == ("DENY", "no_current_grant")
+        assert (
+            s.execute(OADMIT, (root_issuer, "op-sub-1", "sid-1", now, 300, 14400, True)).fetchone()[
+                0
+            ]
+            == "ALLOW"
+        )
+        assert (
+            s.execute(
+                OADMIT, (root_issuer, "op-sub-1", "sid-1", now, 300, 14400, False)
+            ).fetchone()[0]
+            == "ALLOW"
+        )
+        assert s.execute(
+            "SELECT bam_platform.operator_revoke_session_v1(%s,%s)", (root_issuer, "sid-1")
+        ).fetchone() == (True,)
+        assert s.execute(
+            OADMIT, (root_issuer, "op-sub-1", "sid-1", now, 300, 14400, True)
+        ).fetchone()[:2] == ("DENY", "admission_revoked")
+        with pytest.raises(
+            psycopg.errors.InsufficientPrivilege
+        ):  # the session login cannot grant or reset
+            s.execute("SELECT bam_platform.operator_grant_v1(%s,'x','y')", (root_issuer,))
+    with w_root(op) as r:
+        r.execute(
+            "UPDATE sbam.operator_sessions SET last_interactive_at=now()-interval '10 minutes',initial_auth_at=now()-interval '11 minutes',created_at=now()-interval '11 minutes'"
+        )
+
+
+def w_root(w: World) -> Any:
+    return psycopg.connect(w.db, autocommit=True)
+
+
+def test_ca_op02_cross_principal_disable_and_reset_kill_every_session_with_a_two_person_rule(
+    op: World,
+) -> None:
+    # a customer session of tenant A exists
+    assert op.admit("a_cmd", SUB_A, UA, "cust-1")[0] == "ALLOW"
+    with as_login(op, OP) as c:
+        target = c.execute(
+            "SELECT bam_platform.operator_principal_v1(%s,%s)", (ISSUER, SUB_A)
+        ).fetchone()[0]
+        assert target is not None
+        op1 = c.execute(
+            "SELECT bam_platform.operator_grant_v1(%s,'root-1','tester')", (ISSUER,)
+        ).fetchone()[0]
+        op2 = c.execute(
+            "SELECT bam_platform.operator_grant_v1(%s,'root-2','tester')", (ISSUER,)
+        ).fetchone()[0]
+        # a non-operator actor is refused; so is an operator resetting THEMSELVES
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            c.execute(
+                "SELECT bam_platform.operator_reset_credentials_v1(%s,%s,'PASSWORD','k0','r')",
+                (op1, target),
+            )
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            c.execute(
+                "SELECT bam_platform.operator_reset_credentials_v1(%s,%s,'MFA','k1','r')",
+                (op1, op1),
+            )
+        assert c.execute(
+            "SELECT bam_platform.operator_reset_credentials_v1(%s,%s,'BOTH','k2','lost phone')",
+            (target, op1),
+        ).fetchone() == (2,)
+        assert c.execute(
+            "SELECT bam_platform.operator_reset_credentials_v1(%s,%s,'BOTH','k2','lost phone')",
+            (target, op1),
+        ).fetchone() == (
+            2,
+        )  # idempotent
+        assert c.execute(
+            "SELECT bam_platform.operator_reset_credentials_v1(%s,%s,'MFA','k3','break-glass')",
+            (op1, op2),
+        ).fetchone() == (
+            2,
+        )  # a DIFFERENT operator may
+    assert (
+        op.admit("a_cmd", SUB_A, UA, "cust-1")[0] == "DENY"
+    )  # the target's session in tenant A is dead
+    assert op.admit("a_cmd", SUB_A, UA, "cust-2") == ("ALLOW", None)  # and it can sign in again
+    with as_login(op, OP) as c:
+        assert c.execute(
+            "SELECT bam_platform.operator_disable_principal_v1(%s,%s,'d1','offboarded')",
+            (target, op2),
+        ).fetchone() == (4,)
+    assert op.admit("a_cmd", SUB_A, UA, "cust-2")[0] == "DENY"
+    assert (
+        op.admit("a_cmd", SUB_A, UA, "cust-3")[0] == "DENY"
+    )  # a disabled account cannot sign in at all
+    with w_root(op) as r:
+        ops = r.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action IN ('CREDENTIAL_RESET_AUTHORIZED','PRINCIPAL_DISABLED')"
+        ).fetchone()
+        assert ops == (3,)
+
+
+def test_ca_op03_no_tenant_login_can_reach_an_operator_routine(op: World) -> None:
+    for who in ("a_cmd", "a_read"):
+        with op.as_(who, autocommit=True) as c:
+            for sql in (
+                "SELECT bam_platform.operator_principal_v1('x','y')",
+                "SELECT bam_platform.operator_grant_v1('x','y','z')",
+            ):
+                with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                    c.execute(sql)

@@ -24,6 +24,9 @@ Functions
                        for in-flight writers and is linearised strictly before or after them.
 - `revoke_session_v1`  logout: revokes the IdP-session family (global); ownership proven by an admission
                        of THIS tenant for that sid.
+- `retire_binding_v1`  a deactivation/role change in THIS tenant bumps the user's binding revision, so
+                       every admission captured under the old revision is dead even if the user is
+                       later reactivated (a reactivated account signs in again, new session).
 - `revoke_all_v1`      logout everywhere: bumps the principal's security epoch (every admission of every
                        tenant captured under the old epoch is dead), ownership proven the same way.
 
@@ -44,6 +47,7 @@ SIGNATURES = (
     "bam_auth.hold_lease_v1(text,text,text,uuid)",
     "bam_auth.revoke_session_v1(text,text)",
     "bam_auth.revoke_all_v1(text,text,text)",
+    "bam_auth.retire_binding_v1(text,text)",
 )
 _INTERNAL = ("bam_auth.caller_tenant_v1()",)
 AUTHORITY_TABLES = (
@@ -358,6 +362,30 @@ BEGIN
    'COMMITTED',encode(sha256(convert_to('epoch:'||epoch::text,'UTF8')),'hex'),
    nowts+make_interval(days=>30),aud,nowts,nowts,1);
  RETURN epoch;
+END $$;
+"""
+
+ROUTINES_SQL += r"""
+CREATE FUNCTION bam_auth.retire_binding_v1(p_subject text, p_reason text)
+RETURNS integer LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid; nowts timestamptz; b sbam.tenant_principal_bindings%ROWTYPE; aud uuid;
+BEGIN
+ IF p_subject IS NULL OR length(p_subject) NOT BETWEEN 1 AND 255
+  OR p_reason IS NULL OR length(p_reason) NOT BETWEEN 1 AND 64 THEN
+  RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT';
+ END IF;
+ t := bam_auth.caller_tenant_v1(); nowts := clock_timestamp();
+ SELECT g.* INTO b FROM sbam.tenant_principal_bindings g
+  JOIN sbam.users u ON u.tenant_id=g.tenant_id AND u.id=g.user_id
+  WHERE g.tenant_id=t AND u.keycloak_sub=p_subject FOR UPDATE OF g;
+ IF NOT FOUND THEN RETURN 0; END IF;  -- never signed in: no session to retire
+ aud := gen_random_uuid();
+ INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,correlation_id,after,at)
+  VALUES(aud,t,'system','TENANT_BINDING_RETIRED','user',b.user_id::text,'central-authority',
+         jsonb_build_object('reason',p_reason),nowts);
+ UPDATE sbam.tenant_principal_bindings SET binding_revision=binding_revision+1,audit_id=aud,
+  updated_at=nowts,row_version=row_version+1 WHERE tenant_id=t AND user_id=b.user_id;
+ RETURN 1;
 END $$;
 """
 

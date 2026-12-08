@@ -55,7 +55,7 @@ HARD_DELETE = frozenset(
 TENANT_AUTHORITY = frozenset(
     "users project_members invitations email_outbox account_approvals "
     "identity_provisioning_operations "
-    "tenant_principal_bindings user_sessions customer_security_epochs customer_session_admissions "
+    "tenant_principal_bindings customer_security_epochs customer_session_admissions "
     "customer_session_challenges customer_session_leases customer_session_operations".split()
 )
 # Read-only for tenant principals: the tenant's own row; changes are platform operations.

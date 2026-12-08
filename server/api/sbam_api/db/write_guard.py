@@ -26,10 +26,11 @@ import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sbam_contracts.api import ErrorCode
 from sqlalchemy import Connection, event, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from sbam_api.core.conventions import ApiError
@@ -46,6 +47,7 @@ class WriteAuthority:
     roles: frozenset[str]
     sid: str | None = None
     issuer: str | None = None  # None: session enforcement is off (no lease to hold)
+    subject: str | None = None  # the verified Keycloak subject (the central authority's key)
     project_id: uuid.UUID | None = None
     other_users: tuple[uuid.UUID, ...] = ()
     # Rows this writer will itself UPDATE/DELETE: taken FOR NO KEY UPDATE from the start (a SHARE
@@ -87,9 +89,19 @@ def acquire(session: Session, authority: WriteAuthority) -> None:
 
 
 def _acquire(session: Session, authority: WriteAuthority) -> None:
+    from sbam_api.identity.repositories import central_authority as central
+
     conn = session.connection()
-    now = authority.clock()
     t, u = authority.tenant_id, authority.user_id
+    if authority.issuer is not None and authority.subject is not None:
+        # R0/R1: issuer, principal, session family, FOR SHARE to COMMIT (central authority).
+        _central(
+            conn,
+            central.hold_central,
+            issuer=authority.issuer,
+            subject=authority.subject,
+            sid=authority.sid or "",
+        )
 
     def mode(kind: str) -> str:
         return "FOR NO KEY UPDATE" if kind in authority.exclusive else "FOR SHARE"
@@ -146,23 +158,17 @@ def _acquire(session: Session, authority: WriteAuthority) -> None:
         ).first()
         if member is None:
             raise _forbidden("The project assignment was removed.")
-    if authority.issuer is not None:  # R5: the session lease, last
-        row = conn.execute(
-            text(
-                "SELECT revoked_at,authenticated_at,last_activity_at,idle_seconds,"
-                "absolute_seconds FROM sbam.user_sessions WHERE tenant_id=:t AND issuer=:i "
-                "AND keycloak_sid=:s FOR SHARE"
-            ),
-            {"t": t, "i": authority.issuer, "s": authority.sid},
-        ).one_or_none()
-        if row is None or row[0] is not None:
-            raise _expired()
-        # Judge the lease by the clock read AFTER its (possibly long) lock wait returned.
-        now = authority.clock()
-        if now >= _aware(row[2]) + timedelta(seconds=row[3]) or now >= _aware(row[1]) + timedelta(
-            seconds=row[4]
-        ):
-            raise _expired()
+    if (
+        authority.issuer is not None and authority.subject is not None
+    ):  # R5: binding/admission/lease
+        _central(
+            conn,
+            central.hold_lease,
+            issuer=authority.issuer,
+            subject=authority.subject,
+            sid=authority.sid or "",
+            user_id=u,
+        )
     authority.acquired, authority.acquired_at = True, authority.clock()
     authority.held_exclusive = authority.exclusive
 
@@ -173,25 +179,32 @@ def recheck_before_commit(session: Session) -> None:
     authority = session.info.get(INFO_KEY)
     if not isinstance(authority, WriteAuthority) or not authority.acquired:
         return
-    if authority.issuer is None:
+    if authority.issuer is None or authority.subject is None:
         return
-    row = (
-        session.connection()
-        .execute(
-            text(
-                "SELECT last_activity_at,idle_seconds,authenticated_at,absolute_seconds "
-                "FROM sbam.user_sessions WHERE tenant_id=:t AND issuer=:i AND keycloak_sid=:s"
-            ),
-            {"t": authority.tenant_id, "i": authority.issuer, "s": authority.sid},
-        )
-        .one_or_none()
+    from sbam_api.identity.repositories import central_authority as central
+
+    # Late expiry: the lease is re-judged by the database under the locks already held, with the
+    # clock read after the statement returns; an expired or revoked session rolls back.
+    _central(
+        session.connection(),
+        central.hold_lease,
+        issuer=authority.issuer,
+        subject=authority.subject,
+        sid=authority.sid or "",
+        user_id=authority.user_id,
     )
-    now = authority.clock()  # read AFTER the SELECT returned, never before it
-    if row is None or (
-        now >= _aware(row[0]) + timedelta(seconds=row[1])
-        or now >= _aware(row[2]) + timedelta(seconds=row[3])
-    ):
-        raise _expired()  # the commit is refused; the transaction ends rolled back
+
+
+def _central(conn: Connection, call: Callable[..., None], **kw: object) -> None:
+    from sbam_api.identity.repositories import central_authority as central
+
+    """Run one central-authority hold on the writing connection; SBAUT = expired session (401)."""
+    try:
+        call(conn, **kw)
+    except DBAPIError as exc:
+        if central.refused(exc):
+            raise _expired() from None
+        raise
 
 
 _DML = re.compile(

@@ -1,69 +1,95 @@
-"""The request-path adapter of `SessionEnforcer` (M6): one admission per authenticated request."""
+# ruff: noqa: E501
+"""The request-path adapter of the central authority (M6): one admission per authenticated request.
+
+Replaces the interim `user_sessions` enforcer. Admission is a security-only transaction on the
+caller's own tenant principal (`bam_auth.admit_session_v1`); it commits an ALLOW and a DENY alike so a
+terminal state persists. It is NOT a capability for the handler: every write re-holds the authority
+in its OWN transaction (`db/write_guard.py` -> `hold_central_v1`/`hold_lease_v1`), so a revocation
+that commits between admission and the write is refused, and one that arrives during the write waits.
+"""
 
 from collections.abc import Callable
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from fastapi import Request
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.request_session import auth_scoped
-from sbam_api.identity.repositories.session_leases import SessionEnforcer, SessionState, classify
+from sbam_api.identity.repositories import central_authority as authority
+from sbam_api.identity.repositories.session_leases import (
+    classify,
+    limits_for,
+    session_expired,
+)
+from sbam_api.identity.session_policy import Activity, strictest
 
 CONTINUE_PATH = "/auth/session/continue"
 BACKGROUND_HEADER = "x-bam-background"
 
 
-class SqlSessionGate:
-    def __init__(
-        self,
-        sessions: Callable[[], sessionmaker[Session]],
-        enforcer: SessionEnforcer,
-    ) -> None:
-        self.sessions, self.enforcer = sessions, enforcer
+@dataclass(frozen=True)
+class SessionState:
+    """What the session endpoints report (server clock)."""
 
-    def admit(self, user: CurrentUser, request: Request) -> SessionState | None:
+    expires_at: datetime
+    idle_expires_at: datetime
+    step_up_fresh: bool = False
+
+
+class CentralSessionGate:
+    def __init__(self, sessions: Callable[[], sessionmaker[Session]], issuer: str) -> None:
+        self.sessions, self.issuer = sessions, issuer
+
+    def admit(self, user: CurrentUser, request: Request) -> SessionState:
         if user.tenant_id is None:
-            return None  # platform operators use the separate restricted channel (not tenant data)
+            raise session_expired("no tenant session")
+        if not user.session_id:
+            raise session_expired("token carries no session identifier")
+        if user.auth_time is None or user.auth_time <= 0:
+            raise session_expired("token carries no authentication time")
         activity = classify(
             request.method,
             explicit_continue=request.method == "POST" and request.url.path.endswith(CONTINUE_PATH),
             background=request.headers.get(BACKGROUND_HEADER) == "1",
         )
+        limits = strictest(limits_for(user.roles))
         with auth_scoped(self.sessions()) as session:
-            return self.enforcer.admit(
+            result = authority.admit(
                 session,
-                tenant_id=user.tenant_id,
+                issuer=self.issuer,
                 subject=user.keycloak_sub,
                 sid=user.session_id,
-                client_id=user.client_id,
-                roles=user.roles,
-                auth_time=user.auth_time,
-                issued_at=None,
-                activity=activity,
+                client=user.client_id or "unknown",
+                user_id=user.user_id,
+                auth_time=datetime.fromtimestamp(user.auth_time, UTC),
+                idle_seconds=int(limits.idle.total_seconds()),
+                absolute_seconds=int(limits.absolute.total_seconds()),
+                human=activity in (Activity.HUMAN_COMMAND, Activity.EXPLICIT_CONTINUE),
             )
+            session.commit()  # an ALLOW's activity and a DENY's terminal state both persist
+        if result.outcome != "ALLOW" or result.expires_at is None or result.idle_expires_at is None:
+            raise session_expired(result.reason or "no current authority")
+        return SessionState(result.expires_at, result.idle_expires_at)
 
     def revoke_current(self, user: CurrentUser) -> None:
         if user.tenant_id is None or not user.session_id:
             return
         with auth_scoped(self.sessions()) as session:
-            self.enforcer.revoke_session(
-                session, tenant_id=user.tenant_id, sid=user.session_id, reason="logout"
-            )
+            authority.revoke_session(session, issuer=self.issuer, sid=user.session_id)
             session.commit()
 
     def revoke_all(self, user: CurrentUser) -> int:
-        if user.tenant_id is None:
+        if user.tenant_id is None or not user.session_id:
             return 0
         with auth_scoped(self.sessions()) as session:
-            count = self.enforcer.revoke_subject(
-                session, tenant_id=user.tenant_id, subject=user.keycloak_sub, reason="logout_all"
+            epoch = authority.revoke_all(
+                session, issuer=self.issuer, subject=user.keycloak_sub, sid=user.session_id
             )
             session.commit()
-            return count
+            return epoch
 
-
-def clock_now() -> datetime:  # pragma: no cover - indirection for tests
-    from datetime import UTC
-
-    return datetime.now(UTC)
+    def retire_binding(self, session: Session, *, subject: str, reason: str) -> int:
+        """In the CALLER's business transaction (a deactivation/role change commits both or neither)."""
+        return authority.retire_binding(session, subject=subject, reason=reason)

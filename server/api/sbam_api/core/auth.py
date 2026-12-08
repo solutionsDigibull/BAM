@@ -522,14 +522,15 @@ def current_user(request: Request) -> CurrentUser:
                 **{**user.__dict__, "roles": effective_roles(user.roles, state.granted_roles)}
             )
     if user.tenant_id is not None and request.method not in {"GET", "HEAD", "OPTIONS"}:
-        enforcer = getattr(request.app.state, "session_enforcer", None)
+        gate = auth.sessions
         arm_request_guard(
             WriteAuthority(
                 tenant_id=user.tenant_id,
                 user_id=user.user_id,
                 roles=user.roles,
                 sid=user.session_id,
-                issuer=enforcer.issuer if enforcer is not None else None,
+                issuer=getattr(gate, "issuer", None),
+                subject=user.keycloak_sub,
             )
         )
     return user

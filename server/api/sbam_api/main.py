@@ -56,10 +56,9 @@ from sbam_api.core.workspace import NoWorkspaces, WorkspaceDirectory, WorkspaceS
 from sbam_api.db.platform_access import PlatformWorkspaces
 from sbam_api.db.session import app_sessions
 from sbam_api.identity.keycloak_admin import KeycloakOrgs, KeycloakUsers
-from sbam_api.identity.repositories.session_leases import SessionEnforcer
 from sbam_api.identity.revocation import SqlSessionRevocations
 from sbam_api.identity.service import SqlUserDirectory
-from sbam_api.identity.session_gate import SqlSessionGate
+from sbam_api.identity.session_gate import CentralSessionGate
 from sbam_api.identity.workspace_directory import PlatformWorkspaceDirectory, SqlWorkspaceDirectory
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.registry.preflight import prerequisite_checks
@@ -119,15 +118,17 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     enforcing = settings.session_enforcement == "on" or (
         settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
     )
-    enforcer = SessionEnforcer(str(settings.keycloak_issuer)) if enforcing else None
-    app.state.session_enforcer = enforcer
-    gate: SessionGate = (
-        SqlSessionGate(lambda: app_sessions(app.state), enforcer) if enforcer else NoSessionGate()
+    central = (
+        CentralSessionGate(lambda: app_sessions(app.state), str(settings.keycloak_issuer))
+        if enforcing
+        else None
     )
+    app.state.session_authority = central
+    gate: SessionGate = central if central is not None else NoSessionGate()
     # With session leases the legacy sid denylist (a platform table) is not consulted: leases carry
     # revocation per tenant and fixed-LOGIN tenant principals have no access to the denylist.
     revocations: SessionRevocations = (
-        NoRevocations() if enforcer else SqlSessionRevocations(lambda: app_sessions(app.state))
+        NoRevocations() if central else SqlSessionRevocations(lambda: app_sessions(app.state))
     )
     workspaces: WorkspaceDirectory
     if settings.workspace_config is not None:

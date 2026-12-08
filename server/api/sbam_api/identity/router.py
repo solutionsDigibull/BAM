@@ -96,7 +96,7 @@ def patch_user(
     if_match: Annotated[str | None, Header()] = None,
 ) -> TenantUser:
     auth = _auth(request)
-    enforcer = getattr(request.app.state, "session_enforcer", None)
+    central = getattr(request.app.state, "session_authority", None)
     row = service.update_user(
         session,
         auth.users,
@@ -105,7 +105,15 @@ def patch_user(
         body,
         if_match,
         invalidate=auth.state_cache.invalidate,
-        revoke_sessions=enforcer.revoke_subject if enforcer else None,
+        revoke_sessions=(
+            (
+                lambda s, tenant_id, subject, reason: central.retire_binding(
+                    s, subject=subject, reason=reason
+                )
+            )
+            if central
+            else None
+        ),
         memberships=auth.workspaces.memberships,
     )
     return tenant_user(row, response)

@@ -209,6 +209,46 @@ def install_central_authority(connection: Connection) -> None:
             _grant_authority_entry_points(connection, sql.Identifier(group))
 
 
+def install_operator_authority(
+    connection: Connection,
+    *,
+    operator_login: str,
+    password: str,
+    session_login: str | None = None,
+    session_password: str | None = None,
+) -> None:
+    """Maintenance install of the operator authority (`db/platform_authority_sql.py`), after
+    `install_platform_interface`. `operator_login` may run every operator routine (the operations
+    host tool). `session_login` (optional, separate) may only admit/revoke operator SESSIONS, which
+    is what the API needs; it can neither grant nor reset anything."""
+    from sbam_api.db.platform_authority_sql import (
+        ADMIT_ONLY,
+        operator_ddl,
+        operator_grants,
+    )
+
+    for login, pw in ((operator_login, password), (session_login, session_password)):
+        if login is None:
+            continue
+        if pw is None:
+            raise ValueError("a password is required for each operator login")
+        connection.exec_driver_sql(
+            sql.SQL(
+                "CREATE ROLE {} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
+                "NOBYPASSRLS CONNECTION LIMIT 4 PASSWORD {}"
+            )
+            .format(sql.Identifier(login), sql.Literal(pw))
+            .as_string()
+        )
+    for statement in operator_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for statement in operator_grants(operator_login):
+        connection.exec_driver_sql(statement)
+    if session_login is not None:
+        for statement in operator_grants(session_login, ADMIT_ONLY):
+            connection.exec_driver_sql(statement)
+
+
 def install_platform_interface(
     connection: Connection,
     *,

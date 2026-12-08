@@ -1,0 +1,100 @@
+# ruff: noqa: E501
+"""Python port of the central authority SQL core (`db/auth_write_sql.py`): the ONLY way the API touches
+authority state. Every call is one statement on the caller's own tenant principal; the database
+derives the tenant from the login, so nothing here can name another tenant."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+
+from sbam_api.db.auth_write_sql import SQLSTATE
+
+
+@dataclass(frozen=True)
+class Admission:
+    outcome: str  # "ALLOW" | "DENY"
+    reason: str | None
+    expires_at: datetime | None
+    idle_expires_at: datetime | None
+
+
+def refused(exc: DBAPIError) -> bool:
+    """True when the database refused with the authority diagnostic (SBAUT)."""
+    return getattr(exc.orig, "sqlstate", None) == SQLSTATE
+
+
+def admit(
+    session: Any,
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    client: str,
+    user_id: object,
+    auth_time: datetime,
+    idle_seconds: int,
+    absolute_seconds: int,
+    human: bool,
+) -> Admission:
+    row = session.execute(
+        text(
+            "SELECT outcome,reason,expires_at,idle_expires_at FROM bam_auth.admit_session_v1("
+            ":i,:s,:sid,:c,:u,:a,:idle,:abs,:h)"
+        ),
+        {
+            "i": issuer,
+            "s": subject,
+            "sid": sid,
+            "c": client,
+            "u": user_id,
+            "a": auth_time,
+            "idle": idle_seconds,
+            "abs": absolute_seconds,
+            "h": human,
+        },
+    ).one()
+    return Admission(row[0], row[1], row[2], row[3])
+
+
+def revoke_session(session: Any, *, issuer: str, sid: str) -> bool:
+    return bool(
+        session.execute(
+            text("SELECT bam_auth.revoke_session_v1(:i,:sid)"), {"i": issuer, "sid": sid}
+        ).scalar_one()
+    )
+
+
+def revoke_all(session: Any, *, issuer: str, subject: str, sid: str) -> int:
+    return int(
+        session.execute(
+            text("SELECT bam_auth.revoke_all_v1(:i,:s,:sid)"),
+            {"i": issuer, "s": subject, "sid": sid},
+        ).scalar_one()
+    )
+
+
+def retire_binding(session: Any, *, subject: str, reason: str) -> int:
+    return int(
+        session.execute(
+            text("SELECT bam_auth.retire_binding_v1(:s,:r)"), {"s": subject, "r": reason[:64]}
+        ).scalar_one()
+    )
+
+
+def hold_central(session: Any, *, issuer: str, subject: str, sid: str) -> None:
+    session.execute(
+        text("SELECT bam_auth.hold_central_v1(:i,:s,:sid)"),
+        {"i": issuer, "s": subject, "sid": sid},
+    )
+
+
+def hold_lease(session: Any, *, issuer: str, subject: str, sid: str, user_id: object) -> None:
+    session.execute(
+        text("SELECT bam_auth.hold_lease_v1(:i,:s,:sid,:u)"),
+        {"i": issuer, "s": subject, "sid": sid, "u": user_id},
+    )

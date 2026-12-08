@@ -204,7 +204,6 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     _p("account_approvals", _S),
     _p("identity_provisioning_operations", _S),
     _p("users", _S),
-    _p("user_sessions", _S),  # M6 server-authoritative session leases (tenant-scoped)
     _p("project_members", _S, project=_PRJ, actor="user_id"),
     _p("tenants", _S, tenant="id"),
     _p("rate_windows", _S, tenant=None),
@@ -246,6 +245,8 @@ _AUTH_0085: tuple[RelationPolicy, ...] = (
     _p("global_session_families", _SA, tenant=None),
     _p("identity_issuers", _SA, tenant=None),
     _p("principal_identities", _SA, tenant=None),
+    _p("operator_grants", _SA, tenant=None),
+    _p("operator_sessions", _SA, tenant=None),
 )
 PROPOSED_AUTH_0085: dict[str, RelationPolicy] = {e.table: e for e in _AUTH_0085}
 # Lookup table for classification: current live tables plus the proposed auth authority set.
