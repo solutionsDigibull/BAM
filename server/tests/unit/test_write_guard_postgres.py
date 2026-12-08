@@ -8,19 +8,30 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import psycopg
+import psycopg.conninfo
 import pytest
 from sbam_api.core.conventions import ApiError
 from sbam_api.db.session import make_engine
 from sbam_api.db.write_guard import WriteAuthority, acquire, install, recheck_before_commit
+from sbam_api.tenancy.principal_security_sql import install_registry
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+from sbam_api.tenancy.provisioning import (
+    install_barriers,
+    install_central_authority,
+    provision_principal,
+)
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
-from test_project_tenant_root_postgres import PA, UA, A, migrate
+from test_project_tenant_root_postgres import DSN, PA, UA, A, migrate
 
 pytest_plugins = ("test_project_tenant_root_postgres",)
 UB2 = uuid.uuid4()
 ISSUER, SID = "https://kc.example/realms/sbam", "sid-g"
 NOW = datetime.now(UTC)
+# M6 central-authority admission created by this session (the guard holds R0/R1 + R5 through it).
+ADMIT = "SELECT * FROM bam_auth.admit_session_v1(%s,%s,%s,%s,%s,%s::timestamptz,%s,%s,%s)"
 
 
 class Clock:
@@ -31,26 +42,116 @@ class Clock:
         return datetime.now(UTC) + self.offset
 
 
-@pytest.fixture
-def pg(db: str) -> Iterator[tuple[str, sessionmaker[Session], Clock]]:
-    migrate(db, "upgrade", "head")
-    with psycopg.connect(db) as conn:
-        conn.execute("UPDATE sbam.users SET portal_roles='{sbam-admin}' WHERE id=%s", (UA,))
+def _admit(cmd_dsn: str, subject: str, sid: str, *, auth_age: int = 5) -> None:
+    """Register a central session (family + binding + admission + lease) for this subject/sid,
+    acting as the tenant COMMAND login."""
+    with psycopg.connect(cmd_dsn) as c:
+        row = c.execute(
+            ADMIT,
+            (
+                ISSUER,
+                subject,
+                sid,
+                "sbam-admin",
+                UA if subject == str(UA) else UB2,
+                datetime.now(UTC) - timedelta(seconds=auth_age),
+                600,
+                28800,
+                True,
+            ),
+        ).fetchone()
+        c.commit()
+        assert row is not None and row[0] == "ALLOW", row
+
+
+def _revoke(cmd_dsn: str, sid: str = SID) -> "psycopg.Connection[tuple[object, ...]]":
+    """Open a COMMAND-login connection and revoke the session's family WITHOUT committing (so it
+    holds the family row lock exactly like a concurrent logout in flight)."""
+    conn = psycopg.connect(cmd_dsn)
+    conn.execute("SELECT bam_auth.revoke_session_v1(%s,%s)", (ISSUER, sid))
+    return conn
+
+
+def _arm_idle(dsn: str, seconds: float, sid: str = SID) -> None:
+    """Set a session's idle limit short and reset its lease clock to now, so a later sleep crosses
+    the idle horizon (the central authority judges idle/absolute by clock_timestamp(), not a Python
+    clock). The lease is not held when this runs."""
+    # keep initial_auth_at <= created_at (the admit time); only move last_interactive_at/observed_at
+    # to now and shorten the idle window, so the idle horizon is now + `seconds`.
+    with psycopg.connect(dsn) as conn:
         conn.execute(
-            "INSERT INTO sbam.user_sessions(id,tenant_id,issuer,subject,keycloak_sid,role,"
-            "authenticated_at,last_activity_at,idle_seconds,absolute_seconds,row_version,client_id)"
-            "VALUES(%s,%s,%s,%s,%s,'sbam-admin',now(),now(),600,28800,1,'sbam-admin')",
-            (uuid.uuid4(), A, ISSUER, str(UA), SID),
+            "UPDATE sbam.customer_session_leases l SET idle_seconds=%s,"
+            "last_interactive_at=now(),observed_at=now() "
+            "FROM sbam.customer_session_admissions a "
+            "WHERE a.tenant_id=l.tenant_id AND a.id=l.admission_id AND a.keycloak_sid=%s",
+            (seconds, sid),
         )
-    engine = make_engine(db, poolclass=NullPool)
+
+
+@pytest.fixture
+def pg(db: str) -> Iterator[tuple[str, str, sessionmaker[Session], Clock]]:
+    migrate(db, "upgrade", "head")
+    dbname = str(psycopg.conninfo.conninfo_to_dict(db)["dbname"])
+    with psycopg.connect(db) as conn:
+        conn.execute(
+            "UPDATE sbam.users SET portal_roles='{sbam-admin}',keycloak_sub=id::text WHERE id=%s",
+            (UA,),
+        )
+        aud = uuid.uuid4()
+        conn.execute(
+            "INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,correlation_id) "
+            "VALUES(%s,'op','ISSUER_REGISTERED','issuer','t')",
+            (aud,),
+        )
+        conn.execute(
+            "INSERT INTO sbam.identity_issuers(issuer_id,issuer_uri,config_version,client_policy_ref,"
+            "lifecycle,audit_id,created_at,updated_at,row_version) "
+            "VALUES(gen_random_uuid(),%s,1,'p','ACTIVE',%s,now(),now(),1)",
+            (ISSUER, aud),
+        )
+    with psycopg.connect(DSN or "", autocommit=True) as root:
+        for role in ("bam_auth_owner", "bam_guard_owner"):  # clear any leftover from a failed run
+            root.execute(f'DROP ROLE IF EXISTS "{role}"')
+        root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
+    setup = make_engine(db, poolclass=NullPool)
+    with setup.begin() as c:
+        install_registry(c)
+        install_barriers(c)
+        install_central_authority(c)
+        binding, _ = provision_principal(
+            c,
+            tenant_id=A,
+            purpose=PrincipalPurpose.COMMAND,
+            generation=1,
+            database=dbname,
+            valid_until=datetime.now(UTC) + timedelta(hours=2),
+            operation_id=uuid.uuid4(),
+        )
+    setup.dispose()
+    cmd_dsn = make_cmd_dsn(db, binding.login)
+    _admit(cmd_dsn, str(UA), SID)
+    engine = make_engine(cmd_dsn, poolclass=NullPool)
     try:
-        yield db, sessionmaker(engine, expire_on_commit=False), Clock()
+        yield db, cmd_dsn, sessionmaker(engine, expire_on_commit=False), Clock()
     finally:
         engine.dispose()
+        with psycopg.connect(db, autocommit=True) as c:
+            for role in (binding.login, "bam_auth_owner", "bam_guard_owner"):
+                c.execute(f'DROP OWNED BY "{role}" CASCADE')
+        with psycopg.connect(DSN or "", autocommit=True) as root:
+            for role in (binding.login, "bam_auth_owner", "bam_guard_owner"):
+                root.execute(f'DROP ROLE IF EXISTS "{role}"')
+
+
+def make_cmd_dsn(db: str, login: str) -> str:
+    """The same DSN as `db` but authenticating as `login` (owned-socket trust; no password)."""
+    return make_url(db).set(username=login).render_as_string(hide_password=False)
 
 
 def authority(clock: Clock, **kw: object) -> WriteAuthority:
-    return WriteAuthority(A, UA, frozenset({"sbam-admin"}), SID, ISSUER, clock=clock, **kw)  # type: ignore[arg-type]
+    return WriteAuthority(
+        A, UA, frozenset({"sbam-admin"}), SID, ISSUER, subject=str(UA), clock=clock, **kw
+    )  # type: ignore[arg-type]
 
 
 def _wait_blocked(thread: threading.Thread) -> None:
@@ -59,9 +160,8 @@ def _wait_blocked(thread: threading.Thread) -> None:
 
 
 def test_guard_pg01_revoke_first_blocks_the_write_until_commit_then_denies_it(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, sessions, clock = pg
-    revoker = psycopg.connect(dsn)  # a revoke in flight holds the lease row lock
-    revoker.execute("UPDATE sbam.user_sessions SET revoked_at=now() WHERE keycloak_sid=%s", (SID,))
+    dsn, cmd_dsn, sessions, clock = pg
+    revoker = _revoke(cmd_dsn)  # a logout in flight holds the family row lock, uncommitted
     out: dict[str, object] = {}
 
     def write() -> None:
@@ -82,16 +182,14 @@ def test_guard_pg01_revoke_first_blocks_the_write_until_commit_then_denies_it(pg
 
 
 def test_guard_pg02_business_first_holds_authority_until_commit_and_revoke_waits(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
     writer = sessions()
     acquire(writer, authority(clock))  # the business transaction owns the authority guards
     done = threading.Event()
 
     def revoke() -> None:
-        with psycopg.connect(dsn) as conn:
-            conn.execute(
-                "UPDATE sbam.user_sessions SET revoked_at=now() WHERE keycloak_sid=%s", (SID,)
-            )
+        with psycopg.connect(cmd_dsn) as conn:
+            conn.execute("SELECT bam_auth.revoke_session_v1(%s,%s)", (ISSUER, SID))
         done.set()
 
     thread = threading.Thread(target=revoke)
@@ -109,7 +207,7 @@ def test_guard_pg02_business_first_holds_authority_until_commit_and_revoke_waits
 
 @pytest.mark.parametrize("change", ["role", "deactivate", "membership", "tenant"])
 def test_guard_pg03_concurrent_grant_changes_are_linearized_and_then_enforced(pg, change) -> None:  # type: ignore[no-untyped-def]
-    dsn, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
     with psycopg.connect(dsn) as conn:
         conn.execute(
             "INSERT INTO sbam.project_members(id,tenant_id,project_id,user_id,role,row_version)"
@@ -117,7 +215,9 @@ def test_guard_pg03_concurrent_grant_changes_are_linearized_and_then_enforced(pg
             (uuid.uuid4(), A, PA, UA),
         )
         conn.execute("UPDATE sbam.users SET portal_roles='{sbam-fde}' WHERE id=%s", (UA,))
-    fde = WriteAuthority(A, UA, frozenset({"sbam-fde"}), SID, ISSUER, project_id=PA, clock=clock)
+    fde = WriteAuthority(
+        A, UA, frozenset({"sbam-fde"}), SID, ISSUER, subject=str(UA), project_id=PA, clock=clock
+    )
     statements = {
         "role": ("UPDATE sbam.users SET portal_roles='{}' WHERE id=%s", UA),
         "deactivate": ("UPDATE sbam.users SET status='DEACTIVATED' WHERE id=%s", UA),
@@ -143,14 +243,17 @@ def test_guard_pg03_concurrent_grant_changes_are_linearized_and_then_enforced(pg
     with sessions() as session, pytest.raises(ApiError) as caught:
         acquire(
             session,
-            WriteAuthority(A, UA, frozenset({"sbam-fde"}), SID, ISSUER, project_id=PA, clock=clock),
+            WriteAuthority(
+                A, UA, frozenset({"sbam-fde"}), SID, ISSUER, subject=str(UA),
+                project_id=PA, clock=clock,
+            ),
         )
     assert caught.value.status in {401, 403}
     holder.close()
 
 
 def test_guard_pg04_tenant_then_project_order_has_no_inversion_deadlock(pg) -> None:  # type: ignore[no-untyped-def]
-    _, sessions, clock = pg
+    _, cmd_dsn, sessions, clock = pg
     errors: list[str] = []
 
     def run(project_first_writer: bool) -> None:
@@ -187,11 +290,12 @@ def test_guard_pg04_tenant_then_project_order_has_no_inversion_deadlock(pg) -> N
 
 
 def test_guard_pg05_late_expiry_refuses_the_commit_and_nothing_persists(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
     session = sessions()
+    _arm_idle(dsn, 2)  # idle horizon 2s from now (not held yet)
     install(session, lambda: authority(clock), lambda: True)
-    session.execute(text("UPDATE sbam.projects SET name='late' WHERE id=:p"), {"p": PA})
-    clock.offset = timedelta(minutes=11)  # the admin idle limit passes while locks are held
+    session.execute(text("UPDATE sbam.projects SET name='late' WHERE id=:p"), {"p": PA})  # acquire
+    time.sleep(2.5)  # the admin idle limit passes while the locks are held
     with pytest.raises(ApiError) as caught:
         session.commit()
     assert caught.value.status == 401
@@ -204,7 +308,7 @@ def test_guard_pg05_late_expiry_refuses_the_commit_and_nothing_persists(pg) -> N
 
 
 def test_guard_pg06_savepoint_rollback_keeps_the_outer_guards_held(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
     session = sessions()
     install(session, lambda: authority(clock), lambda: True)
     session.execute(text("UPDATE sbam.projects SET name='outer' WHERE id=:p"), {"p": PA})
@@ -214,10 +318,8 @@ def test_guard_pg06_savepoint_rollback_keeps_the_outer_guards_held(pg) -> None: 
     blocked = threading.Event()
 
     def revoke() -> None:
-        with psycopg.connect(dsn) as conn:
-            conn.execute(
-                "UPDATE sbam.user_sessions SET revoked_at=now() WHERE keycloak_sid=%s", (SID,)
-            )
+        with psycopg.connect(cmd_dsn) as conn:
+            conn.execute("SELECT bam_auth.revoke_session_v1(%s,%s)", (ISSUER, SID))
         blocked.set()
 
     thread = threading.Thread(target=revoke)
@@ -235,7 +337,7 @@ def test_guard_pg06_savepoint_rollback_keeps_the_outer_guards_held(pg) -> None: 
 
 
 def test_guard_pg07_armed_session_without_authority_cannot_write_and_unarmed_can(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, sessions, _ = pg
+    dsn, cmd_dsn, sessions, _ = pg
     unarmed = sessions()
     install(unarmed, lambda: None, lambda: False)
     unarmed.execute(text("UPDATE sbam.projects SET name='auth-phase' WHERE id=:p"), {"p": PA})
@@ -255,9 +357,12 @@ def test_guard_pg07_armed_session_without_authority_cannot_write_and_unarmed_can
 
 def test_guard_pg08_unknown_commit_replay_is_idempotent_by_key(pg) -> None:  # type: ignore[no-untyped-def]
     """A retry after an unconfirmed commit must not duplicate the effect: the unique key decides."""
-    dsn, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
     with psycopg.connect(dsn) as conn:
         conn.execute("CREATE TABLE sbam.replay_probe(k text PRIMARY KEY, n int)")
+        conn.execute(
+            f'GRANT INSERT, SELECT ON sbam.replay_probe TO "{make_url(cmd_dsn).username}"'
+        )
     for _ in range(2):  # first attempt "commits but the ack is lost"; the retry replays it
         session = sessions()
         install(session, lambda: authority(clock), lambda: True)
@@ -302,7 +407,7 @@ def test_guard_pg10_reads_and_comment_text_are_not_writes(statement: str) -> Non
 
 
 def test_guard_pg11_comment_led_write_on_an_armed_session_is_refused(pg) -> None:  # type: ignore[no-untyped-def]
-    _, sessions, _ = pg
+    _, cmd_dsn, sessions, _ = pg
     armed = sessions()
     install(armed, lambda: None, lambda: True)
     with pytest.raises(ApiError):
@@ -315,7 +420,7 @@ def test_guard_pg11_comment_led_write_on_an_armed_session_is_refused(pg) -> None
 def test_guard_pg12_installed_hook_composes_with_acquire_without_recursion(pg) -> None:  # type: ignore[no-untyped-def]
     """A write that DECLARES tenant intent through the installed hook (acquire issues its own
     FOR NO KEY UPDATE on tenants) completes, takes the declared mode and holds it to commit."""
-    dsn, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
     session = sessions()
     install(session, lambda: authority(clock), lambda: True)
     session.execute(text("UPDATE sbam.tenants SET updated_at=now() WHERE id=:t"), {"t": A})
@@ -337,7 +442,7 @@ def test_guard_pg12_installed_hook_composes_with_acquire_without_recursion(pg) -
 
 
 def test_guard_pg13_mutual_actors_editing_each_other_do_not_deadlock(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
     with psycopg.connect(dsn) as conn:
         conn.execute(
             "UPDATE sbam.users SET portal_roles='{sbam-admin}',status='ACTIVE' WHERE id=%s", (UA,)
@@ -347,13 +452,8 @@ def test_guard_pg13_mutual_actors_editing_each_other_do_not_deadlock(pg) -> None
             "VALUES(%s,%s,%s,'{sbam-admin}','ACTIVE',1)",
             (UB2, A, str(UB2)),
         )
-        for who, sid in ((UA, "ma"), (UB2, "mb")):
-            conn.execute(
-                "INSERT INTO sbam.user_sessions(id,tenant_id,issuer,subject,keycloak_sid,role,"
-                "authenticated_at,last_activity_at,idle_seconds,absolute_seconds,row_version)"
-                "VALUES(%s,%s,%s,%s,%s,'sbam-admin',now(),now(),600,28800,1)",
-                (uuid.uuid4(), A, ISSUER, str(who), sid),
-            )
+    _admit(cmd_dsn, str(UA), "ma")
+    _admit(cmd_dsn, str(UB2), "mb")
     barrier, errors = threading.Barrier(2), []
 
     def edit(actor: uuid.UUID, target: uuid.UUID, sid: str) -> None:
@@ -365,6 +465,7 @@ def test_guard_pg13_mutual_actors_editing_each_other_do_not_deadlock(pg) -> None
                     frozenset({"sbam-admin"}),
                     sid,
                     ISSUER,
+                    subject=str(actor),
                     clock=clock,
                     other_users=(target,),
                     exclusive=frozenset({"users"}),
@@ -389,7 +490,7 @@ def test_guard_pg13_mutual_actors_editing_each_other_do_not_deadlock(pg) -> None
 
 
 def test_guard_pg14_archived_project_and_inactive_users_refused_under_lock(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
     with psycopg.connect(dsn) as conn:
         conn.execute("UPDATE sbam.projects SET status='ARCHIVED' WHERE id=%s", (PA,))
     with sessions() as session, pytest.raises(ApiError) as caught:
@@ -407,40 +508,43 @@ def test_guard_pg14_archived_project_and_inactive_users_refused_under_lock(pg) -
 
 
 def test_guard_pg15_expiry_during_the_lease_lock_wait_is_judged_after_the_wait(pg) -> None:  # type: ignore[no-untyped-def]
-    from sqlalchemy import event
+    dsn, cmd_dsn, sessions, clock = pg
+    _arm_idle(dsn, 2)  # idle horizon 2s from now
+    holder = psycopg.connect(dsn)  # the schema owner holds the lease row; the writer must wait at R5
+    holder.execute(
+        "SELECT 1 FROM sbam.customer_session_leases l "
+        "JOIN sbam.customer_session_admissions a "
+        "ON a.tenant_id=l.tenant_id AND a.id=l.admission_id "
+        "WHERE a.keycloak_sid=%s FOR UPDATE OF l",
+        (SID,),
+    )
+    out: dict[str, object] = {}
 
-    _, sessions, clock = pg
-    session = sessions()
-    conn = session.connection()
+    def write() -> None:
+        with sessions() as session:
+            try:
+                acquire(session, authority(clock))
+                out["r"] = "allowed"
+            except ApiError as error:
+                out["r"] = error.status
 
-    @event.listens_for(conn, "after_cursor_execute")
-    def _slow_lease(c, cur, statement, *rest):  # type: ignore[no-untyped-def]
-        if "FROM sbam.user_sessions" in statement:
-            clock.offset = timedelta(
-                minutes=11
-            )  # the wait on the lease row outlasts the idle limit
-
-    with pytest.raises(ApiError) as caught:
-        acquire(session, authority(clock))
-    assert caught.value.status == 401
-    session.rollback()
-    session.close()
+    thread = threading.Thread(target=write)
+    thread.start()
+    _wait_blocked(thread)  # waiting at R5 on the held lease row
+    time.sleep(2.5)  # the idle limit passes during the wait; judged after it, by clock_timestamp()
+    holder.commit()  # release the lease row
+    thread.join(5)
+    assert out["r"] == 401
+    holder.close()
 
 
 def test_guard_pg16_expiry_during_the_final_recheck_query_is_judged_after_it(pg) -> None:  # type: ignore[no-untyped-def]
-    from sqlalchemy import event
-
-    _, sessions, clock = pg
+    dsn, cmd_dsn, sessions, clock = pg
+    _arm_idle(dsn, 2)  # idle horizon 2s from now
     session = sessions()
     install(session, lambda: authority(clock), lambda: True)
-    session.execute(text("UPDATE sbam.projects SET name='slow' WHERE id=:p"), {"p": PA})
-    conn = session.connection()
-
-    @event.listens_for(conn, "after_cursor_execute")
-    def _slow_recheck(c, cur, statement, *rest):  # type: ignore[no-untyped-def]
-        if statement.lstrip().startswith("SELECT last_activity_at"):
-            clock.offset = timedelta(minutes=11)  # the recheck query itself outlasts the limit
-
+    session.execute(text("UPDATE sbam.projects SET name='slow' WHERE id=:p"), {"p": PA})  # acquire
+    time.sleep(2.5)  # the idle limit passes before the commit-time recheck judges it
     with pytest.raises(ApiError) as caught:
         session.commit()
     assert caught.value.status == 401
