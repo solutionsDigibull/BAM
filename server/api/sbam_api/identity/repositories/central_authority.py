@@ -78,6 +78,47 @@ def revoke_all(session: Any, *, issuer: str, subject: str, sid: str) -> int:
     )
 
 
+def operator_admit(
+    session: Any,
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    auth_time: datetime,
+    idle_seconds: int,
+    absolute_seconds: int,
+    human: bool,
+) -> Admission:
+    """Platform-operator session admission (`bam_platform.operator_admit_v1`). Operators have no
+    tenant; this runs on the platform channel, not a tenant-routed login. Enforces the active grant,
+    principal epoch, family generation and idle/absolute expiry exactly like a tenant admission."""
+    row = session.execute(
+        text(
+            "SELECT outcome,reason,expires_at,idle_expires_at FROM bam_platform.operator_admit_v1("
+            ":i,:s,:sid,:a,:idle,:abs,:h)"
+        ),
+        {
+            "i": issuer,
+            "s": subject,
+            "sid": sid,
+            "a": auth_time,
+            "idle": idle_seconds,
+            "abs": absolute_seconds,
+            "h": human,
+        },
+    ).one()
+    return Admission(row[0], row[1], row[2], row[3])
+
+
+def operator_revoke_session(session: Any, *, issuer: str, sid: str) -> bool:
+    return bool(
+        session.execute(
+            text("SELECT bam_platform.operator_revoke_session_v1(:i,:sid)"),
+            {"i": issuer, "sid": sid},
+        ).scalar_one()
+    )
+
+
 def retire_binding(session: Any, *, subject: str, reason: str) -> int:
     return int(
         session.execute(

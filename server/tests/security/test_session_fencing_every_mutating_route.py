@@ -24,15 +24,11 @@ from sbam_api.identity.repositories.session_leases import session_expired
 MATRIX = load_matrix()
 MUTATING = ("POST", "PUT", "PATCH", "DELETE")
 # (operation, role) pairs where the matrix says the role may perform the mutation.
-# KNOWN GAP, recorded and fenced by strict xfail: a platform operator (super-admin, no tenant) is
-# not admitted through the tenant session gate at all (`SqlSessionGate.admit` returns None), so its
-# session is never checked for revocation or idle expiry. It has no business writes (only logout,
-# logout-all, session/continue). The fix is the central operator authority (restricted internal
-# channel, ADR 0049), which is not built yet; this test starts passing the day it is, and strict
-# mode then forces the marker to be removed.
-OPERATOR_GAP = pytest.mark.xfail(
-    strict=True, reason="platform-operator sessions are not enforced (operator authority unbuilt)"
-)
+# CLOSED (2026-12-08, claude/central-authority-impl): a platform operator (super-admin, no tenant)
+# is now admitted through the central operator authority (`bam_platform.operator_admit_v1`) on the
+# platform channel (ADR 0049). `current_user` consults the gate for operators, so a revoked or idle
+# operator session is refused before any handler runs, exactly like a tenant session. The former
+# strict-xfail OPERATOR_GAP marker was removed.
 PAIRS = [
     (op, role)
     for op, route in MATRIX.items()
@@ -40,10 +36,7 @@ PAIRS = [
     for role in ROLES
     if route.expect[role].status < 300
 ]
-ALLOWED = [
-    pytest.param(op, role, id=f"{op}-{role}", marks=[OPERATOR_GAP] if role == "super_admin" else [])
-    for op, role in PAIRS
-]
+ALLOWED = [pytest.param(op, role, id=f"{op}-{role}") for op, role in PAIRS]
 
 
 class Revoked:

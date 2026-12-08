@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from fastapi import Request
 from sqlalchemy.orm import Session, sessionmaker
 
-from sbam_api.core.auth import CurrentUser
+from sbam_api.core.auth import ROLE_SUPER_ADMIN, CurrentUser
 from sbam_api.core.request_session import auth_scoped
 from sbam_api.identity.repositories import central_authority as authority
 from sbam_api.identity.repositories.session_leases import (
@@ -44,6 +44,11 @@ class CentralSessionGate:
 
     def admit(self, user: CurrentUser, request: Request) -> SessionState:
         if user.tenant_id is None:
+            # A platform operator (super-admin, no tenant) is admitted through the OPERATOR
+            # authority (`bam_platform.operator_admit_v1`) on the platform channel, not a
+            # tenant-routed login. Any other tenant-less caller has no session to enforce.
+            if ROLE_SUPER_ADMIN in user.roles:
+                return self._admit_operator(user, request)
             raise session_expired("no tenant session")
         if not user.session_id:
             raise session_expired("token carries no session identifier")
@@ -73,8 +78,43 @@ class CentralSessionGate:
             raise session_expired(result.reason or "no current authority")
         return SessionState(result.expires_at, result.idle_expires_at)
 
+    def _admit_operator(self, user: CurrentUser, request: Request) -> SessionState:
+        if not user.session_id:
+            raise session_expired("token carries no session identifier")
+        if user.auth_time is None or user.auth_time <= 0:
+            raise session_expired("token carries no authentication time")
+        activity = classify(
+            request.method,
+            explicit_continue=request.method == "POST" and request.url.path.endswith(CONTINUE_PATH),
+            background=request.headers.get(BACKGROUND_HEADER) == "1",
+        )
+        limits = strictest(limits_for(user.roles))
+        with self.sessions()() as session:  # platform channel; operators are not tenant-routed
+            result = authority.operator_admit(
+                session,
+                issuer=self.issuer,
+                subject=user.keycloak_sub,
+                sid=user.session_id,
+                auth_time=datetime.fromtimestamp(user.auth_time, UTC),
+                idle_seconds=int(limits.idle.total_seconds()),
+                absolute_seconds=int(limits.absolute.total_seconds()),
+                human=activity in (Activity.HUMAN_COMMAND, Activity.EXPLICIT_CONTINUE),
+            )
+            session.commit()
+        if result.outcome != "ALLOW" or result.expires_at is None or result.idle_expires_at is None:
+            raise session_expired(result.reason or "no current authority")
+        return SessionState(result.expires_at, result.idle_expires_at)
+
     def revoke_current(self, user: CurrentUser) -> None:
-        if user.tenant_id is None or not user.session_id:
+        if not user.session_id:
+            return
+        if user.tenant_id is None:
+            if ROLE_SUPER_ADMIN in user.roles:
+                with self.sessions()() as session:
+                    authority.operator_revoke_session(
+                        session, issuer=self.issuer, sid=user.session_id
+                    )
+                    session.commit()
             return
         with auth_scoped(self.sessions()) as session:
             authority.revoke_session(session, issuer=self.issuer, sid=user.session_id)

@@ -493,7 +493,10 @@ def current_user(request: Request) -> CurrentUser:
         bind_request_tenant(user.tenant_id)
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()  # signed out: the token is good until `exp`, the session is not
-    if user.tenant_id is not None:  # server-authoritative idle/absolute/revocation (M6)
+    if user.tenant_id is not None or ROLE_SUPER_ADMIN in user.roles:
+        # server-authoritative idle/absolute/revocation (M6); a platform operator (super-admin,
+        # no tenant) is enforced through the central operator authority (ADR 0049), closing the
+        # recorded gap in test_session_fencing_every_mutating_route.py[super_admin].
         request.state.session_state = auth.sessions.admit(user, request)
     # after verify: a forged token spends nobody's budget
     limiter = getattr(request.app.state, "limiter", None)
