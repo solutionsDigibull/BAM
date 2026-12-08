@@ -53,7 +53,16 @@ export function ApiErrorState({
     case 404:
       return <Result status="404" title="Not found" subTitle={detail} />;
     case 409:
-      return (
+      // Only a version conflict is "someone else changed this" (#1469, DIG-33). Any other 409 says what it is:
+      // an id that already exists, an archived project, a state that refuses the change.
+      return problem?.code && problem.code !== "VERSION_CONFLICT" ? (
+        <Banner
+          type="warning"
+          showIcon
+          message={problem.title ?? "Conflict"}
+          description={problem.detail ?? undefined}
+        />
+      ) : (
         <Banner
           type="warning"
           showIcon
