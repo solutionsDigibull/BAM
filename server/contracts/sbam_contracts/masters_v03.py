@@ -249,8 +249,16 @@ COLUMNS: Final[dict[MasterType, tuple[tuple[str, str, str], ...]]] = {
             "Physical hardware only: asset ID, device/equipment type, assigned unit/owner and inventory/evidence ref. Legacy unclassified values retained pending review; not hardware verification.",  # noqa: E501
         ),
         ("fde_notes", "FDE Notes", "Changes, exceptions and open gaps"),
-        ("documents", "Documents", ""),
-        ("artifacts", "Artifacts", ""),
+        (
+            "documents",
+            "Documents",
+            "Links or paths to this unit's documents, one per line. Kept with the row; not shown in the grid.",  # noqa: E501
+        ),
+        (
+            "artifacts",
+            "Artifacts",
+            "Links or paths to this unit's artifacts (samples, templates, outputs), one per line. Kept with the row; not shown in the grid.",  # noqa: E501
+        ),
     ),
     MasterType.RULES: (
         ("rule_id", "Rule ID", "Stable rule key; one rule per row."),
