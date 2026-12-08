@@ -10,15 +10,16 @@
 > platform-operator sessions enforced and the strict xfail resolved — fence suite 77 pass (obj #10).
 > Config3 WIP preserved at `1f4fdde4`. Milestones: `4fcaf725`, `1aaa2622`, `ce2d6c03`. Head `0104`.
 >
-> **MANDATORY PG GATE IS CURRENTLY RED.** Cause: the inherited WIP cutover removed `SessionEnforcer`
-> /`UserSession` but did not migrate `tests/api/test_db_routing_on_postgres.py` (routing-ON suite),
-> which still imports `SessionEnforcer` and queries the dropped `sbam.user_sessions`. Each milestone
-> above is green on its own suites; the gate as a whole fails. Completing it surfaces a REAL review
-> decision: `on09` requires logout-everywhere to block a token whose `auth_time` predates the logout
-> (interim `sessions_valid_after` horizon); the central epoch model would admit a new sid with an
-> older `auth_time`. That auth_time-horizon semantic is an ADR/contract decision + independent
-> review, NOT a silent test edit. Resume step 0 = decide it, then do the mechanical migration (see
-> register IMPL-CA resume list). Do not ship a rushed migration or self-approve the semantic.
+> **MANDATORY PG GATE: RESTORED GREEN (2026-12-09, commit `078e85fd`).** 538 selected, 537 passed,
+> 0 failed, 0 skipped (exit 0). The auth_time-horizon direction was resolved by the owner (ADR 0054:
+> keep BOTH the authentication horizon AND epochs). Horizon implemented in the central authority
+> (migration 0105 `global_principals.auth_valid_after` + `guard_auth_horizon`); `on09` logout-
+> everywhere guarantee preserved. `test_db_routing_on_postgres.py` + `test_write_guard_postgres.py`
+> migrated to the central authority; leaked `bam_auth_owner` dropped in teardown. Independent security
+> review of the horizon/epoch semantics remains REQUIRED (direction fixed, not approval).
+> **Next (objective #3+):** wire trusted proof ingress / joined-command execution into real HTTP+worker
+> paths and prove one real business mutation under DB_ROUTING=on with two-connection revocation; then
+> classify + migrate the 398 writers; routing-ON acceptance; finance/private-data/D08-D12.
 >
 > **Still open (resume in this order):** (#2) trusted proof ingress wired to real routes; (#4)
 > same-transaction receipt composition wired; (#6) BFF lease bootstrap; (#7) joined-command adapter
