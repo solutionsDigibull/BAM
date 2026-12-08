@@ -31,7 +31,8 @@
 .bam-wb .graph-card { align-self: start; }
 .bam-wb .graph-box { position: relative; height: max(420px, calc(100dvh - 150px)); border-radius: 10px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); }
 .bam-wb .graph-box .react-flow { --xy-background-color: var(--bg); --xy-edge-label-background-color: var(--bg); --xy-edge-label-color: var(--muted); }
-.bam-wb .graph-box .react-flow__pane { cursor: default; }
+.bam-wb .graph-box .react-flow__pane { cursor: grab; }
+.bam-wb .graph-box .react-flow__pane.dragging { cursor: grabbing; }
 .bam-wb .okf-edge .react-flow__edge-path { stroke: var(--border-strong); stroke-width: 1.4; transition: stroke .2s ease, stroke-width .2s ease; }
 .bam-wb .okf-edge .react-flow__edge-text { font-family: "JetBrains Mono", monospace; font-size: 12px; fill: var(--muted); }
 .bam-wb .okf-edge .react-flow__edge-textbg { fill: var(--surface-2); rx: 4px; ry: 4px; }
@@ -56,6 +57,9 @@
 .bam-wb .class-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .bam-wb .class-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid; cursor: pointer; background: transparent; }
 .bam-wb .class-chip.static { cursor: default; }
+.bam-wb .class-chip.more { color: var(--muted); border-style: dashed; }
+/* Every type shown: the chips scroll in their own box so the graph below keeps its height (#1463). */
+.bam-wb .class-chips:has(> .more[aria-expanded="true"]) { max-height: 30vh; overflow: auto; }
 .bam-wb .class-chip[aria-pressed="false"] { opacity: .5; }
 .bam-wb .class-chip.c-Document { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, transparent); background: var(--accent-soft); }
 .bam-wb .class-chip.c-Table { color: #55C98F; border-color: rgba(85, 201, 143, .45); background: rgba(85, 201, 143, .1); }
