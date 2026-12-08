@@ -262,6 +262,10 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             for login in logins:
                 root.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(login)))
                 root.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(login)))
+            # bam_auth_owner was created by install_central_authority; its objects live in the
+            # dropped database, so the cluster-global role can now be removed. Leaving it behind
+            # cascades into every later module that asserts a clean role slate.
+            root.execute("DROP ROLE IF EXISTS bam_auth_owner")
             root.execute("DROP ROLE bam_guard_owner")
 
 
