@@ -242,7 +242,7 @@ def apply_resend(
     config: InvitationConfig,
 ) -> tuple[Invitation, bool]:
     """Resend change, flushed, NO commit. `True` = the invitation had expired: the expiry was
-    recorded and the CALLER raises the 409 after committing it (a refusal that persists its effect)."""
+    recorded and the CALLER raises the 409 after committing it."""
     repo = InvitationRepository(session, actor.context())
     row = repo.get(invitation_id)
     if row is None:
