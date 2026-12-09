@@ -216,3 +216,30 @@ Builder tasked with bulk disposition of notApplied>0 non-worktree branches (esp.
 - AWS dev-hosting deliverable: PRESERVED as parked/infra-aws-dev @6e6d9fd5 (32 files, Boss's own parked commit,
   inside canonical .git). NOT deleting that unique copy on an ambiguous instruction; flagged to owner for explicit call.
 - Pending: worktree pruning (await tester safety report), hosting-lab/BAM-archive-deps retirement, hosting-tools node tarball.
+
+### 2026-12-10 all-branches bulk disposition (builder; detail /home/Fool/consolidation-scratch/branch-bulk.md)
+65 non-worktree branches carry unapplied commits. Result:
+- INTEGRATED this pass: makefile-env-file-quoting (a9066e10 -> 44dd8e8a): absolute+quoted ENV_PATH (matters here:
+  canonical path has a space) + integration conftest SBAM health assertion. Verified: make parses, conftest compiles.
+- GENUINELY-UNIQUE but NOT safely-integrable here (preserved as branches; documented):
+  * codex/pr15-main-integration (67 commits, 91 absent paths): shared CubeSandbox host/gateway/egress + backup infra
+    (ops/cubesandbox, ops/backup, compose/sandbox-host, compose.sandbox-shared.yaml, scripts/cubesandbox-host.sh,
+    template_channel.py, 6 server tests, ADRs 0053/54/56, runbooks). Base 405 behind HEAD. BLOCKED: verification needs
+    KVM + bridge networking (unavailable here); integration is a large reparent. -> PRESERVE branch; pending a KVM-capable env. ESCALATED.
+  * ADR 0049 super-admin code (1270-restore-tenant-api / 1280 / 1268-auth-attacks): super_admin/*, migration 0078_super_admin_grants,
+    test_adr0049. HEAD has the ADR doc only and DELIBERATELY removed srim/token-caps; branch adr-super-admin-no-ui exists.
+    Looks like a product PIVOT. -> ESCALATE to owner (integrate vs intentionally-superseded); preserve branches. Do NOT merge blindly.
+  * dep/security bumps (codex/pr4-security-floor, pr10-ci-repair, pr16-narrow-digest): uv/node/actions/python bumps +
+    .gitleaks allowlist (DOMPurify fix already at HEAD). Policy call; full build+CI verification needed. -> FLAG as follow-up batch.
+- SUPERSEDED-older-variant (no path absent at HEAD, HEAD newer): 1253/1255/1261/1262/1264/1266/1268-smtp/1273/auth-schema-local,
+  1382/1328/1338/1339/1386/1387/1398/1412/1416, 1411-unified-identity-policy (HEAD's 0096 removed GUC RLS it adds),
+  1322/1234 (1-file dep/CI variants), + the ~40 notApplied=0 branches. -> preserve as history; prune worktrees.
+- hosting-lab (PART B): NO missing product component. Unique drill/evidence tooling only (keycloak-email-otp live-CLI,
+  check-secrets-profile obs/analytics option, vault-private-file candidate tests, mount-probe/compose.yaml, openbao-lab.py,
+  ~15 rehearsal scripts). -> preserve those small scripts to BAM-archive, then retire the 2.7G lab (qcow2 + venv + evidence).
+
+### Remaining-work honest status
+Everything clearly-valuable AND verifiable in THIS environment has been integrated (I1 client/contract, I2 doc,
+makefile fix, fixture --network none). The rest is (a) environment-blocked (CubeSandbox/real-stack/browser = KVM/bridge),
+or (b) product-owner decisions (super-admin pivot), or (c) low-value policy calls (dep bumps). These are preserved +
+escalated, not silently dropped and not accepted as verified.
