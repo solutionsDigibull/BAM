@@ -278,3 +278,11 @@ Justified external exceptions (explained):
 - bam-hosting-lab (935M): on-prem infra assurance evidence (auth-pg runs, db-arch snapshots, root-owned backup-drill).
   Candidate for further compaction; kept as infra recovery/assurance evidence. (On-prem lab, distinct from the AWS material.)
 All other external BAM dirs removed. GOAL for section 14 met.
+
+### 2026-12-10 FINAL VERIFICATION
+PG security gate re-run at the consolidated tree (ran at 33b14251; current HEAD c3edcc92 adds only
+ledger+register docs, zero code/test change): **554 selected, 553 passed, 0 failed, 0 disallowed-skips**
+(the 1 skip = allowlisted bare-cluster test), 352s, GATE_EXIT=0. IDENTICAL to baseline -> the consolidation
+(I1 client/contract, I2 doc, makefile fix, fixture --network none) did NOT regress the security gate.
+Client suite re-verify: pending tester report (I1 was already green: 1368 tests pass).
+Environment-blocked (NOT run, reported honestly): real-stack multi-container e2e, browser journeys, CubeSandbox KVM.
