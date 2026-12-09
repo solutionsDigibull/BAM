@@ -122,6 +122,43 @@ None to be deleted until: branch dispositions done + no-unique-work proof + no a
 
 ## Disposition log (append-only)
 
+### 2026-12-10 I1 INTEGRATED + ACCEPTED (HEAD 573778ff)
+8 cherry-picks onto claude/central-authority-impl (test-case-editor x3, recorded-llm-cost-label,
+workbench-rejected-upload-capacity, e2e-membership-start-assertions x2, dig-fixes). No conflicts.
+Verified (gate-independent envelope): server admin_settings api test 15 pass; ruff+mypy --strict clean on
+changed contract; `make contracts` no drift; client pnpm lint (0 err), typecheck clean (covers e2e specs),
+pnpm test 197 files / 1368 tests all pass. Opus review: testCaseEditor locks/min-3/stale OK;
+scanGate.batchUsageOf matches backend eligibility rule. DIG-30 digest = current official node:22.23-alpine.
+PG gate NOT re-run (no server security path touched; admin_settings is pure Pydantic covered by its api test);
+will fold a gate re-run into the next server-touching batch.
+
+### 2026-12-10 I2 docs
+Took docs/database/object-source-scope.md (documents integrated migration 0086). DROPPED
+governance-recovery-scope.md (it's a superseded parallel-work ownership memo, not authoritative knowledge)
+and the consumer-inbox/expense-inbox requalification notes (verbose evidence paragraphs referencing
+soon-to-be-retired external evidence paths). Faithful consolidation, not report-hoarding.
+
+### 2026-12-10 all-branches disposition (gap closed beyond the 23 worktree branches)
+~100 local branches carry commits vs HEAD; MANY are notApplied+=0 (already patch-equivalent at HEAD -> integrated,
+safe). Branches live in the single canonical .git = normal history, NOT the fragmentation problem (that's worktrees+external dirs).
+Policy: recover genuinely-unique WORK; preserve the rest as history; do NOT mass-merge (brief: don't blindly merge all branches).
+parked/infra-aws-dev @6e6d9fd5 = deliberately-parked branch (preserved); its BAM-archive copy is redundant.
+hosting-lab "candidate" infra (staging/openbao/keycloak-email-otp/deploy-health) ALREADY at HEAD in compose/ + scripts/hosting/
+with dedicated branches -> hosting-lab is largely rehearsal/evidence, not unique source (confirm by targeted diff before retire).
+Builder tasked with bulk disposition of notApplied>0 non-worktree branches (esp. codex/pr15-main-integration 67).
+
+### 2026-12-10 ext-inv (tester; detail /home/Fool/consolidation-scratch/external-inventory.md)
+- bam-hosting-lab 2.7G: ~1.8G qcow2 VM images + __pycache__ (regenerable, RETIRE); candidate infra mostly already at HEAD
+  (diff to confirm); 0700 root-owned backup-drill = recovery material (leave); lab_ed25519 SSH key = keep iff VM lab in use.
+- bam-hosting-tools 233M: just an extracted Node 22.23.5 tarball, nothing first-party -> RETIRE (confirm no script path ref).
+- jenkins bam-pr-work 3.3G: clone of upstream, dev==origin/dev, no stashes, no off-remote commits, 3.1G .venv/node_modules/.next;
+  only untracked = 3 CI junit mirrors -> RETIRE (confirm Jenkins not using as workspace; jenkins not running).
+- bam-work: tools/ scratch + d07-tracked.patch/pgenv.sh (byte-identical to BAM-archive copies) -> RETIRE redundant;
+  dig-fixes worktree (branch@6ea3d7d2 preserved AND integrated via I1) -> PRUNE; upload-transport worktree (WIP failing) -> KEEP until pushed/preserved.
+- BAM-archive 3.5G: ~100MB real reports/reviews/evidence (PRESERVE); scratch-integration 3.3G is a dangling former worktree
+  (3.1G deps; diff dirty state before retire); architecture-review source snapshots ~93MB + BAM-auth-review.bundle 26M (PRESERVE unless refs on remote).
+~8G of ~12.5G external is regenerable.
+
 ### 2026-12-10 B0-branches (builder evidence: /home/Fool/consolidation-scratch/branch-dispositions.md)
 
 - **codex/engineering-reconciliation-20261209** (170 unique, 0 behind, merge-base=HEAD): DOCS-ONLY.
@@ -147,4 +184,24 @@ None to be deleted until: branch dispositions done + no-unique-work proof + no a
   workbench-rejected-upload-capacity-20261209 (exclude rejected uploads from capacity),
   e2e-membership-start-assertions-20261209 (e2e assertions).
 - **builder/upload-transport-reconciliation** (1): WIP, test still FAILING — NOT ready; hold.
+
+### 2026-12-10 external small-dir dispositions (read-only survey)
+
+- `Arch - Work/BAM-worktrees/`: EMPTY → RETIRE (trivial).
+- `Arch - Work/bam-env/.env` (12K): operational secrets/config → **KEEP** (justified external exception;
+  must never be committed). Only external op-data besides evidence + jenkins + hosting (pending ext-inv).
+- `Arch - Work/bam-story0-hold/`: 0048 provider-independent-smtp doc is now `docs/adr/0048-...` in repo;
+  smtp-provisioning-audit superseded by integrated SMTP work (branches 1260/1263) → RETIRE (superseded).
+- `Arch - Work/bam-review/`: ADR-0036 DRAFT superseded by repo `docs/adr/0046-embedding-relevance.md`;
+  ISSUE-B-READINESS + review.md are historical review evidence → RETIRE draft; review.md=evidence (BAM-archive).
+- `.sbam-aws-dev/`: AWS release-bucket IAM policy scratch (bucket sbam-dev-147519740866-artifacts) +
+  empty S3 responses → RETIRE (scratch); if that bucket/IAM is canonical for releases, fold policy into infra docs.
+- `.codex/automations/bam-combined-identity-and-boot-verification/automation.toml`: codex automation runner
+  config → RETIRE (not source; the verified behavior lives in repo scripts/tests).
+- `Downloads/bam-infra-closeout/` (124K, root-owned): infra handover docs + closeout-evidence.tgz →
+  FOLD authoritative infra/runbook procedures into docs/runbooks or docs/infra; PRESERVE evidence.tgz.
+- `Arch - Work/sbam-test-data/` (232K): pipeline sample inputs (rfq/pfmea/reflow-oven/marketing/guestbook);
+  has a brace-expansion-mistake dir `{rfq,...}` → check test references; relocate used fixtures to tests/, else RETIRE.
+- Big dirs (hosting-lab 2.7G, hosting-tools 233M, jenkins bam-pr-work 3.3G, BAM-archive 3.5G,
+  Downloads/BAM-reconciliation-evidence 396M, bam-work/tools): pending tester ext-inv (message dispatched).
 
