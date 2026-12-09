@@ -286,3 +286,21 @@ ledger+register docs, zero code/test change): **554 selected, 553 passed, 0 fail
 (I1 client/contract, I2 doc, makefile fix, fixture --network none) did NOT regress the security gate.
 Client suite re-verify: pending tester report (I1 was already green: 1368 tests pass).
 Environment-blocked (NOT run, reported honestly): real-stack multi-container e2e, browser journeys, CubeSandbox KVM.
+
+### 2026-12-10 client flake fix + AWS-hosting branch removal
+- Final client suite found 1 load-timeout flake: tool-factory-1470 t02 (render-heavy; 5159ms vs 5s default;
+  PASSES in isolation; builder's I1 run had it green). NOT a consolidation regression (no client code changed
+  since the I1 green run). Fix (c0139af6): per-test 15s timeout, assertions unchanged. Tester re-running full suite.
+- Per user instruction ("remove aws hosting completely"): deleted branch parked/infra-aws-dev after writing a
+  recovery bundle -> BAM-archive/recovery-bundles-20261210/parked-infra-aws-dev.bundle (git bundle verify OK).
+  AWS hosting now fully absent from the live repo (dir + scratch + branch), recoverable from the bundle. 132 branches remain.
+- CubeSandbox (pr15) and other major unintegrated branches KEPT in .git (pending decisions / env).
+
+### ESCALATIONS to product owner (genuine decisions / blockers)
+1. ADR 0049 super-admin: code exists only on branches 1270/1280/1268; HEAD has the ADR doc but deliberately
+   removed srim/token-caps and has an adr-super-admin-no-ui branch. Integrate the super-admin impl, or is it
+   intentionally superseded/pivoted? (Owner decision; branches preserved.)
+2. CubeSandbox shared host/gateway/egress/backup (pr15, 67 commits, 91 absent paths): major component, env-BLOCKED
+   here (needs KVM + bridge networking; this kernel lacks veth). Needs a KVM-capable host to integrate+verify.
+3. Dependency/security bumps (pr4/pr10/pr16: uv/node/actions/python + gitleaks allowlist): apply as a verified
+   follow-up batch? (Policy call; needs full build+CI verification.)
