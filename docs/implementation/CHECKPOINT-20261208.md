@@ -23,6 +23,28 @@
 >   `fixed_principal_binding` COMMAND; direct-sessionmaker tests skip it). Commits: `1a50cd38`,
 >   `f8bf6641`, `f8d66b58`. Writer inventory refreshed: 397 writers, 0 joined (`819967a3`).
 >
+> **UPDATE 2026-12-09 (objective #3 first joined route; repo consolidated in `Arch - Work/BAM`).**
+> Work now lives ONLY in the main checkout (branch `claude/central-authority-impl`); old `bam-work`
+> worktrees were removed (commits kept on branches; reviews archived in `Arch - Work/BAM-archive`).
+> DONE + verified on the owned PG fixture with real restricted COMMAND logins
+> (`tests/api/test_joined_route_postgres.py`, 7 tests): `bam_auth.admission_capture_v1` (R0/R1 FOR SHARE
+> to COMMIT only; admission/binding/lease merely read, preserving lock order), `identity/joined_runtime.py`
+> (default-REJECT boundary, isolated-env boundary + recovery fence, `JoinedCommandRuntime`),
+> `core/joined_command.run_joined` (one runner per writer; business `ApiError`s survive as values from an
+> isolated savepoint), `projects/joined.py` (create/update/archive; mounted on the routes only when
+> `app.state.joined_commands` is set, default OFF), narrow tenant-COMMAND authority-table interface
+> (`tenancy.provisioning.install_joined_command_interface`: per-tenant RLS, SELECT, lock-column UPDATE,
+> exact lease columns, journal INSERT), first-sight `customer_security_epochs`, and deterministic
+> command-first/revocation-first/HTTP-replay proofs. Writers joined: 2 of 399 (projects create/update/
+> archive path; `service.*` stays until the runtime is mounted at cutover).
+> **Residual / next:** (1) COMMAND can still UPDATE its own lease columns directly: move the lease update
+> + journal insert into a reviewed SECURITY DEFINER routine (#4); (2) independent security review of the
+> capture routine, RLS policies and grants is REQUIRED before activation (no tester session was reachable);
+> (3) production execution boundary + externally leased recovery fence (isolated stand-ins only);
+> (4) mechanically migrate the remaining ~380 writers on `run_joined` (refactor each service into
+> `apply_*` without commit, add a joined test); (5) BFF app-lease UUID, login sync/invitations, finance,
+> derived data, audit PII, D08-D12.
+>
 > **EXACT NEXT TASK (objective #3 — first real JoinedCustomerCommand on a route, isolated env; needs
 > independent review before production activation):**
 > 1. Add a reviewed `SECURITY DEFINER` READ routine `bam_auth.admission_capture_v1(issuer,subject,sid,
