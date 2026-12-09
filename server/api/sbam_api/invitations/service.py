@@ -140,6 +140,20 @@ def create(
     *,
     membership: bool = False,
 ) -> Invitation:
+    row = apply_create(session, actor, body, config, membership=membership)
+    session.commit()
+    return row
+
+
+def apply_create(
+    session: Session,
+    actor: CurrentUser,
+    body: InvitationCreate,
+    config: InvitationConfig,
+    *,
+    membership: bool = False,
+) -> Invitation:
+    """Invitation + queued email + audit, flushed, NO commit (the caller's transaction owns it)."""
     tenant = session.get(Tenant, actor.tenant_id)
     if tenant is None:
         raise not_found()
@@ -158,23 +172,23 @@ def create(
         _expire_row(session, live, now)
     token = tokens.new_token()
     try:
-        row = repo.add(
-            Invitation(
-                email=email,
-                roles=sorted(map(str, body.roles)),
-                membership=membership,
-                state=InvitationState.PENDING.value,
-                token_hash=tokens.hash_token(token),
-                expires_at=now + timedelta(seconds=config.ttl_seconds),
-                last_sent_at=now,
-                resend_count=0,
-                created_by=actor.keycloak_sub,
+        with session.begin_nested():
+            row = repo.add(
+                Invitation(
+                    email=email,
+                    roles=sorted(map(str, body.roles)),
+                    membership=membership,
+                    state=InvitationState.PENDING.value,
+                    token_hash=tokens.hash_token(token),
+                    expires_at=now + timedelta(seconds=config.ttl_seconds),
+                    last_sent_at=now,
+                    resend_count=0,
+                    created_by=actor.keycloak_sub,
+                )
             )
-        )
     except IntegrityError:
         # A concurrent create got in between the check and this insert: the partial unique
         # index (tenant, email WHERE PENDING, #1277) refused the second row. Same answer.
-        session.rollback()
         raise _conflict(PENDING_DETAIL) from None
     _queue_email(session, actor, tenant, row, token, config, f"invitation:{row.id}:send:0")
     _audit(
@@ -190,7 +204,6 @@ def create(
             "expires_at": row.expires_at.isoformat(),
         },
     )
-    session.commit()
     return row
 
 
@@ -214,6 +227,22 @@ def resend(
 ) -> Invitation:
     """A fresh token (the old link stops working) and a fresh expiry, within the cooldown and the
     daily cap."""
+    row, expired = apply_resend(session, actor, invitation_id, if_match, config)
+    session.commit()
+    if expired:
+        raise _conflict("This invitation has expired. Create a new one.")
+    return row
+
+
+def apply_resend(
+    session: Session,
+    actor: CurrentUser,
+    invitation_id: uuid.UUID,
+    if_match: str | None,
+    config: InvitationConfig,
+) -> tuple[Invitation, bool]:
+    """Resend change, flushed, NO commit. `True` = the invitation had expired: the expiry was
+    recorded and the CALLER raises the 409 after committing it (a refusal that persists its effect)."""
     repo = InvitationRepository(session, actor.context())
     row = repo.get(invitation_id)
     if row is None:
@@ -227,8 +256,7 @@ def resend(
         raise _conflict("Only a pending invitation can be resent.")
     if _aware(row.expires_at) <= now:
         _expire_row(session, row, now)
-        session.commit()
-        raise _conflict("This invitation has expired. Create a new one.")
+        return row, True
     if row.last_sent_at is not None:
         wait = _aware(row.last_sent_at) + timedelta(seconds=config.resend_cooldown_seconds) - now
         if wait.total_seconds() > 0:
@@ -254,13 +282,21 @@ def resend(
         row.id,
         {"email": row.email, "resend": row.resend_count, "expires_at": row.expires_at.isoformat()},
     )
-    session.commit()
-    return row
+    return row, False
 
 
 def revoke(
     session: Session, actor: CurrentUser, invitation_id: uuid.UUID, if_match: str | None
 ) -> Invitation:
+    row = apply_revoke(session, actor, invitation_id, if_match)
+    session.commit()
+    return row
+
+
+def apply_revoke(
+    session: Session, actor: CurrentUser, invitation_id: uuid.UUID, if_match: str | None
+) -> Invitation:
+    """Revocation + audit, flushed, NO commit."""
     repo = InvitationRepository(session, actor.context())
     row = repo.get(invitation_id)
     if row is None:
@@ -278,7 +314,6 @@ def revoke(
         row.id,
         {"email": row.email},
     )
-    session.commit()
     return row
 
 

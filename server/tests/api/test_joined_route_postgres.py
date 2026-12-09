@@ -720,3 +720,81 @@ def test_j13_invite_and_user_update_through_joined_command(world: World) -> None
     finally:
         app.state.joined_commands = None
         app.state.auth.users = original_users
+
+
+def test_j14_invitation_create_resend_revoke_through_joined_command(world: World) -> None:
+    time.sleep(1.2)
+    app = world.gated.app
+    app.state.joined_commands = _runtime(world)
+    try:
+        admin = _token(world, "j14")
+        made = _gated(
+            world,
+            "POST",
+            "/admin/invitations",
+            admin,
+            json={"email": "j14.one@example.test", "roles": ["sbam-fde"]},
+            headers={"Idempotency-Key": "key-j14-0001"},
+        )
+        assert made.status_code == 201, made.text
+        iid = made.json()["id"]
+        with world.root() as root:
+            assert root.execute(
+                "SELECT count(*) FROM sbam.email_outbox WHERE idempotency_key LIKE %s",
+                (f"invitation:{iid}:send:%",),
+            ).fetchone() == (1,)  # the email is queued WITH the change, sent after commit
+        dup = _gated(
+            world,
+            "POST",
+            "/admin/invitations",
+            admin,
+            json={"email": "j14.one@example.test", "roles": ["sbam-fde"]},
+            headers={"Idempotency-Key": "key-j14-0002"},
+        )
+        assert dup.status_code == 409  # precise PENDING conflict survives the runner
+        revoked = _gated(
+            world,
+            "POST",
+            f"/admin/invitations/{iid}/revoke",
+            admin,
+            headers={"If-Match": made.headers["etag"], "Idempotency-Key": "key-j14-0003"},
+        )
+        assert revoked.status_code == 200 and revoked.json()["state"] == "REVOKED"
+        again = _gated(
+            world,
+            "POST",
+            f"/admin/invitations/{iid}/revoke",
+            admin,
+            headers={"If-Match": revoked.headers["etag"], "Idempotency-Key": "key-j14-0004"},
+        )
+        assert again.status_code == 409  # only a pending invitation can be revoked
+        # a refusal that persists its effect: an expired invitation is recorded THEN refused
+        second = _gated(
+            world,
+            "POST",
+            "/admin/invitations",
+            admin,
+            json={"email": "j14.two@example.test", "roles": ["sbam-fde"]},
+            headers={"Idempotency-Key": "key-j14-0005"},
+        )
+        sid2 = second.json()["id"]
+        with world.root() as root:
+            root.execute(
+                "UPDATE sbam.invitations SET expires_at=now()-interval '1 hour', "
+                "last_sent_at=now()-interval '2 hours' WHERE id=%s",
+                (sid2,),
+            )
+        expired = _gated(
+            world,
+            "POST",
+            f"/admin/invitations/{sid2}/resend",
+            admin,
+            headers={"If-Match": second.headers["etag"], "Idempotency-Key": "key-j14-0006"},
+        )
+        assert expired.status_code == 409
+        with world.root() as root:
+            assert root.execute(
+                "SELECT state FROM sbam.invitations WHERE id=%s", (sid2,)
+            ).fetchone() == ("EXPIRED",)
+    finally:
+        app.state.joined_commands = None
