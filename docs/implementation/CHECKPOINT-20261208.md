@@ -10,6 +10,37 @@
 > platform-operator sessions enforced and the strict xfail resolved — fence suite 77 pass (obj #10).
 > Config3 WIP preserved at `1f4fdde4`. Milestones: `4fcaf725`, `1aaa2622`, `ce2d6c03`. Head `0104`.
 >
+> **UPDATE 2026-12-09 (routing-ON runtime + C0 bootstrap).** Objective #1 DONE and objective #2 C0 core
+> done, both verified LIVE + gate green (539 sel / 538 pass / 0 fail, exit 0). Head now `0105`.
+> - `scripts/e2e/routing_stack.sh {up|token USER|down}` builds the owned routing-ON stack: real Keycloak
+>   26.8, PostgreSQL 16 (TCP+scram), `provision_routing.py` (central authority + RLS + per-tenant
+>   READ/COMMAND/PRIVATE restricted LOGINs + registered issuer + routing.json), API `DB_ROUTING=on`
+>   `SESSION_ENFORCEMENT=on`. `kc_authcode.py` = scripted auth-code+PKCE login -> token with auth_time.
+>   VERIFIED LIVE: GET /me 200 (first-sight central registration via routed COMMAND login), POST
+>   /admin/projects 201, logout-all 204 then reuse 401 admission_revoked, cross-tenant GET 404.
+> - `provisioning.install_credential_c0` installs `assert_credential_v1` (EXECUTE to COMMAND group only);
+>   `write_guard._acquire` acquires the C0 receipt on the pooled COMMAND root before R0 (gated on
+>   `fixed_principal_binding` COMMAND; direct-sessionmaker tests skip it). Commits: `1a50cd38`,
+>   `f8bf6641`, `f8d66b58`. Writer inventory refreshed: 397 writers, 0 joined (`819967a3`).
+>
+> **EXACT NEXT TASK (objective #3 — first real JoinedCustomerCommand on a route, isolated env; needs
+> independent review before production activation):**
+> 1. Add a reviewed `SECURITY DEFINER` READ routine `bam_auth.admission_capture_v1(issuer,subject,sid,
+>    user_id)` returning the CURRENT admission's `issuer_id, principal_id, family_id, principal_security_
+>    epoch, family_generation` (for `CentralCapture`) + `lease_id, tenant_binding_revision` (for
+>    `prepare_customer_session`), under the SAME R0/R1/binding/epoch guards as `admit_session_v1` (fail
+>    closed if stale). Install via a new `install_*` helper; GRANT EXECUTE to the COMMAND group only.
+> 2. Build `CentralCapture` + `Binding(issuer,subject,sid,lease_id,client,tenant,generation)` from it.
+> 3. Construct the `RecoveryPermit` (ExternalRecoveryPermit, acquired OUTSIDE SQL).
+> 4. Implement `assert_execution_boundary_held`: default-REJECT review gate, allowed only by an explicit
+>    isolated-env flag (never a production no-op; see `prepare_customer_session` docstring).
+> 5. Migrate ONE route (e.g. `projects/service.py::set_members`) to `ports.command(request, business,
+>    retain_until, command_digest)` via `prepare_customer_session` (C0 held = `acquire_credential_receipt`).
+> 6. Two-connection PG test through the real path (command-first AND revocation-first); flip that writer
+>    to `joined` in writers.json only with its tests. Then generalize + batch the 380 unmigrated.
+> The BFF server-verified app-lease UUID (AUTH-SEL-2 #1, Next.js/Auth.js) supplies `binding.lease_id` in
+> production; in the isolated env use the admission lease_id from routine (1).
+>
 > **MANDATORY PG GATE: RESTORED GREEN (2026-12-09, commit `078e85fd`).** 538 selected, 537 passed,
 > 0 failed, 0 skipped (exit 0). The auth_time-horizon direction was resolved by the owner (ADR 0054:
 > keep BOTH the authentication horizon AND epochs). Horizon implemented in the central authority
