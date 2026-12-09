@@ -35,6 +35,7 @@ from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpo
 from sbam_api.tenancy.provisioning import (
     install_barriers,
     install_central_authority,
+    install_credential_c0,
     provision_principal,
     revoke_legacy_runtime,
 )
@@ -211,6 +212,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         # principal registration is possible.
         with admin_engine.begin() as conn:
             install_central_authority(conn)
+            install_credential_c0(conn)  # C0 credential proof on the routed COMMAND login
             aud = uuid.uuid4()
             conn.execute(
                 text(

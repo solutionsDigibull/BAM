@@ -94,6 +94,17 @@ def _acquire(session: Session, authority: WriteAuthority) -> None:
     conn = session.connection()
     t, u = authority.tenant_id, authority.user_id
     if authority.issuer is not None and authority.subject is not None:
+        # C0: on a pool-managed restricted LOGIN (DB_ROUTING on), prove the CURRENT credential/binding
+        # (login/oid/tenant/generation/purpose, under the registry SHARE guard) once on this exact
+        # root, BEFORE any R0 hold. A direct-sessionmaker session (tests, routing off) carries no
+        # fixed binding and skips C0. _acquire runs once per authority, so the receipt is taken once.
+        from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+
+        binding = session.info.get("fixed_principal_binding")
+        if binding is not None and getattr(binding, "purpose", None) is PrincipalPurpose.COMMAND:
+            from sbam_api.tenancy.credential_receipt import acquire_credential_receipt
+
+            acquire_credential_receipt(session, binding)
         # R0/R1: issuer, principal, session family, FOR SHARE to COMMIT (central authority).
         _central(
             conn,
