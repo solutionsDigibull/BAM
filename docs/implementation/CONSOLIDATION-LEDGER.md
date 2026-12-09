@@ -368,3 +368,30 @@ Gate auto-discovers *postgres*.py; skips fail the gate. Don't run two `world` mo
   command should surface as 503 (idempotent retry), NOT 409 "already processed" (it wasn't). Do NOT port conflicts_are_409 into
   the joined callback; let it become 503. Finalize when reviewing 1b (confirm journal/lease behavior under an aborted tx).
 - Design-blocked categories unchanged: tenant_job(122), financial(13), derived_publication(63) need owner decisions.
+
+### 2026-12-10 BATCH 1 COMPLETE + VERIFIED (commit f351c761, tag batch1-workflow-rename-joined)
+workflow_rename migrated to the joined customer command (FDE). Reusable require_fde_active (member->project FOR SHARE,
+in-tx) + ProjectRepository.get_shared added (closes the route-guard-outside-command gap for all future FDE writers).
+KEY FIX found via tester's comparison to the proven set_goal_via_runtime: FDE commands use the TENANT-CONTEXT lease and
+must NOT pass project_id to run_joined (the admission creates no per-project lease; passing it demands a lease the FDE
+lacks -> 401). require_fde_active re-verifies assignment/active-state under locks instead.
+Gate: 558 selected / 557 passed / 0 failed / 0 disallowed-skips, exit 0. Tests w01-w04 (default-off+joined+replay,
+business-error survival, revocation-first, command-first).
+Writer state now: discovered 404, applicable 390 (3 false positives exempted), migrated 12 (joined 7 + restricted_identity 5),
+unmigrated 376. customer_command {joined 4, exempt 4, declared_intent 1, unmigrated 78}.
+
+### REMAINING WRITER MIGRATION — ready pattern + what blocks the rest (for the next session)
+Template proven for ADMIN (projects) and FDE (set_goal, workflow_rename) joined commands. Per-writer recipe in this ledger.
+FDE project-scoped writers: use require_fde_active + run_joined(role=FDE, NO project_id). ADMIN: role=ADMIN.
+Blockers on the bulk:
+- tenant_job (122): cross-tenant authority model is a product-owner DESIGN DECISION (maintenance role w/ per-table grants vs
+  reviewed definer routines); naive per-tenant iteration is wrong. No joined session exists for them in ON mode.
+- financial (13): needs the finance admission gateway / outer authority boundary first (design).
+- derived_publication (63): needs source-version lineage wiring (LlmClient caller path) + migration (design).
+- PRIVATE_ACTOR writers (assistant_threads, connections, ~remaining customer_command): need a PRIVATE-purpose joined open
+  (parallel runtime + reviewed PRIVATE admission/lease). Migrating via COMMAND violates the privilege plan.
+- macro_skill_edit + any deadlock-prone writer: joined deadlock semantics need design (deadlock -> 503 retry, not 409).
+- Remaining simple ADMIN/FDE customer_command/privileged_admin writers: ACHIEVABLE with the established pattern, ~per-writer
+  refactor + two-connection PG test + 6-min gate each. This is multi-session mechanical work, not blocked.
+ENVIRONMENT-BLOCKED (cannot verify on this host — no KVM/bridge networking): routing-ON runtime ACTIVATION acceptance,
+unified-login, browser journeys, real-stack e2e, CubeSandbox. These need a KVM-capable multi-container host.

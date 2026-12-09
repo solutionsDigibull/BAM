@@ -404,5 +404,15 @@
     "M7 derived lineage/deletion generation: llm_derivatives has no source link; wiring source version ids needs the LlmClient caller path (slice E surface) + migration",
     "real Keycloak + browser journeys; M11 performance (1000-tenant outlier experiment not run)"
   ],
-  "consolidation_note": "See docs/implementation/CONSOLIDATION-LEDGER.md and docs/WORKSPACE-GOVERNANCE.md. register.json body below predates the 2026-12-09 central-authority line (CHECKPOINT-20261208.md is authoritative for current status)."
+  "consolidation_note": "See docs/implementation/CONSOLIDATION-LEDGER.md and docs/WORKSPACE-GOVERNANCE.md. register.json body below predates the 2026-12-09 central-authority line (CHECKPOINT-20261208.md is authoritative for current status).",
+  "writer_migration_status": {
+    "as_of": "2026-12-10",
+    "discovered": 404,
+    "applicable": 390,
+    "migrated": 12,
+    "joined": 7,
+    "restricted_identity": 5,
+    "unmigrated": 376,
+    "note": "batch1 workflow_rename joined (f351c761); see CONSOLIDATION-LEDGER.md"
+  }
 }
