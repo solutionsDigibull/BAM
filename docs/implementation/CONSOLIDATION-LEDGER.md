@@ -304,3 +304,9 @@ Environment-blocked (NOT run, reported honestly): real-stack multi-container e2e
    here (needs KVM + bridge networking; this kernel lacks veth). Needs a KVM-capable host to integrate+verify.
 3. Dependency/security bumps (pr4/pr10/pr16: uv/node/actions/python + gitleaks allowlist): apply as a verified
    follow-up batch? (Policy call; needs full build+CI verification.)
+
+### 2026-12-10 Consolidated reconciliation study (authoritative evidence) — PRESERVED, integrity-verified
+/home/Fool/Downloads/BAM-reconciliation-evidence/ is the packaged consolidated study (do NOT extract/read in full):
+- BAM-reconciliation-evidence-20261210-final.zip (297M, 7087 files incl. MANIFEST.json/tsv) — sha256 OK (per sidecar).
+- BAM-reconciliation-evidence-20261210.zip (116M) — sha256 OK; earlier snapshot, superseded by -final (retire candidate).
+This is the authoritative recovery/assurance evidence for the reconciliation. KEEP as a justified external exception.
