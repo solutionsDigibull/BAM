@@ -205,3 +205,14 @@ Builder tasked with bulk disposition of notApplied>0 non-worktree branches (esp.
 - Big dirs (hosting-lab 2.7G, hosting-tools 233M, jenkins bam-pr-work 3.3G, BAM-archive 3.5G,
   Downloads/BAM-reconciliation-evidence 396M, bam-work/tools): pending tester ext-inv (message dispatched).
 
+
+### 2026-12-10 B4 governance + B2 cleanup (started; user-authorized aggressive removal of jenkins/aws/etc)
+- Added docs/WORKSPACE-GOVERNANCE.md (recurrence prevention: canonical workspace authority, temp-workspace
+  lifecycle, branch lifecycle, verification envelope, one-tree-writer rule, cleanup discipline).
+- REMOVED /home/Fool/jenkins-agent (3.3G): entire BAM PR Jenkins CI rig, superseded by authoritative GitHub
+  Actions CI (branch 1406-github-only-ci); clone had no off-remote/unique commits (tester-verified). Tiny Jenkins
+  job configs (job*.xml, *.sh, *.groovy, ci logs) snapshotted to BAM-archive/ci-jenkins-retired/ as retired-CI evidence.
+- REMOVED /home/Fool/.sbam-aws-dev (12K): AWS release-bucket IAM scratch.
+- AWS dev-hosting deliverable: PRESERVED as parked/infra-aws-dev @6e6d9fd5 (32 files, Boss's own parked commit,
+  inside canonical .git). NOT deleting that unique copy on an ambiguous instruction; flagged to owner for explicit call.
+- Pending: worktree pruning (await tester safety report), hosting-lab/BAM-archive-deps retirement, hosting-tools node tarball.
