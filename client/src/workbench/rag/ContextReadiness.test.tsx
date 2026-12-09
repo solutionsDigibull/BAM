@@ -48,6 +48,7 @@ describe("Context readiness (2.4, #825): the newest knowledge version", () => {
     expect(table.textContent).toContain("FAILED · PARSE_ERROR");
     expect(screen.getByText("1 of 2 covered")).toBeTruthy();
     expect(screen.getByText(/version 2/)).toBeTruthy(); // the newest, not the first in the list
+    expect(screen.getByRole("heading", { name: "Readiness" })).toBeTruthy(); // was "Context readiness"
   });
 
   test("test_825_building_and_failed_versions_say_so", async () => {
