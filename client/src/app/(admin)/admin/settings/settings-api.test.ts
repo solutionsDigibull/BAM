@@ -2,7 +2,15 @@ import { describe, expect, test } from "vitest";
 
 import type { SettingRow } from "@/contracts";
 
-import { COLUMNS, changes, emptyText, matches, newRow } from "./settings-api";
+import {
+  COLUMNS,
+  changes,
+  emptyText,
+  matches,
+  newRow,
+  problems,
+  validSessionTimeout,
+} from "./settings-api";
 
 const row = (id: string, cells: Partial<SettingRow> = {}): SettingRow => ({
   id,
@@ -72,5 +80,22 @@ describe("System Settings helpers (#1235)", () => {
   test("test_1235_t06_the_empty_table_says_why", () => {
     expect(emptyText("abc", true)).toMatch(/^No matching settings/);
     expect(emptyText("", true)).toMatch(/Add row/);
+  });
+
+  test("test_dig42_session_timeout_must_be_minutes_or_hours", () => {
+    for (const ok of ["30 min", "30min", "5 Minutes", "2 h", "24 hours", "1440 min"])
+      expect(validSessionTimeout(ok), ok).toBe(true);
+    for (const bad of ["abc", "", "0 min", "25 h", "1441 min", "-5 min", "1.5 h", "30"])
+      expect(validSessionTimeout(bad), bad).toBe(false);
+  });
+
+  test("test_dig42_problems_flags_a_bad_session_timeout_and_nothing_else", () => {
+    expect(problems([timeout, theme])).toEqual([]);
+    const found = problems([
+      { ...timeout, value: "abc" },
+      { ...theme, value: "anything" },
+    ]);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.row).toBe("SET-05");
   });
 });
