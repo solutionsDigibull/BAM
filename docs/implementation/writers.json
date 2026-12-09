@@ -6,8 +6,8 @@
   },
   "customer_command": {
    "declared_intent": 1,
-   "joined": 2,
-   "unmigrated": 83
+   "joined": 3,
+   "unmigrated": 82
   },
   "derived_publication": {
    "unmigrated": 63
@@ -27,7 +27,8 @@
   },
   "privileged_admin": {
    "declared_intent": 1,
-   "unmigrated": 61
+   "joined": 3,
+   "unmigrated": 59
   },
   "tenant_job": {
    "unmigrated": 122
@@ -596,8 +597,8 @@
    ],
    "layer": "api",
    "line": 31,
-   "note": "",
-   "status": "unmigrated"
+   "note": "tests/api/test_joined_route_postgres.py j02-j14",
+   "status": "joined"
   },
   "server/api/sbam_api/identity/joined_commands.py::_execute": {
    "category": "privileged_admin",
@@ -876,8 +877,8 @@
    ],
    "layer": "api",
    "line": 195,
-   "note": "",
-   "status": "unmigrated"
+   "note": "tests/api/test_joined_route_postgres.py j02-j14",
+   "status": "joined"
   },
   "server/api/sbam_api/identity/service.py::invite_user": {
    "category": "privileged_admin",
@@ -1237,7 +1238,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 288,
+   "line": 323,
    "note": "",
    "status": "unmigrated"
   },
@@ -1248,15 +1249,25 @@
     "commit"
    ],
    "layer": "api",
-   "line": 324,
+   "line": 359,
    "note": "",
    "status": "unmigrated"
+  },
+  "server/api/sbam_api/invitations/service.py::apply_create": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 148,
+   "note": "tests/api/test_joined_route_postgres.py j02-j14",
+   "status": "joined"
   },
   "server/api/sbam_api/invitations/service.py::create": {
    "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
-    "add",
     "commit"
    ],
    "layer": "api",
@@ -1271,7 +1282,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 389,
+   "line": 424,
    "note": "",
    "status": "unmigrated"
   },
@@ -1282,7 +1293,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 208,
+   "line": 221,
    "note": "",
    "status": "unmigrated"
   },
@@ -1293,7 +1304,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 261,
+   "line": 288,
    "note": "",
    "status": "unmigrated"
   },
@@ -2050,7 +2061,7 @@
    ],
    "layer": "api",
    "line": 30,
-   "note": "tests/api/test_joined_route_postgres.py j02-j07 (real restricted COMMAND logins)",
+   "note": "tests/api/test_joined_route_postgres.py j02-j14",
    "status": "joined"
   },
   "server/api/sbam_api/projects/joined.py::create_via_runtime": {
@@ -2061,7 +2072,7 @@
    ],
    "layer": "api",
    "line": 25,
-   "note": "tests/api/test_joined_route_postgres.py j02-j07 (real restricted COMMAND logins)",
+   "note": "tests/api/test_joined_route_postgres.py j02-j14",
    "status": "joined"
   },
   "server/api/sbam_api/projects/repository.py::remove": {
@@ -2083,8 +2094,8 @@
    ],
    "layer": "api",
    "line": 281,
-   "note": "",
-   "status": "unmigrated"
+   "note": "tests/api/test_joined_route_postgres.py j02-j14",
+   "status": "joined"
   },
   "server/api/sbam_api/projects/service.py::archive": {
    "category": "customer_command",
