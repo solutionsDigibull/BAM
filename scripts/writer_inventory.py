@@ -216,7 +216,33 @@ def classify(key: str, layer: str) -> str:
     return "customer_command"
 
 
+def summary() -> str:
+    """Exact reconciliation: discovered = applicable + exempt; outstanding = applicable - migrated."""
+    data = json.loads(OUT.read_text())
+    rows = list(data["writers"].values())
+    by_status: dict[str, int] = {}
+    for row in rows:
+        by_status[str(row["status"])] = by_status.get(str(row["status"]), 0) + 1
+    exempt = by_status.get("exempt", 0)
+    migrated = by_status.get("joined", 0) + by_status.get("restricted_identity", 0)
+    applicable = len(rows) - exempt
+    lines = [
+        f"discovered={len(rows)} exempt={exempt} applicable={applicable} "
+        f"migrated(joined|restricted_identity)={migrated} outstanding={applicable - migrated}",
+        "by status: " + ", ".join(f"{k}={v}" for k, v in sorted(by_status.items())),
+    ]
+    cats: dict[str, dict[str, int]] = {}
+    for row in rows:
+        c = cats.setdefault(str(row["category"]), {})
+        c[str(row["status"])] = c.get(str(row["status"]), 0) + 1
+    lines += [f"  {c}: {dict(sorted(v.items()))}" for c, v in sorted(cats.items())]
+    return "\n".join(lines)
+
+
 def main() -> int:
+    if "--summary" in sys.argv:
+        print(summary())
+        return 0
     current = json.loads(OUT.read_text()) if OUT.exists() else {"writers": {}}
     old = current["writers"]
     found = discover()

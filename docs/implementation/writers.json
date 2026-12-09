@@ -27,7 +27,7 @@
   },
   "privileged_admin": {
    "declared_intent": 1,
-   "unmigrated": 59
+   "unmigrated": 61
   },
   "tenant_job": {
    "unmigrated": 122
@@ -588,6 +588,17 @@
    "note": "",
    "status": "unmigrated"
   },
+  "server/api/sbam_api/identity/joined.py::invite_via_runtime": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete"
+   ],
+   "layer": "api",
+   "line": 31,
+   "note": "",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/identity/joined_commands.py::_execute": {
    "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
@@ -752,7 +763,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 215,
+   "line": 226,
    "note": "",
    "status": "unmigrated"
   },
@@ -774,7 +785,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 211,
+   "line": 222,
    "note": "",
    "status": "unmigrated"
   },
@@ -785,7 +796,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 186,
+   "line": 197,
    "note": "",
    "status": "unmigrated"
   },
@@ -830,7 +841,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 445,
+   "line": 486,
    "note": "",
    "status": "unmigrated"
   },
@@ -841,7 +852,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 466,
+   "line": 507,
    "note": "",
    "status": "unmigrated"
   },
@@ -850,6 +861,18 @@
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
+   ],
+   "layer": "api",
+   "line": 218,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/service.py::add_invited_user": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add",
+    "flush"
    ],
    "layer": "api",
    "line": 195,
@@ -876,7 +899,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 228,
+   "line": 251,
    "note": "tenant/users intent declared; real-PG guard + ON-mode API tests",
    "status": "declared_intent"
   },
@@ -2026,7 +2049,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 29,
+   "line": 30,
    "note": "tests/api/test_joined_route_postgres.py j02-j07 (real restricted COMMAND logins)",
    "status": "joined"
   },
@@ -2037,7 +2060,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 24,
+   "line": 25,
    "note": "tests/api/test_joined_route_postgres.py j02-j07 (real restricted COMMAND logins)",
    "status": "joined"
   },
@@ -2048,7 +2071,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 61,
+   "line": 70,
    "note": "",
    "status": "unmigrated"
   },
