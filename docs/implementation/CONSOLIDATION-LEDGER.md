@@ -252,3 +252,29 @@ escalated, not silently dropped and not accepted as verified.
 - Reclaimed so far: jenkins 3.3G + hosting-lab 1.8G + aws scratch = ~5.1G.
 - Pending (await tester safety report): prune ~34 .codex worktrees (4.4G) + bam-work/dig-fixes (1.8G, integrated);
   retire BAM-archive/.../scratch-integration deps (3.1G, dangling worktree); bam-hosting-tools node tarball (233M).
+
+### 2026-12-10 B2 cleanup COMPLETE (workspace unification)
+Safety-gated by tester report (/home/Fool/consolidation-scratch/safety-checks.md): 36/37 worktrees clean;
+the 1 dirty (engineering-reconciliation docs evidence) committed to its branch (b44af1d1) before prune;
+scratch-integration had NO unique source (3192/3903 files = canonical blobs; rest .hypothesis/generated);
+no orphan commits; 1 stash preserved; bam-hosting-tools unreferenced; node=/usr/bin/node.
+
+Actions:
+- Pruned ALL 36 non-main worktrees via `git worktree remove` (every branch ref kept; 133 branches intact; stash intact).
+- Removed (redundant/regenerable/user-authorized): jenkins-agent (3.3G, Jenkins CI superseded by GitHub Actions;
+  job configs snapshotted to BAM-archive/ci-jenkins-retired/), .sbam-aws-dev, bam-hosting-tools (233M node tarball),
+  bam-work (worktrees+scratch; patches were byte-identical to BAM-archive), BAM-archive/.../scratch-integration (3.3G deps),
+  bam-hosting-lab qcow2 images+caches (1.8G; kept assurance evidence+backup-drill), dead scripts-local jenkins loop
+  (bam-pr-ci.sh/ci-mirror.sh/out; kept preflight.sh), .codex worktree parent dirs, codex automation config.
+- Consolidated loose evidence INTO the single BAM-archive/misc-consolidated-20261210/: bam-review, bam-story0-hold,
+  bam-infra-closeout, sbam-test-data, policy-coverage evidence.
+- **~15 GB reclaimed.** BAM-archive 3.5G->195M; .codex/worktrees 4.4G->GONE.
+
+### FINAL external state (only permanent dev dir = /home/Fool/Arch - Work/BAM)
+Justified external exceptions (explained):
+- Arch - Work/bam-env/.env (16K): OPERATIONAL SECRET (host compose env). Keep; never commit.
+- Arch - Work/BAM-archive (195M): consolidated historical reports/reviews/evidence/bundles (recovery+assurance).
+- Downloads/BAM-reconciliation-evidence (396M): recovery/assurance evidence.
+- bam-hosting-lab (935M): on-prem infra assurance evidence (auth-pg runs, db-arch snapshots, root-owned backup-drill).
+  Candidate for further compaction; kept as infra recovery/assurance evidence. (On-prem lab, distinct from the AWS material.)
+All other external BAM dirs removed. GOAL for section 14 met.
