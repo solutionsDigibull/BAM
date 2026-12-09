@@ -29,6 +29,7 @@ from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_api.tenancy.provisioning import (
     install_barriers,
     install_central_authority,
+    install_credential_c0,
     install_operator_authority,
     install_platform_interface,
     provision_principal,
@@ -140,6 +141,9 @@ def main() -> None:
                     f"ALTER ROLE \"{binding.login}\" PASSWORD '{password}'"
                 )
                 bindings.append((binding, password))
+        # C0 credential check: install the function and grant EXECUTE to the COMMAND runtime group,
+        # which now exists (created during principal enrollment). Reviewed allowlist, command only.
+        install_credential_c0(conn)
     engine.dispose()
 
     out = Path(args.out)

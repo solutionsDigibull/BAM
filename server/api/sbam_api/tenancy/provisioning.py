@@ -209,6 +209,29 @@ def install_central_authority(connection: Connection) -> None:
             _grant_authority_entry_points(connection, sql.Identifier(group))
 
 
+def install_credential_c0(connection: Connection) -> None:
+    """Maintenance install of the C0 credential check (`bam_auth.assert_credential_v1`) ON TOP of an
+    already-installed central authority (`install_central_authority` created the schema/owner). The
+    pooled-root C0 receipt (`tenancy/credential_receipt.py`) runs this ONCE to prove the current
+    restricted LOGIN/OID/tenant/generation/purpose mapping under the registry SHARE guard before the
+    adapter adopts the session. EXECUTE is granted to the COMMAND runtime group ONLY (the reviewed
+    allowlist): the function itself refuses any binding whose purpose is not 'command'."""
+    from sbam_api.db.auth_command_sql import CREDENTIAL_SIGNATURE, credential_ddl
+
+    for statement in credential_ddl()[1:]:  # skip CREATE SCHEMA bam_auth (already installed)
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    group = runtime_group(PrincipalPurpose.COMMAND)
+    if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
+        connection.exec_driver_sql(
+            sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}").format(sql.Identifier(group)).as_string()
+        )
+        connection.exec_driver_sql(
+            sql.SQL("GRANT EXECUTE ON FUNCTION " + CREDENTIAL_SIGNATURE + " TO {}")
+            .format(sql.Identifier(group))
+            .as_string()
+        )
+
+
 def install_operator_authority(
     connection: Connection,
     *,
