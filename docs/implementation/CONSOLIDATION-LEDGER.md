@@ -328,3 +328,12 @@ This is the authoritative recovery/assurance evidence for the reconciliation. KE
 - The Dec-9 branch-named worktrees (1409-*, auth-*-local, bam-wt-1261/1262, openbao artifacts) are already GONE.
 Note: these were INVENTORY omissions in the first external pass (names lack "bam"); none were wrongly deleted. Nothing unique lost.
 Total session reclaim now ~22.5 GB.
+
+## ENGINEERING PHASE (post-cleanup) — writer migration + runtime
+Baseline: HEAD 6fdbee4b, PG gate GREEN (554/553/0). Writers: 403 discovered, 393 applicable, 11 migrated, 382 outstanding.
+Migration pattern (projects/joined.py): service mutation -> apply_*(session) NO commit (flush); *_via_runtime wraps
+business(session) in run_joined(...); route uses it when app.state.joined_commands set (default OFF); two-connection PG
+test (command-first + revocation-first); flip writers.json.
+Scope reality: tenant_job(122)/financial(13)/derived_publication(63) DESIGN-BLOCKED (owner decisions per register `next`).
+Runtime activation / unified-login / browser ENVIRONMENT-BLOCKED (real-stack/Keycloak multi-container + KVM/bridge
+networking unavailable on this kernel). Achievable here: customer_command/privileged_admin writer migration + defect fixes, PG-verified.
