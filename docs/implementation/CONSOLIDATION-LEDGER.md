@@ -349,3 +349,22 @@ ADMIN_A,TENANT_A,World,_gated,world`, copy _token/_user/_enroll/_runtime/_count;
 replay(409), revocation-first(count 0), command-first(count 1 via pg_stat_activity lock poll), business-refusal keeps code;
 reset app.state.joined_commands=None in finally; unique sid + 8-128 ASCII key; time.sleep(1.2). (5) flip writers.json.
 Gate auto-discovers *postgres*.py; skips fail the gate. Don't run two `world` modules concurrently (cluster-global roles).
+
+### Engineering batch decisions (2026-12-10)
+- BATCH 1 = workflow_rename (customer_command/FDE): clean (commit is last stmt, no post-commit/rollback). Builds reusable
+  FDE helper require_fde_active (member FOR SHARE -> project FOR SHARE -> require_active) + ProjectRepository.get_shared,
+  closing the gap that route-level active-project/membership guards run OUTSIDE the joined command. role=FDE.
+- INVENTORY DEFECT (fixing): 3 writers.json false positives are NOT DB writers -> reclassify exempt:
+  builds/workflow_repos::repositories (set.add), connections/expected::expected_connections (set.add),
+  connections/routes::clear_connection_value (HTTP delete verb). Reduces real outstanding by 3.
+- DEFERRED design items (NOT this session; recorded for the owner / future work):
+  * PRIVATE_ACTOR writers (assistant_threads, project_connections, all connections): policy_catalog marks them PRIVATE_ACTOR
+    (per-user PRIVATE principal), but JoinedCommandRuntime.open hard-codes COMMAND purpose. Migrating them through COMMAND
+    would VIOLATE the privilege plan. Needs a PRIVATE-purpose joined open (parallel runtime + reviewed PRIVATE admission/lease
+    routine) OR a separate guarded PRIVATE path. Design decision required.
+  * connections set_value secret-in-digest: run_joined command_digest = sha256([command,payload]); for a secret value that is a
+    guessable fingerprint of the secret. A secret-bearing command needs a digest over a non-secret identifier, not the raw value.
+- BATCH 1b = macro_skill_edit: HELD. Opus lean on the deadlock mapping: a deadlock/serialization OperationalError in a joined
+  command should surface as 503 (idempotent retry), NOT 409 "already processed" (it wasn't). Do NOT port conflicts_are_409 into
+  the joined callback; let it become 503. Finalize when reviewing 1b (confirm journal/lease behavior under an aborted tx).
+- Design-blocked categories unchanged: tenant_job(122), financial(13), derived_publication(63) need owner decisions.
