@@ -1,8 +1,8 @@
 {
  "by_category": {
   "authority": {
-   "exempt": 5,
-   "unmigrated": 6
+   "exempt": 2,
+   "unmigrated": 8
   },
   "customer_command": {
    "declared_intent": 1,
@@ -43,7 +43,11 @@
   "privileged_admin": "Joined customer command + current admin role in THIS tenant + privileged workspace assurance policy; business, audit and outbox in one transaction; last-admin and revocation rules.",
   "tenant_job": "Tenant background job: JOB principal bound to the workflow run; authority is the run lease, not a human session; revalidates tenant/project state at commit; idempotent activity writes; publication of derived output fenced."
  },
- "removed_since_last": [],
+ "removed_since_last": [
+  "server/api/sbam_api/identity/repositories/session_leases.py::admit",
+  "server/api/sbam_api/identity/repositories/session_leases.py::revoke_session",
+  "server/api/sbam_api/identity/repositories/session_leases.py::revoke_subject"
+ ],
  "writers": {
   "server/api/sbam_api/accounting/ledger/repository.py::_conflict": {
    "category": "financial",
@@ -710,41 +714,6 @@
    "note": "",
    "status": "unmigrated"
   },
-  "server/api/sbam_api/identity/repositories/session_leases.py::admit": {
-   "category": "authority",
-   "interim_boundary": "request write_guard R2-R5",
-   "kinds": [
-    "add",
-    "commit",
-    "flush"
-   ],
-   "layer": "api",
-   "line": 135,
-   "note": "interim session authority (0092), retired at central cutover",
-   "status": "exempt"
-  },
-  "server/api/sbam_api/identity/repositories/session_leases.py::revoke_session": {
-   "category": "authority",
-   "interim_boundary": "request write_guard R2-R5",
-   "kinds": [
-    "update"
-   ],
-   "layer": "api",
-   "line": 259,
-   "note": "interim session authority (0092), retired at central cutover",
-   "status": "exempt"
-  },
-  "server/api/sbam_api/identity/repositories/session_leases.py::revoke_subject": {
-   "category": "authority",
-   "interim_boundary": "request write_guard R2-R5",
-   "kinds": [
-    "update"
-   ],
-   "layer": "api",
-   "line": 275,
-   "note": "interim session authority (0092), retired at central cutover",
-   "status": "exempt"
-  },
   "server/api/sbam_api/identity/repositories/session_mutations.py::apply": {
    "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
@@ -916,6 +885,28 @@
    "note": "tenant/users intent declared; real-PG guard + ON-mode API tests",
    "status": "declared_intent"
   },
+  "server/api/sbam_api/identity/session_gate.py::_admit_operator": {
+   "category": "authority",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 81,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/session_gate.py::admit": {
+   "category": "authority",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 45,
+   "note": "",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/identity/session_gate.py::revoke_all": {
    "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
@@ -923,7 +914,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 55,
+   "line": 123,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -934,7 +925,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 46,
+   "line": 108,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -1906,7 +1897,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 183,
+   "line": 191,
    "note": "",
    "status": "unmigrated"
   },
@@ -1917,7 +1908,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 363,
+   "line": 373,
    "note": "",
    "status": "unmigrated"
   },
@@ -1928,7 +1919,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 226,
+   "line": 235,
    "note": "",
    "status": "unmigrated"
   },
@@ -1939,7 +1930,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 274,
+   "line": 284,
    "note": "",
    "status": "unmigrated"
   },
