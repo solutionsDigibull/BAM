@@ -38,7 +38,16 @@ test("e15_1_t04 start processing runs the pipeline; no Workflow before SOW appro
     await expect(fde.getByRole("heading", { name: "Standardize files" })).toBeVisible();
     const start = fde.getByRole("button", { name: "Start ingestion" });
     await expect(start).toBeEnabled();
-    await start.click();
+    const [startRequest] = await Promise.all([
+      fde.waitForRequest((request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname.endsWith(`/projects/${project}/pipeline/start`),
+      ),
+      start.click(),
+    ]);
+    expect(startRequest.headers()["idempotency-key"]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
     await expect
       .poll(
         async () =>
