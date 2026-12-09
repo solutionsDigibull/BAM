@@ -833,7 +833,7 @@ def test_j15_journal_fingerprint_is_bound_and_expired_lease_is_not_captured(worl
         with world.root() as root:
             root.execute(
                 "UPDATE sbam.customer_session_leases SET last_interactive_at=now()-interval '2 days',"
-                "initial_auth_at=now()-interval '2 days' WHERE id=%s",
+                "initial_auth_at=now()-interval '2 days',created_at=now()-interval '2 days' WHERE id=%s",
                 (lease,),
             )
         stale = _gated(
