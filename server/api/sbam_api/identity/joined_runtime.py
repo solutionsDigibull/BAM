@@ -226,7 +226,7 @@ class _LazySessions:
     def for_tenant(self, tenant_id: UUID, purpose: object) -> Session:
         from sbam_api.db.session import app_sessions
 
-        return app_sessions(self._state).for_tenant(tenant_id, purpose)  # type: ignore[attr-defined,no-any-return]
+        return app_sessions(self._state).for_tenant(tenant_id, purpose)  # type: ignore[arg-type,attr-defined,no-any-return]
 
 
 def build_required_runtime(state: object, settings: object) -> JoinedCommandRuntime:
