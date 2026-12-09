@@ -20,6 +20,7 @@ import type {
   CodeFileView,
   GatesResponse,
   TestRunTraces,
+  TestCaseOut,
   TestRunsResponse,
   TestsResponse,
   ManifestVersionList,
@@ -196,9 +197,28 @@ export function createSbamApi(projectId: string): BamApi {
       if (buildNo !== undefined) qs.set("build_no", String(buildNo));
       return (await getJson<ManifestView>(`projects/${projectId}/workflows/${workflowId}${subId ? `/sub-skills/${subId}` : ""}/manifest${qs.size ? `?${qs}` : ""}`)).body;
     },
-    // The tests of a Sub-Skill, its sandbox runs and the traces of a run (#715, read only).
+    // The tests of a Sub-Skill; case writes use the versioned FDE endpoints below (#128).
     getSubSkillTests: async (workflowId, subId) =>
       (await getJson<TestsResponse>(`projects/${projectId}/workflows/${workflowId}/sub-skills/${subId}/tests`)).body,
+    // FDE-maintained test cases (#128 / E13.7): each dataset write is pinned to the SHA the editor loaded.
+    addTestCase: async (workflowId, subId, body, datasetHash) =>
+      (await postJson<TestCaseOut>(
+        `projects/${projectId}/workflows/${workflowId}/sub-skills/${subId}/tests/cases`,
+        body,
+        { "If-Match": `"${datasetHash}"` },
+      )).body,
+    editTestCase: async (workflowId, subId, caseId, body, datasetHash) =>
+      (await putJson<TestCaseOut>(
+        `projects/${projectId}/workflows/${workflowId}/sub-skills/${subId}/tests/cases/${caseId}`,
+        body,
+        { "If-Match": `"${datasetHash}"` },
+      )).body,
+    deleteTestCase: async (workflowId, subId, caseId, datasetHash) => {
+      await deleteJson(
+        `projects/${projectId}/workflows/${workflowId}/sub-skills/${subId}/tests/cases/${caseId}`,
+        { "If-Match": `"${datasetHash}"` },
+      );
+    },
     getTestRuns: async (workflowId, subId) =>
       (await getJson<TestRunsResponse>(`projects/${projectId}/workflows/${workflowId}/sub-skills/${subId}/test-runs`)).body,
     getTestRunTraces: async (workflowId, subId, runId) =>
