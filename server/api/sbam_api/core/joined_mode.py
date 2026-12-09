@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Which execution path a migrated route takes. No identity imports (router import cycle)."""
 
 from typing import Any

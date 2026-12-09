@@ -118,6 +118,17 @@ def clear_idp_sync(session: Session, user_id: uuid.UUID, stamp: datetime) -> Non
 class UserRepository(TenantScopedRepository[User]):
     model = User
 
+    def lock_shared(self, ids: Iterable[uuid.UUID]) -> None:
+        """Lock these users FOR SHARE in ONE id-ordered statement (the approved R4 order)."""
+        wanted = list(ids)
+        if wanted:
+            self.session.execute(
+                self._scoped()
+                .where(User.id.in_(wanted))
+                .order_by(User.id)
+                .with_for_update(read=True)
+            ).all()
+
     def among(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, User]:
         rows = self.session.scalars(self._scoped().where(User.id.in_(list(ids))))
         return {row.id: row for row in rows}

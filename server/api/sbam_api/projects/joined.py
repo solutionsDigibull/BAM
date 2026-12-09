@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Projects writers on the joined customer command (objective #3). Not mounted by default: a route
 uses these only when `app.state.joined_commands` is set (see `identity/joined_runtime.py`)."""
 
@@ -6,7 +7,6 @@ from collections.abc import Callable
 
 from sbam_contracts.projects import ProjectCreate, ProjectGoalPut, ProjectMembersPut, ProjectPatch
 from sbam_contracts.state_machines import Actor
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
@@ -14,10 +14,11 @@ from sbam_api.core.conventions import not_found
 from sbam_api.core.joined_command import run_joined
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.models import User
+from sbam_api.identity.repository import UserRepository
 from sbam_api.identity.session_policy import SessionRole
 from sbam_api.projects import service
-from sbam_api.projects.models import Project, ProjectMember
-from sbam_api.projects.repository import ProjectRepository
+from sbam_api.projects.models import Project
+from sbam_api.projects.repository import MemberRepository, ProjectRepository
 from sbam_api.state_machine import apply_create
 
 
@@ -106,14 +107,7 @@ def set_members_via_runtime(
     command re-reads its membership under lock, and the state cache is invalidated post-commit."""
 
     def business(session: Session) -> tuple[list[User], set[uuid.UUID], list[str]]:
-        ids = sorted(set(body.user_ids))
-        if ids:
-            session.execute(
-                select(User.id)
-                .where(User.tenant_id == user.tenant_id, User.id.in_(ids))
-                .order_by(User.id)
-                .with_for_update(read=True)
-            ).all()
+        UserRepository(session, user.context()).lock_shared(body.user_ids)
         found, changed = service.apply_set_members(session, user, project_id, body)
         subs = [
             u.keycloak_sub
@@ -146,17 +140,8 @@ def set_goal_via_runtime(
     def business(session: Session) -> uuid.UUID:
         # Tenant-context lease (the admission creates no per-project lease): the FDE's assignment is
         # re-verified HERE under a row lock in the same transaction, never trusted from the route.
-        member = session.execute(
-            select(ProjectMember.user_id)
-            .where(
-                ProjectMember.tenant_id == user.tenant_id,
-                ProjectMember.project_id == project_id,
-                ProjectMember.user_id == user.user_id,
-                ProjectMember.deleted_at.is_(None),
-            )
-            .with_for_update(read=True)
-        ).first()
-        if member is None:
+        member = MemberRepository(session, user.context()).assigned_locked(project_id, user.user_id)
+        if not member:
             raise not_found()
         return service.apply_set_goal(session, user, project_id, body, if_match).id
 

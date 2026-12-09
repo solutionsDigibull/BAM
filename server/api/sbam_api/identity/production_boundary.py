@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Production execution boundary and externally leased recovery fence for the joined command.
 
 Both are FAIL-CLOSED: anything unexpected raises `CustomerAdapterUnavailableError`.
@@ -26,9 +27,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from sbam_api.db.boundary_probe import probe_command_boundary
 from sbam_api.identity.request_adapters import CustomerAdapterUnavailableError
 from sbam_api.identity.session_transactions import CustomerContext, RecoveryPermit
 from sbam_api.tenancy.credential_receipt import current_receipt
@@ -48,22 +49,6 @@ _ROUTINES = (
     "timestamptz,timestamptz,integer,integer,integer,integer,boolean,text,integer,text,text,text,"
     "text,text,bigint,timestamptz,timestamptz)",
 )
-_PROBE = """
-WITH t AS (SELECT c.oid, c.relowner FROM pg_class c
-            WHERE c.relnamespace='sbam'::regnamespace AND c.relname = ANY(CAST(:names AS text[])))
-SELECT (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole) AS privileged,
-       COALESCE((SELECT bool_or(t.relowner=r.oid) FROM t), false) AS owns,
-       COALESCE((SELECT bool_or(has_table_privilege(r.oid,t.oid,'INSERT')
-                  OR has_table_privilege(r.oid,t.oid,'DELETE')
-                  OR has_table_privilege(r.oid,t.oid,'TRUNCATE')) FROM t), true) AS table_dml,
-       COALESCE((SELECT bool_or(has_column_privilege(r.oid,t.oid,a.attnum,'UPDATE'))
-                   FROM t JOIN pg_attribute a ON a.attrelid=t.oid
-                  WHERE a.attnum>0 AND NOT a.attisdropped AND a.attname <> 'updated_at'), true) AS col_update,
-       (SELECT bool_and(COALESCE(has_function_privilege(r.oid,to_regprocedure(f),'EXECUTE'),false))
-          FROM unnest(CAST(:routines AS text[])) f) AS routines_ok,
-       (SELECT count(*) FROM t) AS found
-  FROM pg_roles r WHERE r.rolname = current_user
-"""
 _checked: weakref.WeakKeyDictionary[Any, bool] = weakref.WeakKeyDictionary()
 
 
@@ -91,9 +76,7 @@ class DatabaseExecutionBoundary:
         if receipt.binding != binding:
             raise CustomerAdapterUnavailableError(_REFUSED)
         try:
-            row = session.execute(
-                text(_PROBE), {"names": list(_NO_WRITE), "routines": list(_ROUTINES)}
-            ).one()
+            row = probe_command_boundary(session, _NO_WRITE, _ROUTINES)
         except Exception:
             raise CustomerAdapterUnavailableError(_REFUSED) from None
         privileged, owns, table_dml, col_update, routines_ok, found = row

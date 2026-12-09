@@ -281,7 +281,7 @@ def set_members(
 def apply_set_members(
     session: Session, user: CurrentUser, project_id: uuid.UUID, body: ProjectMembersPut
 ) -> tuple[dict[uuid.UUID, User], set[uuid.UUID]]:
-    """The membership change + audit row, NO commit. Returns (found users, user ids added/removed)."""
+    """Membership change + audit row, NO commit. Returns (found users, added/removed user ids)."""
     ctx = user.context()
     request_guard_users(*body.user_ids)  # M5: assigned users are locked (sorted) after the project
     project: Project | None = _repo(session, user).get_for_update(project_id)
