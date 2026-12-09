@@ -60,6 +60,7 @@ AUTHORITY_TABLES = (
     "customer_session_admissions",
     "customer_session_leases",
     "customer_security_epochs",
+    "customer_session_operations",
 )
 FAMILY_RETAIN_DAYS = 30
 TOUCH_SECONDS = 30  # a human request refreshes last_interactive_at at most this often

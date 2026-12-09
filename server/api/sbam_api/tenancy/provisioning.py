@@ -260,17 +260,16 @@ def install_admission_capture(connection: Connection) -> None:
 # Authority tables the joined customer command touches on its OWN tenant root. They are deliberately
 # absent from the generic exposure catalogue (zero generic exposure); this narrow reviewed interface
 # is the ONLY tenant-principal access: per-tenant RLS (own rows only), SELECT, a harmless column
-# UPDATE where PostgreSQL needs one to take `FOR SHARE`, the exact lease columns the mutation
-# writes, and INSERT of the immutable journal. Nothing on bindings/epochs/admissions is writable.
+# UPDATE(updated_at) where PostgreSQL needs one to take a row lock, and EXECUTE of the lease routine.
+# Lease and journal rows change ONLY through `bam_auth.apply_lease_mutation_v1`.
 _JOINED_LOCK_COLUMN = {
     "tenant_principal_bindings": "updated_at",
     "customer_security_epochs": "updated_at",
     "customer_session_admissions": "updated_at",
+    # row locks (FOR UPDATE/SHARE) need a column UPDATE privilege; changing the lease itself is NOT
+    # possible this way because every lease/journal write is the routine below
+    "customer_session_leases": "updated_at",
 }
-_JOINED_LEASE_COLUMNS = (
-    "last_interactive_at, observed_at, idle_seconds, absolute_seconds, token_seconds, "
-    "step_up_seconds, revoked, terminal_reason, row_version, updated_at"
-)
 _JOINED_TABLES = (
     "tenant_principal_bindings",
     "customer_security_epochs",
@@ -328,17 +327,14 @@ def install_joined_command_interface(connection: Connection) -> None:
                 .format(sql.Identifier(_JOINED_LOCK_COLUMN[table]), tbl, grp)
                 .as_string()
             )
-    leases = sql.Identifier("sbam", "customer_session_leases")
+    from sbam_api.db.auth_lease_sql import LEASE_SIGNATURE, lease_ddl
+
+    for statement in lease_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     connection.exec_driver_sql(
-        sql.SQL("GRANT UPDATE ({}) ON {} TO {}")
-        .format(sql.SQL(_JOINED_LEASE_COLUMNS), leases, grp)
-        .as_string()
+        sql.SQL("GRANT EXECUTE ON FUNCTION " + LEASE_SIGNATURE + " TO {}").format(grp).as_string()
     )
-    connection.exec_driver_sql(
-        sql.SQL("GRANT INSERT ON {} TO {}")
-        .format(sql.Identifier("sbam", "customer_session_operations"), grp)
-        .as_string()
-    )
+    # NO direct DML: the lease and the journal change only through the reviewed routine above.
 
 
 def install_operator_authority(

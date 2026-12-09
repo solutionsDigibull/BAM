@@ -9,12 +9,12 @@ from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import insert, update
-from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from sbam_api.db.auth_write_sql import SQLSTATE
+from sbam_api.identity.repositories import central_authority as central
 from sbam_api.identity.repositories.session import GuardedSessionReader
-from sbam_api.identity.session_models import CustomerSessionLease, CustomerSessionOperation
 from sbam_api.identity.session_policy import strictest
 from sbam_api.identity.session_transactions import (
     Commit,
@@ -123,62 +123,48 @@ class GuardedSessionMutations:
             )
         tenant, actor = UUID(self._context.tenant_id), UUID(self._context.actor_id)
         self._used = True  # Even a failed SQL/cleanup path cannot retry this writer.
-        updated = self._session.execute(
-            update(CustomerSessionLease)
-            .where(
-                CustomerSessionLease.tenant_id == tenant,
-                CustomerSessionLease.actor_id == actor,
-                CustomerSessionLease.id == UUID(original.lease.binding.lease_id),
-                CustomerSessionLease.admission_id == UUID(original.admission_id),
-                CustomerSessionLease.row_version == original.revision,
-                CustomerSessionLease.client_id == original.lease.binding.client_id,
-                CustomerSessionLease.auth_generation == original.lease_generation,
-                CustomerSessionLease.grant_epoch == original.lease.binding.grant_version,
-                CustomerSessionLease.deployment_id == original.deployment_id,
-                CustomerSessionLease.recovery_generation == original.recovery_generation,
-                CustomerSessionLease.deleted_at.is_(None),
-            )
-            .values(
-                last_interactive_at=lease.last_activity_at,
-                observed_at=changed.observed_at,
-                idle_seconds=int(lease.limits.idle.total_seconds()),
-                absolute_seconds=int(lease.limits.absolute.total_seconds()),
-                token_seconds=int(lease.limits.token.total_seconds()),
-                step_up_seconds=int(lease.limits.step_up.total_seconds()),
-                revoked=lease.revoked,
-                terminal_reason=changed.terminal_reason,
-                row_version=changed.revision,
-                updated_at=changed.observed_at,
-            )
-            .execution_options(synchronize_session=False)
+        context_key = (
+            "tenant"
+            if self._context.project_id is None
+            else "project:" + str(UUID(self._context.project_id))
         )
-        if not isinstance(updated, CursorResult) or updated.rowcount != 1:
-            raise SessionMutationUnavailableError("session mutation revision unavailable")
-        self._reader.assert_loaded(self._session, self._context, original)
-        self._session.execute(
-            insert(CustomerSessionOperation).values(
-                tenant_id=tenant,
-                actor_id=actor,
+        try:
+            central.apply_lease_mutation(
+                self._session,
+                lease=UUID(original.lease.binding.lease_id),
+                admission=UUID(original.admission_id),
+                actor=actor,
+                expected=original.revision,
+                client=original.lease.binding.client_id,
+                auth_generation=original.lease_generation,
+                grant_epoch=original.lease.binding.grant_version,
+                deployment=original.deployment_id,
+                recovery=original.recovery_generation,
+                last_interactive=lease.last_activity_at,
+                observed=changed.observed_at,
+                idle=int(lease.limits.idle.total_seconds()),
+                absolute=int(lease.limits.absolute.total_seconds()),
+                token=int(lease.limits.token.total_seconds()),
+                step_up=int(lease.limits.step_up.total_seconds()),
+                revoked=lease.revoked,
+                terminal=changed.terminal_reason,
+                new_version=changed.revision,
                 operation_id=result.operation_id,
                 fingerprint=journal.fingerprint,
-                context_key=(
-                    "tenant"
-                    if self._context.project_id is None
-                    else "project:" + str(UUID(self._context.project_id))
-                ),
-                result_outcome=result.outcome.value,
-                result_reason=result.reason,
+                context_key=context_key,
+                outcome=result.outcome.value,
+                reason=result.reason,
                 result_revision=result.revision,
-                result_expires_at=result.expires_at,
-                result_idle_seconds=int(lease.limits.idle.total_seconds()),
-                result_absolute_seconds=int(lease.limits.absolute.total_seconds()),
-                result_token_seconds=int(lease.limits.token.total_seconds()),
-                result_step_up_seconds=int(lease.limits.step_up.total_seconds()),
+                result_expires=result.expires_at,
                 deny_until=retain_until,
-                row_version=1,
-                created_at=changed.observed_at,
-                updated_at=changed.observed_at,
             )
-        )
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) == SQLSTATE:
+                raise SessionMutationUnavailableError(
+                    "session mutation revision unavailable"
+                ) from None
+            raise
+        del tenant
+        self._reader.assert_loaded(self._session, self._context, original)
         self._session.flush()
         self._reader.assert_loaded(self._session, self._context, original)

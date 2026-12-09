@@ -7,7 +7,7 @@ Reuses the routing-ON `world` fixture. Two-connection races prove command-first 
 import threading
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -321,3 +321,90 @@ def test_j07_update_and_archive_through_joined_runtime_keep_precise_business_err
             ).fetchone() == (2,)
     finally:
         app.state.joined_commands = None
+
+
+def test_j08_command_login_cannot_mutate_leases_directly_and_routine_refuses_forgery(
+    world: World,
+) -> None:
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    time.sleep(1.2)
+    _enroll(world, "j08")
+    with world.root() as root:
+        row = root.execute(
+            "SELECT l.id,l.admission_id,l.actor_id,l.row_version,l.client_id,l.auth_generation,"
+            "l.grant_epoch,l.deployment_id,l.recovery_generation,l.idle_seconds,l.absolute_seconds,"
+            "l.token_seconds,l.step_up_seconds,l.observed_at,l.last_interactive_at "
+            "FROM sbam.customer_session_leases l JOIN sbam.customer_session_admissions a "
+            "ON a.tenant_id=l.tenant_id AND a.id=l.admission_id WHERE a.keycloak_sid='j08'"
+        ).fetchone()
+    assert row is not None
+
+    def attempt(sql: str, params: dict[str, Any] | None = None) -> str:
+        session = _sessions(world).for_tenant(TENANT_A, PrincipalPurpose.COMMAND)
+        try:
+            session.connection()
+            session.execute(text(sql), params or {})
+            return "allowed"
+        except DBAPIError as exc:
+            return str(getattr(exc.orig, "sqlstate", "?"))
+        finally:
+            session.rollback()
+            session.close()
+
+    assert attempt("UPDATE sbam.customer_session_leases SET idle_seconds=999999") == "42501"
+    assert attempt("UPDATE sbam.customer_session_leases SET revoked=false") == "42501"
+    assert attempt("DELETE FROM sbam.customer_session_leases") == "42501"
+    assert (
+        attempt(
+            "INSERT INTO sbam.customer_session_operations(id,tenant_id,actor_id,operation_id,"
+            "fingerprint,context_key,result_outcome,result_reason,deny_until,row_version,created_at,"
+            "updated_at) VALUES(gen_random_uuid(),:t,:a,'forged-op','"
+            + "a"
+            * 64
+            + "','tenant','allow',"
+            "'allowed',now(),1,now(),now())",
+            {"t": TENANT_A, "a": row[2]},
+        )
+        == "42501"
+    )
+    base = {
+        "l": row[0],
+        "adm": row[1],
+        "act": row[2],
+        "exp": row[3],
+        "cl": row[4],
+        "ag": row[5],
+        "ge": row[6],
+        "dep": row[7],
+        "rec": row[8],
+        "li": row[14],
+        "obs": row[13],
+        "idle": row[9],
+        "abs": row[10],
+        "tok": row[11],
+        "step": row[12],
+        "rev": False,
+        "term": None,
+        "nv": row[3] + 1,
+        "op": "forge-op-" + uuid.uuid4().hex[:6],
+        "fp": "b" * 64,
+        "ck": "tenant",
+        "out": "allow",
+        "why": "allowed",
+        "rr": row[3] + 1,
+        "re": None,
+        "du": datetime.now(UTC),
+    }
+    call = (
+        "SELECT bam_auth.apply_lease_mutation_v1(:l,:adm,:act,:exp,:cl,:ag,:ge,:dep,:rec,:li,:obs,"
+        ":idle,:abs,:tok,:step,:rev,:term,:nv,:op,:fp,:ck,:out,:why,:rr,:re,:du)"
+    )
+    sbaut = "SBAUT"
+    assert attempt(call, {**base, "idle": row[9] + 1}) == sbaut  # limits may only shrink
+    assert attempt(call, {**base, "nv": row[3] + 2}) == sbaut  # version must advance by one
+    assert attempt(call, {**base, "exp": row[3] + 5, "nv": row[3] + 6}) == sbaut  # stale version
+    assert attempt(call, {**base, "act": uuid.uuid4()}) == sbaut  # not the loaded actor
+    assert attempt(call, {**base, "rev": True, "term": "bogus"}) == sbaut  # unknown reason
+    assert attempt(call, {**base, "obs": row[13] - timedelta(seconds=5)}) == sbaut  # time backwards

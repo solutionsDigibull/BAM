@@ -71,13 +71,36 @@ def database(
     with probe.connect() as connection:
         role = connection.scalar(text("SELECT session_user"))
     assert isinstance(role, str) and role.startswith("central_probe_")
+    from sbam_api.db.auth_lease_sql import LEASE_SIGNATURE, lease_ddl
+
     with owner.begin() as connection:
+        # Reads and row locks only (row_version/idle_seconds UPDATE lets THIS synthetic fixture simulate
+        # a concurrent writer; the production COMMAND grant is updated_at only); every lease/journal WRITE goes through the reviewed routine. The
+        # tenant helper is a SYNTHETIC stub (the real one derives it from the fixed LOGIN): it returns
+        # the tenant of the most recently enrolled admission, which is the test's single live tenant.
         connection.execute(
-            text(f'GRANT SELECT, UPDATE ON sbam.customer_session_leases TO "{role}"')
+            text(
+                f'GRANT SELECT, UPDATE (updated_at, row_version, idle_seconds) ON sbam.customer_session_leases TO "{role}"'
+            )
         )
+        connection.execute(text(f'GRANT SELECT ON sbam.customer_session_operations TO "{role}"'))
+        connection.execute(text("CREATE SCHEMA IF NOT EXISTS bam_auth"))
         connection.execute(
-            text(f'GRANT SELECT, INSERT ON sbam.customer_session_operations TO "{role}"')
+            text(
+                "CREATE OR REPLACE FUNCTION bam_auth.caller_tenant_v1() RETURNS uuid LANGUAGE sql "
+                "STABLE AS $$ SELECT tenant_id FROM sbam.customer_session_admissions "
+                "ORDER BY ctid DESC LIMIT 1 $$"
+            )
         )
+        for statement in lease_ddl():
+            kept = "\n".join(
+                line
+                for line in statement.split("\n")
+                if not line.startswith(("ALTER FUNCTION", "REVOKE ALL"))
+            )
+            connection.exec_driver_sql(kept, execution_options={"no_parameters": True})
+        connection.execute(text(f'GRANT USAGE ON SCHEMA bam_auth TO "{role}"'))
+        connection.execute(text(f'GRANT EXECUTE ON FUNCTION {LEASE_SIGNATURE} TO "{role}"'))
     return owner, probe, tables
 
 
