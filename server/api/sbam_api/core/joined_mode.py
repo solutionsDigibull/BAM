@@ -25,7 +25,13 @@ APP_LEASE_HEADER = b"x-bam-app-lease"
 
 class AppLeaseMiddleware:
     """Pure ASGI: remember the BFF-forwarded app lease for the request, never trust it by itself.
-    The joined command compares it with the lease its own central authority holds."""
+    The joined command compares it with the lease its own central authority holds.
+
+    LIMITATION (accepted sign-off wording: "binding check, not BFF attestation"): the lease is a
+    per-session binding/consistency check. `POST /auth/app-lease` returns the caller's own lease to any
+    authenticated token holder, so equality does NOT prove the request came through the BFF. The
+    authorization boundary is the restricted COMMAND login, the SECURITY DEFINER routines, RLS, the
+    R0/R1 locks and the database boundary probe; forging the lease buys no privilege."""
 
     def __init__(self, app: Any) -> None:
         self.app = app

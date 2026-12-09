@@ -144,3 +144,5 @@ upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow
 - D-TERMINAL-CHECK-HEAD: fixed (terminal finance suite ran drift check at 0096, not head; never ran in CI)
 - D-OPERATOR-SESSIONS: open (platform-operator sessions are not admitted through the session gate; strict xfail marks it)
 - D-DIG-STATUS: see docs/implementation/linear-bugs-status.md
+
+- **FOLLOW-UP-BFF-ATTEST** (tracked, NOT an activation blocker, not built). The BFF app lease (`x-bam-app-lease`) is a per-session *binding check, not BFF attestation* (see `core/joined_mode.AppLeaseMiddleware`). Defense in depth: the BFF HMAC-signs (lease, sid, method+path hash, timestamp) with a BFF-only key shared with the API and `AppLeaseMiddleware` verifies it, so only the BFF can present a lease. Forging the lease today buys no privilege (restricted COMMAND login + SECURITY DEFINER routines + RLS + R0/R1 locks + boundary probe still apply). Pre-activation gates that DO remain: R3 grant verification and the independent security review of `admission_capture_v1`, `apply_lease_mutation_v1`, the joined-interface RLS/grants, the boundary probe and the recovery fence.
