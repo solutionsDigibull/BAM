@@ -34,7 +34,9 @@ case "$cmd" in
 up)
   command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
   teardown; mkdir -p "$dir" "$sock"; chmod 0777 "$sock" 2>/dev/null || true
-  docker run -d --name "$name" --memory 1g --cpus 3 \
+  # --network none: the fixture is reached only through the mounted Unix socket (never TCP), so it needs
+  # no container networking. Isolating it also avoids host bridge/veth setup (unsupported on some kernels).
+  docker run -d --name "$name" --network none --memory 1g --cpus 3 \
     -e POSTGRES_USER=harness_owner -e POSTGRES_DB=labcontrol -e POSTGRES_HOST_AUTH_METHOD=trust \
     -v "$sock:/var/run/postgresql" "$image" \
     -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=200 >/dev/null
