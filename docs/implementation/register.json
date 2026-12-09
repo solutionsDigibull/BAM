@@ -1,407 +1,408 @@
 {
- "updated": "2026-12-08",
- "authoritative_branch": "claude/final-acceptance (PR #1449 line)",
- "worktree": "/home/Fool/bam-work/integration",
- "base": {
-  "checkpoint": "753b9446",
-  "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
- },
- "migration_chain_head": "0103_email_outbox_retention",
- "migration_chain": [
-  "0083_project_member_scope",
-  "0084_project_tenant_root",
-  "0085_customer_session_authority",
-  "0086_object_source_scope",
-  "0087_metering_ingress",
-  "0088_price_catalog",
-  "0089_actual_expenses",
-  "0090_scope_lineage_not_valid",
-  "0091_scope_lineage_validate",
-  "0092_user_sessions",
-  "0093_accounting_inbox",
-  "0094_financial_reservations",
-  "0095_llm_admission_foundation",
-  "0095_merge_sow_verification",
-  "0096_remove_guc_rls_policy",
-  "0097_workspace_memberships",
-  "0099_derivative_lineage",
-  "0096_terminal_finance_resolution",
-  "0100_membership_invitations",
-  "0101_audit_platform_idempotency",
-  "0102_revoke_core_delete",
-  "0103_email_outbox_retention"
- ],
- "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation. | 2026-12-07: verified analysis in docs/implementation/upstream-divergence.md (nothing merged; DB02 and email-header commits are patch-identical duplicates; 8 of 11 independent origin/main commits apply cleanly; DOMPurify fixed twice differently).",
- "decisions": [
-  {
-   "id": "OWN-1",
-   "date": "2026-12-05",
-   "text": "User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence."
+  "updated": "2026-12-10",
+  "authoritative_branch": "claude/central-authority-impl",
+  "worktree": "/home/Fool/Arch - Work/BAM (canonical; all consolidation worktrees retired 2026-12-10)",
+  "base": {
+    "checkpoint": "753b9446",
+    "verified": "parents 78d0d51c + a320e9fa; 8e38a644 not merged (client tree identical)"
   },
-  {
-   "id": "ARCH-1",
-   "text": "Co-located PostgreSQL authority, fixed LOGIN tenant isolation, restrictive RLS, joined auth+business transactions, deferral of dedicated DB-cell placement (chain 0084_tenant_placements and tenancy/sessions.py excluded), unified customer /login, separate restricted internal Super-admin auth."
+  "migration_chain_head": "0103_email_outbox_retention",
+  "migration_chain": [
+    "0083_project_member_scope",
+    "0084_project_tenant_root",
+    "0085_customer_session_authority",
+    "0086_object_source_scope",
+    "0087_metering_ingress",
+    "0088_price_catalog",
+    "0089_actual_expenses",
+    "0090_scope_lineage_not_valid",
+    "0091_scope_lineage_validate",
+    "0092_user_sessions",
+    "0093_accounting_inbox",
+    "0094_financial_reservations",
+    "0095_llm_admission_foundation",
+    "0095_merge_sow_verification",
+    "0096_remove_guc_rls_policy",
+    "0097_workspace_memberships",
+    "0099_derivative_lineage",
+    "0096_terminal_finance_resolution",
+    "0100_membership_invitations",
+    "0101_audit_platform_idempotency",
+    "0102_revoke_core_delete",
+    "0103_email_outbox_retention"
+  ],
+  "upstream_note": "upstream/1431-df30-sow-verification-backend (unmerged branch) also uses 0084_sow_verification; renumber/merge before any publication. No local number is an upstream reservation. | 2026-12-07: verified analysis in docs/implementation/upstream-divergence.md (nothing merged; DB02 and email-header commits are patch-identical duplicates; 8 of 11 independent origin/main commits apply cleanly; DOMPurify fixed twice differently).",
+  "decisions": [
+    {
+      "id": "OWN-1",
+      "date": "2026-12-05",
+      "text": "User (owner of record) accepts the DB owner's 69-line root-commit guard in joined_commands.py, its two tests and central-authority-storage.md as the integration starting point, subject to real concurrency/transaction-boundary/security acceptance tests; defects may be corrected on evidence."
+    },
+    {
+      "id": "ARCH-1",
+      "text": "Co-located PostgreSQL authority, fixed LOGIN tenant isolation, restrictive RLS, joined auth+business transactions, deferral of dedicated DB-cell placement (chain 0084_tenant_placements and tenancy/sessions.py excluded), unified customer /login, separate restricted internal Super-admin auth."
+    },
+    {
+      "id": "LIM-1",
+      "text": "No purge, production activation, destructive migration, push/PR, live DB. Original worktrees untouched."
+    },
+    {
+      "id": "SPLIT-1",
+      "text": "Peer session 9adc59 owns: principal_sessions.py/connection_budget.py physical-close fix, storage/source_catalog.py + tests + docs, and D10/D11/D12 in NEW modules on branch codex/local-governance-recovery (from eb7cc4fd), migrations from 0093 only by asking this register. Peer session 69a986 owns auth central/session models, GuardedStepUp, joined commands, 0085 and hosting; no dual runtime authority: user_sessions (0092) is the only runtime session path until a reviewed cutover."
+    },
+    {
+      "id": "DB-1",
+      "text": "Accepted 9adc59 physical-close commit 57bc3012 (PhysicalCloseGuard), cherry-picked and wired into principal_pools.py. 0086 in this branch is an OLDER copy of 9adc59's source anchor (their frozen 71565ad1 has a 75-case proof); exact source diff required before claiming that evidence. Migration 0093 unclaimed. 9adc59 register is HISTORICAL_DESIGN_AND_EVIDENCE_SNAPSHOT_ONLY; this file is the live authority."
+    },
+    {
+      "id": "D11-1",
+      "text": "Merged 9adc59 599c1145 (metering/resource_counters.py, 45 unit tests, docs). D11 remains PARTIAL: lifecycle/gauge/byte-seconds, exclusive hierarchy allocation/rollups, collectors/verifier/custody outstanding. Receipt/source enrollment must persist one canonical producer + counter sequence/reset lineage."
+    },
+    {
+      "id": "INBOX-1",
+      "text": "Migration 0093_accounting_inbox allocated to 9adc59 (down 0092); 0094 unclaimed. Merged af8ede08 storage source catalogue."
+    },
+    {
+      "id": "D12-1",
+      "text": "Merged 9adc59 8e6ee9c2: recovery/manifest.py offline preflight (22 tests). D12 remains PARTIAL: no capture/restore/release provider, no custody/fencing runtime."
+    },
+    {
+      "id": "INBOX-2",
+      "text": "Merged 9adc59 6848e1c2 (0093_accounting_inbox, consumer_inbox package). Verified here on owned PG: fresh upgrade to head, alembic check clean, downgrade 0092 + re-upgrade, owner-only ACLs on both tables. Their 9 canonical PG cases (own fixture BAM_INBOX_TEST_DSN) were NOT run by me. Catalogue: consumer_receipts/consumer_conflicts owner-only authority. 0094 unclaimed."
+    },
+    {
+      "id": "AUTH-SEL-1",
+      "text": "Selected authority for the M5/M6 cutover: the APPROVED central authority (issuer/principal/family + tenant/project/grants + admission/lease, R0-R9 lock order, joined command). user_sessions (0092) + write_guard R2-R5 is TRANSITIONAL and is retired in the single cutover; no dual-write. Merged 69a986 commits ca6b5eaa..e24c441c (enrollment, reauth, step-up, AuthenticationCommitOwner) cherry-picked, disabled and unwired; 214 tests incl. their PG enrollment/migration suites pass on the owned fixture."
+    },
+    {
+      "id": "AUTH-SEL-2",
+      "text": "69a986 accepted the single central authority and owns NEW identity/request_adapters.py (+tests) and will freeze ports. Cutover gates BEFORE HTTP enablement: (1) BFF/browser supplies a server-verified app lease UUID bound to issuer/sub/sid/client/local actor (no lease synthesised from bearer sid); (2) pooled Session adopted only after a same-root C0 held-proof callable(session, CustomerContext) tied to the root (info dict is not proof; no new session.begin/connection/RPC); (3) tenant COMMAND purpose alone does NOT authorise raw issuer/principal/family reads or critical auth DML: no raw critical-DML/global-table grants to make the ORM facade work; the trusted command SQL/definer boundary is still required; (4) request admission commits security only; JoinedCustomerCommand reacquires all guards on the later business root; ExternalRecoveryPermit acquired outside SQL."
+    },
+    {
+      "id": "AUTH-SEL-3",
+      "text": "Merged 69a986 ad63ad89 (identity/request_adapters.py: prepare_customer_session ports admit/command/first_login/reauthenticate/step_up), disabled and unwired; 100 unit tests pass. HTTP cutover and retirement of 0092 remain BLOCKED on: (a) the reviewed trusted SQL execution/role boundary for critical auth DML and global issuer/principal/family reads (tenant COMMAND grants stay without them), (b) central principal/family registration and revoke writers, (c) server-owned verified app lease UUID from the BFF, (d) a pooled C0 held-proof callable, (e) shared SQL/C0 agreement. Owner of (a),(b),(d): 69a986 with 9adc59 (credential guard); owner of (c) and the HTTP adapter: this session, frozen only after (a)-(e)."
+    },
+    {
+      "id": "C0-1",
+      "text": "Merged 69a986 2b5b9df4 (db/auth_command_sql.py: bam_auth.assert_credential_v1, never auto-installed, no caller grants) + 428968c8 (PG qualification test). Author evidence: 11 actual PG pass on their fixture (12th retire-wait case prepared). Pooled C0 receipt (call C0 once before R0; cache exact Session+Connection+root/backend/xid/binding/expiry; invalidate on root end/reconnect) is MINE and NOT yet implemented."
+    },
+    {
+      "id": "C0-2",
+      "text": "tenancy/credential_receipt.py: acquire_credential_receipt (runs bam_auth.assert_credential_v1 once on the active pooled root; verifies every returned field against the pool's trusted PrincipalBinding) + assert_credential_held (LOCAL: same root object, connection, driver handle, backend pid, root active, binding unexpired; no SQL/lock/RPC; context accepted, not trusted). Receipt dies with its root. 3 actual-PG tests + 12 of 69a986 on the owned fixture pass (15). The function is NOT installed in any runtime database and no EXECUTE is granted to any tenant principal; cutover remains blocked on the human/registration/revoke routines and the allowlist review."
+    },
+    {
+      "id": "FIN-1",
+      "text": "Merged 9adc59 1c087f5a/4f8e72bc/a9f6eb1a: pure exposure math + 0094_financial_reservations (financial_budgets, financial_reservations, financial_budget_events), owner-only, DISABLED, legacy llm_budget_reservations/token caps untouched; single-admission cutover, terminal release verifier and finance roles remain open (D10 PARTIAL). Catalogue: 3 owner-only authority entries with no exposure (own entries, equivalent to their a7ad5529, not cherry-picked). Verified here on owned PG: upgrade to head, alembic check, downgrade 0093 + re-upgrade, owner-only ACLs. Their 41 PG cases (own fixture) not run by me; author claims 156 passed. Also merged 69a986 pool repair 0e5bb6ad+d4252ede (pool failure tests 17 unit)."
+    },
+    {
+      "id": "FIN-2",
+      "text": "Agreed 9adc59 single-admission cutover plan (docs/database/single-admission-cutover-plan.md): one backend per retained invocation, one admission per provider attempt, no FINANCIAL->legacy fallback, all-or-none account/producer coverage, lock order C0/R0->R1 account/budget->R2 tenant->R3 project->R4/R5->sources/audit in one root, financial roles/terminal verifier are real gates. Slices A,B,D (9adc59), C (69a986 outer boundary + 9adc59 inner), E worker caller edits (workers/llm/* and token-budget writers) = this session ONLY after A-D reviewed, F recovery. 0095 unclaimed."
+    },
+    {
+      "id": "FIN-3",
+      "text": "Merged 9adc59 d51cfc29: llm_admission/policy_snapshot.py (pure, reuses BudgetCaps) + 0095 model plan (SEVEN relations incl admission_attempt_events). 0095_llm_admission_foundation allocated to 9adc59, not yet built. Merge check: 102 admission/policy tests pass."
+    },
+    {
+      "id": "FIN-4",
+      "text": "Merged 9adc59 9a67f4ba: 0095_llm_admission_foundation (7 owner-only relations incl admission_attempt_events; TemporalRun gains scope_key anchor), disabled, no worker callers/grants. Verified here on owned PG: upgrade, alembic check, downgrade 0094 + re-upgrade, owner-only ACLs on all 7, lineage/catalogue tests (43 passed; their 30 PG cases need their own fixture, not run by me; author claims 120 passed). Slice A done (partial D10); B/D 9adc59, C 69a986, E (workers/llm callers) mine, still held."
+    },
+    {
+      "id": "FIN-5",
+      "text": "Merged 9adc59 ca47b0f7 (slice B finance ports) and 23ad8748 (slice D workers/llm/admission_adapter.py, pure async adapter with fake gateway, unwired). Merge check: 84 unit tests, ruff/mypy clean. Slice E (my caller edits in workers/llm/{client,store,budget,meter,embed}.py) waits for: production gateway (C0/R0/R1 SQL via 69a986's outer boundary), 0096 receipt/terminal-state SQL, token-cap writer guards. Not started."
+    },
+    {
+      "id": "FIN-6",
+      "text": "0096_financial_terminal_resolution (down 0095) formally allocated to 9adc59 on plan 1c51add7 (six owner-only relations, RESOLVED retains claim identity, no deletion, complete invocation census under account UPDATE, bam_finance.apply_terminal_v1 with zero runtime grantees until the outer auth scope review). Merged plan + census ports (pure; 97 tests). No DDL yet."
+    },
+    {
+      "id": "UP-1",
+      "text": "Upstream 0084_sow_verification (DF-30 #1431; commits b384d046 + a77b2ace from upstream/1431-df30-sow-verification-backend, 14 files: sow_versions.verification JSONB, sow/staged/generate/versions/service, contract schemas) integrated WITHOUT renumbering or re-parenting: kept its published id and parent 0083; joined by merge revision 0095_merge_sow_verification (down = 0084_sow_verification + 0095_llm_admission_foundation, no DDL). Verified on owned PG: fresh upgrade + alembic check; database already at 0084_sow upgrades through our whole chain and the merge; database at 0095 applies 0084_sow then the merge; downgrade across the merge leaves both branch heads and re-upgrades. 71 SOW/contract/migration unit tests + 88 PG migration tests pass. 9adc59's 0096 must now use down_revision 0095_merge_sow_verification. Canonical main ef9769a3 vs origin/main da6a91c6 divergence is NOT reconciled here (no merge/push)."
+    },
+    {
+      "id": "PLAT-1",
+      "text": "Platform jobs decision implemented: tenant-local iteration (outbox, idp relay/converge/clear, llm sweep, derived sweep, upload reservations, rekey) + 3 reviewed SECURITY DEFINER routines (orphan discovery over ALL tenants' reservations; Keycloak import) owned by bam_platform_owner (NOLOGIN, BYPASSRLS justified per column privilege in db/platform_sql.py) executed by ONE platform-job LOGIN with no table privileges. Orphans are discovered globally and never deleted. 0096_remove_guc_rls_policy takes the single head; 9adc59 re-parents its terminal-finance migration onto it."
+    },
+    {
+      "id": "FIN-CARRY",
+      "text": "9adc59 (terminal-finance) work carried forward by the integration owner: 0096_terminal_finance_resolution re-parented onto 0099_derivative_lineage (id unchanged), trigger defect (TG_TABLE_NAME outbox + NEW.conflict_id on attempts) fixed by 9adc59 in 3b5fcb04 and verified with 10 positive + 7 structural = 17 combined real-PG cases. Finance is NOT production complete: no ProductionAdmissionGateway, zero runtime grants, no provider verifier / outer-settlement eligibility / exposure-release authorization; slice E callers deliberately NOT wired (no fake gateway)."
+    },
+    {
+      "id": "WS-ASSURANCE",
+      "text": "Workspace privileged switch: default policy is authentication FRESHNESS only (not MFA/assurance). workspace_privileged_acr (0/1/2) opts in to a signed-acr requirement that fails closed when the realm emits none. No acr is emitted today (ADR 0045)."
+    },
+    {
+      "id": "OWN-2",
+      "date": "2026-12-08",
+      "text": "69a986 and 9adc59 did not answer; ownership of the unbuilt central-authority write core transferred to the integrator per the user's goal. Peer branches were searched: everything buildable from 69a986 (auth-schema-local) was already integrated, the SQL write core/operator/reset/joined adapter never existed. NOT built in this pass (see CHECKPOINT)."
+    },
+    {
+      "id": "DEC-MFA",
+      "date": "2026-12-08",
+      "text": "MFA default is `all`: FDE/admin TOTP or WebAuthn with first-sign-in enrolment, super-admin WebAuthn only. Verified on real Keycloak + Chromium. No live realm changed; hardener run by realm owner."
+    },
+    {
+      "id": "DEC-OUTBOX",
+      "date": "2026-12-08",
+      "text": "email_outbox hard deletion only through reviewed platform routine bam_platform.purge_email_outbox_v1 (SENT>30d, DEAD>90d, never held/pending/sending/failed) with count-only audit; no DELETE grant widened for tenant principals."
+    },
+    {
+      "id": "DEC-PLANNER",
+      "date": "2026-12-08",
+      "text": "Privilege planner (9adc59) reconciled with shared runtime groups (mine): membership of reviewed inert bam_rt_* groups allowed, sweeps include the groups, audit unchanged (effective privileges). Found because the gate now runs the previously skipped suite."
+    }
+  ],
+  "statuses": [
+    "planned",
+    "code_written",
+    "integrated",
+    "runtime_exercised",
+    "security_enforced",
+    "independently_tested",
+    "accepted",
+    "blocked"
+  ],
+  "milestones": {
+    "M1": {
+      "title": "Integration and repository checks",
+      "status": "accepted_partial",
+      "notes": "one branch/one head; ruff/black/mypy/contracts green; unit+api+contract+temporal+security run on pre-M2 commit 4f7abc51: 13611 passed, 48 errors (fixed since), full rerun pending; PG sweep 324 passed/0 failed on that commit"
+    },
+    "M2": {
+      "title": "Tenant/project integrity + D07 completion",
+      "status": "runtime_exercised",
+      "notes": "composite tenant/project FKs for all 39 project tables + 44 parent refs; 0090 NOT VALID, 0091 validate; PG tests incl. refusal w/o repair; documented exceptions (audit_log, approvals, provisioning). Scalar FK removal deferred"
+    },
+    "M3": {
+      "title": "Runtime fixed-login routing",
+      "status": "security_enforced",
+      "notes": "API + worker routing + all nine platform jobs on restricted identities (tenant JOB principals; reviewed platform SQL routines db/platform_sql.py with one platform-job LOGIN; rekey via PRIVATE). 9 PG job tests + 13 ON-mode API tests pass. Worker activity interceptor unit-tested; NOT run in a real Temporal worker. Evidence rows are now per tenant (never NULL tenant) for sweeps. Gap: SUPER-ADMIN/operator NULL-tenant approvals (InternalOperatorContext) have no ON-mode access path until the operator channel exists.",
+      "scaling": "shared runtime groups + indexed binding lookup; see docs/database/rls-overhead-and-principal-scaling.md"
+    },
+    "M4": {
+      "title": "Privilege exposure and RLS rollout",
+      "status": "security_enforced",
+      "notes": "exposure specs + JOB column grants; legacy GUC policy REMOVED (0096_remove_guc_rls_policy; verified on PG: plain DB loses RLS, barrier DB gets bam_fixed_identity, downgrade refused under barrier); tenant_guc.py deleted; no runtime code reads/sets app.* (test_no_guc_authority). Residual defensive checks for info[rls_bypass] remain in 69a986-owned central files (inert; nothing sets it)."
+    },
+    "M5": {
+      "title": "Joined commands + all-writer lock retrofit",
+      "status": "blocked_authority_gate",
+      "notes": "write_guard (approved Tenant>Project>User/grants>lease order, cursor-level DML enforcement, declared exclusive intent, late-expiry after flush) + 24 real-PG tests + 12 ON-mode API tests; wired for update_user/set_members. NOT done: global R0, joined central authority, closure over remaining ~40 writers, invitation/provisioning/SOW/ingest/masters declared intents, unknown-commit surface; final-recheck/post-wait clock fixes; PUT members/goal/revoke covered through ON-mode API on restricted LOGINs (13 API tests) | GATE BLOCKED: authority protocol (0092 lease + write_guard R2-R5) is NOT assumed equivalent to the approved central principal/family/current-grant joined R0-R9 contract, and the cursor DML guard is a guard-rail, not an SQL privilege boundary; one jointly reviewed protocol + owner-reviewed SQL command boundary required before M5/M6 can be accepted"
+    },
+    "M6": {
+      "title": "Session enforcement + account lifecycle",
+      "status": "blocked_authority_gate",
+      "notes": "server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel; lease hardening: signed auth_time required, exact binding, cumulative caps; mark_step_up removed (no ceremony proof). session_enforcement=auto is ON in deployed environments | GATE BLOCKED: authority protocol (0092 lease + write_guard R2-R5) is NOT assumed equivalent to the approved central principal/family/current-grant joined R0-R9 contract, and the cursor DML guard is a guard-rail, not an SQL privilege boundary; one jointly reviewed protocol + owner-reviewed SQL command boundary required before M5/M6 can be accepted"
+    },
+    "M7": {
+      "title": "Private-object gateway + derived-data isolation",
+      "status": "partially_enforced",
+      "notes": "LLM derivatives: key binds tenant+project+visibility+owner (inflight inherits); llm_derivatives is project-owned with PROJECT/PRIVATE+owner constraint (0099); lineage table + per-source epoch; exact invalidation on document delete/restore/purge; publication fence with advisory locks (25-round two-connection PG race, no stale survivor). NOT DONE (docs/security/derived-data-inventory.md): embedding_cache, Cognee graph/vector stores, assistant threads, SOW/export artifacts, PRIVATE-owner callers (no worker call site sets visibility=PRIVATE)."
+    },
+    "M8": {
+      "title": "Unified authentication UI",
+      "status": "runtime_exercised",
+      "notes": "neutral /login, auto continue, session-expiry warning, AND tenant workspace selection (0 deny / 1 auto / N picker): BAM-authoritative memberships via reviewed routine workspaces_for_subject_v1 (NOLOGIN owner, own LOGIN, EXECUTE only that routine), server-signed context (sid+sub bound, httpOnly cookie via BFF, stale-workspace 409, tenant-keyed auth cache, privileged switch needs fresh auth_time, super-admin excluded). VERIFIED: 16 HTTP-level tests + 3 real-PG tests (restricted LOGIN) + 13 real-browser journeys (7 existing E2.5 + 6 workspace) on REAL Keycloak 26.8 / Auth.js / API / PostgreSQL / production Next standalone build. LIMITS: the browser stack ran with DB routing OFF (single owner login); ON mode is proven separately by PG suites, not through the browser. Not run: 300s silent refresh (e2_5_t07), Keycloak-down (e2_5_t08), invitation/approval/recovery/break-glass/logout-all/refresh-reuse journeys, restricted super-admin channel beyond login. No admin/ops flow creates a SECOND membership for an existing account (invitations skip existing accounts by design): owner 69a986."
+    },
+    "M9": {
+      "title": "D08-D12",
+      "status": "planned"
+    },
+    "M10": {
+      "title": "Expense, metering, pricing, finance roles",
+      "status": "planned"
+    },
+    "M11": {
+      "title": "Hardening, performance, integrated acceptance",
+      "status": "measured_findings_open",
+      "notes": "Static JS 6.16 MB raw / 1.90 MB gzip over 78 files vs audit baseline 6.1 MB / 76 files: the reported 6.9 MB growth is NOT reproduced (+~1%); first-load median 1.7 MB raw / 539 KB gzip, admin shell ~2.6 MB raw / ~780 KB gzip (ag-grid + uppy chunks). No optimization warranted without proof those pages avoid grids. RLS: fixed-LOGIN barrier costs ~7.4 ms/statement (~20x owner baseline) at 1,000 represented tenants; two tenant_binding() InitPlans read ~16,300 buffers each (inference: registry scan). 3,000 principals cannot be provisioned (pg_class ACL row limit); 2,000 did not finish in 800 s. See docs/database/rls-overhead-and-principal-scaling.md. Upstream divergence analysed, nothing merged (docs/implementation/upstream-divergence.md). NOT done: pooling/transaction-duration review, finance admission contention, 10,000-tenant run."
+    },
+    "G-PGGATE": {
+      "title": "Mandatory PostgreSQL security gate",
+      "status": "done",
+      "notes": "scripts/ci/pg_security_gate.sh: 524 selected, 523 passed, 0 failed, 1 allowed skip (bare-cluster, runs in unit); CI job pg-security added; NOT yet run on GitHub"
+    },
+    "G-MFA": {
+      "title": "Mandatory MFA defaults",
+      "status": "done",
+      "notes": "real-Keycloak: 15 + 5 tests pass"
+    },
+    "G-OUTBOX": {
+      "title": "Outbox hard-delete retention",
+      "status": "done",
+      "notes": "real restricted-login PG tests 5 pass; migration 0103"
+    },
+    "G-SCALE": {
+      "title": "Scalability 10..10000",
+      "status": "done",
+      "notes": "docs/perf/rls-final-summary.md"
+    },
+    "G-FENCE": {
+      "title": "Route-level revocation fencing",
+      "status": "done",
+      "notes": "74 pass; platform-operator gap recorded as strict xfail"
+    },
+    "G-AUTH-CORE": {
+      "title": "Central authority write core/operator/reset/joined adapter",
+      "status": "NOT STARTED",
+      "notes": "SQL signatures never frozen; gated design; see docs/implementation/CHECKPOINT-20261208.md"
+    },
+    "G-WRITERS": {
+      "title": "Writer migration (398 writers: 0 joined)",
+      "status": "NOT STARTED",
+      "notes": "depends on G-AUTH-CORE"
+    },
+    "G-ROUTING-ON": {
+      "title": "Routing ON acceptance",
+      "status": "blocked by G-AUTH-CORE",
+      "notes": "login sync/invitations need authority-table writes"
+    },
+    "G-FINANCE-RUNTIME": {
+      "title": "Finance admission gateway/grants/verifier",
+      "status": "NOT STARTED",
+      "notes": "design in docs/database/*; depends on authority outer boundary"
+    },
+    "G-RECOVERY": {
+      "title": "D08-D12 runtime wiring",
+      "status": "NOT STARTED",
+      "notes": ""
+    }
   },
-  {
-   "id": "LIM-1",
-   "text": "No purge, production activation, destructive migration, push/PR, live DB. Original worktrees untouched."
+  "commits": [],
+  "tests": [
+    {
+      "commit": "integration 4f7abc51",
+      "run": "server unit+api+contract+temporal+security",
+      "result": "13611 passed, 211 skipped, 48 errors (test fixture FK, fixed in later commit)"
+    },
+    {
+      "commit": "integration 4f7abc51",
+      "run": "actual-PG sweep",
+      "result": "324 passed, 0 failed, 413 skipped (compose-stack/non-owned fixtures)"
+    },
+    {
+      "commit": "m2 dde1ab5c",
+      "run": "client vitest/lint/format/typecheck Node 22",
+      "result": "1245 passed, lint 0 errors"
+    },
+    {
+      "commit": "integration 86323cab / m2 5ca6f714",
+      "run": "targeted PG: write_guard 24, routing ON API 12, session enforcement/locks, principal pools 7",
+      "result": "all passed"
+    },
+    {
+      "commit": "eb7cc4fd",
+      "run": "full server `pytest tests` (owned PG fixtures, Node 22)",
+      "result": "13932 passed, 445 skipped, 1 xfailed, 35 failed. All 35 were test/fixture defects: module-level expired tokens and unauthenticated link fetches in download tests (A-04 change), rbac matrix lacking the 3 new session routes, 4 migration tests pinned to an old head. No product defect found."
+    },
+    {
+      "commit": "m2 at fixes (merged a8f30cb6)",
+      "run": "the 35 failures' files + rbac + PG migration tests",
+      "result": "1736 passed"
+    },
+    {
+      "commit": "integration a8f30cb6",
+      "run": "client lint/format/typecheck/vitest/production build, Node 22",
+      "result": "lint 0 errors (76 warnings), prettier clean, typecheck clean, 1245 passed, build ok (includes /login and /login/continue)"
+    },
+    {
+      "commit": "integration a8f30cb6",
+      "run": "full server regression rerun",
+      "result": "14094 passed, 445 skipped, 1 xfailed, 0 failed, 0 errors (43 min, owned PG fixtures, Node 22). Skips: compose-stack/Keycloak/docker-dependent and fixtures not owned here"
+    },
+    {
+      "commit": "9adc59 96ba308c (merged here as 4e72d26d)",
+      "run": "consumer inbox: 51 unit/SQLite + 10 actual PG on 9adc59's own fixture (author evidence)",
+      "result": "61 passed, 0 skipped/errors; canonical 0093 upgrade/check/empty roundtrip, nonempty downgrade and busy/default-ACL refusals, owner-only ACL, pending-commit abort, unique-winner/replay, immutable facts, nested business rollback. Not production grants, real authority, financial consumers or full make check."
+    },
+    {
+      "commit": "m2 (merged) 428968c8+",
+      "run": "my owned PG: pool 9, creator faults 2, write guard 26, session locks 3, scope lineage 7; ON-mode API 13",
+      "result": "47 passed; 13 passed"
+    },
+    {
+      "commit": "integration (this merge)",
+      "run": "C0 credential PG 12 + receipt PG 3 on my owned fixture (container released)",
+      "result": "15 passed"
+    },
+    {
+      "commit": "integration be3b7ff1 (m2 9fd10f20)",
+      "run": "C0 receipt contract: 6 unit + 4 receipt PG + 12 C0 PG on my owned fixture",
+      "result": "22 passed = 6 unit + 16 actual PG (not 22 actual PG). 69a986 independently rechecked the delta with mock probes only (no PG rerun)."
+    },
+    {
+      "commit": "9adc59 5c7d2f36 (merged here as ed38d8e5)",
+      "run": "expense->inbox adapter: 71 unit/SQLite + 16 actual PG on 9adc59's fixture (author evidence)",
+      "result": "87 passed, 0 skips/fail/errors; real ledger->retained source->inbox replay, corroborating raw + transport retry, correction, signed credit, rollback, callback-commit refusal. Owner-only/synthetic scope verifier; no financial runtime grants, provider truth, billing or wallet. My merge check: 40 unit passed, 16 PG skipped (not run by me)."
+    },
+    {
+      "commit": "integration 19ddacba (full server `pytest tests`, owned PG fixtures, Node 22)",
+      "run": "complete repository server suite incl. contracts, unit, api, temporal, security, integration",
+      "result": "14582 passed, 506 skipped, 1 xfailed, 0 failed, 0 errors (41 min). Skips = compose-stack/Keycloak/docker-needing tests and peer-owned inbox/financial/admission PG fixtures (BAM_INBOX_TEST_DSN) that I do not own. The earlier 35600d0e run failed with 13 failures/255 errors, all test/environment defects, fixed. Commits after 19ddacba (e194b13c: uninstalled auth SQL) have targeted checks only."
+    },
+    {
+      "commit": "integration 8341dd1a",
+      "run": "client lint/format/typecheck/vitest/production build, Node 22",
+      "result": "lint 0 errors (76 warnings), prettier clean, typecheck clean, 180 files/1253 tests passed, build ok in 19s; static JS 6.9 MB over 76 files (audit baseline 6.1 MB at 753b9446: +0.8 MB, not investigated)"
+    },
+    {
+      "commit": "integration a3ff7f33",
+      "run": "targeted current-tree (NOT the full regression; different commits from the earlier 14,582 / 1,253)",
+      "result": "tests/api 1775 passed (pre-0099); lineage+workspace+policy+catalog+guc+jobs targeted all passed; client vitest 1284 (+proxy tests) passed; real browser 13 passed (t07/t08 excluded); real PG: workspace 3, lineage 5, derivatives 8, jobs 9, routing-on 22"
+    }
+  ],
+  "defects": {
+    "A-01": "fixed",
+    "A-03": "fixed-in-merge",
+    "A-11": "fixed (renumbered, placement dropped)",
+    "A-02": "partly (routing ON proven; legacy default still off)",
+    "A-09": "fixed (documented exceptions)",
+    "A-10": "open",
+    "A-04": "fixed (gateway)",
+    "A-05": "fixed (server enforcement)",
+    "A-06": "code_written",
+    "A-12": "partly",
+    "A-13": "open",
+    "A-14": "fixed",
+    "A-16": "open",
+    "A-17": "fixed",
+    "A-18": "fixed",
+    "A-19": "fixed (D07 committed)",
+    "A-20": "node22 at /home/Fool/bam-hosting-tools/node22",
+    "A-07": "fixed",
+    "A-08": "fixed (budget primitive; not yet wired into callers)",
+    "A-21": "open",
+    "A-22": "open",
+    "principal_pools-close": "fixed (checked physical close, retained leases, uncertain counted); pooled-runtime acceptance pending",
+    "prepared-stmt": "fixed (prepare_threshold=None)",
+    "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial",
+    "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986",
+    "pool-creator": "fixed; PG rerun done: pool PG 9 + ON API 13 pass",
+    "regression": "35600d0e failures diagnosed+fixed; 19ddacba full run clean",
+    "D-REALM-AUTHTIME": "fixed (critical: every customer request would 401 where session enforcement is on; realm dropped auth_time; found only with a REAL Keycloak; realm owner must confirm staging/prod renders)",
+    "D-FORBIDDEN-STATUS": "open (low: real Next runtime serves the forbidden rewrite with 200; unit test sees 403; no data exposed; pre-existing)",
+    "D-E2E-T04-STALE": "fixed (info: e2e t04 asserted pre-M8 refusal)",
+    "D-SOW-VERIFICATION-UNCLASSIFIED": "fixed (low: upstream sow_versions.verification undeclared JSON carrier)",
+    "D-EMBED-CACHE-TENANT-WIDE": "open (medium: embedding_cache tenant-wide, no lineage/fence; needs its own migration)",
+    "D-WS-INVITED-TRUNCATION": "fixed (reviewer finding: INVITED was selectable, LIMIT 50 silently truncated; now ACTIVE only, >50 refused as deny)",
+    "D-TERMINAL-TRIGGER": "fixed by 9adc59 (guard_terminal_evidence evaluated a nonexistent NEW.conflict_id on financial_resolution_attempts; found only by running positive cases on real PG)",
+    "D-FIXTURE-SHADOWING": "fixed (module-level pytest fixtures named db collided across PG modules: renamed inbox_db / llm_pg)",
+    "D-CLEANUP-SETTINGS": "fixed (cleanup activity required WorkerSettings in the test seam; found by the full regression, tests/temporal)",
+    "D-RBAC-WORKSPACE": "fixed (two new workspace routes had no rbac_matrix entry; security suite caught it)",
+    "D-REALM-EXISTING": "open for realm owner (harden_realm.py --auth-time-only plan/apply exists locally; nothing applied to any live realm; staging/prod state unknown)",
+    "D-RLS-BINDING-COST": "fixed (7.82 -> 1.59 ms p50 at 1,000; flat 10..10,000 principals; 16,320 -> 41 buffers per binding lookup; ~1.1 ms/statement residual from two policy evaluations)",
+    "D-PRINCIPAL-ACL-CEILING": "fixed (shared NOLOGIN runtime groups; ACLs <= 8 entries at any N; 10,000 principals provisioned in ~2 min; converter for old-model environments)",
+    "D-PLANNER-GROUPS": "fixed (privilege planner refused runtime-group membership; found by the new gate)",
+    "D-TERMINAL-CHECK-HEAD": "fixed (terminal finance suite ran drift check at 0096, not head; never ran in CI)",
+    "D-OPERATOR-SESSIONS": "open (platform-operator sessions are not admitted through the session gate; strict xfail marks it)",
+    "D-DIG-STATUS": "see docs/implementation/linear-bugs-status.md"
   },
-  {
-   "id": "SPLIT-1",
-   "text": "Peer session 9adc59 owns: principal_sessions.py/connection_budget.py physical-close fix, storage/source_catalog.py + tests + docs, and D10/D11/D12 in NEW modules on branch codex/local-governance-recovery (from eb7cc4fd), migrations from 0093 only by asking this register. Peer session 69a986 owns auth central/session models, GuardedStepUp, joined commands, 0085 and hosting; no dual runtime authority: user_sessions (0092) is the only runtime session path until a reviewed cutover."
-  },
-  {
-   "id": "DB-1",
-   "text": "Accepted 9adc59 physical-close commit 57bc3012 (PhysicalCloseGuard), cherry-picked and wired into principal_pools.py. 0086 in this branch is an OLDER copy of 9adc59's source anchor (their frozen 71565ad1 has a 75-case proof); exact source diff required before claiming that evidence. Migration 0093 unclaimed. 9adc59 register is HISTORICAL_DESIGN_AND_EVIDENCE_SNAPSHOT_ONLY; this file is the live authority."
-  },
-  {
-   "id": "D11-1",
-   "text": "Merged 9adc59 599c1145 (metering/resource_counters.py, 45 unit tests, docs). D11 remains PARTIAL: lifecycle/gauge/byte-seconds, exclusive hierarchy allocation/rollups, collectors/verifier/custody outstanding. Receipt/source enrollment must persist one canonical producer + counter sequence/reset lineage."
-  },
-  {
-   "id": "INBOX-1",
-   "text": "Migration 0093_accounting_inbox allocated to 9adc59 (down 0092); 0094 unclaimed. Merged af8ede08 storage source catalogue."
-  },
-  {
-   "id": "D12-1",
-   "text": "Merged 9adc59 8e6ee9c2: recovery/manifest.py offline preflight (22 tests). D12 remains PARTIAL: no capture/restore/release provider, no custody/fencing runtime."
-  },
-  {
-   "id": "INBOX-2",
-   "text": "Merged 9adc59 6848e1c2 (0093_accounting_inbox, consumer_inbox package). Verified here on owned PG: fresh upgrade to head, alembic check clean, downgrade 0092 + re-upgrade, owner-only ACLs on both tables. Their 9 canonical PG cases (own fixture BAM_INBOX_TEST_DSN) were NOT run by me. Catalogue: consumer_receipts/consumer_conflicts owner-only authority. 0094 unclaimed."
-  },
-  {
-   "id": "AUTH-SEL-1",
-   "text": "Selected authority for the M5/M6 cutover: the APPROVED central authority (issuer/principal/family + tenant/project/grants + admission/lease, R0-R9 lock order, joined command). user_sessions (0092) + write_guard R2-R5 is TRANSITIONAL and is retired in the single cutover; no dual-write. Merged 69a986 commits ca6b5eaa..e24c441c (enrollment, reauth, step-up, AuthenticationCommitOwner) cherry-picked, disabled and unwired; 214 tests incl. their PG enrollment/migration suites pass on the owned fixture."
-  },
-  {
-   "id": "AUTH-SEL-2",
-   "text": "69a986 accepted the single central authority and owns NEW identity/request_adapters.py (+tests) and will freeze ports. Cutover gates BEFORE HTTP enablement: (1) BFF/browser supplies a server-verified app lease UUID bound to issuer/sub/sid/client/local actor (no lease synthesised from bearer sid); (2) pooled Session adopted only after a same-root C0 held-proof callable(session, CustomerContext) tied to the root (info dict is not proof; no new session.begin/connection/RPC); (3) tenant COMMAND purpose alone does NOT authorise raw issuer/principal/family reads or critical auth DML: no raw critical-DML/global-table grants to make the ORM facade work; the trusted command SQL/definer boundary is still required; (4) request admission commits security only; JoinedCustomerCommand reacquires all guards on the later business root; ExternalRecoveryPermit acquired outside SQL."
-  },
-  {
-   "id": "AUTH-SEL-3",
-   "text": "Merged 69a986 ad63ad89 (identity/request_adapters.py: prepare_customer_session ports admit/command/first_login/reauthenticate/step_up), disabled and unwired; 100 unit tests pass. HTTP cutover and retirement of 0092 remain BLOCKED on: (a) the reviewed trusted SQL execution/role boundary for critical auth DML and global issuer/principal/family reads (tenant COMMAND grants stay without them), (b) central principal/family registration and revoke writers, (c) server-owned verified app lease UUID from the BFF, (d) a pooled C0 held-proof callable, (e) shared SQL/C0 agreement. Owner of (a),(b),(d): 69a986 with 9adc59 (credential guard); owner of (c) and the HTTP adapter: this session, frozen only after (a)-(e)."
-  },
-  {
-   "id": "C0-1",
-   "text": "Merged 69a986 2b5b9df4 (db/auth_command_sql.py: bam_auth.assert_credential_v1, never auto-installed, no caller grants) + 428968c8 (PG qualification test). Author evidence: 11 actual PG pass on their fixture (12th retire-wait case prepared). Pooled C0 receipt (call C0 once before R0; cache exact Session+Connection+root/backend/xid/binding/expiry; invalidate on root end/reconnect) is MINE and NOT yet implemented."
-  },
-  {
-   "id": "C0-2",
-   "text": "tenancy/credential_receipt.py: acquire_credential_receipt (runs bam_auth.assert_credential_v1 once on the active pooled root; verifies every returned field against the pool's trusted PrincipalBinding) + assert_credential_held (LOCAL: same root object, connection, driver handle, backend pid, root active, binding unexpired; no SQL/lock/RPC; context accepted, not trusted). Receipt dies with its root. 3 actual-PG tests + 12 of 69a986 on the owned fixture pass (15). The function is NOT installed in any runtime database and no EXECUTE is granted to any tenant principal; cutover remains blocked on the human/registration/revoke routines and the allowlist review."
-  },
-  {
-   "id": "FIN-1",
-   "text": "Merged 9adc59 1c087f5a/4f8e72bc/a9f6eb1a: pure exposure math + 0094_financial_reservations (financial_budgets, financial_reservations, financial_budget_events), owner-only, DISABLED, legacy llm_budget_reservations/token caps untouched; single-admission cutover, terminal release verifier and finance roles remain open (D10 PARTIAL). Catalogue: 3 owner-only authority entries with no exposure (own entries, equivalent to their a7ad5529, not cherry-picked). Verified here on owned PG: upgrade to head, alembic check, downgrade 0093 + re-upgrade, owner-only ACLs. Their 41 PG cases (own fixture) not run by me; author claims 156 passed. Also merged 69a986 pool repair 0e5bb6ad+d4252ede (pool failure tests 17 unit)."
-  },
-  {
-   "id": "FIN-2",
-   "text": "Agreed 9adc59 single-admission cutover plan (docs/database/single-admission-cutover-plan.md): one backend per retained invocation, one admission per provider attempt, no FINANCIAL->legacy fallback, all-or-none account/producer coverage, lock order C0/R0->R1 account/budget->R2 tenant->R3 project->R4/R5->sources/audit in one root, financial roles/terminal verifier are real gates. Slices A,B,D (9adc59), C (69a986 outer boundary + 9adc59 inner), E worker caller edits (workers/llm/* and token-budget writers) = this session ONLY after A-D reviewed, F recovery. 0095 unclaimed."
-  },
-  {
-   "id": "FIN-3",
-   "text": "Merged 9adc59 d51cfc29: llm_admission/policy_snapshot.py (pure, reuses BudgetCaps) + 0095 model plan (SEVEN relations incl admission_attempt_events). 0095_llm_admission_foundation allocated to 9adc59, not yet built. Merge check: 102 admission/policy tests pass."
-  },
-  {
-   "id": "FIN-4",
-   "text": "Merged 9adc59 9a67f4ba: 0095_llm_admission_foundation (7 owner-only relations incl admission_attempt_events; TemporalRun gains scope_key anchor), disabled, no worker callers/grants. Verified here on owned PG: upgrade, alembic check, downgrade 0094 + re-upgrade, owner-only ACLs on all 7, lineage/catalogue tests (43 passed; their 30 PG cases need their own fixture, not run by me; author claims 120 passed). Slice A done (partial D10); B/D 9adc59, C 69a986, E (workers/llm callers) mine, still held."
-  },
-  {
-   "id": "FIN-5",
-   "text": "Merged 9adc59 ca47b0f7 (slice B finance ports) and 23ad8748 (slice D workers/llm/admission_adapter.py, pure async adapter with fake gateway, unwired). Merge check: 84 unit tests, ruff/mypy clean. Slice E (my caller edits in workers/llm/{client,store,budget,meter,embed}.py) waits for: production gateway (C0/R0/R1 SQL via 69a986's outer boundary), 0096 receipt/terminal-state SQL, token-cap writer guards. Not started."
-  },
-  {
-   "id": "FIN-6",
-   "text": "0096_financial_terminal_resolution (down 0095) formally allocated to 9adc59 on plan 1c51add7 (six owner-only relations, RESOLVED retains claim identity, no deletion, complete invocation census under account UPDATE, bam_finance.apply_terminal_v1 with zero runtime grantees until the outer auth scope review). Merged plan + census ports (pure; 97 tests). No DDL yet."
-  },
-  {
-   "id": "UP-1",
-   "text": "Upstream 0084_sow_verification (DF-30 #1431; commits b384d046 + a77b2ace from upstream/1431-df30-sow-verification-backend, 14 files: sow_versions.verification JSONB, sow/staged/generate/versions/service, contract schemas) integrated WITHOUT renumbering or re-parenting: kept its published id and parent 0083; joined by merge revision 0095_merge_sow_verification (down = 0084_sow_verification + 0095_llm_admission_foundation, no DDL). Verified on owned PG: fresh upgrade + alembic check; database already at 0084_sow upgrades through our whole chain and the merge; database at 0095 applies 0084_sow then the merge; downgrade across the merge leaves both branch heads and re-upgrades. 71 SOW/contract/migration unit tests + 88 PG migration tests pass. 9adc59's 0096 must now use down_revision 0095_merge_sow_verification. Canonical main ef9769a3 vs origin/main da6a91c6 divergence is NOT reconciled here (no merge/push)."
-  },
-  {
-   "id": "PLAT-1",
-   "text": "Platform jobs decision implemented: tenant-local iteration (outbox, idp relay/converge/clear, llm sweep, derived sweep, upload reservations, rekey) + 3 reviewed SECURITY DEFINER routines (orphan discovery over ALL tenants' reservations; Keycloak import) owned by bam_platform_owner (NOLOGIN, BYPASSRLS justified per column privilege in db/platform_sql.py) executed by ONE platform-job LOGIN with no table privileges. Orphans are discovered globally and never deleted. 0096_remove_guc_rls_policy takes the single head; 9adc59 re-parents its terminal-finance migration onto it."
-  },
-  {
-   "id": "FIN-CARRY",
-   "text": "9adc59 (terminal-finance) work carried forward by the integration owner: 0096_terminal_finance_resolution re-parented onto 0099_derivative_lineage (id unchanged), trigger defect (TG_TABLE_NAME outbox + NEW.conflict_id on attempts) fixed by 9adc59 in 3b5fcb04 and verified with 10 positive + 7 structural = 17 combined real-PG cases. Finance is NOT production complete: no ProductionAdmissionGateway, zero runtime grants, no provider verifier / outer-settlement eligibility / exposure-release authorization; slice E callers deliberately NOT wired (no fake gateway)."
-  },
-  {
-   "id": "WS-ASSURANCE",
-   "text": "Workspace privileged switch: default policy is authentication FRESHNESS only (not MFA/assurance). workspace_privileged_acr (0/1/2) opts in to a signed-acr requirement that fails closed when the realm emits none. No acr is emitted today (ADR 0045)."
-  },
-  {
-   "id": "OWN-2",
-   "date": "2026-12-08",
-   "text": "69a986 and 9adc59 did not answer; ownership of the unbuilt central-authority write core transferred to the integrator per the user's goal. Peer branches were searched: everything buildable from 69a986 (auth-schema-local) was already integrated, the SQL write core/operator/reset/joined adapter never existed. NOT built in this pass (see CHECKPOINT)."
-  },
-  {
-   "id": "DEC-MFA",
-   "date": "2026-12-08",
-   "text": "MFA default is `all`: FDE/admin TOTP or WebAuthn with first-sign-in enrolment, super-admin WebAuthn only. Verified on real Keycloak + Chromium. No live realm changed; hardener run by realm owner."
-  },
-  {
-   "id": "DEC-OUTBOX",
-   "date": "2026-12-08",
-   "text": "email_outbox hard deletion only through reviewed platform routine bam_platform.purge_email_outbox_v1 (SENT>30d, DEAD>90d, never held/pending/sending/failed) with count-only audit; no DELETE grant widened for tenant principals."
-  },
-  {
-   "id": "DEC-PLANNER",
-   "date": "2026-12-08",
-   "text": "Privilege planner (9adc59) reconciled with shared runtime groups (mine): membership of reviewed inert bam_rt_* groups allowed, sweeps include the groups, audit unchanged (effective privileges). Found because the gate now runs the previously skipped suite."
-  }
- ],
- "statuses": [
-  "planned",
-  "code_written",
-  "integrated",
-  "runtime_exercised",
-  "security_enforced",
-  "independently_tested",
-  "accepted",
-  "blocked"
- ],
- "milestones": {
-  "M1": {
-   "title": "Integration and repository checks",
-   "status": "accepted_partial",
-   "notes": "one branch/one head; ruff/black/mypy/contracts green; unit+api+contract+temporal+security run on pre-M2 commit 4f7abc51: 13611 passed, 48 errors (fixed since), full rerun pending; PG sweep 324 passed/0 failed on that commit"
-  },
-  "M2": {
-   "title": "Tenant/project integrity + D07 completion",
-   "status": "runtime_exercised",
-   "notes": "composite tenant/project FKs for all 39 project tables + 44 parent refs; 0090 NOT VALID, 0091 validate; PG tests incl. refusal w/o repair; documented exceptions (audit_log, approvals, provisioning). Scalar FK removal deferred"
-  },
-  "M3": {
-   "title": "Runtime fixed-login routing",
-   "status": "security_enforced",
-   "notes": "API + worker routing + all nine platform jobs on restricted identities (tenant JOB principals; reviewed platform SQL routines db/platform_sql.py with one platform-job LOGIN; rekey via PRIVATE). 9 PG job tests + 13 ON-mode API tests pass. Worker activity interceptor unit-tested; NOT run in a real Temporal worker. Evidence rows are now per tenant (never NULL tenant) for sweeps. Gap: SUPER-ADMIN/operator NULL-tenant approvals (InternalOperatorContext) have no ON-mode access path until the operator channel exists.",
-   "scaling": "shared runtime groups + indexed binding lookup; see docs/database/rls-overhead-and-principal-scaling.md"
-  },
-  "M4": {
-   "title": "Privilege exposure and RLS rollout",
-   "status": "security_enforced",
-   "notes": "exposure specs + JOB column grants; legacy GUC policy REMOVED (0096_remove_guc_rls_policy; verified on PG: plain DB loses RLS, barrier DB gets bam_fixed_identity, downgrade refused under barrier); tenant_guc.py deleted; no runtime code reads/sets app.* (test_no_guc_authority). Residual defensive checks for info[rls_bypass] remain in 69a986-owned central files (inert; nothing sets it)."
-  },
-  "M5": {
-   "title": "Joined commands + all-writer lock retrofit",
-   "status": "blocked_authority_gate",
-   "notes": "write_guard (approved Tenant>Project>User/grants>lease order, cursor-level DML enforcement, declared exclusive intent, late-expiry after flush) + 24 real-PG tests + 12 ON-mode API tests; wired for update_user/set_members. NOT done: global R0, joined central authority, closure over remaining ~40 writers, invitation/provisioning/SOW/ingest/masters declared intents, unknown-commit surface; final-recheck/post-wait clock fixes; PUT members/goal/revoke covered through ON-mode API on restricted LOGINs (13 API tests) | GATE BLOCKED: authority protocol (0092 lease + write_guard R2-R5) is NOT assumed equivalent to the approved central principal/family/current-grant joined R0-R9 contract, and the cursor DML guard is a guard-rail, not an SQL privilege boundary; one jointly reviewed protocol + owner-reviewed SQL command boundary required before M5/M6 can be accepted"
-  },
-  "M6": {
-   "title": "Session enforcement + account lifecycle",
-   "status": "blocked_authority_gate",
-   "notes": "server idle/absolute per role, human-activity only, logout-all, role/deactivation revoke, azp required, realm max 12h, approval key versions + attempt budget, limiter degradation. NOT done: Keycloak/Auth.js refresh-reuse coordination, break-glass, account lifecycle journeys, super-admin channel; lease hardening: signed auth_time required, exact binding, cumulative caps; mark_step_up removed (no ceremony proof). session_enforcement=auto is ON in deployed environments | GATE BLOCKED: authority protocol (0092 lease + write_guard R2-R5) is NOT assumed equivalent to the approved central principal/family/current-grant joined R0-R9 contract, and the cursor DML guard is a guard-rail, not an SQL privilege boundary; one jointly reviewed protocol + owner-reviewed SQL command boundary required before M5/M6 can be accepted"
-  },
-  "M7": {
-   "title": "Private-object gateway + derived-data isolation",
-   "status": "partially_enforced",
-   "notes": "LLM derivatives: key binds tenant+project+visibility+owner (inflight inherits); llm_derivatives is project-owned with PROJECT/PRIVATE+owner constraint (0099); lineage table + per-source epoch; exact invalidation on document delete/restore/purge; publication fence with advisory locks (25-round two-connection PG race, no stale survivor). NOT DONE (docs/security/derived-data-inventory.md): embedding_cache, Cognee graph/vector stores, assistant threads, SOW/export artifacts, PRIVATE-owner callers (no worker call site sets visibility=PRIVATE)."
-  },
-  "M8": {
-   "title": "Unified authentication UI",
-   "status": "runtime_exercised",
-   "notes": "neutral /login, auto continue, session-expiry warning, AND tenant workspace selection (0 deny / 1 auto / N picker): BAM-authoritative memberships via reviewed routine workspaces_for_subject_v1 (NOLOGIN owner, own LOGIN, EXECUTE only that routine), server-signed context (sid+sub bound, httpOnly cookie via BFF, stale-workspace 409, tenant-keyed auth cache, privileged switch needs fresh auth_time, super-admin excluded). VERIFIED: 16 HTTP-level tests + 3 real-PG tests (restricted LOGIN) + 13 real-browser journeys (7 existing E2.5 + 6 workspace) on REAL Keycloak 26.8 / Auth.js / API / PostgreSQL / production Next standalone build. LIMITS: the browser stack ran with DB routing OFF (single owner login); ON mode is proven separately by PG suites, not through the browser. Not run: 300s silent refresh (e2_5_t07), Keycloak-down (e2_5_t08), invitation/approval/recovery/break-glass/logout-all/refresh-reuse journeys, restricted super-admin channel beyond login. No admin/ops flow creates a SECOND membership for an existing account (invitations skip existing accounts by design): owner 69a986."
-  },
-  "M9": {
-   "title": "D08-D12",
-   "status": "planned"
-  },
-  "M10": {
-   "title": "Expense, metering, pricing, finance roles",
-   "status": "planned"
-  },
-  "M11": {
-   "title": "Hardening, performance, integrated acceptance",
-   "status": "measured_findings_open",
-   "notes": "Static JS 6.16 MB raw / 1.90 MB gzip over 78 files vs audit baseline 6.1 MB / 76 files: the reported 6.9 MB growth is NOT reproduced (+~1%); first-load median 1.7 MB raw / 539 KB gzip, admin shell ~2.6 MB raw / ~780 KB gzip (ag-grid + uppy chunks). No optimization warranted without proof those pages avoid grids. RLS: fixed-LOGIN barrier costs ~7.4 ms/statement (~20x owner baseline) at 1,000 represented tenants; two tenant_binding() InitPlans read ~16,300 buffers each (inference: registry scan). 3,000 principals cannot be provisioned (pg_class ACL row limit); 2,000 did not finish in 800 s. See docs/database/rls-overhead-and-principal-scaling.md. Upstream divergence analysed, nothing merged (docs/implementation/upstream-divergence.md). NOT done: pooling/transaction-duration review, finance admission contention, 10,000-tenant run."
-  },
-  "G-PGGATE": {
-   "title": "Mandatory PostgreSQL security gate",
-   "status": "done",
-   "notes": "scripts/ci/pg_security_gate.sh: 524 selected, 523 passed, 0 failed, 1 allowed skip (bare-cluster, runs in unit); CI job pg-security added; NOT yet run on GitHub"
-  },
-  "G-MFA": {
-   "title": "Mandatory MFA defaults",
-   "status": "done",
-   "notes": "real-Keycloak: 15 + 5 tests pass"
-  },
-  "G-OUTBOX": {
-   "title": "Outbox hard-delete retention",
-   "status": "done",
-   "notes": "real restricted-login PG tests 5 pass; migration 0103"
-  },
-  "G-SCALE": {
-   "title": "Scalability 10..10000",
-   "status": "done",
-   "notes": "docs/perf/rls-final-summary.md"
-  },
-  "G-FENCE": {
-   "title": "Route-level revocation fencing",
-   "status": "done",
-   "notes": "74 pass; platform-operator gap recorded as strict xfail"
-  },
-  "G-AUTH-CORE": {
-   "title": "Central authority write core/operator/reset/joined adapter",
-   "status": "NOT STARTED",
-   "notes": "SQL signatures never frozen; gated design; see docs/implementation/CHECKPOINT-20261208.md"
-  },
-  "G-WRITERS": {
-   "title": "Writer migration (398 writers: 0 joined)",
-   "status": "NOT STARTED",
-   "notes": "depends on G-AUTH-CORE"
-  },
-  "G-ROUTING-ON": {
-   "title": "Routing ON acceptance",
-   "status": "blocked by G-AUTH-CORE",
-   "notes": "login sync/invitations need authority-table writes"
-  },
-  "G-FINANCE-RUNTIME": {
-   "title": "Finance admission gateway/grants/verifier",
-   "status": "NOT STARTED",
-   "notes": "design in docs/database/*; depends on authority outer boundary"
-  },
-  "G-RECOVERY": {
-   "title": "D08-D12 runtime wiring",
-   "status": "NOT STARTED",
-   "notes": ""
-  }
- },
- "commits": [],
- "tests": [
-  {
-   "commit": "integration 4f7abc51",
-   "run": "server unit+api+contract+temporal+security",
-   "result": "13611 passed, 211 skipped, 48 errors (test fixture FK, fixed in later commit)"
-  },
-  {
-   "commit": "integration 4f7abc51",
-   "run": "actual-PG sweep",
-   "result": "324 passed, 0 failed, 413 skipped (compose-stack/non-owned fixtures)"
-  },
-  {
-   "commit": "m2 dde1ab5c",
-   "run": "client vitest/lint/format/typecheck Node 22",
-   "result": "1245 passed, lint 0 errors"
-  },
-  {
-   "commit": "integration 86323cab / m2 5ca6f714",
-   "run": "targeted PG: write_guard 24, routing ON API 12, session enforcement/locks, principal pools 7",
-   "result": "all passed"
-  },
-  {
-   "commit": "eb7cc4fd",
-   "run": "full server `pytest tests` (owned PG fixtures, Node 22)",
-   "result": "13932 passed, 445 skipped, 1 xfailed, 35 failed. All 35 were test/fixture defects: module-level expired tokens and unauthenticated link fetches in download tests (A-04 change), rbac matrix lacking the 3 new session routes, 4 migration tests pinned to an old head. No product defect found."
-  },
-  {
-   "commit": "m2 at fixes (merged a8f30cb6)",
-   "run": "the 35 failures' files + rbac + PG migration tests",
-   "result": "1736 passed"
-  },
-  {
-   "commit": "integration a8f30cb6",
-   "run": "client lint/format/typecheck/vitest/production build, Node 22",
-   "result": "lint 0 errors (76 warnings), prettier clean, typecheck clean, 1245 passed, build ok (includes /login and /login/continue)"
-  },
-  {
-   "commit": "integration a8f30cb6",
-   "run": "full server regression rerun",
-   "result": "14094 passed, 445 skipped, 1 xfailed, 0 failed, 0 errors (43 min, owned PG fixtures, Node 22). Skips: compose-stack/Keycloak/docker-dependent and fixtures not owned here"
-  },
-  {
-   "commit": "9adc59 96ba308c (merged here as 4e72d26d)",
-   "run": "consumer inbox: 51 unit/SQLite + 10 actual PG on 9adc59's own fixture (author evidence)",
-   "result": "61 passed, 0 skipped/errors; canonical 0093 upgrade/check/empty roundtrip, nonempty downgrade and busy/default-ACL refusals, owner-only ACL, pending-commit abort, unique-winner/replay, immutable facts, nested business rollback. Not production grants, real authority, financial consumers or full make check."
-  },
-  {
-   "commit": "m2 (merged) 428968c8+",
-   "run": "my owned PG: pool 9, creator faults 2, write guard 26, session locks 3, scope lineage 7; ON-mode API 13",
-   "result": "47 passed; 13 passed"
-  },
-  {
-   "commit": "integration (this merge)",
-   "run": "C0 credential PG 12 + receipt PG 3 on my owned fixture (container released)",
-   "result": "15 passed"
-  },
-  {
-   "commit": "integration be3b7ff1 (m2 9fd10f20)",
-   "run": "C0 receipt contract: 6 unit + 4 receipt PG + 12 C0 PG on my owned fixture",
-   "result": "22 passed = 6 unit + 16 actual PG (not 22 actual PG). 69a986 independently rechecked the delta with mock probes only (no PG rerun)."
-  },
-  {
-   "commit": "9adc59 5c7d2f36 (merged here as ed38d8e5)",
-   "run": "expense->inbox adapter: 71 unit/SQLite + 16 actual PG on 9adc59's fixture (author evidence)",
-   "result": "87 passed, 0 skips/fail/errors; real ledger->retained source->inbox replay, corroborating raw + transport retry, correction, signed credit, rollback, callback-commit refusal. Owner-only/synthetic scope verifier; no financial runtime grants, provider truth, billing or wallet. My merge check: 40 unit passed, 16 PG skipped (not run by me)."
-  },
-  {
-   "commit": "integration 19ddacba (full server `pytest tests`, owned PG fixtures, Node 22)",
-   "run": "complete repository server suite incl. contracts, unit, api, temporal, security, integration",
-   "result": "14582 passed, 506 skipped, 1 xfailed, 0 failed, 0 errors (41 min). Skips = compose-stack/Keycloak/docker-needing tests and peer-owned inbox/financial/admission PG fixtures (BAM_INBOX_TEST_DSN) that I do not own. The earlier 35600d0e run failed with 13 failures/255 errors, all test/environment defects, fixed. Commits after 19ddacba (e194b13c: uninstalled auth SQL) have targeted checks only."
-  },
-  {
-   "commit": "integration 8341dd1a",
-   "run": "client lint/format/typecheck/vitest/production build, Node 22",
-   "result": "lint 0 errors (76 warnings), prettier clean, typecheck clean, 180 files/1253 tests passed, build ok in 19s; static JS 6.9 MB over 76 files (audit baseline 6.1 MB at 753b9446: +0.8 MB, not investigated)"
-  },
-  {
-   "commit": "integration a3ff7f33",
-   "run": "targeted current-tree (NOT the full regression; different commits from the earlier 14,582 / 1,253)",
-   "result": "tests/api 1775 passed (pre-0099); lineage+workspace+policy+catalog+guc+jobs targeted all passed; client vitest 1284 (+proxy tests) passed; real browser 13 passed (t07/t08 excluded); real PG: workspace 3, lineage 5, derivatives 8, jobs 9, routing-on 22"
-  }
- ],
- "defects": {
-  "A-01": "fixed",
-  "A-03": "fixed-in-merge",
-  "A-11": "fixed (renumbered, placement dropped)",
-  "A-02": "partly (routing ON proven; legacy default still off)",
-  "A-09": "fixed (documented exceptions)",
-  "A-10": "open",
-  "A-04": "fixed (gateway)",
-  "A-05": "fixed (server enforcement)",
-  "A-06": "code_written",
-  "A-12": "partly",
-  "A-13": "open",
-  "A-14": "fixed",
-  "A-16": "open",
-  "A-17": "fixed",
-  "A-18": "fixed",
-  "A-19": "fixed (D07 committed)",
-  "A-20": "node22 at /home/Fool/bam-hosting-tools/node22",
-  "A-07": "fixed",
-  "A-08": "fixed (budget primitive; not yet wired into callers)",
-  "A-21": "open",
-  "A-22": "open",
-  "principal_pools-close": "fixed (checked physical close, retained leases, uncertain counted); pooled-runtime acceptance pending",
-  "prepared-stmt": "fixed (prepare_threshold=None)",
-  "G-1": "open: DML hook is guard-rail not security boundary; owner-reviewed SQL command boundary still required before claiming critical-DML denial",
-  "G-2": "open: M5/M6 authority + actual-role critical-DML gates BLOCKED pending joint protocol with 69a986",
-  "pool-creator": "fixed; PG rerun done: pool PG 9 + ON API 13 pass",
-  "regression": "35600d0e failures diagnosed+fixed; 19ddacba full run clean",
-  "D-REALM-AUTHTIME": "fixed (critical: every customer request would 401 where session enforcement is on; realm dropped auth_time; found only with a REAL Keycloak; realm owner must confirm staging/prod renders)",
-  "D-FORBIDDEN-STATUS": "open (low: real Next runtime serves the forbidden rewrite with 200; unit test sees 403; no data exposed; pre-existing)",
-  "D-E2E-T04-STALE": "fixed (info: e2e t04 asserted pre-M8 refusal)",
-  "D-SOW-VERIFICATION-UNCLASSIFIED": "fixed (low: upstream sow_versions.verification undeclared JSON carrier)",
-  "D-EMBED-CACHE-TENANT-WIDE": "open (medium: embedding_cache tenant-wide, no lineage/fence; needs its own migration)",
-  "D-WS-INVITED-TRUNCATION": "fixed (reviewer finding: INVITED was selectable, LIMIT 50 silently truncated; now ACTIVE only, >50 refused as deny)",
-  "D-TERMINAL-TRIGGER": "fixed by 9adc59 (guard_terminal_evidence evaluated a nonexistent NEW.conflict_id on financial_resolution_attempts; found only by running positive cases on real PG)",
-  "D-FIXTURE-SHADOWING": "fixed (module-level pytest fixtures named db collided across PG modules: renamed inbox_db / llm_pg)",
-  "D-CLEANUP-SETTINGS": "fixed (cleanup activity required WorkerSettings in the test seam; found by the full regression, tests/temporal)",
-  "D-RBAC-WORKSPACE": "fixed (two new workspace routes had no rbac_matrix entry; security suite caught it)",
-  "D-REALM-EXISTING": "open for realm owner (harden_realm.py --auth-time-only plan/apply exists locally; nothing applied to any live realm; staging/prod state unknown)",
-  "D-RLS-BINDING-COST": "fixed (7.82 -> 1.59 ms p50 at 1,000; flat 10..10,000 principals; 16,320 -> 41 buffers per binding lookup; ~1.1 ms/statement residual from two policy evaluations)",
-  "D-PRINCIPAL-ACL-CEILING": "fixed (shared NOLOGIN runtime groups; ACLs <= 8 entries at any N; 10,000 principals provisioned in ~2 min; converter for old-model environments)",
-  "D-PLANNER-GROUPS": "fixed (privilege planner refused runtime-group membership; found by the new gate)",
-  "D-TERMINAL-CHECK-HEAD": "fixed (terminal finance suite ran drift check at 0096, not head; never ran in CI)",
-  "D-OPERATOR-SESSIONS": "open (platform-operator sessions are not admitted through the session gate; strict xfail marks it)",
-  "D-DIG-STATUS": "see docs/implementation/linear-bugs-status.md"
- },
- "next": [
-  "BLOCKED on 69a986: trusted proof ingress + same-root receipt composer + cross-principal operator/reset authority -> then ONE cutover change (current_user/logout/logout-all/enrollment) and retirement of 0092 user_sessions",
-  "BLOCKED on 9adc59: 0096 terminal resolution qualification (down_revision must be 0095_merge_sow_verification), then slice E caller edits in workers/llm/*",
-  "DESIGN DECISION needed (user): platform jobs are genuinely cross-tenant (derived-file orphan report, upload orphans, outbox, idp relay, keycloak events): naive per-tenant iteration is WRONG (orphan misclassification). Options: explicit maintenance role with per-table grants (allowed by the brief: 'explicit maintenance roles') or reviewed definer routines. Until then they have no session in ON mode.",
-  "DESIGN DECISION needed: multi-tenant workspace picker needs an identity design (token tenant claim list >1 currently resolves to no tenant)",
-  "M7 derived lineage/deletion generation: llm_derivatives has no source link; wiring source version ids needs the LlmClient caller path (slice E surface) + migration",
-  "real Keycloak + browser journeys; M11 performance (1000-tenant outlier experiment not run)"
- ]
+  "next": [
+    "BLOCKED on 69a986: trusted proof ingress + same-root receipt composer + cross-principal operator/reset authority -> then ONE cutover change (current_user/logout/logout-all/enrollment) and retirement of 0092 user_sessions",
+    "BLOCKED on 9adc59: 0096 terminal resolution qualification (down_revision must be 0095_merge_sow_verification), then slice E caller edits in workers/llm/*",
+    "DESIGN DECISION needed (user): platform jobs are genuinely cross-tenant (derived-file orphan report, upload orphans, outbox, idp relay, keycloak events): naive per-tenant iteration is WRONG (orphan misclassification). Options: explicit maintenance role with per-table grants (allowed by the brief: 'explicit maintenance roles') or reviewed definer routines. Until then they have no session in ON mode.",
+    "DESIGN DECISION needed: multi-tenant workspace picker needs an identity design (token tenant claim list >1 currently resolves to no tenant)",
+    "M7 derived lineage/deletion generation: llm_derivatives has no source link; wiring source version ids needs the LlmClient caller path (slice E surface) + migration",
+    "real Keycloak + browser journeys; M11 performance (1000-tenant outlier experiment not run)"
+  ],
+  "consolidation_note": "See docs/implementation/CONSOLIDATION-LEDGER.md and docs/WORKSPACE-GOVERNANCE.md. register.json body below predates the 2026-12-09 central-authority line (CHECKPOINT-20261208.md is authoritative for current status)."
 }
