@@ -6,8 +6,9 @@
   },
   "customer_command": {
    "declared_intent": 1,
-   "joined": 3,
-   "unmigrated": 82
+   "exempt": 4,
+   "joined": 4,
+   "unmigrated": 78
   },
   "derived_publication": {
    "unmigrated": 63
@@ -227,8 +228,8 @@
    ],
    "layer": "api",
    "line": 88,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local set (the function only reads)",
+   "status": "exempt"
   },
   "server/api/sbam_api/certifications/repository.py::record": {
    "category": "primitive",
@@ -249,8 +250,8 @@
    ],
    "layer": "api",
    "line": 63,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local set (pure parse of ISATVON names)",
+   "status": "exempt"
   },
   "server/api/sbam_api/connections/inject.py::resolve_env": {
    "category": "customer_command",
@@ -282,8 +283,8 @@
    ],
    "layer": "api",
    "line": 155,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'delete' is the HTTP verb of the route; the write is connections/service.py::clear_value (separately inventoried)",
+   "status": "exempt"
   },
   "server/api/sbam_api/connections/service.py::_create": {
    "category": "customer_command",
@@ -351,6 +352,17 @@
    "line": 94,
    "note": "",
    "status": "unmigrated"
+  },
+  "server/api/sbam_api/core/joined_command.py::commit": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 47,
+   "note": "JoinedBusinessSession adapter: commit()->flush(), not a DB writer",
+   "status": "exempt"
   },
   "server/api/sbam_api/core/ratelimit.py::hit": {
    "category": "customer_command",
@@ -608,7 +620,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 190,
+   "line": 191,
    "note": "",
    "status": "unmigrated"
   },
@@ -1754,7 +1766,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 331,
+   "line": 332,
    "note": "",
    "status": "unmigrated"
   },
@@ -1765,7 +1777,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 382,
+   "line": 399,
    "note": "",
    "status": "unmigrated"
   },
@@ -1776,7 +1788,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 173,
+   "line": 174,
    "note": "",
    "status": "unmigrated"
   },
@@ -1788,7 +1800,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 86,
+   "line": 87,
    "note": "",
    "status": "unmigrated"
   },
@@ -2082,7 +2094,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 70,
+   "line": 76,
    "note": "",
    "status": "unmigrated"
   },
@@ -2774,8 +2786,8 @@
    ],
    "layer": "api",
    "line": 32,
-   "note": "",
-   "status": "unmigrated"
+   "note": "tests/api/test_workflows_joined_postgres.py w01-w04 (apply_rename via workflows/joined.py::rename_via_runtime)",
+   "status": "joined"
   },
   "server/workers/sbam_workers/build/assemble.py::assembled": {
    "category": "tenant_job",

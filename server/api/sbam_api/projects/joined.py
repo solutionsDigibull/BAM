@@ -135,6 +135,18 @@ def require_assigned_fde(session: Session, user: CurrentUser, project_id: uuid.U
         raise not_found()
 
 
+def require_fde_active(session: Session, user: CurrentUser, project_id: uuid.UUID) -> None:
+    """In-transaction guard for FDE project writers on the joined command (the route's `active_project`
+    runs outside it). Lock order, no upgrade: member FOR SHARE, then project FOR SHARE (the same
+    order `set_goal` takes, and an archive waits for us). Not assigned or no such project: 404;
+    archived: 409."""
+    require_assigned_fde(session, user, project_id)
+    project = ProjectRepository(session, user.context()).get_shared(project_id)
+    if project is None:
+        raise not_found()
+    service.require_active(project)
+
+
 def set_goal_via_runtime(
     runtime: JoinedCommandRuntime,
     user: CurrentUser,
