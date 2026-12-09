@@ -105,15 +105,34 @@ def patch_project(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ProjectOut:
+    runtime = getattr(request.app.state, "joined_commands", None)
+    if runtime is not None:
+        from sbam_api.projects import joined  # lazy: import cycle
+
+        done = joined.update_via_runtime(runtime, user, project_id, body, if_match, idempotency_key)
+        return _out(service.get(session, user, done), response)
     return _out(service.update(session, user, project_id, body, if_match), response)
 
 
 @router.post("/admin/projects/{project_id}/archive")
 def archive_project(
-    project_id: uuid.UUID, user: Admin, session: Db, response: Response
+    project_id: uuid.UUID,
+    user: Admin,
+    session: Db,
+    response: Response,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ProjectOut:
+    runtime = getattr(request.app.state, "joined_commands", None)
+    if runtime is not None:
+        from sbam_api.projects import joined  # lazy: import cycle
+
+        done = joined.archive_via_runtime(runtime, user, project_id, idempotency_key)
+        return _out(service.get(session, user, done), response)
     return _out(service.archive(session, user, project_id), response)
 
 

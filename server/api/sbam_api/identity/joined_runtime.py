@@ -1,13 +1,14 @@
+# ruff: noqa: E501
 """Real-runtime wiring of the joined customer command (objective #3).
 
 Everything here runs on ONE pooled restricted tenant COMMAND root, in the approved order:
 C0 credential receipt -> R0/R1 captured and locked by the reviewed SECURITY DEFINER routine
-`bam_auth.admission_capture_v1` -> tenant/user/binding guards -> lease/journal -> business/audit/outbox
--> one commit. No raw privilege on a global authority table is needed or granted.
+`bam_auth.admission_capture_v1` -> tenant/user/binding guards -> lease/journal ->
+business/audit/outbox -> one commit. No raw privilege on a global authority table is needed or granted.
 
 The execution boundary and the recovery fence are TRUSTED infrastructure injected by the runtime
-owner. The default boundary REJECTS; the isolated-environment boundary exists only so the path can be
-proven on disposable databases and must be replaced by the independently reviewed production
+owner. The default boundary REJECTS; the isolated-environment boundary exists only so the
+path can be proven on disposable databases and must be replaced by the independently reviewed production
 boundary before activation (never make a production no-op).
 """
 

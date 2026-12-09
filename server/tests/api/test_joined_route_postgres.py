@@ -12,17 +12,19 @@ from typing import Any
 
 import pytest
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conventions import ApiError
+from sbam_api.core.joined_command import run_joined
 from sbam_api.db.routing import RoutedSessions, RoutingMode
 from sbam_api.identity.joined_runtime import (
     IsolatedEnvironmentBoundary,
     IsolatedRecoveryFence,
+    JoinedCommandRuntime,
     RejectingBoundary,
     open_customer_command,
 )
 from sbam_api.identity.request_adapters import CustomerAdapterUnavailableError
 from sbam_api.identity.session_policy import SessionRole
-from sbam_api.identity.session_transactions import Outcome
-from sbam_api.projects.joined import create_project_joined
+from sbam_api.projects.joined import create_via_runtime
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_contracts.projects import ProjectCreate
 from test_auth import ISSUER
@@ -82,23 +84,13 @@ def _count(world: World, name: str) -> int:
         )
 
 
+def _runtime(world: World) -> JoinedCommandRuntime:
+    return JoinedCommandRuntime(_sessions(world), ISSUER, BOUNDARY, FENCE)
+
+
 def _run(world: World, sid: str, name: str, op: str) -> Any:
-    session = _sessions(world).for_tenant(TENANT_A, PrincipalPurpose.COMMAND)
-    try:
-        ports = open_customer_command(
-            session,
-            user=_user(sid),
-            issuer=ISSUER,
-            required_role=SessionRole.ADMIN,
-            boundary=BOUNDARY,
-            fence=FENCE,
-        )
-        return create_project_joined(ports, _user(sid), ProjectCreate(name=name), operation_id=op)
-    except BaseException:
-        session.rollback()
-        raise
-    finally:
-        session.close()
+    """Project create through the joined runner; returns the new id or raises ApiError."""
+    return create_via_runtime(_runtime(world), _user(sid), ProjectCreate(name=name), op)
 
 
 def test_j01_default_boundary_rejects_before_any_sql(world: World) -> None:
@@ -119,9 +111,8 @@ def test_j01_default_boundary_rejects_before_any_sql(world: World) -> None:
 
 def test_j02_real_project_create_commits_business_audit_and_lease_together(world: World) -> None:
     _enroll(world, "j02")
-    receipt = _run(world, "j02", "Joined One", "op-j02-" + uuid.uuid4().hex[:8])
-    assert receipt.security.outcome == Outcome.ALLOW, receipt
-    assert receipt.value is not None and _count(world, "Joined One") == 1
+    created = _run(world, "j02", "Joined One", "op-j02-" + uuid.uuid4().hex[:8])
+    assert created is not None and _count(world, "Joined One") == 1
     with world.root() as root:
         assert root.execute(
             "SELECT count(*) FROM sbam.audit_log WHERE action='PROJECT_CREATE_COMMAND' "
@@ -133,7 +124,7 @@ def test_j03_revoked_session_denies_and_commits_no_business(world: World) -> Non
     _enroll(world, "j03")
     token = _token(world, "j03")
     assert _gated(world, "POST", "/auth/logout-all", token).status_code == 204
-    with pytest.raises(Exception):  # noqa: B017  capture fails closed (SBAUT) when revoked
+    with pytest.raises(ApiError):  # capture fails closed (SBAUT) when revoked
         _run(world, "j03", "Joined Revoked", "op-j03-" + uuid.uuid4().hex[:8])
     assert _count(world, "Joined Revoked") == 0
 
@@ -163,12 +154,12 @@ def test_j04_two_connection_revocation_race_never_commits_after_revocation(world
         t.join(60)
     assert outcome.get("revoke") == 204
     committed = _count(world, "Joined Race")
-    if "receipt" in outcome and outcome["receipt"].security.outcome == Outcome.ALLOW:
+    if "receipt" in outcome:
         assert committed == 1  # command-first: committed before revocation took effect
     else:
         assert committed == 0  # revocation-first: nothing committed
     # after both, the session is revoked: a NEW command is always refused
-    with pytest.raises(Exception):  # noqa: B017
+    with pytest.raises(ApiError):
         _run(world, "j04", "Joined After", "op-j04-b-" + uuid.uuid4().hex[:8])
     assert _count(world, "Joined After") == 0
 
@@ -180,22 +171,15 @@ def test_j05_command_first_holds_r0_so_revocation_waits_then_wins_afterwards(wor
     time.sleep(1.2)
     _enroll(world, "j05")
     token = _token(world, "j05")
-    session = _sessions(world).for_tenant(TENANT_A, PrincipalPurpose.COMMAND)
     done: dict[str, Any] = {}
-    try:
-        ports = open_customer_command(
-            session,
-            user=_user("j05"),
-            issuer=ISSUER,
-            required_role=SessionRole.ADMIN,
-            boundary=BOUNDARY,
-            fence=FENCE,
+    thread = threading.Thread(
+        target=lambda: done.__setitem__(
+            "status", _gated(world, "POST", "/auth/logout-all", token).status_code
         )
-        thread = threading.Thread(
-            target=lambda: done.__setitem__(
-                "status", _gated(world, "POST", "/auth/logout-all", token).status_code
-            )
-        )
+    )
+
+    def business(session: Any) -> str:
+        # R0/R1 are held FOR SHARE to COMMIT before this callback runs: start the revoker now
         thread.start()
         waited = False
         for _ in range(100):  # the revoker must be blocked behind our R0 share lock
@@ -211,15 +195,46 @@ def test_j05_command_first_holds_r0_so_revocation_waits_then_wins_afterwards(wor
                 break
             time.sleep(0.05)
         assert waited and "status" not in done  # revocation is waiting, not yet committed
-        receipt = create_project_joined(
-            ports, _user("j05"), ProjectCreate(name="Joined Ordered"), operation_id="op-j05"
+        try:
+            return create_inside(session)
+        except BaseException as exc:
+            done["exc"] = repr(exc)
+            raise
+
+    def create_inside(session: Any) -> str:
+        from sbam_api.projects.models import Project
+        from sbam_api.state_machine import apply_create
+        from sbam_contracts.state_machines import Actor
+
+        user = _user("j05")
+        project = Project(name="Joined Ordered", created_by=user.keycloak_sub)
+        apply_create(
+            session,
+            user.context(),
+            project,
+            event="create_project",
+            actor=Actor.ADMIN,
+            actor_id=str(user.user_id),
+            correlation_id="op-j05-aaa",
+        )
+        session.flush()
+        return "done"
+
+    try:
+        receipt = run_joined(
+            _runtime(world),
+            _user("j05"),
+            business,
+            command="j05_probe",
+            payload="x",
+            key="op-j05-aaa",
         )
     finally:
-        session.close()
+        pass
     thread.join(60)
-    assert receipt.security.outcome == Outcome.ALLOW and _count(world, "Joined Ordered") == 1
+    assert receipt == "done" and _count(world, "Joined Ordered") == 1
     assert done.get("status") == 204  # revocation completed only after the command committed
-    with pytest.raises(Exception):  # noqa: B017
+    with pytest.raises(ApiError):
         _run(world, "j05", "Joined Late", "op-j05-late")
     assert _count(world, "Joined Late") == 0
 
@@ -246,5 +261,63 @@ def test_j06_http_route_uses_joined_command_when_runtime_is_mounted(world: World
         assert _gated(world, "POST", "/auth/logout-all", token).status_code == 204
         denied = _gated(world, "POST", "/admin/projects", token, json={"name": "Joined HTTP 2"})
         assert denied.status_code == 401 and _count(world, "Joined HTTP 2") == 0
+    finally:
+        app.state.joined_commands = None
+
+
+def test_j07_update_and_archive_through_joined_runtime_keep_precise_business_errors(
+    world: World,
+) -> None:
+    time.sleep(1.2)
+    app = world.gated.app
+    app.state.joined_commands = _runtime(world)
+    try:
+        token = _token(world, "j07")
+        mk = lambda name, k: _gated(  # noqa: E731
+            world,
+            "POST",
+            "/admin/projects",
+            token,
+            json={"name": name},
+            headers={"Idempotency-Key": k},
+        )
+        one, two = mk("J07 One", "key-j07-0001"), mk("J07 Two", "key-j07-0002")
+        assert one.status_code == two.status_code == 201
+        dup = mk("J07 One", "key-j07-0003")  # business refusal keeps its own code, not a 503
+        assert dup.status_code == 409 and dup.json()["code"] == "DUPLICATE_NAME"
+        pid = one.json()["id"]
+        etag = one.headers["etag"]
+        patched = _gated(
+            world,
+            "PATCH",
+            f"/admin/projects/{pid}",
+            token,
+            json={"description": "d"},
+            headers={"If-Match": etag, "Idempotency-Key": "key-j07-0004"},
+        )
+        assert patched.status_code == 200 and patched.json()["description"] == "d"
+        stale = _gated(
+            world,
+            "PATCH",
+            f"/admin/projects/{pid}",
+            token,
+            json={"description": "e"},
+            headers={"If-Match": etag, "Idempotency-Key": "key-j07-0005"},
+        )
+        assert stale.status_code == 412
+        archived = _gated(
+            world,
+            "POST",
+            f"/admin/projects/{pid}/archive",
+            token,
+            headers={"Idempotency-Key": "key-j07-0006"},
+        )
+        assert archived.status_code == 200 and archived.json()["status"] == "ARCHIVED"
+        with world.root() as root:
+            assert root.execute(
+                "SELECT count(*) FROM sbam.audit_log WHERE action IN "
+                "('PROJECT_UPDATED','PROJECT_ARCHIVED') AND entity_id=%s",
+                (pid,),
+            ).fetchone() == (2,)
     finally:
         app.state.joined_commands = None

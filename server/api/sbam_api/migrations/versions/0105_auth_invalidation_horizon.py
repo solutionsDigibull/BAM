@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """Authentication-invalidation horizon on the central principal (preserves logout-everywhere).
 
 ADR 0050: epoch-only enforcement would let a NEW session family (new sid) carrying a pre-logout,

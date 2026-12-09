@@ -2028,19 +2028,19 @@
     "flush"
    ],
    "layer": "api",
-   "line": 49,
-   "note": "tests/api/test_joined_route_postgres.py j02-j06 on real restricted COMMAND logins (command-first/revocation-first/HTTP replay)",
+   "line": 24,
+   "note": "tests/api/test_joined_route_postgres.py j02-j07 (real restricted COMMAND logins)",
    "status": "joined"
   },
-  "server/api/sbam_api/projects/joined.py::create_project_joined": {
+  "server/api/sbam_api/projects/joined.py::create_via_runtime": {
    "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
    ],
    "layer": "api",
-   "line": 34,
-   "note": "tests/api/test_joined_route_postgres.py j02-j06 on real restricted COMMAND logins (command-first/revocation-first/HTTP replay)",
+   "line": 19,
+   "note": "tests/api/test_joined_route_postgres.py j02-j07 (real restricted COMMAND logins)",
    "status": "joined"
   },
   "server/api/sbam_api/projects/repository.py::remove": {
@@ -2061,7 +2061,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 198,
+   "line": 210,
    "note": "",
    "status": "unmigrated"
   },
@@ -2083,7 +2083,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 173,
+   "line": 185,
    "note": "",
    "status": "unmigrated"
   },
@@ -2095,7 +2095,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 233,
+   "line": 251,
    "note": "tenant/users intent declared; real-PG guard + ON-mode API tests",
    "status": "declared_intent"
   },

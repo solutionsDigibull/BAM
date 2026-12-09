@@ -142,6 +142,23 @@ def update(
     body: ProjectPatch,
     if_match: str | None,
 ) -> Project:
+    try:
+        project = apply_update(session, user, project_id, body, if_match)
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise duplicate_name() from None
+    return project
+
+
+def apply_update(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: ProjectPatch,
+    if_match: str | None,
+) -> Project:
+    """The change and its audit row, NO commit (the caller's transaction owns it)."""
     repo = _repo(session, user)
     project: Project | None = repo.get(project_id)
     if project is None:
@@ -158,15 +175,10 @@ def update(
     before = _fields(project, changes)
     for column, value in changes.items():
         setattr(project, column, value)
-    try:
-        repo.update(project, project.row_version)  # concurrent writer since load -> 412
-        # ponytail: a context_notes change is in this diff; the knowledge module marks its
-        # context outdated from it once knowledge versions exist.
-        _audit(session, user, "PROJECT_UPDATED", project, before, _fields(project, changes))
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        raise duplicate_name() from None
+    repo.update(project, project.row_version)  # concurrent writer since load -> 412
+    # ponytail: a context_notes change is in this diff; the knowledge module marks its
+    # context outdated from it once knowledge versions exist.
+    _audit(session, user, "PROJECT_UPDATED", project, before, _fields(project, changes))
     return project
 
 
@@ -196,6 +208,13 @@ def set_goal(
 
 
 def archive(session: Session, user: CurrentUser, project_id: uuid.UUID) -> Project:
+    project = apply_archive(session, user, project_id)
+    session.commit()
+    return project
+
+
+def apply_archive(session: Session, user: CurrentUser, project_id: uuid.UUID) -> Project:
+    """Archive + audit row, NO commit (the caller's transaction owns it)."""
     repo = _repo(session, user)
     project: Project | None = repo.get_for_update(project_id)
     if project is None:
@@ -220,7 +239,6 @@ def archive(session: Session, user: CurrentUser, project_id: uuid.UUID) -> Proje
         {"status": ProjectStatus.ACTIVE.value, "pipeline_state": project.state},
         {"status": project.status},
     )
-    session.commit()
     return project
 
 
