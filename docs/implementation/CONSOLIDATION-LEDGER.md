@@ -310,3 +310,21 @@ Environment-blocked (NOT run, reported honestly): real-stack multi-container e2e
 - BAM-reconciliation-evidence-20261210-final.zip (297M, 7087 files incl. MANIFEST.json/tsv) — sha256 OK (per sidecar).
 - BAM-reconciliation-evidence-20261210.zip (116M) — sha256 OK; earlier snapshot, superseded by -final (retire candidate).
 This is the authoritative recovery/assurance evidence for the reconciliation. KEEP as a justified external exception.
+
+### 2026-12-10 Inventory gap closed via /home/Fool/tree.txt (user-provided; non-"bam"-named paths my *bam* find missed)
+- /home/Fool/evaluations/CubeSandbox (was 7.6G): repo/ was a CLEAN clone of upstream
+  github.com/tencentcloud/CubeSandbox (master==origin/master, 0 local commits) + a throwaway venv -> REGENERABLE.
+  Preserved the unique BAM eval harness+results (dev_sidecar.py, drive*.sh, provision.sh, remote-run.sh,
+  LIVE_REPORT.md, bench/security json, logs; 232K) in place + archived to BAM-archive/cubesandbox-eval-20261005/
+  + left REGENERATE.md. Removed repo/+venv -> **7.5G reclaimed**. (Tied to pending CubeSandbox pr15; harness kept.)
+- /home/Fool/Arch - Work/cubesandbox-host (4.3M): LIVE operational CubeSandbox host — egress collector service,
+  monitor (stale monitor.pid 594528, process NOT running), template-build, smoke, AND SECRETS (id_cube SSH keypair,
+  egress/token, askpass.sh). KEEP untouched (operational runtime data + credentials; brief forbids re-keying/disrupting infra).
+- /home/Fool/Arch - Work/Arch-Work-cleanup-backup-2026-11-05 (18M): prior-cleanup recovery material (BAM-all-refs.bundle +
+  dirty-work patches/untracked tarballs). PRESERVE.
+- /home/Fool/Arch - Work/{DECISIONS.md,HANDOFF.md,SESSION-LOG.md,CHANGELOG.md}: prior "THE BRAIN" orchestration/decision
+  logs (BAM project knowledge). PRESERVE (reconcile into docs/adr later if unique decisions found).
+- /home/Fool/backups/BAM-all-refs-20261125.bundle (24M): BAM all-refs recovery bundle. KEEP (recovery material).
+- The Dec-9 branch-named worktrees (1409-*, auth-*-local, bam-wt-1261/1262, openbao artifacts) are already GONE.
+Note: these were INVENTORY omissions in the first external pass (names lack "bam"); none were wrongly deleted. Nothing unique lost.
+Total session reclaim now ~22.5 GB.
