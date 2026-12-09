@@ -43,14 +43,14 @@ export function screenNote(f: AssistantFacts): string {
       const failed = files.filter(x => x.parse?.state === 'PARSE_FAILED').length
       if (!files.length) return 'Nothing to standardize yet. Add documents in Upload.'
       if (snap.ingestion) return 'Ingestion has started. Parse shows the extraction that follows.'
-      return `Each file shows what the backend found when it read it.${failed ? ` ${failed} cannot be read and will stay out of Context.` : ''} Start ingestion when you are ready.`
+      return `Each file shows what the backend found when it read it.${failed ? ` ${failed} cannot be read and will stay out of Context.` : ''} Approve when you are ready.`
     }
-    case '1.4': return snap.ingestion ? 'Review is a last look at the accepted, read files that go to Context. This is not SOW approval.' : 'No files handed on yet. Start ingestion in Standardize.'
-    case '1.9': return !snap.ingestion ? 'Nothing to parse yet. It starts from Start ingestion in Standardize.' : 'Parse extracts the text, tables and document structure needed by Context.'
+    case '1.4': return snap.ingestion ? 'Review is a last look at the accepted, read files that go to Context. This is not SOW approval.' : 'No files handed on yet. Approve the files in Standardize.'
+    case '1.9': return !snap.ingestion ? 'Nothing to parse yet. It starts when you approve the files in Standardize.' : 'Parse extracts the text, tables and document structure needed by Context.'
     case '2.5': return 'Context syncs the Admin Masters so the knowledge can be built. The masters stay unchanged.'
     case '2.1': {
       const st = f.rag?.steps ?? []
-      if (!f.rag?.runId) return 'No context run yet. It starts from Start ingestion in Standardize.'
+      if (!f.rag?.runId) return 'No context run yet. It starts when you approve the files in Standardize.'
       if (st.some(x => x.status === 'failed')) return `${st.find(x => x.status === 'failed')!.label} failed. The automated flow is paused here: retry the failed step on this screen.`
       if (st.length && st.every(x => x.status === 'done')) return `The context graph has ${f.rag.relations?.length ?? 0} relations across ${f.rag.nodes ?? 0} nodes. Select a node to inspect its source and relations.`
       return 'Index runs automatically: building the context graph.'
