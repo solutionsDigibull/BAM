@@ -337,3 +337,15 @@ test (command-first + revocation-first); flip writers.json.
 Scope reality: tenant_job(122)/financial(13)/derived_publication(63) DESIGN-BLOCKED (owner decisions per register `next`).
 Runtime activation / unified-login / browser ENVIRONMENT-BLOCKED (real-stack/Keycloak multi-container + KVM/bridge
 networking unavailable on this kernel). Achievable here: customer_command/privileged_admin writer migration + defect fixes, PG-verified.
+
+### Joined-command migration RECIPE (verified harness; detail consolidation-scratch/joined-test-harness.md)
+Per command: (1) refactor service mutation into apply_*(session,...) that only flush()es (or use
+run_joined(commit_as_flush=True) when the writer's single commit is its last statement, no post-commit step);
+(2) <domain>/joined.py: def xxx_via_runtime(runtime,user,...): business(session)->...; run_joined(runtime,user,
+business,command=,payload=,key=); (3) route lazy-imports joined, selects via runtime_for(request.app.state)
+(default OFF; "required" mode -> 503 if missing); preserve any cross-principal lock (e.g. lock_shared id-ordered);
+(4) test tests/api/test_<domain>_joined_postgres.py importing `from test_db_routing_on_postgres import
+ADMIN_A,TENANT_A,World,_gated,world`, copy _token/_user/_enroll/_runtime/_count; cases: success(201/200),
+replay(409), revocation-first(count 0), command-first(count 1 via pg_stat_activity lock poll), business-refusal keeps code;
+reset app.state.joined_commands=None in finally; unique sid + 8-128 ASCII key; time.sleep(1.2). (5) flip writers.json.
+Gate auto-discovers *postgres*.py; skips fail the gate. Don't run two `world` modules concurrently (cluster-global roles).
