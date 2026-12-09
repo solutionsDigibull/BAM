@@ -27,7 +27,10 @@ def main() -> None:
     args = ap.parse_args()
 
     base = f"{args.kc}/realms/{args.realm}/protocol/openid-connect"
-    jar = http.cookiejar.CookieJar()
+    # Local disposable HTTP stack: Keycloak marks KC_AUTH_SESSION_HASH Secure;SameSite=None, which
+    # http.cookiejar would refuse to resend over plain http, producing a "cookie not found" 400.
+    # A browser over http://localhost accepts it; mirror that here.
+    jar = http.cookiejar.CookieJar(_PermissiveCookiePolicy())
     opener = urllib.request.build_opener(
         urllib.request.HTTPCookieProcessor(jar), _CaptureRedirect(args.redirect)
     )
@@ -91,6 +94,11 @@ def main() -> None:
     import json
 
     sys.stdout.write(json.loads(tok)["access_token"])
+
+
+class _PermissiveCookiePolicy(http.cookiejar.DefaultCookiePolicy):
+    def return_ok_secure(self, cookie: object, request: object) -> bool:  # type: ignore[override]
+        return True
 
 
 class _Captured(Exception):
