@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """HTTP-facing runner for ONE joined customer command; every migrated writer is a few lines on it.
 
 `run_joined` opens a fresh pooled COMMAND root, runs `fn(session)` as the business callback in the
@@ -30,6 +31,32 @@ from sbam_api.tenancy.principal_sessions import PrincipalUnavailableError
 T = TypeVar("T")
 
 
+class JoinedBusinessSession:
+    """The business session as seen by an EXISTING service function that ends with `session.commit()`.
+
+    `commit()` becomes `flush()` (the joined command owns the one real commit, together with the audit
+    row, the lease and the journal). `rollback()` is refused: a service that rolls back mid-way cannot be
+    adapted this way and must be refactored into an `apply_*` function. Everything else is the real
+    session, so the same repositories and guards apply. Use ONLY for writers whose single commit is
+    their last statement and that have no post-commit step.
+    """
+
+    def __init__(self, session: Session) -> None:
+        object.__setattr__(self, "_session", session)
+
+    def commit(self) -> None:
+        self._session.flush()
+
+    def rollback(self) -> None:
+        raise RuntimeError("rollback inside a joined business step is not allowed")
+
+    def close(self) -> None:
+        raise RuntimeError("close inside a joined business step is not allowed")
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
+
+
 def _unauthenticated() -> ApiError:
     return ApiError(401, ErrorCode.UNAUTHENTICATED, "The session is no longer valid.")
 
@@ -45,6 +72,7 @@ def run_joined[T](
     role: SessionRole = SessionRole.ADMIN,
     project_id: uuid.UUID | None = None,
     retain_days: int = 30,
+    commit_as_flush: bool = False,
 ) -> T:
     operation_id = key or "op-" + uuid.uuid4().hex
     if (
@@ -71,7 +99,7 @@ def run_joined[T](
     def business(current: Session) -> tuple[str, Any]:
         try:
             with current.begin_nested():
-                return ("ok", fn(current))
+                return ("ok", fn(JoinedBusinessSession(current) if commit_as_flush else current))  # type: ignore[arg-type]
         except ApiError as refused:
             return ("err", refused)
 

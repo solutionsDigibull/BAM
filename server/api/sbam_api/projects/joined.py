@@ -128,6 +128,13 @@ def set_members_via_runtime(
     return users
 
 
+def require_assigned_fde(session: Session, user: CurrentUser, project_id: uuid.UUID) -> None:
+    """FDE writers run on the tenant-context lease (the admission creates no per-project lease), so the
+    assignment is re-verified HERE under a FOR SHARE row lock, in the same transaction as the write."""
+    if not MemberRepository(session, user.context()).assigned_locked(project_id, user.user_id):
+        raise not_found()
+
+
 def set_goal_via_runtime(
     runtime: JoinedCommandRuntime,
     user: CurrentUser,
