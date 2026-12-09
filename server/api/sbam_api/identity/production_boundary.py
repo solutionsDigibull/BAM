@@ -7,7 +7,7 @@ Both are FAIL-CLOSED: anything unexpected raises `CustomerAdapterUnavailableErro
 really is the restricted tenant COMMAND principal the design assumes before any authority SQL runs:
 exact C0 receipt for this tenant, COMMAND purpose, not superuser / BYPASSRLS / table owner, EXECUTE on the
 reviewed routines, and NO direct write privilege on the lease/journal/binding/epoch/admission tables
-(only the row-lock column). A database that has not been through `install_joined_command_interface`
+(only the row-lock prerequisite grant `updated_at`; all lease writes go through `apply_lease_mutation_v1`). A database that has not been through `install_joined_command_interface`
 (or that regressed a grant) refuses every command instead of silently running with more power.
 
 `FileLeaseRecoveryFence` reads the recovery lease the deployment controller publishes OUTSIDE SQL

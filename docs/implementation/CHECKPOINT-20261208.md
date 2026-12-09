@@ -33,7 +33,7 @@
 > `core/joined_command.run_joined` (one runner per writer; business `ApiError`s survive as values from an
 > isolated savepoint), `projects/joined.py` (create/update/archive; mounted on the routes only when
 > `app.state.joined_commands` is set, default OFF), narrow tenant-COMMAND authority-table interface
-> (`tenancy.provisioning.install_joined_command_interface`: per-tenant RLS, SELECT, lock-column UPDATE,
+> (`tenancy.provisioning.install_joined_command_interface`: per-tenant RLS, SELECT, row-lock prerequisite grant (updated_at; every lease write goes through apply_lease_mutation_v1),
 > exact lease columns, journal INSERT), first-sight `customer_security_epochs`, and deterministic
 > command-first/revocation-first/HTTP-replay proofs. Writers joined: 2 of 399 (projects create/update/
 > archive path; `service.*` stays until the runtime is mounted at cutover).
