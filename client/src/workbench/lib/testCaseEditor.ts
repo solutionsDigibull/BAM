@@ -84,6 +84,7 @@ export function testCaseWriteFailure(error: unknown): { kind: "stale" | "message
   const status = apiError?.statusCode;
   const problem = apiError?.problem;
   if (status === 412) return { kind: "stale", text: STALE_TEST_CASES_MESSAGE };
+  if (problem?.code === "RESOURCE_LOCKED") return { kind: "message", text: LOCKED_TEST_CASES_MESSAGE };
   if (problem?.code === "WORKFLOW_FROZEN") return { kind: "message", text: "This workflow is frozen. Create a new version to change its test cases." };
   if (problem?.code === "WORKFLOW_BUILDING") return { kind: "message", text: "This workflow is building. Wait for the build to finish before changing its test cases." };
   if (status === 428) return { kind: "message", text: "The test case request was missing its version check. Reload and try again." };

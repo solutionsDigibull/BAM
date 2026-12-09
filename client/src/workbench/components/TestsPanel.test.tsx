@@ -158,6 +158,9 @@ describe("the tests of a Sub-Skill in Translate (#715)", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Input JSON" }), { target: { value: '{"amount":12}' } });
     fireEvent.click(screen.getByRole("button", { name: "Save case" }));
     await waitFor(() => expect(editTestCase).toHaveBeenCalledWith("w1", SUB, "c1", { input: { amount: 12 }, expected_terminal: "SUCCESS" }, "a".repeat(64)));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Input JSON" })).toBeNull());
+    expect((screen.getByRole("button", { name: "Add case" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Edit over_limit" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   test("test_128_add_creates_an_FDE_case_with_the_dataset_hash", async () => {
@@ -189,6 +192,28 @@ describe("the tests of a Sub-Skill in Translate (#715)", () => {
     expect(screen.queryByRole("button", { name: "Add case" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit happy_path" })).toBeNull();
     expect(screen.getAllByText(/frozen/i).length).toBeGreaterThan(0);
+  });
+
+  test.each([
+    [423, "RESOURCE_LOCKED", /Sub-Skill is certified, frozen, or superseded/],
+    [423, "WORKFLOW_FROZEN", /workflow is frozen/],
+    [409, "WORKFLOW_BUILDING", /workflow is building/],
+  ])("shows the server lock reason on a refused case save (%s %s)", async (statusCode, code, message) => {
+    editTestCase.mockRejectedValueOnce(Object.assign(new Error("refused"), { statusCode, problem: { code } }));
+    install();
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit happy_path" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Input JSON" })).toBeTruthy();
+  });
+
+  test("an empty refreshed Sub-Skill list exposes no case editor", async () => {
+    install({ getWorkflowBuilds: async () => ({ ...BUILDS, sub_skills: [] }) });
+    renderPanel();
+    expect(await screen.findByText("Nothing is building")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add case" })).toBeNull();
   });
 
   test("test_128_stale_dataset_write_requires_reload_and_does_not_overwrite", async () => {
