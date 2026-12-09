@@ -7,6 +7,7 @@ import type { NextRequest } from "next/server";
 
 import { auth } from "@/auth";
 
+import { APP_LEASE_HEADER, isAppLease } from "@/lib/app-lease";
 import { privateResponse } from "@/lib/auth-browser-policy";
 import { upstreamPath } from "@/lib/proxy-path";
 import { sameOrigin } from "@/lib/same-origin";
@@ -45,7 +46,10 @@ const isSecure = () => (process.env.AUTH_URL ?? "").startsWith("https://");
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
-async function forward(req: NextRequest & { auth?: { accessToken?: string } | null }, ctx: Ctx) {
+async function forward(
+  req: NextRequest & { auth?: { accessToken?: string; appLease?: string } | null },
+  ctx: Ctx,
+) {
   const path = upstreamPath((await ctx.params).path);
   if (!path) return problem(400, "Bad Request", "Proxy only forwards /api/v1/ paths.");
 
@@ -64,6 +68,10 @@ async function forward(req: NextRequest & { auth?: { accessToken?: string } | nu
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // AUTH-SEL-2 #1: the server-owned app lease comes ONLY from the encrypted session (never a browser header).
+  const appLease = req.auth?.appLease;
+  if (isAppLease(appLease)) headers.set(APP_LEASE_HEADER, appLease);
+
   // DIG-5: the site the browser used, so the API can point uploads at this site's /files/ instead of a
   // localhost default. The edge proxy's value wins; in a container nextUrl is the bind address.
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");

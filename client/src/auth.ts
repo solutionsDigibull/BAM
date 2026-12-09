@@ -5,6 +5,7 @@
 import NextAuth, { customFetch } from "next-auth";
 import Keycloak from "next-auth/providers/keycloak";
 
+import { fetchAppLease } from "@/lib/app-lease";
 import { landing, type Portal } from "@/lib/landing";
 import { loginUrl } from "@/lib/login-routing";
 import { PORTAL_SCOPE } from "@/lib/oidc-scope";
@@ -47,7 +48,19 @@ function rolesOf(accessToken: string | undefined): Role[] {
   return parseRoles((payload?.realm_access?.roles ?? []).join(","));
 }
 
+const API_URL = process.env.SBAM_API_URL ?? "http://localhost:8000";
+
 const tokenEndpoint = () => internalUrl(`${ISSUER}/protocol/openid-connect/token`);
+
+// AUTH-SEL-2 #1: the server-owned lease of THIS session, fetched server-to-server once per login (a new
+// sign-in builds a fresh token without it) and kept only in the encrypted cookie. Missing = the API
+// refuses joined commands for this session; it is retried on the next token pass.
+async function withAppLease<T extends object>(token: T): Promise<T> {
+  const t = token as { accessToken?: unknown; appLease?: unknown; error?: unknown };
+  if (t.appLease || t.error || typeof t.accessToken !== "string") return token;
+  const appLease = await fetchAppLease(API_URL, t.accessToken);
+  return appLease ? { ...token, appLease } : token;
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: (["admin", "fde"] as const).map((portal) =>
@@ -115,7 +128,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           error: "RefreshFailed",
         };
       }
-      if (!needsRefresh(token as KeycloakTokens, now)) return token;
+      if (!needsRefresh(token as KeycloakTokens, now)) return withAppLease(token);
       const portal = (token.portal as Portal | undefined) ?? "fde";
       const next = await refreshShared(
         token as KeycloakTokens,
@@ -124,7 +137,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         (body) => fetch(tokenEndpoint(), { method: "POST", body }),
       );
       // Roles can change in Keycloak; they take effect at the next refresh (<= 300 s).
-      return next.error ? next : { ...next, roles: rolesOf(next.accessToken) };
+      return next.error ? next : withAppLease({ ...next, roles: rolesOf(next.accessToken) });
     },
     session({ session, token }) {
       return {
@@ -135,6 +148,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Server-side only: stripped from /api/auth/session before it reaches the browser.
         accessToken: token.error ? undefined : (token.accessToken as string | undefined),
         idToken: token.idToken as string | undefined,
+        appLease: token.error ? undefined : (token.appLease as string | undefined),
       };
     },
   },
@@ -150,5 +164,6 @@ declare module "next-auth" {
     error?: KeycloakTokens["error"];
     accessToken?: string;
     idToken?: string;
+    appLease?: string;
   }
 }

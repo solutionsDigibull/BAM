@@ -11,7 +11,8 @@ from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from sbam_contracts.api import Page
+from pydantic import BaseModel
+from sbam_contracts.api import ErrorCode, Page
 from sbam_contracts.audit import AuditEntry
 from sbam_contracts.identity import (
     Me,
@@ -21,10 +22,11 @@ from sbam_contracts.identity import (
     UserProfile,
 )
 from sbam_contracts.identity import Tenant as TenantOut
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import Auth, CurrentUser, admin, authenticated
-from sbam_api.core.conventions import etag
+from sbam_api.core.conventions import ApiError, etag
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.identity import repository, service
@@ -186,6 +188,27 @@ def logout_all(request: Request, user: Annotated[CurrentUser, Depends(authentica
     auth.sessions.revoke_all(user)
     auth.state_cache.invalidate(user.keycloak_sub)
     return Response(status_code=204)
+
+
+class AppLeaseOut(BaseModel):
+    app_lease_id: str
+
+
+@router.post("/auth/app-lease")
+def app_lease(
+    request: Request, user: Annotated[CurrentUser, Depends(authenticated)]
+) -> AppLeaseOut:
+    """BFF bootstrap: the server-owned lease id of THIS session. Only the BFF stores/forwards it."""
+    from sbam_api.identity.request_adapters import CustomerAdapterUnavailableError
+    from sbam_api.tenancy.principal_sessions import PrincipalUnavailableError
+
+    runtime = request.app.state.joined_commands
+    if runtime is None:
+        raise ApiError(404, ErrorCode.NOT_FOUND, "Not found")
+    try:
+        return AppLeaseOut(app_lease_id=runtime.current_app_lease(user))
+    except (SQLAlchemyError, CustomerAdapterUnavailableError, PrincipalUnavailableError):
+        raise ApiError(401, ErrorCode.UNAUTHENTICATED, "The session is no longer valid.") from None
 
 
 @router.get("/auth/session")

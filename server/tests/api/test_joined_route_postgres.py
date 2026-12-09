@@ -572,3 +572,58 @@ def test_j11_members_and_goal_through_joined_command(world: World) -> None:
             ).fetchone() == (0,)
     finally:
         app.state.joined_commands = None
+
+
+def test_j12_bff_app_lease_bootstrap_binds_commands_to_the_servers_lease(world: World) -> None:
+    time.sleep(1.2)
+    app = world.gated.app
+    runtime = JoinedCommandRuntime(
+        _sessions(world), ISSUER, BOUNDARY, FENCE, require_app_lease=True
+    )
+    app.state.joined_commands = runtime
+    try:
+        token = _token(world, "j12")
+        no_lease = _gated(
+            world,
+            "POST",
+            "/admin/projects",
+            token,
+            json={"name": "J12 None"},
+            headers={"Idempotency-Key": "key-j12-0001"},
+        )
+        assert no_lease.status_code == 401 and _count(world, "J12 None") == 0  # no BFF lease
+        boot = _gated(world, "POST", "/auth/app-lease", token)
+        assert boot.status_code == 200, boot.text
+        lease = boot.json()["app_lease_id"]
+        forged = _gated(
+            world,
+            "POST",
+            "/admin/projects",
+            token,
+            json={"name": "J12 Forged"},
+            headers={"Idempotency-Key": "key-j12-0002", "x-bam-app-lease": str(uuid.uuid4())},
+        )
+        assert forged.status_code == 401 and _count(world, "J12 Forged") == 0
+        good = _gated(
+            world,
+            "POST",
+            "/admin/projects",
+            token,
+            json={"name": "J12 Good"},
+            headers={"Idempotency-Key": "key-j12-0003", "x-bam-app-lease": lease},
+        )
+        assert good.status_code == 201, good.text
+        # another session of the same user has a DIFFERENT lease: this one cannot be replayed on it
+        other = _token(world, "j12b")
+        _enroll(world, "j12b")
+        replay = _gated(
+            world,
+            "POST",
+            "/admin/projects",
+            other,
+            json={"name": "J12 Replay"},
+            headers={"Idempotency-Key": "key-j12-0004", "x-bam-app-lease": lease},
+        )
+        assert replay.status_code == 401 and _count(world, "J12 Replay") == 0
+    finally:
+        app.state.joined_commands = None

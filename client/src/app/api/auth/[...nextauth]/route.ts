@@ -18,7 +18,7 @@ const notConfigured = () =>
 
 // The server-side session carries the tokens (for /api/proxy and logout). The browser-facing session
 // endpoint must never return them, so they are removed here (E2.5-T06).
-const SERVER_ONLY = ["accessToken", "idToken", "refreshToken"];
+const SERVER_ONLY = ["accessToken", "idToken", "refreshToken", "appLease"];
 
 async function withoutTokens(res: Response): Promise<Response> {
   if (!res.headers.get("content-type")?.includes("json")) return res;

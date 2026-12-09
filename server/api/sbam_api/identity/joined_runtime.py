@@ -159,6 +159,31 @@ class JoinedCommandRuntime:
     boundary: Callable[[Session, CustomerContext], None]
     fence: Callable[[CustomerContext, Clock], RecoveryPermit]
     clock: Clock = lambda: datetime.now(UTC)
+    require_app_lease: bool = (
+        False  # BFF-forwarded lease must equal the authority's (AUTH-SEL-2 #1)
+    )
+
+    def current_app_lease(self, user: CurrentUser) -> str:
+        """BFF bootstrap: the server-owned lease id of THIS verified session (read; commits nothing).
+        Same ordered prefix as a command (C0 -> boundary -> R0/R1 capture) on a fresh COMMAND root."""
+        from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+
+        if user.tenant_id is None:
+            raise CustomerAdapterUnavailableError("verified customer binding unavailable")
+        session = self.sessions.for_tenant(user.tenant_id, PrincipalPurpose.COMMAND)  # type: ignore[attr-defined]
+        try:
+            fixed = session.info.get("fixed_principal_binding")
+            if fixed is None:
+                raise CustomerAdapterUnavailableError("customer credential root unavailable")
+            context = CustomerContext(str(user.user_id), str(user.tenant_id))
+            session.connection()
+            acquire_credential_receipt(session, fixed)
+            self.boundary(session, context)
+            _, binding, _ = capture_current(session, user=user, issuer=self.issuer)
+            return binding.lease_id
+        finally:
+            session.rollback()
+            session.close()
 
     def open(
         self, user: CurrentUser, role: SessionRole, project_id: UUID | None = None
@@ -179,6 +204,12 @@ class JoinedCommandRuntime:
                 clock=self.clock,
                 project_id=project_id,
             )
+            if self.require_app_lease:
+                from sbam_api.core.joined_mode import app_lease_var
+
+                supplied = app_lease_var.get()
+                if supplied is None or supplied != ports.binding.lease_id:
+                    raise CustomerAdapterUnavailableError("app lease unavailable")
         except BaseException:
             session.rollback()
             session.close()
@@ -214,5 +245,9 @@ def build_required_runtime(state: object, settings: object) -> JoinedCommandRunt
     if not issuer:
         raise RuntimeError("joined_commands=required needs keycloak_issuer")
     return JoinedCommandRuntime(
-        _LazySessions(state), issuer, DatabaseExecutionBoundary(), FileLeaseRecoveryFence(lease)
+        _LazySessions(state),
+        issuer,
+        DatabaseExecutionBoundary(),
+        FileLeaseRecoveryFence(lease),
+        require_app_lease=True,
     )

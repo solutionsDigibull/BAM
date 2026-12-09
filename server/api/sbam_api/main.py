@@ -187,6 +187,9 @@ def create_app(
     )
     app.state.settings = settings
     app.state.joined_commands = None
+    from sbam_api.core.joined_mode import AppLeaseMiddleware
+
+    app.add_middleware(AppLeaseMiddleware)
     app.state.joined_mode = settings.joined_commands
     if settings.joined_commands == "required":
         from sbam_api.identity.joined_runtime import build_required_runtime
