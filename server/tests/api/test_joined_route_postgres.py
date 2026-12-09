@@ -408,3 +408,167 @@ def test_j08_command_login_cannot_mutate_leases_directly_and_routine_refuses_for
     assert attempt(call, {**base, "act": uuid.uuid4()}) == sbaut  # not the loaded actor
     assert attempt(call, {**base, "rev": True, "term": "bogus"}) == sbaut  # unknown reason
     assert attempt(call, {**base, "obs": row[13] - timedelta(seconds=5)}) == sbaut  # time backwards
+
+
+def test_j09_database_boundary_accepts_restricted_command_and_refuses_everything_else(
+    world: World, tmp_path: Any
+) -> None:
+    import json as _json
+    import os
+
+    from sbam_api.identity.production_boundary import (
+        DatabaseExecutionBoundary,
+        FileLeaseRecoveryFence,
+    )
+    from sbam_api.identity.session_transactions import CustomerContext
+
+    ctx = CustomerContext(str(ADMIN_A), str(TENANT_A))
+    boundary = DatabaseExecutionBoundary()
+    # the production boundary accepts the real restricted COMMAND root (C0 acquired first)
+    time.sleep(1.2)
+    _enroll(world, "j09")
+    runtime = JoinedCommandRuntime(_sessions(world), ISSUER, boundary, FENCE)
+    session, ports = runtime.open(_user("j09"), SessionRole.ADMIN)
+    session.rollback()
+    session.close()
+    # a READ-purpose root is refused
+    read = _sessions(world).for_tenant(TENANT_A, PrincipalPurpose.READ)
+    try:
+        read.connection()
+        with pytest.raises(CustomerAdapterUnavailableError):
+            boundary(read, ctx)
+    finally:
+        read.close()
+    # a COMMAND root without C0 is refused
+    bare = _sessions(world).for_tenant(TENANT_A, PrincipalPurpose.COMMAND)
+    try:
+        bare.connection()
+        with pytest.raises(CustomerAdapterUnavailableError):
+            boundary(bare, ctx)
+    finally:
+        bare.close()
+    # recovery fence: file lease
+    path = tmp_path / "recovery.json"
+    fence = FileLeaseRecoveryFence(path)
+    now = datetime.now(UTC)
+    with pytest.raises(CustomerAdapterUnavailableError):  # missing
+        fence(ctx, lambda: now)
+    path.write_text(
+        _json.dumps(
+            {
+                "deployment_id": "local",
+                "generation": 1,
+                "valid_until": (now + timedelta(hours=1)).isoformat(),
+            }
+        )
+    )
+    os.chmod(path, 0o600)
+    permit = fence(ctx, lambda: now)
+    assert permit.generation == 1 and permit.valid_until <= now + timedelta(seconds=30)
+    os.chmod(path, 0o660)
+    with pytest.raises(CustomerAdapterUnavailableError):  # group-writable
+        fence(ctx, lambda: now)
+    os.chmod(path, 0o600)
+    with pytest.raises(CustomerAdapterUnavailableError):  # expired
+        fence(ctx, lambda: now + timedelta(hours=2))
+
+
+def test_j10_required_mode_is_fail_closed(world: World, tmp_path: Any) -> None:
+    from sbam_api.main import create_app
+    from test_core_app import ALL_OK, make_settings
+
+    base = make_settings(tmp_path)
+    with pytest.raises(RuntimeError):  # routing off -> refuses to start
+        create_app(base.model_copy(update={"joined_commands": "required"}), ALL_OK, None)
+    app = world.gated.app
+    app.state.joined_mode = "required"  # required but runtime absent: refuse, never legacy
+    try:
+        token = _token(world, "j10")
+        time.sleep(1.2)
+        res = _gated(world, "POST", "/admin/projects", token, json={"name": "Legacy Leak"})
+        assert res.status_code == 503 and _count(world, "Legacy Leak") == 0
+    finally:
+        app.state.joined_mode = "off"
+
+
+def test_j11_members_and_goal_through_joined_command(world: World) -> None:
+    time.sleep(1.2)
+    fde = uuid.uuid4()
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version) "
+            "VALUES(%s,%s,%s,'{sbam-fde}','ACTIVE',1)",
+            (fde, TENANT_A, str(fde)),
+        )
+    app = world.gated.app
+    app.state.joined_commands = _runtime(world)
+    try:
+        admin = _token(world, "j11a")
+        made = _gated(
+            world,
+            "POST",
+            "/admin/projects",
+            admin,
+            json={"name": "J11 Goal"},
+            headers={"Idempotency-Key": "key-j11-0001"},
+        )
+        assert made.status_code == 201, made.text
+        pid = made.json()["id"]
+        bad = _gated(
+            world,
+            "PUT",
+            f"/admin/projects/{pid}/members",
+            admin,
+            json={"user_ids": [str(uuid.uuid4())]},
+            headers={"Idempotency-Key": "key-j11-0002"},
+        )
+        assert bad.status_code == 422  # precise business refusal survives the joined runner
+        ok = _gated(
+            world,
+            "PUT",
+            f"/admin/projects/{pid}/members",
+            admin,
+            json={"user_ids": [str(fde)]},
+            headers={"Idempotency-Key": "key-j11-0003"},
+        )
+        assert ok.status_code == 200, ok.text
+        with world.root() as root:
+            assert root.execute(
+                "SELECT count(*) FROM sbam.project_members WHERE project_id=%s AND user_id=%s",
+                (pid, fde),
+            ).fetchone() == (1,)
+        token = world.realm.token(
+            fde,
+            tenant_id=[str(TENANT_A)],
+            sid="j11f",
+            azp="sbam-fde",
+            acr="1",
+            auth_time=int(datetime.now(UTC).timestamp()),
+            email="f@example.test",
+            email_verified=True,
+            realm_access={"roles": ["sbam-fde"]},
+        )
+        goal = _gated(
+            world,
+            "PUT",
+            f"/projects/{pid}/goal",
+            token,
+            json={"goal": None},
+            headers={"If-Match": made.headers["etag"], "Idempotency-Key": "key-j11-0004"},
+        )
+        assert goal.status_code in {200, 412}, goal.text  # reaches the joined FDE path, not 401/503
+        gone = _gated(
+            world,
+            "PUT",
+            f"/admin/projects/{pid}/members",
+            admin,
+            json={"user_ids": []},
+            headers={"Idempotency-Key": "key-j11-0005"},
+        )
+        assert gone.status_code == 200
+        with world.root() as root:
+            assert root.execute(
+                "SELECT count(*) FROM sbam.project_members WHERE project_id=%s", (pid,)
+            ).fetchone() == (0,)
+    finally:
+        app.state.joined_commands = None

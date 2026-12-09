@@ -280,7 +280,9 @@ class World:
 
     def stages(self) -> WorkflowCertification:
         return WorkflowCertification(
-            self.sessions, SqlFacts(self.storage), clock=lambda: NOW  # type: ignore[arg-type]
+            self.sessions,
+            SqlFacts(self.storage),
+            clock=lambda: NOW,  # type: ignore[arg-type]
         )
 
     def certify_macros(self) -> list[uuid.UUID]:

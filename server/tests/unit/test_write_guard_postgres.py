@@ -244,8 +244,14 @@ def test_guard_pg03_concurrent_grant_changes_are_linearized_and_then_enforced(pg
         acquire(
             session,
             WriteAuthority(
-                A, UA, frozenset({"sbam-fde"}), SID, ISSUER, subject=str(UA),
-                project_id=PA, clock=clock,
+                A,
+                UA,
+                frozenset({"sbam-fde"}),
+                SID,
+                ISSUER,
+                subject=str(UA),
+                project_id=PA,
+                clock=clock,
             ),
         )
     assert caught.value.status in {401, 403}
@@ -360,9 +366,7 @@ def test_guard_pg08_unknown_commit_replay_is_idempotent_by_key(pg) -> None:  # t
     dsn, cmd_dsn, sessions, clock = pg
     with psycopg.connect(dsn) as conn:
         conn.execute("CREATE TABLE sbam.replay_probe(k text PRIMARY KEY, n int)")
-        conn.execute(
-            f'GRANT INSERT, SELECT ON sbam.replay_probe TO "{make_url(cmd_dsn).username}"'
-        )
+        conn.execute(f'GRANT INSERT, SELECT ON sbam.replay_probe TO "{make_url(cmd_dsn).username}"')
     for _ in range(2):  # first attempt "commits but the ack is lost"; the retry replays it
         session = sessions()
         install(session, lambda: authority(clock), lambda: True)
@@ -510,7 +514,9 @@ def test_guard_pg14_archived_project_and_inactive_users_refused_under_lock(pg) -
 def test_guard_pg15_expiry_during_the_lease_lock_wait_is_judged_after_the_wait(pg) -> None:  # type: ignore[no-untyped-def]
     dsn, cmd_dsn, sessions, clock = pg
     _arm_idle(dsn, 2)  # idle horizon 2s from now
-    holder = psycopg.connect(dsn)  # the schema owner holds the lease row; the writer must wait at R5
+    holder = psycopg.connect(
+        dsn
+    )  # the schema owner holds the lease row; the writer must wait at R5
     holder.execute(
         "SELECT 1 FROM sbam.customer_session_leases l "
         "JOIN sbam.customer_session_admissions a "

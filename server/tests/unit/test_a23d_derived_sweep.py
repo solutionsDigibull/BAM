@@ -183,7 +183,8 @@ def test_a23d_t11_storing_identical_content_again_refreshes_its_age(world: Harne
     again = world.storage.put(b"reused content", scope(), Kind.DERIVED, "x/y")
     assert again.storage_key == key
     mtime = datetime.fromtimestamp(
-        (world.storage.root / key).stat().st_mtime, UTC  # type: ignore[attr-defined]
+        (world.storage.root / key).stat().st_mtime,
+        UTC,  # type: ignore[attr-defined]
     )
     assert NOW - mtime < timedelta(minutes=5)
     assert run(world).deleted == 0 and exists(world, key)  # a parse reusing it is safe

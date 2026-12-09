@@ -97,7 +97,8 @@ def test_wg29_t01_the_attached_tree_goes_into_the_build_context_untouched(tmp_pa
 
 
 def test_wg29_t01_the_dockerfile_copies_vendor_only_when_a_tree_is_there(
-    tmp_path: Path, ms01_files: dict[str, bytes]  # noqa: F811
+    tmp_path: Path,
+    ms01_files: dict[str, bytes],  # noqa: F811
 ) -> None:
     storage = LocalDiskBackend(tmp_path)
     vendor = vendored_tree(storage, scope(), attached_overlay(storage))
@@ -209,7 +210,8 @@ def ref() -> WorkflowRef:
 
 
 def loaded(
-    ms01_files: dict[str, bytes], draft: dict[str, Any] | None = None  # noqa: F811
+    ms01_files: dict[str, bytes],
+    draft: dict[str, Any] | None = None,  # noqa: F811
 ) -> tuple[ImageInput, str]:
     bundle = build_bundle(request(ms01_files))
     server = WorkflowServerRecord(
@@ -266,7 +268,8 @@ def test_wg29_t03_the_manifest_is_not_inside_the_server_bundle(
 
 
 def test_wg29_t03_the_stored_tar_is_the_context_and_a_changed_file_is_not(
-    tmp_path: Path, ms01_files: dict[str, bytes]  # noqa: F811
+    tmp_path: Path,
+    ms01_files: dict[str, bytes],  # noqa: F811
 ) -> None:
     inp, _ = loaded(ms01_files)
     storage = LocalDiskBackend(tmp_path)
@@ -474,7 +477,8 @@ def wf_ref(tenant: uuid.UUID = WF_TENANT) -> WorkflowRef:
 
 
 def test_wg29_t06_the_row_is_written_once_and_is_current_only_for_its_bundle(
-    tmp_path: Path, ms01_files: dict[str, bytes]  # noqa: F811
+    tmp_path: Path,
+    ms01_files: dict[str, bytes],  # noqa: F811
 ) -> None:
     world, storage, bundle = sql_world(tmp_path, ms01_files)
     store, builder = SqlImageStore(world.sessions, storage), FakeBuilder()
@@ -513,7 +517,8 @@ def _server_row(session: Any) -> dict[str, Any]:
 
 
 def test_wg29_t06_another_tenants_workflow_is_not_found(
-    tmp_path: Path, ms01_files: dict[str, bytes]  # noqa: F811
+    tmp_path: Path,
+    ms01_files: dict[str, bytes],  # noqa: F811
 ) -> None:
     world, storage, _ = sql_world(tmp_path, ms01_files)
     with pytest.raises(ApplicationError) as err:
@@ -522,7 +527,8 @@ def test_wg29_t06_another_tenants_workflow_is_not_found(
 
 
 def test_wg29_t06_a_tampered_tar_is_recorded_and_nothing_is_built(
-    tmp_path: Path, ms01_files: dict[str, bytes]  # noqa: F811
+    tmp_path: Path,
+    ms01_files: dict[str, bytes],  # noqa: F811
 ) -> None:
     world, storage, _ = sql_world(tmp_path, ms01_files)
     with world.sessions() as session:

@@ -19,9 +19,9 @@ def directives(text: str) -> list[str]:
 
 
 def test_a15_the_caddyfile_has_no_log_directive() -> None:
-    assert "log" not in directives(
-        CADDYFILE.read_text()
-    ), "an access log would record the signed URL's query: delete `request>uri` query first"
+    assert "log" not in directives(CADDYFILE.read_text()), (
+        "an access log would record the signed URL's query: delete `request>uri` query first"
+    )
 
 
 def test_a15_the_check_sees_a_log_directive() -> None:

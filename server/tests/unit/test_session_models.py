@@ -132,9 +132,14 @@ def database() -> Iterator[tuple[Session, dict[str, Table], dict[str, Any]]]:
     )
     session.commit()
     try:
-        yield session, {
-            model.__tablename__: metadata.tables["sbam." + model.__tablename__] for model in MODELS
-        }, {**values, "actor_id": actor, "foreign_actor": other}
+        yield (
+            session,
+            {
+                model.__tablename__: metadata.tables["sbam." + model.__tablename__]
+                for model in MODELS
+            },
+            {**values, "actor_id": actor, "foreign_actor": other},
+        )
     finally:
         session.close()
         engine.dispose()

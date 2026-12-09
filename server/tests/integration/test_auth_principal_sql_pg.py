@@ -24,7 +24,7 @@ QUERY = (
     "SELECT * FROM bam_auth.revoke_principal_v1("
     "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
 )
-READ = "SELECT * FROM bam_auth.lock_identity_v1(" "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
+READ = "SELECT * FROM bam_auth.lock_identity_v1(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
 
 
 @pytest.fixture(scope="module")

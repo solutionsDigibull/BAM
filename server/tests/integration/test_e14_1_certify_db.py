@@ -159,8 +159,7 @@ def test_e14_1_certificate_and_sealed_manifest_are_frozen_in_postgres(
     for sql in (
         "UPDATE sbam.sub_skill_manifests SET manifest = '{}'::jsonb WHERE id = :i",
         "UPDATE sbam.sub_skill_manifests SET is_frozen = false WHERE id = :i",  # un-seal it
-        "UPDATE sbam.sub_skill_manifests SET sha256 = 'sha256:' || repeat('0', 64)"
-        " WHERE id = :i",
+        "UPDATE sbam.sub_skill_manifests SET sha256 = 'sha256:' || repeat('0', 64) WHERE id = :i",
         "DELETE FROM sbam.sub_skill_manifests WHERE id = :i",
     ):
         _refused(sessions, "sub_skill_manifests", build.manifest_id, sql)

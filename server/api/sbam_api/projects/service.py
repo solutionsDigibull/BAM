@@ -191,6 +191,19 @@ def set_goal(
 ) -> Project:
     """The FDE's goal (#720): If-Match (428/412) on the project; an unchanged goal writes nothing.
     The route's `active_project` already answered 404 (not assigned) and 409 (archived)."""
+    project = apply_set_goal(session, user, project_id, body, if_match)
+    session.commit()
+    return project
+
+
+def apply_set_goal(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: ProjectGoalPut,
+    if_match: str | None,
+) -> Project:
+    """Goal change + audit row, NO commit."""
     repo = _repo(session, user)
     project: Project | None = repo.get_for_update(project_id)
     if project is None:
@@ -203,7 +216,6 @@ def set_goal(
     project.goal = body.goal
     repo.update(project, project.row_version)
     _audit(session, user, "PROJECT_GOAL_SET", project, before, {"goal": project.goal})
-    session.commit()
     return project
 
 
@@ -257,6 +269,19 @@ def set_members(
 ) -> list[User]:
     """`invalidate(keycloak_sub)` is called for every user added or removed once the change
     commits (#670); an unassigned user is the case that matters."""
+    found, changed = apply_set_members(session, user, project_id, body)
+    if changed:
+        session.commit()
+        if invalidate is not None:
+            for row in UserRepository(session, user.context()).among(changed).values():
+                invalidate(row.keycloak_sub)
+    return _sorted(found.values())
+
+
+def apply_set_members(
+    session: Session, user: CurrentUser, project_id: uuid.UUID, body: ProjectMembersPut
+) -> tuple[dict[uuid.UUID, User], set[uuid.UUID]]:
+    """The membership change + audit row, NO commit. Returns (found users, user ids added/removed)."""
     ctx = user.context()
     request_guard_users(*body.user_ids)  # M5: assigned users are locked (sorted) after the project
     project: Project | None = _repo(session, user).get_for_update(project_id)
@@ -288,11 +313,7 @@ def set_members(
             {"user_ids": sorted(map(str, before))},
             {"user_ids": sorted(map(str, after))},
         )
-        session.commit()
-        if invalidate is not None:
-            for row in UserRepository(session, ctx).among(before ^ after).values():
-                invalidate(row.keycloak_sub)
-    return _sorted(found.values())
+    return found, before ^ after
 
 
 def _assignable(row: User | None) -> bool:

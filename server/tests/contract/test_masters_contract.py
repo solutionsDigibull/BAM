@@ -201,9 +201,9 @@ def test_e0_4_t01_column_names_come_from_the_workbook_row_2(sheets: Sheets) -> N
 @pytest.mark.parametrize("stem", sorted(schemas()))
 def test_e0_4_t01_committed_schema_matches_model(stem: str) -> None:
     committed = json.loads((SCHEMAS / f"{stem}.schema.json").read_text(encoding="utf-8"))
-    assert (
-        committed == schemas()[stem]
-    ), "regenerate: cd server && uv run python -m sbam_contracts.masters"
+    assert committed == schemas()[stem], (
+        "regenerate: cd server && uv run python -m sbam_contracts.masters"
+    )
 
 
 def test_e0_4_t01_schema_files_are_exactly_the_documented_ones() -> None:

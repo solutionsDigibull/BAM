@@ -186,6 +186,12 @@ def create_app(
         telemetry={"auto_configure": False, "tracing": False, "metrics": False, "logs": False},
     )
     app.state.settings = settings
+    app.state.joined_commands = None
+    app.state.joined_mode = settings.joined_commands
+    if settings.joined_commands == "required":
+        from sbam_api.identity.joined_runtime import build_required_runtime
+
+        app.state.joined_commands = build_required_runtime(app.state, settings)
     install_docs_security(app, settings)  # the docs' Authorize button (#656)
     app.state.auth = auth or default_auth(app, settings)
     app.state.limiter = RateLimiter(

@@ -144,9 +144,11 @@ def database() -> Iterator[tuple[Engine, Engine, dict[str, Table]]]:
                 )
                 is True
             )
-        yield owner, probe, {
-            name.removeprefix("sbam."): table for name, table in metadata.tables.items()
-        }
+        yield (
+            owner,
+            probe,
+            {name.removeprefix("sbam."): table for name, table in metadata.tables.items()},
+        )
     finally:
         if probe is not None:
             probe.dispose()

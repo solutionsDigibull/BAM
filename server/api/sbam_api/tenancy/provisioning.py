@@ -260,7 +260,7 @@ def install_admission_capture(connection: Connection) -> None:
 # Authority tables the joined customer command touches on its OWN tenant root. They are deliberately
 # absent from the generic exposure catalogue (zero generic exposure); this narrow reviewed interface
 # is the ONLY tenant-principal access: per-tenant RLS (own rows only), SELECT, a harmless column
-# UPDATE(updated_at) where PostgreSQL needs one to take a row lock, and EXECUTE of the lease routine.
+# absent from the generic exposure catalogue (zero generic exposure); this reviewed, narrow interface
 # Lease and journal rows change ONLY through `bam_auth.apply_lease_mutation_v1`.
 _JOINED_LOCK_COLUMN = {
     "tenant_principal_bindings": "updated_at",

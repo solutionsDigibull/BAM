@@ -86,6 +86,6 @@ def test_e1_4_t04_collector_down_requests_still_succeed_without_slowdown() -> No
     assert [s for r in down for s, _ in r] == [200] * 200
     up_p95, down_p95 = best_p95(baseline), best_p95(down)
     # < 10% increase, with a 5 ms floor so millisecond-level jitter on a laptop isn't a failure.
-    assert (
-        down_p95 <= up_p95 * 1.10 + 0.005
-    ), f"p95 up={up_p95 * 1000:.1f}ms down={down_p95 * 1000:.1f}ms"
+    assert down_p95 <= up_p95 * 1.10 + 0.005, (
+        f"p95 up={up_p95 * 1000:.1f}ms down={down_p95 * 1000:.1f}ms"
+    )

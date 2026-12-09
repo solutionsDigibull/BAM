@@ -2,16 +2,21 @@
 uses these only when `app.state.joined_commands` is set (see `identity/joined_runtime.py`)."""
 
 import uuid
+from collections.abc import Callable
 
-from sbam_contracts.projects import ProjectCreate, ProjectPatch
+from sbam_contracts.projects import ProjectCreate, ProjectGoalPut, ProjectMembersPut, ProjectPatch
 from sbam_contracts.state_machines import Actor
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conventions import not_found
 from sbam_api.core.joined_command import run_joined
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
+from sbam_api.identity.models import User
+from sbam_api.identity.session_policy import SessionRole
 from sbam_api.projects import service
-from sbam_api.projects.models import Project
+from sbam_api.projects.models import Project, ProjectMember
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.state_machine import apply_create
 
@@ -84,4 +89,83 @@ def archive_via_runtime(
 
     return run_joined(
         runtime, user, business, command="project_archive", payload=str(project_id), key=key
+    )
+
+
+def set_members_via_runtime(
+    runtime: JoinedCommandRuntime,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: ProjectMembersPut,
+    key: str | None,
+    invalidate: Callable[[str], None] | None = None,
+) -> list[User]:
+    """Membership change under the joined command. Cross-principal guard: the assigned users are locked
+    FOR SHARE in ONE id-ordered statement AFTER the project and the actor (approved order, no upgrade, so
+    two admins editing each other cannot deadlock). Removal needs no separate revocation: a FDE's project
+    command re-reads its membership under lock, and the state cache is invalidated post-commit."""
+
+    def business(session: Session) -> tuple[list[User], set[uuid.UUID], list[str]]:
+        ids = sorted(set(body.user_ids))
+        if ids:
+            session.execute(
+                select(User.id)
+                .where(User.tenant_id == user.tenant_id, User.id.in_(ids))
+                .order_by(User.id)
+                .with_for_update(read=True)
+            ).all()
+        found, changed = service.apply_set_members(session, user, project_id, body)
+        subs = [
+            u.keycloak_sub
+            for u in service.UserRepository(session, user.context()).among(changed).values()
+        ]
+        return service._sorted(found.values()), changed, subs
+
+    users, changed, subs = run_joined(
+        runtime,
+        user,
+        business,
+        command="project_members",
+        payload=[str(project_id), sorted(map(str, body.user_ids))],
+        key=key,
+    )
+    if invalidate is not None and changed:
+        for sub in subs:
+            invalidate(sub)
+    return users
+
+
+def set_goal_via_runtime(
+    runtime: JoinedCommandRuntime,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: ProjectGoalPut,
+    if_match: str | None,
+    key: str | None,
+) -> uuid.UUID:
+    def business(session: Session) -> uuid.UUID:
+        # Tenant-context lease (the admission creates no per-project lease): the FDE's assignment is
+        # re-verified HERE under a row lock in the same transaction, never trusted from the route.
+        member = session.execute(
+            select(ProjectMember.user_id)
+            .where(
+                ProjectMember.tenant_id == user.tenant_id,
+                ProjectMember.project_id == project_id,
+                ProjectMember.user_id == user.user_id,
+                ProjectMember.deleted_at.is_(None),
+            )
+            .with_for_update(read=True)
+        ).first()
+        if member is None:
+            raise not_found()
+        return service.apply_set_goal(session, user, project_id, body, if_match).id
+
+    return run_joined(
+        runtime,
+        user,
+        business,
+        command="project_goal",
+        payload=[str(project_id), body.goal, if_match],
+        key=key,
+        role=SessionRole.FDE,
     )

@@ -100,8 +100,7 @@ def test_terminal_pg06_restricted_actual_login_has_no_execute_or_raw_finance_dml
         with psycopg.connect(inbox_db) as conn:
             conn.execute(
                 sql.SQL(
-                    "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
-                    "NOBYPASSRLS NOINHERIT"
+                    "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT"
                 ).format(sql.Identifier(role))
             )
         created = True

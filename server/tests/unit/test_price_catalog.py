@@ -122,7 +122,9 @@ def test_catalog_t05_unknown_or_changed_authority_cannot_capture(db: Engine) -> 
         for authorization in (None, replace(AUTH, binding=replace(BINDING, model="wrong"))):
             with pytest.raises(CatalogError, match="authority"):
                 PriceCatalog(s).capture_dispatch(
-                    ATTEMPT, BINDING, lambda _, value=authorization: value  # type: ignore[misc]
+                    ATTEMPT,
+                    BINDING,
+                    lambda _, value=authorization: value,  # type: ignore[misc]
                 )
         with pytest.raises(CatalogError, match="exact dispatch"):
             PriceCatalog(s).capture_dispatch(uuid.uuid4(), BINDING, lambda _: AUTH)

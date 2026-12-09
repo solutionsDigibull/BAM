@@ -99,7 +99,7 @@ def test_e4_6_xml_attributes_and_repeated_elements_get_key_paths() -> None:
 def test_e4_6_t04_xxe_external_entity_is_not_resolved(tmp_path: Path) -> None:
     secret = tmp_path / "secret.txt"
     secret.write_text("TOP-SECRET-CONTENT")
-    xml = f'<?xml version="1.0"?><!DOCTYPE d [<!ENTITY x SYSTEM "{secret.as_uri()}">]>' "<d>&x;</d>"
+    xml = f'<?xml version="1.0"?><!DOCTYPE d [<!ENTITY x SYSTEM "{secret.as_uri()}">]><d>&x;</d>'
     with pytest.raises(ParseError) as caught:
         run("xml", xml.encode())
     assert caught.value.code == ErrorCode.CORRUPT  # a DTD is refused: PARSE_FAILED, nothing read

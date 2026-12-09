@@ -80,9 +80,7 @@ pytestmark = pytest.mark.integration
 DB = f"sbam_e135b_{uuid.uuid4().hex[:10]}"
 RUNNER_IMAGE = "sbam-sandbox-runner:e13-5b-test"
 MOCK_IMAGE = "sbam-mock-api:e13-5b-test"
-CONTROL_TOKEN = (
-    "e135b-control-token-0123456789"  # noqa: S105 - a throwaway token, throwaway container
-)
+CONTROL_TOKEN = "e135b-control-token-0123456789"  # noqa: S105 - a throwaway token, throwaway container
 MARKER = b"\n--- mock journal ---\n"
 
 CRM = {
@@ -338,9 +336,11 @@ def stage(
         SqlRunStore(world.sessions, storage),
         world.isatvon_of,
         settings,
-        sandbox_factory=lambda _: sandbox
-        or Sandbox(
-            SandboxMode.LOCAL_DOCKER_NONCERT, LocalDockerBackend(net.agents[agent], TOKEN), None
+        sandbox_factory=lambda _: (
+            sandbox
+            or Sandbox(
+                SandboxMode.LOCAL_DOCKER_NONCERT, LocalDockerBackend(net.agents[agent], TOKEN), None
+            )
         ),
         mock=MockApiClient(
             net.mock_url, CONTROL_TOKEN

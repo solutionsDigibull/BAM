@@ -58,7 +58,8 @@ def test_catalog_pg01_actual_app_role_has_no_finance_access(database: str) -> No
     ],
 )
 def test_catalog_pg02_retained_history_refuses_mutation(
-    database: str, statement: str  # noqa: F811
+    database: str,
+    statement: str,  # noqa: F811
 ) -> None:
     seeded(database)
     # Since 0094 a TRUNCATE of the referenced bindings table is refused by PostgreSQL itself

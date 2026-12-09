@@ -229,8 +229,9 @@ def test_approval_keyring_rotation_keeps_pending_approvals_valid_and_retires_saf
     from sbam_api.identity import approval_otp as otp
     from sbam_contracts.account_approval import ApprovalState, PrivilegedAccountIntent
 
-    ring, now = otp.ApprovalKeyring({1: b"a" * 32, 2: b"b" * 32}, active=1), datetime(
-        2026, 12, 5, 9, 0, tzinfo=UTC
+    ring, now = (
+        otp.ApprovalKeyring({1: b"a" * 32, 2: b"b" * 32}, active=1),
+        datetime(2026, 12, 5, 9, 0, tzinfo=UTC),
     )
     operation = PrivilegedAccountIntent.model_construct(
         purpose="account.create",

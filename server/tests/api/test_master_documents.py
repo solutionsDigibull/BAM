@@ -192,9 +192,9 @@ _T09_FIXTURES: dict[str, str] = {
 def test_e3_8_t09_every_enabled_type_has_a_routing_case() -> None:
     """The §9 routing coverage is complete: enable a new MVP type without adding a fixture case
     here (and in `_T09_FIXTURES`) and this fails, so the coverage below can never silently drift."""
-    assert set(enabled_rows()) == set(
-        _T09_FIXTURES
-    ), "MVP-enabled extensions changed; update _T09_FIXTURES to match filetypes.yaml / README §9"
+    assert set(enabled_rows()) == set(_T09_FIXTURES), (
+        "MVP-enabled extensions changed; update _T09_FIXTURES to match filetypes.yaml / README §9"
+    )
 
 
 @pytest.mark.parametrize("ext", sorted(_T09_FIXTURES))

@@ -7,7 +7,7 @@
   "customer_command": {
    "declared_intent": 1,
    "joined": 2,
-   "unmigrated": 82
+   "unmigrated": 83
   },
   "derived_publication": {
    "unmigrated": 63
@@ -715,9 +715,7 @@
    "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
-    "flush",
-    "insert",
-    "update"
+    "flush"
    ],
    "layer": "api",
    "line": 39,
@@ -2028,7 +2026,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 24,
+   "line": 29,
    "note": "tests/api/test_joined_route_postgres.py j02-j07 (real restricted COMMAND logins)",
    "status": "joined"
   },
@@ -2039,7 +2037,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 19,
+   "line": 24,
    "note": "tests/api/test_joined_route_postgres.py j02-j07 (real restricted COMMAND logins)",
    "status": "joined"
   },
@@ -2054,6 +2052,17 @@
    "note": "",
    "status": "unmigrated"
   },
+  "server/api/sbam_api/projects/service.py::apply_set_members": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 281,
+   "note": "",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/projects/service.py::archive": {
    "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
@@ -2061,7 +2070,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 210,
+   "line": 222,
    "note": "",
    "status": "unmigrated"
   },
@@ -2091,11 +2100,10 @@
    "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
-    "add",
     "commit"
    ],
    "layer": "api",
-   "line": 251,
+   "line": 263,
    "note": "tenant/users intent declared; real-PG guard + ON-mode API tests",
    "status": "declared_intent"
   },

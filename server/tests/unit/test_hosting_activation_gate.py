@@ -25,25 +25,23 @@ def setup_gate(tmp_path: Path) -> Any:
 
 
 def child(gate: Any, marker: Path, activation: str = ACT) -> subprocess.Popen[bytes]:
-    return (
-        subprocess.Popen(  # noqa: S603 - fixed shell/script; fixture paths are positional arguments
-            (
-                "/bin/sh",
-                str(SCRIPT),
-                str(gate.path),
-                activation,
-                "/bin/sh",
-                "-c",
-                'printf job-ran > "$1"',
-                "job",
-                str(marker),
-            ),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-            env={"PATH": "/usr/bin:/bin"},
-        )
+    return subprocess.Popen(  # noqa: S603 - fixed shell/script; fixture paths are positional arguments
+        (
+            "/bin/sh",
+            str(SCRIPT),
+            str(gate.path),
+            activation,
+            "/bin/sh",
+            "-c",
+            'printf job-ran > "$1"',
+            "job",
+            str(marker),
+        ),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+        env={"PATH": "/usr/bin:/bin"},
     )
 
 

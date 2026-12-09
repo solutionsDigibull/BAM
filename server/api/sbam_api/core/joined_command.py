@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError
+from sbam_api.core.joined_mode import runtime_for  # noqa: F401  (re-export)
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.request_adapters import CustomerAdapterUnavailableError
 from sbam_api.identity.session_policy import Activity, SessionRole

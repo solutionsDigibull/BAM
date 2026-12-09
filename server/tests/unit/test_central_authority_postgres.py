@@ -562,15 +562,11 @@ def test_ca_op02_cross_principal_disable_and_reset_kill_every_session_with_a_two
         assert c.execute(
             "SELECT bam_platform.operator_reset_credentials_v1(%s,%s,'BOTH','k2','lost phone')",
             (target, op1),
-        ).fetchone() == (
-            2,
-        )  # idempotent
+        ).fetchone() == (2,)  # idempotent
         assert c.execute(
             "SELECT bam_platform.operator_reset_credentials_v1(%s,%s,'MFA','k3','break-glass')",
             (op1, op2),
-        ).fetchone() == (
-            2,
-        )  # a DIFFERENT operator may
+        ).fetchone() == (2,)  # a DIFFERENT operator may
     assert (
         op.admit("a_cmd", SUB_A, UA, "cust-1")[0] == "DENY"
     )  # the target's session in tenant A is dead

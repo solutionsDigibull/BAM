@@ -125,12 +125,12 @@ def open_customer_command(
     context = CustomerContext(
         str(user.user_id), str(user.tenant_id), None if project_id is None else str(project_id)
     )
-    boundary(session, context)  # default-reject BEFORE any SQL, including C0
     fixed = session.info.get("fixed_principal_binding")
     if fixed is None:
         raise CustomerAdapterUnavailableError("customer credential root unavailable")
     session.connection()  # begin the ONE root before C0, exactly like the ordered write guard
     acquire_credential_receipt(session, fixed)
+    boundary(session, context)  # reject BEFORE any authority SQL (R0/R1 capture, guards)
     capture, binding, revision = capture_current(session, user=user, issuer=issuer)
     return prepare_customer_session(
         session,
@@ -184,3 +184,35 @@ class JoinedCommandRuntime:
             session.close()
             raise
         return session, ports
+
+
+class _LazySessions:
+    """Resolves the app's routed sessionmaker on first use (tests/lifespan may set it later)."""
+
+    def __init__(self, state: object) -> None:
+        self._state = state
+
+    def for_tenant(self, tenant_id: UUID, purpose: object) -> Session:
+        from sbam_api.db.session import app_sessions
+
+        return app_sessions(self._state).for_tenant(tenant_id, purpose)  # type: ignore[attr-defined,no-any-return]
+
+
+def build_required_runtime(state: object, settings: object) -> JoinedCommandRuntime:
+    """FAIL-CLOSED production wiring: refuse to start unless every prerequisite is configured."""
+    from sbam_api.identity.production_boundary import (
+        DatabaseExecutionBoundary,
+        FileLeaseRecoveryFence,
+    )
+
+    if getattr(settings, "db_routing", "off") != "on":
+        raise RuntimeError("joined_commands=required needs db_routing=on")
+    lease = getattr(settings, "recovery_lease_path", None)
+    if lease is None:
+        raise RuntimeError("joined_commands=required needs recovery_lease_path")
+    issuer = str(getattr(settings, "keycloak_issuer", "") or "")
+    if not issuer:
+        raise RuntimeError("joined_commands=required needs keycloak_issuer")
+    return JoinedCommandRuntime(
+        _LazySessions(state), issuer, DatabaseExecutionBoundary(), FileLeaseRecoveryFence(lease)
+    )

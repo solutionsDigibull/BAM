@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     # Ordered authority locks around every tenant write (M5). `auto` = on when deployed or when
     # fixed-LOGIN routing is on; a write without an acquired authority is refused when armed.
     write_guard: Literal["auto", "on", "off"] = "auto"
+    # Joined customer command (central authority execution). `required` = every migrated writer route
+    # runs ONLY through the joined command (fail closed: no legacy fallback). Needs fixed-LOGIN routing
+    # and the deployment controller's recovery lease file; the app refuses to start otherwise.
+    joined_commands: Literal["off", "required"] = "off"
+    recovery_lease_path: Path | None = None
     # Workspace selection (one account, several tenants). The context key signs the server-issued
     # workspace context; unset = the feature is off and only the single-tenant claim path exists.
     workspace_context_key: SecretStr | None = None

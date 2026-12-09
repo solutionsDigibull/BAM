@@ -151,7 +151,9 @@ def test_vault_t04_t07_host_visible_protected_mount(
     host = (
         ""
         if fault == "host-hidden"
-        else mountinfo(tmp_path, device="0:123") if fault == "wrong-device" else local
+        else mountinfo(tmp_path, device="0:123")
+        if fault == "wrong-device"
+        else local
     )
     if fault == "disk":
         local = local.replace("- tmpfs", "- ext4")

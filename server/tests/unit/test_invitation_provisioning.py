@@ -57,7 +57,9 @@ def test_exec_t02_uncertain_outcome_retains_checkpoint_subject_and_retries(
     assert row.last_error_code == (
         "IDP_CONFLICT"
         if conflict
-        else "DELIVERY_UNAVAILABLE" if stage == "ACTIVE" else "IDP_UNAVAILABLE"
+        else "DELIVERY_UNAVAILABLE"
+        if stage == "ACTIVE"
+        else "IDP_UNAVAILABLE"
     )
     assert world.run() == "NO_WORK"
     world.now += timedelta(minutes=1)

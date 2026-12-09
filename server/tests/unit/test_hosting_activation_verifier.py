@@ -401,7 +401,7 @@ def test_held_proof_refuses_prebarrier_execution_paths(
         monkeypatch.setattr(
             host,
             "read",
-            lambda path: ("/bin/application\0" if path.name == "cmdline" else original(path)),
+            lambda path: "/bin/application\0" if path.name == "cmdline" else original(path),
         )
     with pytest.raises(docker.ActivationError):
         check.verify_held("api", CID, 100)

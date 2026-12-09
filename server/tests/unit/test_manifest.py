@@ -449,9 +449,9 @@ def test_e0_3_loop_spec_defaults_template_and_rejects_bad_gates() -> None:
 @pytest.mark.parametrize("stem", sorted(schemas()))
 def test_e0_3_committed_schema_matches_model(stem: str) -> None:
     committed = json.loads((SCHEMAS / f"{stem}.schema.json").read_text(encoding="utf-8"))
-    assert (
-        committed == schemas()[stem]
-    ), "regenerate: cd server && uv run python -m sbam_contracts.manifest"
+    assert committed == schemas()[stem], (
+        "regenerate: cd server && uv run python -m sbam_contracts.manifest"
+    )
 
 
 def test_e0_3_fixture_is_not_mutated_by_tests() -> None:

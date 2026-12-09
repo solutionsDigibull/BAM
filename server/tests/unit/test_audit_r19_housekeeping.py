@@ -44,7 +44,8 @@ def db() -> sessionmaker[Session]:
         execution_options={"schema_translate_map": {"sbam": None}},
     )
     EmailOutbox.metadata.create_all(
-        engine, tables=[EmailOutbox.__table__, AuditLog.__table__]  # type: ignore[list-item]
+        engine,
+        tables=[EmailOutbox.__table__, AuditLog.__table__],  # type: ignore[list-item]
     )
     return sessionmaker(engine, expire_on_commit=False)
 

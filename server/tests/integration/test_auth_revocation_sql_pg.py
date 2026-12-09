@@ -155,9 +155,7 @@ def test_revoke_family_pg_atomic_replay_and_no_reopen(
         ).one() == ("REVOKED", 2, 2, intent[15])
         assert (
             c.execute(
-                text(
-                    "SELECT count(*) FROM sbam.global_security_operations " "WHERE principal_id=:id"
-                ),
+                text("SELECT count(*) FROM sbam.global_security_operations WHERE principal_id=:id"),
                 {"id": intent[6]},
             ).scalar_one()
             == 1
@@ -191,9 +189,7 @@ def test_revoke_family_pg_rollback_removes_all_effects(
         )
         assert (
             c.execute(
-                text(
-                    "SELECT count(*) FROM sbam.global_security_operations " "WHERE operation_id=:id"
-                ),
+                text("SELECT count(*) FROM sbam.global_security_operations WHERE operation_id=:id"),
                 {"id": intent[14]},
             ).scalar_one()
             == 0

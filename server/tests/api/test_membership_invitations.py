@@ -300,7 +300,12 @@ def test_mem12_deactivating_in_one_tenant_keeps_the_account_enabled_while_anothe
 ) -> None:
     row_id = pending_row(w, status="DEACTIVATED", roles=["sbam-fde"], held=["sbam-fde"])
     kc = Keycloak()
-    assert converge_user(w.sessions, kc, row_id, memberships=lambda sub: [other(TENANT_B, ["sbam-admin"])]) is True  # type: ignore[arg-type]
+    assert (
+        converge_user(
+            w.sessions, kc, row_id, memberships=lambda sub: [other(TENANT_B, ["sbam-admin"])]
+        )
+        is True
+    )  # type: ignore[arg-type]
     assert ("enabled", True) in kc.calls and ("enabled", False) not in kc.calls
 
 
@@ -316,7 +321,12 @@ def test_mem14_a_role_removed_in_one_tenant_is_kept_while_another_tenant_still_g
 ) -> None:
     row_id = pending_row(w, status="ACTIVE", roles=["sbam-fde"], held=["sbam-admin", "sbam-fde"])
     kc = Keycloak()
-    assert converge_user(w.sessions, kc, row_id, memberships=lambda sub: [other(TENANT_B, ["sbam-admin"])]) is True  # type: ignore[arg-type]
+    assert (
+        converge_user(
+            w.sessions, kc, row_id, memberships=lambda sub: [other(TENANT_B, ["sbam-admin"])]
+        )
+        is True
+    )  # type: ignore[arg-type]
     assert not [c for c in kc.calls if c[0] == "roles"]  # union unchanged: nothing to remove
 
 

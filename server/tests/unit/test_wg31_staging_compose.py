@@ -55,13 +55,13 @@ def mounts(service: dict[str, Any]) -> list[str]:
 def test_wg31_t01_the_default_stack_has_no_staging_service_and_no_docker_access() -> None:
     for name in BASE:
         for service, body in services(COMPOSE / name).items():
-            assert not any(
-                SOCKET.search(m) for m in mounts(body)
-            ), f"{name}: {service} reaches Docker"
+            assert not any(SOCKET.search(m) for m in mounts(body)), (
+                f"{name}: {service} reaches Docker"
+            )
             env = body.get("environment") or {}
-            assert (
-                not isinstance(env, dict) or "STAGING_RUNTIME" not in env
-            ), f"{service} turns Staging on"
+            assert not isinstance(env, dict) or "STAGING_RUNTIME" not in env, (
+                f"{service} turns Staging on"
+            )
     base = services(COMPOSE / "compose.yaml")
     assert not {"docker-socket-proxy", "staging-egress-proxy", "docker-cli-init"} & set(base)
 
@@ -89,9 +89,9 @@ def test_wg31_the_profile_carries_no_secret_value_only_substitutions() -> None:
         env = body.get("environment") or {}
         for key, value in env.items():
             if SECRETISH.search(key):
-                assert re.fullmatch(
-                    r"\$\{[A-Z_]+:-\}", str(value)
-                ), f"{service}.{key} holds a value"
+                assert re.fullmatch(r"\$\{[A-Z_]+:-\}", str(value)), (
+                    f"{service}.{key} holds a value"
+                )
 
 
 def test_wg31_the_profile_turns_the_runtime_on_for_the_commit_worker_with_a_restricted_host() -> (
