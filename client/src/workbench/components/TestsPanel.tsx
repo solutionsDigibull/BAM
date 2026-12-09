@@ -101,7 +101,7 @@ function Cases({ cases, readOnly, disabled, onAdd, onEdit, onDelete }: {
   )
 }
 
-function TestData({ workflowId, subId, state }: { workflowId: string; subId: string; state: SubSkillState }) {
+function TestData({ workflowId, subId, state }: { workflowId: string; subId: string; state: SubSkillState | undefined }) {
   const { data, error, isLoading, refetch } = useSubSkillTests(workflowId, subId)
   const [editing, setEditing] = useState<EditingCase | null>(null)
   const [saving, setSaving] = useState(false)
@@ -165,7 +165,7 @@ function TestData({ workflowId, subId, state }: { workflowId: string; subId: str
       {stale && <div className="tp-stale" role="alert"><span>{"Someone else changed these test cases. Reload to see their version; nothing was overwritten."}</span><button className="btn btn-secondary sm" onClick={() => void reload()}>Reload</button></div>}
       {writeMessage && <div className="tp-write-error" role="alert">{writeMessage}</div>}
       <Cases cases={d.cases} readOnly={readOnly} disabled={saving || editing !== null} onAdd={() => { clearWriteError(); setEditing({ kind: 'add' }) }} onEdit={testCase => { clearWriteError(); setEditing({ kind: 'edit', testCase }) }} onDelete={testCase => void remove(testCase)} />
-      {editing && <CaseEditor editing={editing} schema={data.input_schema ?? null} saving={saving} problems={fieldProblems} onSave={draft => void save(draft)} onCancel={() => { setEditing(null); clearWriteError() }} />}
+      {editing && <CaseEditor key={editing.kind === 'edit' ? editing.testCase.id : 'add'} editing={editing} schema={data.input_schema ?? null} saving={saving} problems={fieldProblems} onSave={draft => void save(draft)} onCancel={() => { setEditing(null); clearWriteError() }} />}
     </>
   )
 }
@@ -252,7 +252,7 @@ export function TestsPanel({ workflowId }: { workflowId?: string }) {
         <select id="tp-sub" value={id} onChange={e => setSub(e.target.value)}>{rows.map(r => <option key={r.sub_skill_id} value={r.sub_skill_id}>{r.skill_name} ({r.skill_id})</option>)}</select>
       </div>
       <Section title="Test runs"><Runs key={`r-${id}`} workflowId={workflowId} subId={id} /></Section>
-      <Section title="Test data"><TestData key={`d-${id}`} workflowId={workflowId} subId={id} state={rows.find(r => r.sub_skill_id === id)!.state} /></Section>
+      <Section title="Test data"><TestData key={`d-${id}`} workflowId={workflowId} subId={id} state={rows.find(r => r.sub_skill_id === id)?.state} /></Section>
       <p className="muted xs">Test data starts with generated cases. FDE edits are versioned and never change a certified or frozen Sub-Skill.</p>
     </div>
   )

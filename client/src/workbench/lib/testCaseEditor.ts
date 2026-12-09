@@ -8,7 +8,7 @@ export const LOCKED_TEST_CASES_MESSAGE = "This Sub-Skill is certified, frozen, o
 
 const LOCKED: ReadonlySet<SubSkillState> = new Set(["CERTIFIED", "FROZEN", "SUPERSEDED"]);
 
-export const testCasesReadOnly = (state: SubSkillState): boolean => LOCKED.has(state);
+export const testCasesReadOnly = (state: SubSkillState | undefined): boolean => state === undefined || LOCKED.has(state);
 export const canDeleteTestCase = (count: number): boolean => count > MIN_TEST_CASES;
 
 type FieldProblem = { path: string; message: string };
@@ -83,8 +83,10 @@ export function testCaseWriteFailure(error: unknown): { kind: "stale" | "message
   const apiError = error as ApiProblem | null;
   const status = apiError?.statusCode;
   const problem = apiError?.problem;
-  if (status === 412 || status === 428) return { kind: "stale", text: STALE_TEST_CASES_MESSAGE };
-  if (status === 423) return { kind: "message", text: LOCKED_TEST_CASES_MESSAGE };
+  if (status === 412) return { kind: "stale", text: STALE_TEST_CASES_MESSAGE };
+  if (problem?.code === "WORKFLOW_FROZEN") return { kind: "message", text: "This workflow is frozen. Create a new version to change its test cases." };
+  if (problem?.code === "WORKFLOW_BUILDING") return { kind: "message", text: "This workflow is building. Wait for the build to finish before changing its test cases." };
+  if (status === 428) return { kind: "message", text: "The test case request was missing its version check. Reload and try again." };
   if (status === 409 && problem?.code === "MIN_TEST_CASES") {
     return { kind: "message", text: MIN_TEST_CASES_MESSAGE };
   }

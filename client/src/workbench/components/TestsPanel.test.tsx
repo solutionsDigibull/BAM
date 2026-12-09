@@ -136,6 +136,20 @@ describe("the tests of a Sub-Skill in Translate (#715)", () => {
     expect(screen.queryByRole("button", { name: /run|start/i })).toBeNull();
   });
 
+  test("keeps other case actions disabled until the open draft is cancelled", async () => {
+    install();
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit happy_path" }));
+    for (const name of ["Add case", "Edit over_limit", "Delete over_limit"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    for (const name of ["Add case", "Edit over_limit", "Delete over_limit"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
+    }
+  });
+
   test("test_128_edit_sends_only_editable_fields_with_the_current_dataset_hash", async () => {
     install();
     renderPanel();

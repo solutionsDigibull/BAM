@@ -18,12 +18,14 @@ describe("FDE test-case editor rules", () => {
     expect(testCasesReadOnly("FROZEN")).toBe(true);
     expect(testCasesReadOnly("SUPERSEDED")).toBe(true);
     expect(testCasesReadOnly("TESTING")).toBe(false);
+    expect(testCasesReadOnly(undefined)).toBe(true);
   });
 
   test("explains stale, locked and minimum-case refusals", () => {
     expect(testCaseWriteFailure({ statusCode: 412 }).kind).toBe("stale");
-    expect(testCaseWriteFailure({ statusCode: 428 }).kind).toBe("stale");
-    expect(testCaseWriteFailure({ statusCode: 423 }).text).toMatch(/frozen/i);
+    expect(testCaseWriteFailure({ statusCode: 428 }).kind).toBe("message");
+    expect(testCaseWriteFailure({ statusCode: 423, problem: { code: "WORKFLOW_FROZEN" } }).text).toMatch(/workflow is frozen/i);
+    expect(testCaseWriteFailure({ statusCode: 409, problem: { code: "WORKFLOW_BUILDING" } }).text).toMatch(/workflow is building/i);
     expect(testCaseWriteFailure({ statusCode: 409, problem: { code: "MIN_TEST_CASES" } }).text).toMatch(/3 test cases/);
   });
 });
