@@ -243,3 +243,12 @@ Everything clearly-valuable AND verifiable in THIS environment has been integrat
 makefile fix, fixture --network none). The rest is (a) environment-blocked (CubeSandbox/real-stack/browser = KVM/bridge),
 or (b) product-owner decisions (super-admin pivot), or (c) low-value policy calls (dep bumps). These are preserved +
 escalated, not silently dropped and not accepted as verified.
+
+### 2026-12-10 B2 cleanup progress (reclaim)
+- hosting-lab unique drill tooling (30 files, 168K) preserved -> BAM-archive/hosting-lab-tooling-retired/.
+- bam-hosting-lab: removed regenerable qcow2 VM images (trixie 1.4G + debian-13 344M) + __pycache__/.pytest_cache.
+  2.7G -> 935M. KEPT assurance evidence (auth-pg run dirs, db-architecture/test-server-publication snapshots) and the
+  root-owned 0700 backup-drill (recovery material). This is the on-prem infra lab (not the "aws hosting" the user named).
+- Reclaimed so far: jenkins 3.3G + hosting-lab 1.8G + aws scratch = ~5.1G.
+- Pending (await tester safety report): prune ~34 .codex worktrees (4.4G) + bam-work/dig-fixes (1.8G, integrated);
+  retire BAM-archive/.../scratch-integration deps (3.1G, dangling worktree); bam-hosting-tools node tarball (233M).
