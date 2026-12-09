@@ -98,7 +98,7 @@ def install_fixed_tenant_policy(
         raise ValueError("positive identity entry refuses existing permissive policies")
     scope = sql.Identifier(target.scope_column)
     predicate = sql.SQL(
-        "({} IS NOT NULL AND {}=" "(SELECT b.tenant_id FROM bam_guard.tenant_binding() b))"
+        "({} IS NOT NULL AND {}=(SELECT b.tenant_id FROM bam_guard.tenant_binding() b))"
     ).format(scope, scope)
     connection.exec_driver_sql(
         sql.SQL(

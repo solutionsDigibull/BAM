@@ -49,7 +49,8 @@ TABLES = (
 
 def upgrade() -> None:
     bind = op.get_bind()
-    if bind.scalar(text("""SELECT EXISTS (
+    if bind.scalar(
+        text("""SELECT EXISTS (
       SELECT 1 FROM pg_catalog.pg_default_acl d
       CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
       WHERE d.defaclrole=current_user::regrole::oid
@@ -57,15 +58,18 @@ def upgrade() -> None:
       AND d.defaclobjtype IN ('r','f') AND a.grantee<>d.defaclrole
       AND NOT (d.defaclobjtype='r' AND NOT a.is_grantable
         AND a.grantee=coalesce(to_regrole('sbam_app')::oid,0))
-    )""")):
+    )""")
+    ):
         raise RuntimeError("unreviewed inbox table/function default privileges")
-    if bind.scalar(text("""SELECT
+    if bind.scalar(
+        text("""SELECT
       to_regclass('sbam.consumer_receipts') IS NOT NULL OR
       to_regclass('sbam.consumer_conflicts') IS NOT NULL OR
       to_regprocedure('sbam.guard_consumer_receipt()') IS NOT NULL OR
       to_regprocedure('sbam.guard_consumer_conflict()') IS NOT NULL OR
       to_regprocedure('sbam.require_applied_consumer_receipt()') IS NOT NULL
-    """)):
+    """)
+    ):
         raise RuntimeError("inbox target collision; no object adoption or repair")
     op.execute("LOCK TABLE sbam.tenants IN SHARE ROW EXCLUSIVE MODE NOWAIT")
     for ddl in TABLES:
@@ -79,13 +83,15 @@ def upgrade() -> None:
         # DDL becomes visible; do not change other tables or global default ACLs.
         if bind.scalar(text("SELECT to_regrole('sbam_app') IS NOT NULL")):
             op.execute(f"REVOKE ALL ON sbam.{table} FROM sbam_app")
-    if bind.scalar(text("""SELECT EXISTS (
+    if bind.scalar(
+        text("""SELECT EXISTS (
       SELECT 1 FROM pg_catalog.pg_class c
       CROSS JOIN LATERAL pg_catalog.aclexplode(
         coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
       WHERE c.oid IN ('sbam.consumer_receipts'::regclass,'sbam.consumer_conflicts'::regclass)
       AND a.grantee<>c.relowner
-    )""")):
+    )""")
+    ):
         raise RuntimeError("inbox table ownership privileges are not private")
     op.execute("""CREATE FUNCTION sbam.guard_consumer_receipt() RETURNS trigger
       LANGUAGE plpgsql SET search_path=pg_catalog AS $$ BEGIN
@@ -152,8 +158,10 @@ def downgrade() -> None:
     op.execute(
         "LOCK TABLE sbam.consumer_conflicts,sbam.consumer_receipts IN ACCESS EXCLUSIVE MODE NOWAIT"
     )
-    if op.get_bind().scalar(text("""SELECT EXISTS(SELECT 1 FROM sbam.consumer_receipts)
-      OR EXISTS(SELECT 1 FROM sbam.consumer_conflicts)""")):
+    if op.get_bind().scalar(
+        text("""SELECT EXISTS(SELECT 1 FROM sbam.consumer_receipts)
+      OR EXISTS(SELECT 1 FROM sbam.consumer_conflicts)""")
+    ):
         raise RuntimeError("retained receipt/quarantine; nonempty inbox cannot downgrade")
     # No CASCADE: later consumers' dependencies must refuse atomically, not disappear.
     op.drop_table("consumer_conflicts", schema="sbam")

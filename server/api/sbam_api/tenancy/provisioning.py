@@ -223,7 +223,9 @@ def install_credential_c0(connection: Connection) -> None:
     group = runtime_group(PrincipalPurpose.COMMAND)
     if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
         connection.exec_driver_sql(
-            sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}").format(sql.Identifier(group)).as_string()
+            sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}")
+            .format(sql.Identifier(group))
+            .as_string()
         )
         connection.exec_driver_sql(
             sql.SQL("GRANT EXECUTE ON FUNCTION " + CREDENTIAL_SIGNATURE + " TO {}")
@@ -244,7 +246,9 @@ def install_admission_capture(connection: Connection) -> None:
     group = runtime_group(PrincipalPurpose.COMMAND)
     if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
         connection.exec_driver_sql(
-            sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}").format(sql.Identifier(group)).as_string()
+            sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}")
+            .format(sql.Identifier(group))
+            .as_string()
         )
         connection.exec_driver_sql(
             sql.SQL("GRANT EXECUTE ON FUNCTION " + CAPTURE_SIGNATURE + " TO {}")
@@ -254,10 +258,10 @@ def install_admission_capture(connection: Connection) -> None:
 
 
 # Authority tables the joined customer command touches on its OWN tenant root. They are deliberately
-# absent from the generic exposure catalogue (zero generic exposure); this reviewed, narrow interface
+# absent from the generic exposure catalogue (zero generic exposure); this narrow reviewed interface
 # is the ONLY tenant-principal access: per-tenant RLS (own rows only), SELECT, a harmless column
-# UPDATE where PostgreSQL needs one to take `FOR SHARE`, the exact lease columns the mutation writes,
-# and INSERT of the immutable journal. Nothing on bindings/epochs/admissions is writable.
+# UPDATE where PostgreSQL needs one to take `FOR SHARE`, the exact lease columns the mutation
+# writes, and INSERT of the immutable journal. Nothing on bindings/epochs/admissions is writable.
 _JOINED_LOCK_COLUMN = {
     "tenant_principal_bindings": "updated_at",
     "customer_security_epochs": "updated_at",
@@ -317,9 +321,7 @@ def install_joined_command_interface(connection: Connection) -> None:
             .format(tbl, grp)
             .as_string()
         )
-        connection.exec_driver_sql(
-            sql.SQL("GRANT SELECT ON {} TO {}").format(tbl, grp).as_string()
-        )
+        connection.exec_driver_sql(sql.SQL("GRANT SELECT ON {} TO {}").format(tbl, grp).as_string())
         if table in _JOINED_LOCK_COLUMN:
             connection.exec_driver_sql(
                 sql.SQL("GRANT UPDATE ({}) ON {} TO {}")

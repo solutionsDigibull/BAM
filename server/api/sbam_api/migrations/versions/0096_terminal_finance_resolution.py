@@ -1180,13 +1180,15 @@ def upgrade() -> None:
     for name in RELATIONS:
         if bind.scalar(text("SELECT to_regclass(:n) IS NOT NULL"), {"n": "sbam." + name}):
             raise RuntimeError("terminal relation collision; no adoption")
-    if bind.scalar(text("""SELECT EXISTS(SELECT 1 FROM pg_default_acl d
+    if bind.scalar(
+        text("""SELECT EXISTS(SELECT 1 FROM pg_default_acl d
         CROSS JOIN LATERAL aclexplode(d.defaclacl) a
         WHERE d.defaclrole=current_user::regrole::oid
           AND d.defaclnamespace IN (0,'sbam'::regnamespace::oid)
           AND d.defaclobjtype IN ('r','f') AND a.grantee<>d.defaclrole
           AND NOT(d.defaclobjtype='r' AND NOT a.is_grantable
-            AND a.grantee=coalesce(to_regrole('sbam_app')::oid,0)))""")):
+            AND a.grantee=coalesce(to_regrole('sbam_app')::oid,0)))""")
+    ):
         raise RuntimeError("unreviewed terminal default privileges")
     op.execute("""LOCK TABLE sbam.financial_accounts,sbam.financial_budgets,
         sbam.financial_reservations,sbam.financial_budget_events,sbam.audit_log,
@@ -1296,13 +1298,15 @@ def downgrade() -> None:
         + ",sbam.financial_reservations,sbam.financial_budget_events "
         "IN ACCESS EXCLUSIVE MODE NOWAIT"
     )
-    if op.get_bind().scalar(text("""SELECT
+    if op.get_bind().scalar(
+        text("""SELECT
         EXISTS(SELECT 1 FROM sbam.financial_verifier_enrollments) OR
         EXISTS(SELECT 1 FROM sbam.financial_terminal_resolutions) OR
         EXISTS(SELECT 1 FROM sbam.financial_resolution_attempts) OR
         EXISTS(SELECT 1 FROM sbam.financial_resolution_effects) OR
         EXISTS(SELECT 1 FROM sbam.financial_resolution_conflicts) OR
-        EXISTS(SELECT 1 FROM sbam.financial_resolution_outbox)""")):
+        EXISTS(SELECT 1 FROM sbam.financial_resolution_outbox)""")
+    ):
         raise RuntimeError("retained terminal evidence; nonempty downgrade refused")
     if op.get_bind().scalar(
         text(

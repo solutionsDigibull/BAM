@@ -18,10 +18,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
+from sbam_api.identity.repositories import central_authority as central
 from sbam_api.identity.repositories.central import CentralCapture
 from sbam_api.identity.request_adapters import (
     CustomerAdapterUnavailableError,
@@ -83,14 +83,9 @@ def capture_current(
     (SBAUT) on any stale/revoked/expired state; the tenant is derived by the database from the login."""
     if user.tenant_id is None or user.session_id is None or user.client_id is None:
         raise CustomerAdapterUnavailableError("verified customer binding unavailable")
-    row = session.execute(
-        text(
-            "SELECT issuer_id,principal_id,family_id,principal_epoch,family_generation,"
-            "tenant_binding_revision,lease_id,client_id,grant_version "
-            "FROM bam_auth.admission_capture_v1(:i,:s,:sid,:u)"
-        ),
-        {"i": issuer, "s": user.keycloak_sub, "sid": user.session_id, "u": user.user_id},
-    ).one()
+    row = central.admission_capture(
+        session, issuer=issuer, subject=user.keycloak_sub, sid=user.session_id, user_id=user.user_id
+    )
     if row.client_id != user.client_id:
         raise CustomerAdapterUnavailableError("verified customer binding unavailable")
     capture = CentralCapture(

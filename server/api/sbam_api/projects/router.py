@@ -26,7 +26,7 @@ from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.identity.models import User
 from sbam_api.identity.router import tenant_user
-from sbam_api.projects import joined, service
+from sbam_api.projects import service
 from sbam_api.projects.guard import active_project
 from sbam_api.projects.models import Project
 
@@ -72,6 +72,8 @@ def create_project(
     runtime = getattr(request.app.state, "joined_commands", None)
     if runtime is None:  # default: the current guarded path
         return _out(service.create(session, user, body), response)
+    from sbam_api.projects import joined  # lazy: joined pulls the identity guards (import cycle)
+
     created = joined.create_via_runtime(runtime, user, body, idempotency_key)
     return _out(service.get(session, user, created), response)
 

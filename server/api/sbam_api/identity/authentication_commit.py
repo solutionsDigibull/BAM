@@ -160,7 +160,9 @@ class AuthenticationCommitOwner:
                 (
                     Commit.YES
                     if acknowledged
-                    else Commit.UNKNOWN if committing or self._ownership_lost else Commit.NO
+                    else Commit.UNKNOWN
+                    if committing or self._ownership_lost
+                    else Commit.NO
                 ),
                 cleanup_complete=self._cleanup,
             )

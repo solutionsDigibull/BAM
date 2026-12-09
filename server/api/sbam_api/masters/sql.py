@@ -13,14 +13,16 @@ APPEND_ONLY_TABLES = ("master_entry_versions", "master_snapshots")
 def create_append_only_guard(schema: str = SCHEMA) -> list[str]:
     """Postgres: reject UPDATE/DELETE (row) and TRUNCATE (statement), SQLSTATE SBAPO."""
     function = f'"{schema}".forbid_masters_change()'
-    statements = [f"""
+    statements = [
+        f"""
 CREATE OR REPLACE FUNCTION {function} RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION '% is append-only (%)', TG_TABLE_NAME, TG_OP
     USING ERRCODE = '{APPEND_ONLY_SQLSTATE}';
 END $$;
-"""]
+"""
+    ]
     for table in APPEND_ONLY_TABLES:
         target = f'"{schema}"."{table}"'
         statements += [

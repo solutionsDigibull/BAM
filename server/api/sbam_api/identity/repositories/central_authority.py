@@ -139,3 +139,15 @@ def hold_lease(session: Any, *, issuer: str, subject: str, sid: str, user_id: ob
         text("SELECT bam_auth.hold_lease_v1(:i,:s,:sid,:u)"),
         {"i": issuer, "s": subject, "sid": sid, "u": user_id},
     )
+
+
+def admission_capture(session: Any, *, issuer: str, subject: str, sid: str, user_id: object) -> Any:
+    """CURRENT admission capture (`bam_auth.admission_capture_v1`); takes R0/R1 FOR SHARE to COMMIT."""
+    return session.execute(
+        text(
+            "SELECT issuer_id,principal_id,family_id,principal_epoch,family_generation,"
+            "tenant_binding_revision,lease_id,client_id,grant_version "
+            "FROM bam_auth.admission_capture_v1(:i,:s,:sid,:u)"
+        ),
+        {"i": issuer, "s": subject, "sid": sid, "u": user_id},
+    ).one()

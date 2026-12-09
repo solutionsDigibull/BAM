@@ -136,8 +136,7 @@ _PROJECT_DOMAIN = (
     "workflow_versions workflows"
 ).split()
 _TENANT_DOMAIN_ONLY = (
-    "master_entry_versions master_lists tenant_licenses "
-    "tenant_srim_defaults tenant_system_settings"
+    "master_entry_versions master_lists tenant_licenses tenant_srim_defaults tenant_system_settings"
 ).split()
 # Nullable project column: NULL never means "all projects" and never a wildcard tenant row.
 _TENANT_OR_PROJECT = "master_documents master_entries rule_settings".split()

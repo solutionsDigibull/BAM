@@ -103,8 +103,7 @@ _OWNERSHIP = tuple(
 def housekeeping_ddl() -> tuple[str, ...]:
     """Maintenance recipe, run after `platform_ddl()`: owner privileges, routines, no PUBLIC."""
     return (
-        f"GRANT SELECT(id,tenant_id,state,expires_at),UPDATE(state) "
-        f"ON sbam.invitations TO {OWNER}",
+        f"GRANT SELECT(id,tenant_id,state,expires_at),UPDATE(state) ON sbam.invitations TO {OWNER}",
         f"GRANT SELECT(id,tenant_id,state,sent_at,updated_at,legal_hold),DELETE "
         f"ON sbam.email_outbox TO {OWNER}",
         ROUTINES_SQL,

@@ -77,8 +77,7 @@ def credential_ddl() -> tuple[str, ...]:
     return (
         "CREATE SCHEMA bam_auth AUTHORIZATION bam_auth_owner",
         "REVOKE ALL ON SCHEMA bam_auth FROM PUBLIC",
-        "ALTER DEFAULT PRIVILEGES FOR ROLE bam_auth_owner "
-        "REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC",
+        "ALTER DEFAULT PRIVILEGES FOR ROLE bam_auth_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC",
         "GRANT USAGE ON SCHEMA bam_guard TO bam_auth_owner",
         "GRANT EXECUTE ON FUNCTION bam_guard.tenant_binding() TO bam_auth_owner",
         "GRANT SELECT(role_oid,created_at,valid_until,state) "

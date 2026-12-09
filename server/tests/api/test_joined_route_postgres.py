@@ -1,3 +1,4 @@
+# ruff: noqa: F811, E501
 """Objective #3: the first REAL business mutation through JoinedCustomerCommand on actual restricted
 tenant COMMAND logins, real central authority, real admission/lease rows (no synthetic authority).
 
@@ -132,7 +133,7 @@ def test_j03_revoked_session_denies_and_commits_no_business(world: World) -> Non
     _enroll(world, "j03")
     token = _token(world, "j03")
     assert _gated(world, "POST", "/auth/logout-all", token).status_code == 204
-    with pytest.raises(Exception):  # noqa: B017,PT011  capture fails closed (SBAUT) when revoked
+    with pytest.raises(Exception):  # noqa: B017  capture fails closed (SBAUT) when revoked
         _run(world, "j03", "Joined Revoked", "op-j03-" + uuid.uuid4().hex[:8])
     assert _count(world, "Joined Revoked") == 0
 
@@ -149,7 +150,7 @@ def test_j04_two_connection_revocation_race_never_commits_after_revocation(world
     def command() -> None:
         try:
             outcome["receipt"] = _run(world, "j04", "Joined Race", "op-j04-" + uuid.uuid4().hex[:8])
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             outcome["error"] = exc
 
     def revoke() -> None:
@@ -167,7 +168,7 @@ def test_j04_two_connection_revocation_race_never_commits_after_revocation(world
     else:
         assert committed == 0  # revocation-first: nothing committed
     # after both, the session is revoked: a NEW command is always refused
-    with pytest.raises(Exception):  # noqa: B017,PT011
+    with pytest.raises(Exception):  # noqa: B017
         _run(world, "j04", "Joined After", "op-j04-b-" + uuid.uuid4().hex[:8])
     assert _count(world, "Joined After") == 0
 
@@ -218,7 +219,7 @@ def test_j05_command_first_holds_r0_so_revocation_waits_then_wins_afterwards(wor
     thread.join(60)
     assert receipt.security.outcome == Outcome.ALLOW and _count(world, "Joined Ordered") == 1
     assert done.get("status") == 204  # revocation completed only after the command committed
-    with pytest.raises(Exception):  # noqa: B017,PT011
+    with pytest.raises(Exception):  # noqa: B017
         _run(world, "j05", "Joined Late", "op-j05-late")
     assert _count(world, "Joined Late") == 0
 

@@ -15,14 +15,16 @@ FUNCTIONS = ("guard_admission_foundation", "guard_admission_event", "check_admis
 
 def upgrade() -> None:
     bind = op.get_bind()
-    if bind.scalar(text("""SELECT EXISTS (
+    if bind.scalar(
+        text("""SELECT EXISTS (
       SELECT 1 FROM pg_catalog.pg_default_acl d
       CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
       WHERE d.defaclrole=current_user::regrole::oid
         AND d.defaclnamespace IN (0,'sbam'::regnamespace::oid)
         AND d.defaclobjtype IN ('r','f') AND a.grantee<>d.defaclrole
         AND NOT (d.defaclobjtype='r' AND NOT a.is_grantable
-          AND a.grantee=coalesce(to_regrole('sbam_app')::oid,0)))""")):
+          AND a.grantee=coalesce(to_regrole('sbam_app')::oid,0)))""")
+    ):
         raise RuntimeError("unreviewed admission foundation default privileges")
     for name in RELATIONS:
         if bind.scalar(text("SELECT to_regclass(:name) IS NOT NULL"), {"name": "sbam." + name}):
@@ -355,13 +357,15 @@ def downgrade() -> None:
         + ",".join("sbam." + name for name in RELATIONS)
         + " IN ACCESS EXCLUSIVE MODE NOWAIT"
     )
-    if op.get_bind().scalar(text("""SELECT EXISTS(SELECT 1 FROM sbam.account_admission_modes)
+    if op.get_bind().scalar(
+        text("""SELECT EXISTS(SELECT 1 FROM sbam.account_admission_modes)
               OR EXISTS(SELECT 1 FROM sbam.admission_policy_snapshots)
               OR EXISTS(SELECT 1 FROM sbam.admission_invocations)
               OR EXISTS(SELECT 1 FROM sbam.admission_attempts)
               OR EXISTS(SELECT 1 FROM sbam.admission_attempt_events)
               OR EXISTS(SELECT 1 FROM sbam.scoped_quota_reservations)
-              OR EXISTS(SELECT 1 FROM sbam.scoped_quota_events)""")):
+              OR EXISTS(SELECT 1 FROM sbam.scoped_quota_events)""")
+    ):
         raise RuntimeError("retained backend/attempt/quota history; nonempty downgrade refused")
     for name in reversed(RELATIONS):
         op.drop_table(name, schema="sbam")

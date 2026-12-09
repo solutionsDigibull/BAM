@@ -241,7 +241,7 @@ class SqlReadAdmissionStage:
             raise SqlReadAdmissionUnavailableError(_ERROR)
         # Detect raw SQL COMMIT/BEGIN which leaves SQLAlchemy's root objects unchanged.
         pid, xid = c.execute(
-            text("SELECT pg_catalog.pg_backend_pid()," "pg_catalog.pg_current_xact_id()::text")
+            text("SELECT pg_catalog.pg_backend_pid(),pg_catalog.pg_current_xact_id()::text")
         ).one()
         if pid != self._receipt.backend_pid or str(xid) != self._receipt.transaction_id:
             raise SqlReadAdmissionUnavailableError(_ERROR)

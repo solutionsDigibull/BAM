@@ -18,18 +18,17 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
-from sbam_api.identity.joined_commands import CommandReceipt
 from sbam_api.core.conventions import ApiError
+from sbam_api.identity.joined_commands import CommandReceipt
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.request_adapters import CustomerAdapterUnavailableError, CustomerSessionPorts
-from sbam_api.identity.session_policy import SessionRole
-from sbam_api.tenancy.principal_sessions import PrincipalUnavailableError
-from sbam_api.identity.session_policy import Activity
-from sbam_api.identity.session_transactions import Operation, Request, Result
+from sbam_api.identity.session_policy import Activity, SessionRole
+from sbam_api.identity.session_transactions import Operation, Outcome, Request, Result
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.projects.service import duplicate_name
 from sbam_api.state_machine import apply_create
+from sbam_api.tenancy.principal_sessions import PrincipalUnavailableError
 
 
 def create_project_joined(
@@ -92,8 +91,14 @@ def create_via_runtime(
     """Route entry: fresh pooled COMMAND root -> one joined command -> HTTP mapping. A refused or
     unavailable security state is 401/503; a replay of a committed key is 409 (not re-executed)."""
     operation_id = key or "op-" + uuid.uuid4().hex
-    if not 8 <= len(operation_id) <= 128 or not operation_id.isascii() or not operation_id.isprintable():
-        raise ApiError(400, ErrorCode.VALIDATION_ERROR, "Idempotency-Key must be 8-128 printable ASCII.")
+    if (
+        not 8 <= len(operation_id) <= 128
+        or not operation_id.isascii()
+        or not operation_id.isprintable()
+    ):
+        raise ApiError(
+            400, ErrorCode.VALIDATION_ERROR, "Idempotency-Key must be 8-128 printable ASCII."
+        )
     try:
         session, ports = runtime.open(user, SessionRole.ADMIN)
     except (SQLAlchemyError, CustomerAdapterUnavailableError, PrincipalUnavailableError):

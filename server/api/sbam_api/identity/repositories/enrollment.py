@@ -70,8 +70,9 @@ class _GuardedEnrollment:
         self._check()
         scope = TenantContext(UUID(proof.context.tenant_id))
         self._admissions, self._leases = _Admissions(session, scope), _Leases(session, scope)
-        self._challenges, self._operations = _Challenges(session, scope), _Operations(
-            session, scope
+        self._challenges, self._operations = (
+            _Challenges(session, scope),
+            _Operations(session, scope),
         )
         self._scope_key = (
             "tenant"

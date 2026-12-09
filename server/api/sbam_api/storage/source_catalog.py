@@ -233,7 +233,9 @@ SEMANTIC_POINTERS = (
         "sbam_api.masters.scans; resolve source scan and exact terminal outcome",
     ),
 )
-NON_OBJECT_FIELDS = frozenset(tuple(item.split(".")) for item in """
+NON_OBJECT_FIELDS = frozenset(
+    tuple(item.split("."))
+    for item in """
 account_approvals.idempotency_key audit_log.idempotency_key email_outbox.idempotency_key
 customer_session_challenges.context_key customer_session_leases.context_key
 customer_session_operations.context_key global_security_operations.request_key
@@ -242,7 +244,8 @@ usage_observations.external_event_key llm_derivatives.cache_key llm_inflight.cac
 documents.archive_path upload_reservations.relative_path
 admission_invocations.logical_command_key scoped_quota_reservations.scope_key
 scoped_quota_events.scope_key
-""".split())
+""".split()
+)
 SOURCES = {(spec.table, spec.column): spec for spec in BLOB_SOURCES}
 if len(SOURCES) != len(BLOB_SOURCES):
     raise RuntimeError("duplicate object source slot")
