@@ -65,7 +65,12 @@ class CentralIdentityGuard:
         *,
         assert_credential_held: Callable[[Session, CustomerContext], None],
         clock: Callable[[], datetime],
+        routine_locked: bool = False,
     ) -> None:
+        """`routine_locked=True`: the restricted tenant COMMAND login has no privilege on the global
+        issuer/principal/identity/family tables, so R0/R1 were ALREADY taken and verified FOR SHARE (to
+        COMMIT, on this exact root) by the reviewed SECURITY DEFINER routines `hold_central_v1` +
+        `admission_capture_v1` (`identity/joined_runtime.py`). No raw central read is attempted."""
         self._session, self._context = session, context
         self._binding, self._capture = binding, capture
         self._transaction, self._bind = session.get_transaction(), session.get_bind()
@@ -76,6 +81,9 @@ class CentralIdentityGuard:
         if binding.tenant_id != context.tenant_id or permit.context != context:
             raise CentralIdentityUnavailableError("central identity scope unavailable")
         self._check()
+        if routine_locked:
+            self._held = True
+            return
         statements = (
             select(IdentityIssuer).where(IdentityIssuer.issuer_id == capture.issuer_id),
             select(GlobalPrincipal).where(GlobalPrincipal.principal_id == capture.principal_id),

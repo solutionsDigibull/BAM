@@ -26,7 +26,7 @@ from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.identity.models import User
 from sbam_api.identity.router import tenant_user
-from sbam_api.projects import service
+from sbam_api.projects import joined, service
 from sbam_api.projects.guard import active_project
 from sbam_api.projects.models import Project
 
@@ -61,8 +61,19 @@ def _out(project: Project, response: Response | None = None) -> ProjectOut:
 
 
 @router.post("/admin/projects", status_code=201)
-def create_project(body: ProjectCreate, user: Admin, session: Db, response: Response) -> ProjectOut:
-    return _out(service.create(session, user, body), response)
+def create_project(
+    body: ProjectCreate,
+    user: Admin,
+    session: Db,
+    response: Response,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> ProjectOut:
+    runtime = getattr(request.app.state, "joined_commands", None)
+    if runtime is None:  # default: the current guarded path
+        return _out(service.create(session, user, body), response)
+    created = joined.create_via_runtime(runtime, user, body, idempotency_key)
+    return _out(service.get(session, user, created), response)
 
 
 @router.get("/admin/projects")

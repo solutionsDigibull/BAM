@@ -29,7 +29,9 @@ from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_api.tenancy.provisioning import (
     install_barriers,
     install_central_authority,
+    install_admission_capture,
     install_credential_c0,
+    install_joined_command_interface,
     install_operator_authority,
     install_platform_interface,
     provision_principal,
@@ -144,6 +146,8 @@ def main() -> None:
         # C0 credential check: install the function and grant EXECUTE to the COMMAND runtime group,
         # which now exists (created during principal enrollment). Reviewed allowlist, command only.
         install_credential_c0(conn)
+        install_admission_capture(conn)
+        install_joined_command_interface(conn)
     engine.dispose()
 
     out = Path(args.out)

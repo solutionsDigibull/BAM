@@ -226,6 +226,7 @@ def prepare_customer_session(
     assert_execution_boundary_held: Callable[[Session, CustomerContext], None],
     assert_credential_held: Callable[[Session, CustomerContext], None],
     clock: Callable[[], datetime],
+    routine_locked_central: bool = False,
 ) -> CustomerSessionPorts:
     """C0 -> R0 -> R2-R4, before any admission/lease/domain locks.
 
@@ -274,6 +275,7 @@ def prepare_customer_session(
         permit,
         assert_credential_held=held,
         clock=clock,
+        routine_locked=routine_locked_central,
     )
     authority = CustomerAuthorityGuard(
         session,

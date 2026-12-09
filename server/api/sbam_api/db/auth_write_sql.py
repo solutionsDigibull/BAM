@@ -59,6 +59,7 @@ AUTHORITY_TABLES = (
     "global_security_operations",
     "customer_session_admissions",
     "customer_session_leases",
+    "customer_security_epochs",
 )
 FAMILY_RETAIN_DAYS = 30
 TOUCH_SECONDS = 30  # a human request refreshes last_interactive_at at most this often
@@ -180,6 +181,12 @@ BEGIN
  IF bnd.principal_id <> pid OR bnd.binding_state <> 'ACTIVE' THEN
   RETURN QUERY SELECT 'DENY'::text,'binding_changed'::text,NULL::timestamptz,NULL::timestamptz; RETURN;
  END IF;
+ -- per-actor customer grant epoch, first sight (the joined command's CustomerAuthorityGuard compares
+ -- it with the lease's grant_epoch). A later bump is a separate reviewed grant-change operation.
+ INSERT INTO sbam.customer_security_epochs(id,tenant_id,actor_id,security_epoch,created_by,
+  created_at,updated_at,row_version)
+  VALUES(gen_random_uuid(),t,p_user_id,1,p_subject,nowts,nowts,1)
+  ON CONFLICT (tenant_id,actor_id) DO NOTHING;
  -- admission: captures the epochs it was granted under
  SELECT a.* INTO adm FROM sbam.customer_session_admissions a
   WHERE a.tenant_id=t AND a.issuer=p_issuer AND a.subject=p_subject AND a.keycloak_sid=p_sid

@@ -35,7 +35,9 @@ from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpo
 from sbam_api.tenancy.provisioning import (
     install_barriers,
     install_central_authority,
+    install_admission_capture,
     install_credential_c0,
+    install_joined_command_interface,
     provision_principal,
     revoke_legacy_runtime,
 )
@@ -213,6 +215,8 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
         with admin_engine.begin() as conn:
             install_central_authority(conn)
             install_credential_c0(conn)  # C0 credential proof on the routed COMMAND login
+            install_admission_capture(conn)  # current-admission capture for the joined command
+            install_joined_command_interface(conn)
             aud = uuid.uuid4()
             conn.execute(
                 text(

@@ -6,7 +6,7 @@
   },
   "customer_command": {
    "declared_intent": 1,
-   "unmigrated": 82
+   "unmigrated": 84
   },
   "derived_publication": {
    "unmigrated": 63
@@ -43,11 +43,7 @@
   "privileged_admin": "Joined customer command + current admin role in THIS tenant + privileged workspace assurance policy; business, audit and outbox in one transaction; last-admin and revocation rules.",
   "tenant_job": "Tenant background job: JOB principal bound to the workflow run; authority is the run lease, not a human session; revalidates tenant/project state at commit; idempotent activity writes; publication of derived output fenced."
  },
- "removed_since_last": [
-  "server/api/sbam_api/identity/repositories/session_leases.py::admit",
-  "server/api/sbam_api/identity/repositories/session_leases.py::revoke_session",
-  "server/api/sbam_api/identity/repositories/session_leases.py::revoke_subject"
- ],
+ "removed_since_last": [],
  "writers": {
   "server/api/sbam_api/accounting/ledger/repository.py::_conflict": {
    "category": "financial",
@@ -2021,6 +2017,28 @@
    ],
    "layer": "api",
    "line": 333,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/projects/joined.py::business": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 44,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/projects/joined.py::create_project_joined": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 29,
    "note": "",
    "status": "unmigrated"
   },

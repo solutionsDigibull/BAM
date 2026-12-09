@@ -232,6 +232,113 @@ def install_credential_c0(connection: Connection) -> None:
         )
 
 
+def install_admission_capture(connection: Connection) -> None:
+    """Maintenance install of the CURRENT-admission capture READ routine
+    (`bam_auth.admission_capture_v1`, `db/auth_capture_sql.py`) on top of an installed central
+    authority. EXECUTE to the COMMAND runtime group only; it takes R0/R1 FOR SHARE to COMMIT so the
+    joined command never needs a raw privilege on the global issuer/principal/family tables."""
+    from sbam_api.db.auth_capture_sql import CAPTURE_SIGNATURE, capture_ddl
+
+    for statement in capture_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    group = runtime_group(PrincipalPurpose.COMMAND)
+    if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
+        connection.exec_driver_sql(
+            sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}").format(sql.Identifier(group)).as_string()
+        )
+        connection.exec_driver_sql(
+            sql.SQL("GRANT EXECUTE ON FUNCTION " + CAPTURE_SIGNATURE + " TO {}")
+            .format(sql.Identifier(group))
+            .as_string()
+        )
+
+
+# Authority tables the joined customer command touches on its OWN tenant root. They are deliberately
+# absent from the generic exposure catalogue (zero generic exposure); this reviewed, narrow interface
+# is the ONLY tenant-principal access: per-tenant RLS (own rows only), SELECT, a harmless column
+# UPDATE where PostgreSQL needs one to take `FOR SHARE`, the exact lease columns the mutation writes,
+# and INSERT of the immutable journal. Nothing on bindings/epochs/admissions is writable.
+_JOINED_LOCK_COLUMN = {
+    "tenant_principal_bindings": "updated_at",
+    "customer_security_epochs": "updated_at",
+    "customer_session_admissions": "updated_at",
+}
+_JOINED_LEASE_COLUMNS = (
+    "last_interactive_at, observed_at, idle_seconds, absolute_seconds, token_seconds, "
+    "step_up_seconds, revoked, terminal_reason, row_version, updated_at"
+)
+_JOINED_TABLES = (
+    "tenant_principal_bindings",
+    "customer_security_epochs",
+    "customer_session_admissions",
+    "customer_session_leases",
+    "customer_session_operations",
+)
+
+
+def install_joined_command_interface(connection: Connection) -> None:
+    """Maintenance install of the narrow tenant-COMMAND interface to the authority tables the joined
+    command needs (see the block comment above). Requires the central authority + command group."""
+    group = runtime_group(PrincipalPurpose.COMMAND)
+    grp = sql.Identifier(group)
+    for table in _JOINED_TABLES:
+        tbl = sql.Identifier("sbam", table)
+        other_roles = [
+            r[0]
+            for r in connection.exec_driver_sql(
+                "SELECT DISTINCT r.rolname FROM pg_class c, aclexplode(c.relacl) a "
+                "JOIN pg_roles r ON r.oid=a.grantee WHERE c.oid=%s::regclass "
+                "AND r.rolname NOT IN (%s) AND r.oid<>c.relowner",
+                (f"sbam.{table}", group),
+            )
+        ]
+        connection.exec_driver_sql(
+            sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(tbl).as_string()
+        )
+        for role in other_roles:  # preserve the access every existing authority routine owner has
+            policy = sql.Identifier("bam_joined_keep_" + role[:40])
+            connection.exec_driver_sql(
+                sql.SQL("DROP POLICY IF EXISTS {} ON {}").format(policy, tbl).as_string()
+            )
+            connection.exec_driver_sql(
+                sql.SQL("CREATE POLICY {} ON {} FOR ALL TO {} USING (true) WITH CHECK (true)")
+                .format(policy, tbl, sql.Identifier(role))
+                .as_string()
+            )
+        connection.exec_driver_sql(
+            sql.SQL("DROP POLICY IF EXISTS bam_joined_command_scope ON {}").format(tbl).as_string()
+        )
+        connection.exec_driver_sql(
+            sql.SQL(
+                "CREATE POLICY bam_joined_command_scope ON {} FOR ALL TO {} "
+                "USING (tenant_id=(SELECT b.tenant_id FROM bam_guard.tenant_binding() b)) "
+                "WITH CHECK (tenant_id=(SELECT b.tenant_id FROM bam_guard.tenant_binding() b))"
+            )
+            .format(tbl, grp)
+            .as_string()
+        )
+        connection.exec_driver_sql(
+            sql.SQL("GRANT SELECT ON {} TO {}").format(tbl, grp).as_string()
+        )
+        if table in _JOINED_LOCK_COLUMN:
+            connection.exec_driver_sql(
+                sql.SQL("GRANT UPDATE ({}) ON {} TO {}")
+                .format(sql.Identifier(_JOINED_LOCK_COLUMN[table]), tbl, grp)
+                .as_string()
+            )
+    leases = sql.Identifier("sbam", "customer_session_leases")
+    connection.exec_driver_sql(
+        sql.SQL("GRANT UPDATE ({}) ON {} TO {}")
+        .format(sql.SQL(_JOINED_LEASE_COLUMNS), leases, grp)
+        .as_string()
+    )
+    connection.exec_driver_sql(
+        sql.SQL("GRANT INSERT ON {} TO {}")
+        .format(sql.Identifier("sbam", "customer_session_operations"), grp)
+        .as_string()
+    )
+
+
 def install_operator_authority(
     connection: Connection,
     *,
