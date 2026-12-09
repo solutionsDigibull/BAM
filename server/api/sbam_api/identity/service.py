@@ -192,6 +192,29 @@ def invite_user(session: Session, users: UserAdmin, actor: CurrentUser, body: Us
     return row
 
 
+def add_invited_user(
+    session: Session, actor: CurrentUser, kc_id: str, email: str, roles: list[str]
+) -> User:
+    """The invited user's row + audit, flushed, NO commit. IntegrityError -> USER_EXISTS."""
+    try:
+        with session.begin_nested():
+            row = UserRepository(session, actor.context()).add(
+                User(
+                    id=uuid.UUID(kc_id),
+                    keycloak_sub=kc_id,
+                    email=email,
+                    portal_roles=roles,
+                    status=UserStatus.INVITED.value,
+                    created_by=actor.keycloak_sub,
+                )
+            )
+            _audit(session, actor, "USER_INVITED", row, None, {"email": email, "roles": roles})
+            session.flush()
+    except IntegrityError:
+        raise user_exists() from None
+    return row
+
+
 def _skipped_invite(
     session: Session, actor: CurrentUser, body: UserInvite, roles: list[str]
 ) -> User:
@@ -240,6 +263,29 @@ def update_user(
     drops that user's auth-state cache entries (#670). `revoke_sessions` ends every server-side
     session lease of the user in the SAME transaction as the change (M6): a demotion,
     deactivation or role change never leaves an old session able to act."""
+    row, changed = apply_update_user(
+        session, actor, user_id, body, if_match, revoke_sessions=revoke_sessions
+    )
+    if not changed:
+        return row
+    session.commit()  # the tenant lock ends here, before any Keycloak call
+    if invalidate is not None:  # roles_changed or status_changed: the no-op case returned above
+        invalidate(row.keycloak_sub)
+    # False: the relay retries. `memberships` makes the sync account-wide (several tenants).
+    converge_user(sessionmaker(bind=session.get_bind()), users, row.id, memberships=memberships)
+    return row
+
+
+def apply_update_user(
+    session: Session,
+    actor: CurrentUser,
+    user_id: uuid.UUID,
+    body: UserPatch,
+    if_match: str | None,
+    *,
+    revoke_sessions: Callable[..., int] | None = None,
+) -> tuple[User, bool]:
+    """The user change, its audit rows and the same-transaction session revocation, NO commit."""
     repo = UserRepository(session, actor.context())
     # Lock protocol (M5): this writer changes the tenant-serialized target user, so it declares it
     # before the first lock; the guard then takes Tenant -> ... -> target user in approved order.
@@ -260,7 +306,7 @@ def update_user(
         status = (UserStatus.ACTIVE if row.last_login_at else UserStatus.INVITED).value
     roles_changed, status_changed = roles != row.portal_roles, status != row.status
     if not (roles_changed or status_changed):
-        return row
+        return row, False
     was_admin = row.status == UserStatus.ACTIVE and ROLE_ADMIN in row.portal_roles
     stays_admin = status == UserStatus.ACTIVE and ROLE_ADMIN in roles
     if was_admin and not stays_admin and not repo.other_active_admins(row.id):
@@ -288,12 +334,7 @@ def update_user(
             subject=row.keycloak_sub,
             reason="deactivated" if status == UserStatus.DEACTIVATED else "roles_changed",
         )
-    session.commit()  # the tenant lock ends here, before any Keycloak call
-    if invalidate is not None:  # roles_changed or status_changed: the no-op case returned above
-        invalidate(row.keycloak_sub)
-    # False: the relay retries. `memberships` makes the sync account-wide (several tenants).
-    converge_user(sessionmaker(bind=session.get_bind()), users, row.id, memberships=memberships)
-    return row
+    return row, True
 
 
 def _audit(

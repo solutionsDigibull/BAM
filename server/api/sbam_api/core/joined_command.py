@@ -61,7 +61,9 @@ def run_joined[T](
     try:
         session, ports = runtime.open(user, role, project_id)
     except (SQLAlchemyError, CustomerAdapterUnavailableError, PrincipalUnavailableError):
-        raise _unauthenticated() from None
+        refused_open = _unauthenticated()
+        refused_open.commit_state = "no"  # type: ignore[attr-defined]  # nothing ran, nothing committed
+        raise refused_open from None
     request = Request(
         operation_id, ports.context, ports.binding, Operation.EVALUATE, Activity.HUMAN_COMMAND
     )
@@ -100,10 +102,18 @@ def run_joined[T](
     if outcome == Outcome.ALLOW and receipt.value is not None:
         kind, value = receipt.value
         if kind == "err":
+            value.commit_state = "yes"  # the security journal committed; the business step refused
             raise value
         return value  # type: ignore[no-any-return]
+    state = receipt.security.committed.value  # "no" | "yes" | "unknown": did business commit?
+    refused: ApiError
     if outcome in (Outcome.REPLAY, Outcome.CONFLICT):
-        raise ApiError(409, ErrorCode.CONFLICT, "This operation was already processed.")
-    if outcome == Outcome.DENY:
-        raise _unauthenticated()
-    raise ApiError(503, ErrorCode.SERVICE_UNAVAILABLE, "The change could not be completed; retry.")
+        refused = ApiError(409, ErrorCode.CONFLICT, "This operation was already processed.")
+    elif outcome == Outcome.DENY:
+        refused = _unauthenticated()
+    else:
+        refused = ApiError(
+            503, ErrorCode.SERVICE_UNAVAILABLE, "The change could not be completed; retry."
+        )
+    refused.commit_state = state  # type: ignore[attr-defined]
+    raise refused

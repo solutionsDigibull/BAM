@@ -627,3 +627,96 @@ def test_j12_bff_app_lease_bootstrap_binds_commands_to_the_servers_lease(world: 
         assert replay.status_code == 401 and _count(world, "J12 Replay") == 0
     finally:
         app.state.joined_commands = None
+
+
+class _FakeUsers:
+    def __init__(self) -> None:
+        self.invited: list[str] = []
+        self.deleted: list[str] = []
+        self.enabled: list[tuple[str, bool]] = []
+
+    def invite(self, tenant_id: Any, org_id: Any, email: str, roles: list[str]) -> str:
+        kc = str(uuid.uuid4())
+        self.invited.append(kc)
+        return kc
+
+    def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None: ...
+
+    def set_enabled(self, user_id: str, enabled: bool) -> None:
+        self.enabled.append((user_id, enabled))
+
+    def logout(self, user_id: str) -> None: ...
+
+    def delete(self, user_id: str) -> None:
+        self.deleted.append(user_id)
+
+
+def test_j13_invite_and_user_update_through_joined_command(world: World) -> None:
+    time.sleep(1.2)
+    app = world.gated.app
+    fake = _FakeUsers()
+    original_users = app.state.auth.users
+    app.state.auth.users = fake
+    app.state.joined_commands = _runtime(world)
+    try:
+        admin = _token(world, "j13")
+        invited = _gated(
+            world,
+            "POST",
+            "/admin/users/invite",
+            admin,
+            json={"email": "j13.invitee@example.test", "roles": ["sbam-fde"]},
+            headers={"Idempotency-Key": "key-j13-0001"},
+        )
+        assert invited.status_code == 201, invited.text
+        uid = invited.json()["id"]
+        with world.root() as root:
+            assert root.execute("SELECT status FROM sbam.users WHERE id=%s", (uid,)).fetchone() == (
+                "INVITED",
+            )
+            assert root.execute(
+                "SELECT count(*) FROM sbam.audit_log WHERE action='USER_INVITED' AND entity_id=%s",
+                (uid,),
+            ).fetchone() == (1,)
+        assert fake.deleted == []
+        dup = _gated(
+            world,
+            "POST",
+            "/admin/users/invite",
+            admin,
+            json={"email": "j13.invitee@example.test", "roles": ["sbam-fde"]},
+            headers={"Idempotency-Key": "key-j13-0002"},
+        )
+        assert dup.status_code == 409  # precise legacy answer, from the tenant pre-check
+        patched = _gated(
+            world,
+            "PATCH",
+            f"/admin/users/{uid}",
+            admin,
+            json={"active": False},
+            headers={"If-Match": '"1"', "Idempotency-Key": "key-j13-0003"},
+        )
+        assert patched.status_code == 200, patched.text
+        with world.root() as root:
+            assert root.execute("SELECT status FROM sbam.users WHERE id=%s", (uid,)).fetchone() == (
+                "DEACTIVATED",
+            )
+        # a runtime whose boundary refuses cannot invite, and the provider account made for it is
+        # compensated away (nothing ran, so nothing can have committed)
+        app.state.joined_commands = JoinedCommandRuntime(
+            _sessions(world), ISSUER, RejectingBoundary(), FENCE
+        )
+        before = len(fake.invited)
+        denied = _gated(
+            world,
+            "POST",
+            "/admin/users/invite",
+            admin,
+            json={"email": "j13.denied@example.test", "roles": ["sbam-fde"]},
+            headers={"Idempotency-Key": "key-j13-0004"},
+        )
+        assert denied.status_code == 401
+        assert len(fake.invited) == before + 1 and fake.deleted == [fake.invited[-1]]
+    finally:
+        app.state.joined_commands = None
+        app.state.auth.users = original_users

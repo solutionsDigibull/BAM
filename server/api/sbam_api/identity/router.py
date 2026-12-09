@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import Auth, CurrentUser, admin, authenticated
 from sbam_api.core.conventions import ApiError, etag
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.identity import repository, service
@@ -81,8 +82,21 @@ def list_users(
 
 @router.post("/admin/users/invite", status_code=201)
 def invite_user(
-    body: UserInvite, user: Admin, session: Db, request: Request, response: Response
+    body: UserInvite,
+    user: Admin,
+    session: Db,
+    request: Request,
+    response: Response,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> TenantUser:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.identity import joined  # lazy: import cycle
+
+        row = joined.invite_via_runtime(
+            runtime, session, _auth(request).users, user, body, idempotency_key
+        )
+        return tenant_user(row, response)
     row = service.invite_user(session, _auth(request).users, user, body)
     return tenant_user(row, response)
 
@@ -96,9 +110,37 @@ def patch_user(
     request: Request,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> TenantUser:
     auth = _auth(request)
     central = getattr(request.app.state, "session_authority", None)
+    retire = (
+        (
+            lambda s, tenant_id, subject, reason: central.retire_binding(
+                s, subject=subject, reason=reason
+            )
+        )
+        if central
+        else None
+    )
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.identity import joined  # lazy: import cycle
+
+        row = joined.update_via_runtime(
+            runtime,
+            session,
+            auth.users,
+            user,
+            user_id,
+            body,
+            if_match,
+            idempotency_key,
+            invalidate=auth.state_cache.invalidate,
+            revoke_sessions=retire,
+            memberships=auth.workspaces.memberships,
+        )
+        return tenant_user(row, response)
     row = service.update_user(
         session,
         auth.users,

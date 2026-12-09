@@ -110,8 +110,7 @@ def set_members_via_runtime(
         UserRepository(session, user.context()).lock_shared(body.user_ids)
         found, changed = service.apply_set_members(session, user, project_id, body)
         subs = [
-            u.keycloak_sub
-            for u in UserRepository(session, user.context()).among(changed).values()
+            u.keycloak_sub for u in UserRepository(session, user.context()).among(changed).values()
         ]
         return service._sorted(found.values()), changed, subs
 
