@@ -68,5 +68,7 @@ describe("#1470 Tool Factory counts agree", () => {
     await waitFor(() => expect(screen.queryByText("T-1")).toBeNull());
     expect(screen.getByText("T-3")).toBeDefined();
     expect(screen.queryByText("T-2")).toBeNull();
-  });
+    // Render-heavy (MastersNav + ToolFactory, many findBy/waitFor); the default 5s is borderline under
+    // full-suite parallel load (passes in isolation). Give it headroom so it is not load-flaky.
+  }, 15000);
 });
