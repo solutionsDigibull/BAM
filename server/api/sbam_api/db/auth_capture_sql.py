@@ -41,7 +41,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT'; END IF;
  SELECT a.* INTO adm FROM sbam.customer_session_admissions a
   WHERE a.tenant_id=t AND a.issuer=p_issuer AND a.subject=p_subject AND a.keycloak_sid=p_sid
-    AND a.actor_id=p_user_id;
+    AND a.actor_id=p_user_id AND a.deleted_at IS NULL;
  IF NOT FOUND OR adm.revoked THEN RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT'; END IF;
  SELECT g.* INTO princ FROM sbam.global_principals g WHERE g.principal_id=adm.principal_id FOR SHARE;
  IF NOT FOUND OR princ.account_state <> 'ACTIVE'
@@ -58,8 +58,12 @@ BEGIN
   RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT';
  END IF;
  SELECT l.* INTO lse FROM sbam.customer_session_leases l
-  WHERE l.tenant_id=t AND l.admission_id=adm.id AND l.context_key='tenant';
+  WHERE l.tenant_id=t AND l.admission_id=adm.id AND l.context_key='tenant' AND l.deleted_at IS NULL;
  IF NOT FOUND OR lse.revoked THEN RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT'; END IF;
+ IF clock_timestamp() >= LEAST(lse.initial_auth_at + make_interval(secs=>lse.absolute_seconds),
+   lse.last_interactive_at + make_interval(secs=>lse.idle_seconds)) THEN
+  RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT';  -- expired lease: same rule as admit
+ END IF;
  RETURN QUERY SELECT iss.issuer_id, adm.principal_id, adm.family_id,
   adm.principal_security_epoch, adm.family_generation, adm.tenant_binding_revision,
   lse.id, lse.client_id::text, lse.grant_epoch::bigint;

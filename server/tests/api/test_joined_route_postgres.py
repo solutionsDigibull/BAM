@@ -408,6 +408,8 @@ def test_j08_command_login_cannot_mutate_leases_directly_and_routine_refuses_for
     assert attempt(call, {**base, "act": uuid.uuid4()}) == sbaut  # not the loaded actor
     assert attempt(call, {**base, "rev": True, "term": "bogus"}) == sbaut  # unknown reason
     assert attempt(call, {**base, "obs": row[13] - timedelta(seconds=5)}) == sbaut  # time backwards
+    future = datetime.now(UTC) + timedelta(hours=1)  # review finding 1: never beyond the DB clock
+    assert attempt(call, {**base, "obs": future, "li": future}) == sbaut
 
 
 def test_j09_database_boundary_accepts_restricted_command_and_refuses_everything_else(
@@ -796,5 +798,52 @@ def test_j14_invitation_create_resend_revoke_through_joined_command(world: World
             assert root.execute(
                 "SELECT state FROM sbam.invitations WHERE id=%s", (sid2,)
             ).fetchone() == ("EXPIRED",)
+    finally:
+        app.state.joined_commands = None
+
+
+def test_j15_journal_fingerprint_is_bound_and_expired_lease_is_not_captured(world: World) -> None:
+    from sbam_api.identity.repositories.central_authority import bound_fingerprint
+
+    time.sleep(1.2)
+    app = world.gated.app
+    app.state.joined_commands = _runtime(world)
+    try:
+        token = _token(world, "j15")
+        made = _gated(
+            world,
+            "POST",
+            "/admin/projects",
+            token,
+            json={"name": "J15"},
+            headers={"Idempotency-Key": "key-j15-0001"},
+        )
+        assert made.status_code == 201, made.text
+        with world.root() as root:
+            fp, lease, actor = root.execute(
+                "SELECT o.fingerprint,l.id,o.actor_id FROM sbam.customer_session_operations o "
+                "JOIN sbam.customer_session_leases l ON l.actor_id=o.actor_id AND l.tenant_id=o.tenant_id "
+                "JOIN sbam.customer_session_admissions a ON a.id=l.admission_id "
+                "WHERE o.operation_id='key-j15-0001' AND a.keycloak_sid='j15'"
+            ).fetchone()
+        assert len(fp) == 64
+        raw = "0" * 64  # the stored value is NEVER the caller's raw fingerprint
+        assert fp != raw and fp != bound_fingerprint(TENANT_A, actor, lease, "key-j15-0001", raw)
+        # an expired lease is not captured (same rule as admit): age the lease past its idle limit
+        with world.root() as root:
+            root.execute(
+                "UPDATE sbam.customer_session_leases SET last_interactive_at=now()-interval '2 days',"
+                "initial_auth_at=now()-interval '2 days' WHERE id=%s",
+                (lease,),
+            )
+        stale = _gated(
+            world,
+            "POST",
+            "/admin/projects",
+            token,
+            json={"name": "J15 Late"},
+            headers={"Idempotency-Key": "key-j15-0002"},
+        )
+        assert stale.status_code == 401 and _count(world, "J15 Late") == 0
     finally:
         app.state.joined_commands = None

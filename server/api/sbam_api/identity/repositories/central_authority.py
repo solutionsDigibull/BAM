@@ -218,3 +218,12 @@ def apply_lease_mutation(
             "du": deny_until,
         },
     )
+
+
+def bound_fingerprint(
+    tenant: object, actor: object, lease: object, operation_id: str, base: str
+) -> str:
+    """What `apply_lease_mutation_v1` STORES as the journal fingerprint (see the routine)."""
+    import hashlib
+
+    return hashlib.sha256(f"{tenant}:{actor}:{lease}:{operation_id}:{base}".encode()).hexdigest()

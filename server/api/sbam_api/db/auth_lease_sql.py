@@ -8,7 +8,8 @@ fixed LOGIN, locks admission (SHARE) then lease (UPDATE) in the approved order, 
 the lease is exactly the one the caller loaded (id, admission, actor, client, generations, deployment,
 recovery generation, row_version, not deleted); the version advances by exactly one; activity and
 observation move only forward and activity never passes the observation; every limit is positive and can
-only SHRINK; a revoked lease stays revoked; a non-revoking transition requires a live admission; revocation
+only SHRINK; no timestamp may lie beyond the DB clock (5 s skew); the stored fingerprint is
+sha256(tenant:actor:lease:operation:caller fingerprint); a revoked lease stays revoked; a non-revoking transition requires a live admission; revocation
 carries a known terminal reason and a live lease carries none; the journal context is the tenant or a
 project and the outcome is allow/deny. A journal row for the same operation id is unique (replay safe).
 """
@@ -29,7 +30,7 @@ CREATE FUNCTION bam_auth.apply_lease_mutation_v1(
  p_operation_id text, p_fingerprint text, p_context_key text, p_outcome text, p_reason text,
  p_result_revision bigint, p_result_expires timestamptz, p_deny_until timestamptz)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid; adm sbam.customer_session_admissions%ROWTYPE; cur sbam.customer_session_leases%ROWTYPE;
+DECLARE t uuid; fp text; adm sbam.customer_session_admissions%ROWTYPE; cur sbam.customer_session_leases%ROWTYPE;
 BEGIN
  t := bam_auth.caller_tenant_v1();
  IF p_lease IS NULL OR p_admission IS NULL OR p_actor IS NULL OR p_operation_id IS NULL
@@ -54,12 +55,17 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT'; END IF;
  IF p_observed < cur.observed_at OR p_last_interactive < cur.last_interactive_at
   OR p_last_interactive > p_observed
+  OR p_observed > clock_timestamp() + interval '5 seconds'  -- never beyond the DB clock (idle timeout)
   OR p_idle > cur.idle_seconds OR p_absolute > cur.absolute_seconds
   OR p_token > cur.token_seconds OR p_step_up > cur.step_up_seconds
   OR (cur.revoked AND NOT p_revoked)
   OR (NOT p_revoked AND adm.revoked) THEN
   RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT';
  END IF;
+ -- the journal fingerprint is BOUND to the verified tenant/actor/lease/operation, never stored raw: a
+ -- COMMAND cannot plant a fingerprint that another actor's, lease's or operation's replay would trust
+ fp := encode(sha256(convert_to(t::text||':'||p_actor::text||':'||p_lease::text||':'||p_operation_id
+  ||':'||p_fingerprint,'UTF8')),'hex');
  UPDATE sbam.customer_session_leases SET last_interactive_at=p_last_interactive, observed_at=p_observed,
   idle_seconds=p_idle, absolute_seconds=p_absolute, token_seconds=p_token, step_up_seconds=p_step_up,
   revoked=p_revoked, terminal_reason=p_terminal, row_version=p_new_version, updated_at=p_observed
@@ -68,7 +74,7 @@ BEGIN
   result_outcome,result_reason,result_revision,result_expires_at,result_idle_seconds,
   result_absolute_seconds,result_token_seconds,result_step_up_seconds,deny_until,row_version,
   created_at,updated_at)
-  VALUES(gen_random_uuid(),t,p_actor,p_operation_id,p_fingerprint,p_context_key,p_outcome,p_reason,
+  VALUES(gen_random_uuid(),t,p_actor,p_operation_id,fp,p_context_key,p_outcome,p_reason,
    p_result_revision,p_result_expires,p_idle,p_absolute,p_token,p_step_up,p_deny_until,1,
    p_observed,p_observed);
 END $$;

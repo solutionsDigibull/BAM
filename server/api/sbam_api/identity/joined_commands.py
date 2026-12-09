@@ -15,6 +15,7 @@ from typing import TypeVar
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from sbam_api.identity.repositories.central_authority import bound_fingerprint
 from sbam_api.identity.repositories.customer_authority import CustomerAuthorityGuard
 from sbam_api.identity.repositories.session import GuardedSessionReader
 from sbam_api.identity.repositories.session_mutations import GuardedSessionMutations
@@ -230,7 +231,13 @@ class JoinedCustomerCommand:
                     raise ValueError("joined command journal unavailable")
                 self._now(request)
                 self._session.rollback()
-                if prior.fingerprint != fingerprint:
+                if prior.fingerprint != bound_fingerprint(
+                    request.context.tenant_id,
+                    request.context.actor_id,
+                    request.binding.lease_id,
+                    request.operation_id,
+                    fingerprint,
+                ):
                     return CommandReceipt(
                         Result(
                             request.operation_id, Outcome.CONFLICT, "operation_conflict", Commit.NO
