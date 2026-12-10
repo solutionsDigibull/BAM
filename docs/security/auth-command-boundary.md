@@ -320,4 +320,3 @@ connections): the privilege matrix is exactly as above (p01); COMMAND/READ canno
 (p02); default-off vs joined atomic put, replay, 428/412 (p03); a stranger or unassigned FDE never reaches
 or sees another user's thread (p04); first-save race loser is a precise 412 (p05); revocation-first (p06);
 command-first - the revoker WAITS in pg_locks and the private write commits first (p07).
-
