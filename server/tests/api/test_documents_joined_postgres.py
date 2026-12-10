@@ -9,9 +9,10 @@ Reuses the routing-ON `world` fixture (needs the owned qualification DSN, like t
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from pydantic import SecretStr
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.joined_command import run_joined
@@ -37,10 +38,14 @@ from test_workflows_joined_postgres import _enroll_fde, _fde_user, _new_fde
 SIGNING_KEY = "k" * 40
 
 
+def _app(world: World) -> FastAPI:
+    return cast(FastAPI, world.gated.app)
+
+
 @pytest.fixture
 def joined(world: World) -> Any:
     time.sleep(1.2)  # a previous test's logout-all advanced the authentication horizon
-    app = world.gated.app
+    app = _app(world)
     app.state.settings.storage_signing_key = SecretStr(SIGNING_KEY)
     app.state.joined_commands = _runtime(world)
     yield world
@@ -79,12 +84,13 @@ def _access(world: World, token: str, pid: str, doc: uuid.UUID, key: str | None)
 
 def _audit(world: World, action: str, correlation: str) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
-                (action, correlation),
-            ).fetchone()[0]
+        row = root.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
+            (action, correlation),
         )
+        result = row.fetchone()
+        assert result is not None and isinstance(result[0], int)
+        return result[0]
 
 
 def test_d01_default_off_then_joined_issue_audit_and_command_together(world: World) -> None:
@@ -93,7 +99,7 @@ def test_d01_default_off_then_joined_issue_audit_and_command_together(world: Wor
     pid = _project(world, "d01", assign=fde)
     doc = _doc(world, pid)
     token = _enroll_fde(world, fde, "d01f")
-    app = world.gated.app
+    app = _app(world)
     app.state.settings.storage_signing_key = SecretStr(SIGNING_KEY)
     app.state.joined_commands = None
     try:
