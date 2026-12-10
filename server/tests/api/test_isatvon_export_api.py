@@ -129,7 +129,9 @@ class Harness(WorkflowsHarness):
         q = {} if include_invalid is None else {"include_invalid": include_invalid}
         res = self.export(None, None, **q)
         assert res.status_code == 302, res.text
-        got = self.client.get(res.headers["location"])
+        got = self.client.get(
+            res.headers["location"], headers={"authorization": f"Bearer {self.fde()}"}
+        )
         assert got.status_code == 200
         return openpyxl.load_workbook(io.BytesIO(got.content))
 

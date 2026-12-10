@@ -8,10 +8,12 @@ Rocketreach in the masters sample), example.com addresses, no real client data, 
 ```python
 from fixtures import blob, copy_to_tmp, eicar_bytes, fixture_path
 
-path = fixture_path("documents", "text.pdf")                      # read-only input
-editable = copy_to_tmp("documents", "sample.csv", tmp_path=tmp_path)  # copy before changing anything
-eicar = eicar_bytes()                                             # built at runtime, never committed
-too_big = blob(15 * 1024 * 1024 + 1)                              # exact size, never committed
+path = fixture_path("documents", "text.pdf")  # read-only input
+editable = copy_to_tmp(
+    "documents", "sample.csv", tmp_path=tmp_path
+)  # copy before changing anything
+eicar = eicar_bytes()  # built at runtime, never committed
+too_big = blob(15 * 1024 * 1024 + 1)  # exact size, never committed
 ```
 
 - Fixtures are **read-only**. A test that mutates one copies it with `copy_to_tmp` first.

@@ -145,6 +145,8 @@ def download_url(
     workflow_id: uuid.UUID,
     version: str,
     secret: str | None,
+    *,
+    holder: str,
 ) -> str:
     frozen_version(session, ctx, workflow_id, version)
     for row in reversed(entity_history(session, ctx.tenant_id, ENTITY, str(workflow_id))):
@@ -159,6 +161,7 @@ def download_url(
             artifact.storage_key,
             ctx,
             URL_TTL,
+            holder=holder,
             filename=f"workflow-export-{version}.zip",
             content_type="application/zip",
         )

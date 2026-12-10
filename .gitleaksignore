@@ -1,0 +1,7 @@
+# Exact fingerprints of two historical FAKE test fixtures (commit 3148af5d): a 43-character hex string used
+# as a membership-invitation token in a client test and in the RBAC matrix. They are placeholders, not
+# credentials, and history is not rewritten; the current tree no longer contains them. Exactly these two
+# findings only: no path, rule or directory is ignored.
+3148af5dfd19c99fe3a766e879f5a2ef4e13cbdf:client/src/app/(auth)/accept-membership/accept-membership.test.tsx:generic-api-key:10
+3148af5dfd19c99fe3a766e879f5a2ef4e13cbdf:server/tests/security/rbac_matrix.yaml:generic-api-key:227
+e5c405a6add70cb724fec71a962900df1910ded6:server/tests/api/test_masters_joined_postgres.py:generic-api-key:429

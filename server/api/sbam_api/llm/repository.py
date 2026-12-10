@@ -2,7 +2,7 @@
 history."""
 
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -16,12 +16,15 @@ from sbam_api.core.ids import uuid7
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantContext, TenantScopedRepository
 from sbam_api.llm.models import (
+    SOURCE_PROJECT_DOCUMENTS,
     EmbeddingCacheEntry,
     LlmBudgetReservation,
     LlmCall,
     LlmCallStatus,
     LlmDerivative,
+    LlmDerivativeSource,
     LlmInflight,
+    LlmSourceEpoch,
 )
 
 
@@ -238,9 +241,25 @@ class LlmDerivativeRepository(TenantScopedRepository[LlmDerivative]):
             .execution_options(synchronize_session=False)
         )
 
-    def put(self, values: dict[str, Any], *, replace: bool = False) -> bool:
+    def put(
+        self,
+        values: dict[str, Any],
+        *,
+        replace: bool = False,
+        sources: Sequence[tuple[str, str]] | None = None,
+        epochs: Mapping[tuple[str, str], int] | None = None,
+    ) -> bool:
         """Store an answer. An entry that is deleted, or `replace`, is overwritten; otherwise the
-        first writer wins and this returns False."""
+        first writer wins and this returns False.
+
+        `values` must name the project (and, for a PRIVATE answer, the owner). `sources` are what
+        the answer was derived from (default: the project's documents as a whole). `epochs` are the
+        source epochs the writer read BEFORE it asked the model: if any source was deleted or
+        restored since, the answer is stale and is NOT stored (returns False)."""
+        project_id: uuid.UUID = values["project_id"]
+        declared = tuple(sources) if sources else ((SOURCE_PROJECT_DOCUMENTS, str(project_id)),)
+        if not self._fence_holds(project_id, declared, epochs):
+            return False
         key = values["cache_key"]
         existing = self.session.scalars(
             select(LlmDerivative).where(
@@ -254,15 +273,142 @@ class LlmDerivativeRepository(TenantScopedRepository[LlmDerivative]):
                 setattr(existing, name, value)
             existing.deleted_at = None
             self.session.flush()
+            self._record_sources(existing, declared)
             return True
         row = LlmDerivative(**{**values, "tenant_id": self.ctx.tenant_id})
         try:
             with self.session.begin_nested():
                 self.session.add(row)
                 self.session.flush()
+                self._record_sources(row, declared)
         except IntegrityError:
             return False
         return True
+
+    # --- lineage ----------------------------------------------------------------------------
+
+    def _lock(self, kind_ids: Sequence[tuple[str, str]], *, exclusive: bool) -> None:
+        """Serialize publication against deletion per source (PostgreSQL advisory transaction
+        locks, always taken in sorted order so two callers cannot deadlock). A no-op on SQLite."""
+        if self.session.get_bind().dialect.name != "postgresql":
+            return
+        function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+        for kind, source_id in sorted(set(kind_ids)):
+            self.session.execute(
+                text(f"SELECT {function}(hashtextextended(:k, 0))"),
+                {"k": f"{self.ctx.tenant_id}:{kind}:{source_id}"},
+            )
+
+    def epochs(self, sources: Sequence[tuple[str, str]]) -> dict[tuple[str, str], int]:
+        """Current epoch per source (0 = never retired); read BEFORE asking the model."""
+        wanted = set(sources)
+        if not wanted:
+            return {}
+        rows = self.session.execute(
+            select(
+                LlmSourceEpoch.source_kind, LlmSourceEpoch.source_id, LlmSourceEpoch.epoch
+            ).where(
+                LlmSourceEpoch.tenant_id == self.ctx.tenant_id,
+                LlmSourceEpoch.source_kind.in_({kind for kind, _ in wanted}),
+                LlmSourceEpoch.source_id.in_({source_id for _, source_id in wanted}),
+            )
+        )
+        found = {(kind, source_id): int(epoch) for kind, source_id, epoch in rows}
+        return {pair: found.get(pair, 0) for pair in wanted}
+
+    def _fence_holds(
+        self,
+        project_id: uuid.UUID,
+        declared: Sequence[tuple[str, str]],
+        epochs: Mapping[tuple[str, str], int] | None,
+    ) -> bool:
+        self._lock(declared, exclusive=False)  # held to commit: a deletion waits for this write
+        if epochs is None:
+            return True
+        current = self.epochs(declared)
+        return all(current.get(pair, 0) == epochs.get(pair, 0) for pair in declared)
+
+    def _record_sources(self, row: LlmDerivative, declared: Sequence[tuple[str, str]]) -> None:
+        self.session.execute(
+            delete(LlmDerivativeSource).where(
+                LlmDerivativeSource.tenant_id == self.ctx.tenant_id,
+                LlmDerivativeSource.derivative_id == row.id,
+            )
+        )
+        for kind, source_id in dict.fromkeys(declared):
+            self.session.add(
+                LlmDerivativeSource(
+                    tenant_id=self.ctx.tenant_id,
+                    project_id=row.project_id,
+                    derivative_id=row.id,
+                    source_kind=kind,
+                    source_id=source_id,
+                    row_version=1,
+                )
+            )
+        self.session.flush()
+
+    def retire_sources(self, project_id: uuid.UUID, kind: str, source_ids: Sequence[str]) -> int:
+        """A source was deleted or restored: move its epoch (so in-flight writers cannot publish)
+        and delete EXACTLY the answers derived from it. Returns how many answers went."""
+        ids = sorted(set(source_ids))
+        if not ids:
+            return 0
+        self._lock([(kind, i) for i in ids], exclusive=True)
+        insert = (
+            postgresql.insert
+            if self.session.get_bind().dialect.name == "postgresql"
+            else sqlite.insert
+        )
+        for source_id in ids:
+            self.session.execute(
+                insert(LlmSourceEpoch)
+                .values(
+                    id=uuid7(),
+                    tenant_id=self.ctx.tenant_id,
+                    project_id=project_id,
+                    source_kind=kind,
+                    source_id=source_id,
+                    epoch=1,
+                    row_version=1,
+                    created_by="sbam-api",
+                )
+                .on_conflict_do_update(
+                    index_elements=[
+                        LlmSourceEpoch.tenant_id,
+                        LlmSourceEpoch.source_kind,
+                        LlmSourceEpoch.source_id,
+                    ],
+                    set_={"epoch": LlmSourceEpoch.epoch + 1},
+                )
+            )
+        dependent = list(
+            self.session.scalars(
+                select(LlmDerivativeSource.derivative_id).where(
+                    LlmDerivativeSource.tenant_id == self.ctx.tenant_id,
+                    LlmDerivativeSource.project_id == project_id,
+                    LlmDerivativeSource.source_kind == kind,
+                    LlmDerivativeSource.source_id.in_(ids),
+                )
+            )
+        )
+        if not dependent:
+            return 0
+        # lineage rows explicitly (not only by ON DELETE CASCADE: SQLite does not enforce it)
+        self.session.execute(
+            delete(LlmDerivativeSource)
+            .where(
+                LlmDerivativeSource.tenant_id == self.ctx.tenant_id,
+                LlmDerivativeSource.derivative_id.in_(dependent),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        result = self.session.execute(
+            delete(LlmDerivative)
+            .where(LlmDerivative.tenant_id == self.ctx.tenant_id, LlmDerivative.id.in_(dependent))
+            .execution_options(synchronize_session=False)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
 
 
 class LlmInflightRepository(TenantScopedRepository[LlmInflight]):

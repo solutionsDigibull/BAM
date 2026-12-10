@@ -15,6 +15,14 @@ describe("revokeApiSession (A-32)", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("with everywhere set it calls the account-wide endpoint instead", async () => {
+    const post = vi.fn(ok);
+    expect(await revokeApiSession("tok", "http://api:8000", post, true)).toBe(true);
+    expect((post.mock.calls[0] as unknown as [string])[0]).toBe(
+      "http://api:8000/api/v1/auth/logout-all",
+    );
+  });
+
   it("does nothing without an access token", async () => {
     const post = vi.fn(ok);
     expect(await revokeApiSession(undefined, "http://api:8000", post)).toBe(false);

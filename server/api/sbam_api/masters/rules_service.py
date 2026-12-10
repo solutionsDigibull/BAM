@@ -32,13 +32,12 @@ from sbam_contracts.rules_workspace import (
     rule_family,
     rule_lifecycle,
 )
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conflict import conflict_scope
 from sbam_api.core.conventions import ApiError, etag, not_found
-from sbam_api.db.repository import StaleRowVersion
 from sbam_api.masters.models import MasterEntry, MasterEntryVersion
 from sbam_api.masters.repository import MasterEntryRepository
 from sbam_api.masters.service import _active_project, _correlation, version_conflict
@@ -82,11 +81,12 @@ def _append(
     action: str,
     before: RuleLifecycle,
     note: str = "",
+    in_command: bool = False,
 ) -> tuple[MasterEntry, MasterEntryVersion]:
-    """Write `payload` as version n+1, take its status, audit `action`."""
+    """Write `payload` as version n+1, take its status, audit `action`. NO commit."""
     number = entry.current_version + 1
     status = status_of(payload) or MasterStatus.PROPOSED
-    try:
+    with conflict_scope(session, in_command, version_conflict):  # lost the race on (entry, n+1)
         version = repo.add_version(
             MasterEntryVersion(
                 entry_id=entry.id,
@@ -117,10 +117,6 @@ def _append(
             },
             correlation_id=_correlation(),
         )
-        session.commit()
-    except (IntegrityError, StaleRowVersion):  # lost the race on (entry, version n+1)
-        session.rollback()
-        raise version_conflict() from None
     return entry, version
 
 
@@ -128,6 +124,19 @@ def approve(
     session: Session, user: CurrentUser, entry_id: uuid.UUID, if_match: str | None
 ) -> tuple[MasterEntry, MasterEntryVersion]:
     """Draft -> Active."""
+    out = apply_approve(session, user, entry_id, if_match)
+    session.commit()
+    return out
+
+
+def apply_approve(
+    session: Session,
+    user: CurrentUser,
+    entry_id: uuid.UUID,
+    if_match: str | None,
+    in_command: bool = False,
+) -> tuple[MasterEntry, MasterEntryVersion]:
+    """Draft -> Active, NO commit."""
     repo = MasterEntryRepository(session, user.context())
     entry, _, rule = _rule_for_update(repo, entry_id, if_match)
     now = rule_lifecycle(MasterStatus(entry.status))
@@ -140,13 +149,29 @@ def approve(
             "retired_reason": "",
         }
     )
-    return _append(session, user, repo, entry, approved, "RULE_APPROVED", now)
+    return _append(
+        session, user, repo, entry, approved, "RULE_APPROVED", now, in_command=in_command
+    )
 
 
 def reject(
     session: Session, user: CurrentUser, entry_id: uuid.UUID, reason: str, if_match: str | None
 ) -> tuple[MasterEntry, MasterEntryVersion]:
     """Draft or Active -> Retired, with the reason kept on the rule."""
+    out = apply_reject(session, user, entry_id, reason, if_match)
+    session.commit()
+    return out
+
+
+def apply_reject(
+    session: Session,
+    user: CurrentUser,
+    entry_id: uuid.UUID,
+    reason: str,
+    if_match: str | None,
+    in_command: bool = False,
+) -> tuple[MasterEntry, MasterEntryVersion]:
+    """Draft or Active -> Retired with the reason kept on the rule, NO commit."""
     repo = MasterEntryRepository(session, user.context())
     entry, _, rule = _rule_for_update(repo, entry_id, if_match)
     now = rule_lifecycle(MasterStatus(entry.status))
@@ -159,7 +184,17 @@ def reject(
             "retired_reason": reason.strip(),
         }
     )
-    return _append(session, user, repo, entry, rejected, "RULE_REJECTED", now, reason.strip())
+    return _append(
+        session,
+        user,
+        repo,
+        entry,
+        rejected,
+        "RULE_REJECTED",
+        now,
+        reason.strip(),
+        in_command=in_command,
+    )
 
 
 def history(session: Session, user: CurrentUser, entry_id: uuid.UUID) -> RuleHistory:

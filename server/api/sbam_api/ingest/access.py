@@ -30,7 +30,7 @@ from sbam_api.ingest.models import Document, DocumentVersion
 from sbam_api.ingest.repository import DocumentRepository, DocumentVersionRepository
 from sbam_api.ingest.rules import is_downloadable
 from sbam_api.storage.base import StorageUnavailable
-from sbam_api.storage.signing import MIN_KEY_LENGTH
+from sbam_api.storage.signing import MIN_KEY_LENGTH, link_holder
 
 log = logging.getLogger("sbam_api.ingest")
 
@@ -52,8 +52,9 @@ def sign(
     project_id: uuid.UUID,
     document_id: uuid.UUID,
     expires: int,
+    holder: str,
 ) -> str:
-    message = f"{tenant_id}\n{project_id}\n{document_id}\n{expires}".encode()
+    message = f"{tenant_id}\n{project_id}\n{document_id}\n{expires}\n{holder}".encode()
     return hmac.new(_key(secret), message, hashlib.sha256).hexdigest()
 
 
@@ -64,10 +65,11 @@ def verify(
     document_id: uuid.UUID,
     expires: int,
     signature: str,
+    holder: str,
     now: float | None = None,
 ) -> None:
-    """403 for an expired, tampered or foreign link; the same answer for all three."""
-    expected = sign(secret, tenant_id, project_id, document_id, expires)
+    """403 for an expired, tampered, foreign or wrong-holder link; the same answer for all."""
+    expected = sign(secret, tenant_id, project_id, document_id, expires, holder)
     current = time.time() if now is None else now
     if expires < current or not hmac.compare_digest(expected, signature):
         raise ApiError(403, ErrorCode.FORBIDDEN, _LINK_ERROR)
@@ -121,8 +123,22 @@ def issue_access(
     secret: str | None,
     now: float | None = None,
 ) -> DocumentAccess:
-    """A short-lived link for one released document, audited (who, which document, never the
-    content)."""
+    """A short-lived link for one released document, audited, then commit (the direct path)."""
+    out = apply_issue_access(session, user, project_id, document_id, secret, now)
+    session.commit()
+    return out
+
+
+def apply_issue_access(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    secret: str | None,
+    now: float | None = None,
+) -> DocumentAccess:
+    """A short-lived link for one released document and its audit row, NO commit (who, which
+    document, never the content)."""
     ctx = user.context(project_id)
     document, version = released_document(session, ctx, document_id)
     issued = int(time.time() if now is None else now)
@@ -131,7 +147,14 @@ def issue_access(
         "t": str(ctx.tenant_id),
         "p": str(project_id),
         "exp": expires,
-        "sig": sign(secret, ctx.tenant_id, project_id, document.id, expires),
+        "sig": sign(
+            secret,
+            ctx.tenant_id,
+            project_id,
+            document.id,
+            expires,
+            link_holder(user.user_id, user.session_id),
+        ),
     }
     record(
         session,
@@ -143,7 +166,7 @@ def issue_access(
         after={"project_id": str(project_id), "title": document.title, "expires_at": expires},
         correlation_id=correlation_id_var.get() or "unknown",
     )
-    session.commit()
+    session.flush()
     return DocumentAccess(
         url=f"{API_BASE}/document-access/{document.id}?{urlencode(query)}",
         expires_at=datetime.fromtimestamp(expires, UTC),

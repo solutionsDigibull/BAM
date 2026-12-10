@@ -5,14 +5,17 @@ import { endSession, guardPoll, resetSessionEnded, sessionHasEnded } from "./ses
 const assign = vi.fn();
 
 const at = (pathname: string, search = "") =>
-  vi.stubGlobal("location", { origin: "http://localhost:3000", pathname, search, assign });
+  vi.stubGlobal("location", { origin: "http://localhost:3000", pathname, search, replace: assign });
 
 beforeEach(() => {
   resetSessionEnded();
   assign.mockClear();
   at("/projects/p1/documents", "?tab=2");
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.documentElement.style.visibility = "";
+});
 
 const query = (error: unknown) => ({ state: { error } });
 
@@ -24,7 +27,7 @@ describe("polling after the session ended (#796)", () => {
     expect(poll(query({ statusCode: 401 }))).toBe(false);
     expect(assign).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith(
-      "/login-fde?callbackUrl=%2Fprojects%2Fp1%2Fdocuments%3Ftab%3D2",
+      "/login?callbackUrl=%2Fprojects%2Fp1%2Fdocuments%3Ftab%3D2",
     );
     expect(sessionHasEnded()).toBe(true);
   });
@@ -45,11 +48,11 @@ describe("polling after the session ended (#796)", () => {
   it("the admin portal goes to its own login", () => {
     at("/admin/projects");
     endSession();
-    expect(assign).toHaveBeenCalledWith("/login-admin?callbackUrl=%2Fadmin%2Fprojects");
+    expect(assign).toHaveBeenCalledWith("/login?workspace=admin&callbackUrl=%2Fadmin%2Fprojects");
   });
 
   it("on a login page nothing happens, so there is no redirect loop", () => {
-    at("/login-fde");
+    at("/login");
     expect(guardPoll(() => 1)(query({ statusCode: 401 }))).toBe(false);
     expect(assign).not.toHaveBeenCalled();
   });

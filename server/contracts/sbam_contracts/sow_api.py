@@ -246,6 +246,14 @@ class SowNewVersionRequest(_Dto):
     reason: Annotated[str, Field(min_length=1, max_length=MAX_REASON_CHARS)]
 
 
+class SowRevertRequest(_Dto):
+    """`POST P/sow/revert`: drop the open draft and go back to the approved version. The draft
+    becomes SUPERSEDED (it stays in the history), the project returns to WORKFLOW_CREATED and the
+    current version is the approved one again. The answer is the approved `SowVersionSummary`."""
+
+    reason: Annotated[str, Field(min_length=1, max_length=MAX_REASON_CHARS)] | None = None
+
+
 class SowImpactMacroSkill(_Dto):
     """A Macro Skill of the current Workflow whose SOW sections changed."""
 
@@ -308,5 +316,6 @@ def schemas() -> dict[str, dict[str, Any]]:
         "approval": contract_schema(SowApproval, "sow/approval"),
         "citation_detail": contract_schema(SowCitationDetail, "sow/citation_detail"),
         "new_version_request": contract_schema(SowNewVersionRequest, "sow/new_version_request"),
+        "revert_request": contract_schema(SowRevertRequest, "sow/revert_request"),
         "impact": contract_schema(SowImpact, "sow/impact"),
     }

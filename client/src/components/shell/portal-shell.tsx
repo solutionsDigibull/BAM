@@ -34,12 +34,14 @@ import {
   type ReactNode,
 } from "react";
 
-import { signOut, switchPortal } from "@/app/(auth)/actions";
+import { signOut, signOutEverywhere, switchPortal } from "@/app/(auth)/actions";
 import { NotificationCenter } from "@/components/ui-kit";
 
 import { setAdminTheme, useAdminTheme } from "./admin-theme";
 import logoDark from "./assets/bullm-logo-dark.png";
 import logoLight from "./assets/bullm-logo-light.png";
+import { clearTenantScopedBrowserState } from "@/lib/tenant-workspace";
+
 import { ModeToggle } from "./mode-toggle";
 import { NavSlot, type NavSlotValue } from "./nav-slot";
 import { activeHref, adminMode, MASTERS_NAV, type NavItem } from "./nav";
@@ -454,6 +456,7 @@ function AccountMenu({
   other: { portal: string; label: string } | null;
 }) {
   const [open, setOpen] = useState(false);
+  const [canSwitch, setCanSwitch] = useState(false); // several eligible tenant workspaces
   const trigger = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const initial = (user?.trim()[0] ?? "U").toUpperCase();
@@ -470,6 +473,13 @@ function AccountMenu({
     };
     document.addEventListener("mousedown", onDown);
     box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    // Only offered when BAM's membership rows say this account has more than one workspace.
+    void fetch("/api/workspace", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((l: { workspaces?: unknown[] } | null) =>
+        setCanSwitch((l?.workspaces?.length ?? 0) > 1),
+      )
+      .catch(() => setCanSwitch(false));
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
@@ -503,9 +513,25 @@ function AccountMenu({
               </button>
             </form>
           )}
-          <form action={signOut}>
+          {canSwitch && (
+            <a role="menuitem" className="portal-menu-item" href="/workspace?switch=1">
+              Switch workspace
+            </a>
+          )}
+          <form
+            action={signOut}
+            onSubmit={() => clearTenantScopedBrowserState(window.localStorage)}
+          >
             <button type="submit" role="menuitem" className="portal-menu-item">
               Sign out
+            </button>
+          </form>
+          <form
+            action={signOutEverywhere}
+            onSubmit={() => clearTenantScopedBrowserState(window.localStorage)}
+          >
+            <button type="submit" role="menuitem" className="portal-menu-item">
+              Sign out everywhere
             </button>
           </form>
         </div>

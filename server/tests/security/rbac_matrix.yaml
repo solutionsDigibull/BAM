@@ -68,6 +68,37 @@ routes:
       fde_a_unassigned: "200"
       fde_b: "200"
 
+  # Tenant workspace selection (one account, several tenants). The RBAC world has no workspace context
+  # key, so the feature is NOT configured on this server: every ordinary account gets 404 (the same
+  # answer as no such route; BAM never offers a selection it cannot sign). The tenant-less platform
+  # channel (super-admin) never selects a customer workspace: 403 whatever the configuration.
+  # The configured behaviour (list, select, stale, step-up, no escalation) is in
+  # tests/api/test_workspace_selection.py and the real-browser journeys.
+  list_workspaces_api_v1_workspaces_get:
+    request: {method: GET, path: /api/v1/workspaces}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "403 WRONG_PORTAL"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
+
+  select_workspace_api_v1_workspaces_select_post:
+    request:
+      method: POST
+      path: /api/v1/workspaces/select
+      json: {tenant_id: "00000000-0000-4000-8000-000000000001"}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "403 WRONG_PORTAL"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
+
   # A signed-in user ends their own session (A-32): 204 for every role, the tenant-less super-admin
   # included. The route takes no id, so there is no foreign session to name, and no token is refused.
   logout_api_v1_auth_logout_post:
@@ -80,6 +111,46 @@ routes:
       fde_a_assigned: "204"
       fde_a_unassigned: "204"
       fde_b: "204"
+
+  # M6: sign out everywhere (every lease revoked), and the server's session state / explicit
+  # "stay signed in". Any signed-in account; no foreign session can be named.
+  logout_all_api_v1_auth_logout_all_post:
+    request: {method: POST, path: /api/v1/auth/logout-all}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "204"
+      admin_a: "204"
+      admin_b: "204"
+      fde_a_assigned: "204"
+      fde_a_unassigned: "204"
+      fde_b: "204"
+
+  # The BFF can bootstrap only the lease belonging to the caller's current session.
+  app_lease_api_v1_auth_app_lease_post:
+    request: {method: POST, path: /api/v1/auth/app-lease}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "404 NOT_FOUND"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
+
+  session_state_api_v1_auth_session_get:
+    request: {method: GET, path: /api/v1/auth/session}
+    expect: &session_info_own
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "200"
+      admin_a: "200"
+      admin_b: "200"
+      fde_a_assigned: "200"
+      fde_a_unassigned: "200"
+      fde_b: "200"
+
+  session_continue_api_v1_auth_session_continue_post:
+    request: {method: POST, path: /api/v1/auth/session/continue}
+    expect: *session_info_own
 
   list_users_api_v1_admin_users_get:
     request: {method: GET, path: /api/v1/admin/users}
@@ -146,6 +217,34 @@ routes:
       <<: *tenant_admin_list
       admin_a: "201"
       admin_b: "201"
+
+  # An admin invites an address to join THIS tenant as an EXISTING account (same roles as an invite).
+  invite_existing_account_api_v1_admin_memberships_invitations_post:
+    request:
+      method: POST
+      path: /api/v1/admin/memberships/invitations
+      json: {email: existing.person@gamma-corp.test, roles: [sbam-fde]}
+    expect:
+      <<: *tenant_admin_list
+      admin_a: "201"
+      admin_b: "201"
+
+  # The signed-in ACCOUNT accepts. Any customer account may call it; without a valid, unconsumed
+  # token for ITS OWN verified address the answer is the single 404 for everyone (no tenant is
+  # selected yet, so a tenant admin is no different from anyone else). The platform channel is 403.
+  accept_membership_api_v1_memberships_accept_post:
+    request:
+      method: POST
+      path: /api/v1/memberships/accept
+      json: {token: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "403 WRONG_PORTAL"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
 
   get_invitation_api_v1_admin_invitations__invitation_id__get:
     request:
@@ -689,15 +788,22 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "200"
 
-  # #895: the link is the credential (it binds tenant, project, document and expiry), not the
-  # bearer token, so the answer must not depend on who is logged in. test_895 covers tampering.
+  # #895 + A-04: the link binds tenant, project, document, expiry AND the issuing account/session
+  # (the seeded link was issued to fde_a_assigned). A copied URL needs the holder's session.
   document_content_api_v1_document_access__document_id__get:
     request:
       method: GET
       path: /api/v1/document-access/{document_id}
       params: {document_id: "@doc_a"}
       query: {t: "@doclink_t", p: "@doclink_p", exp: "@doclink_exp", sig: "@doclink_sig"}
-    expect: *open
+    expect: &holder_bound_link
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "403 FORBIDDEN"
+      admin_a: "403 FORBIDDEN"
+      admin_b: "403 FORBIDDEN"
+      fde_a_assigned: "200"
+      fde_a_unassigned: "403 FORBIDDEN"
+      fde_b: "403 FORBIDDEN"
 
   # #802: re-score every parsed document against the goal.
   rescore_relevance_api_v1_projects__project_id__documents_relevance_rescore_post:
@@ -1740,15 +1846,15 @@ routes:
       fde_a_unassigned: "404 NOT_FOUND"
       fde_b: "404 NOT_FOUND"
 
-  # The signed URL is the credential (it binds tenant and key), not the bearer token, so the
-  # answer must not depend on who is logged in. test_idor.py covers tampered signatures.
+  # A-04: the signed URL binds tenant, key and the issuing account/session; it is no longer a
+  # bearer credential. test_idor.py covers tampered signatures.
   download_api_v1_files__key__get:
     request:
       method: GET
       path: /api/v1/files/{key}
       params: {key: "@file_key"}
       query: {exp: "@file_exp", sig: "@file_sig"}
-    expect: *open
+    expect: *holder_bound_link
 
   # ---- notifications: the signed-in user's own in-app notifications -----------------------
 

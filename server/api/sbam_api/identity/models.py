@@ -4,7 +4,20 @@ import uuid
 from datetime import datetime
 
 from sbam_contracts.identity import TenantStatus, UserStatus
-from sqlalchemy import JSON, DateTime, Index, Integer, String, UniqueConstraint, Uuid, func
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,9 +56,15 @@ class User(TenantOwned, Base):
     An invited user's row exists before their first login (status INVITED)."""
 
     __tablename__ = "users"
-    __table_args__ = (status_check(UserStatus), UniqueConstraint("tenant_id", "id"))
+    __table_args__ = (
+        status_check(UserStatus),
+        UniqueConstraint("tenant_id", "id"),  # also the exact-scope key for tenant lineage
+        # An account (Keycloak subject) has at most one membership row per tenant (0097).
+        UniqueConstraint("tenant_id", "keycloak_sub", name="uq_users_tenant_keycloak_sub"),
+        Index("ix_users_keycloak_sub", "keycloak_sub"),
+    )
 
-    keycloak_sub: Mapped[str] = mapped_column(String(64), unique=True)
+    keycloak_sub: Mapped[str] = mapped_column(String(64))
     email: Mapped[str | None] = mapped_column(String(254))
     display_name: Mapped[str | None] = mapped_column(String(255))
     portal_roles: Mapped[list[str]] = mapped_column(
@@ -61,6 +80,10 @@ class User(TenantOwned, Base):
     idp_synced_roles: Mapped[list[str] | None] = mapped_column(
         ARRAY(String(40)).with_variant(JSON(), "sqlite")
     )
+    # Server-authoritative "logout everywhere" horizon (M6): no session whose authentication is
+    # older than this may be enrolled or continue. Set by logout-all, password/MFA reset,
+    # deactivation and role changes.
+    sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 Index(
@@ -85,7 +108,60 @@ class RevokedSession(Base):
 
 
 # Model discovery imports identity.models; keep the separate persistence slice discoverable.
+# Additive retained security schema; no session enforcement/routes enabled by discovery.
+from sbam_api.identity import central_models as central_models  # noqa: E402
+from sbam_api.identity import session_models as session_models  # noqa: E402
 from sbam_api.identity.approval_models import AccountApproval as AccountApproval  # noqa: E402
 from sbam_api.identity.provisioning_models import (  # noqa: E402
     ProvisioningOperation as ProvisioningOperation,
 )
+
+
+class OperatorGrant(Base):
+    """A platform operator (super-admin, no tenant) is authorised by this audited, revocable
+    grant on its principal; a realm role in a token alone is never enough (ADR 0049)."""
+
+    __tablename__ = "operator_grants"
+    __table_args__ = (
+        CheckConstraint("state IN ('ACTIVE','REVOKED')", name="ck_operator_grants_state"),
+        CheckConstraint(
+            "(state='REVOKED') = (revoked_at IS NOT NULL)", name="ck_operator_grants_revoked"
+        ),
+    )
+
+    principal_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("global_principals.principal_id", ondelete="RESTRICT"), primary_key=True
+    )
+    state: Mapped[str] = mapped_column(String(16))
+    granted_by: Mapped[str] = mapped_column(String(100))
+    audit_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("audit_log.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    row_version: Mapped[int] = mapped_column(Integer)
+
+
+class OperatorSession(Base):
+    """Idle/absolute state and captured epochs of an operator IdP session (platform data)."""
+
+    __tablename__ = "operator_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "(revoked AND terminal_reason IS NOT NULL) "
+            "OR (NOT revoked AND terminal_reason IS NULL)",
+            name="ck_operator_sessions_terminal",
+        ),
+    )
+
+    family_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("global_session_families.family_id", ondelete="RESTRICT"), primary_key=True
+    )
+    principal_epoch: Mapped[int] = mapped_column(BigInteger)
+    family_generation: Mapped[int] = mapped_column(BigInteger)
+    initial_auth_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_interactive_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked: Mapped[bool] = mapped_column(Boolean)
+    terminal_reason: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

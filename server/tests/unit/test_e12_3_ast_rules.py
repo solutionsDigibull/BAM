@@ -426,8 +426,7 @@ def test_e12_3_attack_mutual_recursion_is_a_loop(
     template: LoadedTemplate, good: dict[str, bytes]
 ) -> None:
     helper = (
-        "def _a(n: int) -> int:\n    return _b(n)\n\n\n"
-        "def _b(n: int) -> int:\n    return _a(n)\n"
+        "def _a(n: int) -> int:\n    return _b(n)\n\n\ndef _b(n: int) -> int:\n    return _a(n)\n"
     )
     results = rules(template, in_helpers(good, helper))
     assert "RECURSION" in codes(results, GateName.AST_NO_MANUAL_LOOP)

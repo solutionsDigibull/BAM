@@ -18,7 +18,7 @@ from sqlalchemy import JSON, CheckConstraint, Integer, String, Text, UniqueConst
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, ProjectOwned, status_check
+from sbam_api.db.base import Base, ProjectOwned, scope_key, scoped_fk, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -36,6 +36,10 @@ class CodeAttempt(ProjectOwned, Base):
         status_check(CodeAttemptStatus),
         CheckConstraint("attempt >= 0 AND attempt <= 2", name="attempt_range"),
         UniqueConstraint("tenant_id", "sub_skill_id", "build_no", "cycle", "attempt"),
+        scope_key(),
+        scoped_fk("code_attempts", "workflow_id", "workflows"),
+        scoped_fk("code_attempts", "sub_skill_id", "sub_skills"),
+        scoped_fk("code_attempts", "manifest_id", "workflow_manifests"),
     )
 
     workflow_id: Mapped[uuid.UUID] = mapped_column(Uuid)

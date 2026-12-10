@@ -27,11 +27,14 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
-    from sbam_api.db.tenant_guc import platform_scope
+    from uuid import UUID
+
+    from sbam_api.db.platform_jobs import run_per_tenant
     from sbam_api.ingest.derived_sweep import SweepResult, sweep_derived_files
     from sbam_api.storage.base import ListableStorage
     from sbam_api.storage.factory import make_backend
     from sbam_contracts.runs import TaskQueue
+    from sqlalchemy.orm import Session
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
@@ -72,8 +75,24 @@ def _backend() -> ListableStorage:
 def sweep_derived(as_of: datetime) -> SweepResult:
     """`as_of` is the workflow clock, so a retry judges the same moment."""
     correlation = f"derived-sweep-{activity.info().workflow_run_id}"
-    with mirror.sessions()() as session, platform_scope(session, "derived file sweep"):
-        return sweep_derived_files(session, _backend(), as_of, correlation)
+    backend = _backend()
+
+    def work(tenant: UUID | None, session: Session) -> SweepResult:
+        return sweep_derived_files(session, backend, as_of, correlation, tenant)
+
+    return run_per_tenant(
+        mirror.sessions(),
+        "derived file sweep",
+        work,
+        lambda a, b: SweepResult(
+            scopes=a.scopes + b.scopes,
+            listed=a.listed + b.listed,
+            deleted=a.deleted + b.deleted,
+            young=a.young + b.young,
+            failed=a.failed + b.failed,
+        ),
+        SweepResult(),
+    )
 
 
 @workflow_for(TaskQueue.INGEST)

@@ -9,8 +9,8 @@ import pytest
 from identity_persistence import ACTOR, NOW, TENANT, approval, operation
 from sbam_api.core.conventions import ApiError
 from sbam_api.db.base import Base
+from sbam_api.db.operator_scope import operator_scope as platform_scope
 from sbam_api.db.repository import TenantContext
-from sbam_api.db.tenant_guc import platform_scope
 from sbam_api.identity.approval_models import AccountApproval
 from sbam_api.identity.approval_repository import ApprovalRepository, InternalOperatorContext
 from sbam_api.identity.provisioning_models import ProvisioningOperation

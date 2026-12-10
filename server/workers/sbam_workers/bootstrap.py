@@ -32,6 +32,7 @@ from temporalio.worker import Worker
 from sbam_workers import mirror, registry, telemetry
 from sbam_workers.queues import QueueError, parse_queues
 from sbam_workers.settings import WorkerSettings
+from sbam_workers.tenant_scope import TenantScopeInterceptor
 
 log = logging.getLogger("sbam_workers.bootstrap")
 
@@ -74,6 +75,7 @@ def build_workers(
                 activities=activities,
                 activity_executor=executor,  # sync activities (DB) run on threads
                 graceful_shutdown_timeout=DRAIN,
+                interceptors=[TenantScopeInterceptor()],
             )
         )
     return workers

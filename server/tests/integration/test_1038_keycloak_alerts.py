@@ -51,7 +51,8 @@ def exporting(monkeypatch: pytest.MonkeyPatch) -> Iterator[MeterProvider]:
 
 
 def test_1038_t06_a_refused_redirect_uri_fires_the_alert(
-    kc: Keycloak, exporting: MeterProvider  # noqa: F811
+    kc: Keycloak,  # noqa: F811 - imported fixture is registered from sibling test module
+    exporting: MeterProvider,
 ) -> None:
     secret = secrets.token_hex(16)
     grant(kc, secret, ROLES)

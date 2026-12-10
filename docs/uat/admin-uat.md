@@ -17,7 +17,7 @@ API paths are under `/api/v1`; the workbench screen is the same action. Cross-te
 | # | Step | Expected result |
 |---|---|---|
 | A01 | Sign in to the Admin portal as `sbam-admin`. `GET /me`. | 200; roles include `sbam-admin`; the Admin navigation shows tenants, projects, masters, users, audit |
-| A02 | Create a tenant: `POST /admin/tenants`. List it: `GET /admin/tenants`. | 201 then listed; an audit row exists (`GET /admin/audit`) |
+| A02 | Create a tenant with the operator tool: `python -m sbam_api.identity.tenant_cli create`. List it: `... tenant_cli list`. | `created <id>`, then listed; a `TENANT_CREATED` audit row exists (`GET /admin/audit`) |
 | A03 | Edit the tenant (`PATCH /admin/tenants/{tenant_id}`), for example its display name. | 200; the change shows in the list and in the audit |
 | A04 | Invite two users to the tenant: `POST /admin/users/invite` with roles `sbam-fde` (one) and `sbam-admin` (one). `GET /admin/users`. | Both listed; the invite for a role other than `sbam-admin` or `sbam-fde` is refused with a validation error |
 | A05 | Change a user's roles or deactivate one: `PATCH /admin/users/{user_id}`. | 200; a deactivated user cannot sign in; the audit shows who did it |

@@ -6,9 +6,10 @@ SBAM behaves. A tenant that never saved gets `DEFAULT_SYSTEM_SETTINGS`, the wire
 `updated` is set by the server (dd-mm-yyyy) on rows that are new or changed.
 """
 
+import re
 from typing import Annotated, Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from sbam_contracts._jsonschema import contract_schema
 
@@ -31,6 +32,27 @@ Cell = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 RowId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 
 
+# "Session timeout" is the one setting whose value has a fixed shape (DIG-42): a whole number of
+# minutes or hours, from 1 minute to 24 hours. Other settings stay free text.
+SESSION_TIMEOUT_SETTING: Final = "session timeout"
+SESSION_TIMEOUT_MESSAGE: Final = (
+    'Session timeout must be a whole number of minutes or hours, for example "30 min" or "2 h" '
+    "(1 minute to 24 hours)"
+)
+_DURATION = re.compile(
+    r"^(\d{1,4})\s*(min|mins|minute|minutes|h|hr|hrs|hour|hours)$", re.IGNORECASE
+)
+
+
+def session_timeout_minutes(value: str) -> int | None:
+    """The minutes in a valid session-timeout value, else None."""
+    m = _DURATION.match(value.strip())
+    if m is None:
+        return None
+    n = int(m.group(1)) * (1 if m.group(2).lower().startswith("m") else 60)
+    return n if 1 <= n <= 24 * 60 else None
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -46,6 +68,15 @@ class SettingRow(_Strict):
     owner: Cell = ""
     updated: Cell = ""  # set by the server on save; what the client sends is ignored
     status: Cell = ""
+
+    @model_validator(mode="after")
+    def _typed_values(self) -> "SettingRow":
+        if (
+            self.setting.casefold() == SESSION_TIMEOUT_SETTING
+            and session_timeout_minutes(self.value) is None
+        ):
+            raise ValueError(SESSION_TIMEOUT_MESSAGE)
+        return self
 
 
 class SystemSettings(_Strict):

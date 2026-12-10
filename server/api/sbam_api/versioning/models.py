@@ -22,7 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 import sbam_api.manifests.models  # noqa: F401 - workflow_manifests, a foreign-key target
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scoped_fk
 from sbam_api.manifests.models import _sqlite_frozen_guard
 
 
@@ -31,6 +31,9 @@ class WorkflowVersionRow(ProjectOwned, Base):
     __table_args__ = (
         UniqueConstraint("workflow_id", "version"),
         CheckConstraint("is_frozen", name="always_frozen"),
+        scoped_fk("workflow_versions", "workflow_manifest_id", "workflow_manifests"),
+        scoped_fk("workflow_versions", "workflow_id", "workflows"),
+        scoped_fk("workflow_versions", "sow_version_id", "sow_versions"),
     )
 
     workflow_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.workflows.id"), index=True)

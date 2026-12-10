@@ -29,6 +29,7 @@ from sqlalchemy import (
     Connection,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -42,7 +43,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.core.ids import uuid7
-from sbam_api.db.base import SCHEMA, Base, TenantOwned, status_check, utcnow
+from sbam_api.db.base import SCHEMA, Base, TenantOwned, scope_key, scoped_fk, status_check, utcnow
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -53,6 +54,13 @@ class MasterEntry(TenantOwned, Base):
         status_check(MasterStatus),
         status_check(MasterType, "master_type"),
         status_check(SourceKind, "source_kind"),
+        scope_key(project=False),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            name="fk_master_entries_tenant_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     project_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -93,7 +101,16 @@ Index(
 
 class MasterEntryVersion(Base):
     __tablename__ = "master_entry_versions"
-    __table_args__ = (UniqueConstraint("entry_id", "version"),)
+    __table_args__ = (
+        UniqueConstraint("entry_id", "version"),
+        ForeignKeyConstraint(
+            ["tenant_id"],
+            ["tenants.id"],
+            name="fk_master_entry_versions_tenant_id_tenants",
+            ondelete="RESTRICT",
+        ),
+        scoped_fk("master_entry_versions", "entry_id", "master_entries", project=False),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
@@ -108,6 +125,21 @@ class MasterEntryVersion(Base):
 
 class MasterSnapshot(Base):
     __tablename__ = "master_snapshots"
+    __table_args__ = (
+        scope_key(),
+        ForeignKeyConstraint(
+            ["tenant_id"],
+            ["tenants.id"],
+            name="fk_master_snapshots_tenant_id_tenants",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            name="fk_master_snapshots_tenant_project",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
@@ -138,6 +170,13 @@ class MasterDocument(TenantOwned, Base):
         status_check(RouteSource, "route_source"),
         status_check(ScanStatus, "scan_status"),  # NULL (not scanned yet) passes a CHECK
         status_check(ParseStatus, "parse_status"),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            name="fk_master_documents_tenant_project",
+            ondelete="RESTRICT",
+        ),
+        scoped_fk("master_documents", "master_entry_id", "master_entries", project=False),
     )
 
     project_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -209,7 +248,15 @@ class RuleSettingRow(TenantOwned, Base):
     """
 
     __tablename__ = "rule_settings"
-    __table_args__ = (status_check(RuleSettingKey, "key"),)
+    __table_args__ = (
+        status_check(RuleSettingKey, "key"),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            name="fk_rule_settings_tenant_project",
+            ondelete="RESTRICT",
+        ),
+    )
 
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey(f"{SCHEMA}.projects.id"), index=True

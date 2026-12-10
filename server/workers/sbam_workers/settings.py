@@ -18,6 +18,15 @@ class WorkerSettings(BaseSettings):
     temporal_namespace: str = Field(default="sbam", min_length=1)
     database_url: str = Field(min_length=1)  # the run mirror (temporal_runs)
     log_level: str = "INFO"
+    # Fixed-LOGIN routing for background work: `on` = every session is the activity tenant's own JOB
+    # principal (no legacy engine, no fallback, tenantless access refused). `shadow` is API-only.
+    db_routing: Literal["off", "on"] = "off"
+    db_routing_config: Path | None = None
+    platform_jobs_config: Path | None = None  # trusted JSON for the platform-job LOGIN
+    workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN
+    db_routing_connection_budget: int = Field(default=8, ge=1, le=32)
+    db_routing_pool_size: int = Field(default=1, ge=1, le=4)
+    db_routing_idle_seconds: float = Field(default=120.0, gt=0)
     otel_exporter_otlp_endpoint: AnyHttpUrl | None = None
     otel_service_name: str = Field(default="sbam-worker", min_length=1)
     heartbeat_file: str = "/tmp/sbam/heartbeat"  # noqa: S108 - read by the image healthcheck
@@ -91,6 +100,11 @@ class WorkerSettings(BaseSettings):
     llm_inflight_max_wait_seconds: float = Field(default=900, ge=0)
     # A cached answer unused for this many days is deleted by the daily sweep (#497); 0 keeps them.
     llm_derivative_ttl_days: int = Field(default=90, ge=0)
+    # Outbox retention (ADR 0048): a delivered (SENT) row older than this many days is hard-deleted
+    # by the daily identity housekeeping sweep; a terminally failed (DEAD) one after the second
+    # period. Never a held, pending, sending or retrying row. Count-only audit evidence is kept.
+    sbam_outbox_retention_days: int = Field(default=30, ge=1)
+    sbam_outbox_failed_retention_days: int = Field(default=90, ge=1)
     # `allow_inf_nan=False`: NaN would make every comparison false (a budget that never trips) and
     # Infinity is a limit that never trips; both are refused at start. Compose passes "" when unset.
     llm_project_budget_usd: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)

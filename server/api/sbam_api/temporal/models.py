@@ -11,12 +11,13 @@ from sbam_contracts.runs import RunState, SubjectType
 from sqlalchemy import String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, ProjectOwned, status_check
+from sbam_api.db.base import Base, ProjectOwned, scope_key, status_check
 
 
 class TemporalRun(ProjectOwned, Base):
     __tablename__ = "temporal_runs"
     __table_args__ = (
+        scope_key(),
         UniqueConstraint("temporal_workflow_id", "temporal_run_id"),
         status_check(RunState, column="state"),
         status_check(SubjectType, column="subject_type"),

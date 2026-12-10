@@ -10,13 +10,13 @@ import io
 
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.masters_v03 import LIST_DEFAULT_HEADERS, MasterList, MasterListKey
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conflict import conflict_scope
 from sbam_api.core.conventions import ApiError, etag, not_found
-from sbam_api.db.repository import StaleRowVersion, TenantScopedRepository
+from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.masters.models import MasterListRow
 from sbam_api.masters.service import _correlation, version_conflict
 
@@ -50,6 +50,21 @@ def get_list(session: Session, user: CurrentUser, key: str) -> tuple[MasterList,
 def put_list(
     session: Session, user: CurrentUser, key: str, body: MasterList, if_match: str | None
 ) -> tuple[MasterList, int]:
+    out = apply_put_list(session, user, key, body, if_match)
+    session.commit()
+    return out
+
+
+def apply_put_list(
+    session: Session,
+    user: CurrentUser,
+    key: str,
+    body: MasterList,
+    if_match: str | None,
+    in_command: bool = False,
+) -> tuple[MasterList, int]:
+    """The replacement and its audit row, NO commit. A concurrent first save or replace is the
+    precise 409 (a savepoint under the joined command)."""
     which = list_key(key)
     repo = MasterListRepository(session, user.context())
     if not if_match:
@@ -59,7 +74,7 @@ def put_list(
     row = repo.by_key(which, lock=True)
     if if_match.strip().removeprefix("W/") != etag(row.row_version if row else 0):
         raise version_conflict()
-    try:
+    with conflict_scope(session, in_command, version_conflict):
         if row is None:
             row = repo.add(
                 MasterListRow(
@@ -82,10 +97,6 @@ def put_list(
             after={"key": which.value, "columns": len(body.headers), "rows": len(body.rows)},
             correlation_id=_correlation(),
         )
-        session.commit()
-    except (IntegrityError, StaleRowVersion):  # a concurrent first save or replace won
-        session.rollback()
-        raise version_conflict() from None
     return MasterList(headers=row.headers, rows=row.rows), row.row_version
 
 

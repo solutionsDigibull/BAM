@@ -96,6 +96,24 @@ describe("the FDE project landing (#719)", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeDefined();
   });
 
+  test("sign out everywhere is offered next to Sign out only when the page is given the action", async () => {
+    fakeApi({ [LIST]: { body: { items: [] } } });
+    const first = show();
+    expect(await screen.findByText("fde@example.com")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Sign out everywhere" })).toBeNull();
+    first.unmount();
+    const everywhere = vi.fn(async () => {});
+    renderWithRefine(
+      <ProjectsLanding
+        user="fde@example.com"
+        signOut={async () => {}}
+        signOutEverywhere={everywhere}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Sign out everywhere" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeDefined();
+  });
+
   test("tc06_t01 an idle project's link is named Start and its name, as its label reads", async () => {
     fakeApi({ [LIST]: { body: { items: [project({ name: "Test project for FDE" })] } } });
     show();
