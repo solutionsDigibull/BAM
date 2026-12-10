@@ -27,7 +27,9 @@ REASON = "Not this time"
 class Harness(ScopeHarness):
     def revert(self, reason: Any = REASON, token: str | None = None) -> Any:
         body = {} if reason is None else {"reason": reason}
-        return self.call("POST", f"/projects/{self.project}/sow/revert", token or self.fde(), json=body)
+        return self.call(
+            "POST", f"/projects/{self.project}/sow/revert", token or self.fde(), json=body
+        )
 
     def states(self) -> dict[int, str]:
         return {number: self.version_row(number).state for number in self.numbers()}
