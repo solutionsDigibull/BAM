@@ -176,7 +176,8 @@ def test_n02b_t01_the_request_answers_202_while_the_scan_would_take_seconds(
         None,
     )
     assert res.status_code == 202, res.text
-    assert request is not None and request.duration_ms < 2_000
+    duration_ms = getattr(request, "duration_ms", None)
+    assert isinstance(duration_ms, (int, float)) and duration_ms < 2_000
     body = res.json()
     assert res.headers["preference-applied"] == "respond-async"
     assert body["kind"] == "IMPORT" and body["state"] == "QUEUED"
