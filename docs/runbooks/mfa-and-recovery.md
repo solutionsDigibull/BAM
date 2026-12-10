@@ -24,10 +24,27 @@ An existing user with no second factor is not refused: the next password sign-in
 2. Tell users first (one email): "at your next sign-in you will set up an authenticator app".
 3. Ensure at least TWO super-admins exist and each has a key registered BEFORE applying, from a
    session you already hold (see "Keys" below).
-4. Apply. Watch Keycloak events `UPDATE_TOTP` / `WEBAUTHN_REGISTER` for the rollout.
+4. Apply. Watch Keycloak events `UPDATE_TOTP` / `UPDATE_CREDENTIAL` for the rollout (Keycloak has no
+   `WEBAUTHN_REGISTER` event: registering a key is an `UPDATE_CREDENTIAL`).
 
 `--mfa admins` (legacy) and `--mfa off` stay available as explicit, reviewed choices; the super-admin
 key-only rule applies in both `admins` and `all`.
+
+## WebAuthn user verification (opt-in, off by default)
+
+`render_realm.py --webauthn-uv` (fresh realm) and `harden_realm.py --webauthn-uv` (existing realm)
+set the realm's WebAuthn policy to `userVerification: required` and the relying-party name to
+`BuLLM`. It is never implied by `--mfa`, and it is skipped for `--mfa off` and `--rollback`.
+
+- Checked: Keycloak 26.8.0 stores both settings on import, and the Chromium virtual-authenticator
+  tests (`test_a18c_webauthn.py`, `test_mfa_defaults_keycloak.py`) pass with the policy on. That
+  virtual key has user verification, so this says nothing about a physical key without a PIN or
+  biometric.
+- Why it is not the default: a key without a PIN or biometric can no longer register or sign in,
+  and the super-admin has no TOTP fallback. Before enabling it, confirm that every super-admin's
+  registered key supports user verification (register a second key under the new policy first),
+  and keep the break-glass procedure below at hand.
+- Undo: set both realm attributes back to `not specified` / `keycloak` in the admin console.
 
 ## Recovery
 

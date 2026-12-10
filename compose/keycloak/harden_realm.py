@@ -9,7 +9,7 @@ It uses the same definitions (`render_realm.harden`'s pieces: `PASSWORD_POLICY`,
 
     KEYCLOAK_ADMIN_PASSWORD=... python compose/keycloak/harden_realm.py \\
         --url http://localhost:8080 --blacklist-mounted [--mfa admins|all|off] [--dry-run] \\
-        [--origin https://portal.example.com]
+        [--origin https://portal.example.com] [--webauthn-uv]
     ... --rollback          # back to Keycloak's own browser flow, no policy, no marker role
 
 * Idempotent: a second run finds the realm as wanted and changes nothing. A different `--mfa`
@@ -29,6 +29,11 @@ It uses the same definitions (`render_realm.harden`'s pieces: `PASSWORD_POLICY`,
 * `verifyEmail` and `resetPasswordAllowed` are set to the realm file's values, and `offline_access`
   is removed from the portal clients' scopes (#795 items 7 and 11), so an existing realm keeps no
   Keycloak default that the file overrides. `--rollback` leaves both as they are.
+* The audit event types of the realm file (`enabledEventTypes`) are added to a realm that records
+  fewer: only ever added, never removed, and a realm that records every type is left alone.
+* `--webauthn-uv` (opt-in, never implied) also requires user verification of WebAuthn keys and
+  names the relying party "BuLLM": a key without a PIN or biometric can no longer register or sign
+  in, so read docs/runbooks/mfa-and-recovery.md first. Skipped for `--mfa off` and `--rollback`.
 * Users who hold `sbam-admin` or `super-admin` enrol TOTP at their next sign-in (see the runbook).
 """
 
@@ -301,6 +306,28 @@ def enforce_realm_flags(kc: Admin, plan: Plan, smtp_configured: bool = False) ->
         kc.api("PUT", "", {**realm, **diff})
 
 
+def enforce_audit_events(kc: Admin, plan: Plan) -> None:
+    """Every event type the realm file audits is recorded by the live realm (a realm imported
+    before the file listed it does not). Types are only added: whatever else the realm records
+    stays, and an empty list (Keycloak then records every type) is not narrowed to the file's."""
+    config = kc.api("GET", "/events/config") or {}
+    live = list(config.get("enabledEventTypes") or [])
+    if not live:
+        return
+    missing = [t for t in render_realm.audit_event_types() if t not in live]
+    if missing and plan.do("record audit events " + ", ".join(missing)):
+        kc.api("PUT", "/events/config", {**config, "enabledEventTypes": [*live, *missing]})
+
+
+def enforce_webauthn_policy(kc: Admin, plan: Plan) -> None:
+    """The WebAuthn policy of `render_realm.WEBAUTHN_POLICY`: user verification required and the
+    relying party named for BuLLM. Only run when the operator asks for it (`--webauthn-uv`)."""
+    realm = kc.api("GET", "")
+    diff = {k: v for k, v in render_realm.WEBAUTHN_POLICY.items() if realm.get(k) != v}
+    if diff and plan.do("set " + ", ".join(f"{k}={v}" for k, v in diff.items())):
+        kc.api("PUT", "", {**realm, **diff})
+
+
 # The BuLLM login theme (#719), mounted by compose.yaml at /opt/keycloak/themes/bullm. The realm
 # file has no loginTheme (imported once, pinned by tests): a deployed realm gets it here (#1477).
 LOGIN_THEME = "bullm"
@@ -489,6 +516,12 @@ def main(argv: list[str] | None = None) -> int:
         help=f"send {render_realm.SMTP_PASSWORD_ENV} again (Keycloak never shows the stored one)",
     )
     parser.add_argument(
+        "--webauthn-uv",
+        action="store_true",
+        help="opt in: require user verification for WebAuthn keys and name the RP 'BuLLM' "
+        "(keys without a PIN or biometric stop working; see the MFA runbook)",
+    )
+    parser.add_argument(
         "--blacklist-mounted",
         action="store_true",
         help=f"confirm {render_realm.BLACKLIST} is in Keycloak's data/password-blacklists/",
@@ -561,6 +594,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             enforce_realm_flags(kc, plan, smtp_configured=smtp is not None)
             enforce_login_theme(kc, plan)
+            enforce_audit_events(kc, plan)
+            if args.webauthn_uv and mode != "off":
+                enforce_webauthn_policy(kc, plan)
             strip_offline_access(kc, plan)
             if smtp is None:
                 print(f"harden_realm: {render_realm.NO_SMTP}", file=sys.stderr)

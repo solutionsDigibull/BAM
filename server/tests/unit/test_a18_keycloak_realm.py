@@ -242,3 +242,89 @@ def test_a18_t11_the_blacklist_file_is_usable() -> None:
     assert all(
         len(e) >= 12 and e.isascii() and e == e.lower() for e in entries
     )  # length(12) refuses shorter
+
+
+# --- the rendered realm holds no secret (the rules test_e2_1_t08 pins for the committed file) -----
+
+# test_keycloak_realm.test_e2_1_t08 forbids these key names in the committed file; the rendered one
+# also adds flows, configs and the mail server, so private key material is named as well.
+SECRET_KEYS = {
+    "credentials",
+    "secret",
+    "clientsecret",
+    "password",
+    "hashediterations",
+    "privatekey",
+    "smtppassword",
+}
+# The one key above that is not a secret: a flow condition's list of credential TYPE names.
+CREDENTIAL_TYPES = "otp##webauthn##webauthn-passwordless"
+SMTP_ENV = {
+    "SBAM_SMTP_HOST": "smtp.example.test",
+    "SBAM_SMTP_FROM": "bam@example.test",
+    "SBAM_SMTP_USER": "mailer",
+    "SBAM_SMTP_PASSWORD": "SYNTHETIC-SMTP-PASSWORD-DO-NOT-LEAK",
+}
+
+
+STEP_KEYS = {
+    "authenticator",
+    "flowAlias",
+    "authenticatorConfig",
+    "requirement",
+    "priority",
+    "authenticatorFlow",
+    "userSetupAllowed",
+}
+
+
+def walk(node: object, path: str = "") -> list[tuple[str, object]]:
+    out: list[tuple[str, object]] = [(path, node)]
+    if isinstance(node, dict):
+        for k, v in node.items():
+            out += walk(v, f"{path}.{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out += walk(v, f"{path}[{i}]")
+    return out
+
+
+@pytest.mark.parametrize("with_smtp", [False, True])
+@pytest.mark.parametrize("mfa", ["admins", "all", "off"])
+def test_the_rendered_realm_holds_no_secret(mfa: str, with_smtp: bool) -> None:
+    smtp = render_realm.smtp_server(SMTP_ENV) if with_smtp else None
+    text = render_realm.render(SOURCE, ORIGIN, mfa, smtp)
+    rendered = json.loads(text)
+    assert "users" not in rendered and "organizations" not in rendered
+    assert "SYNTHETIC-SMTP-PASSWORD" not in text  # the password only ever reaches the live realm
+    if with_smtp:
+        assert rendered["smtpServer"]["user"] == "mailer"
+        assert "password" not in rendered["smtpServer"]
+    assert "change-me" not in text
+    for path, value in walk(rendered):
+        key = path.rsplit(".", 1)[-1].lower()
+        if key in SECRET_KEYS:
+            # the single exception is a list of credential TYPE names in an authenticator config
+            assert re.fullmatch(r"\.authenticatorConfig\[\d+\]\.config\.credentials", path), path
+            assert value == CREDENTIAL_TYPES, path
+
+
+@pytest.mark.parametrize("mfa", ["admins", "all", "off"])
+def test_the_rendered_realm_has_no_key_provider_and_only_the_profile_component(mfa: str) -> None:
+    # Keycloak generates a realm's keys itself; a KeyProvider component would carry key material
+    rendered = realm(mfa)
+    assert set(rendered["components"]) == {"org.keycloak.userprofile.UserProfileProvider"}
+    assert "org.keycloak.keys.KeyProvider" not in rendered["components"]
+
+
+@pytest.mark.parametrize("mfa", ["admins", "all"])
+def test_no_flow_or_config_value_looks_like_a_secret(mfa: str) -> None:
+    # configs and flow steps hold role names, booleans and credential type names, nothing else
+    r = realm(mfa)
+    for config in r["authenticatorConfig"]:
+        assert set(config) == {"alias", "config"}
+        for value in config["config"].values():
+            assert re.fullmatch(r"[A-Za-z0-9#_-]+", value), config["alias"]
+    for flow in r["authenticationFlows"]:
+        for step in flow["authenticationExecutions"]:
+            assert set(step) <= STEP_KEYS
