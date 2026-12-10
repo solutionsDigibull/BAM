@@ -39,8 +39,16 @@ class SessionState:
 
 
 class CentralSessionGate:
-    def __init__(self, sessions: Callable[[], sessionmaker[Session]], issuer: str) -> None:
+    def __init__(
+        self,
+        sessions: Callable[[], sessionmaker[Session]],
+        issuer: str,
+        operator_sessions: Callable[[], sessionmaker[Session]] | None = None,
+    ) -> None:
         self.sessions, self.issuer = sessions, issuer
+        # The platform channel for NULL-tenant operators (R-F2: under routing a tenant-less request cannot
+        # use `sessions`). Unset: the legacy single-database factory.
+        self.operator_sessions = operator_sessions or sessions
 
     def admit(self, user: CurrentUser, request: Request) -> SessionState:
         if user.tenant_id is None:
@@ -89,7 +97,7 @@ class CentralSessionGate:
             background=request.headers.get(BACKGROUND_HEADER) == "1",
         )
         limits = strictest(limits_for(user.roles))
-        with self.sessions()() as session:  # platform channel; operators are not tenant-routed
+        with self.operator_sessions()() as session:  # platform channel; operators are not tenant-routed
             result = authority.operator_admit(
                 session,
                 issuer=self.issuer,
@@ -110,7 +118,7 @@ class CentralSessionGate:
             return
         if user.tenant_id is None:
             if ROLE_SUPER_ADMIN in user.roles:
-                with self.sessions()() as session:
+                with self.operator_sessions()() as session:
                     authority.operator_revoke_session(
                         session, issuer=self.issuer, sid=user.session_id
                     )

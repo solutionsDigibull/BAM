@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from sqlalchemy import URL, Engine, text
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from sbam_api.db.platform_sql import MAX_EVENTS, MAX_IDS
@@ -68,6 +69,15 @@ class _PlatformClient:
 
     def close(self) -> None:
         self._engine.dispose()
+
+
+class PlatformOperator(_PlatformClient):
+    """The operator-authority LOGIN (ADR 0049): EXECUTE on the `bam_platform.operator_*` routines only, no
+    table access, not a tenant principal. The session gate admits/revokes a NULL-tenant super-admin
+    session through it, never through a tenant-routed login (routing.py refuses a tenant-less request)."""
+
+    def sessions(self) -> sessionmaker[Session]:
+        return sessionmaker(bind=self._engine, expire_on_commit=False)
 
 
 class PlatformWorkspaces(_PlatformClient):

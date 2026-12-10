@@ -121,8 +121,17 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     enforcing = settings.session_enforcement == "on" or (
         settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
     )
+    operator_sessions = None
+    if enforcing and settings.operator_config is not None:
+        from sbam_api.db.platform_access import PlatformOperator
+
+        operator = PlatformOperator.from_config(settings.operator_config)
+        app.state.platform_clients = [*getattr(app.state, "platform_clients", []), operator]
+        operator_sessions = operator.sessions
     central = (
-        CentralSessionGate(lambda: app_sessions(app.state), str(settings.keycloak_issuer))
+        CentralSessionGate(
+            lambda: app_sessions(app.state), str(settings.keycloak_issuer), operator_sessions
+        )
         if enforcing
         else None
     )
@@ -136,7 +145,7 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     workspaces: WorkspaceDirectory
     if settings.workspace_config is not None:
         platform = PlatformWorkspaces.from_config(settings.workspace_config)
-        app.state.platform_clients = [platform]  # disposed at shutdown (core.lifecycle)
+        app.state.platform_clients = [*getattr(app.state, "platform_clients", []), platform]  # disposed at shutdown (core.lifecycle)
         workspaces = PlatformWorkspaceDirectory(platform)
     elif settings.db_routing == "on":
         workspaces = (
