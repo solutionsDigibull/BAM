@@ -68,7 +68,7 @@ BEGIN
   ||':'||p_fingerprint,'UTF8')),'hex');
  UPDATE sbam.customer_session_leases SET last_interactive_at=p_last_interactive, observed_at=p_observed,
   idle_seconds=p_idle, absolute_seconds=p_absolute, token_seconds=p_token, step_up_seconds=p_step_up,
-  revoked=p_revoked, terminal_reason=p_terminal, row_version=p_new_version, updated_at=p_observed
+  revoked=p_revoked, terminal_reason=p_terminal, row_version=p_new_version, updated_at=clock_timestamp()
   WHERE tenant_id=t AND id=p_lease;
  INSERT INTO sbam.customer_session_operations(id,tenant_id,actor_id,operation_id,fingerprint,context_key,
   result_outcome,result_reason,result_revision,result_expires_at,result_idle_seconds,

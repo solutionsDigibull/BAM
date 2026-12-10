@@ -102,14 +102,20 @@ class FileLeaseRecoveryFence:
 
     def __call__(self, context: CustomerContext, clock: Any) -> RecoveryPermit:
         try:
-            info = os.stat(self._path, follow_symlinks=False)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-                or info.st_uid != os.geteuid()
-            ):
-                raise ValueError("lease file permissions")
-            data = json.loads(self._path.read_text(encoding="utf-8"))
+            fd = os.open(self._path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)  # one open: no stat/read TOCTOU
+            try:
+                info = os.fstat(fd)
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+                    or info.st_uid != os.geteuid()
+                    or info.st_size > 4096
+                ):
+                    raise ValueError("lease file permissions")
+                with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
+                    data = json.loads(handle.read())
+            finally:
+                os.close(fd)
             valid_until = datetime.fromisoformat(data["valid_until"])
             deployment, generation = data["deployment_id"], data["generation"]
             if valid_until.utcoffset() is None or type(generation) is not int:
