@@ -204,6 +204,9 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     _p("identity_provisioning_operations", _S),
     _p("users", _S),
     _p("project_members", _S, project=_PRJ, actor="user_id"),
+    # JOB authority (0106): run grant + per-activity journal; written only by bam_auth routines.
+    _p("job_run_grants", _S, project=_PRJ, actor="origin_user_id"),
+    _p("job_operations", _S),
     _p("tenants", _S, tenant="id"),
     _p("rate_windows", _S, tenant=None),
     _p("revoked_sessions", _S, tenant=None),
