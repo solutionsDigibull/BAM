@@ -74,6 +74,7 @@ FACTOR_FLOWS = {
     "browser-mfa second factor",
     "browser-mfa choose factor",
     "browser-mfa enrol factor",
+    "browser-mfa super-admin key",
 }
 
 
@@ -86,16 +87,26 @@ def test_a18_t03_admins_mode_gates_the_second_factor_on_the_marker_role() -> Non
     assert r["browserFlow"] == "browser-mfa"
     steps = executions(r)
     assert set(steps) == {"browser-mfa", "browser-mfa forms", "browser-mfa admins"} | FACTOR_FLOWS
-    gate = by_name(steps["browser-mfa admins"])
-    assert gate["conditional-user-role"]["requirement"] == "REQUIRED"
-    assert gate["conditional-user-role"]["authenticatorConfig"] == "mfa-required"
-    assert gate["browser-mfa second factor"]["requirement"] == "REQUIRED"
+    gate = [
+        e for e in steps["browser-mfa admins"] if e.get("authenticator") == "conditional-user-role"
+    ]
+    # every condition of the subflow must hold (ANDed): an admin role AND not the super-admin,
+    # who has the stricter key-only flow below
+    assert {e["authenticatorConfig"] for e in gate} == {"mfa-required", "not-super-admin"}
+    assert all(e["requirement"] == "REQUIRED" for e in gate)
+    assert (
+        by_name(steps["browser-mfa admins"])["browser-mfa second factor"]["requirement"]
+        == "REQUIRED"
+    )
     forms = by_name(steps["browser-mfa forms"])
     assert forms["browser-mfa admins"]["requirement"] == "CONDITIONAL"
+    assert forms["browser-mfa super-admin key"]["requirement"] == "CONDITIONAL"
     assert forms["auth-username-password-form"]["requirement"] == "REQUIRED"
     assert {c["alias"] for c in r["authenticatorConfig"]} == {
         "mfa-required",
         "mfa-required-no-factor-used",
+        "super-admin-role",
+        "not-super-admin",
     }
 
 
@@ -134,15 +145,48 @@ def test_a18_t04_only_the_two_admin_roles_include_the_marker() -> None:
     assert all(roles[n]["composites"] == {"realm": ["mfa-required"]} for n in composite)
 
 
-def test_a18_t05_all_mode_asks_everyone_with_no_role_condition() -> None:
+def test_a18_t05_all_mode_asks_every_user_for_a_second_factor() -> None:
     r = realm("all")
     steps = executions(r)
-    assert set(steps) == {"browser-mfa", "browser-mfa forms"} | FACTOR_FLOWS
+    assert (
+        set(steps)
+        == {"browser-mfa", "browser-mfa forms", "browser-mfa standard factor"} | FACTOR_FLOWS
+    )
     forms = [e.get("authenticator") or e["flowAlias"] for e in steps["browser-mfa forms"]]
-    assert forms == ["auth-username-password-form", "browser-mfa second factor"]
-    assert [c["alias"] for c in r["authenticatorConfig"]] == ["mfa-required-no-factor-used"]
+    assert forms == [
+        "auth-username-password-form",
+        "browser-mfa super-admin key",
+        "browser-mfa standard factor",
+    ]
+    # Everyone who is not the super-admin takes the standard TOTP-or-key factor; the one role
+    # condition only separates the super-admin (below), it never exempts anybody.
+    standard = by_name(steps["browser-mfa standard factor"])
+    assert standard["conditional-user-role"]["authenticatorConfig"] == "not-super-admin"
+    assert standard["browser-mfa second factor"]["requirement"] == "REQUIRED"
     assert r["browserFlow"] == "browser-mfa"
     assert not any(x.get("composite") for x in r["roles"]["realm"])  # no marker needed
+
+
+@pytest.mark.parametrize("mode", ["admins", "all"])
+def test_a18_t05b_the_super_admin_signs_in_with_a_security_key_only(mode: str) -> None:
+    steps = executions(realm(mode))
+    key = by_name(steps["browser-mfa super-admin key"])
+    assert key["conditional-user-role"]["authenticatorConfig"] == "super-admin-role"
+    assert key["webauthn-authenticator"]["requirement"] == "REQUIRED"
+    assert (
+        key["webauthn-authenticator"]["userSetupAllowed"] is True
+    )  # registers a key, never locked out
+    assert "auth-otp-form" not in key  # phishing-resistant: no relayable code, no TOTP fallback
+    configs = {c["alias"]: c["config"] for c in realm(mode)["authenticatorConfig"]}
+    assert configs["super-admin-role"] == {"condUserRole": "super-admin", "negate": "false"}
+    assert configs["not-super-admin"] == {"condUserRole": "super-admin", "negate": "true"}
+
+
+def test_a18_t05c_second_factor_is_the_default_and_off_must_be_chosen() -> None:
+    assert render_realm.DEFAULT_MFA == "all"
+    default = json.loads(render_realm.render(SOURCE, ORIGIN))
+    assert default["browserFlow"] == "browser-mfa"
+    assert "browser-mfa standard factor" in {f["alias"] for f in default["authenticationFlows"]}
 
 
 def test_a18_t06_off_mode_keeps_the_stock_browser_flow() -> None:

@@ -1,3 +1,4 @@
+import type { MasterTypeInfo } from "@/contracts";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -94,5 +95,20 @@ describe("BuLLM Masters facets and hidden columns (#1354)", () => {
     expect(
       ["category", "bullm_badge", "source_tab", "tool_name"].map((f) => isHidden("TOOLING", f)),
     ).toEqual([true, true, true, false]);
+  });
+
+  test("never writes two columns named Status when the master has its own (DIG-12)", () => {
+    const info = {
+      columns: [
+        { field: "name", header: "Name" },
+        { field: "record_status", header: "Status" },
+      ],
+    } as unknown as MasterTypeInfo;
+    const rows = [
+      { payload: { name: "Tool", record_status: "Live" }, status: "PROPOSED" },
+    ] as never;
+    const header = toCsv(info, rows).split("\r\n")[0]!.split(",");
+    expect(header).toEqual(["Name", "Status", "Entry status"]);
+    expect(new Set(header).size).toBe(header.length);
   });
 });

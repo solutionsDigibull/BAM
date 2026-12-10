@@ -70,8 +70,9 @@ def import_closure() -> set[str]:
     """What `python -I run_cases.py` imports from this repository, found by really importing it."""
     code = (
         "import sys, os\n"
-        f"sys.path[:0] = [{str(ROOT / 'server' / 'contracts')!r}, {str(ROOT / 'server' /
-        'workers')!r},"
+        f"sys.path[:0] = [{str(ROOT / 'server' / 'contracts')!r}, {
+            str(ROOT / 'server' / 'workers')!r
+        },"
         f" {str(HARNESS)!r}]\n"
         "import run_cases\n"
         "root = sys.argv[1]\n"

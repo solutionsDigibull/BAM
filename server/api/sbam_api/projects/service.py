@@ -37,6 +37,7 @@ from sbam_api.audit.repository import record
 from sbam_api.core.auth import ROLE_FDE, CurrentUser
 from sbam_api.core.conventions import ApiError, check_if_match, not_found
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.request_session import request_guard_users
 from sbam_api.identity import paging
 from sbam_api.identity.models import User
 from sbam_api.identity.repository import UserRepository
@@ -141,6 +142,23 @@ def update(
     body: ProjectPatch,
     if_match: str | None,
 ) -> Project:
+    try:
+        project = apply_update(session, user, project_id, body, if_match)
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise duplicate_name() from None
+    return project
+
+
+def apply_update(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: ProjectPatch,
+    if_match: str | None,
+) -> Project:
+    """The change and its audit row, NO commit (the caller's transaction owns it)."""
     repo = _repo(session, user)
     project: Project | None = repo.get(project_id)
     if project is None:
@@ -157,15 +175,10 @@ def update(
     before = _fields(project, changes)
     for column, value in changes.items():
         setattr(project, column, value)
-    try:
-        repo.update(project, project.row_version)  # concurrent writer since load -> 412
-        # ponytail: a context_notes change is in this diff; the knowledge module marks its
-        # context outdated from it once knowledge versions exist.
-        _audit(session, user, "PROJECT_UPDATED", project, before, _fields(project, changes))
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        raise duplicate_name() from None
+    repo.update(project, project.row_version)  # concurrent writer since load -> 412
+    # ponytail: a context_notes change is in this diff; the knowledge module marks its
+    # context outdated from it once knowledge versions exist.
+    _audit(session, user, "PROJECT_UPDATED", project, before, _fields(project, changes))
     return project
 
 
@@ -178,6 +191,19 @@ def set_goal(
 ) -> Project:
     """The FDE's goal (#720): If-Match (428/412) on the project; an unchanged goal writes nothing.
     The route's `active_project` already answered 404 (not assigned) and 409 (archived)."""
+    project = apply_set_goal(session, user, project_id, body, if_match)
+    session.commit()
+    return project
+
+
+def apply_set_goal(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: ProjectGoalPut,
+    if_match: str | None,
+) -> Project:
+    """Goal change + audit row, NO commit."""
     repo = _repo(session, user)
     project: Project | None = repo.get_for_update(project_id)
     if project is None:
@@ -190,11 +216,17 @@ def set_goal(
     project.goal = body.goal
     repo.update(project, project.row_version)
     _audit(session, user, "PROJECT_GOAL_SET", project, before, {"goal": project.goal})
-    session.commit()
     return project
 
 
 def archive(session: Session, user: CurrentUser, project_id: uuid.UUID) -> Project:
+    project = apply_archive(session, user, project_id)
+    session.commit()
+    return project
+
+
+def apply_archive(session: Session, user: CurrentUser, project_id: uuid.UUID) -> Project:
+    """Archive + audit row, NO commit (the caller's transaction owns it)."""
     repo = _repo(session, user)
     project: Project | None = repo.get_for_update(project_id)
     if project is None:
@@ -219,7 +251,6 @@ def archive(session: Session, user: CurrentUser, project_id: uuid.UUID) -> Proje
         {"status": ProjectStatus.ACTIVE.value, "pipeline_state": project.state},
         {"status": project.status},
     )
-    session.commit()
     return project
 
 
@@ -238,7 +269,21 @@ def set_members(
 ) -> list[User]:
     """`invalidate(keycloak_sub)` is called for every user added or removed once the change
     commits (#670); an unassigned user is the case that matters."""
+    found, changed = apply_set_members(session, user, project_id, body)
+    if changed:
+        session.commit()
+        if invalidate is not None:
+            for row in UserRepository(session, user.context()).among(changed).values():
+                invalidate(row.keycloak_sub)
+    return _sorted(found.values())
+
+
+def apply_set_members(
+    session: Session, user: CurrentUser, project_id: uuid.UUID, body: ProjectMembersPut
+) -> tuple[dict[uuid.UUID, User], set[uuid.UUID]]:
+    """Membership change + audit row, NO commit. Returns (found users, added/removed user ids)."""
     ctx = user.context()
+    request_guard_users(*body.user_ids)  # M5: assigned users are locked (sorted) after the project
     project: Project | None = _repo(session, user).get_for_update(project_id)
     if project is None:
         raise not_found()
@@ -268,11 +313,7 @@ def set_members(
             {"user_ids": sorted(map(str, before))},
             {"user_ids": sorted(map(str, after))},
         )
-        session.commit()
-        if invalidate is not None:
-            for row in UserRepository(session, ctx).among(before ^ after).values():
-                invalidate(row.keycloak_sub)
-    return _sorted(found.values())
+    return found, before ^ after
 
 
 def _assignable(row: User | None) -> bool:

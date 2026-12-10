@@ -16,7 +16,7 @@ const asRole = (page: Page, roles: string, baseURL: string) =>
 
 test("a11_t01 public pages send a nonce CSP and run under it", async ({ page }) => {
   const seen = violations(page);
-  for (const path of ["/login-fde", "/login-admin", "/does-not-exist"]) {
+  for (const path of ["/login", "/login?workspace=admin", "/does-not-exist"]) {
     const res = await page.goto(path);
     const csp = res?.headers()["content-security-policy"] ?? "";
     expect(csp, path).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/);
@@ -28,7 +28,7 @@ test("a11_t01 public pages send a nonce CSP and run under it", async ({ page }) 
 
 test("a11_t02 every response has a different nonce", async ({ page }) => {
   const nonce = async () =>
-    ((await page.goto("/login-fde"))?.headers()["content-security-policy"] ?? "").match(
+    ((await page.goto("/login"))?.headers()["content-security-policy"] ?? "").match(
       /'nonce-([^']+)'/,
     )?.[1];
   const a = await nonce();
@@ -40,7 +40,7 @@ test("a11_t02 every response has a different nonce", async ({ page }) => {
 test("a11_t03 the nonce is on the framework scripts, and an injected inline script does not run", async ({
   page,
 }) => {
-  await page.goto("/login-fde");
+  await page.goto("/login");
   const unstamped = await page.evaluate(
     () =>
       [...document.querySelectorAll("script:not([data-nextjs-dev-overlay])")].filter(
@@ -51,7 +51,7 @@ test("a11_t03 the nonce is on the framework scripts, and an injected inline scri
 });
 
 test("a11_t03b an inline script in the served HTML (an XSS) does not run", async ({ page }) => {
-  await page.route("**/login-fde", async (route) => {
+  await page.route("**/login", async (route) => {
     const res = await route.fetch();
     const body = (await res.text()).replace(
       "</body>",
@@ -60,7 +60,7 @@ test("a11_t03b an inline script in the served HTML (an XSS) does not run", async
     await route.fulfill({ response: res, body });
   });
   const seen = violations(page);
-  await page.goto("/login-fde");
+  await page.goto("/login");
   await page.waitForLoadState("networkidle");
   const ran = await page.evaluate(() => {
     const w = window as unknown as Record<string, boolean | undefined>;
@@ -91,5 +91,6 @@ test("a11_t04 portal screens run under the CSP without a violation", async ({ pa
 
 test("a11_t05 the guard still applies: no session is sent to sign in", async ({ page }) => {
   await page.goto("/projects");
-  await expect(page).toHaveURL(/\/login-fde\?callbackUrl=/);
+  // the single customer login (M8): no portal is named, the return URL is kept
+  await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fprojects$/);
 });

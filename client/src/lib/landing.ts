@@ -1,4 +1,5 @@
 // Where a user lands, and which callbackUrl values are allowed (E2.5). Pure functions: no I/O.
+import { resourceDestination } from "./auth-browser-policy";
 import type { Role } from "./roles";
 
 export type Portal = "admin" | "fde";
@@ -30,5 +31,5 @@ export function safeCallback(raw: string | null | undefined, portal: Portal): st
   if (url.origin !== "http://sbam.invalid") return null;
   const prefix = PREFIX[portal];
   const inside = url.pathname === prefix || url.pathname.startsWith(`${prefix}/`);
-  return inside ? `${url.pathname}${url.search}` : null;
+  return inside ? resourceDestination(url.pathname, url.search) : null;
 }

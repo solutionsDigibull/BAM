@@ -40,9 +40,21 @@ def test_795_an_unknown_client_is_401(realm: Realm, azp: str) -> None:
     assert caught.value.headers == {"WWW-Authenticate": "Bearer"}
 
 
-def test_795_a_token_without_azp_is_unchanged(realm: Realm) -> None:
-    """Keycloak always sets `azp`; a token without it keeps today's behaviour (accepted)."""
-    assert verifier(realm).verify(realm.token()).client_id is None
+def test_795_a_token_without_azp_is_refused_when_the_allowlist_is_active(realm: Realm) -> None:
+    """A-14: Keycloak always names the client; a token that names none is not authorized."""
+    with pytest.raises(ApiError) as caught:
+        verifier(realm).verify(realm.token())
+    assert caught.value.status == 401 and caught.value.code == "UNAUTHENTICATED"
+
+
+def test_795_missing_azp_is_accepted_only_by_an_explicit_non_deployed_opt_out(
+    realm: Realm,
+) -> None:
+    lenient = TokenVerifier(ISSUER, AUDIENCE, FakeJwks(realm), DEV_CLIENTS, require_azp=False)
+    assert lenient.verify(realm.token()).client_id is None
+    assert lenient.verify(realm.token(azp="sbam-fde")).client_id == "sbam-fde"
+    with pytest.raises(ApiError):  # opting out never admits a client outside the allowlist
+        lenient.verify(realm.token(azp="evil-client"))
 
 
 def test_795_no_allowlist_accepts_any_client(realm: Realm) -> None:
@@ -59,3 +71,17 @@ def test_795_deployed_wiring_has_the_portals_only(tmp_path: Path) -> None:
     )
 
     assert api_clients(prod) == frozenset({"sbam-admin", "sbam-fde"})
+
+
+def test_795_deployed_wiring_cannot_disable_the_azp_requirement(tmp_path: Path) -> None:
+    from sbam_api.core.settings import deployed_env
+
+    settings = Settings.model_construct(
+        **{
+            **make_settings(tmp_path).model_dump(),
+            "sbam_env": "production",
+            "keycloak_require_azp": False,
+        }
+    )
+    assert settings.keycloak_require_azp is False
+    assert (settings.keycloak_require_azp or deployed_env(settings.sbam_env)) is True
