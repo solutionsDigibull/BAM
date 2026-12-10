@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:59ef80e49beabd801c5636ebbaee538178eceee2478067c0d147c4b46eb54c73
+// source-sha256:aafc8671b7a2628e9813f1b7b0eb3474d5d43bcb07157413cd0864eb4b94c5de
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -77,7 +77,6 @@ export type ErrorCode =
   | "SOW_GENERATING"
   | "EXPORT_TIMEOUT"
   | "NO_APPROVED_SOW"
-  | "NO_OPEN_DRAFT"
   | "NOT_IN_REVIEW"
   | "PIPELINE_RUNNING"
   | "PIPELINE_NOT_WAITING"

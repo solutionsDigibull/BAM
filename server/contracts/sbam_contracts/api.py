@@ -92,7 +92,6 @@ class ErrorCode(StrEnum):
     SOW_GENERATING = "SOW_GENERATING"  # a SOW generation is already running
     EXPORT_TIMEOUT = "EXPORT_TIMEOUT"  # the renderer did not finish in time; retry
     NO_APPROVED_SOW = "NO_APPROVED_SOW"
-    NO_OPEN_DRAFT = "NO_OPEN_DRAFT"  # nothing to revert: the approved version is the current one
     NOT_IN_REVIEW = "NOT_IN_REVIEW"
     # Pipeline and orchestration
     PIPELINE_RUNNING = "PIPELINE_RUNNING"
