@@ -4,6 +4,14 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Tests
+- `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
+  PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
+  tests failed in setup. Test-only change: `a_sow` creates its tenant, the sandbox-run fixtures build real lineage, and the claim race
+  runs four at a time because the `sbam` role is capped at 5 connections. One marked, temporary workaround remains in
+  `test_e13_2_activity_stack.py` for a likely schema defect tracked in #1497 (`code_attempts.manifest_id` points at
+  `workflow_manifests`, the code stores `sub_skill_manifests` ids); remove it when #1497 is fixed.
+
 ### Engineering metadata
 - Mandatory, removable engineering metadata layer. `docs/engineering/manifest.json` (schema `manifest.schema.json`) inventories the
   decision, handoff, ledger, ownership, changelog, plan and agent-rule records; `scripts/ci/engineering_metadata.py` checks it
