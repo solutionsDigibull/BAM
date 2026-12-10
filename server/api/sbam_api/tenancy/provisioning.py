@@ -14,6 +14,7 @@ disposable or separately approved environment; nothing here is called at applica
 """
 
 import json
+import logging
 import secrets
 import uuid
 from datetime import datetime
@@ -425,12 +426,26 @@ def install_job_authority(connection: Connection) -> None:
 
     for statement in job_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    # The 0068 default privileges give the legacy runtime role DML on every new table, including these two;
+    # "no principal has DML on them" must hold from install, not only after `revoke_legacy_runtime`.
+    if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='sbam_app'").first():
+        connection.exec_driver_sql(
+            "REVOKE ALL ON sbam.job_run_grants, sbam.job_operations FROM sbam_app"
+        )
     for purpose in (PrincipalPurpose.JOB, PrincipalPurpose.COMMAND):
         group = runtime_group(purpose)
         if not connection.exec_driver_sql(
             "SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)
         ).first():
-            continue  # a group created later receives its grants from `grant_job_authority`
+            # NOT silent: a group created later must be granted by `grant_job_authority`, and a provisioning
+            # order that forgets it leaves this purpose without EXECUTE (fail-closed but broken)
+            logging.getLogger(__name__).warning(
+                "install_job_authority: runtime group %s does not exist yet; run grant_job_authority(%s) "
+                "after creating it",
+                group,
+                purpose.name,
+            )
+            continue
         grant_job_authority(connection, purpose)
 
 
