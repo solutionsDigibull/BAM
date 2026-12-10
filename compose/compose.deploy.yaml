@@ -67,6 +67,11 @@ services:
       - ssl_min_protocol_version=TLSv1.3
       - -c
       - hba_file=/etc/sbam/pg_hba.conf
+      # Connection budget (docs/runbooks/postgres-connection-budget.md): same values as compose.yaml.
+      - -c
+      - max_connections=320
+      - -c
+      - superuser_reserved_connections=5
     environment:
       POSTGRES_PASSWORD: !reset null
       SBAM_DB_PASSWORD: !reset null
