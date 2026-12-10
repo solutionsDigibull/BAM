@@ -207,8 +207,8 @@ def _audit(world: World, action: str, correlation: str) -> int:
             "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
             (action, correlation),
         ).fetchone()
-        assert row is not None
-        return int(row[0])
+        assert row is not None and isinstance(row[0], int)
+        return row[0]
 
 
 def _versions(world: World, seed: dict[str, Any]) -> int:
@@ -216,8 +216,8 @@ def _versions(world: World, seed: dict[str, Any]) -> int:
         row = root.execute(
             "SELECT count(*) FROM sbam.test_datasets WHERE sub_skill_id=%s", (seed["sub"],)
         ).fetchone()
-        assert row is not None
-        return int(row[0])
+        assert row is not None and isinstance(row[0], int)
+        return row[0]
 
 
 @pytest.fixture

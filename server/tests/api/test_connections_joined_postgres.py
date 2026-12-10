@@ -10,9 +10,10 @@ Reuses the routing-ON `world` fixture (needs the owned qualification DSN, like t
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from pydantic import SecretStr
 from sbam_api.connections import joined as cn_joined
 from sbam_api.connections import service
@@ -38,10 +39,14 @@ SECRET_A = "s3cr3t-value-AAAA-1111"
 SECRET_B = "s3cr3t-value-BBBB-2222"
 
 
+def _app(world: World) -> FastAPI:
+    return cast(FastAPI, world.gated.app)
+
+
 @pytest.fixture
 def joined(world: World) -> Any:
     time.sleep(1.2)  # a previous test's logout-all advanced the authentication horizon
-    app = world.gated.app
+    app = _app(world)
     app.state.settings.secrets_keys = SecretStr(KEYS)
     app.state.joined_commands = _runtime(world)
     yield world
@@ -81,23 +86,25 @@ def _row(world: World, pid: str, name: str) -> tuple[Any, ...] | None:
 
 def _audit(world: World, action: str, correlation: str) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
-                (action, correlation),
-            ).fetchone()[0]
+        row = root.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
+            (action, correlation),
         )
+        result = row.fetchone()
+        assert result is not None and isinstance(result[0], int)
+        return result[0]
 
 
 def _leak(world: World, needle: str) -> int:
     """Rows in the audit log (any column) that mention the secret."""
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE row_to_json(audit_log)::text LIKE %s",
-                (f"%{needle}%",),
-            ).fetchone()[0]
+        row = root.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE row_to_json(audit_log)::text LIKE %s",
+            (f"%{needle}%",),
         )
+        result = row.fetchone()
+        assert result is not None and isinstance(result[0], int)
+        return result[0]
 
 
 def test_c01_default_off_then_joined_set_clear_update(world: World) -> None:
@@ -105,7 +112,7 @@ def test_c01_default_off_then_joined_set_clear_update(world: World) -> None:
     fde = _new_fde(world)
     pid = _project(world, "c01", assign=fde)
     token = _enroll_fde(world, fde, "c01f")
-    app = world.gated.app
+    app = _app(world)
     app.state.settings.secrets_keys = SecretStr(KEYS)
     app.state.joined_commands = None
     name = "C01_API_KEY"
@@ -245,7 +252,7 @@ def test_c02_a_stranger_cannot_reach_another_fdes_connection(joined: World) -> N
             uuid.UUID(pid),
             name,
             SECRET_B,
-            keyring=keyring_from_settings(world.gated.app.state.settings),
+            keyring=keyring_from_settings(_app(world).state.settings),
             if_match='"1"',
             key="op-c02-direct",
         )
@@ -264,7 +271,7 @@ def test_c03_first_write_race_loser_is_a_precise_412_never_a_503(joined: World) 
     _enroll_fde(world, fde, "c03a")
     user_a = _fde_user(fde, "c03a")
     name = "C03_API_KEY"
-    keyring = keyring_from_settings(world.gated.app.state.settings)
+    keyring = keyring_from_settings(_app(world).state.settings)
     loser: dict[str, Any] = {}
     thread = threading.Thread(
         target=lambda: loser.__setitem__(
@@ -361,7 +368,7 @@ def test_c05_command_first_holds_authority_so_revocation_waits_then_wins_afterwa
     token = _enroll_fde(world, fde, "c05f")
     user = _fde_user(fde, "c05f")
     name = "C05_API_KEY"
-    keyring = keyring_from_settings(world.gated.app.state.settings)
+    keyring = keyring_from_settings(_app(world).state.settings)
     done: dict[str, Any] = {}
     thread = threading.Thread(
         target=lambda: done.__setitem__(

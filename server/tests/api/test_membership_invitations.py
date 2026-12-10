@@ -264,11 +264,18 @@ class Keycloak:
     def set_enabled(self, user_id: str, enabled: bool) -> None:
         self.calls.append(("enabled", enabled))
 
+    def invite(self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str]) -> str:
+        self.calls.append(("invite", (tenant_id, org_id, email, roles)))
+        return "invited-user"
+
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None:
         self.calls.append(("roles", (before, after)))
 
     def logout(self, user_id: str) -> None:
         self.calls.append(("logout", None))
+
+    def delete(self, user_id: str) -> None:
+        self.calls.append(("delete", user_id))
 
 
 def other(tenant: uuid.UUID, roles: list[str]) -> Workspace:
@@ -305,14 +312,14 @@ def test_mem12_deactivating_in_one_tenant_keeps_the_account_enabled_while_anothe
             w.sessions, kc, row_id, memberships=lambda sub: [other(TENANT_B, ["sbam-admin"])]
         )
         is True
-    )  # type: ignore[arg-type]
+    )
     assert ("enabled", True) in kc.calls and ("enabled", False) not in kc.calls
 
 
 def test_mem13_the_last_membership_deactivated_disables_the_account(w: InvitationWorld) -> None:
     row_id = pending_row(w, status="DEACTIVATED", roles=["sbam-fde"], held=["sbam-fde"])
     kc = Keycloak()
-    assert converge_user(w.sessions, kc, row_id, memberships=lambda sub: []) is True  # type: ignore[arg-type]
+    assert converge_user(w.sessions, kc, row_id, memberships=lambda sub: []) is True
     assert ("enabled", False) in kc.calls
 
 
@@ -326,7 +333,7 @@ def test_mem14_a_role_removed_in_one_tenant_is_kept_while_another_tenant_still_g
             w.sessions, kc, row_id, memberships=lambda sub: [other(TENANT_B, ["sbam-admin"])]
         )
         is True
-    )  # type: ignore[arg-type]
+    )
     assert not [c for c in kc.calls if c[0] == "roles"]  # union unchanged: nothing to remove
 
 
@@ -337,7 +344,7 @@ def test_mem15_unreadable_memberships_mean_not_converged_never_disable(w: Invita
     def broken(sub: str) -> list[Workspace]:
         raise RuntimeError("directory unavailable")
 
-    assert converge_user(w.sessions, kc, row_id, memberships=broken) is False  # type: ignore[arg-type]
+    assert converge_user(w.sessions, kc, row_id, memberships=broken) is False
     assert kc.calls == []  # nothing was told to Keycloak; the relay retries
     with w.sessions() as s:
         row = s.get(User, row_id)

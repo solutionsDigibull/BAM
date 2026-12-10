@@ -89,12 +89,13 @@ def _calls(world: World, pid: str, build: str, tokens: int) -> None:
 
 def _audit(world: World, action: str, correlation: str) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
-                (action, correlation),
-            ).fetchone()[0]
+        row = root.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
+            (action, correlation),
         )
+        result = row.fetchone()
+        assert result is not None and isinstance(result[0], int)
+        return result[0]
 
 
 def _caps_row(world: World, pid: str) -> tuple[Any, ...] | None:
@@ -237,13 +238,13 @@ def _wait_for_lock_waiter(world: World) -> None:
     waited = False
     for _ in range(200):
         with world.root() as root:
-            waited = bool(
-                root.execute(
-                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
-                    "AND datname=%s",
-                    (world.database,),
-                ).fetchone()[0]
-            )
+            row = root.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
+                "AND datname=%s",
+                (world.database,),
+            ).fetchone()
+            assert row is not None
+            waited = bool(row[0])
         if waited:
             break
         time.sleep(0.05)

@@ -135,19 +135,19 @@ def _seed(world: World, tag: str, *, assign: uuid.UUID | None) -> tuple[str, uui
 
 def _name(world: World, wid: uuid.UUID) -> str:
     with world.root() as root:
-        return str(
-            root.execute("SELECT name FROM sbam.workflows WHERE id=%s", (wid,)).fetchone()[0]
-        )
+        row = root.execute("SELECT name FROM sbam.workflows WHERE id=%s", (wid,)).fetchone()
+        assert row is not None and isinstance(row[0], str)
+        return row[0]
 
 
 def _audit(world: World, action: str, correlation: str) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
-                (action, correlation),
-            ).fetchone()[0]
-        )
+        row = root.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
+            (action, correlation),
+        ).fetchone()
+        assert row is not None and isinstance(row[0], int)
+        return row[0]
 
 
 def _rename(
@@ -274,13 +274,13 @@ def test_w04_command_first_holds_authority_so_revocation_waits_then_wins_afterwa
         waited = False
         for _ in range(100):  # the revoker must be blocked behind our R0 share lock
             with world.root() as root:
-                waited = bool(
-                    root.execute(
-                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
-                        "AND datname=%s",
-                        (world.database,),
-                    ).fetchone()[0]
-                )
+                row = root.execute(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
+                    "AND datname=%s",
+                    (world.database,),
+                ).fetchone()
+                assert row is not None
+                waited = bool(row[0])
             if waited:
                 break
             time.sleep(0.05)

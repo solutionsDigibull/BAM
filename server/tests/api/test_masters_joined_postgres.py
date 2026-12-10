@@ -53,12 +53,13 @@ def _setting_doc(key: RuleSettingKey) -> dict[str, Any]:
 
 def _audit(world: World, action: str, correlation: str) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
-                (action, correlation),
-            ).fetchone()[0]
+        row = root.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
+            (action, correlation),
         )
+        result = row.fetchone()
+        assert result is not None and isinstance(result[0], int)
+        return result[0]
 
 
 def _enroll(world: World, sid: str) -> str:
@@ -208,6 +209,7 @@ def test_m02_first_save_race_loser_is_a_precise_409_never_a_503(
 
     def business(session: Any) -> Any:
         with operation_correlation("op-m02-a-" + table):
+            out: Any
             if table == "master_lists":
                 out = lists.apply_put_list(
                     session, user_a, "employees", MasterList.model_validate(a), '"0"', True

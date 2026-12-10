@@ -79,9 +79,9 @@ def _sessions(world: World) -> RoutedSessions:
 
 def _count(world: World, name: str) -> int:
     with world.root() as root:
-        return int(
-            root.execute("SELECT count(*) FROM sbam.projects WHERE name=%s", (name,)).fetchone()[0]
-        )
+        row = root.execute("SELECT count(*) FROM sbam.projects WHERE name=%s", (name,)).fetchone()
+        assert row is not None and isinstance(row[0], int)
+        return row[0]
 
 
 def _runtime(world: World) -> JoinedCommandRuntime:
@@ -184,13 +184,13 @@ def test_j05_command_first_holds_r0_so_revocation_waits_then_wins_afterwards(wor
         waited = False
         for _ in range(100):  # the revoker must be blocked behind our R0 share lock
             with world.root() as root:
-                waited = bool(
-                    root.execute(
-                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
-                        "AND datname=%s",
-                        (world.database,),
-                    ).fetchone()[0]
-                )
+                row = root.execute(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
+                    "AND datname=%s",
+                    (world.database,),
+                ).fetchone()
+                assert row is not None
+                waited = bool(row[0])
             if waited:
                 break
             time.sleep(0.05)
@@ -273,14 +273,15 @@ def test_j07_update_and_archive_through_joined_runtime_keep_precise_business_err
     app.state.joined_commands = _runtime(world)
     try:
         token = _token(world, "j07")
-        mk = lambda name, k: _gated(  # noqa: E731
-            world,
-            "POST",
-            "/admin/projects",
-            token,
-            json={"name": name},
-            headers={"Idempotency-Key": k},
-        )
+        def mk(name: str, key: str) -> Any:
+            return _gated(
+                world,
+                "POST",
+                "/admin/projects",
+                token,
+                json={"name": name},
+                headers={"Idempotency-Key": key},
+            )
         one, two = mk("J07 One", "key-j07-0001"), mk("J07 Two", "key-j07-0002")
         assert one.status_code == two.status_code == 201
         dup = mk("J07 One", "key-j07-0003")  # business refusal keeps its own code, not a 503
@@ -340,6 +341,7 @@ def test_j08_command_login_cannot_mutate_leases_directly_and_routine_refuses_for
             "ON a.tenant_id=l.tenant_id AND a.id=l.admission_id WHERE a.keycloak_sid='j08'"
         ).fetchone()
     assert row is not None
+    assert isinstance(row[3], int) and isinstance(row[9], int) and isinstance(row[13], datetime)
 
     def attempt(sql: str, params: dict[str, Any] | None = None) -> str:
         session = _sessions(world).for_tenant(TENANT_A, PrincipalPurpose.COMMAND)
@@ -820,13 +822,15 @@ def test_j15_journal_fingerprint_is_bound_and_expired_lease_is_not_captured(worl
         )
         assert made.status_code == 201, made.text
         with world.root() as root:
-            fp, lease, actor = root.execute(
+            row = root.execute(
                 "SELECT o.fingerprint,l.id,o.actor_id FROM sbam.customer_session_operations o "
                 "JOIN sbam.customer_session_leases l ON l.actor_id=o.actor_id AND l.tenant_id=o.tenant_id "
                 "JOIN sbam.customer_session_admissions a ON a.id=l.admission_id "
                 "WHERE o.operation_id='key-j15-0001' AND a.keycloak_sid='j15'"
             ).fetchone()
-        assert len(fp) == 64
+        assert row is not None
+        fp, lease, actor = row
+        assert isinstance(fp, str) and len(fp) == 64
         raw = "0" * 64  # the stored value is NEVER the caller's raw fingerprint
         assert fp != raw and fp != bound_fingerprint(TENANT_A, actor, lease, "key-j15-0001", raw)
         # an expired lease is not captured (same rule as admit): age the lease past its idle limit

@@ -11,9 +11,10 @@ Reuses the routing-ON `world` fixture (needs the owned qualification DSN, like t
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from sbam_api.assistant import joined as assistant_joined
 from sbam_api.assistant import service as assistant_service
 from sbam_api.core.conventions import ApiError
@@ -21,7 +22,7 @@ from sbam_api.core.joined_command import run_joined
 from sbam_api.identity.session_policy import SessionRole
 from sbam_api.projects.joined import require_fde_active
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
-from sbam_contracts.projects import AssistantMessage, AssistantThreadPut
+from sbam_contracts.projects import AssistantMessage, AssistantRole, AssistantThreadPut
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
@@ -41,6 +42,10 @@ PRIVATE_ROUTINES = {
     "bam_auth.assert_private_credential_v1(uuid,bigint,text,oid,text)",
     "bam_auth.admission_capture_v1(text,text,text,uuid)",
 }
+
+
+def _app(world: World) -> FastAPI:
+    return cast(FastAPI, world.gated.app)
 
 
 def _msgs(*texts: str) -> dict[str, Any]:
@@ -72,7 +77,7 @@ def _thread(world: World, pid: str, user: uuid.UUID) -> tuple[Any, ...] | None:
 @pytest.fixture
 def joined(world: World) -> Any:
     time.sleep(1.2)  # a previous test's logout-all advanced the authentication horizon
-    app = world.gated.app
+    app = _app(world)
     app.state.joined_commands = _runtime(world)
     yield world
     app.state.joined_commands = None
@@ -87,7 +92,7 @@ def test_p01_the_private_group_has_exactly_the_reviewed_authority_surface(world:
                 "WHERE n.nspname='bam_auth' AND has_function_privilege(%s, p.oid, 'EXECUTE')",
                 (group,),
             ).fetchall()
-            return {r[0] for r in rows}
+            return {str(r[0]) for r in rows}
 
         private = executable(GROUPS[PrincipalPurpose.PRIVATE])
         assert PRIVATE_ROUTINES < private  # its C0 and the capture ...
@@ -145,7 +150,7 @@ def test_p03_default_off_then_joined_thread_put_is_atomic_with_the_private_root(
     fde = _new_fde(world)
     pid = _project(world, "p03", assign=fde)
     token = _enroll_fde(world, fde, "p03f")
-    app = world.gated.app
+    app = _app(world)
     app.state.joined_commands = None
     try:
         off = _put(world, token, pid, _msgs("hello"), None, '"0"')
@@ -165,13 +170,11 @@ def test_p03_default_off_then_joined_thread_put_is_atomic_with_the_private_root(
         noop = _put(world, token, pid, _msgs("hello", "again"), "key-p03-0004", '"2"')
         assert noop.status_code == 200 and noop.headers["etag"] == '"2"'  # unchanged: no write
         with world.root() as root:  # the command's journal row exists for the PRIVATE lease
-            assert (
-                root.execute(
-                    "SELECT count(*) FROM sbam.audit_log WHERE action='ASSISTANT_THREAD_PUT_COMMAND' "
-                    "AND correlation_id='key-p03-0001'"
-                ).fetchone()[0]
-                == 1
-            )
+            audit_row = root.execute(
+                "SELECT count(*) FROM sbam.audit_log WHERE action='ASSISTANT_THREAD_PUT_COMMAND' "
+                "AND correlation_id='key-p03-0001'"
+            ).fetchone()
+            assert audit_row is not None and audit_row[0] == 1
     finally:
         app.state.joined_commands = None
 
@@ -192,7 +195,9 @@ def test_p04_a_stranger_and_an_unassigned_fde_never_reach_or_see_the_thread(join
             _runtime(world),
             _fde_user(stranger, "p04s"),
             uuid.UUID(pid),
-            AssistantThreadPut(messages=[AssistantMessage(id="m0", role="user", text="theirs")]),
+            AssistantThreadPut(
+                messages=[AssistantMessage(id="m0", role=AssistantRole.USER, text="theirs")]
+            ),
             '"0"',
             "op-p04-direct",
         )
@@ -224,7 +229,9 @@ def test_p05_first_save_race_loser_is_a_precise_412_never_a_503(joined: World) -
             session,
             user_a,
             uuid.UUID(pid),
-            AssistantThreadPut(messages=[AssistantMessage(id="m0", role="user", text="a")]),
+            AssistantThreadPut(
+                messages=[AssistantMessage(id="m0", role=AssistantRole.USER, text="a")]
+            ),
             '"0"',
             in_command=True,
         )
@@ -289,7 +296,9 @@ def test_p07_command_first_holds_authority_so_revocation_waits_then_wins_afterwa
             session,
             user,
             uuid.UUID(pid),
-            AssistantThreadPut(messages=[AssistantMessage(id="m0", role="user", text="atomic")]),
+            AssistantThreadPut(
+                messages=[AssistantMessage(id="m0", role=AssistantRole.USER, text="atomic")]
+            ),
             '"0"',
             in_command=True,
         )

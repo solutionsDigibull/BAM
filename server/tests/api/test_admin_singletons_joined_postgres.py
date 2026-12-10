@@ -104,21 +104,22 @@ def _clean(world: World, spec: Spec) -> None:
 
 def _rows(world: World, spec: Spec) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                f"SELECT count(*) FROM sbam.{spec.table} WHERE tenant_id=%s", (TENANT_A,)
-            ).fetchone()[0]
-        )
+        row = root.execute(
+            f"SELECT count(*) FROM sbam.{spec.table} WHERE tenant_id=%s", (TENANT_A,)
+        ).fetchone()
+        assert row is not None and isinstance(row[0], int)
+        return row[0]
 
 
 def _audit(world: World, action: str, correlation: str) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
-                (action, correlation),
-            ).fetchone()[0]
+        row = root.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
+            (action, correlation),
         )
+        result = row.fetchone()
+        assert result is not None and isinstance(result[0], int)
+        return result[0]
 
 
 def _put(
@@ -223,13 +224,13 @@ def test_s03_first_save_race_loser_is_a_precise_412_never_a_503(joined: World, s
         waited = False
         for _ in range(200):  # B must be blocked behind A's uncommitted unique entry
             with world.root() as root:
-                waited = bool(
-                    root.execute(
-                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
-                        "AND datname=%s",
-                        (world.database,),
-                    ).fetchone()[0]
-                )
+                row = root.execute(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
+                    "AND datname=%s",
+                    (world.database,),
+                ).fetchone()
+                assert row is not None
+                waited = bool(row[0])
             if waited:
                 break
             time.sleep(0.05)
@@ -332,13 +333,13 @@ def test_s05_command_first_holds_authority_so_revocation_waits_then_wins_afterwa
         waited = False
         for _ in range(100):
             with world.root() as root:
-                waited = bool(
-                    root.execute(
-                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
-                        "AND datname=%s",
-                        (world.database,),
-                    ).fetchone()[0]
-                )
+                row = root.execute(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock' "
+                    "AND datname=%s",
+                    (world.database,),
+                ).fetchone()
+                assert row is not None
+                waited = bool(row[0])
             if waited:
                 break
             time.sleep(0.05)
