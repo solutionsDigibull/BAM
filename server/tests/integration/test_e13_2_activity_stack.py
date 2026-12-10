@@ -210,7 +210,7 @@ def seed(
                 created_by="SYSTEM",
             )
         )
-        # TEMPORARY, see #1494: 0090's `fk_code_attempts_manifest_scope` points `manifest_id` at
+        # TEMPORARY, see #1497: 0090's `fk_code_attempts_manifest_scope` points `manifest_id` at
         # `workflow_manifests`, while the code stores a `sub_skill_manifests` id there. A row of the
         # same id satisfies the key; remove it when the model/migration points at the right table.
         s.add(
