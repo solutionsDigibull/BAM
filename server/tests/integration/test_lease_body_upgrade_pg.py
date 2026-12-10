@@ -142,3 +142,25 @@ def test_reviewed_body_is_the_text_between_the_dollar_delimiters() -> None:
     body = lease_reviewed_body()
     assert body.startswith("\n") or body.strip() != ""
     assert "$$" not in body
+
+
+def test_non_owner_runtime_role_digest_check_passes_reviewed_and_refuses_tampered(
+    owner_engine: Engine,
+) -> None:
+    """The boundary form runs as a NON-owner role with EXECUTE only (pg_proc is readable by PUBLIC)."""
+    with owner_engine.connect() as connection:
+        trans = connection.begin()
+        try:
+            _ensure_owner_role(connection)
+            _create_reviewed(connection, full=True)
+            connection.execute(text("CREATE ROLE lease_runtime_probe NOLOGIN"))
+            connection.execute(text("GRANT USAGE ON SCHEMA bam_auth TO lease_runtime_probe"))
+            connection.execute(text(f"GRANT EXECUTE ON FUNCTION {LEASE_SIGNATURE} TO lease_runtime_probe"))
+            connection.execute(text("SET LOCAL ROLE lease_runtime_probe"))
+            assert lease_body_matches(connection) is True
+            connection.execute(text("RESET ROLE"))
+            _create_tampered(connection, full=True)
+            connection.execute(text("SET LOCAL ROLE lease_runtime_probe"))
+            assert lease_body_matches(connection) is False
+        finally:
+            trans.rollback()
