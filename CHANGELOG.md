@@ -4,6 +4,15 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Engineering metadata
+- Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
+  `verify-removable`: `inspect PATH` (one artifact's full row, whether it exists, its validator's
+  current result — one command instead of re-deriving this by hand each session), `search TERM` (rows
+  whose path/kind/owner/update_when/validate mention TERM), `update PATH --field F --value V` (changes
+  one field, refusing a value `check` would then reject and refusing to weaken a core artifact), and
+  `regenerate` (re-sorts/re-formats the manifest, changing no value; idempotent). `docs/engineering/
+  README.md` documents them. No schema or behavior change to `check`/`strip`/`verify-removable`.
+
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
   overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
