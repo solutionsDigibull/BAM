@@ -45,8 +45,33 @@ def user_exists() -> ApiError:
     return ApiError(409, ErrorCode.USER_EXISTS, "A user with this email already exists")
 
 
+def why_failed(exc: Exception) -> str:
+    """Which Keycloak step failed and the likely config cause, for the log only. Every failure is
+    the same 503 to the caller, so this is the only place an operator can tell them apart (DIG-7).
+    It names the HTTP status and path, never the URL query, the body or a credential."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return (
+            f"{type(exc).__name__} (Keycloak unreachable or timed out: check KEYCLOAK_INTERNAL_URL)"
+        )
+    status, path = exc.response.status_code, exc.request.url.path
+    if path.endswith("/protocol/openid-connect/token"):
+        if status in (400, 401):
+            hint = "token refused: check KEYCLOAK_ADMIN_CLIENT_SECRET and KEYCLOAK_ADMIN_CLIENT_ID"
+        else:
+            hint = "token endpoint not found: check KEYCLOAK_INTERNAL_URL (needs /realms/<realm>)"
+    elif status == 403:
+        hint = "service account lacks realm-management manage-users / view-users"
+    elif status == 404 and "/admin/realms/" not in path:
+        hint = "wrong admin path: KEYCLOAK_INTERNAL_URL must contain /realms/<realm>"
+    else:
+        hint = "Keycloak refused the request"
+    return f"{status} {exc.request.method} {path} ({hint})"
+
+
 class _AdminApi:
     def __init__(self, realm_url: str, client_id: str, client_secret: str) -> None:
+        if "/realms/" not in realm_url:  # the admin URL below would silently equal the realm URL
+            log.error("keycloak admin url has no /realms/ segment: check KEYCLOAK_INTERNAL_URL")
         self.token_url = f"{realm_url}/protocol/openid-connect/token"
         self.admin_url = realm_url.replace("/realms/", "/admin/realms/", 1)
         self.orgs_url = f"{self.admin_url}/organizations"
@@ -91,7 +116,11 @@ class KeycloakOrgs(_AdminApi):
                 # 201 with Location: .../organizations/<id>
                 return res.headers["location"].rstrip("/").rsplit("/", 1)[-1]
         except (httpx.HTTPError, KeyError, ValueError) as exc:
-            log.warning("keycloak organization create failed", extra={"reason": type(exc).__name__})
+            log.warning(
+                "keycloak organization create failed: %s",
+                why_failed(exc),
+                extra={"reason": type(exc).__name__},
+            )
             raise idp_unavailable() from None
 
     def delete(self, org_id: str) -> None:
@@ -132,7 +161,9 @@ class KeycloakUsers(_AdminApi):
         except ApiError:
             raise
         except (httpx.HTTPError, KeyError, ValueError) as exc:
-            log.warning("keycloak invite failed", extra={"reason": type(exc).__name__})
+            log.warning(
+                "keycloak invite failed: %s", why_failed(exc), extra={"reason": type(exc).__name__}
+            )
             if user_id is not None:
                 self.delete(user_id)
             raise idp_unavailable() from None
@@ -203,5 +234,10 @@ class KeycloakUsers(_AdminApi):
         try:
             call()
         except httpx.HTTPError as exc:
-            log.warning(f"keycloak user {what} failed", extra={"reason": type(exc).__name__})
+            log.warning(
+                "keycloak user %s failed: %s",
+                what,
+                why_failed(exc),
+                extra={"reason": type(exc).__name__},
+            )
             raise idp_unavailable() from None
