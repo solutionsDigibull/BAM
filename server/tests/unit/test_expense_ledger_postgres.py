@@ -69,7 +69,7 @@ def test_expense_pg01_actual_private_role_and_atomic_meaning(database: str) -> N
     ],
 )
 def test_expense_pg02_meaning_and_history_cannot_mutate(
-    database: str,
+    database: str,  # noqa: F811
     sql: str,
 ) -> None:
     seeded(database)

@@ -187,8 +187,8 @@ def exports(h: Harness) -> list[Artifact]:  # noqa: F811
 
 
 def test_e14_5_t01_happy_export_has_every_entry_and_checksums_verify(
-    h: Harness,
-    client: FakeClient,
+    h: Harness,  # noqa: F811
+    client: FakeClient,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notified: list[Any] = []
@@ -240,7 +240,7 @@ def test_e14_5_t01_happy_export_has_every_entry_and_checksums_verify(
 
 
 def test_e14_5_t02_a_certified_version_that_is_not_frozen_is_409(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
@@ -260,7 +260,7 @@ def test_e14_5_t02_a_certified_version_that_is_not_frozen_is_409(
 
 
 def test_e14_5_t03_the_same_key_is_the_same_run_and_one_artifact(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
@@ -277,7 +277,7 @@ def test_e14_5_t03_the_same_key_is_the_same_run_and_one_artifact(
 
 
 def test_e14_5_t04_two_keys_give_byte_identical_zips(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
@@ -290,7 +290,7 @@ def test_e14_5_t04_two_keys_give_byte_identical_zips(
 
 
 def test_e14_5_t05_zip_slip_paths_are_refused_and_never_written(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
@@ -304,7 +304,7 @@ def test_e14_5_t05_zip_slip_paths_are_refused_and_never_written(
 
 
 def test_e14_5_t06_tenant_b_cannot_download_tenant_a_export(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
@@ -317,7 +317,7 @@ def test_e14_5_t06_tenant_b_cannot_download_tenant_a_export(
 
 
 def test_e14_5_t07_a_tampered_frozen_file_aborts_with_an_alert_and_no_zip(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     key = frozen(h)
@@ -336,7 +336,7 @@ def test_e14_5_t07_a_tampered_frozen_file_aborts_with_an_alert_and_no_zip(
 
 
 def test_e14_5_t05_a_bundle_holding_a_dotenv_is_refused_without_retry(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h, {**CODE, ".env": b"SECRET=x"})
@@ -348,7 +348,7 @@ def test_e14_5_t05_a_bundle_holding_a_dotenv_is_refused_without_retry(
 
 
 def test_e14_5_t08_every_skill_manifest_is_isa14_and_approved(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
@@ -365,7 +365,7 @@ def test_e14_5_t08_every_skill_manifest_is_isa14_and_approved(
 
 
 def test_e14_5_the_idempotency_key_is_required_and_must_be_a_uuid(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
@@ -392,7 +392,7 @@ def test_e14_5_the_package_is_byte_deterministic_for_the_same_entries() -> None:
 
 
 def test_a12c_t01_requesting_and_downloading_an_export_open_one_session_each(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
@@ -407,7 +407,7 @@ def test_a12c_t01_requesting_and_downloading_an_export_open_one_session_each(
 
 
 def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(
-    h: Harness,
+    h: Harness,  # noqa: F811
     client: FakeClient,  # noqa: F811
 ) -> None:
     frozen(h)
