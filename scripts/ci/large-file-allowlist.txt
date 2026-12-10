@@ -1,0 +1,4 @@
+# Tracked files over 1 MiB (checked by scripts/ci/check_standards.py). One `path  # reason` per line.
+# Do not add to this list casually: prefer release assets or Git LFS. Remove an entry when the file shrinks or goes.
+docs/reference/ISATVON 1.4 for Skill Generation.docx  # source specification document (binary, kept as reference)
+docs/reference/arch-3-sbam-system-architecture.png  # architecture diagram embedded by the reference docs

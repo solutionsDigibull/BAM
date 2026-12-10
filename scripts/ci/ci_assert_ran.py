@@ -8,7 +8,7 @@ A skip is green, so a CI job that loses the dependency keeps passing while check
 This reads a pytest JUnit report and requires every named test module to have run at least one test
 and to have skipped none.
 
-Usage: uv run scripts/ci_assert_ran.py reports/server-unit.xml test_e9_4_schema_sql [module ...]
+Usage: uv run scripts/ci/ci_assert_ran.py reports/server-unit.xml test_e9_4_schema_sql [module ...]
 """
 
 import sys

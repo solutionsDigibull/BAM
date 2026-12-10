@@ -3,7 +3,7 @@
 Run inside worker-knowledge so Cognee uses its real config, volume and Bifrost gateway:
 
     docker compose --env-file compose/.env -f compose/compose.yaml -f compose/compose.override.yaml \
-        exec -T worker-knowledge python - < scripts/live_master_document_cognee.py
+        exec -T worker-knowledge python - < scripts/oneoff/live_master_document_cognee.py
 
 It adds one tenant-wide and one project master document to a throwaway project, cognifies, searches for
 a canary in each, checks another project of the same tenant does not see them, then deletes its datasets.

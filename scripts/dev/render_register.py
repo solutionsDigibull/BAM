@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-root = Path(__file__).resolve().parent.parent / "docs" / "implementation"
+root = Path(__file__).resolve().parent.parent.parent / "docs" / "implementation"
 data = json.loads((root / "register.json").read_text())
 out = ["# IMPLEMENTATION-REGISTER (generated from register.json — edit the JSON)", ""]
 out += [f"Updated {data['updated']} · branch `{data['authoritative_branch']}` · head migration `{data['migration_chain_head']}`", ""]

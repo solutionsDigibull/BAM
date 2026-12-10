@@ -437,7 +437,7 @@ Baseline ceff50b4. Agents: builder(sonnet) impl, tester(haiku) investigation/ver
 false positives, plus registry/sync -> operator_tool. Exempting these + flipping already-migrated gives the true picture.
 
 ### Remote verification environment (FOUND; needs owner authorization to USE)
-digibullserver1 (100.114.192.63, tail5c092b tailnet, ONLINE) runs the CubeSandbox host (nested KVM; :23000 health, :22088
+<SHARED_HOST> (<TAILNET_IP>, <TAILNET_ID> tailnet, ONLINE) runs the CubeSandbox host (nested KVM; :23000 health, :22088
 console) + hosted BAM dev dev-layout stack. This is the environment for the real-stack/e2e/browser/CubeSandbox verification
 this archlinux box cannot do (no docker bridge/veth). Using it = remote infra -> OWNER AUTHORIZATION REQUIRED before running.
 Note: the deployed stack still uses transitional user_sessions (central-authority cutover not done remotely); E2E/bam-stack FAIL/deferred.
@@ -477,7 +477,7 @@ writers must take the same locks FOR UPDATE in order. ~103 writers (67 tenant_jo
    for the boundary reversal (or pick Option B: no boundary change, non-atomic COMMAND-side fence).
 2. JOB authority boundary needs (a) the UNDEFINED revocation policy for long Temporal runs (what stops an in-flight run; fail-now
    vs finish-then-refuse; partial cleanup; max lease lifetime; audit actor) and (b) the same boundary reversal (JOB bam_auth EXECUTE).
-3. Remote verification: authorize using digibullserver1 (tailnet, online) to run the env-blocked real-stack/e2e/browser/CubeSandbox.
+3. Remote verification: authorize using <SHARED_HOST> (tailnet, online) to run the env-blocked real-stack/e2e/browser/CubeSandbox.
 
 ### Remaining migration pipeline (no approval needed)
 BATCH 5 testgen (FDE), BATCH 6 D1-D5 documents/sow/versioning (FDE; D4 start_new_version has a lock-upgrade deadlock hazard ->
@@ -514,7 +514,7 @@ needs migration (job_run_grants, job_operations), definer routines, run_job runt
 security-critical -> independent review gate before activation.
 
 ### Remote verification - BLOCKED (needs owner)
-digibullserver1 (100.114.192.63, tailnet, online). Its ssh host key verifies against ~/.ssh/known_hosts when addressed as the IP (alias),
+<SHARED_HOST> (<TAILNET_IP>, tailnet, online). Its ssh host key verifies against ~/.ssh/known_hosts when addressed as the IP (alias),
 but NO local key authenticates: id_ed25519{,_work,_main,_old,_college}, cw_oracle, google_compute_engine tried for users Fool and manish ->
-"Permission denied (publickey,password)"; tailscale ssh refuses (no host key for digibullserver1.tail5c092b.ts.net under strict checking).
+"Permission denied (publickey,password)"; tailscale ssh refuses (no host key for <SHARED_HOST>.<TAILNET_ID>.ts.net under strict checking).
 Need: the login user + identity file (or a password channel) for the "existing secure connection". No remote command has been run.

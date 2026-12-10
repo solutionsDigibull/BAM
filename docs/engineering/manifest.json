@@ -1,0 +1,222 @@
+{
+  "$schema": "manifest.schema.json",
+  "schema_version": 1,
+  "artifacts": [
+    {
+      "path": "AGENTS.md",
+      "kind": "agent-rules",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "Any change to the workflow, hot-file ownership, golden rules or commands agents must follow",
+      "validate": "nonempty"
+    },
+    {
+      "path": "CLAUDE.md",
+      "kind": "agent-rules",
+      "required": false,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "Any change to Claude Code specifics (hooks, skills, path-scoped rules); keep shared rules in AGENTS.md",
+      "validate": "nonempty"
+    },
+    {
+      "path": ".agents/skills",
+      "kind": "agent-rules",
+      "required": false,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When an agent skill is adopted or removed; .claude/skills symlinks into this directory",
+      "validate": "nonempty"
+    },
+    {
+      "path": "skills-lock.json",
+      "kind": "state",
+      "required": false,
+      "removable": true,
+      "owner": "engineering-lead",
+      "update_when": "When a skill under .agents/skills is added, removed or re-pinned",
+      "validate": "nonempty"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "kind": "changelog",
+      "required": true,
+      "removable": false,
+      "owner": "release-manager",
+      "update_when": "Any PR that changes server/, compose/ or client/src/ adds an entry under Unreleased (or sets [skip-changelog])",
+      "validate": "changelog-format"
+    },
+    {
+      "path": "docs/adr",
+      "kind": "decision",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "Any decision that changes how SBAM is built: add the next numbered ADR and list it in docs/adr/README.md",
+      "validate": "adr-index"
+    },
+    {
+      "path": ".github/CODEOWNERS",
+      "kind": "ownership",
+      "required": true,
+      "removable": false,
+      "owner": "security-owner",
+      "update_when": "When a security-perimeter, delivery or governance path is added or moves",
+      "validate": "codeowners"
+    },
+    {
+      "path": ".github/pull_request_template.md",
+      "kind": "agent-rules",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When the PR checklist or the required PR information changes",
+      "validate": "nonempty"
+    },
+    {
+      "path": ".coderabbit.yaml",
+      "kind": "agent-rules",
+      "required": false,
+      "removable": true,
+      "owner": "engineering-lead",
+      "update_when": "When the set of branches that get automated review changes",
+      "validate": "nonempty"
+    },
+    {
+      "path": ".worktreeinclude",
+      "kind": "state",
+      "required": false,
+      "removable": true,
+      "owner": "engineering-lead",
+      "update_when": "When a new gitignored local file must be copied into every agent worktree",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/WORKSPACE-GOVERNANCE.md",
+      "kind": "agent-rules",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "Any change to where BAM files, evidence, secrets or worktrees may live",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/handoff",
+      "kind": "handoff",
+      "required": true,
+      "removable": true,
+      "owner": "engineering-lead",
+      "update_when": "A session or track ends with unfinished work: add HANDOFF-<topic>-<date>.md; move stale ones to an archive folder",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/runbooks/README.md",
+      "kind": "handoff",
+      "required": true,
+      "removable": false,
+      "owner": "operations-lead",
+      "update_when": "Any runbook is added, renamed or retired under docs/runbooks",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/implementation/CONSOLIDATION-LEDGER.md",
+      "kind": "ledger",
+      "required": false,
+      "removable": true,
+      "owner": "engineering-lead",
+      "update_when": "Each step of a consolidation pass, as it happens",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/implementation/IMPLEMENTATION-REGISTER.md",
+      "kind": "ledger",
+      "required": false,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When an implementation unit changes status; regenerate with scripts/dev/render_register.py",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/implementation/register.json",
+      "kind": "state",
+      "required": false,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When the implementation register changes; scripts/dev/render_register.py reads it",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/implementation/CHECKPOINT-20261208.md",
+      "kind": "state",
+      "required": false,
+      "removable": true,
+      "owner": "engineering-lead",
+      "update_when": "When a newer checkpoint supersedes it; add the new file and retire this row",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/ISSUE_MAP.md",
+      "kind": "plan",
+      "required": false,
+      "removable": false,
+      "owner": "product-owner",
+      "update_when": "When epics, stories or milestones change; docs/plan links it and docs/adr/check_coverage.py follows that link",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/TEAM_PLAN.md",
+      "kind": "plan",
+      "required": true,
+      "removable": false,
+      "owner": "product-owner",
+      "update_when": "When lanes, waves or hot-file owners change; scripts/unblocked_issues.py reads it",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/team-lanes.json",
+      "kind": "plan",
+      "required": true,
+      "removable": false,
+      "owner": "product-owner",
+      "update_when": "When a story moves lane or wave; scripts/unblocked_issues.py reads it",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/engineering/README.md",
+      "kind": "agent-rules",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When the metadata rules, skip marker or add/remove procedure change",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/engineering/manifest.json",
+      "kind": "state",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When a metadata artifact is added, moved, removed or changes owner",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/engineering/manifest.schema.json",
+      "kind": "state",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When a manifest field or validator name is added or changed",
+      "validate": "nonempty"
+    },
+    {
+      "path": "scripts/ci/engineering_metadata.py",
+      "kind": "state",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When the metadata checks, freshness rule or removability proof change",
+      "validate": "nonempty"
+    }
+  ]
+}

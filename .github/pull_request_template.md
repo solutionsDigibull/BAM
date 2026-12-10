@@ -24,3 +24,4 @@ Closes #<!-- issue number -->
 - [ ] API change → OpenAPI updated and `make contracts` re-run; DB change → one reversible migration
 - [ ] Tenant/RBAC/IDOR tests for new endpoints; UI has loading/empty/error/forbidden states
 - [ ] Docs / ADR / `.env.example` updated if behaviour or setup changed
+- [ ] `CHANGELOG.md` entry added (and ADR if a decision changed), or the skip marker from `docs/engineering/README.md` (with the reason)

@@ -37,7 +37,20 @@ docs/
 ├── reference/                   source inputs (ISATVON 1.4, masters workbook, process doc, diagrams)
 ├── adr/                         architecture decision records (created by issue E0.1)
 ├── spikes/                      spike write-ups (E0.9–E0.13)
-└── runbooks/                    operations runbooks (E16.6)
+├── runbooks/                    operations runbooks (E16.6)
+├── api-conventions.md           API conventions (errors, status codes, ETag, idempotency, pagination)
+├── ingest-activity-idempotency.md  idempotency inventory of the ingest activities (DF-15)
+├── WORKSPACE-GOVERNANCE.md      the one canonical BAM workspace and where scratch and evidence go
+├── audit/                       security and design audits (2026-10 set, dated reviews); start at its README
+├── database/                    database architecture notes, decisions and catalog checks
+├── handoff/                     session and track handoffs (older ones under archive-*)
+├── hosting/                     hosting lab and parked hosting work
+├── implementation/              implementation register, consolidation ledger and reports, dependency prune evidence (dependency-prune-20261210.md)
+├── perf/                        performance measurement runs
+├── research/                    research notes and evaluations
+├── security/                    security notes: findings register, auth and job authority, storage, traceability
+├── uat/                         UAT scripts and the readiness checklist
+└── ui-review/                   UI review captures
 ```
 
 ## How the issue references work

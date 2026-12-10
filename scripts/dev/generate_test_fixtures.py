@@ -4,9 +4,9 @@
 # ///
 """Generate the binary and document fixtures under server/tests/fixtures (issue E0.8).
 
-Run from the repo root:   uv run scripts/generate_test_fixtures.py
-Only SHA256SUMS:          uv run scripts/generate_test_fixtures.py --sums
-Only the Outlook .msg:    python scripts/generate_test_fixtures.py --msg   (standard library only)
+Run from the repo root:   uv run scripts/dev/generate_test_fixtures.py
+Only SHA256SUMS:          uv run scripts/dev/generate_test_fixtures.py --sums
+Only the Outlook .msg:    python scripts/dev/generate_test_fixtures.py --msg   (standard library only)
 
 All content is synthetic (fictional company, example.com addresses, no phone numbers). The committed
 bytes ARE the fixtures: regenerate on purpose, then commit the files together with SHA256SUMS. Dates are
@@ -30,7 +30,7 @@ import zipfile
 from email.message import EmailMessage
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 FIX = REPO / "server/tests/fixtures"
 WHEN = dt.datetime(2026, 10, 1, 9, 30, tzinfo=dt.UTC)
 ZIP_TIME = (2026, 10, 1, 9, 30, 0)
