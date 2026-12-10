@@ -10,7 +10,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
   in `ingest/derived_sweep.py`, a test-injection seam the one test exercising that module never calls
   (it overrides the Temporal activity directly instead); and an unused `log = logging.getLogger(...)`
   module logger (with its now-unused `import logging`) in `ingest/ocr.py`, `ingest/masters_scan.py`,
-  `ingest/master_documents.py` and `ingest/attachments.py`.
+  `ingest/master_documents.py` and `ingest/attachments.py`; and four unreferenced build-pipeline
+  helpers superseded by other code or never wired up: `codegen/allowlist.py`'s `codes()`, `codegen/
+  params.py`'s `_SCALARS`, `gates/static_tools.py`'s `CONFIGS`, and `gates/ast_rules.py`'s `CODES`
+  (the live registry is `gates/ast_checks.py`'s own `CODES`).
 
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
