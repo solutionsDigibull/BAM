@@ -287,6 +287,81 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
     return [*flows, *factor], configs
 
 
+LOA_MAP = '{"1":1,"2":2}'  # ADR 0055: acr "1" = password, "2" = password + a real second factor
+
+
+def add_loa(realm: dict, flows: list[dict], configs: list[dict]) -> None:
+    """ADR 0055: the `acr` claim comes from the sign-in flow itself. The password step is the LEVEL 1
+    conditional subflow, the second factor (the super-admin key or the standard factor) the LEVEL 2
+    one (Keycloak's "Condition - Level of Authentication"). The token's `acr` is the level the user
+    actually completed; nothing here assigns 2. A client's `default.acr.values` only REQUESTS level 2 so
+    that mandatory MFA always runs the second-factor subflow."""
+    forms = next(f for f in flows if f["alias"] == f"{FLOW} forms")
+    steps = forms["authenticationExecutions"]
+    password, rest = steps[0], steps[1:]
+    level1, level2 = f"{FLOW} level 1", f"{FLOW} level 2"
+
+    def basic(alias: str, execs: list[dict]) -> dict:
+        return {
+            "alias": alias,
+            "description": alias,
+            "providerId": "basic-flow",
+            "topLevel": False,
+            "builtIn": False,
+            "authenticationExecutions": execs,
+        }
+
+    def loa(level: int) -> dict:
+        return _step(
+            "conditional-level-of-authentication",
+            "REQUIRED",
+            10,
+            authenticatorConfig=f"{FLOW}-loa-{level}",
+        )
+
+    for level in (1, 2):
+        configs.append(
+            {
+                "alias": f"{FLOW}-loa-{level}",
+                "config": {"loa-condition-level": str(level), "loa-max-age": "36000"},
+            }
+        )
+    forms["authenticationExecutions"] = [
+        _step(level1, "CONDITIONAL", 10, flow=True),
+        _step(level2, "CONDITIONAL", 20, flow=True),
+    ]
+    flows.append(basic(level1, [loa(1), {**password, "priority": 20}]))
+    flows.append(basic(level2, [loa(2), *rest]))
+    realm.setdefault("attributes", {})["acr.loa.map"] = LOA_MAP
+    realm.setdefault("clientScopes", []).append(
+        {
+            "name": "acr",
+            "description": "acr claim from the level of authentication actually completed (ADR 0055)",
+            "protocol": "openid-connect",
+            "attributes": {"include.in.token.scope": "false", "display.on.consent.screen": "false"},
+            "protocolMappers": [
+                {
+                    "name": "acr loa level",
+                    "protocol": "openid-connect",
+                    "protocolMapper": "oidc-acr-mapper",
+                    "config": {
+                        "id.token.claim": "true",
+                        "access.token.claim": "true",
+                        "introspection.token.claim": "true",
+                    },
+                }
+            ],
+        }
+    )
+    for client in realm.get("clients", []):
+        client.setdefault("attributes", {}).update(
+            {"acr.loa.map": LOA_MAP, "default.acr.values": "2"}
+        )
+        scopes = client.setdefault("defaultClientScopes", [])
+        if "acr" not in scopes:
+            scopes.append("acr")
+
+
 def harden(realm: dict, mfa: str = DEFAULT_MFA, webauthn_uv: bool = False) -> dict:
     """The deployed sign-in: password policy, and the second factor (see the module docstring).
     `webauthn_uv` adds WEBAUTHN_POLICY, only where a second factor is asked at all."""
@@ -296,6 +371,7 @@ def harden(realm: dict, mfa: str = DEFAULT_MFA, webauthn_uv: bool = False) -> di
     if mfa == "off":
         return realm
     flows, configs = mfa_flows(mfa)
+    add_loa(realm, flows, configs)
     realm["authenticationFlows"] = flows  # Keycloak adds its own flows around these
     realm["authenticatorConfig"] = configs
     realm["browserFlow"] = FLOW
