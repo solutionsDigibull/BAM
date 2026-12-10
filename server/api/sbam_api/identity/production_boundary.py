@@ -44,6 +44,8 @@ _NO_WRITE = (
     "tenant_principal_bindings",
     "customer_security_epochs",
     "customer_session_admissions",
+    "job_run_grants",  # 0106 job authority: routine-only, like the five above
+    "job_operations",
 )
 _ROUTINES = (
     "bam_auth.admission_capture_v1(text,text,text,uuid)",
