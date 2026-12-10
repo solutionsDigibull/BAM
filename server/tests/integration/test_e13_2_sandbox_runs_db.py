@@ -2,12 +2,11 @@
 constraint, the frozen trigger, tenant scoping, `claim` semantics and a race between claimers. A
 scratch database is created and dropped. Needs `make up`; not part of the unit run."""
 
-import itertools
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from datetime import UTC, datetime
+from threading import Barrier
 from typing import Any
 
 import pytest
@@ -16,19 +15,16 @@ from sbam_api.builds.models import CodeAttempt
 from sbam_api.db.migrate import config
 from sbam_api.db.repository import RowFrozen, TenantContext
 from sbam_api.db.session import make_engine, make_sessionmaker
-from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.sandbox.models import SandboxRunRecord
 from sbam_api.sandbox.repository import RunOutcome, SandboxRunRepository
-from sbam_api.sow.models import SowVersion
 from sbam_api.testgen.models import DatasetRow
-from sbam_api.workflows.models import Workflow
 from sbam_contracts.sandbox import FailureCategory, InfraReason, SandboxMode
-from sqlalchemy import pool, select, text
+from sqlalchemy import pool, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from .lineage_seed import Lineage, add_sub_skill, seed_lineage
 from .test_db import url
-from .test_sow_approve_db import a_sow
 
 pytestmark = pytest.mark.integration
 
@@ -67,53 +63,7 @@ def sessions() -> Iterator[sessionmaker[Session]]:
         admin.dispose()
 
 
-@dataclass(frozen=True)
-class Lineage:
-    """What a code attempt of one tenant hangs from: the composite foreign keys of 0090 want the
-    tenant, its project, the workflow and the Sub-Skill to agree on one (tenant, project)."""
-
-    project_id: uuid.UUID
-    workflow_id: uuid.UUID
-    macro_skill_id: uuid.UUID
-
-
 LINEAGE: dict[uuid.UUID, Lineage] = {}  # tenant -> its lineage, filled by the `sessions` fixture
-SUB_SKILL_NO = itertools.count(1)  # (macro skill, order) and (workflow, skill_id) are unique
-
-
-def seed_lineage(maker: sessionmaker[Session], tenant: uuid.UUID) -> Lineage:
-    """The tenant, a project of it with a SOW version, and a workflow with a macro skill."""
-    project_id, _ = a_sow(maker, tenant)
-    with maker() as s:
-        version = s.scalars(select(SowVersion).where(SowVersion.project_id == project_id)).one()
-        workflow = Workflow(
-            tenant_id=tenant,
-            project_id=project_id,
-            sow_version_id=version.id,
-            major=1,
-            version="1.0.0",
-            name="E13.2",
-            created_by="SYSTEM",
-        )
-        workflow.state = "ISATVON_REVIEW"
-        s.add(workflow)
-        s.flush()
-        macro = MacroSkill(
-            tenant_id=tenant,
-            project_id=project_id,
-            workflow_id=workflow.id,
-            sow_version_id=version.id,
-            macro_category="MS01_Access",
-            name="Access",
-            description="Access.",
-            order=1,
-            sow_refs=[],
-            validation_errors=[],
-        )
-        macro.state = "PENDING"
-        s.add(macro)
-        s.commit()
-        return Lineage(project_id, workflow.id, macro.id)
 
 
 def ctx(tenant: uuid.UUID = TENANT) -> TenantContext:
@@ -122,22 +72,7 @@ def ctx(tenant: uuid.UUID = TENANT) -> TenantContext:
 
 def attempt(session: Session, tenant: uuid.UUID = TENANT) -> uuid.UUID:
     lineage = LINEAGE[tenant]
-    n = next(SUB_SKILL_NO)
-    sub_skill = SubSkill(
-        tenant_id=tenant,
-        project_id=lineage.project_id,
-        macro_skill_id=lineage.macro_skill_id,
-        workflow_id=lineage.workflow_id,
-        skill_id=f"MS01.{n}_Sandbox",
-        skill_name="Sandbox",
-        order=n,
-        isatvon={},
-        sow_refs=[],
-        content_sha256="0" * 64,
-    )
-    sub_skill.state = "BUILDING"
-    session.add(sub_skill)
-    session.flush()
+    sub_skill = add_sub_skill(session, tenant, lineage)
     row = CodeAttempt(
         tenant_id=tenant,
         project_id=lineage.project_id,
@@ -554,38 +489,60 @@ def test_e13_2_an_empty_digest_or_a_forged_one_cannot_be_claimed(
 
 # --- the race ---------------------------------------------------------------------------------
 
+CLAIMERS = 16
+
+
+@pytest.fixture(scope="module")
+def runtime_sessions(sessions: sessionmaker[Session]) -> Iterator[sessionmaker[Session]]:
+    """Sessions as `sbam_app`, the DML-only role the API and the workers connect as in production
+    (CONNECTION LIMIT 140, compose/postgres/roles.sh). The scratch database is migrated by the
+    owner `sbam`, whose migration 0068 grants `sbam_app` its table privileges in that database; the
+    assertions fail the module if the role has none, instead of the race running as someone else.
+    """
+    engine = make_engine(url("sbam_app", DB), poolclass=pool.NullPool)
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT current_user")).scalar_one() == "sbam_app"
+            assert conn.execute(
+                text(
+                    "SELECT has_table_privilege('sbam_app', 'sbam.sandbox_runs', 'INSERT, UPDATE')"
+                )
+            ).scalar_one()
+        yield make_sessionmaker(engine)
+    finally:
+        engine.dispose()
+
 
 def test_e13_2_t07_racing_claimers_leave_at_most_one_live_run_and_unique_numbers(
-    sessions: sessionmaker[Session],
+    sessions: sessionmaker[Session], runtime_sessions: sessionmaker[Session]
 ) -> None:
-    """Sixteen activity attempts claim the same (code attempt, dataset), four at a time. Whatever
-    the order, run numbers are unique and contiguous, and no more than one run is STARTED when they
-    are done. Four: the `sbam` role this connects as is capped at 5 connections (compose/postgres/
-    roles.sh), so sixteen threads at once fail with "too many connections for role".
-    """
-    with sessions() as session:
+    """Sixteen activity attempts claim the same (code attempt, dataset) at once, each on a
+    connection of its own as the runtime role `sbam_app`. Whatever the order, run numbers are unique
+    and contiguous, and no more than one run is STARTED when they are done."""
+    with sessions() as session:  # the lineage is seeded by the owner, as in every test here
         aid = attempt(session)
         dataset = a_dataset(session, aid)
         session.commit()
 
+    start = Barrier(CLAIMERS)  # every claimer holds a connection before any of them claims
+
     def one(i: int) -> int | str:
-        with sessions() as session:
+        with runtime_sessions() as session:
             try:
+                session.connection()
+                start.wait(timeout=60)
                 row = claim(
                     SandboxRunRepository(session, ctx()), aid, dataset, activity=f"a{i}", n=i
                 ).row
                 session.commit()
                 return int(row.run_no)
             except Exception as exc:
+                start.abort()  # a claimer that cannot connect must not leave the others waiting
                 session.rollback()
                 return f"{type(exc).__name__}: {exc}"
 
-    # TEMPORARY accommodation, tracked in #1499 (not the intended design): 16 claims, 4 at a
-    # time, because this connects as the owner role `sbam`, which has CONNECTION LIMIT 5
-    # (compose/postgres/roles.sh, #1493). The runtime claim path runs as `sbam_app`; until the
-    # race is re-pointed there, it under-exercises real contention.
-    with ThreadPoolExecutor(max_workers=4) as pool_:
-        results = list(pool_.map(one, range(16)))
+    with ThreadPoolExecutor(max_workers=CLAIMERS) as pool_:
+        results = list(pool_.map(one, range(CLAIMERS)))
     errors = [r for r in results if isinstance(r, str)]
     assert errors == [], errors
     with sessions() as session:
@@ -594,4 +551,4 @@ def test_e13_2_t07_racing_claimers_leave_at_most_one_live_run_and_unique_numbers
         assert numbers == list(range(1, len(rows) + 1)), numbers
         live = [r for r in rows if r.status == "STARTED"]
         assert len(live) <= 1, [(r.run_no, r.activity_id) for r in live]
-        assert len(rows) == 16 and len(set(results)) == 16
+        assert len(rows) == CLAIMERS and len(set(results)) == CLAIMERS

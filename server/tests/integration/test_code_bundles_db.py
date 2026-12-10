@@ -32,13 +32,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio.testing import ActivityEnvironment
 
+from .lineage_seed import Lineage, add_sub_skill, seed_lineage
 from .test_db import url
 
 pytestmark = pytest.mark.integration
 
 REVISION = "0022_code_bundles"
 DB = f"sbam_e113_{uuid.uuid4().hex[:10]}"
-TENANT, OTHER, PROJECT = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+TENANT, OTHER = uuid.uuid4(), uuid.uuid4()
+LINEAGE: dict[uuid.UUID, Lineage] = {}  # tenant -> its lineage, filled by the `sessions` fixture
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +55,10 @@ def sessions() -> Iterator[sessionmaker[Session]]:
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("DATABASE_URL", url(database=DB))
             command.upgrade(config(), "head")
-            yield make_sessionmaker(engine)
+            maker = make_sessionmaker(engine)
+            for tenant in (TENANT, OTHER):
+                LINEAGE[tenant] = seed_lineage(maker, tenant)
+            yield maker
             with engine.begin() as conn:  # an assembled row must not block the downgrade
                 conn.execute(text("UPDATE sbam.code_attempts SET status = 'ASSEMBLED'"))
             command.downgrade(config(), previous)  # this revision undoes itself
@@ -70,13 +75,13 @@ def sessions() -> Iterator[sessionmaker[Session]]:
 
 
 def ctx(tenant: uuid.UUID = TENANT) -> TenantContext:
-    return TenantContext(tenant, PROJECT)
+    return TenantContext(tenant, LINEAGE[tenant].project_id)
 
 
 def stored(**over: Any) -> StoredObject:
     sha = uuid.uuid4().hex * 2
     values: dict[str, Any] = {
-        "storage_key": f"{TENANT}/{PROJECT}/{uuid.uuid4()}/code/{sha}",
+        "storage_key": f"{TENANT}/{LINEAGE[TENANT].project_id}/{uuid.uuid4()}/code/{sha}",
         "sha256": sha,
         "size": 10240,
         "content_type": "application/x-tar",
@@ -127,13 +132,16 @@ def test_e11_3_t07_disk_full_is_retryable_and_leaves_no_trace(
 ) -> None:
     template = load_template("fastmcp-loopy", "1.0.1")
     params = ms01_params()
+    with sessions() as session:
+        sub_skill_id = add_sub_skill(session, TENANT, LINEAGE[TENANT]).id
+        session.commit()
     inp = BuildStageInput(
         tenant_id=TENANT,
-        project_id=PROJECT,
+        project_id=LINEAGE[TENANT].project_id,
         run_id=uuid.uuid4(),
         correlation_id="corr-t07",
-        workflow_id=uuid.uuid4(),
-        sub_skill_id=uuid.uuid4(),
+        workflow_id=LINEAGE[TENANT].workflow_id,
+        sub_skill_id=sub_skill_id,
         build_no=1,
     )
     with sessions() as session:
