@@ -58,10 +58,10 @@ describe("the workbench flow never leads into a hidden screen (#711)", () => {
   test("test_711_each_ingestion_footer_moves_on_to_the_next_screen_and_only_standardize_starts_the_run", () => {
     const ingestion = readFileSync(join(root, "steps", "Ingestion.tsx"), "utf8");
     const standardize = readFileSync(join(root, "steps", "Standardize.tsx"), "utf8");
-    expect(ingestion).toContain("goScreen('1.8')"); // Upload: Continue
+    expect(ingestion).toContain("goScreen('1.8')"); // Upload: Approve
     expect(ingestion).toContain("goScreen('1.4')"); // Parse, when the extraction is done
-    expect(ingestion).toContain("goScreen('2.5')"); // Review: Continue to Context
-    expect(standardize).toContain("start(ok.map"); // Standardize: Start ingestion
+    expect(ingestion).toContain("goScreen('2.5')"); // Review: Approve
+    expect(standardize).toContain("start(ok.map"); // Standardize: Approve (starts ingestion)
     expect(ingestion).not.toMatch(/useIngestStart\(snap\)/); // Upload no longer starts the run
   });
 });
