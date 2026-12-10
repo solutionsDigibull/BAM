@@ -137,9 +137,7 @@ def test_sow_revert_discards_the_open_draft_and_returns_to_the_workflow() -> Non
     for state in ("GENERATED", "IN_REVIEW"):
         assert can_transition("sow_version", state, "discard", "FDE") == "SUPERSEDED"
     for state in ("APPROVED", "SUPERSEDED", "GENERATION_FAILED"):
-        assert (
-            code_of("sow_version", state, "discard", "FDE") == InvalidTransitionCode.NOT_ALLOWED
-        )
+        assert code_of("sow_version", state, "discard", "FDE") == InvalidTransitionCode.NOT_ALLOWED
 
 
 def test_e0_6_t05_rejected_document_cannot_be_parsed() -> None:
