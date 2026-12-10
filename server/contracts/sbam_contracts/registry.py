@@ -210,6 +210,16 @@ from sbam_contracts.sandbox import (
     SandboxLimits,
     SandboxRun,
 )
+from sbam_contracts.schema_review import (
+    RequirementExtraction,
+    RequirementList,
+    SchemaFragmentRecord,
+    SchemaGapReport,
+    SchemaReview,
+    SchemaReviewAnswer,
+    SchemaReviewRequest,
+    SmokePlan,
+)
 from sbam_contracts.schema_sql import SchemaSqlSourcePut, WorkflowSchemaSql
 from sbam_contracts.sow import SowDocument
 from sbam_contracts.sow_api import (
@@ -221,6 +231,7 @@ from sbam_contracts.sow_api import (
     SowNewVersionRequest,
     SowOverview,
     SowRegenerateRequest,
+    SowRevertRequest,
     SowSaveRequest,
     SowVersionDetail,
     SowVersionList,
@@ -272,6 +283,14 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("build/gates_response", GatesResponse),
     ("build/timeline_response", BuildTimelineResponse),
     ("build/review_answer", ReviewAnswer),
+    ("schema_review/review", SchemaReview),
+    ("schema_review/answer", SchemaReviewAnswer),
+    ("schema_review/request", SchemaReviewRequest),
+    ("schema_review/extraction", RequirementExtraction),
+    ("schema_review/requirements", RequirementList),
+    ("schema_review/gap_report", SchemaGapReport),
+    ("schema_review/fragments", SchemaFragmentRecord),
+    ("schema_review/smoke_plan", SmokePlan),
     ("held_patch/held_patch_response", HeldPatchResponse),
     ("held_patch/patch_decision", PatchDecision),
     ("held_patch/patch_decided", PatchDecided),
@@ -325,6 +344,7 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("code/workflow_tree", WorkflowCodeTree),
     ("code/workflow_file", WorkflowFileView),
     ("sow/new_version_request", SowNewVersionRequest),
+    ("sow/revert_request", SowRevertRequest),
     ("sow/impact", SowImpact),
     ("runs/run", Run),
     ("runs/run_accepted", RunAccepted),

@@ -1,7 +1,7 @@
 # Dependency advisories (A-10, #437): fail on a runtime advisory nobody has reviewed.
 # pip-audit scans the locked runtime set of server/uv.lock (the dev group is not shipped); pnpm audit scans
-# the production tree of client/pnpm-lock.yaml. scripts/dependency_audit.py applies the reviewed allowlist
-# (scripts/dependency-audit-allowlist.json: package, advisory ids, reason, reviewer date, expiry), so a NEW
+# the production tree of client/pnpm-lock.yaml. scripts/ci/dependency_audit.py applies the reviewed allowlist
+# (scripts/ci/dependency-audit-allowlist.json: package, advisory ids, reason, reviewer date, expiry), so a NEW
 # advisory on an allowed package still fails and an expired review fails again. Make `dependency-audit` a
 # required check in branch protection. The nightly run catches advisories published after the last merge
 # (a schedule only fires from the default branch, #357).
@@ -53,4 +53,4 @@ jobs:
           cd client
           pnpm audit --prod --json > "$RUNNER_TEMP/node.json" || test -s "$RUNNER_TEMP/node.json"
       - name: Judge against the reviewed allowlist
-        run: python3 scripts/dependency_audit.py --python "$RUNNER_TEMP/py.json" --node "$RUNNER_TEMP/node.json"
+        run: python3 scripts/ci/dependency_audit.py --python "$RUNNER_TEMP/py.json" --node "$RUNNER_TEMP/node.json"

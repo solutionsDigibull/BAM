@@ -9,6 +9,7 @@ from fixtures import fixture_path
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import Block, ParsedDocument
 from sbam_workers.ingest.loaders import LOADERS, Parsed, ParseError, loader_for, no_heartbeat
+from sbam_workers.ingest.loaders.structured import load_yaml
 
 
 def docs(name: str) -> bytes:
@@ -98,7 +99,7 @@ def test_e4_6_xml_attributes_and_repeated_elements_get_key_paths() -> None:
 def test_e4_6_t04_xxe_external_entity_is_not_resolved(tmp_path: Path) -> None:
     secret = tmp_path / "secret.txt"
     secret.write_text("TOP-SECRET-CONTENT")
-    xml = f'<?xml version="1.0"?><!DOCTYPE d [<!ENTITY x SYSTEM "{secret.as_uri()}">]>' "<d>&x;</d>"
+    xml = f'<?xml version="1.0"?><!DOCTYPE d [<!ENTITY x SYSTEM "{secret.as_uri()}">]><d>&x;</d>'
     with pytest.raises(ParseError) as caught:
         run("xml", xml.encode())
     assert caught.value.code == ErrorCode.CORRUPT  # a DTD is refused: PARSE_FAILED, nothing read
@@ -149,7 +150,11 @@ def test_e4_6_t05_a_yaml_alias_bomb_is_corrupt_within_the_limits() -> None:
         lines.append(f"{name}: &{name} [{', '.join(['*' + previous] * 9)}]")
         previous = name
     started = time.monotonic()
-    assert refused("yaml", "\n".join(lines).encode()) == ErrorCode.CORRUPT
+    # The loader's own guard (in this process). In production YAML is parsed in the child (DF-25),
+    # where the same bomb may be stopped by the child's limits first: test_df25_isolated_loaders.
+    with pytest.raises(ParseError) as caught:
+        load_yaml("\n".join(lines).encode(), no_heartbeat)
+    assert caught.value.code == ErrorCode.CORRUPT
     assert time.monotonic() - started < 30
 
 

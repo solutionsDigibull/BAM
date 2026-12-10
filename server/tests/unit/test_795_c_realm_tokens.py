@@ -45,6 +45,9 @@ class FakeAdmin:
         }
         self.writes: list[str] = []
 
+    def login_themes(self) -> set[str]:
+        return {"keycloak.v2", "bullm"}  # the BuLLM theme is mounted (#1477)
+
     def api(self, method: str, path: str, body: Any = None) -> Any:
         if path == "":
             if method == "GET":
@@ -52,6 +55,8 @@ class FakeAdmin:
             self.writes.append("PUT realm")
             self.realm = body
             return None
+        if path == "/events/config":  # a realm that records every event type: nothing to add
+            return {"enabledEventTypes": []}
         if path.startswith("/clients?clientId="):
             cid = path.split("=", 1)[1]
             return [{"id": cid, "clientId": cid}] if cid in PORTALS else []

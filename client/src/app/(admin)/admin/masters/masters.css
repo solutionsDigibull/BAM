@@ -1661,3 +1661,10 @@
 .bam-admin[data-theme="dark"] .rm-id {
   color: #8fb0ff;
 }
+
+/* #1470 (DIG-32): how the Tool Factory total splits, the same words as the menu badge's title. */
+.tf-summary {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--ant-color-text-secondary, #64748b);
+}

@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import find_by_key, record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.clock import aware
 from sbam_api.core.conventions import ApiError, locked, not_found
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.db.base import utcnow
@@ -148,15 +149,19 @@ class DerivedFiles:
         EmbeddingCacheRepository(session, TenantContext(ctx.tenant_id)).purge_versions(pending)
 
 
-def due_versions(session: Session, target: PurgeTarget, as_of: datetime) -> list[uuid.UUID] | None:
+def due_versions(
+    session: Session, target: PurgeTarget, as_of: datetime, usage: DocumentUsage
+) -> list[uuid.UUID] | None:
     """The DELETED versions of a document that is still deleted and due at `as_of`; None when
-    there is nothing to purge (gone, restored, not due yet, already purged). Read only: the
-    purge itself re-checks under the row lock."""
+    there is nothing to purge (gone, restored, not due yet, already purged, or feeding a frozen
+    Workflow version: DF-18). Read only: the purge itself re-checks under the row lock."""
     ctx = TenantContext(target.tenant_id, target.project_id)
     document = DocumentRepository(session, ctx).get(target.document_id, include_deleted=True)
     if document is None or document.deleted_at is None or document.purge_after is None:
         return None
-    if _aware(document.purge_after) > _aware(as_of):
+    if aware(document.purge_after) > aware(as_of):
+        return None
+    if usage.is_frozen(session, ctx, document.id):
         return None
     versions = DocumentVersionRepository(session, ctx).of_document(document.id)
     return [v.id for v in versions if v.state == S.DELETED.value] or None
@@ -164,13 +169,6 @@ def due_versions(session: Session, target: PurgeTarget, as_of: datetime) -> list
 
 def _correlation() -> str:
     return correlation_id_var.get() or "unknown"
-
-
-def _aware(value: datetime) -> datetime:
-    """SQLite drops the zone; Postgres keeps it. Everything here is UTC."""
-    from datetime import UTC
-
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def to_out(document: Document, version: DocumentVersion) -> DocumentOut:
@@ -242,6 +240,20 @@ def list_documents(
 # --- DELETE /projects/{id}/documents/{document_id} -----------------------------------------
 
 
+def _retire_derived(
+    session: Session, ctx: TenantContext, project_id: uuid.UUID, version_ids: Sequence[uuid.UUID]
+) -> None:
+    """A document was deleted, restored or purged: move the epochs of its versions and of the
+    project's documents as a whole, and delete exactly the model answers derived from them. In the
+    caller's transaction: either the document change and the answers go together or neither does."""
+    from sbam_api.llm.models import SOURCE_DOCUMENT_VERSION, SOURCE_PROJECT_DOCUMENTS
+    from sbam_api.llm.repository import LlmDerivativeRepository
+
+    repo = LlmDerivativeRepository(session, ctx)
+    repo.retire_sources(project_id, SOURCE_DOCUMENT_VERSION, [str(v) for v in version_ids])
+    repo.retire_sources(project_id, SOURCE_PROJECT_DOCUMENTS, [str(project_id)])
+
+
 def delete_document(
     session: Session,
     user: CurrentUser,
@@ -277,6 +289,7 @@ def delete_document(
     document.deleted_by = str(user.user_id)
     document.purge_after = now + RETENTION
     DocumentRepository(session, ctx).update(document, document.row_version)
+    _retire_derived(session, ctx, project_id, [v.id for v in versions])  # no answer outlives it
     context_changed = project.state in _APPROVED
     _audit(
         session,
@@ -326,7 +339,7 @@ def restore_document(
         raise ApiError(409, ErrorCode.CONFLICT, "Not deleted", "This document is not deleted.")
     version_repo = DocumentVersionRepository(session, ctx)
     versions = version_repo.of_document(document.id)
-    expired = document.purge_after is not None and now >= _aware(document.purge_after)
+    expired = document.purge_after is not None and now >= aware(document.purge_after)
     if expired or any(v.state == S.PURGED.value for v in versions):
         raise _gone()
     deleted = [v for v in versions if v.state == S.DELETED.value]
@@ -369,6 +382,7 @@ def restore_document(
         {"title": document.title, "knowledge_outdated": True},
         correlation,
     )
+    _retire_derived(session, ctx, project_id, [v.id for v in versions])  # fence in-flight writers
     session.commit()
     restored = version_repo.of_documents([document.id])
     return to_out(document, restored[document.id])
@@ -490,6 +504,7 @@ class PurgeContext:
     storage: StorageBackend
     cleanup: PurgeCleanup
     correlation_id: str
+    usage: DocumentUsage  # DF-18: a document feeding a frozen Workflow version is never purged
 
 
 def purge_document(
@@ -505,11 +520,14 @@ def purge_document(
     document = DocumentRepository(session, ctx).get_for_update(target.document_id)
     if document is None or document.deleted_at is None:  # gone, or restored after it was selected
         return PurgeOutcome.SKIPPED
-    if document.purge_after is None or _aware(document.purge_after) > _aware(as_of):
+    if document.purge_after is None or aware(document.purge_after) > aware(as_of):
         return PurgeOutcome.SKIPPED
     version_repo = DocumentVersionRepository(session, ctx)
     pending = [v for v in version_repo.of_document(document.id) if v.state == S.DELETED.value]
     if not pending:  # already purged
+        return PurgeOutcome.SKIPPED
+    if purge.usage.is_frozen(session, ctx, document.id):  # frozen since it was listed (DF-18)
+        log.warning("purge skipped: document %s feeds a frozen workflow version", document.id)
         return PurgeOutcome.SKIPPED
 
     keys: list[str] = list(purge.cleanup.derived_keys(session, ctx, document.id))
@@ -520,6 +538,7 @@ def purge_document(
     for key in dict.fromkeys(keys):
         purge.storage.delete(key)
     purge.cleanup.remove_references(session, ctx, document.id)
+    _retire_derived(session, ctx, target.project_id, [v.id for v in pending])
 
     for version in pending:
         result = apply_transition(

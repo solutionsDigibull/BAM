@@ -17,7 +17,30 @@ class WorkerSettings(BaseSettings):
     temporal_host: str = Field(pattern=r"^[^:\s]+:\d+$", description="host:port")
     temporal_namespace: str = Field(default="sbam", min_length=1)
     database_url: str = Field(min_length=1)  # the run mirror (temporal_runs)
+    # The mirror engine's pool (legacy `db_routing=off` only; routed pools have their own budget).
+    # The defaults are SQLAlchemy's own (5 + 10, 30 s), so leaving these unset changes nothing;
+    # the recycle only retires a socket that is already 30 min old (pre_ping guards the rest).
+    # One worker process holds at most pool_size + max_overflow sockets: see the connection budget.
+    database_pool_size: int = Field(default=5, ge=1, le=64)
+    database_max_overflow: int = Field(default=10, ge=0, le=64)
+    database_pool_timeout: float = Field(default=30.0, gt=0, le=300)
+    database_pool_recycle_seconds: int = Field(default=1800, ge=-1)
+    # Threads that run the sync (database) activities, and the most activities a queue's Temporal
+    # worker runs at once. None = the thread count, so a started activity never waits for a thread
+    # while its heartbeat/timeout clock runs. It also caps async activities (LLM waits); raise it
+    # to let those overlap more.
+    activity_threads: int = Field(default=16, ge=1, le=256)
+    activity_max_concurrent: int | None = Field(default=None, ge=1, le=1000)
     log_level: str = "INFO"
+    # Fixed-LOGIN routing for background work: `on` = every session is the activity tenant's own JOB
+    # principal (no legacy engine, no fallback, tenantless access refused). `shadow` is API-only.
+    db_routing: Literal["off", "on"] = "off"
+    db_routing_config: Path | None = None
+    platform_jobs_config: Path | None = None  # trusted JSON for the platform-job LOGIN
+    workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN
+    db_routing_connection_budget: int = Field(default=8, ge=1, le=32)
+    db_routing_pool_size: int = Field(default=1, ge=1, le=4)
+    db_routing_idle_seconds: float = Field(default=120.0, gt=0)
     otel_exporter_otlp_endpoint: AnyHttpUrl | None = None
     otel_service_name: str = Field(default="sbam-worker", min_length=1)
     heartbeat_file: str = "/tmp/sbam/heartbeat"  # noqa: S108 - read by the image healthcheck
@@ -43,6 +66,10 @@ class WorkerSettings(BaseSettings):
     # Ruff, MyPy and Bandit as child processes of the worker (laptops, tests).
     toolchain_jobs_dir: str = ""
     toolchain_timeout_seconds: float = Field(default=300.0, gt=0)
+    # Workflow UI bundle compile (the `sbam-ui-builder` container): a shared job directory it
+    # watches. Empty leaves the bundle as source (the Staging preview then has nothing to show).
+    ui_build_jobs_dir: str = ""
+    ui_build_timeout_seconds: float = Field(default=300.0, gt=0)
     # Rubric grading (E13.6c): a shared directory the `sbam-promptfoo` container watches. Empty
     # means no grader, so a suite with an `llm-rubric` case blocks testing, never gets scored.
     promptfoo_jobs_dir: str = ""
@@ -87,6 +114,11 @@ class WorkerSettings(BaseSettings):
     llm_inflight_max_wait_seconds: float = Field(default=900, ge=0)
     # A cached answer unused for this many days is deleted by the daily sweep (#497); 0 keeps them.
     llm_derivative_ttl_days: int = Field(default=90, ge=0)
+    # Outbox retention (ADR 0048): a delivered (SENT) row older than this many days is hard-deleted
+    # by the daily identity housekeeping sweep; a terminally failed (DEAD) one after the second
+    # period. Never a held, pending, sending or retrying row. Count-only audit evidence is kept.
+    sbam_outbox_retention_days: int = Field(default=30, ge=1)
+    sbam_outbox_failed_retention_days: int = Field(default=90, ge=1)
     # `allow_inf_nan=False`: NaN would make every comparison false (a budget that never trips) and
     # Infinity is a limit that never trips; both are refused at start. Compose passes "" when unset.
     llm_project_budget_usd: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
@@ -106,6 +138,10 @@ class WorkerSettings(BaseSettings):
     # Transport errors, 5xx and 429s are tried this many times inside the wrapper, then surface as a
     # retryable `LlmTransportError` (the Temporal retry policy takes over).
     llm_transport_attempts: int = Field(default=3, ge=1, le=10)
+    # Aliases answered by the Claude Code CLI sidecar instead of Bifrost, comma separated (local
+    # agent mode only; needs AGENT_RUNNER_URL and AGENT_RUNNER_SECRET). Empty: every alias uses
+    # Bifrost, as before. Compose passes "" when unset.
+    llm_cli_aliases: str = ""
     llm_backoff_seconds: float = Field(default=1.0, ge=0)
     # Langfuse (E6.1): traces over its REST API. Unset keys = no export; the trace id is still made.
     # One project per environment (E16.2), checked before polling by `llm.preflight`.
@@ -189,6 +225,16 @@ class WorkerSettings(BaseSettings):
     @classmethod
     def _empty_sandbox_value_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("activity_max_concurrent", mode="before")
+    @classmethod
+    def _empty_concurrency_is_the_thread_count(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @property
+    def activity_concurrency(self) -> int:
+        """Activities one queue's worker runs at once (the Temporal `max_concurrent_activities`)."""
+        return self.activity_max_concurrent or self.activity_threads
 
     @field_validator(
         "llm_project_budget_usd",

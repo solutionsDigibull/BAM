@@ -7,8 +7,6 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.datastructures import State
 
-from sbam_api.db import tenant_guc  # noqa: F401 - registers the after_begin listener (#440)
-
 
 def engine_url(database_url: str) -> str:
     """DATABASE_URL is a plain `postgresql://` URL (Compose); SQLAlchemy needs the driver."""
@@ -65,6 +63,8 @@ def api_engine(settings: Any) -> Engine:
         kwargs = {
             "pool_size": settings.database_pool_size,
             "max_overflow": settings.database_max_overflow,
+            "pool_timeout": settings.database_pool_timeout,
+            "pool_recycle": settings.database_pool_recycle_seconds,
         }
     return make_engine(settings.database_url, timeouts=API_TIMEOUTS, **kwargs)
 
@@ -79,9 +79,30 @@ def ping(engine: Engine) -> bool:
         return bool(conn.execute(text("SELECT 1")).scalar_one() == 1)
 
 
+def build_sessions(settings: Any) -> sessionmaker[Session]:
+    """Legacy engine (`db_routing=off`), or fixed-LOGIN routing (`shadow` probes, `on` serves)."""
+    mode = getattr(settings, "db_routing", "off")
+    if mode == "off":
+        return make_sessionmaker(api_engine(settings))
+    from sbam_api.db.routing import RoutedSessions, RoutingMode
+    from sbam_api.tenancy.runtime import build_manager
+
+    if settings.db_routing_config is None:
+        raise RuntimeError("DB_ROUTING_CONFIG is required when DB_ROUTING is shadow or on")
+    manager = build_manager(
+        settings.db_routing_config,
+        process_budget=settings.db_routing_connection_budget,
+        pool_size=settings.db_routing_pool_size,
+        idle_seconds=settings.db_routing_idle_seconds,
+    )
+    routing = RoutingMode(mode)
+    legacy = make_sessionmaker(api_engine(settings)) if routing is RoutingMode.SHADOW else None
+    return RoutedSessions(manager, mode=routing, legacy=legacy)
+
+
 def app_sessions(state: State) -> sessionmaker[Session]:
     """The app's sessionmaker, built on first use from its settings (tests set `state.sessions`)."""
     if getattr(state, "sessions", None) is None:
-        state.sessions = make_sessionmaker(api_engine(state.settings))
+        state.sessions = build_sessions(state.settings)
     sessions: sessionmaker[Session] = state.sessions
     return sessions

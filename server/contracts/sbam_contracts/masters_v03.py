@@ -23,10 +23,11 @@ Rules worth knowing
 """
 
 import re
+import unicodedata
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from sbam_contracts._jsonschema import contract_schema
 from sbam_contracts.masters import MasterStatus, MasterType, Text
@@ -39,6 +40,30 @@ MAX_BULK_ROWS: Final = 5_000
 
 Short = Annotated[str, Field(strict=True, max_length=200)]
 
+# Unicode dashes and minus signs that look like "-" (hyphen, no-break hyphen, figure dash, en/em
+# dash, horizontal bar, minus sign, small and fullwidth hyphen-minus). Written as code points.
+_DASHES: Final = {
+    c: "-" for c in (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2212, 0xFE58, 0xFE63, 0xFF0D)
+}
+_SPACES: Final = re.compile(r" {2,}")
+
+
+def normalise_id(value: object) -> object:
+    """The form a master id is stored and compared in (#1469, DIG-33), so ids that look the same
+    are the same id, as project names are (#1160): NFKC (Unicode spaces become a plain space), the
+    look-alike dashes become "-", no format characters (Unicode category Cf: zero-width space, BOM,
+    soft hyphen, bidi controls), one space between words, trimmed. Non-strings are left to the type
+    check."""
+    if not isinstance(value, str):
+        return value
+    text = unicodedata.normalize("NFKC", value).translate(_DASHES)
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return _SPACES.sub(" ", text).strip()
+
+
+# The id column of a 0.3 master: normalised before it is checked, stored or compared.
+MasterId = Annotated[Text, BeforeValidator(normalise_id)]
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(
@@ -47,7 +72,7 @@ class _Strict(BaseModel):
 
 
 class OrganizationPayloadV03(_Strict):
-    org_id: Text = ""
+    org_id: MasterId = ""
     company_type: Text = ""
     brand_properties: Text = ""
     location: Text = ""
@@ -116,7 +141,7 @@ ReviewDate = Annotated[str, Field(strict=True, pattern=r"^(\d{4}-\d{2}-\d{2})?$"
 
 
 class RulesPayloadV03(_Strict):
-    rule_id: Text = ""
+    rule_id: MasterId = ""
     rule_type_description: Text = ""
     source_evidence: Text = ""
     mapping_enforcement: Text = ""  # "Org: ORG-1; Skills: SK-01 ..." joins to the live tabs
@@ -150,7 +175,7 @@ class AgentKind(StrEnum):
 
 
 class AgentsPayloadV03(_Strict):
-    agent_id: Text = ""
+    agent_id: MasterId = ""
     agent_name: Text = ""
     kind: AgentKind = AgentKind.AGENT
     type: Text = ""  # Proposed / Internal / External, kept as written
@@ -162,7 +187,7 @@ class AgentsPayloadV03(_Strict):
 
 
 class SkillsPayloadV03(_Strict):
-    skill_id: Text = ""
+    skill_id: MasterId = ""
     skill: Text = ""
     instruction: Text = ""
     source_data: Text = ""
@@ -176,7 +201,7 @@ class SkillsPayloadV03(_Strict):
 
 
 class ToolingPayloadV03(_Strict):
-    tooling_id: Text = ""
+    tooling_id: MasterId = ""
     tool_name: Text = ""
     category: Text = ""
     links_path: Text = ""  # pointer only, never fetched (ADR 0028 reads it)
@@ -249,8 +274,16 @@ COLUMNS: Final[dict[MasterType, tuple[tuple[str, str, str], ...]]] = {
             "Physical hardware only: asset ID, device/equipment type, assigned unit/owner and inventory/evidence ref. Legacy unclassified values retained pending review; not hardware verification.",  # noqa: E501
         ),
         ("fde_notes", "FDE Notes", "Changes, exceptions and open gaps"),
-        ("documents", "Documents", ""),
-        ("artifacts", "Artifacts", ""),
+        (
+            "documents",
+            "Documents",
+            "Links or paths to this unit's documents, one per line. Kept with the row; not shown in the grid.",  # noqa: E501
+        ),
+        (
+            "artifacts",
+            "Artifacts",
+            "Links or paths to this unit's artifacts (samples, templates, outputs), one per line. Kept with the row; not shown in the grid.",  # noqa: E501
+        ),
     ),
     MasterType.RULES: (
         ("rule_id", "Rule ID", "Stable rule key; one rule per row."),

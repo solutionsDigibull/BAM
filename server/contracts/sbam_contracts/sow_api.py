@@ -102,6 +102,20 @@ class SowVersionSource(StrEnum):
     EDITED = "EDITED"
 
 
+class SowVerification(_Dto):
+    """How much of a generated SOW was checked (DF-30). Staged generation rewrites each module's
+    features in a second call; a module whose answer kept failing its checks keeps the first pass's
+    draft features, which nobody checked, and when the merged document fails its final check the
+    first pass's SOW is used as it is. The FDE sees a warning; approval is not blocked."""
+
+    unverified_modules: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list)
+    first_pass_used: bool = False  # the merged document failed its check: the first pass is shown
+
+    @property
+    def partial(self) -> bool:
+        return bool(self.unverified_modules) or self.first_pass_used
+
+
 class SowVersionSummary(_Dto):
     id: UUID
     version: Annotated[int, Field(ge=1)]
@@ -115,6 +129,8 @@ class SowVersionSummary(_Dto):
     created_at: datetime
     approved_by: str | None = None  # the FDE who approved it (#1200); None until approved
     approved_at: datetime | None = None
+    # DF-30: what the generation could not check; None for FDE-saved versions and older generations
+    verification: SowVerification | None = None
 
 
 class SowVersionList(_Dto):
@@ -230,6 +246,14 @@ class SowNewVersionRequest(_Dto):
     reason: Annotated[str, Field(min_length=1, max_length=MAX_REASON_CHARS)]
 
 
+class SowRevertRequest(_Dto):
+    """`POST P/sow/revert`: drop the open draft and go back to the approved version. The draft
+    becomes SUPERSEDED (it stays in the history), the project returns to WORKFLOW_CREATED and the
+    current version is the approved one again. The answer is the approved `SowVersionSummary`."""
+
+    reason: Annotated[str, Field(min_length=1, max_length=MAX_REASON_CHARS)] | None = None
+
+
 class SowImpactMacroSkill(_Dto):
     """A Macro Skill of the current Workflow whose SOW sections changed."""
 
@@ -292,5 +316,6 @@ def schemas() -> dict[str, dict[str, Any]]:
         "approval": contract_schema(SowApproval, "sow/approval"),
         "citation_detail": contract_schema(SowCitationDetail, "sow/citation_detail"),
         "new_version_request": contract_schema(SowNewVersionRequest, "sow/new_version_request"),
+        "revert_request": contract_schema(SowRevertRequest, "sow/revert_request"),
         "impact": contract_schema(SowImpact, "sow/impact"),
     }

@@ -44,6 +44,7 @@ from sqlalchemy import pool, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from .tenant_seed import ensure_tenant
 from .test_db import url
 
 pytestmark = pytest.mark.integration
@@ -104,6 +105,7 @@ def seed(s: Session, storage: LocalDiskBackend) -> tuple[WorkflowRef, dict[str, 
     """A Workflow in CERTIFYING, 2 Macros (PENDING), 3 Sub-Skills certified on their bundles, the
     stored schema.sql and the manifest draft. Returns the run ref, the Macro ids and its hash."""
     tenant = uuid.uuid4()
+    ensure_tenant(s, tenant)
     project = Project(tenant_id=tenant, name=f"it-{uuid.uuid4().hex[:8]}", status="ACTIVE")
     project.state = "WORKFLOW_CREATED"
     s.add(project)

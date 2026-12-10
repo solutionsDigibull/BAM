@@ -56,6 +56,69 @@ describe("API proxy (E1.14)", () => {
     expect(await res.text()).not.toContain("session-token");
   });
 
+  it("ws01 forwards the workspace context ONLY from the httpOnly cookie, never from a header", async () => {
+    await call(GET, "api/v1/me", {
+      headers: {
+        cookie: "bam-ws=signed.context",
+        "x-bam-workspace": "forged.value",
+        "x-bam-workspace-id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      },
+    });
+    const sent = new Headers(upstream.mock.calls[0]![1]?.headers);
+    expect(sent.get("x-bam-workspace")).toBe("signed.context"); // the cookie wins; the forged header is gone
+    expect(sent.get("x-bam-workspace-id")).toBe("0f8fad5b-d9cb-469f-a165-70867728950e");
+    expect(sent.get("cookie")).toBeNull();
+  });
+
+  it("ws02 sends no workspace context when there is no cookie, even if a header is supplied", async () => {
+    await call(GET, "api/v1/me", { headers: { "x-bam-workspace": "forged.value" } });
+    expect(new Headers(upstream.mock.calls[0]![1]?.headers).get("x-bam-workspace")).toBeNull();
+  });
+
+  it("dig5 tells the API which site the browser used, so uploads go to that site", async () => {
+    await call(GET, "api/v1/me", {
+      headers: { "x-forwarded-host": "bam-test.example", "x-forwarded-proto": "https" },
+    });
+    const sent = new Headers(upstream.mock.calls[0]![1]?.headers);
+    expect(sent.get("x-forwarded-host")).toBe("bam-test.example");
+    expect(sent.get("x-forwarded-proto")).toBe("https");
+
+    upstream.mockClear();
+    // no edge proxy in front: the Host the browser sent, and the request's own scheme
+    await call(GET, "api/v1/me", { headers: { host: "localhost:3000" } });
+    const direct = new Headers(upstream.mock.calls[0]![1]?.headers);
+    expect(direct.get("x-forwarded-host")).toBe("localhost:3000");
+    expect(direct.get("x-forwarded-proto")).toBe("http");
+  });
+
+  it("staging_mcp_t01 carries the MCP session id both ways (the workflow UI's session)", async () => {
+    upstream.mockResolvedValue(
+      new Response("{}", {
+        headers: { "content-type": "application/json", "mcp-session-id": "sess-1" },
+      }),
+    );
+    const res = await call(
+      POST,
+      "api/v1/projects/0190f3a2-7b1c-7d4e-8f00-000000000001/workflows/0190f3a2-7b1c-7d4e-8f00-0000000000c1/staging/mcp",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "mcp-session-id": "sess-0",
+          cookie: "a=b",
+          origin: ORIGIN,
+          host: "localhost:3000",
+        },
+        body: "{}",
+      },
+    );
+    const [, init] = upstream.mock.calls[0]!;
+    const sent = new Headers(init?.headers);
+    expect(sent.get("mcp-session-id")).toBe("sess-0");
+    expect(sent.get("cookie")).toBeNull(); // the allow-list still holds for everything else
+    expect(res.headers.get("mcp-session-id")).toBe("sess-1");
+  });
+
   it("passes a download's file name and no-store through (masters export, E3.4)", async () => {
     upstream.mockResolvedValue(
       new Response("xlsx", {
@@ -69,7 +132,7 @@ describe("API proxy (E1.14)", () => {
     );
     const res = await call(GET, "api/v1/admin/masters/export");
     expect(res.headers.get("content-disposition")).toContain("BAM_masters_Tenant-A_20261022.xlsx");
-    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("cache-control")).toBe("private, no-store, max-age=0, must-revalidate");
     expect(res.headers.get("set-cookie")).toBeNull(); // still an allowlist
   });
 
@@ -185,4 +248,24 @@ describe("API proxy (E1.14)", () => {
     expect(res.headers.get("content-type")).toBe("application/problem+json");
     expect(await res.text()).not.toContain("<html>");
   });
+});
+
+it("configured public origin rejects downgrade even at the same host", async () => {
+  vi.stubEnv("AUTH_SECRET", "test-secret");
+  vi.stubEnv("KEYCLOAK_ISSUER", "https://idp.example");
+  vi.stubEnv("AUTH_URL", "https://app.example");
+  session.mockResolvedValue({ accessToken: "synthetic" });
+  upstream.mockClear();
+  const res = await POST(
+    new NextRequest("https://app.example/api/proxy/api/v1/projects", {
+      method: "POST",
+      headers: { origin: "http://app.example", host: "app.example" },
+      body: "{}",
+    }),
+    { params: Promise.resolve({ path: ["api", "v1", "projects"] }) },
+  );
+  expect(res.status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+  expect(res.headers.get("cache-control")).toContain("no-store");
+  vi.unstubAllEnvs();
 });

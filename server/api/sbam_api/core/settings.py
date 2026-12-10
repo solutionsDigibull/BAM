@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     storage_signing_key: SecretStr | None = None
     s3_bucket: str | None = None
     s3_endpoint_url: AnyHttpUrl | None = None
+    # Server-side encryption of every object written to S3 (audit R4). `none` leaves it to the
+    # bucket's default and is refused in a deployed environment.
+    s3_sse: Literal["AES256", "aws:kms", "none"] = "AES256"
+    s3_kms_key_id: str | None = None
     temporal_host: str = Field(pattern=r"^[^:\s]+:\d+$", description="host:port")
     # Temporal (#40): Compose creates namespace `sbam` and registers the search attributes.
     temporal_namespace: str = Field(default="sbam", min_length=1)
@@ -84,7 +88,47 @@ class Settings(BaseSettings):
     # request holds one session, so the pool should cover a busy moment: 10 steady + 20 burst = 30
     # connections per replica. Mind `max_connections` on the server when running several replicas.
     database_pool_size: int = Field(default=10, ge=1, le=200)
+    # Fixed-LOGIN tenant routing (M3). off = the legacy shared engine; shadow = legacy serves, a
+    # bounded read-only probe checks the tenant principal; on = every session is the verified
+    # tenant's own principal and the legacy engine is never opened (fail closed, no fallback).
+    db_routing: Literal["off", "shadow", "on"] = "off"
+    # PostgreSQL transport policy (audit R3): `auto` = verified TLS whenever SBAM_ENV is deployed.
+    db_tls: Literal["auto", "required", "off"] = "auto"
+    db_routing_config: Path | None = None  # trusted JSON: bindings + secret directory (0600)
+    db_routing_connection_budget: int = Field(default=24, ge=1, le=32)  # process-wide sockets
+    db_routing_pool_size: int = Field(default=1, ge=1, le=8)  # per principal
+    db_routing_idle_seconds: float = Field(default=120.0, gt=0)
+    # Server-authoritative customer session enforcement (M6): idle/absolute limits per role, human
+    # activity only, logout-everywhere. `auto` = on whenever SBAM_ENV is a deployed environment.
+    session_enforcement: Literal["auto", "on", "off"] = "auto"
+    # Ordered authority locks around every tenant write (M5). `auto` = on when deployed or when
+    # fixed-LOGIN routing is on; a write without an acquired authority is refused when armed.
+    write_guard: Literal["auto", "on", "off"] = "auto"
+    # Joined customer command. `required`: every migrated writer route runs ONLY through it (fail
+    # closed, no legacy fallback); needs fixed-LOGIN routing and the recovery lease file.
+    joined_commands: Literal["off", "required"] = "off"
+    recovery_lease_path: Path | None = None
+    # Workspace selection (one account, several tenants). The context key signs the server-issued
+    # workspace context; unset = the feature is off and only the single-tenant claim path exists.
+    workspace_context_key: SecretStr | None = None
+    workspace_context_seconds: int = Field(default=600, ge=30, le=3600)
+    workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN (0600)
+    # A switch INTO a privileged (admin) workspace needs an authentication this recent (seconds).
+    workspace_privileged_max_age: int = Field(default=900, ge=60, le=86400)
+    # Assurance to enter a privileged workspace. 0 = freshness ONLY (a recent auth_time proves
+    # recency, NOT MFA). 1 or 2 = the realm's signed `acr` must also reach that level (and be
+    # fresh); a realm that emits no `acr` then refuses every privileged switch (fail closed).
+    workspace_privileged_acr: int = Field(default=0, ge=0, le=2)
+    # Authorized-client enforcement: a token whose `azp` is absent is refused when the client
+    # allowlist is active. Only an explicit dev-environment opt-out disables it.
+    keycloak_require_azp: bool = True
     database_max_overflow: int = Field(default=20, ge=0, le=400)
+    # Seconds a request waits for a free pooled connection before failing (SQLAlchemy's default, 30,
+    # kept). Lower it to turn a saturated pool into a fast 503 instead of a 30 s stall per thread.
+    database_pool_timeout: float = Field(default=30.0, gt=0, le=300)
+    # A pooled connection older than this is replaced on checkout (with pre_ping, this only caps the
+    # age of a socket against server/proxy idle limits). -1 = never recycle.
+    database_pool_recycle_seconds: int = Field(default=1800, ge=-1)
     # Seconds "which projects, which granted roles" is kept per (user, session). 0 = off, the
     # default: a role or assignment taken away is then gone on the very next request (A-04).
     auth_state_cache_seconds: float = Field(default=0, ge=0, le=60)
@@ -159,6 +203,26 @@ class Settings(BaseSettings):
                     f"{', '.join(bad)} still hold the `{PLACEHOLDER}` template value "
                     f"while SBAM_ENV={self.sbam_env}. Provision real secrets."
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _s3_encrypted_when_deployed(self) -> "Settings":
+        """Objects at rest are encrypted by S3 itself in a deployed environment (audit R4)."""
+        if self.storage_backend == "s3" and deployed_env(self.sbam_env) and self.s3_sse == "none":
+            raise SettingsError("S3_SSE=none is not allowed in a deployed environment")
+        return self
+
+    @model_validator(mode="after")
+    def _database_tls_when_deployed(self) -> "Settings":
+        """Credentials and tenant rows must not cross the network in clear (audit R3)."""
+        from sbam_api.db.transport_security import tls_problem, tls_required
+
+        try:
+            needed = tls_required(self.db_tls, deployed_env(self.sbam_env))
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from None
+        if needed and (problem := tls_problem(self.database_url)):
+            raise SettingsError(problem)  # a reason, never the URL
         return self
 
     @model_validator(mode="after")

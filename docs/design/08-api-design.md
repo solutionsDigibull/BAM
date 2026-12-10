@@ -21,7 +21,7 @@ Paths below are relative to `/api/v1`. **P** = `/projects/{project_id}` (project
 | Method   | Endpoint                   | Request                                     | Response                               | Role        | Errors         |
 | -------- | -------------------------- | ------------------------------------------- | -------------------------------------- | ----------- | -------------- |
 | GET      | `/me`                    | —                                          | user, tenant, roles, assigned projects | any         | 401            |
-| GET/POST | `/admin/tenants`         | `name`                                    | tenants                                | super-admin | 409            |
+| —        | ~~`/admin/tenants`~~     | removed (#1235/#1236); operator tool, ADR 0049 | tenants                       | operator    | —              |
 | GET      | `/admin/users`           | filters                                     | users of tenant                        | admin       | —             |
 | POST     | `/admin/users/invite`    | `email, roles[]`                          | user (Keycloak invite)                 | admin       | 409, 422       |
 | PATCH    | `/admin/users/{user_id}` | `roles[], active`                         | user                                   | admin       | 409 last admin |
@@ -97,6 +97,7 @@ Paths below are relative to `/api/v1`. **P** = `/projects/{project_id}` (project
 | GET    | `P/sow/versions/{v}/diff/{other}` | —                                              | section diff                                       | —                      |
 | POST   | `P/sow/versions/{v}/approve`      | `sha256`                                      | approved version; pipeline signalled               | 409 stale or not latest; 503 if Temporal is unavailable (approval rolled back — approval and `sow_approved` signal succeed or fail together) |
 | POST   | `P/sow/new-version`               | `reason`                                      | draft version from the approved one (scope change) | 409 none approved       |
+| POST   | `P/sow/revert`                    | `reason` (optional)                           | the way back from a scope change: open drafts become SUPERSEDED, the approved version is current again, project back at its Workflow | 409 none approved / not in review (no open draft) / generation running |
 | GET    | `P/sow/versions/{v}/impact`       | —                                              | changed sections, affected Macro/Sub-Skills        | —                      |
 | GET    | `P/sow/versions/{v}/export`       | `format=pdf or docx or md`                    | 302 download                                       | 422                     |
 

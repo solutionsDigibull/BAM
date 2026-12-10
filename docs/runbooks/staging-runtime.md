@@ -142,7 +142,7 @@ A deployed staging VM (its own Docker host decision and Docker secret files for 
 
 The mock answers only prompts it has a fixture for (key: alias, `prompt_id`, sha256 of the messages), so a real build
 cannot run on it until its prompts were recorded once. Recording is the only paid step and replay is free.
-`scripts/llm_record_proxy.py` sits between the workers and Bifrost, forwards every call unchanged and writes the
+`scripts/dev/llm_record_proxy.py` sits between the workers and Bifrost, forwards every call unchanged and writes the
 messages and the model's text as a mock fixture, `<LLM_RECORD_DIR>/<alias>/<prompt_id>_<hash12>.json`.
 
 - It is OFF by default and refuses to start without `LLM_RECORD=1` and `LLM_RECORD_SPEND_CAP_USD`; once the cost Bifrost

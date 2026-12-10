@@ -23,7 +23,7 @@ from sqlalchemy.types import TypeDecorator, TypeEngine
 
 import sbam_api.knowledge.models
 import sbam_api.llm.models  # noqa: F401 - llm_calls, a foreign-key target
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scope_key, scoped_fk, status_check
 from sbam_api.state_machine import Stateful, state_check
 from sbam_api.state_machine.registry import register_entity
 
@@ -55,7 +55,26 @@ class SowSource(StrEnum):
 
 class Sow(ProjectOwned, Base):
     __tablename__ = "sows"
-    __table_args__ = (UniqueConstraint("project_id"),)
+    __table_args__ = (
+        UniqueConstraint("project_id"),
+        scope_key(),
+        scoped_fk(
+            "sows",
+            "current_version_id",
+            "sow_versions",
+            deferrable=True,
+            initially="DEFERRED",
+            use_alter=True,
+        ),
+        scoped_fk(
+            "sows",
+            "approved_version_id",
+            "sow_versions",
+            deferrable=True,
+            initially="DEFERRED",
+            use_alter=True,
+        ),
+    )
 
     # No foreign keys: sow_versions already points here, and the pair would be a cycle.
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
@@ -71,6 +90,11 @@ class SowVersion(Stateful, ProjectOwned, Base):
         status_check(SowSource, column="source"),
         UniqueConstraint("sow_id", "version"),
         UniqueConstraint("run_id", "knowledge_version_id"),
+        scope_key(),
+        scoped_fk("sow_versions", "knowledge_version_id", "knowledge_versions"),
+        scoped_fk("sow_versions", "parent_version_id", "sow_versions"),
+        scoped_fk("sow_versions", "sow_id", "sows"),
+        scoped_fk("sow_versions", "llm_call_id", "llm_calls"),
     )
     machine = MachineName.SOW_VERSION
 
@@ -88,6 +112,9 @@ class SowVersion(Stateful, ProjectOwned, Base):
     schema_version: Mapped[str] = mapped_column(String(20), default="1.0")
     structured: Mapped[dict[str, Any] | None] = mapped_column(SowJson)  # SowDocument
     content_tiptap: Mapped[dict[str, Any] | None] = mapped_column(Json)  # E6.3 editor document
+    # DF-30: what the generation could not check (`SowVerification`); None when it checked all,
+    # for FDE-saved versions and for generations before this column
+    verification: Mapped[dict[str, Any] | None] = mapped_column(Json)
     sha256: Mapped[str | None] = mapped_column(String(64))  # of the canonical `structured` JSON
     error_reason: Mapped[str | None] = mapped_column(String(300))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -117,7 +144,10 @@ class SowExport(ProjectOwned, Base):
     file is never rendered twice; an approval or supersession renders a new cover."""
 
     __tablename__ = "sow_exports"
-    __table_args__ = (UniqueConstraint("sow_version_id", "status", "format", "template_version"),)
+    __table_args__ = (
+        UniqueConstraint("sow_version_id", "status", "format", "template_version"),
+        scoped_fk("sow_exports", "sow_version_id", "sow_versions"),
+    )
 
     sow_version_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey(f"{SCHEMA}.sow_versions.id"), index=True
@@ -141,7 +171,12 @@ class SowImpactRecord(ProjectOwned, Base):
     """
 
     __tablename__ = "sow_impacts"
-    __table_args__ = (UniqueConstraint("sow_version_id"),)
+    __table_args__ = (
+        UniqueConstraint("sow_version_id"),
+        scoped_fk("sow_impacts", "sow_version_id", "sow_versions"),
+        scoped_fk("sow_impacts", "base_version_id", "sow_versions"),
+        scoped_fk("sow_impacts", "workflow_id", "workflows"),
+    )
 
     sow_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.sow_versions.id"))
     base_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.sow_versions.id"))

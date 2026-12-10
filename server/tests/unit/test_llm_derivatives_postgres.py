@@ -32,11 +32,14 @@ pytestmark = pytest.mark.skipif(
 THIS = "0037_llm_derivatives"
 BEFORE = "0036_workflow_schemas"
 TENANT, OTHER = uuid.uuid4(), uuid.uuid4()
+PROJECT, PROJECT_OTHER = uuid.uuid4(), uuid.uuid4()
+PROJECT_OF = {TENANT: PROJECT, OTHER: PROJECT_OTHER}
 
 
 def values(key: str, output: dict[str, Any] | None = None, **over: Any) -> dict[str, Any]:
     return {
         "cache_key": key,
+        "project_id": PROJECT,
         "alias": "sbam-sow",
         "prompt_id": "smoke",
         "prompt_version": "1",
@@ -84,29 +87,53 @@ class Db:
 
 
 @pytest.fixture
-def db() -> Iterator[Db]:
+def old() -> Iterator[Db]:
     database = Db(DSN or "")
     database.migrate("upgrade", THIS)  # from nothing to this revision: its own parents included
     yield database
     database.close()
 
 
-def test_420_t09_the_migration_goes_down_and_up_again(db: Db) -> None:
-    assert db.has_table()
-    db.migrate("downgrade", BEFORE)
-    assert not db.has_table()
-    db.migrate("upgrade", THIS)
-    assert db.has_table()
+@pytest.fixture
+def llm_pg() -> Iterator[Db]:
+    """The current schema (project-owned answers) with one project per tenant."""
+    database = Db(DSN or "")
+    database.migrate("upgrade", "head")
+    with database.engine.begin() as conn:
+        for tenant, project in PROJECT_OF.items():
+            conn.execute(
+                text(
+                    "INSERT INTO sbam.tenants(id,name,status,row_version) VALUES(:t,:n,'ACTIVE',1)"
+                ),
+                {"t": tenant, "n": f"t-{tenant}"},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO sbam.projects(id,tenant_id,name,state,status,row_version,"
+                    "allow_restricted) VALUES(:p,:t,:n,'IDLE','ACTIVE',1,false)"
+                ),
+                {"p": project, "t": tenant, "n": str(project)},
+            )
+    yield database
+    database.close()
 
 
-def test_420_t09_the_output_column_is_jsonb_and_round_trips_nested_json(db: Db) -> None:
+def test_420_t09_the_migration_goes_down_and_up_again(old: Db) -> None:
+    assert old.has_table()
+    old.migrate("downgrade", BEFORE)
+    assert not old.has_table()
+    old.migrate("upgrade", THIS)
+    assert old.has_table()
+
+
+def test_420_t09_the_output_column_is_jsonb_and_round_trips_nested_json(llm_pg: Db) -> None:
     output = {"rows": [{"id": 1, "tags": ["a", "ü", "名前"], "ratio": 0.25}], "none": None}
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         assert LlmDerivativeRepository(session, TenantContext(TENANT, None)).put(
             values("k" * 64, output)
         )
         session.commit()
-    with db.engine.connect() as conn:
+    with llm_pg.engine.connect() as conn:
         kind = conn.execute(
             text(
                 "SELECT data_type FROM information_schema.columns "
@@ -118,25 +145,27 @@ def test_420_t09_the_output_column_is_jsonb_and_round_trips_nested_json(db: Db) 
             text("SELECT output->'rows'->0->'tags'->>2 FROM sbam.llm_derivatives")
         ).scalar()
     assert kind == "jsonb" and found == "名前"
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         row = LlmDerivativeRepository(session, TenantContext(TENANT, None)).by_key("k" * 64)
         assert row is not None and row.output == output and row.cost_usd == Decimal("0.5")
 
 
-def test_420_t10_a_second_put_of_the_same_key_loses_cleanly_on_the_unique_index(db: Db) -> None:
+def test_420_t10_a_second_put_of_the_same_key_loses_cleanly_on_the_unique_index(llm_pg: Db) -> None:
     key = "a" * 64
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         repo = LlmDerivativeRepository(session, TenantContext(TENANT, None))
         assert repo.put(values(key, {"count": 1, "label": "first"})) is True
         session.commit()
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         repo = LlmDerivativeRepository(session, TenantContext(TENANT, None))
         assert repo.put(values(key, {"count": 2, "label": "second"})) is False  # first writer wins
         session.commit()
         assert repo.by_key(key).output["label"] == "first"  # type: ignore[union-attr]
 
 
-def test_420_t10_concurrent_first_writes_of_one_key_store_one_row_and_never_raise(db: Db) -> None:
+def test_420_t10_concurrent_first_writes_of_one_key_store_one_row_and_never_raise(
+    llm_pg: Db,
+) -> None:
     key, writers = "b" * 64, 8
     start = threading.Barrier(writers)
     won: list[bool] = []
@@ -144,7 +173,7 @@ def test_420_t10_concurrent_first_writes_of_one_key_store_one_row_and_never_rais
 
     def write(n: int) -> None:
         try:
-            with db.sessions() as session:
+            with llm_pg.sessions() as session:
                 repo = LlmDerivativeRepository(session, TenantContext(TENANT, None))
                 start.wait(timeout=10)
                 won.append(repo.put(values(key, {"count": n, "label": f"w{n}"})))
@@ -159,24 +188,26 @@ def test_420_t10_concurrent_first_writes_of_one_key_store_one_row_and_never_rais
         thread.join(timeout=30)
     assert errors == []
     assert won.count(True) == 1 and won.count(False) == writers - 1
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         rows = list(session.scalars(select(LlmDerivative).where(LlmDerivative.cache_key == key)))
         assert len(rows) == 1
 
 
-def test_420_t10_the_key_is_unique_per_tenant_not_globally(db: Db) -> None:
+def test_420_t10_the_key_is_unique_per_tenant_not_globally(llm_pg: Db) -> None:
     key = "c" * 64
     for tenant in (TENANT, OTHER):
-        with db.sessions() as session:
-            assert LlmDerivativeRepository(session, TenantContext(tenant, None)).put(values(key))
+        with llm_pg.sessions() as session:
+            assert LlmDerivativeRepository(session, TenantContext(tenant, None)).put(
+                values(key, project_id=PROJECT_OF[tenant])
+            )
             session.commit()
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         assert len(list(session.scalars(select(LlmDerivative)))) == 2
 
 
-def test_420_t10_replace_and_a_soft_deleted_entry_overwrite_on_postgres_too(db: Db) -> None:
+def test_420_t10_replace_and_a_soft_deleted_entry_overwrite_on_postgres_too(llm_pg: Db) -> None:
     key = "d" * 64
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         repo = LlmDerivativeRepository(session, TenantContext(TENANT, None))
         repo.put(values(key, {"count": 1, "label": "old"}))
         assert repo.put(values(key, {"count": 2, "label": "new"}), replace=True) is True
@@ -192,9 +223,11 @@ def test_420_t10_replace_and_a_soft_deleted_entry_overwrite_on_postgres_too(db: 
         assert again is not None and again.output["label"] == "again"
 
 
-def test_497_the_ttl_delete_runs_on_postgres_keeps_used_rows_and_honours_the_limit(db: Db) -> None:
+def test_497_the_ttl_delete_runs_on_postgres_keeps_used_rows_and_honours_the_limit(
+    llm_pg: Db,
+) -> None:
     now = datetime.now(UTC)
-    with db.sessions() as session:
+    with llm_pg.sessions() as session:
         for name, created, hit, tenant in (
             ("a", 200, 1, TENANT),  # used yesterday: kept
             ("b", 100, None, TENANT),  # never hit, too old
@@ -204,6 +237,7 @@ def test_497_the_ttl_delete_runs_on_postgres_keeps_used_rows_and_honours_the_lim
             session.add(
                 LlmDerivative(
                     tenant_id=tenant,
+                    project_id=PROJECT_OF[tenant],
                     cache_key=name * 64,
                     alias="sbam-sow",
                     prompt_id="smoke",

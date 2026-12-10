@@ -137,13 +137,15 @@ def test_e16_3_t04_inline_password_fails(configs: dict[str, dict[str, Any]]) -> 
 def test_e16_3_t04_secret_definition_rules(configs: dict[str, dict[str, Any]]) -> None:
     cfg = copy.deepcopy(configs["prod"])
     cfg["secrets"]["auth_secret"] = {"environment": "AUTH_SECRET"}
-    cfg["services"]["sbam-web"]["secrets"][0]["mode"] = "0644"
+    cfg["services"]["sbam-web"]["secrets"][0][
+        "mode"
+    ] = "0644"  # Compose ignores it: the lint says so
     cfg["services"]["sbam-web"]["environment"][
         "AUTH_SECRET_FILE"
     ] = "/run/secrets/not_granted"  # noqa: S105
     found = errors(lint.lint_config(cfg, "prod"))
     assert any("R8 auth_secret" in f and "`file:` secret" in f for f in found)
-    assert any("R8 sbam-web" in f and "mode 0400" in f for f in found)
+    assert any("R8 sbam-web" in f and "uid/gid/mode" in f and "ignores" in f for f in found)
     assert any("R8 sbam-web" in f and "not granted" in f for f in found)
 
 
@@ -696,13 +698,23 @@ def _write_secrets(directory: Path, **overrides: str | None) -> None:
             continue
         path = directory / name
         path.write_text(value + "\n", encoding="utf-8")
-        path.chmod(0o400)
+        path.chmod(0o440)  # root:secrets-group 0440; the test's own uid and gid stand in for them
+    for name in ("postgres_ca", "postgres_tls_cert", "postgres_tls_key"):
+        if name in overrides and overrides[name] is None:
+            continue
+        pem = directory / name
+        pem.write_text("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")
+        pem.chmod(0o440)
 
 
 def _check_secrets(
     directory: Path, *args: str, env_name: str = "prod"
 ) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "SBAM_SECRETS_OWNER_UID": str(os.getuid())}
+    env = {
+        **os.environ,
+        "SBAM_SECRETS_OWNER_UID": str(os.getuid()),
+        "SBAM_SECRETS_GID": str(os.getgid()),
+    }
     cmd = [BASH, str(REPO / "scripts" / "check-secrets.sh"), "--env", env_name]
     return subprocess.run(  # noqa: S603 - fixed argv, test-owned paths
         [*cmd, "--dir", str(directory), *args],
@@ -713,7 +725,7 @@ def _check_secrets(
     )
 
 
-def test_e16_3_secrets_complete_and_0400_passes(tmp_path: Path) -> None:
+def test_e16_3_secrets_complete_and_0440_passes(tmp_path: Path) -> None:
     _write_secrets(tmp_path)
     out = _check_secrets(tmp_path)
     assert out.returncode == 0, out.stdout
@@ -727,21 +739,30 @@ def test_e16_3_secrets_names_match_compose_secrets_and_script() -> None:
         deploy,
         re.MULTILINE,
     )
-    assert [a for a, _ in declared] == SECRET_NAMES and all(a == b for a, b in declared)
+    tls = ["postgres_ca", "postgres_tls_cert", "postgres_tls_key"]  # PEM files, checked separately
+    assert [a for a, _ in declared if a not in tls] == SECRET_NAMES
+    assert all(a == b for a, b in declared)
+    assert [a for a, _ in declared if a in tls] == tls
     script = (REPO / "scripts" / "check-secrets.sh").read_text(encoding="utf-8")
-    listed = re.search(r'DB_SECRETS="([^"]+)"', script), re.search(
-        r'OTHER_SECRETS="([^"]+)"', script
+    assert re.search(r'TLS_FILES="([^"]+)"', script).group(1).split() == tls  # type: ignore[union-attr]
+    listed = (
+        re.search(r'DB_SECRETS="([^"]+)"', script),
+        re.search(r'OTHER_SECRETS="([^"]+)"', script),
     )
     assert listed[0] and listed[1]
     assert (listed[0].group(1) + " " + listed[1].group(1)).split() == SECRET_NAMES
 
 
-@pytest.mark.parametrize("mode", [0o600, 0o640, 0o444, 0o440])
+@pytest.mark.parametrize("mode", [0o400, 0o600, 0o640, 0o444, 0o666])
 def test_e16_3_secrets_wrong_mode_fails(tmp_path: Path, mode: int) -> None:
     _write_secrets(tmp_path)
     (tmp_path / "auth_secret").chmod(mode)
     out = _check_secrets(tmp_path)
-    assert out.returncode == 1 and "auth_secret: mode is" in out.stdout
+    assert (
+        out.returncode == 1
+        and "auth_secret: mode is" in out.stdout
+        and "must be 0440" in out.stdout
+    )
 
 
 def test_e16_3_secrets_missing_empty_placeholder_and_unsafe_fail(
@@ -1043,3 +1064,78 @@ def test_a33_t07_tusd_allows_cross_origin_calls_only_from_the_portal() -> None:
         "\\z"
     )  # anchored both ends
     assert "TUSD_CORS_ORIGIN" in (COMPOSE / ".env.example").read_text(encoding="utf-8")
+
+
+def test_e16_3_secrets_wrong_group_fails(tmp_path: Path) -> None:
+    """A file with the wrong group is unreadable by the services or readable by the wrong ones."""
+    _write_secrets(tmp_path)
+    env = {
+        **os.environ,
+        "SBAM_SECRETS_OWNER_UID": str(os.getuid()),
+        "SBAM_SECRETS_GID": str(os.getgid() + 1),
+    }
+    out = subprocess.run(  # noqa: S603 - fixed argv, test-owned paths
+        [BASH, str(REPO / "scripts" / "check-secrets.sh"), "--env", "prod", "--dir", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert (
+        out.returncode == 1 and "group is gid" in out.stdout and "the secrets group" in out.stdout
+    )
+
+
+def test_e16_3_overlays_never_append_a_duplicate_group_add() -> None:
+    """Compose appends lists when overlays merge. An overlay that repeats `group_add` for a
+    service the deploy overlay already covers yields two equal items, which older Compose
+    releases reject ("group_add items at 0 and 1 are equal"; CI saw it, a newer local Compose
+    hides it). Overlays loaded after compose.deploy.yaml must use `!override`."""
+    for name in ("compose.deploy.obs.yaml",):
+        for number, line in enumerate((COMPOSE / name).read_text().splitlines(), 1):
+            if line.strip().startswith("group_add:"):
+                assert "!override" in line, f"{name}:{number} needs `group_add: !override`"
+
+
+@needs_docker
+@pytest.mark.parametrize("env", ENVS)
+def test_e16_3_postgres_tls_is_read_from_a_root_prepared_copy(
+    configs: dict[str, dict[str, Any]], env: str
+) -> None:
+    """The postgres image starts as root and drops to uid 70 with gosu, which resets the
+    supplementary groups: the secrets group (group_add) cannot reach the server process.
+    Found by a real isolated deployment: "could not load server certificate file: Permission
+    denied" with root:group 0440 files. So root copies the TLS material to a postgres-owned
+    tmpfs first."""
+    postgres = configs[env]["services"]["postgres"]
+    command = " ".join(postgres["command"])
+    assert "ssl_cert_file=/run/postgres-tls/server.crt" in command
+    assert "ssl_key_file=/run/postgres-tls/server.key" in command
+    assert "/run/secrets/postgres_tls" not in command  # never the group-readable originals
+    assert "/sbam/prepare-tls.sh" in postgres["entrypoint"]
+    assert (
+        postgres["entrypoint"].index("/sbam/with-secrets.sh")
+        < postgres["entrypoint"].index("/sbam/prepare-tls.sh")
+        < postgres["entrypoint"].index("docker-entrypoint.sh")
+    )
+    # uid/gid 70 is the postgres user of the ALPINE image (Debian's is 999). The real
+    # guarantee is prepare-tls.sh, which chowns by NAME as root; the mount's ids are belt
+    # and braces and must not outlive an image change.
+    assert (
+        "-alpine" in postgres["image"]
+    ), "the tmpfs uid/gid 70 is only right for the alpine postgres image"
+    assert any(
+        "/run/postgres-tls" in str(t) and "uid=70" in str(t) and "mode=0700" in str(t)
+        for t in postgres["tmpfs"]
+    )
+    script = (COMPOSE / "postgres" / "prepare-tls.sh").read_text()
+    assert "-m 0600 -o postgres -g postgres" in script and 'exec "$@"' in script
+
+
+def test_e16_3_every_service_that_mounts_secrets_has_the_secrets_group() -> None:
+    """The deploy overlay uses group_add, not per-secret uid/gid/mode (ignored outside Swarm)."""
+    text = (COMPOSE / "compose.deploy.yaml").read_text(encoding="utf-8")
+    assert not re.search(
+        r"\b(uid|gid|mode):", text
+    ), "Compose ignores per-secret uid/gid/mode outside Swarm"
+    assert 'group_add: ["${SBAM_SECRETS_GID:-10100}"]' in text

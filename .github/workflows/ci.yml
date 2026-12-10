@@ -1,5 +1,5 @@
 # CI pipeline (E1.12, TD §20.4). Job names are the required-check names in branch protection:
-# lint, types, unit, api, secret-scan, hadolint, image-scan, compose-smoke (+ contract-drift in contracts.yml).
+# lint, types, unit, pg-security, api, secret-scan, hadolint, image-scan, compose-smoke (+ contract-drift in contracts.yml).
 # No path filters: every required check reports on every PR, docs-only ones included.
 # compose-smoke is gated (E1.23, scripts/ci-smoke-gate.sh): it runs on every 10th dev merge, on merges that
 # touch the stack, on main, nightly and on demand. On PRs it is skipped, and a skipped job passes a required check.
@@ -56,6 +56,18 @@ jobs:
           cache-dependency-path: client/pnpm-lock.yaml
       - run: make install
       - run: make lint
+      - run: make standards pg-budget
+      - name: engineering metadata (CHANGELOG freshness vs the PR base)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          METADATA_PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_REF:refs/remotes/origin/$BASE_REF" || echo "base fetch failed; freshness is skipped"
+            make metadata-check METADATA_BASE="origin/$BASE_REF"
+          else
+            make metadata-check
+          fi
 
   types:
     runs-on: ubuntu-latest
@@ -122,14 +134,29 @@ jobs:
             --junitxml=../reports/server-fastmcp.xml
       - name: Opt-in tests must run, not skip (#476)
         run: |
-          uv run scripts/ci_assert_ran.py reports/server-unit.xml test_e9_4_schema_sql \
+          uv run scripts/ci/ci_assert_ran.py reports/server-unit.xml test_e9_4_schema_sql \
             test_a30_db_timeouts test_llm_derivatives_postgres test_419_llm_inflight_postgres \
             test_419_budget_postgres
-          uv run scripts/ci_assert_ran.py reports/server-fastmcp.xml test_codegen_templates_contract
+          uv run scripts/ci/ci_assert_ran.py reports/server-fastmcp.xml test_codegen_templates_contract
       - run: pnpm --dir client test
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: unit-reports, path: reports/, if-no-files-found: ignore }
+
+  # The security-critical PostgreSQL suites (fixed-login principals, RLS barrier, inbox, admission, terminal
+  # finance, central session schema, platform routines) need an OWNED Unix-socket fixture and used to be
+  # skipped in `unit`: a green `unit` proved nothing about them. This job starts the isolated fixture
+  # (scripts/ci/pg_security_fixture.sh, a digest-pinned PostgreSQL in its own container), runs every one of
+  # them and FAILS on any failure or any skip (scripts/ci/assert_no_pg_skips.py). Never relax the guards.
+  pg-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - *setup-uv
+      - run: cd server && uv sync --locked
+      - run: scripts/ci/pg_security_gate.sh
 
   api:
     runs-on: ubuntu-latest

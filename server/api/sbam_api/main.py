@@ -6,7 +6,8 @@ discovered and mounted under /api/v1.
 
 import importlib
 import pkgutil
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from types import ModuleType
 
 from fastapi import APIRouter, FastAPI
@@ -23,13 +24,18 @@ from sbam_api.core.auth import (
     Auth,
     Jwks,
     NoOrgs,
+    NoRevocations,
+    NoSessionGate,
     NoUserAdmin,
+    SessionGate,
+    SessionRevocations,
     TokenVerifier,
 )
 from sbam_api.core.auth_cache import AuthStateCache
 from sbam_api.core.bulkhead import configure as configure_bulkheads
 from sbam_api.core.errors import install_error_handlers
 from sbam_api.core.health import Check, default_checks, health_router
+from sbam_api.core.lifecycle import close_app_resources
 from sbam_api.core.logging import configure_logging
 from sbam_api.core.middleware import (
     BodyLimitMiddleware,
@@ -48,12 +54,17 @@ from sbam_api.core.settings import (
     load_settings,
 )
 from sbam_api.core.telemetry import configure_telemetry
+from sbam_api.core.workspace import NoWorkspaces, WorkspaceDirectory, WorkspaceSigner
+from sbam_api.db.platform_access import PlatformWorkspaces
 from sbam_api.db.session import app_sessions
 from sbam_api.identity.keycloak_admin import KeycloakOrgs, KeycloakUsers
 from sbam_api.identity.revocation import SqlSessionRevocations
 from sbam_api.identity.service import SqlUserDirectory
+from sbam_api.identity.session_gate import CentralSessionGate
+from sbam_api.identity.workspace_directory import PlatformWorkspaceDirectory, SqlWorkspaceDirectory
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.registry.preflight import prerequisite_checks
+from sbam_api.temporal.deps import app_temporal
 
 _NOT_FEATURE_MODULES = {"core", "main"}
 
@@ -107,21 +118,63 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         if secret
         else None
     )
+    enforcing = settings.session_enforcement == "on" or (
+        settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
+    )
+    central = (
+        CentralSessionGate(lambda: app_sessions(app.state), str(settings.keycloak_issuer))
+        if enforcing
+        else None
+    )
+    app.state.session_authority = central
+    gate: SessionGate = central if central is not None else NoSessionGate()
+    # With session leases the legacy sid denylist (a platform table) is not consulted: leases carry
+    # revocation per tenant and fixed-LOGIN tenant principals have no access to the denylist.
+    revocations: SessionRevocations = (
+        NoRevocations() if central else SqlSessionRevocations(lambda: app_sessions(app.state))
+    )
+    workspaces: WorkspaceDirectory
+    if settings.workspace_config is not None:
+        platform = PlatformWorkspaces.from_config(settings.workspace_config)
+        app.state.platform_clients = [platform]  # disposed at shutdown (core.lifecycle)
+        workspaces = PlatformWorkspaceDirectory(platform)
+    elif settings.db_routing == "on":
+        workspaces = (
+            NoWorkspaces()
+        )  # routed and no reviewed interface configured: deny, no fallback
+    else:
+        workspaces = SqlWorkspaceDirectory(lambda: app_sessions(app.state))
+    key = settings.workspace_context_key
+    signer = (
+        WorkspaceSigner(key.get_secret_value().encode(), settings.workspace_context_seconds)
+        if key
+        else None
+    )
     return Auth(
         TokenVerifier(
             str(settings.keycloak_issuer),
             settings.keycloak_audience,
             Jwks(jwks_url(settings)),
             api_clients(settings),
+            require_azp=settings.keycloak_require_azp or deployed_env(settings.sbam_env),
         ),
         audit=audit,
         directory=SqlUserDirectory(lambda: app_sessions(app.state), audit),
         memberships=SqlMemberships(lambda: app_sessions(app.state)),
-        revocations=SqlSessionRevocations(lambda: app_sessions(app.state)),
+        revocations=revocations,
+        sessions=gate,
         orgs=KeycloakOrgs(*kc) if kc else NoOrgs(),
         users=KeycloakUsers(*kc) if kc else NoUserAdmin(),
         state_cache=AuthStateCache(settings.auth_state_cache_seconds),
+        workspaces=workspaces,
+        workspace_signer=signer,
     )
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    await close_app_resources(app.state)  # engines, routed pools, Temporal client (audit P1-5)
 
 
 def create_app(
@@ -134,6 +187,7 @@ def create_app(
     configure_bulkheads(settings)  # before the app serves: the limits are settings (#609)
     app = FastAPI(
         title="SBAM API",
+        lifespan=_lifespan,  # shutdown only: startup is unchanged (nothing is built eagerly)
         # The API's own map is for dev and CI; a deployed environment does not publish it (A-15).
         **docs_options(settings),
         redoc_url=None,
@@ -142,6 +196,15 @@ def create_app(
         telemetry={"auto_configure": False, "tracing": False, "metrics": False, "logs": False},
     )
     app.state.settings = settings
+    app.state.joined_commands = None
+    from sbam_api.core.joined_mode import AppLeaseMiddleware
+
+    app.add_middleware(AppLeaseMiddleware)
+    app.state.joined_mode = settings.joined_commands
+    if settings.joined_commands == "required":
+        from sbam_api.identity.joined_runtime import build_required_runtime
+
+        app.state.joined_commands = build_required_runtime(app.state, settings)
     install_docs_security(app, settings)  # the docs' Authorize button (#656)
     app.state.auth = auth or default_auth(app, settings)
     app.state.limiter = RateLimiter(
@@ -153,13 +216,23 @@ def create_app(
                 settings.rate_limit_writes_per_minute,
                 settings.rate_limit_llm_per_minute,
                 lambda: app_sessions(app.state),
+                replicas=settings.sbam_api_replicas,
             )
             if settings.sbam_api_replicas > 1
             else None
         ),
     )
     install_error_handlers(app)
-    app.state.health_checks = dict(checks if checks is not None else default_checks(settings))
+    app.state.health_engines = []
+    app.state.health_checks = dict(
+        checks
+        if checks is not None
+        else default_checks(
+            settings,
+            temporal_client=lambda: app_temporal(app.state),  # the app's client, not a second one
+            engines=app.state.health_engines,
+        )
+    )
     app.include_router(
         health_router(
             app.state.health_checks,

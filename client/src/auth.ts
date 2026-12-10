@@ -5,7 +5,10 @@
 import NextAuth, { customFetch } from "next-auth";
 import Keycloak from "next-auth/providers/keycloak";
 
+import { fetchAppLease } from "@/lib/app-lease";
 import { landing, type Portal } from "@/lib/landing";
+import { loginUrl } from "@/lib/login-routing";
+import { PORTAL_SCOPE } from "@/lib/oidc-scope";
 import { isAdmin, isFde, parseRoles, type Role } from "@/lib/roles";
 import { pastMaxLifespan, SSO_IDLE_SECONDS } from "@/lib/session-lifetime";
 import { needsRefresh, refreshShared, type KeycloakTokens } from "@/lib/token-refresh";
@@ -45,7 +48,19 @@ function rolesOf(accessToken: string | undefined): Role[] {
   return parseRoles((payload?.realm_access?.roles ?? []).join(","));
 }
 
+const API_URL = process.env.SBAM_API_URL ?? "http://localhost:8000";
+
 const tokenEndpoint = () => internalUrl(`${ISSUER}/protocol/openid-connect/token`);
+
+// AUTH-SEL-2 #1: the server-owned lease of THIS session, fetched server-to-server once per login (a new
+// sign-in builds a fresh token without it) and kept only in the encrypted cookie. Missing = the API
+// refuses joined commands for this session; it is retried on the next token pass.
+async function withAppLease<T extends object>(token: T): Promise<T> {
+  const t = token as { accessToken?: unknown; appLease?: unknown; error?: unknown };
+  if (t.appLease || t.error || typeof t.accessToken !== "string") return token;
+  const appLease = await fetchAppLease(API_URL, t.accessToken);
+  return appLease ? { ...token, appLease } : token;
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: (["admin", "fde"] as const).map((portal) =>
@@ -57,10 +72,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       clientSecret: "", // public client
       client: { token_endpoint_auth_method: "none" },
       checks: ["pkce", "state", "nonce"],
+      // DIG-8: the FDE portal asks for `organization`, so a two-tenant FDE picks a tenant in Keycloak.
+      ...(PORTAL_SCOPE[portal]
+        ? { authorization: { params: { scope: PORTAL_SCOPE[portal] } } }
+        : {}),
       [customFetch]: keycloakFetch,
     }),
   ),
-  pages: { signIn: "/login-fde", error: "/login-fde" },
+  pages: { signIn: "/login", error: "/login" },
   // #795: idle as long as Keycloak's SSO session (lib/session-lifetime.ts), not Auth.js's 30 days.
   session: { strategy: "jwt", maxAge: SSO_IDLE_SECONDS },
   callbacks: {
@@ -69,8 +88,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const portal = portalOf(account?.provider);
       if (!portal) return false;
       const roles = rolesOf(account?.access_token);
-      if (roles.length === 0) return `/login-${portal}?error=NoRole`;
-      return CAN_ENTER[portal](roles) ? true : `/login-${portal}?error=WrongPortal`;
+      if (roles.length === 0) return loginUrl({ workspace: portal, error: "NoRole" });
+      if (CAN_ENTER[portal](roles)) return true;
+      // Server-authoritative resolution (M8): the verified roles belong to the other workspace, so
+      // continue the sign-in there instead of asking the user which portal they are.
+      const other: Portal = portal === "admin" ? "fde" : "admin";
+      return CAN_ENTER[other](roles)
+        ? `/login/continue?workspace=${other}`
+        : loginUrl({ workspace: portal, error: "WrongPortal" });
     },
     async jwt({ token, account }) {
       if (account) {
@@ -88,7 +113,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         };
       }
       const now = Math.floor(Date.now() / 1000);
-      if (pastMaxLifespan(token.signedInAt as number | undefined, now)) {
+      const signedInAt = token.signedInAt;
+      if (
+        typeof signedInAt !== "number" ||
+        !Number.isFinite(signedInAt) ||
+        signedInAt > now ||
+        pastMaxLifespan(signedInAt, now)
+      ) {
         // Keycloak's SSO max lifespan is over: end the session as a failed refresh does.
         return {
           ...token,
@@ -97,7 +128,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           error: "RefreshFailed",
         };
       }
-      if (!needsRefresh(token as KeycloakTokens, now)) return token;
+      if (!needsRefresh(token as KeycloakTokens, now)) return withAppLease(token);
       const portal = (token.portal as Portal | undefined) ?? "fde";
       const next = await refreshShared(
         token as KeycloakTokens,
@@ -106,7 +137,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         (body) => fetch(tokenEndpoint(), { method: "POST", body }),
       );
       // Roles can change in Keycloak; they take effect at the next refresh (<= 300 s).
-      return next.error ? next : { ...next, roles: rolesOf(next.accessToken) };
+      return next.error ? next : withAppLease({ ...next, roles: rolesOf(next.accessToken) });
     },
     session({ session, token }) {
       return {
@@ -117,6 +148,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Server-side only: stripped from /api/auth/session before it reaches the browser.
         accessToken: token.error ? undefined : (token.accessToken as string | undefined),
         idToken: token.idToken as string | undefined,
+        appLease: token.error ? undefined : (token.appLease as string | undefined),
       };
     },
   },
@@ -132,5 +164,6 @@ declare module "next-auth" {
     error?: KeycloakTokens["error"];
     accessToken?: string;
     idToken?: string;
+    appLease?: string;
   }
 }

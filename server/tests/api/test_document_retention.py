@@ -16,9 +16,15 @@ from sbam_api.audit.models import AuditLog
 from sbam_api.core.ids import uuid7
 from sbam_api.ingest import retention
 from sbam_api.ingest.models import Document, DocumentVersion
+from sbam_api.ingest.repository import due_for_purge
 from sbam_api.ingest.retention import NoCleanup, PurgeContext
+from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
 from sbam_api.projects.models import Project
+from sbam_api.schema_sql.models import WorkflowSchema
+from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.storage.local import LocalDiskBackend
+from sbam_api.versioning.models import WorkflowVersionRow
+from sbam_api.versioning.usage import FrozenDocumentUsage
 from sbam_contracts.documents import (
     MAX_ACTIVE_FILES,
     PURGE_RETENTION_DAYS,
@@ -97,9 +103,98 @@ class Harness(UploadsHarness):
             project_id=uuid.UUID(self.project),
             document_id=uuid.UUID(str(document_id)),
         )
-        context = PurgeContext(LocalDiskBackend(self.tmp), NoCleanup(), "test-purge")
+        context = PurgeContext(
+            LocalDiskBackend(self.tmp), NoCleanup(), "test-purge", FrozenDocumentUsage()
+        )
         with self.sessions() as s:
             return retention.purge_document(s, target, as_of or datetime.now(UTC), context)
+
+    def feed_frozen(
+        self,
+        document_id: uuid.UUID | str,
+        *,
+        status: str = "ADDED",
+        frozen: bool = True,
+        freeze_in: uuid.UUID | None = None,
+    ) -> None:
+        """DF-18: make the document an input of a Workflow version, through the knowledge path:
+        a knowledge source (`status`) -> an approved SOW version -> a frozen `workflow_versions`
+        row (`frozen=False`: no row yet; `freeze_in`: the row sits in another project)."""
+        project = uuid.UUID(self.project)
+        with self.sessions() as s:
+            version = s.scalars(
+                select(DocumentVersion).where(
+                    DocumentVersion.document_id == uuid.UUID(str(document_id))
+                )
+            ).one()
+            kv = KnowledgeVersion(
+                tenant_id=TENANT_A,
+                project_id=project,
+                state="READY",
+                version=1,
+                run_id=uuid.uuid4(),
+                cognee_dataset="ds",
+            )
+            sow = Sow(tenant_id=TENANT_A, project_id=project)
+            s.add_all([kv, sow])
+            s.flush()
+            s.add(
+                KnowledgeSource(
+                    tenant_id=TENANT_A,
+                    project_id=project,
+                    knowledge_version_id=kv.id,
+                    document_version_id=version.id,
+                    status=status,
+                )
+            )
+            sow_version = SowVersion(
+                tenant_id=TENANT_A,
+                project_id=project,
+                state="APPROVED",
+                sow_id=sow.id,
+                version=1,
+                source="GENERATED",
+                run_id=uuid.uuid4(),
+                knowledge_version_id=kv.id,
+            )
+            s.add(sow_version)
+            s.flush()
+            if frozen:
+                s.add(self._frozen_row(freeze_in or project, sow_version_id=sow_version.id))
+            s.commit()
+
+    def schema_base_of_frozen(self, document_id: uuid.UUID | str) -> None:
+        """DF-18, the schema.sql path: the document is the uploaded base of a frozen Workflow."""
+        project, workflow_id = uuid.UUID(self.project), uuid.uuid4()
+        with self.sessions() as s:
+            s.add(
+                WorkflowSchema(
+                    tenant_id=TENANT_A,
+                    project_id=project,
+                    workflow_id=workflow_id,
+                    version=1,
+                    source="UPLOADED",
+                    source_document_id=uuid.UUID(str(document_id)),
+                    status="PENDING",
+                )
+            )
+            s.add(self._frozen_row(project, workflow_id=workflow_id))
+            s.commit()
+
+    @staticmethod
+    def _frozen_row(project: uuid.UUID, **ids: uuid.UUID) -> WorkflowVersionRow:
+        return WorkflowVersionRow(
+            tenant_id=TENANT_A,
+            project_id=project,
+            workflow_id=ids.get("workflow_id", uuid.uuid4()),
+            version="1.0.0",
+            major=1,
+            patch=0,
+            sow_version_id=ids.get("sow_version_id", uuid.uuid4()),
+            workflow_manifest_id=uuid.uuid4(),
+            change_reason="First freeze",
+            frozen_at=datetime.now(UTC),
+        )
 
     def actions(self, document_id: uuid.UUID | str) -> list[str]:
         return self.audit_actions(str(document_id))
@@ -443,3 +538,170 @@ def test_e4_9_same_content_uploaded_again_keeps_its_file_when_the_old_copy_is_pu
     assert h.purge(old) is PurgeOutcome.PURGED
     assert (h.tmp / key).read_bytes() == PDF  # the live copy still has its bytes
     assert h.version_state(new) == "UPLOADED"
+
+
+# --- derived-data lineage: no model answer outlives its source ---------------------------------
+
+
+def _seed_answers(h: Harness, version_a: uuid.UUID, version_b: uuid.UUID) -> None:
+    from sbam_api.db.repository import TenantContext
+    from sbam_api.llm.models import (
+        SOURCE_DOCUMENT_VERSION,
+        SOURCE_PROJECT_DOCUMENTS,
+        LlmDerivative,
+        LlmDerivativeSource,
+        LlmSourceEpoch,
+    )
+    from sbam_api.llm.repository import LlmDerivativeRepository
+
+    bind = h.sessions.kw["bind"]
+    for table in (LlmDerivative, LlmDerivativeSource, LlmSourceEpoch):
+        table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
+    project = uuid.UUID(h.project)
+    with h.sessions() as s:
+        repo = LlmDerivativeRepository(s, TenantContext(TENANT_A, None))
+        for key, sources in (
+            ("a" * 64, ((SOURCE_DOCUMENT_VERSION, str(version_a)),)),
+            ("b" * 64, ((SOURCE_DOCUMENT_VERSION, str(version_b)),)),
+            ("c" * 64, None),  # undeclared: depends on the project's documents as a whole
+        ):
+            assert repo.put(
+                {
+                    "cache_key": key,
+                    "project_id": project,
+                    "alias": "sbam-sow",
+                    "prompt_id": "p",
+                    "prompt_version": "1",
+                    "output": {"k": key[0]},
+                },
+                sources=sources,
+            )
+        s.commit()
+    assert SOURCE_PROJECT_DOCUMENTS
+
+
+def _answers(h: Harness) -> set[str]:
+    from sbam_api.llm.models import LlmDerivative
+
+    with h.sessions() as s:
+        return {k[0] for k in s.scalars(select(LlmDerivative.cache_key))}
+
+
+def _versions(h: Harness, *document_ids: uuid.UUID) -> list[uuid.UUID]:
+    with h.sessions() as s:
+        return [
+            s.scalars(select(DocumentVersion.id).where(DocumentVersion.document_id == d)).one()
+            for d in document_ids
+        ]
+
+
+def test_lineage_deleting_one_document_removes_its_answers_and_the_undeclared_ones_only(
+    h: Harness,
+) -> None:
+    first = h.uploaded("one.pdf", PDF)
+    second = h.uploaded("two.pdf", OTHER_PDF)
+    version_a, version_b = _versions(h, first, second)
+    _seed_answers(h, version_a, version_b)
+    assert _answers(h) == {"a", "b", "c"}
+    assert h.delete(first).status_code == 204
+    assert _answers(h) == {"b"}  # the other document's own answer is kept, not the whole project
+
+
+def test_lineage_restore_and_purge_also_retire_so_in_flight_answers_cannot_publish(
+    h: Harness,
+) -> None:
+    from sbam_api.llm.models import LlmSourceEpoch
+
+    first = h.uploaded("one.pdf", PDF)
+    second = h.uploaded("two.pdf", OTHER_PDF)
+    version_a, version_b = _versions(h, first, second)
+    _seed_answers(h, version_a, version_b)
+    assert h.delete(first).status_code == 204
+    assert h.restore(first).status_code == 200
+    with h.sessions() as s:
+        epochs = {e.source_id: e.epoch for e in s.scalars(select(LlmSourceEpoch))}
+    assert epochs[str(version_a)] == 2  # deleted (1) then restored (2)
+    assert epochs[h.project] == 2
+    assert str(version_b) not in epochs  # an untouched document's epoch never moved
+
+
+def test_lineage_a_cross_tenant_or_other_project_document_delete_leaves_answers_alone(
+    h: Harness,
+) -> None:
+    first = h.uploaded("one.pdf", PDF)
+    second = h.uploaded("two.pdf", OTHER_PDF)
+    version_a, version_b = _versions(h, first, second)
+    _seed_answers(h, version_a, version_b)
+    assert h.delete(uuid.uuid4()).status_code == 404  # nothing was deleted: nothing retired
+    assert _answers(h) == {"a", "b", "c"}
+
+
+# --- DF-18: a document that feeds a frozen Workflow version is never purged -----------------------
+
+
+def _deleted_and_due(h: Harness) -> uuid.UUID:
+    document_id = h.uploaded()
+    assert h.delete(document_id).status_code == 204
+    h.age(document_id, PURGE_RETENTION_DAYS + 1)
+    return document_id
+
+
+def _listed(h: Harness) -> list[uuid.UUID]:
+    with h.sessions() as s:
+        return [d.id for d in due_for_purge(s, datetime.now(UTC), 100)]
+
+
+def _target(h: Harness, document_id: uuid.UUID) -> PurgeTarget:
+    return PurgeTarget(tenant_id=TENANT_A, project_id=uuid.UUID(h.project), document_id=document_id)
+
+
+def test_df18_a_document_feeding_a_frozen_version_is_never_purged(h: Harness) -> None:
+    document_id = _deleted_and_due(h)
+    key = h.versions()[0].storage_key
+    h.feed_frozen(document_id)  # frozen after it was deleted: the 90 days ran out meanwhile
+    assert document_id not in _listed(h)  # not listed, so its knowledge is not cleaned either
+    with h.sessions() as s:
+        due = retention.due_versions(
+            s, _target(h, document_id), datetime.now(UTC), FrozenDocumentUsage()
+        )
+    assert due is None
+    assert h.purge(document_id) is PurgeOutcome.SKIPPED  # re-checked under the row lock
+    assert h.version_state(document_id) == S.DELETED.value
+    assert (h.tmp / key).exists()  # the stored file is kept
+    assert "DOCUMENT_PURGED" not in h.actions(document_id)
+
+
+def test_df18_the_schema_sql_base_of_a_frozen_workflow_is_never_purged(h: Harness) -> None:
+    document_id = _deleted_and_due(h)
+    h.schema_base_of_frozen(document_id)
+    assert document_id not in _listed(h)
+    assert h.purge(document_id) is PurgeOutcome.SKIPPED
+
+
+@pytest.mark.parametrize(
+    "lineage",
+    [
+        {"status": "FAILED"},  # the build did not use it
+        {"frozen": False},  # an approved SOW whose Workflow is not frozen (yet)
+        {"freeze_in": uuid.uuid4()},  # a frozen version of another project
+    ],
+    ids=["failed-source", "not-frozen", "other-project"],
+)
+def test_df18_documents_not_feeding_a_frozen_version_purge_as_before(
+    h: Harness, lineage: dict[str, Any]
+) -> None:
+    document_id = _deleted_and_due(h)
+    h.feed_frozen(document_id, **lineage)
+    assert document_id in _listed(h)
+    assert h.purge(document_id) is PurgeOutcome.PURGED
+    assert h.version_state(document_id) == S.PURGED.value
+
+
+def test_df18_deleting_a_document_feeding_a_frozen_version_is_423_by_default(h: Harness) -> None:
+    """No fake usage on app.state: the router's default now answers from the frozen versions."""
+    document_id = h.uploaded()
+    h.feed_frozen(document_id)
+    problem(h.delete(document_id), 423, "RESOURCE_LOCKED")
+    assert h.row(document_id).deleted_at is None
+    other = h.uploaded("free.pdf", OTHER_PDF)
+    assert h.delete(other).status_code == 204  # nothing frozen uses this one

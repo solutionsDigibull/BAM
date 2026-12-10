@@ -18,6 +18,7 @@ import sys
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -27,7 +28,6 @@ from sbam_api.connections.repository import ConnectionRepository, scopes_not_und
 from sbam_api.connections.service import ENTITY
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.db.repository import TenantContext
-from sbam_api.db.tenant_guc import platform_scope
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +98,27 @@ def rekey(
     return report
 
 
+def _rekey_routed(settings: Any, keyring: KeyRing, args: argparse.Namespace) -> RekeyReport:
+    """Fixed-LOGIN mode: connections are PRIVATE actor stores, so each tenant is re-keyed through
+    its own PRIVATE principal (never an owner/bypass DSN, which a FORCE barrier would blind)."""
+    from sbam_api.db.session import build_sessions
+    from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+
+    routed: Any = build_sessions(settings)  # RoutedSessions: job_tenants() / for_tenant()
+    tenants = [args.tenant] if args.tenant else routed.job_tenants()
+    total = RekeyReport()
+    for tenant in tenants:
+        session = routed.for_tenant(tenant, PrincipalPurpose.PRIVATE)
+        try:
+            part = rekey(session, keyring, tenant_id=tenant, batch=args.batch, dry_run=args.dry_run)
+        finally:
+            session.close()
+        total.moved += part.moved
+        total.remaining += part.remaining
+        total.failed.extend(part.failed)
+    return total
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -125,16 +146,19 @@ def main(
     except (SecretsKeyError, SettingsError) as exc:  # names a position or a key id, never a key
         print(f"rekey: {exc}", file=sys.stderr)
         return 2
-    if open_session is None:
-        engine = make_engine(os.environ.get("DATABASE_URL", settings.database_url))
+    if open_session is None and settings.db_routing == "on":
+        report = _rekey_routed(settings, keyring, args)
+    else:
+        if open_session is None:
+            engine = make_engine(os.environ.get("DATABASE_URL", settings.database_url))
 
-        def open_session() -> Session:
-            return Session(engine)
+            def open_session() -> Session:
+                return Session(engine)
 
-    with open_session() as session, platform_scope(session, "connections rekey"):
-        report = rekey(
-            session, keyring, tenant_id=args.tenant, batch=args.batch, dry_run=args.dry_run
-        )
+        with open_session() as session:
+            report = rekey(
+                session, keyring, tenant_id=args.tenant, batch=args.batch, dry_run=args.dry_run
+            )
     print(f"moved={report.moved} failed={len(report.failed)} remaining={report.remaining}")
     for name, key_id in report.failed:
         print(f"cannot decrypt {name} (key {key_id})", file=sys.stderr)

@@ -46,6 +46,7 @@ from sbam_workers.test.promptfoo_suite import load_suite
 from sqlalchemy import pool, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from .tenant_seed import ensure_tenant
 from .test_db import url
 
 DIGEST = "sha256:" + "ab" * 32  # the runtime the manifest names and the sandbox ran
@@ -107,6 +108,7 @@ class Build:
 
 
 def _approved_sow(s: Session, tenant: uuid.UUID) -> tuple[uuid.UUID, SowVersion]:
+    ensure_tenant(s, tenant)
     project = Project(tenant_id=tenant, name=f"it-{uuid.uuid4().hex[:8]}", status="ACTIVE")
     project.state = "SOW_REVIEW"
     s.add(project)

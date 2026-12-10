@@ -18,7 +18,6 @@ Rules held here:
 
 import uuid
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from pydantic import SecretStr
@@ -40,6 +39,7 @@ from sbam_contracts.connections import (
     ConnectionValueResult,
     Readiness,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
@@ -52,9 +52,10 @@ from sbam_api.connections.models import ConnectionRow
 from sbam_api.connections.names import NameCheck, check_name, is_valid_name
 from sbam_api.connections.repository import ConnectionRepository
 from sbam_api.connections.ssrf import ProbeResult, UnsendableValue
+from sbam_api.core.conflict import conflict_scope
 from sbam_api.core.conventions import ApiError, check_if_match, not_found
 from sbam_api.core.logging import correlation_id_var
-from sbam_api.db.repository import TenantContext
+from sbam_api.db.repository import StaleRowVersion, TenantContext
 from sbam_api.isatvon.repository import SubSkillRepository
 from sbam_api.workflows.repository import WorkflowRepository
 
@@ -207,11 +208,16 @@ def _find(
     return row, name in {e.name for e in scan.names}
 
 
-def _create(session: Session, ctx: TenantContext, name: str, *, expected: bool) -> ConnectionRow:
-    """A new row: an ISATVON entry (required) or an FDE entry (optional until marked)."""
+def _create(
+    session: Session, ctx: TenantContext, name: str, *, expected: bool, in_command: bool = False
+) -> ConnectionRow:
+    """A new row: an ISATVON entry (required) or an FDE entry (optional until marked). Under the
+    joined command a concurrent first write of the same name is a precise 412 (a savepoint)."""
     source = ConnectionSource.ISATVON if expected else ConnectionSource.FDE
     row = ConnectionRow(name=name, source=source.value, required=expected, value_version=0)
-    return ConnectionRepository(session, ctx).add(row)
+    with conflict_scope(session, in_command, StaleRowVersion, (IntegrityError,)):
+        return ConnectionRepository(session, ctx).add(row)
+    raise AssertionError("unreachable")  # pragma: no cover - conflict_scope re-raises
 
 
 def _untested(row: ConnectionRow) -> None:
@@ -230,9 +236,26 @@ def set_value(
     keyring: KeyRing,
     if_match: str | None,
 ) -> ConnectionValueResult:
-    """Clean, seal and store a value. An entry that exists needs the `If-Match` of its row version;
-    a first value creates the row. An empty value is refused for a required name and clears an
-    optional one. The answer says which clean-ups ran and flags an unexpected name."""
+    """Clean, seal and store a value, then commit (the direct path)."""
+    out = apply_set_value(session, ctx, actor_id, name, raw, keyring=keyring, if_match=if_match)
+    session.commit()
+    return out
+
+
+def apply_set_value(
+    session: Session,
+    ctx: TenantContext,
+    actor_id: str,
+    name: str,
+    raw: SecretStr | str,
+    *,
+    keyring: KeyRing,
+    if_match: str | None,
+    in_command: bool = False,
+) -> ConnectionValueResult:
+    """No commit. Clean, seal and store a value. An entry that exists needs the `If-Match` of its
+    row version; a first value creates the row. An empty value is refused for a required name and
+    clears an optional one. The answer says which clean-ups ran and flags an unexpected name."""
     scan = expected_for_project(session, ctx)
     row, expected = _find(session, ctx, name, scan)
     required = expected or (row is not None and row.required)
@@ -241,9 +264,15 @@ def set_value(
     except ValueRejected as rejected:
         raise _invalid("value", f"rejected: {rejected.code.value}") from None
     if cleaned.empty:  # only an optional name gets here
-        return _result(clear_value(session, ctx, actor_id, name, if_match=if_match), (), None)
+        return _result(
+            apply_clear_value(
+                session, ctx, actor_id, name, if_match=if_match, in_command=in_command
+            ),
+            (),
+            None,
+        )
     if row is None:
-        row = _create(session, ctx, name, expected=expected)
+        row = _create(session, ctx, name, expected=expected, in_command=in_command)
     else:
         check_if_match(if_match, row.row_version)
     text = cleaned.value.get_secret_value()
@@ -268,7 +297,7 @@ def set_value(
             "cleaned": [step.value for step in cleaned.steps],
         },
     )
-    session.commit()
+    session.flush()
     check = check_name(name, [e.name for e in scan.names])
     return _result(view(row, name, scan), cleaned.steps, check)
 
@@ -287,7 +316,22 @@ def _result(
 def clear_value(
     session: Session, ctx: TenantContext, actor_id: str, name: str, *, if_match: str | None
 ) -> Connection:
-    """Remove the stored value. Idempotent when there is none. 404 for an unknown name."""
+    """Remove the stored value, then commit (the direct path)."""
+    out = apply_clear_value(session, ctx, actor_id, name, if_match=if_match)
+    session.commit()
+    return out
+
+
+def apply_clear_value(
+    session: Session,
+    ctx: TenantContext,
+    actor_id: str,
+    name: str,
+    *,
+    if_match: str | None,
+    in_command: bool = False,
+) -> Connection:
+    """No commit. Remove the stored value. Idempotent when none. 404 for an unknown name."""
     scan = expected_for_project(session, ctx)
     row, expected = _find(session, ctx, name, scan)
     if row is None:
@@ -304,7 +348,7 @@ def clear_value(
     _untested(row)
     ConnectionRepository(session, ctx).update(row, row.row_version)
     _audit(session, ctx, actor_id, VALUE_CLEARED, row, {"key_id": previous})
-    session.commit()
+    session.flush()
     return view(row, name, scan)
 
 
@@ -317,6 +361,23 @@ def update_entry(
     *,
     if_match: str | None,
 ) -> Connection:
+    """An entry's purpose, where to get it, required flag, test mode and test config, then commit
+    (the direct path); `apply_update_entry` is the same without the commit."""
+    out = apply_update_entry(session, ctx, actor_id, name, body, if_match=if_match)
+    session.commit()
+    return out
+
+
+def apply_update_entry(
+    session: Session,
+    ctx: TenantContext,
+    actor_id: str,
+    name: str,
+    body: ConnectionUpdate,
+    *,
+    if_match: str | None,
+    in_command: bool = False,
+) -> Connection:
     """An entry's purpose, where to get it, required flag, test mode and test config. A field left
     out is kept. An ISATVON name stays required. A change of `test_config` makes the value untested;
     setting `test_mode = NONE` is audited as the FDE's explicit statement that there is nothing to
@@ -326,7 +387,7 @@ def update_entry(
     if body.required is False and expected:
         raise _invalid("required", "a name from the ISATVON is always required")
     if row is None:
-        row = _create(session, ctx, name, expected=expected)
+        row = _create(session, ctx, name, expected=expected, in_command=in_command)
     else:
         check_if_match(if_match, row.row_version)
     changed: dict[str, object] = {}
@@ -362,7 +423,7 @@ def update_entry(
                 row,
                 {"from": mode_change[0], "to": mode_change[1]},
             )
-    session.commit()
+    session.flush()
     return view(row, name, scan)
 
 
@@ -401,14 +462,6 @@ _REASON = {
     ConnectionStatus.SET: BlockerReason.NOT_TESTED,
     ConnectionStatus.TEST_FAILED: BlockerReason.TEST_FAILED,
 }
-
-
-@dataclass(frozen=True)
-class _Entry:
-    name: str
-    required: bool
-    purpose: str
-    where_to_get: str
 
 
 def commit_blockers(session: Session, ctx: TenantContext, workflow_id: uuid.UUID) -> Readiness:

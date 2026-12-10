@@ -74,10 +74,15 @@ import {
   newest,
   regenerateErrorMessage,
   regeneratePath,
+  REVERT_TITLE,
+  revertErrorMessage,
+  revertPath,
+  revertWarning,
   saveErrorMessage,
   sowPath,
   statusOf,
   tiptapBytes,
+  unverifiedWarning,
   versionPath,
   versionsPath,
 } from "./sow-api";
@@ -213,6 +218,7 @@ export function SowScreen({
   const regenerate = useCustomMutation<RunAccepted, ApiError>();
   const approve = useCustomMutation<SowApproval, ApiError>();
   const createVersion = useCustomMutation<SowVersionSummary, ApiError>();
+  const revert = useCustomMutation<SowVersionSummary, ApiError>();
   const [newVersionOpen, setNewVersionOpen] = useState(false);
   const saving = useRef(false);
   const approving = useRef(false); // one approval in flight, however fast the clicks (E7.3-T05)
@@ -430,6 +436,42 @@ export function SowScreen({
       },
     );
 
+  // The way back from a scope change: drop the open draft(s), the approved version is current again.
+  const doRevert = () =>
+    revert.mutate(
+      {
+        url: revertPath(projectId),
+        method: "post",
+        values: {},
+        successNotification: false,
+        errorNotification: false,
+      },
+      {
+        onSuccess: (res) => {
+          dropDraft(); // unsaved edits belonged to the dropped draft
+          setApproval(null);
+          setShown(undefined); // the approved version is current: it opens read-only
+          setReload((n) => n + 1);
+          void message.success(`Back on approved v${res.data.version}.`);
+          refetchAll();
+          void projects.query.refetch(); // the project is back at its Workflow
+        },
+        onError: (error) => {
+          void message.error(revertErrorMessage(error));
+          refetchAll();
+        },
+      },
+    );
+
+  const onRevert = (approved: number, draftNumber: number) =>
+    modal.confirm({
+      title: REVERT_TITLE,
+      content: revertWarning(approved, draftNumber),
+      okText: "Revert",
+      okButtonProps: { danger: true },
+      onOk: doRevert,
+    });
+
   const openVersion = (v: number) =>
     discardFirst(() => {
       setShown(v === current?.version ? undefined : v);
@@ -472,6 +514,7 @@ export function SowScreen({
 
   const version = detail.result.data;
   const isCurrent = shownVersion === current.version;
+  const unverified = unverifiedWarning(version?.verification); // DF-30
   const locked = isLocked(version?.status) || (isCurrent && lockedByServer);
   const failed = version?.status === "GENERATION_FAILED";
   const editable = Boolean(version) && isCurrent && !locked && !failed && !generating;
@@ -502,6 +545,27 @@ export function SowScreen({
           {draft ? <Typography.Text type="warning">Unsaved changes</Typography.Text> : null}
         </Space>
         <Space wrap>
+          {scopeChange && overview.result.data?.approved ? (
+            <Tooltip
+              title={
+                generating
+                  ? "A SOW generation is running: wait for it to finish"
+                  : "Drop the new version and go back to the approved one"
+              }
+            >
+              <Button
+                data-testid="sow-revert"
+                disabled={generating || revert.mutation.isPending}
+                loading={revert.mutation.isPending}
+                onClick={() => {
+                  const approved = overview.result.data?.approved;
+                  if (approved) onRevert(approved.version, current.version);
+                }}
+              >
+                Revert to approved v{overview.result.data.approved.version}
+              </Button>
+            </Tooltip>
+          ) : null}
           <Button onClick={() => setDiffOpen(true)} disabled={items.length < 2}>
             Compare
           </Button>
@@ -658,6 +722,17 @@ export function SowScreen({
         />
       ) : null}
 
+      {unverified ? (
+        <Alert
+          type="warning"
+          showIcon
+          data-testid="sow-unverified"
+          style={{ marginBottom: 12 }}
+          message={unverified.message}
+          description={unverified.description}
+        />
+      ) : null}
+
       <Row gutter={16}>
         <Col xs={24} lg={16}>
           <Card size="small">
@@ -754,6 +829,7 @@ export function SowScreen({
           version={version.version}
           sha256={version.sha256}
           impact={scopeChange && isCurrent ? impactData : undefined}
+          unverified={unverified}
           busy={approve.mutation.isPending}
           onConfirm={() => onApprove(version.version, version.sha256 ?? "")}
           onCancel={() => setApproveOpen(false)}

@@ -186,15 +186,31 @@ def prepare(environment: str, address: str, credentials: Path) -> tuple[Bundle, 
         return bundle, stage(bundle, ROOT)
 
 
-def main() -> None:
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+def credentials_directory() -> Path:
+    """systemd's CREDENTIALS_DIRECTORY; a fixed code, not a KeyError, when the unit lacks it."""
+    value = os.environ.get("CREDENTIALS_DIRECTORY", "")
+    if not value:
+        raise DeliveryError("credentials_directory_missing")
+    return Path(value)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=("dev", "staging", "prod"), required=True)
-    parser.add_argument("--address", default="http://127.0.0.1:8200")
-    args = parser.parse_args()
-    bundle, generation = prepare(
-        args.environment, args.address, Path(os.environ["CREDENTIALS_DIRECTORY"])
-    )
+    # https: the shipped listener (compose/hosting/openbao.hcl) serves TLS. A plain-http rehearsal
+    # against a loopback dev server must pass --address explicitly.
+    parser.add_argument("--address", default="https://127.0.0.1:8200")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    # Fail closed on the caller's umask. A hostile or merely restrictive one (0o277 was seen) strips
+    # owner write from the lock file created with mode 0o600, so every run then fails `unsafe_lock`.
+    # Everything this creates sets its own mode explicitly, so 0o077 only removes group/other bits.
+    os.umask(0o077)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    args = parse_args(argv)
+    bundle, generation = prepare(args.environment, args.address, credentials_directory())
     print(
         json.dumps(
             {
@@ -207,12 +223,22 @@ def main() -> None:
     )
 
 
-if __name__ == "__main__":
+def run(argv: list[str] | None = None) -> int:
+    """The exit code of one run. Diagnostics are a fixed code, or for an unexpected error only the
+    exception class name: never its message, which could carry a path or a value."""
     try:
-        main()
+        main(argv)
     except DeliveryError as error:
         print(f"Secret staging failed: {error}", file=sys.stderr)
-        sys.exit(1)
-    except Exception:
-        print("Secret staging failed: publication_unavailable", file=sys.stderr)
-        sys.exit(1)
+        return 1
+    except Exception as error:
+        print(
+            f"Secret staging failed: publication_unavailable ({type(error).__name__})",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())

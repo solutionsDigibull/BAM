@@ -5,7 +5,9 @@ import { notFound, redirect } from "next/navigation";
 
 import { providerId, signIn, signOut as authSignOut, type Portal } from "@/auth";
 import { revokeApiSession } from "@/lib/api-logout";
+import { cookieName } from "@/lib/tenant-workspace";
 import { landing, safeCallback } from "@/lib/landing";
+import { loginUrl } from "@/lib/login-routing";
 import { MAX_LOGIN_HINT, loginHint } from "@/lib/login-hint";
 import { isAdmin, parseRoles } from "@/lib/roles";
 import { DEV_ROLES_COOKIE, devAuthEnabled, keycloakEnabled, logoutHint } from "@/lib/session";
@@ -19,7 +21,7 @@ export async function devSignIn(formData: FormData) {
     path: "/",
   });
   // Straight to the landing page: a server-action redirect to "/" is not re-routed by src/proxy.ts.
-  if (roles.length === 0) redirect("/login-fde");
+  if (roles.length === 0) redirect(loginUrl());
   redirect(isAdmin(roles) ? landing("admin", roles) : landing("fde", roles));
 }
 
@@ -42,16 +44,18 @@ export async function keycloakSignIn(formData: FormData) {
         ? "UsernameTooLong"
         : undefined;
   if (refused) {
-    const back = new URLSearchParams({ error: refused });
-    if (callback) back.set("callbackUrl", callback);
-    redirect(`/login-${portal}?${back.toString()}`);
+    redirect(loginUrl({ workspace: portal, callbackUrl: callback, error: refused }));
   }
   const hint = loginHint(raw);
+  // The login card is an explicit sign-in, so Keycloak always asks for the credentials (OIDC prompt=login, #1471,
+  // DIG-16/DIG-17): a Keycloak SSO session that a failed sign-out left alive never signs the browser back in with
+  // only a username, as whoever was signed in before. The hint pre-fills the typed username. The portal switch
+  // below stays silent: it re-authorises a user who is already signed in.
   // Keycloak down: Auth.js redirects to pages.error (the login card) with error=Configuration.
   await signIn(
     providerId(portal),
     { redirectTo: callback ?? (portal === "admin" ? "/" : landing("fde", [])) },
-    hint ? { login_hint: hint } : undefined,
+    hint ? { login_hint: hint, prompt: "login" } : { prompt: "login" },
   );
 }
 
@@ -71,17 +75,30 @@ export async function switchPortal(formData: FormData) {
   await signIn(providerId(portal), { redirectTo: switchTarget(portal) });
 }
 
-export async function signOut() {
-  (await cookies()).delete(DEV_ROLES_COOKIE);
+/** End this session and, with `everywhere`, every other session of the account (M6). */
+async function endSession(everywhere: boolean): Promise<never> {
+  const jar = await cookies();
+  jar.delete(DEV_ROLES_COOKIE);
+  // The workspace context is bound to this session; drop it with the session (both cookie names).
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
   if (keycloakEnabled()) {
-    const { portal = "fde", idToken, accessToken } = await logoutHint();
+    let hint: Awaited<ReturnType<typeof logoutHint>> = {};
+    try {
+      hint = await logoutHint();
+    } finally {
+      // Clear even if decoding fails or the IdP token is missing.
+      await authSignOut({ redirect: false });
+    }
+    const { portal = "fde", idToken, accessToken } = hint;
+    // Revoke a usable access token even if the logout hint/id token is missing.
+    const apiUrl = process.env.SBAM_API_URL ?? "http://localhost:8000";
+    await (everywhere
+      ? revokeApiSession(accessToken, apiUrl, undefined, true)
+      : revokeApiSession(accessToken, apiUrl));
     if (idToken) {
-      // The API verifies access tokens offline, so tell it first (A-32): a copy of this token stops
-      // working now, not when it expires. Best effort; the redirect below happens either way.
-      await revokeApiSession(accessToken, process.env.SBAM_API_URL ?? "http://localhost:8000");
       // RP-initiated logout: clear the Auth.js session, then end the Keycloak SSO session too, so
       // the next "Sign in" asks for credentials again. Keycloak returns to this portal's login.
-      await authSignOut({ redirect: false });
       const url = new URL(`${process.env.KEYCLOAK_ISSUER}/protocol/openid-connect/logout`);
       url.searchParams.set("id_token_hint", idToken);
       const site = process.env.AUTH_URL ?? "http://localhost:3000";
@@ -92,5 +109,14 @@ export async function signOut() {
       redirect(url.toString());
     }
   }
-  redirect("/login-fde");
+  redirect(loginUrl());
+}
+
+export async function signOut() {
+  return endSession(false);
+}
+
+/** Sign out here AND on every other device: the API ends all of the account's sessions. */
+export async function signOutEverywhere() {
+  return endSession(true);
 }

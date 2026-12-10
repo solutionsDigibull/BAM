@@ -60,12 +60,6 @@ class _Dto(BaseModel):
 # --- start + signals -----------------------------------------------------------------------------
 
 
-class PipelineStartRequest(_Dto):
-    """Body of POST P/pipeline/start (optional): documents to ingest. #69 fills it from the DB."""
-
-    document_version_ids: list[UUID] = Field(default_factory=list)
-
-
 class SowApproved(_Dto):
     sow_version_id: UUID
     sha256: Annotated[str, Field(pattern=SHA256_HEX)]

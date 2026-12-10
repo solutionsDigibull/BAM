@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:schema_review/requirements:0.1.0",
+  "$defs": {
+    "ArtifactType": {
+      "enum": [
+        "SOW",
+        "ISATVON",
+        "CUSTOMER_DOCUMENT",
+        "MASTERS",
+        "GOAL",
+        "SMOKE_TEST"
+      ],
+      "title": "ArtifactType",
+      "type": "string"
+    },
+    "DocumentLedger": {
+      "additionalProperties": false,
+      "properties": {
+        "document_version_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Document Version Id",
+          "type": "string"
+        },
+        "units": {
+          "minimum": 0,
+          "title": "Units",
+          "type": "integer"
+        },
+        "accounted": {
+          "minimum": 0,
+          "title": "Accounted",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "document_version_id",
+        "units",
+        "accounted"
+      ],
+      "title": "DocumentLedger",
+      "type": "object"
+    },
+    "EvidenceLedgerSummary": {
+      "additionalProperties": false,
+      "description": "Proof that all the customer evidence was read: every unit accounted for, none dropped.",
+      "properties": {
+        "units": {
+          "minimum": 0,
+          "title": "Units",
+          "type": "integer"
+        },
+        "batches": {
+          "minimum": 0,
+          "title": "Batches",
+          "type": "integer"
+        },
+        "accounted": {
+          "minimum": 0,
+          "title": "Accounted",
+          "type": "integer"
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/DocumentLedger"
+          },
+          "maxItems": 2000,
+          "title": "Documents",
+          "type": "array"
+        }
+      },
+      "required": [
+        "units",
+        "batches",
+        "accounted"
+      ],
+      "title": "EvidenceLedgerSummary",
+      "type": "object"
+    },
+    "RequirementPersistence": {
+      "enum": [
+        "PERSISTENT",
+        "TRANSIENT_ONLY"
+      ],
+      "title": "RequirementPersistence",
+      "type": "string"
+    },
+    "SourceReference": {
+      "additionalProperties": false,
+      "description": "Where a requirement or a finding comes from. Never invented: it must exist there.",
+      "properties": {
+        "artifact_type": {
+          "$ref": "#/$defs/ArtifactType"
+        },
+        "artifact_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "location": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Location",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_type",
+        "artifact_id",
+        "location"
+      ],
+      "title": "SourceReference",
+      "type": "object"
+    },
+    "StoredRequirement": {
+      "additionalProperties": false,
+      "description": "An extracted requirement with its stable id (same text and sources, same id).",
+      "properties": {
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "source_references": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Source References",
+          "type": "array"
+        },
+        "skill_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skill Id"
+        },
+        "subskill_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subskill Id"
+        },
+        "expected_table": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Table"
+        },
+        "expected_fields": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Expected Fields",
+          "type": "array"
+        },
+        "persistence": {
+          "$ref": "#/$defs/RequirementPersistence",
+          "default": "PERSISTENT"
+        },
+        "mandatory": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mandatory"
+        },
+        "unique": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unique"
+        },
+        "type_hint": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type Hint"
+        },
+        "relationships": {
+          "items": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Relationships",
+          "type": "array"
+        },
+        "requirement_id": {
+          "pattern": "^REQ-[0-9a-f]{12}$",
+          "title": "Requirement Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "source_references",
+        "requirement_id"
+      ],
+      "title": "StoredRequirement",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The merged, de-duplicated requirements of a review, re-used by every later round.",
+  "properties": {
+    "requirements": {
+      "items": {
+        "$ref": "#/$defs/StoredRequirement"
+      },
+      "maxItems": 2000,
+      "title": "Requirements",
+      "type": "array"
+    },
+    "ledger": {
+      "$ref": "#/$defs/EvidenceLedgerSummary"
+    },
+    "list_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "List Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ledger",
+    "list_sha256"
+  ],
+  "title": "RequirementList",
+  "type": "object"
+}

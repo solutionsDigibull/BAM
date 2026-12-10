@@ -1,0 +1,58 @@
+{
+ "loadavg": [
+  0.97509765625,
+  0.8505859375,
+  0.51806640625
+ ],
+ "cpus": 16,
+ "runs": [
+  {
+   "represented": 1000,
+   "active": 4,
+   "rows_per_active": 2000,
+   "A": {
+    "p50_ms": 1.589,
+    "p95_ms_per_repeat": [
+     1.814,
+     1.722,
+     1.782,
+     1.832,
+     1.757
+    ],
+    "p95_ms_median": 1.782,
+    "p95_spread_ms": 0.11,
+    "p99_ms_median": 2.421,
+    "samples_per_repeat": 1200
+   },
+   "B": {
+    "p50_ms": 1.611,
+    "p95_ms_per_repeat": [
+     1.705,
+     2.086,
+     1.935,
+     1.775,
+     1.847
+    ],
+    "p95_ms_median": 1.847,
+    "p95_spread_ms": 0.381,
+    "p99_ms_median": 2.498,
+    "samples_per_repeat": 1200
+   },
+   "C": {
+    "p50_ms": 0.391,
+    "p95_ms_per_repeat": [
+     0.461,
+     0.458,
+     0.459,
+     0.483,
+     0.506
+    ],
+    "p95_ms_median": 0.461,
+    "p95_spread_ms": 0.048,
+    "p99_ms_median": 0.83,
+    "samples_per_repeat": 1200
+   },
+   "plan_A": "Limit (actual time=1.786..1.790 rows=50 loops=1)\n  Buffers: shared hit=114\n  InitPlan 1 (returns $0)\n    ->  Function Scan on tenant_binding b (actual time=0.763..0.763 rows=1 loops=1)\n          Buffers: shared hit=41\n  InitPlan 2 (returns $1)\n    ->  Function Scan on tenant_binding (actual time=0.604..0.605 rows=1 loops=1)\n          Buffers: shared hit=41\n  ->  Sort (actual time=1.785..1.787 rows=50 loops=1)\n        Sort Key: projects.name\n        Sort Method: top-N heapsort  Memory: 28kB\n        Buffers: shared hit=114\n        ->  Bitmap Heap Scan on projects (actual time=1.407..1.576 rows=2000 loops=1)\n              Recheck Cond: ((tenant_id IS NOT NULL) AND (tenant_id = $0))\n              Filter: $1\n              Heap Blocks: exact=29\n              Buffers: shared hit=114\n              ->  Bitmap Index Scan on ix_projects_tenant_id (actual time=0.797..0.797 rows=2000 loops=1)\n                    Index Cond: ((tenant_id IS NOT NULL) AND (tenant_id = $0))\n                    Buffers: shared hit=44\nPlanning Time: 0.078 ms\nExecution Time: 1.840 ms"
+  }
+ ]
+}

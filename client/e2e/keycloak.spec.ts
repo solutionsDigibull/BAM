@@ -50,20 +50,21 @@ test("e2_5_t03 FDE session on an admin route gets the wrong-portal page and no a
     if (r.url().includes("/api/proxy/")) proxied.push(r.url());
   });
   const res = await page.goto("/admin/masters");
+  // A REAL 403 (forbidden()): the rewrite status alone was not honoured by the Next runtime.
   expect(res?.status()).toBe(403);
   await expect(page.getByText("The Admin portal needs the sbam-admin role.")).toBeVisible();
   expect(proxied.filter((u) => u.includes("/admin"))).toEqual([]);
 });
 
-test("e2_5_t04 admin at the FDE login is told to use the Admin login; no session", async ({
+test("e2_5_t04 an admin who starts at the FDE login is continued into the Admin portal (M8)", async ({
   page,
 }) => {
+  // The neutral login (M8) resolves the portal from the VERIFIED roles instead of refusing: the
+  // account is sent on through the Admin client, with no WrongPortal page and no FDE session.
   await keycloakLogin(page, "fde", "admin-a");
-  await page.waitForURL(/\/login-fde\?error=WrongPortal/);
-  await expect(page.getByText("This account cannot use this portal")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Admin? Use the Admin login" })).toBeVisible();
-  await page.goto("/projects");
-  expect(pathOf(page)).toBe("/login-fde"); // no FDE session was created
+  await page.waitForURL("**/admin/projects");
+  expect(pathOf(page)).toBe("/admin/projects");
+  await expect(page.getByText("This account cannot use this portal")).toHaveCount(0);
 });
 
 test("e2_5_t05 an external callbackUrl is ignored after login", async ({ page }) => {
@@ -89,7 +90,7 @@ test("e2_5_t06 no token reaches browser JS", async ({ page, context }) => {
 test("e2_5 logout ends the Keycloak session too", async ({ page }) => {
   await keycloakLogin(page, "fde", "fde-a2");
   await page.waitForURL("**/projects");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.waitForURL("**/login-fde");
   await page.getByLabel("Username or email").fill("fde-a2");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -121,25 +122,30 @@ test("e2_5_t07 the session refreshes silently after the 300 s access token expir
 
 test("e2_5_t08 Keycloak down: sign-in unavailable with a reference id", async ({ page }) => {
   test.setTimeout(6 * 60_000);
+  // E2E_KEYCLOAK_CONTAINER: a disposable container started by scripts/e2e/real_stack.sh. Without it
+  // the Compose stack's `keycloak` service is stopped and started, as before.
+  const container = process.env.E2E_KEYCLOAK_CONTAINER;
   const compose = (...args: string[]) =>
-    execFileSync(
-      "docker",
-      [
-        "compose",
-        "--env-file",
-        path.resolve(REPO, process.env.ENV_FILE ?? "compose/.env"),
-        "-f",
-        path.resolve(REPO, "compose/compose.yaml"),
-        ...args,
-      ],
-      { stdio: "inherit" },
-    );
+    container
+      ? execFileSync("docker", [args[0] ?? "stop", container], { stdio: "inherit" })
+      : execFileSync(
+          "docker",
+          [
+            "compose",
+            "--env-file",
+            path.resolve(REPO, process.env.ENV_FILE ?? "compose/.env"),
+            "-f",
+            path.resolve(REPO, "compose/compose.yaml"),
+            ...args,
+          ],
+          { stdio: "inherit" },
+        );
   compose("stop", "keycloak");
   try {
     await page.goto("/login-fde");
     await page.getByLabel("Username or email").fill("fde-a1");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.waitForURL(/\/login-fde\?error=/);
+    await page.waitForURL(/\/login(-fde)?\?[^#]*error=/); // the neutral login (M8) carries the portal as a query
     await expect(page.getByText("Sign-in is unavailable, try again later.")).toBeVisible();
     await expect(page.getByText(/^Reference: [0-9a-f-]{36}$/)).toBeVisible();
   } finally {

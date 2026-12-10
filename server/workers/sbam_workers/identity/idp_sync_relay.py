@@ -15,13 +15,10 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
     ScheduleIntervalSpec,
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
 )
 from temporalio.common import RetryPolicy
 
@@ -33,6 +30,7 @@ with workflow.unsafe.imports_passed_through():
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
+    from sbam_workers.schedules import ensure_schedule
     from sbam_workers.settings import WorkerSettings
 
 RELAY_WORKFLOW = "RelayIdpSync"
@@ -63,7 +61,25 @@ def relay_idp_sync(as_of: datetime) -> RelayResult:
     if users is None:
         log.info("keycloak sync not relayed: KEYCLOAK_ADMIN_CLIENT_SECRET / URL not set")
         return RelayResult(skipped="not configured")
-    synced, failed = converge_pending(mirror.sessions(), users, as_of)
+    # Keycloak serves every tenant an account belongs to: the sync must see ALL its memberships.
+    if settings.db_routing == "on":
+        if settings.workspace_config is None:
+            log.warning("keycloak sync not relayed: routed without a workspace-resolution login")
+            return RelayResult(skipped="workspace directory not configured")
+        from sbam_api.db.platform_access import PlatformWorkspaces
+        from sbam_api.identity.workspace_directory import PlatformWorkspaceDirectory
+
+        client = PlatformWorkspaces.from_config(settings.workspace_config)
+        try:
+            lookup = PlatformWorkspaceDirectory(client).memberships
+            synced, failed = converge_pending(mirror.sessions(), users, as_of, memberships=lookup)
+        finally:
+            client.close()
+    else:
+        from sbam_api.identity.workspace_directory import SqlWorkspaceDirectory
+
+        lookup = SqlWorkspaceDirectory(mirror.sessions).memberships
+        synced, failed = converge_pending(mirror.sessions(), users, as_of, memberships=lookup)
     if synced or failed:
         log.info("keycloak sync relayed: synced=%s failed=%s", synced, failed)
     return RelayResult(synced=synced, failed=failed)
@@ -100,16 +116,5 @@ def relay_schedule() -> Schedule:
 async def ensure_relay_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition (idempotent)."""
     wanted = relay_schedule()
-    try:
-        await client.create_schedule(RELAY_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, RELAY_SCHEDULE_ID, wanted):
         log.info("created schedule %s (every %s)", RELAY_SCHEDULE_ID, RELAY_EVERY)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(RELAY_SCHEDULE_ID).update(converge)

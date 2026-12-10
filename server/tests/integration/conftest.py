@@ -5,9 +5,12 @@ env vars as compose/.env (`API_PORT`, ...). If the stack isn't reachable the tes
 never need Docker by accident.
 """
 
+import json
 import os
 import socket
 import subprocess
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
@@ -39,13 +42,43 @@ def is_open(p: int) -> bool:
         return s.connect_ex(("127.0.0.1", p)) == 0
 
 
+def is_sbam(body: bytes) -> bool:
+    """True when `body` is SBAM's `/health/ready` report: `{"status": ..., "checks": {...}}`."""
+    try:
+        report = json.loads(body)
+    except ValueError:
+        return False
+    return (
+        isinstance(report, dict)
+        and report.get("status") in ("ok", "fail")
+        and isinstance(report.get("checks"), dict)
+    )
+
+
+def _answers_as_sbam(p: int) -> bool:
+    """An open port is not proof: another project may own it. Ask `/health/ready` who answers."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{p}/health/ready", timeout=5) as r:
+            return is_sbam(r.read())
+    except urllib.error.HTTPError as exc:  # 503 is SBAM reporting a failing dependency
+        return is_sbam(exc.read())
+    except OSError:
+        return False
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _stack_up() -> None:
-    if not is_open(port("API_PORT", 8000)):
+    api_port = port("API_PORT", 8000)
+    if not is_open(api_port):
         # CI's compose-smoke must never pass by skipping: there the stack is required.
         if os.environ.get("CI"):
             pytest.fail("Compose stack is not running in CI (make up failed?)")
         pytest.skip("Compose stack is not running (make up)")
+    if not _answers_as_sbam(api_port):
+        pytest.fail(
+            f"127.0.0.1:{api_port} is open but is not the SBAM API (/health/ready has no SBAM "
+            "report). Another project may own the port: stop it or set API_PORT."
+        )
 
 
 @pytest.fixture(scope="session")

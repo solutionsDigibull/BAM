@@ -35,6 +35,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 import uuid
@@ -42,13 +43,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Final
 
 import httpx
 from pydantic import BaseModel
 from temporalio import activity
 
 from sbam_workers.llm.budget import Budget
+from sbam_workers.llm.http import shared_client
 from sbam_workers.llm.reask import Attempt, Message, Reply, run_structured, strip_fences
 from sbam_workers.llm.registry import Prompt, PromptRegistry
 from sbam_workers.llm.store import CallStore, LlmScope
@@ -84,9 +86,19 @@ PRIMARY_MODEL: Mapping[str, str] = {
 _DATED = re.compile(r"-\d{4}-\d{2}-\d{2}$")  # OpenRouter may answer `openai/gpt-4o-2024-08-06`
 
 
+CLI_MODEL_PREFIX: Final = "claude-cli/"  # the model name of a reply the Claude Code CLI wrote
+
+
+def cli_aliases(value: str) -> frozenset[str]:
+    """The aliases `LLM_CLI_ALIASES` names (comma separated; blanks ignored)."""
+    return frozenset(part.strip() for part in value.split(",") if part.strip())
+
+
 def is_fallback(alias: str, model: str) -> bool:
     """True when `model` is not the alias's primary. The mock names its models `<alias>-primary`
-    and `<alias>-fallback`."""
+    and `<alias>-fallback`. A reply the CLI wrote is configured, so it is not a fallback."""
+    if model.startswith(CLI_MODEL_PREFIX):
+        return False
     if model.endswith("-primary"):
         return False
     if model.endswith("-fallback"):
@@ -218,10 +230,27 @@ def _cost(raw: Any) -> float:
     return float(raw) if isinstance(raw, int | float) else 0.0
 
 
-def cache_key(alias: str, messages: list[Message]) -> str:
-    """What was asked, exactly: the alias and every byte of both messages (prompt text, schema,
-    documents, images). Nothing else (ids, correlation) may enter, or identical input would miss."""
-    canonical = json.dumps([alias, messages], sort_keys=True, separators=(",", ":"))
+def cache_key(alias: str, messages: list[Message], scope: LlmScope | None = None) -> str:
+    """What was asked, exactly, and under which authority.
+
+    The alias and every byte of both messages (prompt text, schema, documents, images), plus, when a
+    `scope` is given, the authorization scope the answer is produced in: tenant, project, visibility
+    and private owner. Identical input in another project, or a private answer asked by another
+    user, is a DIFFERENT key: an answer is never served under an authority it was not made for.
+    Correlation, activity and attempt ids still never enter (or identical input in one scope would
+    miss). The client always passes the scope; `None` is only the content hash, for tests."""
+    binding: list[str] = (
+        []
+        if scope is None
+        else [
+            "scope-v2",
+            str(scope.tenant_id),
+            str(scope.project_id),
+            scope.visibility,
+            "" if scope.owner_user_id is None else str(scope.owner_user_id),
+        ]
+    )
+    canonical = json.dumps([alias, messages, binding], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -324,6 +353,10 @@ class LlmClient:
         self.tracer = tracer
         self.http = http
         self.budget = Budget(settings, store)
+
+    def _http(self) -> httpx.AsyncClient:
+        """The injected client (tests), else the process-wide one (`llm.http`)."""
+        return self.http if self.http is not None else shared_client()
 
     async def _reused[T: BaseModel](
         self,
@@ -465,7 +498,12 @@ class LlmClient:
             output = output_type.model_validate_json(json.dumps(hit.output), strict=True)
             return LlmResult(output, hit.llm_call_id, hit.trace_id, 0, cached=True)
 
-        key = cache_key(alias, messages)
+        key = cache_key(alias, messages, scope)
+        epochs = (
+            await asyncio.to_thread(self.store.source_epochs, scope)
+            if self.settings.llm_derivative_cache
+            else None
+        )
         held = reserved = False
         keeper: asyncio.Task[None] | None = None
         owner = f"{scope.temporal_workflow_id}/{scope.activity_id}/{uuid.uuid4()}"
@@ -634,6 +672,7 @@ class LlmClient:
                         "cost_usd": spent_usd,  # the whole run, re-asks included: what a hit saves
                     },
                     replace=True,  # reaching here means no usable entry existed (or fresh)
+                    epochs=epochs,  # a source deleted meanwhile: the answer is not published
                 )
             return LlmResult(result.output, row_ids[-1], trace_id, len(result.attempts))
         finally:
@@ -648,6 +687,51 @@ class LlmClient:
                 with contextlib.suppress(Exception):  # the reservation expires on its own
                     await asyncio.to_thread(self.store.release_reservation, scope, owner)
 
+    async def _post_cli(self, alias: str, messages: list[Message], scope: LlmScope) -> Reply:
+        """The Claude Code CLI sidecar answers this alias (`LLM_CLI_ALIASES`): same `Reply`, so the
+        schema check, re-asks, budget and call log around it are unchanged. Failures that a retry
+        can cure (sidecar down, the CLI failing or timing out) are transport errors."""
+        url = os.environ.get("AGENT_RUNNER_URL", "")
+        secret = os.environ.get("AGENT_RUNNER_SECRET", "")
+        if not url or not secret:
+            raise LlmRequestRejected(
+                "LLM_CLI_ALIASES is set but AGENT_RUNNER_URL / AGENT_RUNNER_SECRET are not"
+            )
+        body = {
+            "job_id": f"{alias}:{scope.activity_id}"[:120].replace(" ", "_"),
+            "messages": [{"role": m["role"], "content": str(m["content"])} for m in messages],
+        }
+        began = time.monotonic()
+        try:
+            response = await self._http().post(
+                f"{url.rstrip('/')}/v1/ask",
+                json=body,
+                headers={"X-Agent-Token": secret},
+                timeout=self.settings.llm_timeout_seconds,
+            )
+        except httpx.HTTPError as exc:
+            raise LlmTransportError(f"{type(exc).__name__} calling the CLI sidecar") from exc
+        if response.status_code in (401, 400):
+            raise LlmRequestRejected(
+                f"the CLI sidecar refused the request ({response.status_code})"
+            )
+        if response.status_code != 200:
+            raise LlmTransportError(f"the CLI sidecar answered {response.status_code}")
+        try:
+            data = response.json()
+            if data.get("status") != "ok":
+                raise LlmTransportError(f"the CLI sidecar failed: {str(data.get('reason'))[:200]}")
+            return Reply(
+                text=str(data["text"]),
+                model=f"{CLI_MODEL_PREFIX}{data['model']}",
+                tokens_in=int(data.get("tokens_in") or 0),
+                tokens_out=int(data.get("tokens_out") or 0),
+                cost_usd=float(data.get("cost_usd") or 0.0),
+                latency_ms=int((time.monotonic() - began) * 1000),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LlmTransportError("the CLI sidecar answered with an unreadable body") from exc
+
     async def _post(
         self,
         alias: str,
@@ -656,6 +740,8 @@ class LlmClient:
         scope: LlmScope,
         metadata: Mapping[str, str] | None,
     ) -> Reply:
+        if alias in cli_aliases(self.settings.llm_cli_aliases):
+            return await self._post_cli(alias, messages, scope)
         body: dict[str, Any] = {
             "model": alias,
             "max_tokens": MAX_OUTPUT_TOKENS[alias],
@@ -673,15 +759,9 @@ class LlmClient:
         url = f"{str(self.settings.bifrost_url).rstrip('/')}/v1/chat/completions"
         began = time.monotonic()
         try:
-            if self.http is not None:
-                response = await self.http.post(
-                    url, json=body, timeout=self.settings.llm_timeout_seconds
-                )
-            else:
-                async with httpx.AsyncClient() as client:
-                    response = await client.post(
-                        url, json=body, timeout=self.settings.llm_timeout_seconds
-                    )
+            response = await self._http().post(
+                url, json=body, timeout=self.settings.llm_timeout_seconds
+            )
         except httpx.HTTPError as exc:
             raise LlmTransportError(f"{type(exc).__name__} calling Bifrost") from exc
         latency = int((time.monotonic() - began) * 1000)

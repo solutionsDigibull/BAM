@@ -9,7 +9,8 @@
 .bam-wb .rg { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .bam-wb .rg-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .bam-wb .rg-icons { display: inline-flex; gap: 6px; flex: none; }
-.bam-wb .rg-canvas { position: relative; flex: 1; min-height: 0; display: flex; }
+/* #1463: the graph always keeps a usable height, however many type chips wrap above it. */
+.bam-wb .rg-canvas { position: relative; flex: 1; min-height: 360px; display: flex; }
 .bam-wb .rg-canvas > .graph-box { flex: 1; height: auto; }
 .bam-wb .rg-canvas > .empty, .bam-wb .rg-canvas > .error-state { flex: 1; }
 .bam-wb .rg-zoom { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 6px; z-index: 5; }

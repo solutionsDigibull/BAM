@@ -18,6 +18,7 @@ import { setRagState, type KnowledgeGraph, type KnowledgeStatus } from "../rag/r
 import { deletedOf, isActive, scanEventsOf, toUploadRecord } from "./documents";
 import { getJson, listAll } from "./http";
 import { knowledgeFailureText } from "../rag/stop-cause";
+import { STEP_SCREEN } from "../tracker/trackerConfig";
 
 const TITLES = ["SOW generation and approval", "SOW to ISATVON skills", "Contract and checks", "Test, persist, deploy"];
 const LOCKED = [
@@ -69,6 +70,29 @@ export function validationStep(w: WorkflowSummary | undefined): Pick<StepInfo, "
       return { state: "needs_review", reason: "Review the checks and the secrets, then Commit", editable: true };
     case "FROZEN":
       return { state: "done", reason: "Committed: the workflow is frozen and registered in Staging", editable: true };
+    default:
+      return undefined;
+  }
+}
+
+/** The screen where the backend's work is right now (#1461). The knowledge build is watched on Index; from the SOW on,
+ *  each workbench step has its screen. Ingestion keeps its own flow (Parse moves to Review), and a failed, cancelled or
+ *  idle project has no work to follow. */
+export function workScreenOf(state: ProjectPipelineState, w: WorkflowSummary | undefined): string | undefined {
+  switch (state) {
+    case "KNOWLEDGE_BUILDING":
+      return "2.1";
+    case "SOW_GENERATING":
+    case "SOW_REVIEW":
+    case "SOW_GENERATION_FAILED":
+      return STEP_SCREEN[1];
+    case "SOW_APPROVED":
+    case "WORKFLOW_CREATED":
+      if (!w) return STEP_SCREEN[2];
+      if (w.state === "CANCELLED") return undefined;
+      if (w.state === "BUILDING") return STEP_SCREEN[3];
+      if (w.state === "CERTIFYING" || w.state === "CERTIFIED" || w.state === "FROZEN") return STEP_SCREEN[4];
+      return STEP_SCREEN[2];
     default:
       return undefined;
   }
@@ -241,6 +265,7 @@ export async function buildSnapshot(projectId: string): Promise<Snapshot> {
     workflowName: workflow?.name ?? "Workflow",
     workflowId: buildStarted(workflow) ? workflow!.id : undefined,
     activeStep: workflow && workflow.state !== "CANCELLED" ? 2 : 1,
+    work: workScreenOf(state, workflow),
     steps,
     uploads,
     deleted: deletedOf(documents),

@@ -179,7 +179,8 @@ def ref() -> WorkflowRef:
 
 
 def test_wg28_t05_the_server_files_are_stored_hashed_and_a_retry_is_the_same_row(
-    tmp_path: Path, ms01_files: dict[str, bytes]  # noqa: F811
+    tmp_path: Path,
+    ms01_files: dict[str, bytes],  # noqa: F811
 ) -> None:
     storage = LocalDiskBackend(tmp_path)
     store = MemoryServerStore(storage, request(ms01_files, vendor=None))
@@ -197,7 +198,8 @@ def test_wg28_t05_the_server_files_are_stored_hashed_and_a_retry_is_the_same_row
 
 
 def test_wg28_t05_a_path_the_file_map_does_not_list_is_not_read(
-    tmp_path: Path, ms01_files: dict[str, bytes]  # noqa: F811
+    tmp_path: Path,
+    ms01_files: dict[str, bytes],  # noqa: F811
 ) -> None:
     storage = LocalDiskBackend(tmp_path)
     store = MemoryServerStore(storage, request(ms01_files, vendor=None))

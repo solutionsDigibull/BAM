@@ -41,9 +41,10 @@ from sbam_contracts.runs import Run, RunAccepted, SubjectType
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.audit.repository import record
-from sbam_api.core.auth import CurrentUser, fde, internal
+from sbam_api.core.auth import CurrentUser, authenticated, fde, internal
 from sbam_api.core.conventions import ApiError, content_disposition, not_found
 from sbam_api.core.ids import uuid7
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
@@ -51,10 +52,12 @@ from sbam_api.db.repository import TenantContext
 from sbam_api.db.session import app_sessions
 from sbam_api.ingest import access, relevance, retention, service, tusd
 from sbam_api.ingest.ingestion import start_ingestion_run, start_waiting
+from sbam_api.ingest.public_url import tus_endpoint_for
 from sbam_api.ingest.rules import STAGING
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.base import CHUNK
 from sbam_api.storage.router import backend
+from sbam_api.storage.signing import link_holder
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.deps import temporal_client
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
@@ -105,14 +108,23 @@ def create_upload_token(
 ) -> UploadToken:
     settings: Settings = request.app.state.settings
     key = _token_key(settings)
-    return service.request_upload(session, user, project_id, body, key, settings.tusd_public_url)
+    # DIG-5: never hand a hosted site's browser a localhost endpoint (see ingest/public_url.py)
+    endpoint = tus_endpoint_for(
+        settings.tusd_public_url,
+        request.headers.get("x-forwarded-host"),
+        request.headers.get("x-forwarded-proto"),
+    )
+    return service.request_upload(session, user, project_id, body, key, endpoint)
 
 
 def _usage(request: Request) -> retention.DocumentUsage:
-    """What knows which documents a frozen workflow version uses. Replaced by the workflow module
-    (E10) through `app.state.document_usage`; until then nothing is frozen."""
+    """What knows which documents a frozen workflow version uses: the frozen `workflow_versions`
+    (DF-18). `app.state.document_usage` replaces it, e.g. in tests."""
+    # Imported here: the versioning package loads its router, which reaches back into ingest.
+    from sbam_api.versioning.usage import FrozenDocumentUsage
+
     usage: retention.DocumentUsage = getattr(request.app.state, "document_usage", None) or (
-        retention.NoUsage()
+        FrozenDocumentUsage()
     )
     return usage
 
@@ -131,24 +143,42 @@ def list_documents(
 
 @router.get("/projects/{project_id}/documents/{document_id}/access", response_model=DocumentAccess)
 def document_access(
-    project_id: Project, document_id: UUID, request: Request, user: User, session: Db
+    project_id: Project,
+    document_id: UUID,
+    request: Request,
+    user: User,
+    session: Db,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> DocumentAccess:
     """A short-lived signed link to the stored original of one released document (#895)."""
-    secret = request.app.state.settings.storage_signing_key
-    return access.issue_access(
-        session, user, project_id, document_id, secret.get_secret_value() if secret else None
+    signing = request.app.state.settings.storage_signing_key
+    secret = signing.get_secret_value() if signing else None
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return access.issue_access(session, user, project_id, document_id, secret)
+    from sbam_api.ingest import joined  # lazy: import cycle
+
+    return joined.issue_access_via_runtime(
+        runtime, user, project_id, document_id, secret, idempotency_key
     )
 
 
 @router.get(
     "/document-access/{document_id}",
     response_class=StreamingResponse,
-    dependencies=[Depends(internal)],  # the signed link is the credential, no user token
 )
 def document_content(
-    document_id: UUID, t: str, p: str, exp: int, sig: str, request: Request, session: Db
+    document_id: UUID,
+    t: str,
+    p: str,
+    exp: int,
+    sig: str,
+    request: Request,
+    session: Db,
+    user: Annotated[CurrentUser, Depends(authenticated)],
 ) -> StreamingResponse:
-    """The original, only through a valid link and only while the document is still released.
+    """The original, only for the account and session the link was issued to, while that session is
+    live, and only while the document is still released (A-04). A copied URL is not a credential.
     Always an attachment: the browser never renders it in the app's origin."""
     settings: Settings = request.app.state.settings
     secret = settings.storage_signing_key
@@ -158,15 +188,30 @@ def document_content(
         raise ApiError(
             403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired"
         ) from None
+    if user.tenant_id != tenant_id:  # a link never crosses tenants, whatever its signature says
+        raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
+    # The link authorizes nothing by itself: the holder must STILL hold the project grant now (an
+    # FDE removed from the project loses every previously issued link at once).
+    if project_id not in user.assigned_project_ids and not user.roles & {
+        "sbam-admin",
+        "super-admin",
+    }:
+        raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
     access.verify(
-        secret.get_secret_value() if secret else None, tenant_id, project_id, document_id, exp, sig
+        secret.get_secret_value() if secret else None,
+        tenant_id,
+        project_id,
+        document_id,
+        exp,
+        sig,
+        link_holder(user.user_id, user.session_id),
     )
     ctx = TenantContext(tenant_id, project_id)
     document, version = access.released_document(session, ctx, document_id)
     record(
         session,
         tenant_id=tenant_id,
-        actor_id="signed-link",
+        actor_id=str(user.user_id),
         action="DOCUMENT_DOWNLOADED",
         entity_type="document",
         entity_id=str(document.id),

@@ -1,8 +1,8 @@
 import type { DataProvider } from '@refinedev/core'
 import type {
-  BuildsResponse, BuildTimelineResponse, ChangeNoteList, CommitAccepted, CommitStatus, Connection, KnowledgeDiff, KnowledgeNodeDetail, ConnectionList, ConnectionTestResult, ConnectionUpdate, ConnectionValueResult,
+  BuildsResponse, BuildTimelineResponse, CasePost, CasePut, ChangeNoteList, CommitAccepted, CommitStatus, Connection, KnowledgeDiff, KnowledgeNodeDetail, ConnectionList, ConnectionTestResult, ConnectionUpdate, ConnectionValueResult,
   CodeAttemptList, CodeDiff, CodeFileView, GatesResponse, HeldPatchResponse, TestRunTraces, TestRunsResponse, TestsResponse, ManifestVersionList, ManifestView, PatchDecided, RegisteredWorkflow, RepoAnswered, RepoAnswerRequest, RepoQuestions, RequestChangeAccepted, RequestChangeCreate, StagingStatus, CertificationTree, VersionDiff, WorkflowVersionDetail, ExportAccepted, WorkflowCodeTree, WorkflowVersionList, WorkflowFileView, WorkflowRepositories, KnowledgeVersionList, LlmUsage, Preflight,
-  BudgetState, RaiseCap, TokenMeter,
+  BudgetState, RaiseCap, TestCaseOut, TokenMeter,
 } from '@/contracts'
 import type { RetryAccepted } from '../lib/workflowBuilds'
 import type { CodeFile, IngestionRun, IsatvonField, SkillRow, Snapshot, StepId, UploadRecord } from './types'
@@ -72,8 +72,14 @@ export interface BamApi {
   getManifestVersions(workflowId: string, subId?: string): Promise<ManifestVersionList>
   /** One manifest as stored, by build (and version for a Sub-Skill). 404 when it was not generated yet. */
   getManifest(workflowId: string, subId: string | undefined, buildNo?: number, version?: string): Promise<ManifestView>
-  /** The newest test data of one Sub-Skill with its cases (`dataset: null` before generation). Read only (#715). */
+  /** The newest test data of one Sub-Skill with its cases (`dataset: null` before generation). */
   getSubSkillTests(workflowId: string, subId: string): Promise<TestsResponse>
+  /** Add an FDE case to the current dataset version; `datasetHash` is sent as If-Match. */
+  addTestCase(workflowId: string, subId: string, body: CasePost, datasetHash: string): Promise<TestCaseOut>
+  /** Edit the editable fields of a case in the dataset version identified by If-Match. */
+  editTestCase(workflowId: string, subId: string, caseId: string, body: CasePut, datasetHash: string): Promise<TestCaseOut>
+  /** Delete a case from the dataset version identified by If-Match. The server enforces the minimum case count. */
+  deleteTestCase(workflowId: string, subId: string, caseId: string, datasetHash: string): Promise<void>
   /** The Promptfoo runs of one Sub-Skill, newest first, each with its assertion results. */
   getTestRuns(workflowId: string, subId: string): Promise<TestRunsResponse>
   /** The harness trace of every case of one run. */

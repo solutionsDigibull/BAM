@@ -11,7 +11,9 @@ package = false
 # ponytail: pillow 12.x has CRITICAL CVE-2026-112393/112403/112900 (fixed in 13.0.0), but
 # cognee -> fastembed caps it below 13. Nothing of ours uses fastembed's image paths (embeddings go
 # through Bifrost). Drop this once a fastembed that cognee accepts allows pillow 13 (#273).
-override-dependencies = ["pillow>=13.0.0"]
+# filelock 3.x has ~25 CVEs (CVE-2026-1443xx/1444xx, fixed in 4.3.0), but cognee 1.6.5 caps it below 4
+# (cognee 1.6.12 no longer does). Drop the filelock override once cognee is upgraded (#1446).
+override-dependencies = ["pillow>=13.0.0", "filelock>=4.3.0"]
 
 [tool.uv.workspace]
 members = ["api", "workers", "contracts"]
@@ -52,6 +54,10 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "N", "RUF", "TID"]
 "tests/**" = ["S101", "TID251"]
 # Queries live only in the db layer, migrations and repositories (TD §7.1, E1.5).
 "api/sbam_api/db/**" = ["TID251"]
+# The lock-mode fragment is one of two constants (FOR SHARE / FOR NO KEY UPDATE), never input.
+"api/sbam_api/db/write_guard.py" = ["TID251", "S608"]
+# The only SQL is one fixed catalog read and the reviewed C0 function call (constants, no input).
+"api/sbam_api/tenancy/credential_receipt.py" = ["TID251"]
 "api/sbam_api/migrations/**" = ["TID251"]
 "**/repository.py" = ["TID251"]
 "**/repositories/**" = ["TID251"]

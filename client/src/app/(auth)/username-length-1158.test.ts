@@ -38,7 +38,9 @@ describe("the sign-in action refuses a too-long username (#1158)", () => {
     "test_1158_t02_%s_5000_characters_go_back_to_the_login",
     async (portal) => {
       await expect(keycloakSignIn(form({ portal, username: "a".repeat(5000) }))).rejects.toThrow(
-        `NEXT_REDIRECT /login-${portal}?error=UsernameTooLong`,
+        portal === "admin"
+          ? "NEXT_REDIRECT /login?workspace=admin&error=UsernameTooLong"
+          : "NEXT_REDIRECT /login?error=UsernameTooLong",
       );
       expect(signIn).not.toHaveBeenCalled();
     },
@@ -49,7 +51,7 @@ describe("the sign-in action refuses a too-long username (#1158)", () => {
       keycloakSignIn(
         form({ portal: "fde", username: "a".repeat(300), callbackUrl: "/projects/x" }),
       ),
-    ).rejects.toThrow("NEXT_REDIRECT /login-fde?error=UsernameTooLong&callbackUrl=%2Fprojects%2Fx");
+    ).rejects.toThrow("NEXT_REDIRECT /login?callbackUrl=%2Fprojects%2Fx&error=UsernameTooLong");
   });
 
   test("test_1158_t03_254_characters_is_sent_255_is_refused", async () => {
@@ -58,6 +60,7 @@ describe("the sign-in action refuses a too-long username (#1158)", () => {
     await keycloakSignIn(form({ portal: "fde", username: longest }));
     expect(signIn).toHaveBeenCalledWith("keycloak-fde", expect.any(Object), {
       login_hint: longest,
+      prompt: "login",
     });
 
     signIn.mockClear();

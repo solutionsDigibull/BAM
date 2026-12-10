@@ -50,6 +50,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.offload import session_scope
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantContext
 from sbam_api.pipeline.service import (
@@ -397,8 +398,10 @@ async def deliver_approval(
                 expect_stage=PipelineStage.WAIT_SOW_APPROVAL,
             )
     except (PipelineNotWaiting, PipelineBusy):
-        with sessions() as session:
-            taken = redelivery and _workflow_exists(session, ctx, version_id)
+        async with session_scope(sessions) as session:
+            taken = redelivery and await asyncio.to_thread(
+                _workflow_exists, session, ctx, version_id
+            )
         if not taken:
             await asyncio.to_thread(_release, sessions, ctx, version_id)
             raise
@@ -427,13 +430,13 @@ async def approve_version(
             "A SOW is approved by an FDE signed in interactively, never by a service account.",
         )
     correlation_id = correlation_id_var.get() or str(uuid7())
-    with sessions() as look:  # read-only, no lock: can the pipeline take an approval at all?
+    async with session_scope(sessions) as look:  # read-only, no lock: can the pipeline take it?
         replaces = await asyncio.to_thread(_would_be_scope_change, look, user, project_id, number)
     if replaces is not None:
-        with sessions() as look:
+        async with session_scope(sessions) as look:
             waiting = await asyncio.to_thread(_waiting_build, look, user, project_id)
         await _precheck(get_client, project_id, replaces, waiting)
-    with sessions() as session:
+    async with session_scope(sessions) as session:
         try:
             prepared = await asyncio.to_thread(
                 _prepare, session, user, project_id, number, body.sha256, correlation_id
@@ -463,6 +466,23 @@ async def approve_version(
 RELAY_MIN_AGE = timedelta(seconds=60)  # younger ones are still being delivered by their request
 
 
+def _pending(
+    sessions: sessionmaker[Session], before: datetime
+) -> list[tuple[uuid.UUID, uuid.UUID, uuid.UUID, str, str]]:
+    with sessions() as session:
+        return [
+            (r.tenant_id, r.project_id, r.id, r.sha256 or "", r.approved_by or "")
+            for r in pending_approvals(session, before)
+        ]
+
+
+def _replaces_earlier(
+    sessions: sessionmaker[Session], ctx: TenantContext, version_id: uuid.UUID
+) -> bool:
+    with sessions() as session:
+        return SowImpactRepository(session, ctx).of_version(version_id) is not None
+
+
 async def redeliver_pending(
     sessions: sessionmaker[Session],
     get_client: Callable[[], Awaitable[Client]],
@@ -470,16 +490,11 @@ async def redeliver_pending(
 ) -> tuple[int, int]:
     """Tell the pipelines of approvals that were saved but not delivered. Returns (sent, failed).
     One failing project never stops the others; the next run tries again."""
-    with sessions() as session:
-        rows = [
-            (r.tenant_id, r.project_id, r.id, r.sha256 or "", r.approved_by or "")
-            for r in pending_approvals(session, now - RELAY_MIN_AGE)
-        ]
+    rows = await asyncio.to_thread(_pending, sessions, now - RELAY_MIN_AGE)
     sent = failed = 0
     for tenant_id, project_id, version_id, sha256, actor in rows:
         ctx = TenantContext(tenant_id, project_id)
-        with sessions() as session:
-            again = SowImpactRepository(session, ctx).of_version(version_id) is not None
+        again = await asyncio.to_thread(_replaces_earlier, sessions, ctx, version_id)
         try:
             told = await deliver_approval(
                 sessions,

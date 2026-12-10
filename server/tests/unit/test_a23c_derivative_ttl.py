@@ -39,6 +39,7 @@ def add(
     with sessions() as session:
         row = LlmDerivative(
             tenant_id=tenant,
+            project_id=uuid.uuid4(),
             cache_key=key * 64,
             alias="sbam-sow",
             prompt_id="smoke",

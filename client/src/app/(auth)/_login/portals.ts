@@ -11,6 +11,10 @@ export const ERRORS: Record<string, string> = {
 // BUG-01 (#1109): Keycloak is never asked for an empty username.
 export const USERNAME_REQUIRED = "Username or email is required";
 
+// DIG-10 (#1444): the field's maxlength cuts a long paste silently; this says the rest was dropped.
+export const usernameCutOff = (max: number) =>
+  `${ERRORS.UsernameTooLong} Only the first ${max} characters were kept.`;
+
 // Development sign-in per portal (SBAM_DEV_AUTH=1, Keycloak off).
 export const PORTALS = {
   admin: {

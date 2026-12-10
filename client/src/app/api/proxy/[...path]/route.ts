@@ -7,7 +7,11 @@ import type { NextRequest } from "next/server";
 
 import { auth } from "@/auth";
 
+import { APP_LEASE_HEADER, isAppLease } from "@/lib/app-lease";
+import { privateResponse } from "@/lib/auth-browser-policy";
 import { upstreamPath } from "@/lib/proxy-path";
+import { sameOrigin } from "@/lib/same-origin";
+import { CONTEXT_HEADER, EXPECTED_HEADER, cookieName } from "@/lib/tenant-workspace";
 
 const API_URL = process.env.SBAM_API_URL ?? "http://localhost:8000";
 const FORWARD_REQUEST = [
@@ -16,6 +20,9 @@ const FORWARD_REQUEST = [
   "if-match",
   "idempotency-key",
   "x-correlation-id",
+  EXPECTED_HEADER, // the tenant this page believes it is in: a stale page is refused (409)
+  "mcp-session-id", // the workflow UI's MCP client in Staging (staging/mcp): the session its server opened
+  "mcp-protocol-version",
 ];
 const FORWARD_RESPONSE = [
   "cache-control", // no-store on downloads of tenant data (masters export)
@@ -25,6 +32,8 @@ const FORWARD_RESPONSE = [
   "location",
   "retry-after",
   "x-correlation-id",
+  "mcp-session-id", // the Staging MCP server's reply to `initialize`: without it the next call has no session
+  "mcp-protocol-version",
 ];
 
 const problem = (status: number, title: string, detail?: string) =>
@@ -33,20 +42,14 @@ const problem = (status: number, title: string, detail?: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
-function sameOrigin(req: NextRequest): boolean {
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  if (!origin || !host) return false;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false; // "null" or malformed Origin
-  }
-}
+const isSecure = () => (process.env.AUTH_URL ?? "").startsWith("https://");
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
-async function forward(req: NextRequest & { auth?: { accessToken?: string } | null }, ctx: Ctx) {
+async function forward(
+  req: NextRequest & { auth?: { accessToken?: string; appLease?: string } | null },
+  ctx: Ctx,
+) {
   const path = upstreamPath((await ctx.params).path);
   if (!path) return problem(400, "Bad Request", "Proxy only forwards /api/v1/ paths.");
 
@@ -65,6 +68,23 @@ async function forward(req: NextRequest & { auth?: { accessToken?: string } | nu
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // AUTH-SEL-2 #1: the server-owned app lease comes ONLY from the encrypted session (never a browser header).
+  const appLease = req.auth?.appLease;
+  if (isAppLease(appLease)) headers.set(APP_LEASE_HEADER, appLease);
+
+  // DIG-5: the site the browser used, so the API can point uploads at this site's /files/ instead of a
+  // localhost default. The edge proxy's value wins; in a container nextUrl is the bind address.
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (host) headers.set("x-forwarded-host", host);
+  headers.set(
+    "x-forwarded-proto",
+    req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(/:$/, ""),
+  );
+
+  // The server-signed workspace context comes ONLY from the httpOnly cookie, never from a request
+  // header the page could set (the allowlist above drops any browser-supplied x-bam-workspace).
+  const context = req.cookies.get(cookieName(isSecure()))?.value;
+  if (context) headers.set(CONTEXT_HEADER, context);
 
   let upstream: Response;
   try {
@@ -99,9 +119,14 @@ async function forward(req: NextRequest & { auth?: { accessToken?: string } | nu
 
 // Auth.js needs AUTH_SECRET and an issuer; without them there is no session, so forward() still
 // validates the path and origin, then answers 401.
-const handle = (req: NextRequest, ctx: Ctx) =>
-  process.env.AUTH_SECRET && process.env.KEYCLOAK_ISSUER
-    ? (auth(forward as never) as unknown as (r: NextRequest, c: Ctx) => Promise<Response>)(req, ctx)
-    : forward(req, ctx);
+const handle = async (req: NextRequest, ctx: Ctx) =>
+  privateResponse(
+    await (process.env.AUTH_SECRET && process.env.KEYCLOAK_ISSUER
+      ? (auth(forward as never) as unknown as (r: NextRequest, c: Ctx) => Promise<Response>)(
+          req,
+          ctx,
+        )
+      : forward(req, ctx)),
+  );
 
 export { handle as DELETE, handle as GET, handle as PATCH, handle as POST, handle as PUT };

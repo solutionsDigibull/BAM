@@ -50,6 +50,15 @@ def _observe(settings: Settings) -> Callable[[CallbackOptions], Iterable[Observa
     return observe
 
 
+def close() -> None:
+    """Dispose the gauge's own pool (app shutdown); the next reading builds it again."""
+    global _engine
+    with _lock:
+        engine, _engine = _engine, None
+    if engine is not None:
+        engine.dispose()
+
+
 def start(settings: Settings) -> None:
     """Register the gauge once per process; it exports through the provider that
     `bulkhead_metrics.start` (called first) installed, and is a no-op without an endpoint."""

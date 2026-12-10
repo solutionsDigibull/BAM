@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, admin, fde
 from sbam_api.core.conventions import etag
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.identity.models import User
@@ -61,8 +62,21 @@ def _out(project: Project, response: Response | None = None) -> ProjectOut:
 
 
 @router.post("/admin/projects", status_code=201)
-def create_project(body: ProjectCreate, user: Admin, session: Db, response: Response) -> ProjectOut:
-    return _out(service.create(session, user, body), response)
+def create_project(
+    body: ProjectCreate,
+    user: Admin,
+    session: Db,
+    response: Response,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> ProjectOut:
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return _out(service.create(session, user, body), response)
+    from sbam_api.projects import joined  # lazy: joined pulls the identity guards (import cycle)
+
+    created = joined.create_via_runtime(runtime, user, body, idempotency_key)
+    return _out(service.get(session, user, created), response)
 
 
 @router.get("/admin/projects")
@@ -92,15 +106,34 @@ def patch_project(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ProjectOut:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.projects import joined  # lazy: import cycle
+
+        done = joined.update_via_runtime(runtime, user, project_id, body, if_match, idempotency_key)
+        return _out(service.get(session, user, done), response)
     return _out(service.update(session, user, project_id, body, if_match), response)
 
 
 @router.post("/admin/projects/{project_id}/archive")
 def archive_project(
-    project_id: uuid.UUID, user: Admin, session: Db, response: Response
+    project_id: uuid.UUID,
+    user: Admin,
+    session: Db,
+    response: Response,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ProjectOut:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.projects import joined  # lazy: import cycle
+
+        done = joined.archive_via_runtime(runtime, user, project_id, idempotency_key)
+        return _out(service.get(session, user, done), response)
     return _out(service.archive(session, user, project_id), response)
 
 
@@ -115,9 +148,22 @@ def get_members(project_id: uuid.UUID, user: Admin, session: Db) -> ProjectMembe
 
 @router.put("/admin/projects/{project_id}/members")
 def put_members(
-    project_id: uuid.UUID, body: ProjectMembersPut, user: Admin, session: Db, request: Request
+    project_id: uuid.UUID,
+    body: ProjectMembersPut,
+    user: Admin,
+    session: Db,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ProjectMembers:
     invalidate = request.app.state.auth.state_cache.invalidate  # A-12: an assignment changed
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.projects import joined  # lazy: import cycle
+
+        users = joined.set_members_via_runtime(
+            runtime, user, project_id, body, idempotency_key, invalidate
+        )
+        return _members(project_id, users)
     return _members(
         project_id, service.set_members(session, user, project_id, body, invalidate=invalidate)
     )
@@ -143,9 +189,19 @@ def put_goal(
     user: Fde,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ProjectGoalOut:
     """Set (or, with null, clear) the goal. `If-Match` is the project's ETag."""
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.projects import joined  # lazy: import cycle
+
+        done = joined.set_goal_via_runtime(
+            runtime, user, project_id, body, if_match, idempotency_key
+        )
+        return _goal(service.get(session, user, done), response)
     return _goal(service.set_goal(session, user, project_id, body, if_match), response)
 
 

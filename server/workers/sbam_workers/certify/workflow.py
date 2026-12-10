@@ -69,6 +69,7 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers import mirror
 from sbam_workers.build.manifest import IDS_MISMATCH
 from sbam_workers.build.schema_sql.merge import declared
+from sbam_workers.certify.digests import bare_digest
 from sbam_workers.certify.workflow_checks import (
     SCHEMA_SUBJECT,
     Check,
@@ -147,10 +148,6 @@ class Facts:
     interfaces: dict[str, Interface] = field(default_factory=dict)  # skill_id -> its interface
 
 
-def _digest(value: str) -> str:
-    return value.removeprefix("sha256:")
-
-
 def load_tree(session: Session, ctx: TenantContext, workflow_id: uuid.UUID) -> Tree:
     """Every Macro of the Workflow and every Sub-Skill under one of them, with the certificate on
     its current bundle (else its newest one, so the finding names both hashes)."""
@@ -226,7 +223,7 @@ class SqlFacts:
         except Exception as exc:  # missing, unreadable: the finding says so, the log says why
             log.warning("schema.sql unreadable", extra={"exc_type": type(exc).__name__})
             return None
-        if hashlib.sha256(data).hexdigest() != _digest(entry.sha256):
+        if hashlib.sha256(data).hexdigest() != bare_digest(entry.sha256):
             return None
         try:
             return data.decode("utf-8")
@@ -335,7 +332,7 @@ def _stale_skills(manifest: WorkflowManifest, tree: Tree) -> list[Finding]:
         for s in agent.skills
         if s.bundle_sha256 is None
         or current.get(s.skill_id) is None
-        or _digest(s.bundle_sha256) != _digest(current[s.skill_id] or "")
+        or bare_digest(s.bundle_sha256) != bare_digest(current[s.skill_id] or "")
     ]
 
 

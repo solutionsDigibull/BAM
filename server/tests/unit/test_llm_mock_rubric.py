@@ -250,4 +250,4 @@ def test_claim_t04_real_claimed_or_completed_job_is_not_requeued(
 
 @pytest.mark.skipif(node_missing, reason="node is not installed")
 def test_claim_t03_real_removed_directory_is_skipped(tmp_path: Path) -> None:
-    assert node(f'r.take({json.dumps(str(tmp_path / "removed"))})') is False
+    assert node(f"r.take({json.dumps(str(tmp_path / 'removed'))})") is False

@@ -63,6 +63,10 @@ Check it by hand once:
 - **Deploy user:** a `deploy` user, member of the `docker` group (that is root-equivalent, so only this key logs in as it). Its `authorized_keys` holds only the public half of `DEPLOY_SSH_KEY`.
 - **Releases folder:** `install -d -o deploy -g deploy /opt/sbam/releases`.
 - **Env file:** `/etc/sbam/<env>.env`, readable by `deploy` (mode `0640`, group `deploy`).
+- **Secrets group and files:** `groupadd --gid 10100 sbam-secrets` once (the gid is `SBAM_SECRETS_GID`, default 10100). Every file in `/etc/sbam/secrets/` is `root:sbam-secrets`, mode `0440`
+  (`install -m 0440 -o root -g sbam-secrets /dev/stdin /etc/sbam/secrets/<name> <<<"$(openssl rand -hex 32)"`); `scripts/check-secrets.sh` enforces it. Nobody else on the VM can read them.
+- **Postgres TLS files:** `compose/postgres/gen-tls.sh` writes `postgres_ca`, `postgres_tls_cert` and `postgres_tls_key` as `root:sbam-secrets` `0440` as well (run it as root, with `SBAM_SECRETS_GID` set if it is not 10100). The postgres container cannot use them in place: the image drops to uid 70 with gosu, which discards the secrets group, so `compose/postgres/prepare-tls.sh` (as root, before the drop) copies the key and certificate to a postgres-owned tmpfs. A real isolated deployment found this; the original per-file `uid: "70"` is ignored by Compose outside Swarm.
+- **Existing VMs, once:** files from the older layout are `root:root 0400`. Before the first deploy of this release run, as root: `chgrp sbam-secrets /etc/sbam/secrets/* && chmod 0440 /etc/sbam/secrets/*`, then `scripts/check-secrets.sh --env <env>` (it must print `OK`). Until that is done the services cannot read their secrets.
 - **SSH:** sshd listens on the Netbird address only (`docs/runbooks/prerequisites.md`).
 
 ## Run it
@@ -85,6 +89,32 @@ It never runs `down`, `-v`, a volume command or an Alembic downgrade. Data volum
 
 **Migrations must be expand/contract.** A release only adds columns and tables, and its code still works with the previous schema. Drops come in a later release, once no running version reads them. That is what lets a rollback swap only the app images.
 
+## Routing-ready preconditions (central authority is not enforced by a plain migrate)
+
+The central-authority and JOB-authority tables exist after `migrate`, but a default database is **not** authority-enforced, and a control can
+be silently off. Do not call an environment routing-ready or authority-enforced until **all** of these hold, each verified (not assumed).
+In this checkpoint **none is enforced automatically**; the checks below are manual. Keep them after any automated gate lands.
+
+1. **Legacy runtime access revoked.** Migration 0068 gives `sbam_app` full DML on every `sbam` table plus default privileges, and nothing in
+   migrate, startup or deploy revokes it. `revoke_legacy_runtime` (`tenancy/provisioning.py`) must have run (today only
+   `scripts/e2e/provision_routing.py` calls it), and this query, run as a superuser or the schema owner, must return **no rows**:
+
+   ```sql
+   SELECT t.name AS table_name, p.priv, has_table_privilege('sbam_app', format('sbam.%I', t.name), p.priv) AS granted
+   FROM (VALUES ('customer_session_leases'), ('customer_session_operations'), ('tenant_principal_bindings'),
+                ('customer_security_epochs'), ('customer_session_admissions')) AS t(name)
+   CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE')) AS p(priv)
+   WHERE has_table_privilege('sbam_app', format('sbam.%I', t.name), p.priv);
+   ```
+
+2. **Session enforcement resolves ON.** The session gate (which also enforces operator revocation through `operator_admit_v1`) is installed only
+   when `SESSION_ENFORCEMENT=on`, or `auto` with a `SBAM_ENV` that is not a dev name (`core/settings.py` `deployed_env`, `main.py`). Nothing
+   refuses `off`. Set `SESSION_ENFORCEMENT=on` explicitly and check the running container's environment; with `off`, a revoked operator or
+   tenant session passes on its token alone.
+3. **Authority routines match the reviewed source, JOB routines installed and granted.** Not checkable from this checkpoint: there is no
+   routine-body drift check yet, and the JOB routines (`bam_auth.job_*`) have no behavioural tests. Treat the JOB authority as not ready.
+4. **The realm emits `acr`** (ADR 0055, requires a `render_realm` change and a deployed realm). Not in this checkpoint.
+
 ## Rollback drill (E16.4-T03)
 
 On staging, deploy a release whose API cannot become ready, for example one with `SBAM_API_IMAGE` pointing at an image whose `/health/ready` returns 503. Expected:
@@ -101,3 +131,17 @@ Record the run in the release PR.
 Deploy the previous release again: `scripts/deploy.sh --id <previous id> --release /opt/sbam/releases/<previous id>/release.env --bundle /opt/sbam/releases/<previous id>`. It takes the same path, and its digests are already pulled.
 
 If `log.jsonl` shows `rollback_failed`, the previous release is unhealthy too. Check `docker compose ps` and the service logs, then escalate to the platform on-call.
+
+## How secrets reach the containers (and how to rotate them)
+
+Docker Compose ignores a secret's `uid`, `gid` and `mode` outside Swarm ("not supported outside Swarm mode and will be ignored"): the file keeps the owner and mode it has on the VM. So the files are
+`root:sbam-secrets 0440`, and `compose.deploy.yaml` gives every service that mounts secrets the supplementary group (`group_add: ["${SBAM_SECRETS_GID:-10100}"]`). A service runs as its own non-root user (10001, 1000, ...),
+reads only the secrets it mounts, through that group; `compose/secrets/with-secrets.sh` turns each `NAME_FILE` into `NAME` for its own process tree only. No file is world-readable, no container runs as root for this.
+`scripts/compose_lint.py` (rule R8) fails a deploy overlay that declares the ignored attributes or mounts secrets without the group.
+
+- **Rotation.** Write the new file atomically (`install -m 0440 -o root -g sbam-secrets /dev/stdin <name>.new && mv -f <name>.new <name>`), then recreate the services that mount it
+  (`docker compose ... up -d --force-recreate <service>`; secrets are read at start). A database password changes in PostgreSQL first (`ALTER ROLE`), then the file, then the services; the tusd hook secret and the upload-token key
+  must stay different (`check-secrets.sh`).
+- **Startup order.** The secret files exist before Docker starts the stack (they are on `/etc`, not on a mount that comes later). On a host with an encrypted secrets volume, OpenBao starts only after that volume is unlocked
+  (`docs/runbooks/openbao-boot.md`, `bam-vault.service`) and the stack requires it.
+- **What belongs where.** These files are the *bootstrap* secrets a service needs to start (database passwords, signing keys). Per-project connection secrets are delivered at runtime from OpenBao (ADR 0030, ADR 0051), not from files.

@@ -76,6 +76,12 @@
         "actor": "FDE"
       },
       {
+        "from": "SOW_REVIEW",
+        "event": "discard_scope_change",
+        "to": "WORKFLOW_CREATED",
+        "actor": "FDE"
+      },
+      {
         "from": "SOW_APPROVED",
         "event": "workflow_created",
         "to": "WORKFLOW_CREATED",
@@ -523,6 +529,18 @@
         "from": "IN_REVIEW",
         "event": "approve",
         "to": "APPROVED",
+        "actor": "FDE"
+      },
+      {
+        "from": "GENERATED",
+        "event": "discard",
+        "to": "SUPERSEDED",
+        "actor": "FDE"
+      },
+      {
+        "from": "IN_REVIEW",
+        "event": "discard",
+        "to": "SUPERSEDED",
         "actor": "FDE"
       },
       {

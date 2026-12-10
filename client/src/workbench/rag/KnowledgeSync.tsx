@@ -31,7 +31,7 @@ export function SyncView() {
       )}
       <section className="std-card" aria-labelledby="sync-docs">
         <h3 id="sync-docs">Documents</h3>
-        {!s.runId ? <p className="muted sm">No knowledge version yet. It starts from Start ingestion in Standardize.</p> : !s.docs.length ? <p className="muted sm">No documents are listed for this version.</p> : (
+        {!s.runId ? <p className="muted sm">No knowledge version yet. It starts when you approve the files in Standardize.</p> : !s.docs.length ? <p className="muted sm">No documents are listed for this version.</p> : (
           <ul className="dc-list">
             {s.docs.map(d => (
               <li key={d.id}>
@@ -74,8 +74,10 @@ export function SyncFooter() {
   return (
     <Foot title="Admin masters remain unchanged" line={!s.runId ? 'No knowledge version yet' : graph === 'done' ? 'Knowledge built · graph ready' : undefined}>
       {ragPipeline.canStart() && (
-        <GateButton icon="tb-refresh" {...tips('2.5', 'Start')} reason={reason} onClick={() => { ragPipeline.start(); goScreen('2.1') }}>{label}</GateButton>
+        <GateButton icon="tb-refresh" variant={s.runId ? 'secondary' : 'primary'} {...tips('2.5', 'Start')} reason={reason} onClick={() => { ragPipeline.start(); goScreen('2.1') }}>{label}</GateButton>
       )}
+      {/* Approve: the synced masters are fine, open Index (no new build). Needs a knowledge version to look at. */}
+      <GateButton icon="tb-check" reason={s.runId ? undefined : 'Start a knowledge build first'} onClick={() => goScreen('2.1')}>Approve</GateButton>
     </Foot>
   )
 }

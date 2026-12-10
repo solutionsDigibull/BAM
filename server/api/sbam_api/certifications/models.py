@@ -27,7 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scope_key, status_check
 from sbam_api.manifests.models import _sqlite_frozen_guard
 
 Json = JSON().with_variant(JSONB(), "postgresql")
@@ -67,6 +67,7 @@ class CertificationRow(ProjectOwned, Base):
         CheckConstraint(
             "reused_from_id IS NULL OR reused_from_id <> id", name="reused_from_is_another"
         ),
+        scope_key(),
     )
 
     level: Mapped[str] = mapped_column(String(20))

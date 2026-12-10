@@ -24,6 +24,7 @@ from sbam_api.core.settings import Settings
 from sbam_api.db.session import app_sessions
 from sbam_api.exports import service
 from sbam_api.projects.guard import active_project
+from sbam_api.storage.signing import link_holder
 from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["exports"])
@@ -80,5 +81,6 @@ def export_download(
         workflow_id,
         version,
         secret.get_secret_value() if secret else None,
+        holder=link_holder(user.user_id, user.session_id),
     )
     return RedirectResponse(url, status_code=302)

@@ -58,6 +58,11 @@ def _master_tab(book: openpyxl.Workbook, master_type: MasterType) -> None:
 
 def _readme(book: openpyxl.Workbook) -> None:
     sheet = book["README"]
+    # delete_rows keeps the reference README's merged ranges (A14:D14, A15:D15, A41:D41, ...), and
+    # a cell inside one drops what is written to it: those dictionary rows came out with no column
+    # or description (#1475, DIG-35). Unmerge first, while their cells still exist.
+    for merged in list(sheet.merged_cells.ranges):
+        sheet.unmerge_cells(str(merged))
     sheet.delete_rows(1, sheet.max_row)
     rows: list[list[str]] = [
         [f"{TITLE_PREFIX} - {STRUCTURE_VERSION}"],
@@ -71,6 +76,7 @@ def _readme(book: openpyxl.Workbook) -> None:
     rows.append(["Filetype", "-", "43 frozen rows; changed only by a super-admin (O-23)."])
     for values in rows:
         sheet.append(values)
+    sheet.merge_cells("A2:D2")  # the subtitle spans the table, as in the reference README
 
 
 def main() -> None:

@@ -1,5 +1,5 @@
 # SBAM developer commands. On Windows run these from Git Bash or WSL2.
-.PHONY: doctor install lint typecheck test check contracts contracts-check migrations-check up ps down logs seed test-int e2e reset runtime-registry runtime-registry-load compose-lint
+.PHONY: pg-budget standards workspace-audit workspace-reap doctor install lint typecheck test check contracts contracts-check migrations-check up ps down logs seed test-int e2e reset runtime-registry runtime-registry-load compose-lint
 
 # Compose stack (TD §20.3). ENV_FILE can point at another env file, e.g. `make up ENV_FILE=/tmp/ci.env`.
 ENV_FILE ?= compose/.env
@@ -10,11 +10,13 @@ PROFILE_LIST := $(subst $(comma), ,$(PROFILES))
 ifneq ($(filter-out $(VALID_PROFILES),$(PROFILE_LIST)),)
 $(error unknown PROFILES '$(filter-out $(VALID_PROFILES),$(PROFILE_LIST))'; valid profiles: $(VALID_PROFILES))
 endif
-COMPOSE := docker compose --env-file $(ENV_FILE) -f compose/compose.yaml -f compose/compose.override.yaml 	$(foreach p,$(PROFILE_LIST),-f compose/compose.$(p).yaml)
+# Recipes run in other directories (server/), so use an absolute path, and always quote it (it may hold spaces).
+ENV_PATH := $(if $(filter /%,$(ENV_FILE)),$(ENV_FILE),$(CURDIR)/$(ENV_FILE))
+COMPOSE := docker compose --env-file "$(ENV_PATH)" -f compose/compose.yaml -f compose/compose.override.yaml 	$(foreach p,$(PROFILE_LIST),-f compose/compose.$(p).yaml)
 PROJECT := $(or $(COMPOSE_PROJECT_NAME),sbam)
 
 doctor:
-	bash scripts/doctor.sh
+	bash scripts/dev/doctor.sh
 
 install:
 	cd server && uv sync --locked
@@ -22,12 +24,28 @@ install:
 
 lint:
 	cd server && uv run ruff check . && uv run black --check .
-	cd server && uv run python ../scripts/check_runtime_lock.py  # skill-runtime lock pinned + hashed (#67)
+	cd server && uv run python ../scripts/ci/check_runtime_lock.py  # skill-runtime lock pinned + hashed (#67)
 	pnpm --dir client lint
 	pnpm --dir client format:check
 
+# Repository standards (required files, CODEOWNERS perimeter, junk, size cap, version pins, ADRs); stdlib only, offline.
+standards:
+	python3 scripts/ci/check_standards.py
+	@$(MAKE) --no-print-directory metadata-check
+
+# Engineering metadata (docs/engineering/README.md): manifest, required artifacts, validators; METADATA_BASE=origin/dev adds the CHANGELOG freshness rule.
+.PHONY: metadata-check metadata-verify-removable
+metadata-check:
+	python3 scripts/ci/engineering_metadata.py check $(if $(METADATA_BASE),--base $(METADATA_BASE))
+
+metadata-verify-removable: # proves the removable metadata can be stripped without touching the product
+	python3 scripts/ci/engineering_metadata.py verify-removable
+
 compose-lint: # deployed envs (dev/staging/prod): digests, ports, secrets, startup order (E16.3, #142); needs docker
 	python3 scripts/compose_lint.py
+
+pg-budget: # worst-case Postgres connections vs max_connections (docs/runbooks/postgres-connection-budget.md); stdlib only
+	python3 scripts/ci/pg_connection_budget.py
 
 typecheck:
 	cd server && uv run mypy
@@ -37,7 +55,7 @@ test:
 	cd server && uv run pytest
 	pnpm --dir client test
 
-check: lint typecheck test contracts-check migrations-check
+check: standards pg-budget lint typecheck test contracts-check migrations-check
 	pnpm --dir client build
 
 # Pydantic -> JSON Schemas (server/contracts/schemas) + TypeScript (client/src/contracts). Commit the result.
@@ -64,7 +82,7 @@ SKILL_RUNTIME_IMAGE ?= skill-runtime:local
 SANDBOX_LOCAL := $(filter sandbox-local,$(PROFILE_LIST))
 
 up:
-	@test -f $(ENV_FILE) || { echo "$(ENV_FILE) not found: cp compose/.env.example compose/.env and set the passwords" >&2; exit 1; }
+	@test -f "$(ENV_PATH)" || { echo "$(ENV_FILE) not found: cp compose/.env.example compose/.env and set the passwords" >&2; exit 1; }
 ifneq ($(SANDBOX_LOCAL),)
 	@d="$(SANDBOX_RUNTIME_DIGEST)"; test -n "$$d" || d="$$(docker image inspect --format '{{.Id}}' $(SKILL_RUNTIME_IMAGE) 2>/dev/null)"; \
 	if [ -n "$$d" ]; then export SANDBOX_RUNTIME_DIGEST="$$d"; else echo "sandbox-local: $(SKILL_RUNTIME_IMAGE) not built yet; run 'make runtime-registry' (builds it), then 'make up PROFILES=sandbox-local' again" >&2; fi; \
@@ -99,7 +117,7 @@ runtime-registry:
 	docker build -q -f compose/docker/skill-runtime.Dockerfile -t skill-runtime:local .
 	docker run --rm --network none skill-runtime:local sbam-runtime-registry \
 	  --image-digest "$$(docker image inspect --format '{{.Id}}' skill-runtime:local)" > runtime_registry.json
-	cd server && DATABASE_URL="postgresql://sbam:$$(sed -n 's/^SBAM_DB_PASSWORD=//p' ../$(ENV_FILE))@127.0.0.1:$${POSTGRES_PORT:-5432}/sbam" \
+	cd server && DATABASE_URL="postgresql://sbam:$$(sed -n 's/^SBAM_DB_PASSWORD=//p' "$(ENV_PATH)")@127.0.0.1:$${POSTGRES_PORT:-5432}/sbam" \
 	  uv run python -m sbam_api.registry.sync ../runtime_registry.json --activate
 
 # Loads the registry of $(SKILL_RUNTIME_IMAGE) through the running API container, so it needs no host uv or DB access.
@@ -117,3 +135,9 @@ reset:
 	@test "$(CONFIRM)" = yes || { echo "reset deletes all stack data. Run: make reset CONFIRM=yes" >&2; exit 1; }
 	$(COMPOSE) down -v --remove-orphans
 	docker volume ls -q --filter label=com.docker.compose.project=$(PROJECT) | xargs -r docker volume rm
+
+# Workspace lifecycle (docs/WORKSPACE-GOVERNANCE.md): audit for stray BAM directories/worktrees, reap expired scratch.
+workspace-audit:
+	@scripts/ops/workspace.sh audit
+workspace-reap: # dry run; add APPLY=1 to remove (state is preserved first)
+	@scripts/ops/workspace.sh reap $(if $(APPLY),--apply,)

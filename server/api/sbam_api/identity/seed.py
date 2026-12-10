@@ -2,8 +2,8 @@
 
 compose/keycloak/seed.sh creates organizations Tenant A and Tenant B (alias = these ids). Their
 users only pass the tenant check (E2.3) if the tenants exist here too. Idempotent; never changes an
-existing row. Local/CI only: compose.override.yaml runs it, staging and prod create tenants through
-POST /admin/tenants.
+existing row. Local/CI only: compose.override.yaml runs it; staging and prod create tenants with
+the operator tool (`python -m sbam_api.identity.tenant_cli`, ADR 0049).
 """
 
 import os

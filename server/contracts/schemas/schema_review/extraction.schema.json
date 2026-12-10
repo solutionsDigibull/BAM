@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:schema_review/extraction:0.1.0",
+  "$defs": {
+    "ArtifactType": {
+      "enum": [
+        "SOW",
+        "ISATVON",
+        "CUSTOMER_DOCUMENT",
+        "MASTERS",
+        "GOAL",
+        "SMOKE_TEST"
+      ],
+      "title": "ArtifactType",
+      "type": "string"
+    },
+    "EvidenceDisposition": {
+      "enum": [
+        "REQUIREMENTS",
+        "NO_DATA_REQUIREMENT"
+      ],
+      "title": "EvidenceDisposition",
+      "type": "string"
+    },
+    "EvidenceLedgerEntry": {
+      "additionalProperties": false,
+      "description": "What the reviewer concluded about one evidence unit it was shown.",
+      "properties": {
+        "evidence_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Evidence Id",
+          "type": "string"
+        },
+        "disposition": {
+          "$ref": "#/$defs/EvidenceDisposition"
+        },
+        "requirement_indexes": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 100,
+          "title": "Requirement Indexes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "disposition"
+      ],
+      "title": "EvidenceLedgerEntry",
+      "type": "object"
+    },
+    "ExtractedRequirement": {
+      "additionalProperties": false,
+      "description": "A data-bearing requirement found in the evidence. The platform assigns its id.",
+      "properties": {
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "source_references": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Source References",
+          "type": "array"
+        },
+        "skill_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skill Id"
+        },
+        "subskill_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subskill Id"
+        },
+        "expected_table": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Table"
+        },
+        "expected_fields": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Expected Fields",
+          "type": "array"
+        },
+        "persistence": {
+          "$ref": "#/$defs/RequirementPersistence",
+          "default": "PERSISTENT"
+        },
+        "mandatory": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mandatory"
+        },
+        "unique": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unique"
+        },
+        "type_hint": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type Hint"
+        },
+        "relationships": {
+          "items": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Relationships",
+          "type": "array"
+        }
+      },
+      "required": [
+        "text",
+        "source_references"
+      ],
+      "title": "ExtractedRequirement",
+      "type": "object"
+    },
+    "RequirementPersistence": {
+      "enum": [
+        "PERSISTENT",
+        "TRANSIENT_ONLY"
+      ],
+      "title": "RequirementPersistence",
+      "type": "string"
+    },
+    "SourceReference": {
+      "additionalProperties": false,
+      "description": "Where a requirement or a finding comes from. Never invented: it must exist there.",
+      "properties": {
+        "artifact_type": {
+          "$ref": "#/$defs/ArtifactType"
+        },
+        "artifact_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "location": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Location",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_type",
+        "artifact_id",
+        "location"
+      ],
+      "title": "SourceReference",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The answer for one evidence batch: requirements, and a ledger line per unit shown.",
+  "properties": {
+    "requirements": {
+      "items": {
+        "$ref": "#/$defs/ExtractedRequirement"
+      },
+      "maxItems": 2000,
+      "title": "Requirements",
+      "type": "array"
+    },
+    "ledger": {
+      "items": {
+        "$ref": "#/$defs/EvidenceLedgerEntry"
+      },
+      "maxItems": 5000,
+      "title": "Ledger",
+      "type": "array"
+    }
+  },
+  "title": "RequirementExtraction",
+  "type": "object"
+}

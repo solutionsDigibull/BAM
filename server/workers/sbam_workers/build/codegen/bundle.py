@@ -37,6 +37,12 @@ LOOP_SPEC_FILE: Final = "loop_spec.json"
 TAB: Final = "    "
 SYNTAX_GATE: Final = "AST_SYNTAX"
 _FILE_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{0,62}\.(py|json)$")
+# Template 1.1.0 (agent package mode): extra modules written by the coding agent, beside the
+# skeleton.
+# `bodies["package_files"]` holds {file name: source}. Names are `pkg_shared_*`, `pkg_action_*` or
+# `pkg_check_*` so the gates can tell which side of the action/check split a module is on.
+PACKAGE_FILES_FIELD: Final = "package_files"
+PKG_FILE: Final = re.compile(r"^pkg_(shared|action|check)_[a-z0-9_]{1,50}\.py$")
 BLACK_MODE: Final = Mode(
     target_versions={TargetVersion.PY312},
     line_length=100,
@@ -157,7 +163,12 @@ def assemble_bundle(
     the bodies get wrong is a finding.
     """
     queries = {k: normalize(v) for k, v in bodies[STATE_QUERIES_FIELD].items()}
-    values = {k: normalize(v) for k, v in bodies.items() if k != STATE_QUERIES_FIELD}
+    package_files: Mapping[str, str] = bodies.get(PACKAGE_FILES_FIELD) or {}
+    values = {
+        k: normalize(v)
+        for k, v in bodies.items()
+        if k not in (STATE_QUERIES_FIELD, PACKAGE_FILES_FIELD)
+    }
     values[STATE_QUERIES_FIELD] = queries_literal(queries, fresh_state)
     files: dict[str, bytes] = {}
     findings: list[SyntaxFinding] = []
@@ -167,6 +178,21 @@ def assemble_bundle(
         if entry.slots:
             text = fill_slots(text, {slot: values[field] for slot, field in entry.slots.items()})
         formatted, finding = _format(name, text)
+        if finding is not None:
+            findings.append(finding)
+        elif formatted is not None:
+            files[name] = formatted.encode("utf-8")
+    for name in sorted(
+        package_files
+    ):  # the agent's modules: named by rule, parsed and Black-formatted
+        if not PKG_FILE.fullmatch(name):
+            findings.append(
+                SyntaxFinding(
+                    name, "not a package module name (pkg_shared_*, pkg_action_* or pkg_check_*)"
+                )
+            )
+            continue
+        formatted, finding = _format(name, normalize(package_files[name]))
         if finding is not None:
             findings.append(finding)
         elif formatted is not None:

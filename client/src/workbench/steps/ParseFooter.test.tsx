@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { Snapshot } from "../api/types";
@@ -43,5 +43,24 @@ describe("Parse footer waits on the knowledge build and says so", () => {
     expect(screen.getByRole("status").textContent).toContain("Chunk + embed failed");
     expect(screen.getByRole("button", { name: /Retry/ })).toBeTruthy();
     expect(goScreen).not.toHaveBeenCalled();
+  });
+});
+
+describe("Parse has an Approve button that opens Review", () => {
+  const approve = () => screen.getByRole("button", { name: /Approve/ });
+
+  test("test_ingest_approve_parse_waits_for_the_extraction", () => {
+    render(<ParseFooter snap={snap} />);
+    expect(approve().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(approve());
+    expect(goScreen).not.toHaveBeenCalled();
+  });
+
+  test("test_ingest_approve_parse_opens_review_when_the_extraction_is_done", () => {
+    setExtract("done");
+    render(<ParseFooter snap={{ ...snap } as Snapshot} />);
+    goScreen.mockClear(); // arriving with the work done may already have advanced
+    fireEvent.click(approve());
+    expect(goScreen).toHaveBeenCalledWith("1.4");
   });
 });

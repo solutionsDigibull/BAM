@@ -74,6 +74,7 @@ FACTOR_FLOWS = {
     "browser-mfa second factor",
     "browser-mfa choose factor",
     "browser-mfa enrol factor",
+    "browser-mfa super-admin key",
 }
 
 
@@ -86,16 +87,26 @@ def test_a18_t03_admins_mode_gates_the_second_factor_on_the_marker_role() -> Non
     assert r["browserFlow"] == "browser-mfa"
     steps = executions(r)
     assert set(steps) == {"browser-mfa", "browser-mfa forms", "browser-mfa admins"} | FACTOR_FLOWS
-    gate = by_name(steps["browser-mfa admins"])
-    assert gate["conditional-user-role"]["requirement"] == "REQUIRED"
-    assert gate["conditional-user-role"]["authenticatorConfig"] == "mfa-required"
-    assert gate["browser-mfa second factor"]["requirement"] == "REQUIRED"
+    gate = [
+        e for e in steps["browser-mfa admins"] if e.get("authenticator") == "conditional-user-role"
+    ]
+    # every condition of the subflow must hold (ANDed): an admin role AND not the super-admin,
+    # who has the stricter key-only flow below
+    assert {e["authenticatorConfig"] for e in gate} == {"mfa-required", "not-super-admin"}
+    assert all(e["requirement"] == "REQUIRED" for e in gate)
+    assert (
+        by_name(steps["browser-mfa admins"])["browser-mfa second factor"]["requirement"]
+        == "REQUIRED"
+    )
     forms = by_name(steps["browser-mfa forms"])
     assert forms["browser-mfa admins"]["requirement"] == "CONDITIONAL"
+    assert forms["browser-mfa super-admin key"]["requirement"] == "CONDITIONAL"
     assert forms["auth-username-password-form"]["requirement"] == "REQUIRED"
     assert {c["alias"] for c in r["authenticatorConfig"]} == {
         "mfa-required",
         "mfa-required-no-factor-used",
+        "super-admin-role",
+        "not-super-admin",
     }
 
 
@@ -134,15 +145,48 @@ def test_a18_t04_only_the_two_admin_roles_include_the_marker() -> None:
     assert all(roles[n]["composites"] == {"realm": ["mfa-required"]} for n in composite)
 
 
-def test_a18_t05_all_mode_asks_everyone_with_no_role_condition() -> None:
+def test_a18_t05_all_mode_asks_every_user_for_a_second_factor() -> None:
     r = realm("all")
     steps = executions(r)
-    assert set(steps) == {"browser-mfa", "browser-mfa forms"} | FACTOR_FLOWS
+    assert (
+        set(steps)
+        == {"browser-mfa", "browser-mfa forms", "browser-mfa standard factor"} | FACTOR_FLOWS
+    )
     forms = [e.get("authenticator") or e["flowAlias"] for e in steps["browser-mfa forms"]]
-    assert forms == ["auth-username-password-form", "browser-mfa second factor"]
-    assert [c["alias"] for c in r["authenticatorConfig"]] == ["mfa-required-no-factor-used"]
+    assert forms == [
+        "auth-username-password-form",
+        "browser-mfa super-admin key",
+        "browser-mfa standard factor",
+    ]
+    # Everyone who is not the super-admin takes the standard TOTP-or-key factor; the one role
+    # condition only separates the super-admin (below), it never exempts anybody.
+    standard = by_name(steps["browser-mfa standard factor"])
+    assert standard["conditional-user-role"]["authenticatorConfig"] == "not-super-admin"
+    assert standard["browser-mfa second factor"]["requirement"] == "REQUIRED"
     assert r["browserFlow"] == "browser-mfa"
     assert not any(x.get("composite") for x in r["roles"]["realm"])  # no marker needed
+
+
+@pytest.mark.parametrize("mode", ["admins", "all"])
+def test_a18_t05b_the_super_admin_signs_in_with_a_security_key_only(mode: str) -> None:
+    steps = executions(realm(mode))
+    key = by_name(steps["browser-mfa super-admin key"])
+    assert key["conditional-user-role"]["authenticatorConfig"] == "super-admin-role"
+    assert key["webauthn-authenticator"]["requirement"] == "REQUIRED"
+    assert (
+        key["webauthn-authenticator"]["userSetupAllowed"] is True
+    )  # registers a key, never locked out
+    assert "auth-otp-form" not in key  # phishing-resistant: no relayable code, no TOTP fallback
+    configs = {c["alias"]: c["config"] for c in realm(mode)["authenticatorConfig"]}
+    assert configs["super-admin-role"] == {"condUserRole": "super-admin", "negate": "false"}
+    assert configs["not-super-admin"] == {"condUserRole": "super-admin", "negate": "true"}
+
+
+def test_a18_t05c_second_factor_is_the_default_and_off_must_be_chosen() -> None:
+    assert render_realm.DEFAULT_MFA == "all"
+    default = json.loads(render_realm.render(SOURCE, ORIGIN))
+    assert default["browserFlow"] == "browser-mfa"
+    assert "browser-mfa standard factor" in {f["alias"] for f in default["authenticationFlows"]}
 
 
 def test_a18_t06_off_mode_keeps_the_stock_browser_flow() -> None:
@@ -198,3 +242,89 @@ def test_a18_t11_the_blacklist_file_is_usable() -> None:
     assert all(
         len(e) >= 12 and e.isascii() and e == e.lower() for e in entries
     )  # length(12) refuses shorter
+
+
+# --- the rendered realm holds no secret (the rules test_e2_1_t08 pins for the committed file) -----
+
+# test_keycloak_realm.test_e2_1_t08 forbids these key names in the committed file; the rendered one
+# also adds flows, configs and the mail server, so private key material is named as well.
+SECRET_KEYS = {
+    "credentials",
+    "secret",
+    "clientsecret",
+    "password",
+    "hashediterations",
+    "privatekey",
+    "smtppassword",
+}
+# The one key above that is not a secret: a flow condition's list of credential TYPE names.
+CREDENTIAL_TYPES = "otp##webauthn##webauthn-passwordless"
+SMTP_ENV = {
+    "SBAM_SMTP_HOST": "smtp.example.test",
+    "SBAM_SMTP_FROM": "bam@example.test",
+    "SBAM_SMTP_USER": "mailer",
+    "SBAM_SMTP_PASSWORD": "SYNTHETIC-SMTP-PASSWORD-DO-NOT-LEAK",
+}
+
+
+STEP_KEYS = {
+    "authenticator",
+    "flowAlias",
+    "authenticatorConfig",
+    "requirement",
+    "priority",
+    "authenticatorFlow",
+    "userSetupAllowed",
+}
+
+
+def walk(node: object, path: str = "") -> list[tuple[str, object]]:
+    out: list[tuple[str, object]] = [(path, node)]
+    if isinstance(node, dict):
+        for k, v in node.items():
+            out += walk(v, f"{path}.{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out += walk(v, f"{path}[{i}]")
+    return out
+
+
+@pytest.mark.parametrize("with_smtp", [False, True])
+@pytest.mark.parametrize("mfa", ["admins", "all", "off"])
+def test_the_rendered_realm_holds_no_secret(mfa: str, with_smtp: bool) -> None:
+    smtp = render_realm.smtp_server(SMTP_ENV) if with_smtp else None
+    text = render_realm.render(SOURCE, ORIGIN, mfa, smtp)
+    rendered = json.loads(text)
+    assert "users" not in rendered and "organizations" not in rendered
+    assert "SYNTHETIC-SMTP-PASSWORD" not in text  # the password only ever reaches the live realm
+    if with_smtp:
+        assert rendered["smtpServer"]["user"] == "mailer"
+        assert "password" not in rendered["smtpServer"]
+    assert "change-me" not in text
+    for path, value in walk(rendered):
+        key = path.rsplit(".", 1)[-1].lower()
+        if key in SECRET_KEYS:
+            # the single exception is a list of credential TYPE names in an authenticator config
+            assert re.fullmatch(r"\.authenticatorConfig\[\d+\]\.config\.credentials", path), path
+            assert value == CREDENTIAL_TYPES, path
+
+
+@pytest.mark.parametrize("mfa", ["admins", "all", "off"])
+def test_the_rendered_realm_has_no_key_provider_and_only_the_profile_component(mfa: str) -> None:
+    # Keycloak generates a realm's keys itself; a KeyProvider component would carry key material
+    rendered = realm(mfa)
+    assert set(rendered["components"]) == {"org.keycloak.userprofile.UserProfileProvider"}
+    assert "org.keycloak.keys.KeyProvider" not in rendered["components"]
+
+
+@pytest.mark.parametrize("mfa", ["admins", "all"])
+def test_no_flow_or_config_value_looks_like_a_secret(mfa: str) -> None:
+    # configs and flow steps hold role names, booleans and credential type names, nothing else
+    r = realm(mfa)
+    for config in r["authenticatorConfig"]:
+        assert set(config) == {"alias", "config"}
+        for value in config["config"].values():
+            assert re.fullmatch(r"[A-Za-z0-9#_-]+", value), config["alias"]
+    for flow in r["authenticationFlows"]:
+        for step in flow["authenticationExecutions"]:
+            assert set(step) <= STEP_KEYS

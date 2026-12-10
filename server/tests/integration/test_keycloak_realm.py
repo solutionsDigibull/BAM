@@ -8,9 +8,11 @@ import base64
 import hashlib
 import html
 import json
+import os
 import re
 import secrets
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -205,13 +207,19 @@ def test_e2_1_t07_refresh_token_rotation() -> None:
     assert reused.status_code == 400 and reused.json()["error"] == "invalid_grant"
 
 
-def test_e2_1_t03_realm_export_round_trip(tmp_path: Path) -> None:
-    """Import the committed realm into an empty Keycloak, export it, and check nothing was lost."""
+def import_and_export(realm_dir: Path, *, blacklist: bool = False) -> dict[str, Any]:
+    """Import `realm_dir`/realm-bullm.json into an empty throwaway Keycloak and return its export.
+    `blacklist`: also mount the password denylist a rendered realm's policy names."""
     image = re.search(r"image: (quay.io/keycloak/keycloak:\S+)", SEED_COMPOSE)[1]  # type: ignore[index]
     script = (
         "/opt/keycloak/bin/kc.sh import --file /in/realm-bullm.json >&2 && "
         "/opt/keycloak/bin/kc.sh export --realm bullm --file /tmp/out.json >&2 && cat /tmp/out.json"
     )
+    mounts = ["-v", f"{realm_dir}:/in:ro"]
+    if blacklist:
+        denylist = REPO / "compose/keycloak/password-blacklist.txt"
+        target = "/opt/keycloak/data/password-blacklists/common-passwords.txt"
+        mounts += ["-v", f"{denylist}:{target}:ro"]
     result = subprocess.run(  # noqa: S603 - fixed docker argv
         [  # noqa: S607
             "docker",
@@ -219,8 +227,7 @@ def test_e2_1_t03_realm_export_round_trip(tmp_path: Path) -> None:
             "--rm",
             "-e",
             "WEB_PORT=3000",
-            "-v",
-            f"{REPO / 'compose/keycloak'}:/in:ro",
+            *mounts,
             "--entrypoint",
             "/bin/bash",
             image,
@@ -233,13 +240,44 @@ def test_e2_1_t03_realm_export_round_trip(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr[-2000:]
-    exported = json.loads(result.stdout)
+    exported: dict[str, Any] = json.loads(result.stdout)
+    return exported
+
+
+def test_e2_1_t03_realm_export_round_trip(tmp_path: Path) -> None:
+    """Import the committed realm into an empty Keycloak, export it, and check nothing was lost."""
+    exported = import_and_export(REPO / "compose/keycloak")
     committed = json.loads(
         (REPO / "compose/keycloak/realm-bullm.json")
         .read_text(encoding="utf-8")
         .replace("${WEB_PORT:3000}", "3000")
     )
     assert_subset(committed, exported, "realm")
+
+
+@pytest.mark.parametrize(
+    ("mfa", "flags"), [("all", []), ("admins", []), ("all", ["--webauthn-uv"])]
+)
+def test_e2_1_t03b_rendered_realm_round_trip(tmp_path: Path, mfa: str, flags: list[str]) -> None:
+    """The same for a deployed realm: flows, authenticator configs, the policy and the marker role
+    that render_realm.py adds must come back from Keycloak as rendered."""
+    render = REPO / "compose/keycloak/render_realm.py"
+    out = tmp_path / "realm-bullm.json"
+    done = subprocess.run(  # noqa: S603 - fixed argv
+        [
+            sys.executable,
+            str(render),
+            *("--origin", "https://portal.example.com", "--mfa", mfa, "--out", str(out)),
+            *flags,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": os.environ.get("PATH", "")},  # no SBAM_SMTP_*: the realm has no mail server
+    )
+    assert done.returncode == 0, done.stderr
+    exported = import_and_export(tmp_path, blacklist=True)
+    assert_subset(json.loads(out.read_text(encoding="utf-8")), exported, "realm")
 
 
 SEED_COMPOSE = (REPO / "compose/compose.override.yaml").read_text(encoding="utf-8")

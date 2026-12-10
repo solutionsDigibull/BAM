@@ -13,37 +13,76 @@ from typing import Any
 import httpx
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from sqlalchemy import Engine
 from temporalio.client import Client
 
 from sbam_api.core.bulkhead import REGISTRY
-from sbam_api.core.settings import Settings, jwks_url
-from sbam_api.db.session import API_TIMEOUTS, make_engine, ping
+from sbam_api.core.settings import Settings, deployed_env, jwks_url
+from sbam_api.db.session import API_TIMEOUTS, engine_url, make_engine, ping
 
 Check = Callable[[], Awaitable[bool]]
 CHECK_TIMEOUT_SECONDS = 2.0
 log = logging.getLogger("sbam_api.health")
 
 
-def default_checks(settings: Settings) -> dict[str, Check]:
+def _probe_pool(database_url: str) -> dict[str, Any]:
+    """One connection, no overflow. SQLite (tests) has no sized pool, so only PostgreSQL gets it."""
+    if not engine_url(database_url).startswith("postgresql"):
+        return {}
+    return {"pool_size": 1, "max_overflow": 0, "pool_timeout": CHECK_TIMEOUT_SECONDS}
+
+
+def default_checks(
+    settings: Settings,
+    *,
+    temporal_client: Callable[[], Awaitable[Client]] | None = None,
+    engines: list[Engine] | None = None,
+) -> dict[str, Check]:
+    """`temporal_client` is the app's shared client (`temporal.deps.app_temporal`): the check then
+    reuses it instead of opening a second connection. `engines` collects what the checks hold open,
+    so the app's shutdown can dispose it."""
     jwks = jwks_url(settings)
 
-    engine = make_engine(
-        settings.database_url, timeouts=API_TIMEOUTS
-    )  # lazy: connects on the first check
+    # Two probes every few seconds need one connection, not the API's pool; a probe that cannot get
+    # it in a moment is a failed check (the check itself times out at CHECK_TIMEOUT_SECONDS).
+    engine = make_engine(  # lazy: connects on the first check
+        settings.database_url,
+        timeouts=API_TIMEOUTS,
+        **_probe_pool(settings.database_url),
+    )
+    if engines is not None:
+        engines.append(engine)
 
     async def database() -> bool:
         return await asyncio.to_thread(ping, engine)
 
+    async def database_role() -> bool:
+        """Not ready while connected as an owner / superuser / BYPASSRLS role (audit R10)."""
+        from sbam_api.db.role_guard import privilege_problems
+
+        def probe() -> bool:
+            with engine.connect() as conn:
+                return not privilege_problems(conn)
+
+        return await asyncio.to_thread(probe)
+
     async def storage() -> bool:
         # Write + delete a probe file: os.access(W_OK) misses Windows ACLs and some RO mounts.
+        # Disk I/O (a hung network mount blocks for as long as it hangs): a thread, not the loop.
         probe = settings.storage_root / f".ready-{os.getpid()}"
-        probe.write_bytes(b"ok")
-        probe.unlink()
-        return True
+
+        def write_and_remove() -> bool:
+            probe.write_bytes(b"ok")
+            probe.unlink()
+            return True
+
+        return await asyncio.to_thread(write_and_remove)
 
     clients: list[Client] = []  # connected once, reused by later checks
 
     async def temporal() -> bool:
+        if temporal_client is not None:
+            return await (await temporal_client()).service_client.check_health()
         if not clients:
             host, namespace = settings.temporal_host, settings.temporal_namespace
             clients.append(await Client.connect(host, namespace=namespace))
@@ -54,12 +93,15 @@ def default_checks(settings: Settings) -> dict[str, Check]:
             response = await client.get(jwks)
         return response.status_code == 200 and "keys" in response.json()
 
-    return {
+    checks: dict[str, Check] = {
         "db": database,
         "storage": storage,
         "temporal": temporal,
         "keycloak_jwks": keycloak_jwks,
     }
+    if deployed_env(settings.sbam_env):  # a deployed API never serves as an owner role (R10)
+        checks["db_role"] = database_role
+    return checks
 
 
 async def _run(name: str, check: Check) -> bool:

@@ -6,7 +6,11 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/users/42",
   useRouter: () => ({ push }),
 }));
-vi.mock("@/app/(auth)/actions", () => ({ signOut: vi.fn(), switchPortal: vi.fn() }));
+vi.mock("@/app/(auth)/actions", () => ({
+  signOut: vi.fn(),
+  signOutEverywhere: vi.fn(),
+  switchPortal: vi.fn(),
+}));
 vi.mock("@/components/ui-kit", () => ({
   NotificationCenter: () => <button type="button">Notifications</button>,
 }));
@@ -143,7 +147,11 @@ describe("the admin shell in the Workbench frame (#972)", () => {
     const menu = screen.getByRole("menu", { name: "Account" });
     expect(within(menu).getByText("Signed in as asha@tenant-a.test")).toBeTruthy();
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["FDE portal", "Sign out"]);
+    expect(items.map((i) => i.textContent)).toEqual([
+      "FDE portal",
+      "Sign out",
+      "Sign out everywhere",
+    ]);
     // #927: the switch posts the other portal to switchPortal, it is not a plain link
     const form = items[0]!.closest("form")!;
     expect((form.querySelector('input[name="portal"]') as HTMLInputElement).value).toBe("fde");
@@ -159,7 +167,7 @@ describe("the admin shell in the Workbench frame (#972)", () => {
     shell({ canSwitch: false });
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
     const items = within(screen.getByRole("menu", { name: "Account" })).getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["Sign out"]);
+    expect(items.map((i) => i.textContent)).toEqual(["Sign out", "Sign out everywhere"]);
   });
 
   test("mui_9_t06 a labelled hamburger opens the NAVIGATE drawer (CSS shows it at 860px and below)", () => {

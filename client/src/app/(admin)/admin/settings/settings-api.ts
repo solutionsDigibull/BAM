@@ -106,6 +106,29 @@ export function matches(row: SettingRow, query: string): boolean {
   return words.every((w) => text.includes(w));
 }
 
+/** "Session timeout" has a fixed shape: a whole number of minutes or hours, 1 minute to 24 hours. The API
+ *  enforces the same rule (422); this gives the admin the message before anything is stored (DIG-42). */
+export const SESSION_TIMEOUT_MESSAGE =
+  'Session timeout must be a whole number of minutes or hours, for example "30 min" or "2 h" (1 minute to 24 hours).';
+const DURATION = /^(\d{1,4})\s*(min|mins|minute|minutes|h|hr|hrs|hour|hours)$/i;
+
+export function validSessionTimeout(value: string): boolean {
+  const m = DURATION.exec(value.trim());
+  if (!m) return false;
+  const minutes = Number(m[1]) * ((m[2] ?? "").toLowerCase().startsWith("m") ? 1 : 60);
+  return minutes >= 1 && minutes <= 24 * 60;
+}
+
+export type Problem = { row: string; message: string };
+
+/** Rows that cannot be saved, in table order. Empty means the draft may be applied. */
+export function problems(draft: SettingRow[]): Problem[] {
+  return draft
+    .filter((r) => (r.setting ?? "").trim().toLowerCase() === "session timeout")
+    .filter((r) => !validSessionTimeout(r.value ?? ""))
+    .map((r) => ({ row: label(r), message: SESSION_TIMEOUT_MESSAGE }));
+}
+
 let counter = 0;
 /** An empty row with its own key (`[A-Za-z0-9_-]{1,64}` in the contract). */
 export function newRow(): SettingRow {
