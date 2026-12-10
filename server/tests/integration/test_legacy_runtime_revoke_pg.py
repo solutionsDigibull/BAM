@@ -119,6 +119,10 @@ def test_column_level_insert_grant_is_flagged_by_the_command_principal_probe(
                 "GRANT USAGE ON SCHEMA sbam TO sbam_colinsert_probe",
                 execution_options={"no_parameters": True},
             )
+            connection.exec_driver_sql(  # _ROUTINES names bam_auth.*(...): needs USAGE to resolve
+                "GRANT USAGE ON SCHEMA bam_auth TO sbam_colinsert_probe",
+                execution_options={"no_parameters": True},
+            )
             session = Session(bind=connection)
             connection.exec_driver_sql(
                 "SET LOCAL ROLE sbam_colinsert_probe", execution_options={"no_parameters": True}
