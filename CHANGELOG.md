@@ -8,7 +8,6 @@ Notable repo-level changes that are not tied to a release. Newest first.
 - `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
   PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
   tests failed in setup. Test-only change: `a_sow` creates its tenant, the sandbox-run fixtures build real lineage, and the claim race
-<<<<<<< HEAD
   runs four at a time because the `sbam` role is capped at 5 connections. The temporary `workflow_manifests` row that stood in for the
   schema defect in #1497 is removed again (see Database).
 
