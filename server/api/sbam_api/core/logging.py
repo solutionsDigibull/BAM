@@ -4,6 +4,8 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
@@ -12,6 +14,18 @@ from opentelemetry import trace
 correlation_id_var: ContextVar[str | None] = ContextVar("correlation_id", default=None)
 tenant_id_var: ContextVar[str | None] = ContextVar("tenant_id", default=None)  # set by auth, #48
 project_id_var: ContextVar[str | None] = ContextVar("project_id", default=None)
+
+
+@contextmanager
+def operation_correlation(operation: str) -> Iterator[None]:
+    """The joined command's operation id as the audit rows' correlation id (instead of the
+    request's), so a business audit row and the command's own row share one id."""
+    token = correlation_id_var.set(operation)
+    try:
+        yield
+    finally:
+        correlation_id_var.reset(token)
+
 
 _EXTRA_FIELDS = (
     "method",

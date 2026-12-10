@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.joined_command import run_joined
+from sbam_api.core.logging import operation_correlation
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.masters import lists, rule_settings, rules_hygiene, rules_service, service
 
@@ -34,7 +35,7 @@ def _run[T](
     operation = key or "op-" + uuid.uuid4().hex
 
     def business(session: Session) -> T:
-        with service.operation_correlation(operation):
+        with operation_correlation(operation):
             return step(session)
 
     return run_joined(runtime, user, business, command=command, payload=payload, key=operation)

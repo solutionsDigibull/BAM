@@ -21,6 +21,7 @@ from sbam_contracts.testgen import CasePost, CasePut, TestCaseOut, TestsResponse
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
@@ -49,6 +50,7 @@ def _rubric_grading(request: Request) -> bool:
 
 RubricGrading = Annotated[bool, Depends(_rubric_grading)]
 IfMatch = Annotated[str | None, Header()]
+IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 
 def _etag(sha: str) -> str:
@@ -81,12 +83,31 @@ def put_case(
     session: Db,
     response: Response,
     rubric_grading: RubricGrading,
+    request: Request,
     if_match: IfMatch = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> TestCaseOut:
-    case, sha = service.edit_case(
-        session, user, project_id, workflow_id, sub_id, case_id, body, if_match, rubric_grading
-    )
-    session.commit()
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        case, sha = service.edit_case(
+            session, user, project_id, workflow_id, sub_id, case_id, body, if_match, rubric_grading
+        )
+        session.commit()
+    else:
+        from sbam_api.testgen import joined  # lazy: import cycle
+
+        case, sha = joined.edit_case_via_runtime(
+            runtime,
+            user,
+            project_id,
+            workflow_id,
+            sub_id,
+            case_id,
+            body,
+            if_match,
+            rubric_grading,
+            idempotency_key,
+        )
     response.headers["ETag"] = _etag(sha)
     return case
 
@@ -101,12 +122,30 @@ def post_case(
     session: Db,
     response: Response,
     rubric_grading: RubricGrading,
+    request: Request,
     if_match: IfMatch = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> TestCaseOut:
-    case, sha = service.add_case(
-        session, user, project_id, workflow_id, sub_id, body, if_match, rubric_grading
-    )
-    session.commit()
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        case, sha = service.add_case(
+            session, user, project_id, workflow_id, sub_id, body, if_match, rubric_grading
+        )
+        session.commit()
+    else:
+        from sbam_api.testgen import joined  # lazy: import cycle
+
+        case, sha = joined.add_case_via_runtime(
+            runtime,
+            user,
+            project_id,
+            workflow_id,
+            sub_id,
+            body,
+            if_match,
+            rubric_grading,
+            idempotency_key,
+        )
     response.headers["ETag"] = _etag(sha)
     return case
 
@@ -119,8 +158,18 @@ def delete_case(
     case_id: UUID,
     user: User,
     session: Db,
+    request: Request,
     if_match: IfMatch = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> Response:
-    sha = service.delete_case(session, user, project_id, workflow_id, sub_id, case_id, if_match)
-    session.commit()
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        sha = service.delete_case(session, user, project_id, workflow_id, sub_id, case_id, if_match)
+        session.commit()
+    else:
+        from sbam_api.testgen import joined  # lazy: import cycle
+
+        sha = joined.delete_case_via_runtime(
+            runtime, user, project_id, workflow_id, sub_id, case_id, if_match, idempotency_key
+        )
     return Response(status_code=204, headers={"ETag": _etag(sha)})

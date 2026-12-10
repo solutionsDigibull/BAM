@@ -5,9 +5,9 @@
    "unmigrated": 8
   },
   "customer_command": {
-   "exempt": 4,
-   "joined": 9,
-   "unmigrated": 74
+   "exempt": 12,
+   "joined": 13,
+   "unmigrated": 62
   },
   "derived_publication": {
    "exempt": 8,
@@ -22,16 +22,18 @@
    "exempt": 9
   },
   "platform_maintenance": {
+   "exempt": 2,
    "restricted_identity": 5,
-   "unmigrated": 18
+   "unmigrated": 16
   },
   "primitive": {
-   "unmigrated": 15
+   "exempt": 1,
+   "unmigrated": 14
   },
   "privileged_admin": {
-   "exempt": 3,
+   "exempt": 6,
    "joined": 28,
-   "unmigrated": 41
+   "unmigrated": 38
   },
   "tenant_job": {
    "exempt": 55,
@@ -129,8 +131,8 @@
    ],
    "layer": "api",
    "line": 63,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: SENT/FAILED are OTel counters; the batch goes to the external analytics client",
+   "status": "exempt"
   },
   "server/api/sbam_api/artifacts/repository.py::index": {
    "category": "derived_publication",
@@ -475,8 +477,8 @@
    ],
    "layer": "api",
    "line": 26,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local seen-set (read-only query)",
+   "status": "exempt"
   },
   "server/api/sbam_api/filetypes/importer.py::_write": {
    "category": "privileged_admin",
@@ -835,8 +837,8 @@
    ],
    "layer": "api",
    "line": 197,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add into a local dict of sets; the only SQL is a SELECT",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repository.py::update_user_if": {
    "category": "privileged_admin",
@@ -1747,8 +1749,8 @@
    ],
    "layer": "api",
    "line": 99,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local seen-set (pure context builder)",
+   "status": "exempt"
   },
   "server/api/sbam_api/masters/documents.py::attach": {
    "category": "privileged_admin",
@@ -1792,8 +1794,8 @@
    ],
    "layer": "api",
    "line": 332,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer itself: 'add' is set.add on a local seen-set; the import's writes are in _create / repository.add_version (inventoried)",
+   "status": "exempt"
   },
   "server/api/sbam_api/masters/importer.py::_create": {
    "category": "privileged_admin",
@@ -2004,7 +2006,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 238,
+   "line": 227,
    "note": "no-commit apply path of the joined command; tests/api/test_masters_joined_postgres.py m03,m04,m05",
    "status": "joined"
   },
@@ -2015,7 +2017,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 230,
+   "line": 219,
    "note": "POST /admin/masters/{type} via apply_create_entry + masters/joined.py::create_entry_via_runtime (ADMIN, project FOR SHARE in-tx); tests/api/test_masters_joined_postgres.py m03,m04,m05",
    "status": "joined"
   },
@@ -2026,7 +2028,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 456,
+   "line": 445,
    "note": "",
    "status": "unmigrated"
   },
@@ -2037,7 +2039,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 297,
+   "line": 286,
    "note": "POST /admin/masters/{type}/{id}/versions via apply_new_version + masters/joined.py::new_version_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m03",
    "status": "joined"
   },
@@ -2048,7 +2050,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 357,
+   "line": 346,
    "note": "POST /admin/masters/{type}/{id}/retire via apply_retire_entry + masters/joined.py::retire_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m03",
    "status": "joined"
   },
@@ -2285,8 +2287,8 @@
    ],
    "layer": "api",
    "line": 119,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local seen-set (pure parse)",
+   "status": "exempt"
   },
   "server/api/sbam_api/repo_catalog/service.py::build_for": {
    "category": "customer_command",
@@ -2296,8 +2298,8 @@
    ],
    "layer": "api",
    "line": 47,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local seen-set (builds candidates, no writes)",
+   "status": "exempt"
   },
   "server/api/sbam_api/request_change/new_version.py::_commit": {
    "category": "customer_command",
@@ -2429,8 +2431,8 @@
    ],
    "layer": "api",
    "line": 104,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local seen-set (graph walk, read-only)",
+   "status": "exempt"
   },
   "server/api/sbam_api/sow/impact.py::record_impact": {
    "category": "customer_command",
@@ -2506,8 +2508,8 @@
    ],
    "layer": "api",
    "line": 207,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add into a local dict of sets (citation check)",
+   "status": "exempt"
   },
   "server/api/sbam_api/sow/versions.py::save": {
    "category": "customer_command",
@@ -2652,8 +2654,8 @@
    ],
    "layer": "api",
    "line": 76,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a data writer: 'add' is set.add on self._closing (connection-close bookkeeping)",
+   "status": "exempt"
   },
   "server/api/sbam_api/tenancy/privilege_repository.py::_apply": {
    "category": "customer_command",
@@ -2663,8 +2665,8 @@
    ],
    "layer": "api",
    "line": 756,
-   "note": "",
-   "status": "unmigrated"
+   "note": "operator privilege-plan DDL executor (GRANT/REVOKE in a caller-owned maintenance transaction), not a request writer; 'add' is set.add",
+   "status": "exempt"
   },
   "server/api/sbam_api/testgen/router.py::delete_case": {
    "category": "customer_command",
@@ -2674,9 +2676,9 @@
     "delete"
    ],
    "layer": "api",
-   "line": 115,
-   "note": "",
-   "status": "unmigrated"
+   "line": 154,
+   "note": "DELETE .../tests/cases/{id} via service.delete_case + testgen/joined.py::delete_case_via_runtime (FDE); tests/api/test_testgen_joined_postgres.py g01",
+   "status": "joined"
   },
   "server/api/sbam_api/testgen/router.py::post_case": {
    "category": "customer_command",
@@ -2685,9 +2687,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 95,
-   "note": "",
-   "status": "unmigrated"
+   "line": 116,
+   "note": "POST .../tests/cases via service.add_case + testgen/joined.py::add_case_via_runtime (FDE); tests/api/test_testgen_joined_postgres.py g01",
+   "status": "joined"
   },
   "server/api/sbam_api/testgen/router.py::put_case": {
    "category": "customer_command",
@@ -2696,9 +2698,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 74,
-   "note": "",
-   "status": "unmigrated"
+   "line": 76,
+   "note": "PUT .../tests/cases/{id} via service.edit_case + testgen/joined.py::edit_case_via_runtime (FDE, require_fde_active, no project_id); tests/api/test_testgen_joined_postgres.py g01-g06",
+   "status": "joined"
   },
   "server/api/sbam_api/testgen/seed_fit.py::_insert": {
    "category": "customer_command",
@@ -2708,8 +2710,8 @@
    ],
    "layer": "api",
    "line": 78,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local nulls-set (pure SQL-text check of seed INSERTs)",
+   "status": "exempt"
   },
   "server/api/sbam_api/testgen/service.py::write_version": {
    "category": "customer_command",
@@ -2719,8 +2721,8 @@
    ],
    "layer": "api",
    "line": 190,
-   "note": "",
-   "status": "unmigrated"
+   "note": "the dataset-version write shared by edit/add/delete case; runs only inside the joined command or its direct wrapper; tests/api/test_testgen_joined_postgres.py g01,g04",
+   "status": "joined"
   },
   "server/api/sbam_api/testruns/repository.py::record": {
    "category": "primitive",
@@ -2852,8 +2854,8 @@
    ],
    "layer": "api",
    "line": 149,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local lineage-set (read-only check)",
+   "status": "exempt"
   },
   "server/api/sbam_api/workflow_commit/ports.py::freeze": {
    "category": "customer_command",
@@ -4343,8 +4345,8 @@
    ],
    "layer": "worker",
    "line": 37,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on self.certified (in-memory scheduler state)",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::_build": {
    "category": "tenant_job",

@@ -109,17 +109,6 @@ def conflict_scope(
         raise factory() from None
 
 
-@contextmanager
-def operation_correlation(operation: str) -> Iterator[None]:
-    """The joined command's operation id as the audit rows' correlation id (instead of the
-    request's), so a business audit row and the command's own row share one id."""
-    token = correlation_id_var.set(operation)
-    try:
-        yield
-    finally:
-        correlation_id_var.reset(token)
-
-
 # --- validation -----------------------------------------------------------------------------
 
 

@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from sbam_api.core.joined_command import run_joined
+from sbam_api.core.logging import operation_correlation
 from sbam_api.masters import lists, rule_settings, service
 from sbam_contracts.masters import MasterType
 from sbam_contracts.masters_api import MasterEntryCreate
@@ -206,7 +207,7 @@ def test_m02_first_save_race_loser_is_a_precise_409_never_a_503(
     )
 
     def business(session: Any) -> Any:
-        with service.operation_correlation("op-m02-a-" + table):
+        with operation_correlation("op-m02-a-" + table):
             if table == "master_lists":
                 out = lists.apply_put_list(
                     session, user_a, "employees", MasterList.model_validate(a), '"0"', True
@@ -384,7 +385,7 @@ def test_m05_stable_id_race_loser_is_a_precise_409_never_a_503(joined: World) ->
     )
 
     def business(session: Any) -> Any:
-        with service.operation_correlation("op-m05-a"):
+        with operation_correlation("op-m05-a"):
             out = service.apply_create_entry(
                 session,
                 user_a,
@@ -551,7 +552,7 @@ def test_m08_command_first_holds_authority_so_revocation_waits_then_wins_afterwa
         thread.start()
         _wait_for_lock_waiter(world)
         assert "status" not in done  # revocation waiting, not yet committed
-        with service.operation_correlation("op-m08-aaaa"):
+        with operation_correlation("op-m08-aaaa"):
             return lists.apply_put_list(
                 session, user, "employees", MasterList.model_validate(EMPLOYEES), '"0"', True
             )
