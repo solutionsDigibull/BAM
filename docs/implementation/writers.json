@@ -10,13 +10,16 @@
    "unmigrated": 74
   },
   "derived_publication": {
-   "unmigrated": 63
+   "exempt": 8,
+   "unmigrated": 54
   },
   "financial": {
-   "unmigrated": 13
+   "exempt": 3,
+   "joined": 5,
+   "unmigrated": 7
   },
   "operator_tool": {
-   "exempt": 8
+   "exempt": 9
   },
   "platform_maintenance": {
    "restricted_identity": 5,
@@ -31,7 +34,8 @@
    "unmigrated": 50
   },
   "tenant_job": {
-   "unmigrated": 122
+   "exempt": 55,
+   "unmigrated": 67
   }
  },
  "contracts": {
@@ -1676,8 +1680,8 @@
    ],
    "layer": "api",
    "line": 386,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/api/sbam_api/manifests/repository.py::record": {
    "category": "derived_publication",
@@ -1720,8 +1724,8 @@
    ],
    "layer": "api",
    "line": 47,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set dedupe: not a DB writer",
+   "status": "exempt"
   },
   "server/api/sbam_api/masters/bulk.py::bulk_rows": {
    "category": "privileged_admin",
@@ -2004,8 +2008,8 @@
    ],
    "layer": "api",
    "line": 86,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/api/sbam_api/metering/repository.py::_quarantine": {
    "category": "financial",
@@ -2193,8 +2197,8 @@
    ],
    "layer": "api",
    "line": 257,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set gaps: not a DB writer",
+   "status": "exempt"
   },
   "server/api/sbam_api/registry/repository.py::upsert_registry": {
    "category": "derived_publication",
@@ -2211,15 +2215,15 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/registry/sync.py::sync": {
-   "category": "derived_publication",
+   "category": "operator_tool",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
    "line": 30,
-   "note": "",
-   "status": "unmigrated"
+   "note": "operator CLI, not a request writer",
+   "status": "exempt"
   },
   "server/api/sbam_api/repo_catalog/parse.py::parse_cell": {
    "category": "customer_command",
@@ -2684,9 +2688,31 @@
     "add"
    ],
    "layer": "api",
-   "line": 27,
-   "note": "",
-   "status": "unmigrated"
+   "line": 29,
+   "note": "called only by apply_put_caps/apply_raise_cap (joined, first-save in a savepoint); tests/api/test_token_budget_joined_postgres.py t02",
+   "status": "joined"
+  },
+  "server/api/sbam_api/token_budget/service.py::apply_put_caps": {
+   "category": "financial",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 94,
+   "note": "no-commit apply path of the joined command; tests/api/test_token_budget_joined_postgres.py",
+   "status": "joined"
+  },
+  "server/api/sbam_api/token_budget/service.py::apply_raise_cap": {
+   "category": "financial",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 208,
+   "note": "no-commit apply path of the joined command; tests/api/test_token_budget_joined_postgres.py",
+   "status": "joined"
   },
   "server/api/sbam_api/token_budget/service.py::put_caps": {
    "category": "financial",
@@ -2695,9 +2721,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 78,
-   "note": "",
-   "status": "unmigrated"
+   "line": 80,
+   "note": "PUT /admin/projects/{id}/token-caps via apply_put_caps + token_budget/joined.py::put_caps_via_runtime (ADMIN); tests/api/test_token_budget_joined_postgres.py t01,t02,t06,t07",
+   "status": "joined"
   },
   "server/api/sbam_api/token_budget/service.py::raise_cap": {
    "category": "financial",
@@ -2706,9 +2732,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 165,
-   "note": "",
-   "status": "unmigrated"
+   "line": 193,
+   "note": "POST /admin/projects/{id}/token-budget/raise (ADMIN) and POST /projects/{id}/token-budget/raise (FDE) via apply_raise_cap + token_budget/joined.py::raise_cap_via_runtime; tests/api/test_token_budget_joined_postgres.py t03,t04,t05",
+   "status": "joined"
   },
   "server/api/sbam_api/versioning/freezer.py::freeze": {
    "category": "customer_command",
@@ -2862,8 +2888,8 @@
    ],
    "layer": "worker",
    "line": 178,
-   "note": "",
-   "status": "unmigrated"
+   "note": "OTel counter add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/bodies.py::record": {
    "category": "tenant_job",
@@ -2917,8 +2943,8 @@
    ],
    "layer": "worker",
    "line": 94,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::_decorators": {
    "category": "tenant_job",
@@ -2928,8 +2954,8 @@
    ],
    "layer": "worker",
    "line": 306,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::module": {
    "category": "tenant_job",
@@ -2939,8 +2965,8 @@
    ],
    "layer": "worker",
    "line": 276,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_Attribute": {
    "category": "tenant_job",
@@ -2950,8 +2976,8 @@
    ],
    "layer": "worker",
    "line": 318,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_BinOp": {
    "category": "tenant_job",
@@ -2961,8 +2987,8 @@
    ],
    "layer": "worker",
    "line": 328,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_Call": {
    "category": "tenant_job",
@@ -2972,8 +2998,8 @@
    ],
    "layer": "worker",
    "line": 333,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_Constant": {
    "category": "tenant_job",
@@ -2983,8 +3009,8 @@
    ],
    "layer": "worker",
    "line": 339,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_ImportFrom": {
    "category": "tenant_job",
@@ -2994,8 +3020,8 @@
    ],
    "layer": "worker",
    "line": 287,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_JoinedStr": {
    "category": "tenant_job",
@@ -3005,8 +3031,8 @@
    ],
    "layer": "worker",
    "line": 323,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_Name": {
    "category": "tenant_job",
@@ -3016,8 +3042,8 @@
    ],
    "layer": "worker",
    "line": 314,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/bodies.py::visit_While": {
    "category": "tenant_job",
@@ -3027,8 +3053,8 @@
    ],
    "layer": "worker",
    "line": 300,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Checker.add appends finding: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/codegen/render.py::_annotation": {
    "category": "tenant_job",
@@ -3038,8 +3064,8 @@
    ],
    "layer": "worker",
    "line": 114,
-   "note": "",
-   "status": "unmigrated"
+   "note": "typing-names set: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/correct.py::record": {
    "category": "tenant_job",
@@ -3082,8 +3108,8 @@
    ],
    "layer": "worker",
    "line": 474,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/gates/ast_checks.py::_module_bindings": {
    "category": "tenant_job",
@@ -3093,8 +3119,8 @@
    ],
    "layer": "worker",
    "line": 282,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/gates/ast_gate.py::_record": {
    "category": "tenant_job",
@@ -3115,8 +3141,8 @@
    ],
    "layer": "worker",
    "line": 727,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/gates/ast_rules.py::_package_closure": {
    "category": "tenant_job",
@@ -3126,8 +3152,8 @@
    ],
    "layer": "worker",
    "line": 283,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/gates/ast_rules.py::_recursive": {
    "category": "tenant_job",
@@ -3137,8 +3163,8 @@
    ],
    "layer": "worker",
    "line": 333,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/gates/ast_rules.py::_relative_targets": {
    "category": "tenant_job",
@@ -3148,8 +3174,8 @@
    ],
    "layer": "worker",
    "line": 90,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/gates/ast_rules.py::reaches": {
    "category": "tenant_job",
@@ -3159,8 +3185,8 @@
    ],
    "layer": "worker",
    "line": 344,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/gates/static_gate.py::_quarantine": {
    "category": "tenant_job",
@@ -3214,8 +3240,8 @@
    ],
    "layer": "worker",
    "line": 148,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/libraries.py::run": {
    "category": "tenant_job",
@@ -3304,8 +3330,8 @@
    ],
    "layer": "worker",
    "line": 48,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/schema_sql/merge.py::merge": {
    "category": "tenant_job",
@@ -3315,8 +3341,8 @@
    ],
    "layer": "worker",
    "line": 183,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/server_stage.py::failed": {
    "category": "tenant_job",
@@ -3337,8 +3363,8 @@
    ],
    "layer": "worker",
    "line": 161,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/server_stage.py::save": {
    "category": "tenant_job",
@@ -3425,8 +3451,8 @@
    ],
    "layer": "worker",
    "line": 446,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/certify/reuse_step.py::_reuse": {
    "category": "tenant_job",
@@ -3502,8 +3528,8 @@
    ],
    "layer": "worker",
    "line": 115,
-   "note": "",
-   "status": "unmigrated"
+   "note": "set adjacency add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/commit/activities.py::_abandon": {
    "category": "tenant_job",
@@ -3557,8 +3583,8 @@
    ],
    "layer": "worker",
    "line": 490,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/evals/render.py::_shade": {
    "category": "tenant_job",
@@ -3569,8 +3595,8 @@
    ],
    "layer": "worker",
    "line": 81,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Pillow ImageChops.add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/exports/activities.py::_alert": {
    "category": "tenant_job",
@@ -3626,8 +3652,8 @@
    ],
    "layer": "worker",
    "line": 86,
-   "note": "",
-   "status": "unmigrated"
+   "note": "module set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/ingest/master_documents.py::_fail": {
    "category": "tenant_job",
@@ -3670,8 +3696,8 @@
    ],
    "layer": "worker",
    "line": 155,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external HTTP/object-store delete, not DB",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/ingest/masters_scan.py::_outcome": {
    "category": "tenant_job",
@@ -3747,8 +3773,8 @@
    ],
    "layer": "worker",
    "line": 246,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external HTTP/object-store delete, not DB",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/ingest/scan.py::mark_failed": {
    "category": "tenant_job",
@@ -3824,8 +3850,8 @@
    ],
    "layer": "worker",
    "line": 239,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/isatvon/macros.py::check": {
    "category": "tenant_job",
@@ -3835,8 +3861,8 @@
    ],
    "layer": "worker",
    "line": 132,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/isatvon/macros.py::check_coverage": {
    "category": "tenant_job",
@@ -3846,8 +3872,8 @@
    ],
    "layer": "worker",
    "line": 124,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/isatvon/regenerate.py::_replace": {
    "category": "tenant_job",
@@ -3880,8 +3906,8 @@
    ],
    "layer": "worker",
    "line": 126,
-   "note": "",
-   "status": "unmigrated"
+   "note": "set parameter add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::_failed": {
    "category": "tenant_job",
@@ -3924,8 +3950,8 @@
    ],
    "layer": "worker",
    "line": 158,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::check_coverage": {
    "category": "tenant_job",
@@ -3935,8 +3961,8 @@
    ],
    "layer": "worker",
    "line": 151,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/build.py::_add_masters": {
    "category": "derived_publication",
@@ -4045,8 +4071,8 @@
    ],
    "layer": "worker",
    "line": 352,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local sets: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/cognee_adapter.py::add": {
    "category": "derived_publication",
@@ -4067,8 +4093,8 @@
    ],
    "layer": "worker",
    "line": 164,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set seen: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/cognee_backend.py::add": {
    "category": "derived_publication",
@@ -4089,8 +4115,8 @@
    ],
    "layer": "worker",
    "line": 221,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local sets: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/llm/budget.py::note": {
    "category": "financial",
@@ -4100,8 +4126,8 @@
    ],
    "layer": "worker",
    "line": 75,
-   "note": "",
-   "status": "unmigrated"
+   "note": "self.blind set: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/llm/embed.py::_embed_answered": {
    "category": "derived_publication",
@@ -4111,8 +4137,8 @@
    ],
    "layer": "worker",
    "line": 126,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set models: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/llm/embed.py::put": {
    "category": "derived_publication",
@@ -4133,8 +4159,8 @@
    ],
    "layer": "worker",
    "line": 18,
-   "note": "",
-   "status": "unmigrated"
+   "note": "OTel counter: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/llm/store.py::add": {
    "category": "derived_publication",
@@ -4243,8 +4269,8 @@
    ],
    "layer": "worker",
    "line": 143,
-   "note": "",
-   "status": "unmigrated"
+   "note": "OTel counter: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_apply": {
    "category": "tenant_job",
@@ -4276,8 +4302,8 @@
    ],
    "layer": "worker",
    "line": 502,
-   "note": "",
-   "status": "unmigrated"
+   "note": "self set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::_first": {
    "category": "tenant_job",
@@ -4287,8 +4313,8 @@
    ],
    "layer": "worker",
    "line": 249,
-   "note": "",
-   "status": "unmigrated"
+   "note": "self set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::_schedule": {
    "category": "tenant_job",
@@ -4298,8 +4324,8 @@
    ],
    "layer": "worker",
    "line": 523,
-   "note": "",
-   "status": "unmigrated"
+   "note": "self set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::_with_unblocked": {
    "category": "tenant_job",
@@ -4309,8 +4335,8 @@
    ],
    "layer": "worker",
    "line": 548,
-   "note": "",
-   "status": "unmigrated"
+   "note": "self set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/pipeline_state.py::apply_pipeline_transition": {
    "category": "tenant_job",
@@ -4342,8 +4368,8 @@
    ],
    "layer": "worker",
    "line": 113,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/registry.py::run_startup": {
    "category": "tenant_job",
@@ -4353,8 +4379,8 @@
    ],
    "layer": "worker",
    "line": 123,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/repo_fetch/hosts.py::for_urls": {
    "category": "tenant_job",
@@ -4364,8 +4390,8 @@
    ],
    "layer": "worker",
    "line": 79,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/sandbox/policy.py::plan_network": {
    "category": "tenant_job",
@@ -4375,8 +4401,8 @@
    ],
    "layer": "worker",
    "line": 120,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/sandbox/store.py::claim": {
    "category": "tenant_job",
@@ -4419,8 +4445,8 @@
    ],
    "layer": "worker",
    "line": 209,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/sow/context.py::_pick": {
    "category": "tenant_job",
@@ -4430,8 +4456,8 @@
    ],
    "layer": "worker",
    "line": 365,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/sow/context.py::build_context": {
    "category": "tenant_job",
@@ -4441,8 +4467,8 @@
    ],
    "layer": "worker",
    "line": 271,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/sow/export/activity.py::export_version": {
    "category": "tenant_job",
@@ -4475,8 +4501,8 @@
    ],
    "layer": "worker",
    "line": 104,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/sow/staged.py::check": {
    "category": "tenant_job",
@@ -4486,8 +4512,8 @@
    ],
    "layer": "worker",
    "line": 98,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/sow/staged.py::check_outline": {
    "category": "tenant_job",
@@ -4497,8 +4523,8 @@
    ],
    "layer": "worker",
    "line": 91,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/staging/runtime.py::_failed": {
    "category": "tenant_job",
@@ -4541,8 +4567,8 @@
    ],
    "layer": "worker",
    "line": 168,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/test/mocks.py::mock_definitions": {
    "category": "tenant_job",
@@ -4552,8 +4578,8 @@
    ],
    "layer": "worker",
    "line": 50,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/test/mocks.py::remove": {
    "category": "tenant_job",
@@ -4563,8 +4589,8 @@
    ],
    "layer": "worker",
    "line": 135,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external HTTP/object-store delete, not DB",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/test/suite.py::_assertions": {
    "category": "tenant_job",
@@ -4574,8 +4600,8 @@
    ],
    "layer": "worker",
    "line": 84,
-   "note": "",
-   "status": "unmigrated"
+   "note": "local set add: not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/test/testgen.py::_write": {
    "category": "tenant_job",

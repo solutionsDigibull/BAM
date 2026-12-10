@@ -106,6 +106,7 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "identity/keycloak_erasure.py",
             "identity/repositories/tenant_admin.py",
             "identity/repositories/erasure.py",
+            "registry/sync.py",  # operator CLI that syncs the platform registry, not a request writer
         ),
     ),
     (
