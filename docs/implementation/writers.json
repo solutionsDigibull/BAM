@@ -6,8 +6,8 @@
   },
   "customer_command": {
    "exempt": 12,
-   "joined": 15,
-   "unmigrated": 61
+   "joined": 22,
+   "unmigrated": 57
   },
   "derived_publication": {
    "exempt": 8,
@@ -320,7 +320,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 155,
+   "line": 173,
    "note": "not a DB writer: 'delete' is the HTTP verb of the route; the write is connections/service.py::clear_value (separately inventoried)",
    "status": "exempt"
   },
@@ -331,9 +331,42 @@
     "add"
    ],
    "layer": "api",
-   "line": 210,
-   "note": "",
-   "status": "unmigrated"
+   "line": 212,
+   "note": "first-write insert of a connection row; savepoint 412 under the joined command; tests/api/test_connections_joined_postgres.py c03",
+   "status": "joined"
+  },
+  "server/api/sbam_api/connections/service.py::apply_clear_value": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 326,
+   "note": "no-commit apply path (PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
+   "status": "joined"
+  },
+  "server/api/sbam_api/connections/service.py::apply_set_value": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 246,
+   "note": "no-commit apply path (PRIVATE root); tests/api/test_connections_joined_postgres.py c01-c05",
+   "status": "joined"
+  },
+  "server/api/sbam_api/connections/service.py::apply_update_entry": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 372,
+   "note": "no-commit apply path (PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
+   "status": "joined"
   },
   "server/api/sbam_api/connections/service.py::clear_value": {
    "category": "customer_command",
@@ -342,9 +375,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 287,
-   "note": "",
-   "status": "unmigrated"
+   "line": 317,
+   "note": "DELETE .../connections/{name}/value via apply_clear_value + joined.clear_value_via_runtime (FDE, PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
+   "status": "joined"
   },
   "server/api/sbam_api/connections/service.py::record_test": {
    "category": "customer_command",
@@ -353,7 +386,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 369,
+   "line": 431,
    "note": "",
    "status": "unmigrated"
   },
@@ -364,9 +397,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 223,
-   "note": "",
-   "status": "unmigrated"
+   "line": 230,
+   "note": "PUT .../connections/{name}/value via apply_set_value + connections/joined.py::set_value_via_runtime (FDE, PRIVATE root; the command digest never includes the secret); tests/api/test_connections_joined_postgres.py c01-c05",
+   "status": "joined"
   },
   "server/api/sbam_api/connections/service.py::update_entry": {
    "category": "customer_command",
@@ -375,9 +408,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 311,
-   "note": "",
-   "status": "unmigrated"
+   "line": 356,
+   "note": "PUT .../connections/{name} via apply_update_entry + joined.update_entry_via_runtime (FDE, PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
+   "status": "joined"
   },
   "server/api/sbam_api/consumer_inbox/repository.py::consume": {
    "category": "primitive",

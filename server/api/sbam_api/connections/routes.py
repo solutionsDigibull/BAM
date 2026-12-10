@@ -44,6 +44,7 @@ from sbam_api.connections.keys import keyring_from_settings
 from sbam_api.connections.ssrf import ProbeResult, probe
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import ApiError, etag
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.ratelimit import SlidingWindow
 from sbam_api.core.request_session import private_scoped
 from sbam_api.db.session import app_sessions
@@ -66,6 +67,7 @@ def db(request: Request) -> Iterator[Session]:
 Db = Annotated[Session, Depends(db)]
 Name = Annotated[str, Path(pattern=NAME_PATTERN)]
 IfMatch = Annotated[str | None, Header()]
+IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 _lock = threading.Lock()
 
@@ -135,18 +137,34 @@ def set_connection_value(
     session: Db,
     response: Response,
     if_match: IfMatch = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> ConnectionValueResult:
     """Write-only: the answer has the status, the masked tail and which clean-ups ran."""
     keyring = _keyring(request)
-    result = service.set_value(
-        session,
-        user.context(project_id),
-        str(user.user_id),
-        name,
-        body.value,
-        keyring=keyring,
-        if_match=if_match,
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        result = service.set_value(
+            session,
+            user.context(project_id),
+            str(user.user_id),
+            name,
+            body.value,
+            keyring=keyring,
+            if_match=if_match,
+        )
+    else:
+        from sbam_api.connections import joined  # lazy: import cycle
+
+        result = joined.set_value_via_runtime(
+            runtime,
+            user,
+            project_id,
+            name,
+            body.value,
+            keyring=keyring,
+            if_match=if_match,
+            key=idempotency_key,
+        )
     _etag(response, result.connection)
     return result
 
@@ -158,11 +176,21 @@ def clear_connection_value(
     user: User,
     session: Db,
     response: Response,
+    request: Request,
     if_match: IfMatch = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> Connection:
-    entry = service.clear_value(
-        session, user.context(project_id), str(user.user_id), name, if_match=if_match
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        entry = service.clear_value(
+            session, user.context(project_id), str(user.user_id), name, if_match=if_match
+        )
+    else:
+        from sbam_api.connections import joined  # lazy: import cycle
+
+        entry = joined.clear_value_via_runtime(
+            runtime, user, project_id, name, if_match=if_match, key=idempotency_key
+        )
     _etag(response, entry)
     return entry
 
@@ -175,11 +203,21 @@ def update_connection(
     user: User,
     session: Db,
     response: Response,
+    request: Request,
     if_match: IfMatch = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> Connection:
-    entry = service.update_entry(
-        session, user.context(project_id), str(user.user_id), name, body, if_match=if_match
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        entry = service.update_entry(
+            session, user.context(project_id), str(user.user_id), name, body, if_match=if_match
+        )
+    else:
+        from sbam_api.connections import joined  # lazy: import cycle
+
+        entry = joined.update_entry_via_runtime(
+            runtime, user, project_id, name, body, if_match=if_match, key=idempotency_key
+        )
     _etag(response, entry)
     return entry
 
