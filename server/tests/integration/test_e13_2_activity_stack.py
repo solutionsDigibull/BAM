@@ -30,7 +30,7 @@ from sbam_api.db.migrate import config
 from sbam_api.db.repository import TenantContext
 from sbam_api.db.session import make_engine, make_sessionmaker
 from sbam_api.isatvon.models import MacroSkill, SubSkill
-from sbam_api.manifests.models import GateResultRow, SubSkillManifest, WorkflowManifestRow
+from sbam_api.manifests.models import GateResultRow, SubSkillManifest
 from sbam_api.manifests.repository import GateResultRepository
 from sbam_api.sandbox.models import SandboxRunRecord
 from sbam_api.sandbox.repository import SandboxRunRepository
@@ -207,21 +207,6 @@ def seed(
                 manifest=manifest,
                 sha256="sha256:" + "b" * 64,
                 runtime_digest=DIGEST,
-                created_by="SYSTEM",
-            )
-        )
-        # TEMPORARY, see #1497: 0090's `fk_code_attempts_manifest_scope` points `manifest_id` at
-        # `workflow_manifests`, while the code stores a `sub_skill_manifests` id there. A row of the
-        # same id satisfies the key; remove it when the model/migration points at the right table.
-        s.add(
-            WorkflowManifestRow(
-                id=manifest_id,
-                tenant_id=TENANT,
-                project_id=project_id,
-                workflow_id=workflow_id,
-                build_no=1,
-                manifest={},
-                sha256="sha256:" + "b" * 64,
                 created_by="SYSTEM",
             )
         )
