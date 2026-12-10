@@ -441,3 +441,19 @@ digibullserver1 (100.114.192.63, tail5c092b tailnet, ONLINE) runs the CubeSandbo
 console) + hosted BAM dev dev-layout stack. This is the environment for the real-stack/e2e/browser/CubeSandbox verification
 this archlinux box cannot do (no docker bridge/veth). Using it = remote infra -> OWNER AUTHORIZATION REQUIRED before running.
 Note: the deployed stack still uses transitional user_sessions (central-authority cutover not done remotely); E2E/bam-stack FAIL/deferred.
+
+### BATCH 3 + reconciliation (ed52aa53, tag batch3-token-budget) — gate 579/578/0
+- token_budget put_caps/raise_cap (ADMIN + FDE) joined. Patterns ratified: (a) insert-race loser -> joined savepoint -> 412
+  (nothing persists); (b) deliberate business refusal that MUST audit (raise-once) -> returned as a value -> commit -> 409
+  raised POST-commit (audit+journal persist). FDE route: require_fde_active, no project_id, no per-project lease.
+- INVENTORY RECONCILIATION: 66 non-DB-writer entries exempted (52 tenant_job + 3 finance + 8 derived false positives +
+  3 non-DB deletes) + registry/sync -> operator_tool. This is the real "376" discrepancy source.
+- State: migrated 30->35, exempt 15->82, applicable 393->328, outstanding 363->293.
+
+### Migration pipeline (scouted, tester batch4-candidates.md)
+- BATCH 4 (in progress): masters family, 8 ADMIN routes, one test module (put_list, put_setting, retire_entry, new_version,
+  create_entry[+project FOR SHARE], rules approve/reject/merge via one _append, dismiss).
+- BATCH 5: testgen edit/add/delete_case (FDE, one module).
+- Not-batchable (sagas/multi-commit/object-storage-before-commit/external-I/O-under-locks/epoch-fence): builds _decide,
+  masters samples/bulk/documents, schema_sql set_source, ingest retention (needs its own epoch-race batch), ingest/pipeline/
+  temporal/versioning/request_change/sow approve.
