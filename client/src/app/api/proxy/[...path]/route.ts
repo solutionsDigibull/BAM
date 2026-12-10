@@ -7,7 +7,13 @@ import type { NextRequest } from "next/server";
 
 import { auth } from "@/auth";
 
-import { APP_LEASE_HEADER, isAppLease } from "@/lib/app-lease";
+import {
+  APP_LEASE_HEADER,
+  APP_LEASE_SIG_HEADER,
+  APP_LEASE_TS_HEADER,
+  isAppLease,
+  signAppLease,
+} from "@/lib/app-lease";
 import { privateResponse } from "@/lib/auth-browser-policy";
 import { upstreamPath } from "@/lib/proxy-path";
 import { sameOrigin } from "@/lib/same-origin";
@@ -70,7 +76,15 @@ async function forward(
   }
   // AUTH-SEL-2 #1: the server-owned app lease comes ONLY from the encrypted session (never a browser header).
   const appLease = req.auth?.appLease;
-  if (isAppLease(appLease)) headers.set(APP_LEASE_HEADER, appLease);
+  if (isAppLease(appLease)) {
+    headers.set(APP_LEASE_HEADER, appLease);
+    const attestKey = process.env.BFF_ATTESTATION_KEY;
+    if (attestKey) {
+      const signed = await signAppLease(attestKey, appLease, req.method, `${path}`);
+      headers.set(APP_LEASE_TS_HEADER, signed.ts);
+      headers.set(APP_LEASE_SIG_HEADER, signed.sig);
+    }
+  }
 
   // DIG-5: the site the browser used, so the API can point uploads at this site's /files/ instead of a
   // localhost default. The edge proxy's value wins; in a container nextUrl is the bind address.
