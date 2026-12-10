@@ -3,7 +3,7 @@
 
 `bam_auth.apply_lease_mutation_v1` is the ONLY way the joined customer command changes a session lease and
 appends its immutable operation journal row. SECURITY DEFINER, owner `bam_auth_owner`, fixed search_path,
-PUBLIC revoked, EXECUTE to the COMMAND runtime group only. It re-derives the tenant from the caller's own
+PUBLIC revoked, EXECUTE to the joined-command runtime groups only (bam_rt_command and bam_rt_private; provisioning.py). It re-derives the tenant from the caller's own
 fixed LOGIN, locks admission (SHARE) then lease (UPDATE) in the approved order, and refuses (SBAUT) unless:
 the lease is exactly the one the caller loaded (id, admission, actor, client, generations, deployment,
 recovery generation, row_version, not deleted); the version advances by exactly one; activity and
