@@ -87,7 +87,12 @@ def test_e0_6_t02_pipeline_reaches_workflow_created_only_through_system() -> Non
         for r in MACHINES[MachineName.PROJECT_PIPELINE].transitions
         if r.to_state == "WORKFLOW_CREATED"
     ]
-    assert [(r.from_state, r.actor) for r in into_created] == [("SOW_APPROVED", Actor.SYSTEM)]
+    # A Workflow is created only by an approval (SYSTEM). The one other way in is the FDE reverting
+    # an open scope change: it creates nothing, it returns to the approved version's Workflow.
+    assert {(str(r.from_state), r.actor, r.event) for r in into_created} == {
+        ("SOW_APPROVED", Actor.SYSTEM, "workflow_created"),
+        ("SOW_REVIEW", Actor.FDE, "discard_scope_change"),
+    }
 
 
 # --- T03-T06: forbidden transitions ---------------------------------------------------------------
@@ -111,6 +116,30 @@ def test_e0_6_t04_approved_sow_is_locked() -> None:
 def test_e0_6_t04_scope_change_supersedes_the_previous_approved_sow() -> None:
     assert create("sow_version", "new_version", "FDE") == "IN_REVIEW"
     assert can_transition("sow_version", "APPROVED", "superseded", "SYSTEM") == "SUPERSEDED"
+
+
+def test_sow_revert_discards_the_open_draft_and_returns_to_the_workflow() -> None:
+    # the project goes back to WORKFLOW_CREATED, only by the FDE, never the system
+    assert can_transition("project_pipeline", "SOW_REVIEW", "discard_scope_change", "FDE") == (
+        "WORKFLOW_CREATED"
+    )
+    assert (
+        code_of("project_pipeline", "SOW_REVIEW", "discard_scope_change", "SYSTEM")
+        == InvalidTransitionCode.FORBIDDEN_ACTOR
+    )
+    # no other stage has a way back
+    for state in ("IDLE", "INGESTING", "SOW_GENERATING", "SOW_APPROVED", "WORKFLOW_CREATED"):
+        assert (
+            code_of("project_pipeline", state, "discard_scope_change", "FDE")
+            == InvalidTransitionCode.NOT_ALLOWED
+        )
+    # an open draft is superseded; an approved or already superseded version cannot be discarded
+    for state in ("GENERATED", "IN_REVIEW"):
+        assert can_transition("sow_version", state, "discard", "FDE") == "SUPERSEDED"
+    for state in ("APPROVED", "SUPERSEDED", "GENERATION_FAILED"):
+        assert (
+            code_of("sow_version", state, "discard", "FDE") == InvalidTransitionCode.NOT_ALLOWED
+        )
 
 
 def test_e0_6_t05_rejected_document_cannot_be_parsed() -> None:

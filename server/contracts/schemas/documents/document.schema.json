@@ -238,6 +238,7 @@
         "SOW_GENERATING",
         "EXPORT_TIMEOUT",
         "NO_APPROVED_SOW",
+        "NO_OPEN_DRAFT",
         "NOT_IN_REVIEW",
         "PIPELINE_RUNNING",
         "PIPELINE_NOT_WAITING",
