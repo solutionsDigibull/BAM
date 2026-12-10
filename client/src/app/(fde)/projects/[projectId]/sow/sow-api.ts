@@ -179,10 +179,9 @@ export const revertWarning = (approved: number, draft: number): string =>
   `The project returns to approved v${approved} and its Workflow and Sub-Skills, exactly as they were.`;
 
 const REVERT_MESSAGES: Record<string, string> = {
-  NO_OPEN_DRAFT: "There is no open draft: the approved version is already the current one.",
   NO_APPROVED_SOW: "Nothing is approved yet, so there is nothing to go back to.",
   SOW_GENERATING: "A SOW generation is still running. Wait for it to finish, then revert.",
-  NOT_IN_REVIEW: "The SOW is not open for review, so it cannot be reverted.",
+  NOT_IN_REVIEW: "There is no open draft to revert: the SOW is not open for review.",
 };
 export const revertErrorMessage = (error: unknown) =>
   messageOf(error, REVERT_MESSAGES, "Could not revert.");

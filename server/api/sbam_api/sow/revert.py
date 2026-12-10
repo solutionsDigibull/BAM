@@ -3,7 +3,7 @@
 The way back from `POST P/sow/new-version`. Under the `sows` row lock, in one transaction:
 
 * an APPROVED version must exist (409 NO_APPROVED_SOW) and a draft must be open: the current
-  version is not the approved one (409 NO_OPEN_DRAFT, nothing to revert);
+  version is not the approved one (409 NOT_IN_REVIEW, as on the impact endpoint: nothing to revert);
 * the project must be in SOW review (409 NOT_IN_REVIEW otherwise) and no SOW generation may be
   running, neither the project state nor a `SowRegenerate` run (409 SOW_GENERATING): a run that
   finishes after the revert would write a new draft onto a project that has moved on;
@@ -46,7 +46,7 @@ SOW_REVERTED = "SOW_REVERTED"  # audit action
 def no_open_draft() -> ApiError:
     return ApiError(
         409,
-        ErrorCode.NO_OPEN_DRAFT,
+        ErrorCode.NOT_IN_REVIEW,
         "No draft to revert",
         "The approved version is already the current one.",
     )

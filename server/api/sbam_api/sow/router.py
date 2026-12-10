@@ -11,7 +11,7 @@
 * `POST P/sow/new-version {reason}`: 201 the scope-change draft (copy of the approved version,
   IN_REVIEW) with the new `ETag`; 409 NO_APPROVED_SOW / DRAFT_EXISTS; see `new_version.py` (E7.2).
 * `POST P/sow/revert {reason?}`: 200 the approved version, the open draft dropped (SUPERSEDED)
-  and the project back at its Workflow, with the new `ETag`; 409 NO_APPROVED_SOW / NO_OPEN_DRAFT /
+  and the project back at its Workflow, with the new `ETag`; 409 NO_APPROVED_SOW /
   NOT_IN_REVIEW / SOW_GENERATING; see `revert.py`.
 * `GET P/sow/versions/{v}/impact`: which Macro / Sub-Skills approving draft v invalidates; 409
   NO_APPROVED_SOW, or NOT_IN_REVIEW when v is not a draft derived from the approved version.

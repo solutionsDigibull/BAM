@@ -16,6 +16,7 @@ from sbam_api.audit.models import AuditLog
 from sbam_api.core.ids import uuid7
 from sbam_api.isatvon.models import SubSkill
 from sbam_api.temporal.models import TemporalRun
+from sbam_contracts.api import API_BASE
 from sbam_contracts.sow_api import SOW_REGENERATE
 from sqlalchemy import select
 from test_auth import TENANT_A, TENANT_B, problem
@@ -117,7 +118,7 @@ def test_sow_revert_t05_without_an_approved_version_it_is_409(h: Harness) -> Non
 
 def test_sow_revert_t06_with_no_open_draft_it_is_409_and_changes_nothing(h: Harness) -> None:
     h.approved_v1()
-    problem(h.revert(), 409, "NO_OPEN_DRAFT")
+    problem(h.revert(), 409, "NOT_IN_REVIEW")
     assert h.project_state() == "WORKFLOW_CREATED"
     assert h.states() == {1: "APPROVED"}
 
@@ -126,7 +127,7 @@ def test_sow_revert_t07_a_second_revert_is_409(h: Harness) -> None:
     h.approved_v1()
     h.new_version()
     assert h.revert().status_code == 200
-    problem(h.revert(), 409, "NO_OPEN_DRAFT")
+    problem(h.revert(), 409, "NOT_IN_REVIEW")
 
 
 def test_sow_revert_t08_a_running_generation_refuses(h: Harness) -> None:
@@ -188,6 +189,6 @@ def test_sow_revert_t13_another_tenant_gets_404(h: Harness) -> None:
 def test_sow_revert_t14_it_needs_a_signed_in_fde(h: Harness) -> None:
     h.approved_v1()
     h.new_version()
-    res = h.call("POST", f"/projects/{h.project}/sow/revert", None, json={})
+    res = h.client.post(f"{API_BASE}/projects/{h.project}/sow/revert", json={})  # no token at all
     assert res.status_code == 401
     assert h.project_state() == "SOW_REVIEW"
