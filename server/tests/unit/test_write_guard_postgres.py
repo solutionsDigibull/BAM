@@ -148,10 +148,23 @@ def make_cmd_dsn(root_db: str, login: str) -> str:
     return make_url(root_db).set(username=login).render_as_string(hide_password=False)
 
 
-def authority(clock: Clock, **kw: object) -> WriteAuthority:
+def authority(
+    clock: Clock,
+    *,
+    project_id: uuid.UUID | None = None,
+    exclusive: frozenset[str] = frozenset(),
+) -> WriteAuthority:
     return WriteAuthority(
-        A, UA, frozenset({"sbam-admin"}), SID, ISSUER, subject=str(UA), clock=clock, **kw
-    )  # type: ignore[arg-type]
+        A,
+        UA,
+        frozenset({"sbam-admin"}),
+        SID,
+        ISSUER,
+        subject=str(UA),
+        clock=clock,
+        project_id=project_id,
+        exclusive=exclusive,
+    )
 
 
 def _wait_blocked(thread: threading.Thread) -> None:

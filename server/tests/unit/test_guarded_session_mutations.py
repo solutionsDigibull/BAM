@@ -7,7 +7,6 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.exc import DBAPIError
 from sbam_api.db.auth_write_sql import SQLSTATE
 from sbam_api.identity.repositories.session import GuardedSessionReader
 from sbam_api.identity.repositories.session_mutations import (
@@ -24,6 +23,7 @@ from sbam_api.identity.session_transactions import (
     Request,
     SessionSnapshot,
 )
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 NOW = datetime(2026, 12, 4, tzinfo=UTC)

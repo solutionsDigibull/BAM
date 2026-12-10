@@ -16,8 +16,8 @@ from typing import Any, cast
 
 import psycopg
 import pytest
-from fastapi import FastAPI
 from alembic import command
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg import sql
 from sbam_api.core.auth import Auth, TokenVerifier
@@ -47,7 +47,8 @@ from sbam_contracts.api import API_BASE
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
-from test_auth import AUDIENCE, ISSUER, TENANT_A as TENANT_A, TENANT_B, FakeJwks, Realm
+from test_auth import AUDIENCE, ISSUER, TENANT_B, FakeJwks, Realm
+from test_auth import TENANT_A as TENANT_A
 from test_core_app import ALL_OK, make_settings
 from test_identity import Audit
 
