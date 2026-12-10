@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     # closed, no legacy fallback); needs fixed-LOGIN routing and the recovery lease file.
     joined_commands: Literal["off", "required"] = "off"
     recovery_lease_path: Path | None = None
+    # BFF attestation key (shared with the BFF only). Set: an app lease counts only with a fresh BFF HMAC.
+    bff_attestation_key: SecretStr | None = None
     # Workspace selection (one account, several tenants). The context key signs the server-issued
     # workspace context; unset = the feature is off and only the single-tenant claim path exists.
     workspace_context_key: SecretStr | None = None

@@ -199,7 +199,11 @@ def create_app(
     app.state.joined_commands = None
     from sbam_api.core.joined_mode import AppLeaseMiddleware
 
-    app.add_middleware(AppLeaseMiddleware)
+    _attest = settings.bff_attestation_key
+    app.add_middleware(
+        AppLeaseMiddleware,
+        attestation_key=_attest.get_secret_value().encode() if _attest is not None else None,
+    )
     app.state.joined_mode = settings.joined_commands
     if settings.joined_commands == "required":
         from sbam_api.identity.joined_runtime import build_required_runtime

@@ -36,3 +36,13 @@ describe("app lease bootstrap", () => {
     expect(APP_LEASE_HEADER).toBe("x-bam-app-lease");
   });
 });
+
+import { signAppLease } from "./app-lease";
+
+describe("BFF attestation signature", () => {
+  it("matches the API HMAC (cross-checked vector)", async () => {
+    const out = await signAppLease("kkkk", "L", "post", "/api/v1/x", 100);
+    expect(out.ts).toBe("100");
+    expect(out.sig).toBe("831822367d01f2603d8f99604ada1896c86f4737f2f1424ce868af1c5bd9c0ce");
+  });
+});
