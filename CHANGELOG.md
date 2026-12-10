@@ -4,6 +4,37 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Engineering metadata
+- Mandatory, removable engineering metadata layer. `docs/engineering/manifest.json` (schema `manifest.schema.json`) inventories the
+  decision, handoff, ledger, ownership, changelog, plan and agent-rule records; `scripts/ci/engineering_metadata.py` checks it
+  (`make metadata-check`, also run by `make standards`, pre-commit and the CI lint job), and a PR that changes `server/`, `compose/` or
+  `client/src/` must change this file or carry the skip marker (`docs/engineering/README.md`). `make metadata-verify-removable` proves the
+  removable records can be stripped (`strip --apply`) without touching the product. Rules: `docs/engineering/README.md`.
+
+### Database
+- Postgres connection budget: explicit `max_connections=320` / `superuser_reserved_connections=5` (compose.yaml and the deploy overlay),
+  per-role `CONNECTION LIMIT`s in `compose/postgres/roles.sh`, explicit Keycloak (`KC_DB_POOL_MAX_SIZE`) and Temporal (`SQL_MAX_CONNS`)
+  pool ceilings. `docs/runbooks/postgres-connection-budget.md` has the arithmetic; `make pg-budget`
+  (`scripts/ci/pg_connection_budget.py`) re-derives it from compose and the code defaults. Not yet wired into `make check` or CI.
+  Needs a Postgres restart to apply; arithmetic only, not measured on a live server.
+
+### API
+- Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject
+  (`builds/router.py`), the repo-answer pending-question read, the SOW approval relay/redelivery reads and the storage readiness probe now
+  run in worker threads; the request-scoped sessions of the Temporal-calling routes are closed in a thread too (`core/offload.py`).
+  The staging proxy keeps one HTTP client per app (closed at shutdown, no cookie jar) instead of one per request.
+  `tests/api/test_p1_4_*.py` stub the blocking step with a 0.3 s sleep and require `/health/live` to answer within 0.15 s.
+  Verified on SQLite fakes only; not yet run against PostgreSQL or the pg security gate.
+
+### Workspace
+- One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
+  `.workspace/` inside the checkout (recovery store, evidence, protected state, lifecycle-managed scratch); no permanent
+  BAM directory may exist outside it.
+- `docs/WORKSPACE-GOVERNANCE.md` rewritten; `AGENTS.md` "Workspace boundary"; `scripts/ops/workspace.sh` (audit / new-tmp / reap)
+  with a daily systemd timer; `.claude/hooks/guard-workspace.mjs` blocks `git clean -x`, out-of-root worktrees and second clones;
+  `make workspace-audit` / `workspace-reap`. `scripts/ci/pg_security_gate.sh` now writes evidence to `.workspace/evidence/pg-gate/`.
+  The audit also flags unbounded ACTIVE agent automations that mention BAM.
+
 ### Tooling
 - Adopted the `modern-web-guidance` agent skill for `client/` work (#1121), **pin-only**.
   - Source: `GoogleChrome/modern-web-guidance` @ `2b4aa13a72dd47cd135b06ce5abfccd92e19b24f`
