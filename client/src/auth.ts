@@ -5,12 +5,15 @@
 import NextAuth, { customFetch } from "next-auth";
 import Keycloak from "next-auth/providers/keycloak";
 
+import { admit } from "@/lib/admit";
+import { assertSecureWhenDeployed, secureCookies } from "@/lib/cookie-policy";
 import { fetchAppLease } from "@/lib/app-lease";
 import { landing, type Portal } from "@/lib/landing";
 import { loginUrl } from "@/lib/login-routing";
 import { PORTAL_SCOPE } from "@/lib/oidc-scope";
 import { isAdmin, isFde, parseRoles, type Role } from "@/lib/roles";
 import { pastMaxLifespan, SSO_IDLE_SECONDS } from "@/lib/session-lifetime";
+import { cookieName } from "@/lib/tenant-workspace";
 import { needsRefresh, refreshShared, type KeycloakTokens } from "@/lib/token-refresh";
 
 export type { Portal };
@@ -62,7 +65,30 @@ async function withAppLease<T extends object>(token: T): Promise<T> {
   return appLease ? { ...token, appLease } : token;
 }
 
+// S6c: Auth.js alone would keep a cookie "live" (and keep renewing it) after the CENTRAL session was revoked
+// (logout-all, epoch bump, admission revoked). Every session read asks the authority (cached a few seconds);
+// "revoked" drops the Auth.js session exactly like a failed refresh. An unreachable API is not a revoke.
+async function withAdmit<T extends object>(token: T): Promise<T> {
+  const t = token as { accessToken?: unknown; appLease?: unknown; error?: unknown };
+  if (t.error || typeof t.accessToken !== "string") return token;
+  let context: string | undefined;
+  try {
+    const { cookies } = await import("next/headers");
+    const jar = await cookies();
+    context = (jar.get(cookieName(true)) ?? jar.get(cookieName(false)))?.value;
+  } catch {
+    context = undefined; // outside a request scope
+  }
+  const result = await admit({ accessToken: t.accessToken, appLease: t.appLease, context }, API_URL);
+  return result === "revoked"
+    ? { ...token, accessToken: undefined, refreshToken: undefined, error: "RefreshFailed" }
+    : token;
+}
+
+assertSecureWhenDeployed(process.env);
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  useSecureCookies: secureCookies(process.env.AUTH_URL), // explicit: session, csrf and callback cookies
   providers: (["admin", "fde"] as const).map((portal) =>
     Keycloak({
       id: providerId(portal),
@@ -128,7 +154,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           error: "RefreshFailed",
         };
       }
-      if (!needsRefresh(token as KeycloakTokens, now)) return withAppLease(token);
+      if (!needsRefresh(token as KeycloakTokens, now)) return withAdmit(await withAppLease(token));
       const portal = (token.portal as Portal | undefined) ?? "fde";
       const next = await refreshShared(
         token as KeycloakTokens,
@@ -137,7 +163,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         (body) => fetch(tokenEndpoint(), { method: "POST", body }),
       );
       // Roles can change in Keycloak; they take effect at the next refresh (<= 300 s).
-      return next.error ? next : withAppLease({ ...next, roles: rolesOf(next.accessToken) });
+      return next.error
+        ? next
+        : withAdmit(await withAppLease({ ...next, roles: rolesOf(next.accessToken) }));
     },
     session({ session, token }) {
       return {

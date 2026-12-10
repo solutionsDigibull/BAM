@@ -12,7 +12,9 @@ import {
 import { buildCsp, newNonce } from "@/lib/csp";
 import { landing } from "@/lib/landing";
 import { isAdmin, isFde, isUuid } from "@/lib/roles";
-import { getSession } from "@/lib/session";
+import { admit } from "@/lib/admit";
+import { getSession, sessionToken } from "@/lib/session";
+import { needsRefresh, type KeycloakTokens } from "@/lib/token-refresh";
 import { loginUrl } from "@/lib/login-routing";
 import { contextHint, cookieName } from "@/lib/tenant-workspace";
 
@@ -73,6 +75,8 @@ async function route(req: NextRequest, nonce: string, csp: string) {
   if (!(portal === "admin" ? isAdmin : isFde)(session.roles)) {
     return forbiddenResponse(portal, nonce);
   }
+  const refused = await serverAdmit(req);
+  if (refused) return refused;
   // /projects/<projectId>/workflows/<workflowId>/...: ids are checked before any data fetch.
   const [, root, projectId, , workflowId] = pathname.split("/");
   if (
@@ -85,6 +89,47 @@ async function route(req: NextRequest, nonce: string, csp: string) {
     });
   }
   return passThrough(req, nonce, csp);
+}
+
+/**
+ * #3/#4: the shell renders only after the CENTRAL AUTHORITY admits this session (sbam-api re-admits on every
+ * request); the local cookie alone is a token carrier, never proof. A stale access token is refreshed first
+ * (a route handler can write the cookie; this guard cannot). 401 = session over: end it server-side (cookie +
+ * authority + Keycloak SSO) before login. An unreachable API fails closed with a fixed 503, never the shell.
+ */
+async function serverAdmit(req: NextRequest): Promise<NextResponse | null> {
+  if (!(process.env.KEYCLOAK_ISSUER && process.env.AUTH_SECRET)) return null; // no Keycloak: dev cookie only
+  const token = await sessionToken();
+  const accessToken = token?.accessToken;
+  if (typeof accessToken !== "string") return null; // the dev cookie path has no token to admit
+  const now = Math.floor(Date.now() / 1000);
+  if (needsRefresh(token as unknown as KeycloakTokens, now)) {
+    if (req.nextUrl.searchParams.get("_r") === "1") return endSessionRedirect(req); // refresh did not help
+    const back = new URL(req.nextUrl.pathname + req.nextUrl.search, req.url);
+    back.searchParams.set("_r", "1");
+    const refresh = new URL("/api/session/refresh", req.url);
+    refresh.searchParams.set("to", back.pathname + back.search);
+    return NextResponse.redirect(refresh);
+  }
+  const secure = (process.env.AUTH_URL ?? "").startsWith("https://");
+  const result = await admit(
+    {
+      accessToken,
+      appLease: token?.appLease,
+      context: req.cookies.get(cookieName(secure))?.value,
+    },
+    process.env.SBAM_API_URL ?? "http://localhost:8000",
+  );
+  if (result === "ok") return null;
+  if (result === "revoked") return endSessionRedirect(req);
+  return new NextResponse("Service temporarily unavailable.", {
+    status: 503,
+    headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "5" },
+  });
+}
+
+function endSessionRedirect(req: NextRequest): NextResponse {
+  return NextResponse.redirect(new URL("/api/session/end", req.url));
 }
 
 /**

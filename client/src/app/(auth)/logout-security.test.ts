@@ -32,6 +32,18 @@ describe("logout local clearance", () => {
     expect(mocks.clear).toHaveBeenCalledWith({ redirect: false });
     expect(mocks.revoke).toHaveBeenCalledWith(undefined, expect.any(String));
   });
+  it("without an id token Keycloak's SSO session is STILL ended (client_id form), never left alive", async () => {
+    vi.stubEnv("KEYCLOAK_ISSUER", "https://idp.example/realms/bullm");
+    vi.stubEnv("AUTH_URL", "https://app.example");
+    mocks.hint.mockResolvedValue({ portal: "admin", accessToken: "access" });
+    await expect(signOut()).rejects.toThrow("REDIRECT https://idp.example/");
+    const target = new URL(mocks.redirect.mock.calls[0]![0]);
+    expect(target.searchParams.get("client_id")).toBe("sbam-admin");
+    expect(target.searchParams.get("id_token_hint")).toBeNull();
+    expect(target.searchParams.get("post_logout_redirect_uri")).toBe(
+      "https://app.example/login-admin",
+    );
+  });
   it("clears Auth.js even if session decoding fails, without reporting success", async () => {
     mocks.hint.mockRejectedValue(new Error("synthetic decode failure"));
     await expect(signOut()).rejects.toThrow("synthetic decode failure");
