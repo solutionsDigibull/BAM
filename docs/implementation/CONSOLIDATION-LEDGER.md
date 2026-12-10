@@ -457,3 +457,29 @@ Note: the deployed stack still uses transitional user_sessions (central-authorit
 - Not-batchable (sagas/multi-commit/object-storage-before-commit/external-I/O-under-locks/epoch-fence): builds _decide,
   masters samples/bulk/documents, schema_sql set_source, ingest retention (needs its own epoch-race batch), ingest/pipeline/
   temporal/versioning/request_change/sow approve.
+
+### BATCH 4 masters (e5c405a6, tag batch4-masters) — gate 589/588/0
+9 ADMIN routes (put_list/put_setting/create_entry/new_version/retire_entry/rules approve/reject/merge/dismiss).
+Reusable helpers: conflict_scope (direct rollback / joined savepoint -> 409), operation_correlation (contextmanager binds the
+op id as audit correlation, exception-safe). Migrated 35->47, outstanding 293->284, exempt 84.
+
+### JOB authority boundary contract (tester, consolidation-scratch/job-authority-contract.md)
+No standalone design doc; specced across the finance plans (phased C0/R0->R1->...->R8/R9). Buildable on the EXISTING central
+authority for a tenant-local run-bound command (authority = tenant/project ACTIVE + run live, not a human family), needs:
+JOB variant of assert_credential_v1; job_run_capture_v1(workflow_id,run_id) with definer-held tenant/project/run FOR SHARE;
+a job-operation journal (tenant,run,activity) + migration; run-lease fields on temporal_runs; JOB EXECUTE grants + journal RLS;
+run_job wrapper / purpose-generalized run_joined; run-aware interceptor; boundary probe. ALSO existing cancel/suspend/archive
+writers must take the same locks FOR UPDATE in order. ~103 writers (67 tenant_job + 36 derived-worker) unblocked.
+
+### OWNER ESCALATIONS (genuine decisions; the mechanical pipeline continues without them)
+1. PRIVATE_ACTOR Option A grants PRIVATE group EXECUTE on bam_auth routines -> REVERSES the documented auth-command-boundary.md
+   rule "READ/JOB/PRIVATE get none". Closes a real gap (private writes commit after mid-request logout-all today). Need approval
+   for the boundary reversal (or pick Option B: no boundary change, non-atomic COMMAND-side fence).
+2. JOB authority boundary needs (a) the UNDEFINED revocation policy for long Temporal runs (what stops an in-flight run; fail-now
+   vs finish-then-refuse; partial cleanup; max lease lifetime; audit actor) and (b) the same boundary reversal (JOB bam_auth EXECUTE).
+3. Remote verification: authorize using digibullserver1 (tailnet, online) to run the env-blocked real-stack/e2e/browser/CubeSandbox.
+
+### Remaining migration pipeline (no approval needed)
+BATCH 5 testgen (FDE), BATCH 6 D1-D5 documents/sow/versioning (FDE; D4 start_new_version has a lock-upgrade deadlock hazard ->
+FOR NO KEY UPDATE). deadlock->503 contract (in spec) unblocks isatvon edits. After b6 the easy-writer supply is ~exhausted; the
+rest need apply_ splits / are sagas / need the PRIVATE/JOB/finance/derived boundaries.
