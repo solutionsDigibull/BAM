@@ -4,6 +4,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Developer experience
+- `make map` (`scripts/dev/map.py`): a one-screen map of every `server/api` and `server/workers`
+  module, read straight from its `__init__.py`'s own docstring — one command instead of grepping or
+  re-exploring the tree each session. `--stale` flags a module whose docstring still says "stub(s)";
+  a name/text filter narrows to one area (`make map ARGS=ingest`). Running `--stale` found 6 worker
+  modules (`build`, `certify`, `ingest`, `isatvon`, `knowledge`, `sow`) whose docstrings still claimed
+  "stubs until they land" despite being fully built (2,100-14,100 lines each) — fixed alongside the
+  tool, since leaving a known-false claim in place after writing the tool to find it would defeat the
+  point.
+
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
   overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
