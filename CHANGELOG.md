@@ -11,11 +11,18 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `client/src/` must change this file or carry the skip marker (`docs/engineering/README.md`). `make metadata-verify-removable` proves the
   removable records can be stripped (`strip --apply`) without touching the product. Rules: `docs/engineering/README.md`.
 
+### Authentication and authorization
+- JOB run authority foundation (migration `0106_job_run_authority`): `job_run_grants` and `job_operations` tables, the reviewed
+  `bam_auth` job routines (`db/auth_job_sql.py`, `install_job_authority`) and their ORM models. Foundation only: the run runtime, the
+  activity interceptor and the revocation writers are not written yet, and the Postgres security gate does not exercise these routines
+  yet (no PG tests for them). Design: `docs/security/job-authority.md`.
+
 ### Database
+- Regression test locking the financial exposure classification (private authority, zero generic exposure) in the policy catalog.
 - Postgres connection budget: explicit `max_connections=320` / `superuser_reserved_connections=5` (compose.yaml and the deploy overlay),
   per-role `CONNECTION LIMIT`s in `compose/postgres/roles.sh`, explicit Keycloak (`KC_DB_POOL_MAX_SIZE`) and Temporal (`SQL_MAX_CONNS`)
   pool ceilings. `docs/runbooks/postgres-connection-budget.md` has the arithmetic; `make pg-budget`
-  (`scripts/ci/pg_connection_budget.py`) re-derives it from compose and the code defaults. Not yet wired into `make check` or CI.
+  (`scripts/ci/pg_connection_budget.py`) re-derives it from compose and the code defaults; it runs in `make check` and CI.
   Needs a Postgres restart to apply; arithmetic only, not measured on a live server.
 
 ### API
