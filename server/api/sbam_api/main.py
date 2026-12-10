@@ -7,6 +7,7 @@ discovered and mounted under /api/v1.
 import importlib
 import pkgutil
 from collections.abc import AsyncIterator, Mapping
+import logging
 from contextlib import asynccontextmanager
 from types import ModuleType
 
@@ -124,6 +125,10 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
             "session_enforcement=off is refused when db_routing=on, joined_commands=required or the "
             "environment is deployed: revocation, epoch and operator-grant enforcement must be on"
         )
+    if settings.db_routing == "on" and settings.workspace_context_key is None:
+        logging.getLogger(__name__).error(  # tenancy comes only from the BAM-signed workspace context
+            "routing is ON but workspace_context_key is unset: no request can resolve a tenant (all denied)"
+        )
     central = (
         CentralSessionGate(lambda: app_sessions(app.state), str(settings.keycloak_issuer))
         if enforcing
@@ -160,6 +165,7 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
             Jwks(jwks_url(settings)),
             api_clients(settings),
             require_azp=settings.keycloak_require_azp or deployed_env(settings.sbam_env),
+            trust_tenant_claim=settings.db_routing != "on",
         ),
         audit=audit,
         directory=SqlUserDirectory(lambda: app_sessions(app.state), audit),
