@@ -39,9 +39,10 @@ test("e15_1_t04 start processing runs the pipeline; no Workflow before SOW appro
     const start = fde.getByRole("button", { name: "Start ingestion" });
     await expect(start).toBeEnabled();
     const [startRequest] = await Promise.all([
-      fde.waitForRequest((request) =>
-        request.method() === "POST" &&
-        new URL(request.url()).pathname.endsWith(`/projects/${project}/pipeline/start`),
+      fde.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname.endsWith(`/projects/${project}/pipeline/start`),
       ),
       start.click(),
     ]);
