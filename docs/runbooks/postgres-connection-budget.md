@@ -36,7 +36,7 @@ Per process (legacy engine, `DB_ROUTING=off`, the default, nothing in compose ch
 | API (one uvicorn process, two sockets) | `api_engine` | 10 + 20 = 30 | `core/settings.py` `database_pool_size`, `database_max_overflow`; `compose.yaml` `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW` |
 | API | readiness engine | 1 + 0 = 1 | `core/health.py` `_probe_pool` (spread into `make_engine`); the checker reads it from there |
 | API | build-idle gauge | 1 + 0 = 1 | `core/build_metrics.py` |
-| each of 6 workers | mirror engine | 5 + 10 = 15 (SQLAlchemy default) | `workers/mirror.py`; no worker pool setting yet |
+| each of 6 workers | mirror engine | 5 + 10 = 15 (SQLAlchemy default, still unreduced) | `workers/settings.py` `database_pool_size`, `database_max_overflow`; `compose.yaml` `*worker-env` anchor `DATABASE_POOL_SIZE`/`DATABASE_MAX_OVERFLOW`, read from the worker-only `WORKER_DATABASE_POOL_SIZE`/`WORKER_DATABASE_MAX_OVERFLOW` (never the API's `DATABASE_POOL_SIZE`) |
 
 Fixed allowances (the `Budget inputs` table below):
 

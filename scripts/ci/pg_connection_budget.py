@@ -271,6 +271,12 @@ def load_inputs(repo: Path) -> Inputs:
             problems.append(
                 f"{name}: replicas/scale set; the table assumes one process per service"
             )
+    for name in workers:
+        if re.search(r"\bDATABASE_(POOL_SIZE|MAX_OVERFLOW)\b", blocks[name]):
+            problems.append(
+                f"{name}: sets its own DATABASE_POOL_SIZE/DATABASE_MAX_OVERFLOW; "
+                "the budget models one pool for all workers (the *worker-env anchor)"
+            )
 
     sql_default = (
         table["sqlalchemy_default_pool"],
@@ -355,7 +361,10 @@ def _env_value(block: str, key: str) -> int | None:
 
 
 def _env_default(block: str, key: str) -> int | None:
-    match = re.search(rf"^\s+{key}:\s*\$\{{{key}:-(\d+)\}}", block, re.M)
+    """Default N of `KEY: ${ANY_VAR:-N}`; the variable may be named differently from the key
+    (workers read `DATABASE_POOL_SIZE` from `WORKER_DATABASE_POOL_SIZE`, so the API's setting in
+    compose/.env cannot size them)."""
+    match = re.search(rf"^\s+{key}:\s*\$\{{[A-Za-z0-9_]+:-(\d+)\}}", block, re.M)
     return int(match.group(1)) if match else None
 
 
