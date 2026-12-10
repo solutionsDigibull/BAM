@@ -242,18 +242,43 @@ def document_content(
 
 @router.delete("/projects/{project_id}/documents/{document_id}", status_code=204)
 def delete_document(
-    project_id: Project, document_id: UUID, request: Request, user: User, session: Db
+    project_id: Project,
+    document_id: UUID,
+    request: Request,
+    user: User,
+    session: Db,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> Response:
-    retention.delete_document(session, user, project_id, document_id, _usage(request))
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        retention.delete_document(session, user, project_id, document_id, _usage(request))
+        return Response(status_code=204)
+    from sbam_api.ingest import joined  # lazy: import cycle
+
+    joined.delete_document_via_runtime(
+        runtime, user, project_id, document_id, _usage(request), idempotency_key
+    )
     return Response(status_code=204)
 
 
 @router.post("/projects/{project_id}/documents/{document_id}/restore", response_model=DocumentOut)
 async def restore_document(
-    project_id: Project, document_id: UUID, request: Request, user: User
+    project_id: Project,
+    document_id: UUID,
+    request: Request,
+    user: User,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> DocumentOut:
     sessions = app_sessions(request.app.state)
-    restored = await asyncio.to_thread(_restore, sessions, user, project_id, document_id)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        restored = await asyncio.to_thread(_restore, sessions, user, project_id, document_id)
+    else:
+        from sbam_api.ingest import joined  # lazy: import cycle
+
+        restored = await asyncio.to_thread(
+            joined.restore_document_via_runtime, runtime, user, project_id, document_id, idempotency_key
+        )
     # The file is scanned and parsed again. Handing it to Temporal is best effort, like an upload:
     # if Temporal is down the version waits and the restore stands.
     settings: Settings = request.app.state.settings
