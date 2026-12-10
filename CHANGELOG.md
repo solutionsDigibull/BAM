@@ -4,6 +4,14 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Workers
+- Dead-code cleanup in `server/workers/sbam_workers/`: no behavior change. Removed `BundleInvalid`
+  (`knowledge/okf.py`), an exception class never raised or caught anywhere; `configure()`/`_storage`
+  in `ingest/derived_sweep.py`, a test-injection seam the one test exercising that module never calls
+  (it overrides the Temporal activity directly instead); and an unused `log = logging.getLogger(...)`
+  module logger (with its now-unused `import logging`) in `ingest/ocr.py`, `ingest/masters_scan.py`,
+  `ingest/master_documents.py` and `ingest/attachments.py`.
+
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
   overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
