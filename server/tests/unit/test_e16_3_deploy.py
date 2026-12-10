@@ -1107,6 +1107,12 @@ def test_e16_3_postgres_tls_is_read_from_a_root_prepared_copy(
         < postgres["entrypoint"].index("/sbam/prepare-tls.sh")
         < postgres["entrypoint"].index("docker-entrypoint.sh")
     )
+    # uid/gid 70 is the postgres user of the ALPINE image (Debian's is 999). The real
+    # guarantee is prepare-tls.sh, which chowns by NAME as root; the mount's ids are belt
+    # and braces and must not outlive an image change.
+    assert (
+        "-alpine" in postgres["image"]
+    ), "the tmpfs uid/gid 70 is only right for the alpine postgres image"
     assert any(
         "/run/postgres-tls" in str(t) and "uid=70" in str(t) and "mode=0700" in str(t)
         for t in postgres["tmpfs"]
