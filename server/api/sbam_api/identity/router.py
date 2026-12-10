@@ -47,6 +47,22 @@ def db(request: Request) -> Iterator[Session]:
 Db = Annotated[Session, Depends(db)]
 
 
+def db_if_tenant(
+    request: Request, user: Annotated[CurrentUser, Depends(authenticated)]
+) -> Iterator[Session | None]:
+    """A session only when the account has a selected tenant. An account with several workspaces and
+    none selected has no tenant: `/me` answers from the verified token alone (under fixed-LOGIN routing a
+    tenant-less request must not open a tenant principal, which would fail closed as a 503)."""
+    if user.tenant_id is None:
+        yield None
+        return
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+OptionalDb = Annotated[Session | None, Depends(db_if_tenant)]
+
+
 def _auth(request: Request) -> Auth:
     auth: Auth = request.app.state.auth
     return auth
@@ -284,13 +300,15 @@ def _session_info(request: Request) -> SessionInfo:
 
 
 @router.get("/me")
-def me(user: Annotated[CurrentUser, Depends(authenticated)], session: Db) -> Me:
+def me(user: Annotated[CurrentUser, Depends(authenticated)], session: OptionalDb) -> Me:
+    # No selected tenant (picker pending, or a platform operator): the token's identity only. The
+    # client then asks GET /workspaces (own memberships) and POST /workspaces/select.
     row = (
         repository.user_by_sub(session, user.keycloak_sub, user.tenant_id)
-        if user.tenant_id
+        if session is not None and user.tenant_id
         else None
     )
-    tenant = session.get(Tenant, user.tenant_id) if user.tenant_id else None
+    tenant = session.get(Tenant, user.tenant_id) if session is not None and user.tenant_id else None
     return Me(
         user=UserProfile.model_validate(row, from_attributes=True) if row else None,
         tenant=_out(tenant) if tenant else None,
