@@ -80,6 +80,20 @@ class PlatformOperator(_PlatformClient):
         return sessionmaker(bind=self._engine, expire_on_commit=False)
 
 
+class PlatformInvitations(_PlatformClient):
+    """The invitation-accept LOGIN: EXECUTE on `accept_invitation_v1` only (no tenant principal)."""
+
+    def accept(self, token_hash: str, now: datetime) -> dict[str, Any] | None:
+        """The accepted invitation (id, tenant, roles) or None for every other case."""
+        rows = self._call(
+            "SELECT * FROM bam_platform.accept_invitation_v1(:h, CAST(:n AS timestamptz))",
+            {"h": token_hash, "n": now},
+        )
+        if not rows:
+            return None
+        return {"id": rows[0][0], "tenant_id": rows[0][1], "roles": list(rows[0][2] or [])}
+
+
 class PlatformWorkspaces(_PlatformClient):
     """The workspace-resolution LOGIN: EXECUTE on `workspaces_for_subject_v1` only."""
 

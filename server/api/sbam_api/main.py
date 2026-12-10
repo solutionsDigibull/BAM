@@ -7,6 +7,7 @@ discovered and mounted under /api/v1.
 import importlib
 import pkgutil
 from collections.abc import AsyncIterator, Mapping
+import logging
 from contextlib import asynccontextmanager
 from types import ModuleType
 
@@ -128,6 +129,16 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         operator = PlatformOperator.from_config(settings.operator_config)
         app.state.platform_clients = [*getattr(app.state, "platform_clients", []), operator]
         operator_sessions = operator.sessions
+    if settings.invitation_accept_config is not None:
+        from sbam_api.db.platform_access import PlatformInvitations
+
+        invitations = PlatformInvitations.from_config(settings.invitation_accept_config)
+        app.state.platform_clients = [*getattr(app.state, "platform_clients", []), invitations]
+        app.state.platform_invitations = invitations
+    if enforcing and settings.db_routing == "on" and operator_sessions is None:
+        logging.getLogger(__name__).error(  # loud at boot: operator (super-admin) sessions cannot be admitted
+            "routing is ON but operator_config is unset: super-admin requests will fail closed"
+        )
     central = (
         CentralSessionGate(
             lambda: app_sessions(app.state), str(settings.keycloak_issuer), operator_sessions
