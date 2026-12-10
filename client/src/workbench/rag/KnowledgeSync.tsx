@@ -74,8 +74,10 @@ export function SyncFooter() {
   return (
     <Foot title="Admin masters remain unchanged" line={!s.runId ? 'No knowledge version yet' : graph === 'done' ? 'Knowledge built · graph ready' : undefined}>
       {ragPipeline.canStart() && (
-        <GateButton icon="tb-refresh" {...tips('2.5', 'Start')} reason={reason} onClick={() => { ragPipeline.start(); goScreen('2.1') }}>{label}</GateButton>
+        <GateButton icon="tb-refresh" variant={s.runId ? 'secondary' : 'primary'} {...tips('2.5', 'Start')} reason={reason} onClick={() => { ragPipeline.start(); goScreen('2.1') }}>{label}</GateButton>
       )}
+      {/* Approve: the synced masters are fine, open Index (no new build). Needs a knowledge version to look at. */}
+      <GateButton icon="tb-check" reason={s.runId ? undefined : 'Start a knowledge build first'} onClick={() => goScreen('2.1')}>Approve</GateButton>
     </Foot>
   )
 }
