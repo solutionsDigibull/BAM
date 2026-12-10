@@ -17,6 +17,7 @@ from sbam_api.db.base import utcnow
 from sbam_api.db.migrate import config
 from sbam_api.db.repository import TenantContext
 from sbam_api.db.session import make_engine, make_sessionmaker
+from sbam_api.identity.models import Tenant
 from sbam_api.knowledge.models import KnowledgeVersion
 from sbam_api.projects.models import Project
 from sbam_api.sow.approve import RELAY_MIN_AGE, approve_version, redeliver_pending
@@ -81,15 +82,20 @@ def sessions(monkeypatch_module: pytest.MonkeyPatch) -> Iterator[sessionmaker[Se
         admin.dispose()
 
 
-def a_sow(sessions: sessionmaker[Session]) -> tuple[uuid.UUID, str]:
+def a_sow(sessions: sessionmaker[Session], tenant: uuid.UUID = TENANT) -> tuple[uuid.UUID, str]:
+    """A project in SOW_REVIEW with its first SOW version; `tenant` gets its `tenants` row on the
+    first call, because projects reference it (0084)."""
     with sessions() as s:
-        project = Project(tenant_id=TENANT, name=f"T10-{uuid.uuid4().hex[:6]}", status="ACTIVE")
+        if s.get(Tenant, tenant) is None:
+            s.add(Tenant(id=tenant, name=f"a-sow-{tenant}"))
+            s.flush()
+        project = Project(tenant_id=tenant, name=f"T10-{uuid.uuid4().hex[:6]}", status="ACTIVE")
         project.state = "SOW_REVIEW"
         s.add(project)
         s.flush()
         kv = KnowledgeVersion(
             id=uuid7(),
-            tenant_id=TENANT,
+            tenant_id=tenant,
             project_id=project.id,
             version=1,
             run_id=uuid7(),
@@ -99,7 +105,7 @@ def a_sow(sessions: sessionmaker[Session]) -> tuple[uuid.UUID, str]:
         )
         s.add(kv)
         s.flush()
-        ctx = TenantContext(TENANT, project.id)
+        ctx = TenantContext(tenant, project.id)
         row = record_generation(
             s, ctx, Generation(uuid7(), kv.id, DOC, None), correlation_id="c-t10"
         )
