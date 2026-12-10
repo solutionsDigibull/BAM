@@ -4,12 +4,28 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Deploy
+- Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
+  overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
+  (`SBAM_SECRETS_GID`, default 10100) and every service that mounts secrets gets that group through `group_add`; `scripts/check-secrets.sh`
+  and compose-lint rule R8 enforce it. The Postgres container is the exception that a real isolated deployment exposed: the image drops to
+  uid 70 with gosu, which resets supplementary groups, so `compose/postgres/prepare-tls.sh` (as root) copies the TLS key and cert to a
+  postgres-owned tmpfs before the drop. `gen-tls.sh` now writes the TLS files as `root:<secrets group> 0440`. Existing VMs must `chgrp`/`chmod`
+  their secret files once: `docs/runbooks/deploy.md`. Not verified here: a full release (only postgres, db-roles and api-migrate ran).
+
 ### Tests
 - `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
   PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
-  tests failed in setup. Test-only change: `a_sow` creates its tenant, the sandbox-run fixtures build real lineage, and the claim race
-  runs four at a time because the `sbam` role is capped at 5 connections. The temporary `workflow_manifests` row that stood in for the
-  schema defect in #1497 is removed again (see Database).
+  tests failed in setup. Test-only change: `a_sow` creates its tenant and the sandbox-run fixtures build real lineage. The temporary
+  `workflow_manifests` row that stood in for the schema defect in #1497 is removed again (see Database).
+- #1499's two follow-ups from #1494/#1498: the race in `test_e13_2_sandbox_runs_db.py` now connects as the runtime role
+  `sbam_app` (`CONNECTION LIMIT` 140) with all 16 claimers at once, instead of the owner role `sbam` (capped at 5, four at a
+  time) — a `runtime_sessions` fixture asserts the role and its table privilege before the race runs, so it fails loudly
+  instead of quietly passing as the wrong role. The remaining missing-tenant fixture defect (`fk_projects_tenant_id_tenants`)
+  is fixed in `test_code_attempts_db.py` and `test_code_bundles_db.py` (new `lineage_seed.py`/`tenant_seed.py` helpers, shared
+  with the sandbox-runs fixtures); `test_e14_1_certify_db.py` and `test_e13_6_e14_1_cubesandbox.py` needed no change, since
+  both already build their lineage through `certify_seed.py`'s `_approved_sow`/`seed_build`, already fixed. `compose-smoke`'s
+  `make test-int` step is the CI job that runs this whole `@pytest.mark.integration` suite (none of these files are excluded).
 
 ### Engineering metadata
 - Mandatory, removable engineering metadata layer. `docs/engineering/manifest.json` (schema `manifest.schema.json`) inventories the
@@ -40,6 +56,17 @@ Notable repo-level changes that are not tied to a release. Newest first.
   pool ceilings. `docs/runbooks/postgres-connection-budget.md` has the arithmetic; `make pg-budget`
   (`scripts/ci/pg_connection_budget.py`) re-derives it from compose and the code defaults; it runs in `make check` and CI.
   Needs a Postgres restart to apply; arithmetic only, not measured on a live server.
+- `make pg-budget` modelled the API readiness engine as SQLAlchemy's 5 + 10 although `core/health.py` builds it 1 + 0 through `_probe_pool`
+  (the checker only searched the `make_engine(...)` call text). It now follows the `**helper(...)` the call spreads and exits 2 instead of
+  guessing when a pool argument is unresolvable or not an integer literal. Scenario A 242 -> 228, B 268 -> 254, C 208 -> 194; the running
+  pools did not change. `max_connections` (320) and the role limits are left as they are (Temporal's peak is unmeasured). Runbook arithmetic updated.
+- Each of the 6 workers now has its own `WORKER_DATABASE_POOL_SIZE`/`WORKER_DATABASE_MAX_OVERFLOW` (compose `*worker-env`
+  anchor, default 5 + 10, unchanged for now), separate from the API's `DATABASE_POOL_SIZE`/`DATABASE_MAX_OVERFLOW`. Before
+  this the worker block set no pool keys at all, so `make pg-budget` fell back to `workers/settings.py`'s defaults, which
+  described the mirror engine (`workers/mirror.py`) but not the real one sized per the compose anchor; the checker now
+  reads the anchor and flags a service that sets its own override (the budget models one pool for all 6 workers). Sizing
+  the pool down (survey: ~4 + 2, workers run up to `ACTIVITY_THREADS=16` concurrent activities) is a follow-up once
+  measured; not done here. `docs/runbooks/postgres-connection-budget.md` updated.
 
 ### API
 - Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject
