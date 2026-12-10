@@ -17,12 +17,12 @@ Notable repo-level changes that are not tied to a release. Newest first.
   activity interceptor and the revocation writers are not written yet, and the Postgres security gate does not exercise these routines
   yet (no PG tests for them). Design: `docs/security/job-authority.md`.
 - Not enforced by default: a plain migrate leaves `sbam_app` with full DML on the authority tables (migration 0068), so the central
-  authority is not a security boundary until `revoke_legacy_runtime` has run. Pre-activation check: `docs/runbooks/deploy.md`.
+  authority is not a security boundary until `revoke_legacy_runtime` has run. Routing-ready preconditions (all manual today): `docs/runbooks/deploy.md`.
 
 ### Database
 - Regression test locking the financial exposure classification (private authority, zero generic exposure) in the policy catalog.
 - Postgres connection budget: explicit `max_connections=320` / `superuser_reserved_connections=5` (compose.yaml and the deploy overlay),
-  per-role `CONNECTION LIMIT`s in `compose/postgres/roles.sh`, explicit Keycloak (`KC_DB_POOL_MAX_SIZE`) and Temporal (`SQL_MAX_CONNS`)
+  per-role `CONNECTION LIMIT`s in `compose/postgres/roles.sh` (not for `temporal`: its pool use exceeded a cap of 45 in CI, so it stays uncapped until measured), explicit Keycloak (`KC_DB_POOL_MAX_SIZE`) and Temporal (`SQL_MAX_CONNS`)
   pool ceilings. `docs/runbooks/postgres-connection-budget.md` has the arithmetic; `make pg-budget`
   (`scripts/ci/pg_connection_budget.py`) re-derives it from compose and the code defaults; it runs in `make check` and CI.
   Needs a Postgres restart to apply; arithmetic only, not measured on a live server.

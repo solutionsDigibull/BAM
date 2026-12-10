@@ -105,6 +105,25 @@ def test_role_limit_below_demand_fails(tmp_path: Path) -> None:
     assert "sbam_app demand" in result.stdout
 
 
+def test_temporal_role_is_left_uncapped_until_measured(tmp_path: Path) -> None:
+    """A cap of 45 broke CI ("too many connections for role temporal"); re-adding one must fail."""
+    root = tree(tmp_path)
+    assert (
+        "temporal="
+        not in (root / "compose/postgres/roles.sh")
+        .read_text()
+        .split("ROLE_CONNECTION_LIMITS=")[1]
+        .split("\n")[0]
+    )
+    ok = run(root)
+    assert ok.returncode == 0, ok.stdout
+    assert "Uncapped on purpose: temporal" in ok.stdout
+    edit(root / "compose/postgres/roles.sh", "sbam=5 ", "sbam=5 temporal=45 ")
+    capped = run(root)
+    assert capped.returncode == 1
+    assert "role temporal: has a limit of 45" in capped.stdout
+
+
 def test_deploy_overlay_without_the_flags_fails(tmp_path: Path) -> None:
     root = tree(tmp_path)
     edit(root / "compose/compose.deploy.yaml", "      - max_connections=320\n", "")

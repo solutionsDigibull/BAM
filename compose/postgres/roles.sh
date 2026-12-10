@@ -10,7 +10,10 @@ set -eu
 # slots another one needs, so a runaway worker pool cannot starve Temporal or Keycloak. The sum, the
 # server's max_connections and the pool defaults are checked by `make pg-budget`
 # (docs/runbooks/postgres-connection-budget.md). Space-separated role=limit; applies to roles that exist.
-ROLE_CONNECTION_LIMITS="sbam_app=140 sbam=5 temporal=45 keycloak=25 langfuse=40"
+# temporal is deliberately NOT capped here: a cap of 45 (2 stores x 20 + 1) was exceeded by the real stack under load
+# (CI, 2026-12-10: "too many connections for role temporal"), because every Temporal service opens its own pool per
+# store. Its true ceiling is unmeasured; cap it only after measuring pg_stat_activity on a running stack.
+ROLE_CONNECTION_LIMITS="sbam_app=140 sbam=5 keycloak=25 langfuse=40"
 
 export PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-}}" # deploy: with-secrets.sh loads POSTGRES_PASSWORD from its file
 

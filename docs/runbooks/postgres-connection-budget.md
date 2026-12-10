@@ -16,7 +16,7 @@ on a running Postgres (see "Needs measurement").
 | `compose/compose.yaml` postgres `command` | `max_connections` | 320 |
 | `compose/compose.yaml` postgres `command` | `superuser_reserved_connections` | 5 |
 | `compose/compose.deploy.yaml` postgres `command` (replaces the base command, so it repeats both) | same two | 320 / 5 |
-| `compose/postgres/roles.sh` `ROLE_CONNECTION_LIMITS` | `ALTER ROLE .. CONNECTION LIMIT` | `sbam_app=140 sbam=5 temporal=45 keycloak=25 langfuse=40` |
+| `compose/postgres/roles.sh` `ROLE_CONNECTION_LIMITS` | `ALTER ROLE .. CONNECTION LIMIT` | `sbam_app=140 sbam=5 keycloak=25 langfuse=40` (temporal is deliberately uncapped, see below) |
 | `compose/compose.yaml` keycloak | `KC_DB_POOL_MAX_SIZE` | 20 |
 | `compose/compose.yaml` temporal | `SQL_MAX_CONNS` (per store) | 20 |
 
@@ -42,7 +42,7 @@ Fixed allowances (the `Budget inputs` table below):
 
 | Consumer | Connections | Basis |
 | --- | --- | --- |
-| Temporal | 2 stores x 20 + 1 schema job = 41 | `SQL_MAX_CONNS` per store (`temporal` and `temporal_visibility`); 28 + 4 were seen idle on 2026-12-04 |
+| Temporal | at least 2 stores x 20 + 1 schema job = 41 (a floor) | `SQL_MAX_CONNS` per store; 28 + 4 were seen idle on 2026-12-04. **Not a ceiling:** each Temporal service opens its own pool per store, and a role cap of 45 was exceeded in CI on 2026-12-10 (`too many connections for role "temporal"`). The `temporal` role is therefore uncapped until its real peak is measured with `pg_stat_activity` on a running stack. |
 | Keycloak | 20 | `KC_DB_POOL_MAX_SIZE`; the version default is 100, which is why it is now explicit |
 | Langfuse (web + worker) | 40 | quota from the hosting-lab sizing (not measured here); enforced by the role limit, not derived from its Prisma pool |
 | `sbam` owner role (migrations, seed) | 5 | one-shots |

@@ -117,8 +117,9 @@ class JobOperation(TenantOwned, Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "grant_id", "activity_id"),
         CheckConstraint("outcome IN ('allow','deny')", name="outcome_valid"),
-        # Portable length check so the ORM metadata also builds on SQLite (the API test fixtures). The hex-only
-        # regex `~ '^[0-9a-f]{64}$'` is enforced by migration 0106 and by `bam_auth.job_run_capture_v1` on Postgres.
+        # Portable length check so the ORM metadata also builds on SQLite (the API test fixtures).
+        # The hex-only regex `~ '^[0-9a-f]{64}$'` is enforced by migration 0106 and by
+        # `bam_auth.job_run_capture_v1` on Postgres.
         CheckConstraint("length(fingerprint) = 64", name="fingerprint_sha256"),
     )
 

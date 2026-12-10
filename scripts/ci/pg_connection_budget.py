@@ -213,6 +213,12 @@ def parse_postgres_flags(compose_dir: Path) -> tuple[int, int, list[str]]:
     return base[0], base[1], problems
 
 
+# Roles that must NOT carry a CONNECTION LIMIT because their real ceiling is unmeasured. Temporal: every service opens
+# its own pool per store; a cap of 45 (the modelled 2 x 20 + 1) was exceeded in CI on 2026-12-10. Cap it only after
+# measuring pg_stat_activity on a running stack.
+UNCAPPED_ROLES = frozenset({"temporal"})
+
+
 def parse_role_limits(path: Path) -> dict[str, int]:
     match = re.search(r'^ROLE_CONNECTION_LIMITS="([^"]*)"', _read(path), re.M)
     if not match:
@@ -453,6 +459,12 @@ def evaluate(i: Inputs) -> tuple[list[str], list[str]]:
     }
     for role, need in role_need.items():
         limit = i.role_limits.get(role)
+        if role in UNCAPPED_ROLES:
+            if limit is not None:
+                fails.append(
+                    f"role {role}: has a limit of {limit}, but its ceiling is unmeasured (see UNCAPPED_ROLES)"
+                )
+            continue
         if limit is None:
             fails.append(f"roles.sh: no connection limit for {role}")
         elif limit < need:
@@ -468,6 +480,10 @@ def evaluate(i: Inputs) -> tuple[list[str], list[str]]:
         )
     out.append(
         "Tenant LOGIN roles (routing) have no per-role limit; bounded by the per-process budgets above."
+    )
+    out.append(
+        f"Uncapped on purpose: {', '.join(sorted(UNCAPPED_ROLES))} (modelled demand is a floor, not a ceiling; "
+        "the real stack was seen above it)."
     )
     return out, fails
 
