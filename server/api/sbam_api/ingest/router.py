@@ -339,9 +339,18 @@ async def retry_document(
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
     sessions = app_sessions(request.app.state)
-    result = await asyncio.to_thread(
-        _retry, sessions, user, project_id, document_id, _usage(request), idempotency_key
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        result = await asyncio.to_thread(
+            _retry, sessions, user, project_id, document_id, _usage(request), idempotency_key
+        )
+    else:
+        from sbam_api.ingest import joined  # lazy: import cycle
+
+        result = await asyncio.to_thread(
+            joined.retry_document_via_runtime,
+            runtime, user, project_id, document_id, _usage(request), idempotency_key,
+        )  # fmt: skip
     ctx = user.context(project_id)
     correlation = correlation_id_var.get() or str(uuid7())
     settings: Settings = request.app.state.settings
@@ -362,7 +371,12 @@ async def retry_document(
         run = None
     if run is None:
         if not result.replayed:  # nothing started: the document goes back to failed
-            await asyncio.to_thread(_undo, sessions, user, project_id, result.version_ids)
+            if runtime is None:
+                await asyncio.to_thread(_undo, sessions, user, project_id, result.version_ids)
+            else:
+                await asyncio.to_thread(
+                    joined.undo_retry_via_runtime, runtime, user, project_id, result.version_ids
+                )
         raise OrchestratorUnavailable()
     return RunAccepted(run=run)
 
