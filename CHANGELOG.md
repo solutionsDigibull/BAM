@@ -4,6 +4,20 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### CI
+- Shared self-hosted CI service (ADR 0055): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
+  filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
+  read-only golden image. Seven stable jobs (`lint`, `secret-scan`, `hadolint`, `dependency-audit`, `bandit`,
+  `contract-drift`, `temporal-replay`) now name a runner profile (`sbam-ci-xs`/`sbam-ci-s`) in `runs-on`, and run
+  self-hosted only when the repository variable `CI_SELF_HOSTED` is `true` and the run is not from a fork;
+  otherwise `ubuntu-latest` exactly as before. `CI_SELF_HOSTED` stays unset, so merging this changes no routing.
+  Fork/untrusted boundary: `docs/ci-fork-security-review.md` (two layers the owner must still confirm from
+  GitHub's org settings before activation: `L1` fork-workflow approval, `L7` an org-scoped runner group).
+  HostCap (ADR 0056) is the host-wide capacity governor (`ops/capacity/hostcap.py`): one dynamic pool, leases,
+  floors, shadow-first adoption, so the CI VMs and other host workloads never oversubscribe memory together.
+  Everything else (`unit`, `api`, `compose-smoke`, `rbac-idor`, `types`, image jobs, release, deploy, playwright,
+  sandbox-runner) stays hosted, unchanged.
+
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
   overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
