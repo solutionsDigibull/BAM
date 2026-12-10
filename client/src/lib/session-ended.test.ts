@@ -26,9 +26,8 @@ describe("polling after the session ended (#796)", () => {
     expect(poll(query({ statusCode: 401 }))).toBe(false);
     expect(poll(query({ statusCode: 401 }))).toBe(false);
     expect(assign).toHaveBeenCalledTimes(1);
-    expect(assign).toHaveBeenCalledWith(
-      "/login?callbackUrl=%2Fprojects%2Fp1%2Fdocuments%3Ftab%3D2",
-    );
+    // the SERVER ends the session first (cookie + authority + Keycloak SSO), then lands on login
+    expect(assign).toHaveBeenCalledWith("/api/session/end");
     expect(sessionHasEnded()).toBe(true);
   });
 
@@ -45,10 +44,10 @@ describe("polling after the session ended (#796)", () => {
     expect(poll(query(null))).toBe(false);
   });
 
-  it("the admin portal goes to its own login", () => {
+  it("the admin portal also ends the session server-side before login", () => {
     at("/admin/projects");
     endSession();
-    expect(assign).toHaveBeenCalledWith("/login?workspace=admin&callbackUrl=%2Fadmin%2Fprojects");
+    expect(assign).toHaveBeenCalledWith("/api/session/end");
   });
 
   it("on a login page nothing happens, so there is no redirect loop", () => {

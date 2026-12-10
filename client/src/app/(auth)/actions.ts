@@ -3,14 +3,13 @@
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
-import { providerId, signIn, signOut as authSignOut, type Portal } from "@/auth";
-import { revokeApiSession } from "@/lib/api-logout";
-import { cookieName } from "@/lib/tenant-workspace";
+import { providerId, signIn, type Portal } from "@/auth";
+import { terminateSession } from "@/lib/end-session";
 import { landing, safeCallback } from "@/lib/landing";
 import { loginUrl } from "@/lib/login-routing";
 import { MAX_LOGIN_HINT, loginHint } from "@/lib/login-hint";
 import { isAdmin, parseRoles } from "@/lib/roles";
-import { DEV_ROLES_COOKIE, devAuthEnabled, keycloakEnabled, logoutHint } from "@/lib/session";
+import { DEV_ROLES_COOKIE, devAuthEnabled, keycloakEnabled } from "@/lib/session";
 
 export async function devSignIn(formData: FormData) {
   if (!devAuthEnabled()) notFound();
@@ -77,39 +76,7 @@ export async function switchPortal(formData: FormData) {
 
 /** End this session and, with `everywhere`, every other session of the account (M6). */
 async function endSession(everywhere: boolean): Promise<never> {
-  const jar = await cookies();
-  jar.delete(DEV_ROLES_COOKIE);
-  // The workspace context is bound to this session; drop it with the session (both cookie names).
-  jar.delete(cookieName(true));
-  jar.delete(cookieName(false));
-  if (keycloakEnabled()) {
-    let hint: Awaited<ReturnType<typeof logoutHint>> = {};
-    try {
-      hint = await logoutHint();
-    } finally {
-      // Clear even if decoding fails or the IdP token is missing.
-      await authSignOut({ redirect: false });
-    }
-    const { portal = "fde", idToken, accessToken } = hint;
-    // Revoke a usable access token even if the logout hint/id token is missing.
-    const apiUrl = process.env.SBAM_API_URL ?? "http://localhost:8000";
-    await (everywhere
-      ? revokeApiSession(accessToken, apiUrl, undefined, true)
-      : revokeApiSession(accessToken, apiUrl));
-    if (idToken) {
-      // RP-initiated logout: clear the Auth.js session, then end the Keycloak SSO session too, so
-      // the next "Sign in" asks for credentials again. Keycloak returns to this portal's login.
-      const url = new URL(`${process.env.KEYCLOAK_ISSUER}/protocol/openid-connect/logout`);
-      url.searchParams.set("id_token_hint", idToken);
-      const site = process.env.AUTH_URL ?? "http://localhost:3000";
-      url.searchParams.set(
-        "post_logout_redirect_uri",
-        `${site.replace(/\/$/, "")}/login-${portal}`,
-      );
-      redirect(url.toString());
-    }
-  }
-  redirect(loginUrl());
+  redirect(await terminateSession(everywhere));
 }
 
 export async function signOut() {
