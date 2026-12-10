@@ -10,12 +10,14 @@ import pytest
 from sbam_api.db.boundary_probe import legacy_runtime_can_write, probe_command_boundary
 from sbam_api.identity.production_boundary import _LEGACY_ROLE, _NO_WRITE, _ROUTINES
 from sbam_api.tenancy import activate_routing
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from .test_central_identity_security_pg import _stack_up as _stack_up  # owned PG, not the compose stack
-from .test_guarded_session_mutations_pg import _base_database as _base_database  # noqa: F401
-from .test_guarded_session_mutations_pg import database as _guarded_database
+from .test_central_identity_security_pg import (
+    _stack_up as _stack_up,  # owned PG, not the compose stack
+)
+from .test_guarded_session_mutations_pg import _base_database as _base_database
+from .test_guarded_session_mutations_pg import database as _guarded_database  # noqa: F401
 
 pytestmark = pytest.mark.integration
 
@@ -27,7 +29,7 @@ _DEFAULT_LEGACY_GRANT = (
 
 
 @pytest.fixture(scope="module")
-def owner_engine(_guarded_database: tuple[Engine, Engine, Any]) -> Iterator[Engine]:
+def owner_engine(_guarded_database: tuple[Engine, Engine, Any]) -> Iterator[Engine]:  # noqa: F811
     owner, _probe, _tables = _guarded_database
     yield owner
 
@@ -47,7 +49,9 @@ def test_legacy_runtime_role_with_table_grants_is_detected(owner_engine: Engine)
             _role(connection)
             for statement in _DEFAULT_LEGACY_GRANT.split("; "):
                 connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
-            assert legacy_runtime_can_write(Session(bind=connection), _LEGACY_ROLE, _NO_WRITE) is True
+            assert (
+                legacy_runtime_can_write(Session(bind=connection), _LEGACY_ROLE, _NO_WRITE) is True
+            )
         finally:
             trans.rollback()
 
@@ -61,11 +65,15 @@ def test_after_revoke_the_legacy_runtime_role_cannot_write_the_authority_tables(
             _role(connection)
             for statement in _DEFAULT_LEGACY_GRANT.split("; "):
                 connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
-            assert legacy_runtime_can_write(Session(bind=connection), _LEGACY_ROLE, _NO_WRITE) is True
+            assert (
+                legacy_runtime_can_write(Session(bind=connection), _LEGACY_ROLE, _NO_WRITE) is True
+            )
             from sbam_api.tenancy.provisioning import revoke_legacy_runtime
 
             revoke_legacy_runtime(connection, _LEGACY_ROLE)
-            assert legacy_runtime_can_write(Session(bind=connection), _LEGACY_ROLE, _NO_WRITE) is False
+            assert (
+                legacy_runtime_can_write(Session(bind=connection), _LEGACY_ROLE, _NO_WRITE) is False
+            )
         finally:
             trans.rollback()
 
@@ -148,8 +156,8 @@ def test_column_level_insert_grant_is_flagged_by_the_command_principal_probe(
 
 
 class _SavepointEngine:
-    """Stands in for the owner engine: `begin()` yields THE SAME connection inside a savepoint that is
-    rolled back, so main()'s revoke sees this test's grants and nothing it does survives."""
+    """Stands in for the owner engine: `begin()` yields THE SAME connection inside a savepoint that
+    is rolled back, so main()'s revoke sees this test's grants and nothing it does survives."""
 
     def __init__(self, connection: Any) -> None:
         self._connection = connection
@@ -179,10 +187,11 @@ def test_activation_cli_revokes_and_proves_on_the_owner_database(
                 connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
             # Run main() on THIS connection (rolled back below); the DSN only needs to be present.
             monkeypatch.setenv("SBAM_OWNER_DSN", "postgresql://unused")
-            monkeypatch.setattr(activate_routing, "create_engine", lambda _dsn: _SavepointEngine(connection))
+            monkeypatch.setattr(
+                activate_routing, "make_engine", lambda _dsn: _SavepointEngine(connection)
+            )
             assert activate_routing.main() == 0
             out = capsys.readouterr().out
             assert "no write access to the authority tables" in out
         finally:
             trans.rollback()
-

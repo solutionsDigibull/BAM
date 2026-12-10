@@ -357,11 +357,15 @@ JOINED_PURPOSES = (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE)
 
 
 def upgrade_lease_routine(connection: Connection) -> None:
-    """Maintenance (owner connection): bring an installed `apply_lease_mutation_v1` to the reviewed body.
-    CREATE OR REPLACE preserves owner, SECURITY DEFINER ACL and grants; refuses unless already installed."""
+    """Maintenance (owner connection): bring an installed `apply_lease_mutation_v1` to the
+    reviewed body. CREATE OR REPLACE preserves owner, SECURITY DEFINER ACL and grants; refuses
+    unless already installed."""
     from sbam_api.db.auth_lease_sql import LEASE_REPLACE_SQL, LEASE_SIGNATURE, lease_body_current
 
-    if connection.exec_driver_sql("SELECT to_regprocedure(%s)", (LEASE_SIGNATURE,)).scalar() is None:
+    if (
+        connection.exec_driver_sql("SELECT to_regprocedure(%s)", (LEASE_SIGNATURE,)).scalar()
+        is None
+    ):
         raise ValueError("the lease routine is not installed; run install_joined_command_interface")
     connection.exec_driver_sql(LEASE_REPLACE_SQL, execution_options={"no_parameters": True})
     if not lease_body_current(connection):
@@ -426,8 +430,9 @@ def install_job_authority(connection: Connection) -> None:
 
     for statement in job_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
-    # The 0068 default privileges give the legacy runtime role DML on every new table, including these two;
-    # "no principal has DML on them" must hold from install, not only after `revoke_legacy_runtime`.
+    # The 0068 default privileges give the legacy runtime role DML on every new table, including
+    # these two; "no principal has DML on them" must hold from install, not only after
+    # `revoke_legacy_runtime`.
     if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='sbam_app'").first():
         connection.exec_driver_sql(
             "REVOKE ALL ON sbam.job_run_grants, sbam.job_operations FROM sbam_app"
@@ -437,11 +442,12 @@ def install_job_authority(connection: Connection) -> None:
         if not connection.exec_driver_sql(
             "SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)
         ).first():
-            # NOT silent: a group created later must be granted by `grant_job_authority`, and a provisioning
-            # order that forgets it leaves this purpose without EXECUTE (fail-closed but broken)
+            # NOT silent: a group created later must be granted by `grant_job_authority`, and a
+            # provisioning order that forgets it leaves this purpose without EXECUTE (fail-closed
+            # but broken)
             logging.getLogger(__name__).warning(
-                "install_job_authority: runtime group %s does not exist yet; run grant_job_authority(%s) "
-                "after creating it",
+                "install_job_authority: runtime group %s does not exist yet; run "
+                "grant_job_authority(%s) after creating it",
                 group,
                 purpose.name,
             )

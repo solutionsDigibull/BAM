@@ -35,7 +35,9 @@ from sbam_api.identity.session_transactions import CustomerContext, RecoveryPerm
 from sbam_api.tenancy.credential_receipt import current_receipt
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 
-_LEGACY_ROLE = "sbam_app"  # 0068 runtime role; activation (`revoke_legacy_runtime`) strips its table access
+_LEGACY_ROLE = (
+    "sbam_app"  # 0068 runtime role; activation (`revoke_legacy_runtime`) strips its table access
+)
 
 _REFUSED = "customer execution boundary unavailable"
 _NO_WRITE = (
@@ -123,7 +125,9 @@ class FileLeaseRecoveryFence:
 
     def __call__(self, context: CustomerContext, clock: Any) -> RecoveryPermit:
         try:
-            fd = os.open(self._path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)  # one open: no stat/read TOCTOU
+            fd = os.open(
+                self._path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )  # one open: no stat/read TOCTOU
             try:
                 info = os.fstat(fd)
                 if (

@@ -20,16 +20,18 @@ from sbam_api.db.auth_lease_sql import (
 from sbam_api.tenancy.provisioning import upgrade_lease_routine
 from sqlalchemy import Connection, Engine, text
 
-from .test_central_identity_security_pg import _stack_up as _stack_up  # owned PG, not the compose stack
-from .test_guarded_session_mutations_pg import _base_database as _base_database  # noqa: F401
-from .test_guarded_session_mutations_pg import database as _guarded_database  # tables + lease routine
+from .test_central_identity_security_pg import (
+    _stack_up as _stack_up,  # owned PG, not the compose stack
+)
+from .test_guarded_session_mutations_pg import _base_database as _base_database
+from .test_guarded_session_mutations_pg import database as _guarded_database  # noqa: F401
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture(scope="module")
 def owner_engine(
-    _guarded_database: tuple[Engine, Engine, Any],
+    _guarded_database: tuple[Engine, Engine, Any],  # noqa: F811
 ) -> Iterator[Engine]:
     owner, _probe, _tables = _guarded_database
     yield owner
@@ -37,12 +39,15 @@ def owner_engine(
 
 def _strip(statement: str) -> str:
     return "\n".join(
-        line for line in statement.split("\n") if not line.startswith(("ALTER FUNCTION", "REVOKE ALL"))
+        line
+        for line in statement.split("\n")
+        if not line.startswith(("ALTER FUNCTION", "REVOKE ALL"))
     )
 
 
 def _create_reviewed(connection: Connection, *, full: bool = False) -> None:
-    """`full=True` keeps ALTER OWNER and REVOKE (needs the owner role; used where ownership is compared)."""
+    """`full=True` keeps ALTER OWNER and REVOKE (needs the owner role; used where ownership is
+    compared)."""
     connection.execute(text(f"DROP FUNCTION IF EXISTS {LEASE_SIGNATURE}"))
     for statement in lease_ddl():
         body = statement if full else _strip(statement)
@@ -50,8 +55,9 @@ def _create_reviewed(connection: Connection, *, full: bool = False) -> None:
 
 
 def _ensure_owner_role(connection: Connection) -> None:
-    # The reviewed upgrade keeps the ALTER ... OWNER TO bam_auth_owner line. The owned fixture has no
-    # such role, so this creates a NOLOGIN one INSIDE the test transaction; the rollback removes it.
+    # The reviewed upgrade keeps the ALTER ... OWNER TO bam_auth_owner line. The owned fixture has
+    # no such role, so this creates a NOLOGIN one INSIDE the test transaction; the rollback
+    # removes it.
     connection.exec_driver_sql(
         "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='bam_auth_owner') "
         "THEN CREATE ROLE bam_auth_owner NOLOGIN; END IF; END $$",
@@ -83,7 +89,8 @@ def _routine_facts(connection: Connection) -> tuple[Any, ...]:
 
 
 def test_real_create_round_trips_to_the_reviewed_body(owner_engine: Engine) -> None:
-    """Postgres stores the $$ body verbatim: the installed routine compares EQUAL, no false drift."""
+    """Postgres stores the $$ body verbatim: the installed routine compares EQUAL, no false
+    drift."""
     with owner_engine.connect() as connection:
         trans = connection.begin()
         try:
@@ -147,7 +154,8 @@ def test_reviewed_body_is_the_text_between_the_dollar_delimiters() -> None:
 def test_non_owner_runtime_role_digest_check_passes_reviewed_and_refuses_tampered(
     owner_engine: Engine,
 ) -> None:
-    """The boundary form runs as a NON-owner role with EXECUTE only (pg_proc is readable by PUBLIC)."""
+    """The boundary form runs as a NON-owner role with EXECUTE only (pg_proc is readable by
+    PUBLIC)."""
     with owner_engine.connect() as connection:
         trans = connection.begin()
         try:
@@ -155,7 +163,9 @@ def test_non_owner_runtime_role_digest_check_passes_reviewed_and_refuses_tampere
             _create_reviewed(connection, full=True)
             connection.execute(text("CREATE ROLE lease_runtime_probe NOLOGIN"))
             connection.execute(text("GRANT USAGE ON SCHEMA bam_auth TO lease_runtime_probe"))
-            connection.execute(text(f"GRANT EXECUTE ON FUNCTION {LEASE_SIGNATURE} TO lease_runtime_probe"))
+            connection.execute(
+                text(f"GRANT EXECUTE ON FUNCTION {LEASE_SIGNATURE} TO lease_runtime_probe")
+            )
             connection.execute(text("SET LOCAL ROLE lease_runtime_probe"))
             assert lease_body_matches(connection) is True
             connection.execute(text("RESET ROLE"))
