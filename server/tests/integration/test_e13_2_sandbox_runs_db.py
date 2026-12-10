@@ -580,9 +580,10 @@ def test_e13_2_t07_racing_claimers_leave_at_most_one_live_run_and_unique_numbers
                 session.rollback()
                 return f"{type(exc).__name__}: {exc}"
 
-    # 16 claims, 4 at a time: the `sbam` owner role has CONNECTION LIMIT 5
-    # (compose/postgres/roles.sh, #1493), so 16 simultaneous connections as that role are
-    # refused. Four still race on the same key.
+    # TEMPORARY accommodation, tracked in #1499 (not the intended design): 16 claims, 4 at a
+    # time, because this connects as the owner role `sbam`, which has CONNECTION LIMIT 5
+    # (compose/postgres/roles.sh, #1493). The runtime claim path runs as `sbam_app`; until the
+    # race is re-pointed there, it under-exercises real contention.
     with ThreadPoolExecutor(max_workers=4) as pool_:
         results = list(pool_.map(one, range(16)))
     errors = [r for r in results if isinstance(r, str)]
