@@ -4,6 +4,15 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Deploy
+- Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
+  overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
+  (`SBAM_SECRETS_GID`, default 10100) and every service that mounts secrets gets that group through `group_add`; `scripts/check-secrets.sh`
+  and compose-lint rule R8 enforce it. The Postgres container is the exception that a real isolated deployment exposed: the image drops to
+  uid 70 with gosu, which resets supplementary groups, so `compose/postgres/prepare-tls.sh` (as root) copies the TLS key and cert to a
+  postgres-owned tmpfs before the drop. `gen-tls.sh` now writes the TLS files as `root:<secrets group> 0440`. Existing VMs must `chgrp`/`chmod`
+  their secret files once: `docs/runbooks/deploy.md`. Not verified here: a full release (only postgres, db-roles and api-migrate ran).
+
 ### Engineering metadata
 - Mandatory, removable engineering metadata layer. `docs/engineering/manifest.json` (schema `manifest.schema.json`) inventories the
   decision, handoff, ledger, ownership, changelog, plan and agent-rule records; `scripts/ci/engineering_metadata.py` checks it

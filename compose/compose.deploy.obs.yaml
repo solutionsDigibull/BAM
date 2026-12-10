@@ -22,9 +22,10 @@ services:
       LANGFUSE_HOST: http://langfuse-web:3000
       LANGFUSE_PUBLIC_KEY_FILE: /run/secrets/langfuse_public_key
       LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse_secret_key
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: langfuse_public_key, target: langfuse_public_key, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: langfuse_secret_key, target: langfuse_secret_key, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: langfuse_public_key, target: langfuse_public_key }
+      - { source: langfuse_secret_key, target: langfuse_secret_key }
   worker-llm: *langfuse-worker
   worker-build: *langfuse-worker
   worker-test: *langfuse-worker
