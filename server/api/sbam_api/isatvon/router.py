@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, authenticated, fde, project_access
 from sbam_api.core.conventions import etag, not_found, validate_idempotency_key
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.session import app_sessions
@@ -143,11 +144,22 @@ def edit_sub_skill(
     workflow_id: UUID,
     sub_id: UUID,
     body: SubSkillPatch,
+    request: Request,
     user: User,
     session: Db,
     response: Response,
     if_match: IfMatch = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> WorkbenchSubSkill:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.isatvon import joined  # lazy: import cycle
+
+        row, sha = joined.edit_sub_skill_via_runtime(
+            runtime, user, project_id, workflow_id, sub_id, body, if_match, idempotency_key
+        )
+        response.headers["ETag"] = f'"{sha}"'
+        return row
     with edits.conflicts_are_409():
         sub = edits.edit_sub_skill(session, user, project_id, workflow_id, sub_id, body, if_match)
         session.commit()
@@ -160,10 +172,20 @@ def delete_sub_skill(
     project_id: Project,
     workflow_id: UUID,
     sub_id: UUID,
+    request: Request,
     user: User,
     session: Db,
     if_match: IfMatch = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> Response:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.isatvon import joined  # lazy: import cycle
+
+        joined.delete_sub_skill_via_runtime(
+            runtime, user, project_id, workflow_id, sub_id, if_match, idempotency_key
+        )
+        return Response(status_code=204)
     with edits.conflicts_are_409():
         edits.delete_sub_skill(session, user, project_id, workflow_id, sub_id, if_match)
         session.commit()
@@ -187,11 +209,22 @@ def edit_macro_skill(
     workflow_id: UUID,
     macro_id: UUID,
     body: MacroSkillPatch,
+    request: Request,
     user: User,
     session: Db,
     response: Response,
     if_match: IfMatch = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> MacroSkillOut:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.isatvon import joined  # lazy: import cycle
+
+        out, version = joined.edit_macro_skill_via_runtime(
+            runtime, user, project_id, workflow_id, macro_id, body, if_match, idempotency_key
+        )
+        response.headers["ETag"] = etag(version)
+        return out
     with edits.conflicts_are_409():
         macro: MacroSkill = edits.edit_macro_skill(
             session, user, project_id, workflow_id, macro_id, body, if_match
