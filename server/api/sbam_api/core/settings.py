@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     # closed, no legacy fallback); needs fixed-LOGIN routing and the recovery lease file.
     joined_commands: Literal["off", "required"] = "off"
     recovery_lease_path: Path | None = None
+    invitation_accept_config: Path | None = None  # trusted JSON (0600): the invitation-accept LOGIN
+    operator_config: Path | None = None  # trusted JSON (0600) for the operator-authority LOGIN (ADR 0049)
     # BFF attestation key (shared with the BFF only). Set: an app lease counts only with a fresh BFF HMAC.
     bff_attestation_key: SecretStr | None = None
     # Workspace selection (one account, several tenants). The context key signs the server-issued

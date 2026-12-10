@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from sqlalchemy import URL, Engine, text
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from sbam_api.db.platform_sql import MAX_EVENTS, MAX_IDS
@@ -68,6 +69,29 @@ class _PlatformClient:
 
     def close(self) -> None:
         self._engine.dispose()
+
+
+class PlatformOperator(_PlatformClient):
+    """The operator-authority LOGIN (ADR 0049): EXECUTE on the `bam_platform.operator_*` routines only, no
+    table access, not a tenant principal. The session gate admits/revokes a NULL-tenant super-admin
+    session through it, never through a tenant-routed login (routing.py refuses a tenant-less request)."""
+
+    def sessions(self) -> sessionmaker[Session]:
+        return sessionmaker(bind=self._engine, expire_on_commit=False)
+
+
+class PlatformInvitations(_PlatformClient):
+    """The invitation-accept LOGIN: EXECUTE on `accept_invitation_v1` only (no tenant principal)."""
+
+    def accept(self, token_hash: str, now: datetime) -> dict[str, Any] | None:
+        """The accepted invitation (id, tenant, roles) or None for every other case."""
+        rows = self._call(
+            "SELECT * FROM bam_platform.accept_invitation_v1(:h, CAST(:n AS timestamptz))",
+            {"h": token_hash, "n": now},
+        )
+        if not rows:
+            return None
+        return {"id": rows[0][0], "tenant_id": rows[0][1], "roles": list(rows[0][2] or [])}
 
 
 class PlatformWorkspaces(_PlatformClient):

@@ -8,6 +8,7 @@ the `internal` policy (the route authenticates the caller itself) and its own pe
 import threading
 import time
 import uuid
+from datetime import UTC, datetime
 from collections.abc import Iterator
 from typing import Annotated
 
@@ -33,7 +34,7 @@ from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.ratelimit import SlidingWindow
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
-from sbam_api.invitations import service
+from sbam_api.invitations import service, tokens
 from sbam_api.invitations.config import InvitationConfig
 from sbam_api.invitations.models import Invitation
 
@@ -161,8 +162,20 @@ def _accept_budget(request: Request, config: InvitationConfig) -> None:
         )
 
 
+def accept_db(request: Request) -> Iterator[Session | None]:
+    """No request session when the platform accept LOGIN serves the token (routing ON: the tenant is
+    unknown until the token is looked up, so no tenant principal can be opened for it)."""
+    if getattr(request.app.state, "platform_invitations", None) is not None:
+        yield None
+        return
+    yield from db(request)
+
+
+AcceptDb = Annotated[Session | None, Depends(accept_db)]
+
+
 @router.post("/invitations/accept", dependencies=[Depends(internal)])
-async def accept_invitation(request: Request, session: Db) -> InvitationAccepted:
+async def accept_invitation(request: Request, session: AcceptDb) -> InvitationAccepted:
     """Single-use. Unknown, expired, consumed, revoked, wrong-tenant and malformed tokens are all
     the same 404 (the body is parsed here, not by FastAPI, so a malformed one is not a 422)."""
     _accept_budget(request, _config(request))
@@ -170,6 +183,16 @@ async def accept_invitation(request: Request, session: Db) -> InvitationAccepted
         body = InvitationAccept.model_validate_json(await request.body())
     except ValidationError:
         raise not_found() from None
+    platform = getattr(request.app.state, "platform_invitations", None)
+    if platform is not None:  # fixed-LOGIN routing: the token, not a tenant principal, finds the tenant
+        hit = await anyio.to_thread.run_sync(
+            platform.accept, tokens.hash_token(body.token), datetime.now(UTC)
+        )
+        if hit is None:
+            tokens.matches(body.token, tokens.DUMMY_HASH)  # same work as a hit: no timing oracle
+            raise not_found()
+        return InvitationAccepted(state=InvitationState.ACCEPTED, continue_url=None)
+    assert session is not None  # the legacy single-database path
     await anyio.to_thread.run_sync(service.accept, session, body)
     return InvitationAccepted(state=InvitationState.ACCEPTED, continue_url=None)
 

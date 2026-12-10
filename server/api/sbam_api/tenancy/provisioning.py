@@ -560,3 +560,25 @@ def install_platform_interface(
         )
         for statement in execute_grants(workspace_login, WORKSPACE_SIGNATURES):
             connection.exec_driver_sql(statement)
+
+
+def install_invitation_accept(connection: Connection, *, login: str, password: str) -> None:
+    """Maintenance install, ON TOP of `install_platform_interface` (the platform owner role exists): the
+    anonymous invitation-accept routine and ONE dedicated LOGIN with EXECUTE on it alone."""
+    from sbam_api.db.platform_accept_sql import ACCEPT_SIGNATURES, accept_ddl
+    from sbam_api.db.platform_sql import execute_grants
+
+    if not password:
+        raise ValueError("a password is required")
+    connection.exec_driver_sql(
+        sql.SQL(
+            "CREATE ROLE {} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
+            "NOBYPASSRLS CONNECTION LIMIT 4 PASSWORD {}"
+        )
+        .format(sql.Identifier(login), sql.Literal(password))
+        .as_string()
+    )
+    for statement in accept_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for statement in execute_grants(sql.Identifier(login).as_string(), ACCEPT_SIGNATURES):
+        connection.exec_driver_sql(statement)
