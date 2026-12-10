@@ -175,7 +175,13 @@ class TokenVerifier:
         jwks: Jwks,
         clients: frozenset[str] | None = None,
         require_azp: bool = True,
+        trust_tenant_claim: bool = True,
     ) -> None:
+        # Isolation: Keycloak is the IdP (identity, credentials, MFA), never the source of tenancy. With
+        # `trust_tenant_claim=False` (fixed-LOGIN routing) the token's `tenant_id` claim is IGNORED: the tenant
+        # comes only from the BAM-signed, session-bound workspace context (`_apply_workspace`), resolved from
+        # BAM's own membership rows. Zero memberships therefore means no tenant: denied.
+        self.trust_tenant_claim = trust_tenant_claim
         self.issuer = issuer
         self.audience = audience
         self.jwks = jwks
@@ -217,7 +223,7 @@ class TokenVerifier:
         return CurrentUser(
             user_id=user_id,
             keycloak_sub=claims["sub"],
-            tenant_id=_tenant(claims),
+            tenant_id=_tenant(claims) if self.trust_tenant_claim else None,
             roles=frozenset(r for r in roles if isinstance(r, str)),
             username=_text(claims.get("preferred_username")),
             email=_text(claims.get("email")),

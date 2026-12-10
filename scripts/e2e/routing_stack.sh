@@ -71,14 +71,16 @@ up(){
 
   # --- BAM users (id MUST equal the Keycloak sub) ---
   : >"$STATE/ids.txt"
-  for u in admin-a fde-a1 admin-b fde-b1; do
+  for u in admin-a fde-a1 fde-a2 fde-ab admin-b fde-b1; do
     echo "$u $(kcadm "get users -r bullm -q username=$u -q exact=true --fields id --format csv --noquotes" | tr -d '\r')" >>"$STATE/ids.txt"
   done
   "$VENV" -I - "$STATE/ids.txt" "$PG_PORT" "$PG_PW" "$TENANT_A" "$TENANT_B" <<'PY'
 import sys, psycopg
 ids=dict(l.split() for l in open(sys.argv[1]) if len(l.split())==2)
 port,pw,A,B=int(sys.argv[2]),sys.argv[3],sys.argv[4],sys.argv[5]
-rows=[(A,'admin-a',['sbam-admin']),(A,'fde-a1',['sbam-fde']),(B,'admin-b',['sbam-admin']),(B,'fde-b1',['sbam-fde'])]
+rows=[(A,'admin-a',['sbam-admin']),(A,'fde-a1',['sbam-fde']),(A,'fde-a2',['sbam-fde']),(A,'fde-ab',['sbam-fde']),(B,'admin-b',['sbam-admin']),(B,'fde-b1',['sbam-fde'])]
+# NOTE: fde-ab's TENANT-B row is not seeded: users.id is the PK and must equal the sub, so a second
+# tenant row needs a non-sub id (design gap; multi-tenant membership needs the workspace directory).
 with psycopg.connect(host='127.0.0.1',port=port,user='harness_owner',password=pw,dbname='routing_ws',autocommit=True) as c:
     c.execute("DELETE FROM sbam.users")
     for t,u,roles in rows:
