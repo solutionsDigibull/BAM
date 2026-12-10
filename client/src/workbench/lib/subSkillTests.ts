@@ -1,7 +1,5 @@
-// The tests of one Sub-Skill, read only (#715, E13.4 / E13.6 / E13.7): the test data (synthetic cases), the Promptfoo runs
-// of the sandbox with each assertion's result, the harness trace of every case of a run, and the sandbox log of a run as a
-// download. Editing a case has a backend but is not part of this screen; certified evidence is never edited. The server
-// decides every 404; nothing here writes.
+// The test-data, run, trace, and sandbox-log read hooks for one Sub-Skill (#715, E13.4 / E13.6 / E13.7).
+// FDE case edits are separate versioned API actions in TestsPanel; the server keeps locked evidence read-only.
 import { useCustom } from '@refinedev/core'
 import type { TestRunOut, TestRunState, TestRunTraces, TestRunsResponse, TestsResponse } from '@/contracts'
 import { API_BASE } from '@/providers/data-provider'

@@ -1,10 +1,22 @@
 import { describe, expect, test } from 'vitest'
-import { fitMultiBatch, MAX_MULTI_BATCH_BYTES, MAX_MULTI_BATCH_FILES, MAX_MULTI_BATCH_WAVES, multiBatchLimitText } from './scanGate'
+import type { UploadRecord } from './types'
+import { batchUsageOf, fitMultiBatch, MAX_MULTI_BATCH_BYTES, MAX_MULTI_BATCH_FILES, MAX_MULTI_BATCH_WAVES, multiBatchLimitText } from './scanGate'
 import { MAX_BATCH_FILES } from './types'
 
 const files = (n: number, size = 1) => Array.from({ length: n }, (_, i) => ({ name: `f${i}.pdf`, size }))
 
 describe('multi-batch limits', () => {
+  test('test_rejected_and_failed_uploads_do_not_consume_batch_count_or_bytes', () => {
+    const record = (id: string, size: number, status: UploadRecord['status'], scan: UploadRecord['scan'], clamavVerdict?: UploadRecord['clamavVerdict']): UploadRecord => ({
+      id, batchId: 'p', name: `${id}.pdf`, size, status, uploadedAt: '2026-12-09T00:00:00Z', objectKey: '', parts: 1, scan, released: scan === 'verified', clamavVerdict,
+    })
+    expect(batchUsageOf([
+      record('clean', 100, 'stored', 'verified', 'clean'),
+      record('blocked', 500, 'stored', 'blocked', 'threat'),
+      record('failed', 800, 'failed', 'scanning'),
+    ])).toEqual({ count: 1, bytes: 100 })
+  });
+
   test('test_712_multi_batch_limit_text_is_derived_from_the_constants', () => {
     expect(MAX_MULTI_BATCH_FILES).toBe(MAX_BATCH_FILES * MAX_MULTI_BATCH_WAVES)
     const noun = MAX_MULTI_BATCH_WAVES === 1 ? 'batch' : 'batches'

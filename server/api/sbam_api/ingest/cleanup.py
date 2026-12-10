@@ -23,6 +23,7 @@ idempotent, and a file that cannot be removed is counted and does not stop the o
 import logging
 import re
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -51,11 +52,24 @@ _STAGED = re.compile(
 
 
 def cleanup_abandoned_uploads(
-    session: Session, staging_dir: Path, as_of: datetime, correlation_id: str
+    session: Session,
+    staging_dir: Path,
+    as_of: datetime,
+    correlation_id: str,
+    tenant_id: uuid.UUID | None = None,
+    scan_orphans: bool = True,
 ) -> CleanupResult:
+    """Remove abandoned uploads of the tenants the session can see. Routed (`tenant_id` set,
+    `scan_orphans=False`): only this tenant's reservations are touched and the evidence row is the
+    tenant's. Orphan DISCOVERY (staged files no reservation of ANY tenant owns) is then a separate
+    step, `count_orphans`, answered by the reviewed platform routine, so one tenant's staged file is
+    never judged against another tenant's missing rows."""
     result = CleanupResult()
     _reservations(session, staging_dir, as_of, result)
-    result.orphans = _orphans(session, staging_dir, as_of)
+    if scan_orphans:
+        result.orphans = _orphans(
+            lambda ids: known_reservation_ids(session, ids), staging_dir, as_of
+        )
     run_id = system_run_id(correlation_id)
     # DF-15: one row per run, so an activity retry after the commit does not write a second one.
     if (
@@ -63,7 +77,7 @@ def cleanup_abandoned_uploads(
     ) and not system_run_recorded(session, "upload_cleanup", run_id):
         record(
             session,
-            tenant_id=None,  # a system run covers every tenant
+            tenant_id=tenant_id,  # None only for the legacy single pass covering every tenant
             actor_id=SYSTEM_ACTOR_ID,
             action="UPLOADS_CLEANED",
             entity_type="upload_cleanup",
@@ -156,7 +170,16 @@ def _remove_staged(staging_dir: Path, reservation_id: uuid.UUID) -> tuple[int, b
     return removed, ok
 
 
-def _orphans(session: Session, staging_dir: Path, as_of: datetime) -> int:
+def count_orphans(
+    known: Callable[[list[uuid.UUID]], set[uuid.UUID]], staging_dir: Path, as_of: datetime
+) -> int:
+    """Discovery only, never deletion: staged files whose id `known` (all tenants) does not list."""
+    return _orphans(known, staging_dir, as_of)
+
+
+def _orphans(
+    known: Callable[[list[uuid.UUID]], set[uuid.UUID]], staging_dir: Path, as_of: datetime
+) -> int:
     """Staged files nobody owns. Counted and logged, never deleted."""
     if not staging_dir.is_dir():
         return 0
@@ -172,7 +195,7 @@ def _orphans(session: Session, staging_dir: Path, as_of: datetime) -> int:
         except OSError:
             continue
         candidates.setdefault(uuid.UUID(match["id"]), []).append(entry.name)
-    owned = known_reservation_ids(session, list(candidates))
+    owned = known(list(candidates))
     orphans = {uid: names for uid, names in candidates.items() if uid not in owned}
     if orphans:
         log.warning(

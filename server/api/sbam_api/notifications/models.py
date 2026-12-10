@@ -8,10 +8,17 @@ import uuid
 from datetime import datetime
 
 from sbam_contracts.notifications import BODY_MAX, TITLE_MAX, NotificationType
-from sqlalchemy import DateTime, Index, String, UniqueConstraint, Uuid
+from sqlalchemy import (
+    DateTime,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, TenantOwned, status_check
+from sbam_api.db.base import Base, TenantOwned, scoped_fk, status_check
 
 LINK_MAX = 300
 
@@ -22,6 +29,14 @@ class Notification(TenantOwned, Base):
         UniqueConstraint("temporal_workflow_id", "activity_id", "user_id"),
         status_check(NotificationType, column="type"),
         Index("ix_notifications_user_id_id", "user_id", "id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            name="fk_notifications_tenant_project",
+            ondelete="RESTRICT",
+        ),
+        scoped_fk("notifications", "workflow_id", "workflows"),
+        scoped_fk("notifications", "user_id", "users", project=False),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid)

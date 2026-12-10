@@ -3,7 +3,7 @@
 #   docker build -f compose/docker/web.Dockerfile --target prod -t sbam-web .
 # Targets: `prod` (standalone server) and `dev` (client/ bind-mounted by compose.override.yaml, `next dev`).
 
-FROM node:22.23-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS base
+FROM node:22.23-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS base
 LABEL org.opencontainers.image.source="https://github.com/solutionsDigibull/BAM" \
       org.opencontainers.image.vendor="Digibull" \
       org.opencontainers.image.title="sbam-web"
@@ -39,7 +39,7 @@ COPY client/ ./
 RUN pnpm build
 
 # --- prod: only the standalone server + static assets --------------------------------------------
-FROM node:22.23-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS prod
+FROM node:22.23-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS prod
 LABEL org.opencontainers.image.source="https://github.com/solutionsDigibull/BAM" \
       org.opencontainers.image.vendor="Digibull" \
       org.opencontainers.image.title="sbam-web"

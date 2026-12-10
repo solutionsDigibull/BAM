@@ -20,8 +20,11 @@ const TESTS: TestsResponse = {
     cases: [
       { id: "c1", name: "happy_path", input: { amount: 10 }, expected_terminal: "SUCCESS", expected_output: { ok: true }, kind: "PASS_FIRST" },
       { id: "c2", name: "over_limit", input: { amount: 99999 }, expected_terminal: "ESCALATED", kind: "ESCALATION" },
+      { id: "c3", name: "empty_input", input: {}, expected_terminal: "NO_OP", kind: "NO_OP" },
+      { id: "c4", name: "missing_amount", input: {}, expected_terminal: "ESCALATED", kind: "EDGE" },
     ],
   },
+  input_schema: { type: "object", properties: { amount: { type: "number" } }, additionalProperties: false },
 };
 const RUN = (over: Partial<TestRunOut> = {}): TestRunOut => ({
   id: RUN_ID, sub_skill_id: SUB, code_attempt_id: "c1", sandbox_run_id: SANDBOX, suite_sha256: "b".repeat(64), state: "FAIL", total: 3, passed: 2, failed: 1,
@@ -40,12 +43,19 @@ const TRACES: TestRunTraces = {
   ],
 };
 
+const addTestCase = vi.fn(async () => TESTS.dataset!.cases[0]!);
+const editTestCase = vi.fn(async () => TESTS.dataset!.cases[0]!);
+const deleteTestCase = vi.fn(async () => undefined);
+
 const install = (over: Partial<BamApi> = {}) =>
   setBamApi({
     getWorkflowBuilds: async () => BUILDS,
     getSubSkillTests: async () => TESTS,
     getTestRuns: async (): Promise<TestRunsResponse> => ({ runs: [RUN()] }),
     getTestRunTraces: async () => TRACES,
+    addTestCase,
+    editTestCase,
+    deleteTestCase,
     ...over,
   } as unknown as BamApi);
 const renderPanel = (id = "w1") =>
@@ -63,6 +73,7 @@ afterEach(() => {
 });
 
 describe("the tests of a Sub-Skill in Translate (#715)", () => {
+  beforeEach(() => { addTestCase.mockClear(); editTestCase.mockClear(); deleteTestCase.mockClear(); });
   test("test_715_a_run_shows_its_state_the_pass_count_and_each_cases_result", async () => {
     install();
     renderPanel();
@@ -115,12 +126,112 @@ describe("the tests of a Sub-Skill in Translate (#715)", () => {
     expect(screen.getByText("Synthetic, generated")).toBeTruthy();
   });
 
-  test("test_715_the_panel_has_no_way_to_edit_a_case_or_start_a_run", async () => {
+  test("test_128_an_editable_dataset_has_add_edit_and_delete_controls", async () => {
     install();
     renderPanel();
     await screen.findByRole("list", { name: "Test cases" });
-    expect(screen.queryByRole("button", { name: /add|edit|delete|run|start/i })).toBeNull();
-    expect(document.querySelector("textarea, input")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add case" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit happy_path" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete happy_path" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /run|start/i })).toBeNull();
+  });
+
+  test("keeps other case actions disabled until the open draft is cancelled", async () => {
+    install();
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit happy_path" }));
+    for (const name of ["Add case", "Edit over_limit", "Delete over_limit"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    for (const name of ["Add case", "Edit over_limit", "Delete over_limit"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(false);
+    }
+  });
+
+  test("test_128_edit_sends_only_editable_fields_with_the_current_dataset_hash", async () => {
+    install();
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit happy_path" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Input JSON" }), { target: { value: '{"amount":12}' } });
+    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(editTestCase).toHaveBeenCalledWith("w1", SUB, "c1", { input: { amount: 12 }, expected_terminal: "SUCCESS" }, "a".repeat(64)));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Input JSON" })).toBeNull());
+    expect((screen.getByRole("button", { name: "Add case" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Edit over_limit" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("test_128_add_creates_an_FDE_case_with_the_dataset_hash", async () => {
+    install();
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    fireEvent.click(screen.getByRole("button", { name: "Add case" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Case name" }), { target: { value: "manual_case" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Input JSON" }), { target: { value: '{"amount":5}' } });
+    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    await waitFor(() => expect(addTestCase).toHaveBeenCalledWith("w1", SUB, { name: "manual_case", input: { amount: 5 }, expected_terminal: "SUCCESS" }, "a".repeat(64)));
+  });
+
+  test("test_128_delete_is_confirmed_and_pins_the_current_dataset_hash", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    install();
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete happy_path" }));
+    await waitFor(() => expect(deleteTestCase).toHaveBeenCalledWith("w1", SUB, "c1", "a".repeat(64)));
+    expect(confirm).toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
+  test("test_128_a_frozen_or_certified_sub_skill_is_read_only", async () => {
+    install({ getWorkflowBuilds: async () => ({ ...BUILDS, sub_skills: [{ ...BUILDS.sub_skills[0]!, state: "CERTIFIED" }] }) });
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    expect(screen.queryByRole("button", { name: "Add case" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit happy_path" })).toBeNull();
+    expect(screen.getAllByText(/frozen/i).length).toBeGreaterThan(0);
+  });
+
+  test.each([
+    [423, "RESOURCE_LOCKED", /Sub-Skill is certified, frozen, or superseded/],
+    [423, "WORKFLOW_FROZEN", /workflow is frozen/],
+    [409, "WORKFLOW_BUILDING", /workflow is building/],
+  ])("shows the server lock reason on a refused case save (%s %s)", async (statusCode, code, message) => {
+    editTestCase.mockRejectedValueOnce(Object.assign(new Error("refused"), { statusCode, problem: { code } }));
+    install();
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit happy_path" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Input JSON" })).toBeTruthy();
+  });
+
+  test("an empty refreshed Sub-Skill list exposes no case editor", async () => {
+    install({ getWorkflowBuilds: async () => ({ ...BUILDS, sub_skills: [] }) });
+    renderPanel();
+    expect(await screen.findByText("Nothing is building")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add case" })).toBeNull();
+  });
+
+  test("test_128_stale_dataset_write_requires_reload_and_does_not_overwrite", async () => {
+    editTestCase.mockRejectedValueOnce(Object.assign(new Error("stale"), { statusCode: 412 }));
+    install();
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit happy_path" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save case" }));
+    expect(await screen.findByText(/Someone else changed these test cases/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  });
+
+  test("test_128_delete_stays_disabled_at_the_three_case_minimum", async () => {
+    install({ getSubSkillTests: async () => ({ ...TESTS, dataset: { ...TESTS.dataset!, cases: TESTS.dataset!.cases.slice(0, 3) } }) });
+    renderPanel();
+    await screen.findByRole("list", { name: "Test cases" });
+    expect((screen.getByRole("button", { name: "Delete happy_path" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("test_715_no_runs_and_no_test_data_are_empty_states", async () => {

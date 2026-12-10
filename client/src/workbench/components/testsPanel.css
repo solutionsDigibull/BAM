@@ -14,3 +14,14 @@
 .bam-wb .tp-trace { border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 .bam-wb .tp-trace header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 13px; }
 .bam-wb .tp-ui { font-family: 'JetBrains Mono', monospace; overflow-wrap: anywhere; }
+.bam-wb .tp-case-actions { display: flex; gap: 6px; margin-left: auto; }
+.bam-wb .tp-add-case { align-self: flex-start; }
+.bam-wb .tp-editor { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.bam-wb .tp-editor h3 { margin: 0; font-size: 14px; }
+.bam-wb .tp-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+.bam-wb .tp-field input, .bam-wb .tp-field select, .bam-wb .tp-field textarea { width: 100%; border: 1px solid var(--border-strong); border-radius: 8px; padding: 7px 9px; background: var(--bg, var(--surface)); color: var(--text); font: inherit; }
+.bam-wb .tp-field textarea { font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
+.bam-wb .tp-field-errors, .bam-wb .tp-write-error, .bam-wb .tp-stale { color: var(--error, #b42318); font-size: 12px; }
+.bam-wb .tp-field-errors { margin: 0; padding-left: 18px; }
+.bam-wb .tp-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--warning, #d99a00); border-radius: 8px; color: var(--text); }
+.bam-wb .tp-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from sbam_api.audit.models import AuditLog
-from sbam_api.llm.models import LlmDerivative
+from sbam_api.llm.models import LlmDerivative, LlmDerivativeSource, LlmSourceEpoch
 from sqlalchemy import select
 from test_auth import FDE_A1, TENANT_A, TENANT_B, problem
 from test_projects import Harness
@@ -22,6 +22,8 @@ class CacheHarness(Harness):
     def __init__(self, tmp_path: Path) -> None:
         super().__init__(tmp_path)
         LlmDerivative.__table__.create(self.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
+        LlmDerivativeSource.__table__.create(self.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
+        LlmSourceEpoch.__table__.create(self.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
         self.add(TENANT_A, KEY_A, "sow-generate", "1.0.0")
         self.add(TENANT_A, KEY_B, "sow-generate", "1.1.0")
         self.add(TENANT_A, "d" * 64, "isatvon", "1.0.0")
@@ -32,6 +34,7 @@ class CacheHarness(Harness):
             s.add(
                 LlmDerivative(
                     tenant_id=tenant,
+                    project_id=uuid.uuid4(),
                     cache_key=key,
                     alias="sbam-sow",
                     prompt_id=prompt_id,

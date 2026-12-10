@@ -38,6 +38,22 @@ def rename(
     if_match: str | None,
 ) -> Workflow:
     """If-Match (428/412); a CERTIFIED or FROZEN Workflow is 423 whatever the ETag."""
+    row = apply_rename(session, user, project_id, workflow_id, body, if_match)
+    session.commit()
+    return row
+
+
+def apply_rename(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    body: WorkflowRename,
+    if_match: str | None,
+    correlation_id: str | None = None,
+) -> Workflow:
+    """The rename and its audit row, NO commit (the caller's transaction owns it). `correlation_id`:
+    the joined command's operation id; the request's own id otherwise."""
     repo = WorkflowRepository(session, user.context(project_id))
     row: Workflow | None = repo.get_for_update(workflow_id)
     if row is None:
@@ -57,7 +73,6 @@ def rename(
         entity_id=str(row.id),
         before=before,
         after={"name": row.name},
-        correlation_id=correlation_id_var.get() or "unknown",
+        correlation_id=correlation_id or correlation_id_var.get() or "unknown",
     )
-    session.commit()
     return row

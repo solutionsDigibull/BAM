@@ -16,7 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 import sbam_api.builds.models
 import sbam_api.isatvon.models  # noqa: F401 - sub_skills, a foreign-key target
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scoped_fk, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -31,6 +31,9 @@ class TestRunRow(ProjectOwned, Base):
         CheckConstraint(
             "state <> 'PASS' OR (failed = 0 AND NOT non_certifying)", name="pass_is_green"
         ),
+        scoped_fk("test_runs", "code_attempt_id", "code_attempts"),
+        scoped_fk("test_runs", "sub_skill_id", "sub_skills"),
+        scoped_fk("test_runs", "sandbox_run_id", "sandbox_runs"),
     )
 
     sub_skill_id: Mapped[uuid.UUID] = mapped_column(

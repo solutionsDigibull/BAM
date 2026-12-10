@@ -28,6 +28,19 @@ log = logging.getLogger("sbam_api.identity")
 INVITE_ACTIONS = ["UPDATE_PASSWORD", "VERIFY_EMAIL"]
 
 
+def invite_mail_failed() -> ApiError:
+    """The account was made but Keycloak could not send the invitation (no mail server configured,
+    or it refused). Not an outage of the identity provider, so it says what to fix (DIG-7)."""
+    return ApiError(
+        503,
+        ErrorCode.IDP_UNAVAILABLE,
+        "The invitation email could not be sent",
+        "The identity provider is reachable but cannot send mail: its mail server (SMTP) is not "
+        "configured or refused the message. Nothing was created. Ask the platform administrator "
+        "to configure SBAM_SMTP_* for the realm, then invite again.",
+    )
+
+
 def user_exists() -> ApiError:
     return ApiError(409, ErrorCode.USER_EXISTS, "A user with this email already exists")
 
@@ -108,10 +121,16 @@ class KeycloakUsers(_AdminApi):
                 self._add_roles(client, user_id, roles)
                 org = org_id or self._org_by_alias(client, str(tenant_id))
                 client.post(f"{self.orgs_url}/{org}/members", json=user_id).raise_for_status()
-                client.put(
+                mail = client.put(
                     f"{self.admin_url}/users/{user_id}/execute-actions-email", json=INVITE_ACTIONS
-                ).raise_for_status()
+                )
+                if mail.status_code >= 400:  # Keycloak answered: it could not send the email
+                    log.warning("keycloak invite email failed", extra={"status": mail.status_code})
+                    self.delete(user_id)
+                    raise invite_mail_failed()
                 return user_id
+        except ApiError:
+            raise
         except (httpx.HTTPError, KeyError, ValueError) as exc:
             log.warning("keycloak invite failed", extra={"reason": type(exc).__name__})
             if user_id is not None:

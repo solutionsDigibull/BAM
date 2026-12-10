@@ -49,8 +49,8 @@ test("e3_12_t06 the page issues only GET requests", async ({ page, baseURL }) =>
   expect(new Set(api)).toEqual(new Set(["GET"]));
 });
 
-test("anonymous /registry goes to the FDE login", async ({ request }) => {
+test("anonymous /registry goes to the sign-in", async ({ request }) => {
   const r = await request.get("/registry", { maxRedirects: 0 });
   expect(r.status()).toBe(307);
-  expect(r.headers()["location"]).toMatch(/\/login-fde/);
+  expect(r.headers()["location"]).toMatch(/^\/login(\?|$)/); // the unified login (M8)
 });

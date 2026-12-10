@@ -28,7 +28,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scope_key, scoped_fk, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -70,6 +70,9 @@ class SandboxRunRecord(ProjectOwned, Base):
             "status = 'FINISHED' OR (failure_category IS NULL AND exit_code IS NULL)",
             name="outcome_only_when_finished",
         ),
+        scope_key(),
+        scoped_fk("sandbox_runs", "code_attempt_id", "code_attempts"),
+        scoped_fk("sandbox_runs", "dataset_id", "test_datasets"),
     )
 
     code_attempt_id: Mapped[uuid.UUID] = mapped_column(

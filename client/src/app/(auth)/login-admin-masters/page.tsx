@@ -1,27 +1,14 @@
-import { devAuthEnabled, keycloakEnabled } from "@/lib/session";
+import { redirect } from "next/navigation";
 
-import { BullmLogin } from "../_login/bullm-login";
-import { failureReference } from "../failure";
+import { legacyLoginTarget } from "@/lib/login-routing";
 
-export const metadata = { title: "Admin Masters sign-in" };
+export const metadata = { title: "Sign in" };
 
-/** Same card, Keycloak client and role as /login-admin (#869); it only lands in Admin Masters mode. */
-const DEFAULT_CALLBACK = "/admin/masters";
-
-export default async function AdminMastersLoginPage({
+/** Legacy route (M8): the single customer sign-in is /login; error and return URL are kept. */
+export default async function LegacyLogin({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string; callbackUrl?: string }>;
 }) {
-  const { error, callbackUrl } = await searchParams;
-  return (
-    <BullmLogin
-      portal="admin"
-      enabled={devAuthEnabled()}
-      keycloak={keycloakEnabled()}
-      error={error}
-      reference={failureReference("admin", error)}
-      callbackUrl={callbackUrl || DEFAULT_CALLBACK}
-    />
-  );
+  redirect(legacyLoginTarget("admin-masters", await searchParams));
 }

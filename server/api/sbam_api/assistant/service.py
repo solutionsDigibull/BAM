@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.assistant.models import AssistantThread
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conflict import conflict_scope
 from sbam_api.core.conventions import check_if_match
 from sbam_api.db.repository import StaleRowVersion, TenantScopedRepository
 
@@ -45,13 +46,28 @@ def put(
     body: AssistantThreadPut,
     if_match: str | None,
 ) -> tuple[list[AssistantMessage], int]:
+    out = apply_put(session, user, project_id, body, if_match)
+    session.commit()
+    return out
+
+
+def apply_put(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: AssistantThreadPut,
+    if_match: str | None,
+    in_command: bool = False,
+) -> tuple[list[AssistantMessage], int]:
+    """The replacement, NO commit. Two devices saving at once take turns (the row is locked); the
+    other device's first save is a precise 412 (a savepoint under the joined command)."""
     repo = ThreadRepository(session, user.context(project_id))
     row = repo.mine(user.user_id, for_update=True)  # two devices saving at once take turns
     check_if_match(if_match, 0 if row is None else row.row_version)
     after = [m.model_dump(mode="json") for m in body.messages]
     if row is not None and row.messages == after:
         return _view(row)  # nothing to do
-    try:
+    with conflict_scope(session, in_command, StaleRowVersion, (IntegrityError,)):
         if row is None:
             row = repo.add(
                 AssistantThread(user_id=user.user_id, messages=after, created_by=str(user.user_id))
@@ -59,9 +75,6 @@ def put(
         else:
             row.messages = after
             repo.update(row, row.row_version)
-        session.commit()
-    except IntegrityError:  # the other device's first save won
-        session.rollback()
-        raise StaleRowVersion() from None
+    session.flush()
     session.refresh(row)
     return _view(row)

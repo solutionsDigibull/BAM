@@ -380,7 +380,8 @@ def import_rows(sessions: sessionmaker[Session], inp: BuildStageInput) -> list[G
 
 
 def test_e12_5_t02_stage_passes_and_records_one_verdict(
-    template: LoadedTemplate, tmp_path: Path  # noqa: F811
+    template: LoadedTemplate,  # noqa: F811
+    tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
     attempt_id = passed_earlier_gates(template, sessions, storage, inp)
@@ -394,7 +395,8 @@ def test_e12_5_t02_stage_passes_and_records_one_verdict(
 
 
 def test_e12_5_t06_a_retry_leaves_a_single_gate_row(
-    template: LoadedTemplate, tmp_path: Path  # noqa: F811
+    template: LoadedTemplate,  # noqa: F811
+    tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
     passed_earlier_gates(template, sessions, storage, inp)
@@ -406,7 +408,8 @@ def test_e12_5_t06_a_retry_leaves_a_single_gate_row(
 
 
 def test_e12_5_a_failing_import_raises_gate_failed_with_the_findings(
-    template: LoadedTemplate, tmp_path: Path  # noqa: F811
+    template: LoadedTemplate,  # noqa: F811
+    tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
     attempt_id = passed_earlier_gates(template, sessions, storage, inp)
@@ -422,7 +425,9 @@ def test_e12_5_a_failing_import_raises_gate_failed_with_the_findings(
 
 @pytest.mark.parametrize("missing", [AST_GATES[0], STATIC_GATES[0], STATIC_GATES[-1]])
 def test_e12_5_nothing_runs_unless_the_earlier_gates_passed_this_bundle(
-    template: LoadedTemplate, tmp_path: Path, missing: GateName  # noqa: F811
+    template: LoadedTemplate,  # noqa: F811
+    tmp_path: Path,
+    missing: GateName,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
     passed_earlier_gates(template, sessions, storage, inp)
@@ -438,7 +443,8 @@ def test_e12_5_nothing_runs_unless_the_earlier_gates_passed_this_bundle(
 
 
 def test_e12_5_a_verdict_about_another_bundle_does_not_count(
-    template: LoadedTemplate, tmp_path: Path  # noqa: F811
+    template: LoadedTemplate,  # noqa: F811
+    tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
     passed_earlier_gates(template, sessions, storage, inp)
@@ -453,7 +459,8 @@ def test_e12_5_a_verdict_about_another_bundle_does_not_count(
 
 
 def test_e12_5_a_tag_instead_of_a_digest_stops_the_stage_before_anything_runs(
-    template: LoadedTemplate, tmp_path: Path  # noqa: F811
+    template: LoadedTemplate,  # noqa: F811
+    tmp_path: Path,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
     passed_earlier_gates(template, sessions, storage, inp)
@@ -464,7 +471,8 @@ def test_e12_5_a_tag_instead_of_a_digest_stops_the_stage_before_anything_runs(
 
 
 def test_e12_5_infrastructure_trouble_is_retryable_and_records_nothing(
-    template: LoadedTemplate, tmp_path: Path  # noqa: F811
+    template: LoadedTemplate,  # noqa: F811
+    tmp_path: Path,
 ) -> None:
     class Down:
         def run(

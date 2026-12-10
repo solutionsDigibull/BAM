@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from temporalio.client import Client
 
 from sbam_api.core.bulkhead import REGISTRY
-from sbam_api.core.settings import Settings, jwks_url
+from sbam_api.core.settings import Settings, deployed_env, jwks_url
 from sbam_api.db.session import API_TIMEOUTS, make_engine, ping
 
 Check = Callable[[], Awaitable[bool]]
@@ -33,6 +33,16 @@ def default_checks(settings: Settings) -> dict[str, Check]:
 
     async def database() -> bool:
         return await asyncio.to_thread(ping, engine)
+
+    async def database_role() -> bool:
+        """Not ready while connected as an owner / superuser / BYPASSRLS role (audit R10)."""
+        from sbam_api.db.role_guard import privilege_problems
+
+        def probe() -> bool:
+            with engine.connect() as conn:
+                return not privilege_problems(conn)
+
+        return await asyncio.to_thread(probe)
 
     async def storage() -> bool:
         # Write + delete a probe file: os.access(W_OK) misses Windows ACLs and some RO mounts.
@@ -54,12 +64,15 @@ def default_checks(settings: Settings) -> dict[str, Check]:
             response = await client.get(jwks)
         return response.status_code == 200 and "keys" in response.json()
 
-    return {
+    checks: dict[str, Check] = {
         "db": database,
         "storage": storage,
         "temporal": temporal,
         "keycloak_jwks": keycloak_jwks,
     }
+    if deployed_env(settings.sbam_env):  # a deployed API never serves as an owner role (R10)
+        checks["db_role"] = database_role
+    return checks
 
 
 async def _run(name: str, check: Check) -> bool:
