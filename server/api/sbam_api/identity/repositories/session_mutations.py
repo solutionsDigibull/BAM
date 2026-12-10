@@ -4,6 +4,7 @@ Does not commit or authorize business writes. The joined command owner must roll
 any failure and check its final authority/deadline before commit. No route enables this.
 """
 
+import logging
 import re
 from dataclasses import replace
 from datetime import datetime
@@ -118,6 +119,11 @@ class GuardedSessionMutations:
                 and (not lease.revoked or changed.terminal_reason != result.reason)
             )
         ):
+            logging.getLogger(__name__).warning(  # operator-only: the decision the caller sees as a 503
+                "session mutation refused: decision outcome=%s reason=%s",
+                result.outcome,
+                result.reason,
+            )
             raise SessionMutationUnavailableError(
                 "session mutation binding or decision unavailable"
             )
