@@ -1,8 +1,10 @@
-"""Actual PG: the 0106 JOB tables are part of the legacy-runtime gate, and the gate is NOT vacuous for them.
+"""Actual PG: the 0106 JOB tables are part of the legacy-runtime gate, and the gate is NOT vacuous
+for them.
 
-A database migrated through head reaches the 0068 default privileges, so `sbam_app` really can DML the JOB
-tables before `revoke_legacy_runtime`, and cannot after. A database WITHOUT the 0106 tables gives a
-boundary probe `found` of 5, not 7, which the boundary refuses (identity/production_boundary.py).
+A database migrated through head reaches the 0068 default privileges, so `sbam_app` really can
+DML the JOB tables before `revoke_legacy_runtime`, and cannot after. A database WITHOUT the 0106
+tables gives a boundary probe `found` of 5, not 7, which the boundary refuses
+(identity/production_boundary.py).
 """
 
 import uuid
@@ -20,7 +22,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from test_project_tenant_root_postgres import DSN, migrate
 
-from .test_central_identity_security_pg import _stack_up as _stack_up  # owned PG, not the compose stack
+from .test_central_identity_security_pg import (
+    _stack_up as _stack_up,  # owned PG, not the compose stack
+)
 
 pytest_plugins = ("test_project_tenant_root_postgres",)
 JOB_TABLES = ("job_run_grants", "job_operations")
@@ -37,6 +41,7 @@ def _new_db(name_prefix: str) -> tuple[str, str]:
 
 
 def _drop_db(name: str) -> None:
+    assert DSN is not None
     with psycopg.connect(DSN, autocommit=True) as admin:
         admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
@@ -64,35 +69,47 @@ def head_url() -> Iterator[str]:
 def _privileges(conn: Any, table: str) -> dict[str, bool]:
     return {
         op: conn.execute(
-            text("SELECT has_table_privilege('sbam_app', :t, :op)"), {"t": f"sbam.{table}", "op": op}
+            text("SELECT has_table_privilege('sbam_app', :t, :op)"),
+            {"t": f"sbam.{table}", "op": op},
         ).scalar()
         for op in DML
     }
 
 
-def test_job01_sbam_app_writes_the_job_tables_before_the_revoke_and_not_after(head_url: str) -> None:
-    engine = create_engine(head_url.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool)
+def test_job01_sbam_app_writes_the_job_tables_before_the_revoke_and_not_after(
+    head_url: str,
+) -> None:
+    engine = create_engine(
+        head_url.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+    )
     try:
         with engine.begin() as conn:
             for table in JOB_TABLES:
                 granted = _privileges(conn, table)
-                assert all(granted.values()), f"0068 default privileges did not reach {table}: {granted}"
+                assert all(
+                    granted.values()
+                ), f"0068 default privileges did not reach {table}: {granted}"
             revoke_legacy_runtime(conn, "sbam_app")
         with engine.connect() as conn:
             for table in JOB_TABLES:
                 revoked = _privileges(conn, table)
-                assert not any(revoked.values()), f"sbam_app still writes {table} after the revoke: {revoked}"
+                assert not any(
+                    revoked.values()
+                ), f"sbam_app still writes {table} after the revoke: {revoked}"
     finally:
         engine.dispose()
 
 
 def test_job02_a_database_without_the_0106_tables_fails_the_boundary_existence_check() -> None:
-    """Migrated to 0105 (no JOB tables): the probe sees 5 of the 7 authority tables, so the boundary refuses."""
+    """Migrated to 0105 (no JOB tables): the probe sees 5 of the 7 authority tables, so the
+    boundary refuses."""
     assert len(_NO_WRITE) == 7 and set(JOB_TABLES) <= set(_NO_WRITE)
     name, url = _new_db("jobgrant_pre0106")
     try:
         migrate(url, "upgrade", "0105_auth_invalidation_horizon")
-        engine = create_engine(url.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool)
+        engine = create_engine(
+            url.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+        )
         try:
             with engine.connect() as conn:
                 tx = conn.begin()

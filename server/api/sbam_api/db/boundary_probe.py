@@ -45,5 +45,6 @@ SELECT COALESCE(bool_or(
 
 def legacy_runtime_can_write(session: Session, role: str, tables: Sequence[str]) -> bool:
     """True when the legacy shared runtime role (`sbam_app`) can still write any of `tables` directly.
-    A role that does not exist cannot (False). Used to prove the authority tables are routine-only."""
+    A role that does not exist cannot (False). Used to prove the authority tables are routine-only.
+    """
     return bool(session.execute(text(_LEGACY), {"names": list(tables), "role": role}).scalar())

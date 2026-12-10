@@ -109,11 +109,15 @@ def lease_body_current(connection: object) -> bool:
 
 def lease_body_matches(session: object) -> bool:
     """Boundary form of `lease_body_current` for a (non-owner) runtime session: pg_proc is world-readable;
-    only a sha256 digest compare of the body (the text between the $$ delimiters) runs, so nothing but a boolean leaves the database."""
+    only a sha256 digest compare of the body (the text between the $$ delimiters) runs, so nothing but a boolean leaves the database.
+    """
     row = session.execute(  # type: ignore[attr-defined]
         __import__("sqlalchemy").text(
             "SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') = :digest FROM pg_proc WHERE oid = to_regprocedure(:sig)"
         ),
-        {"digest": __import__("hashlib").sha256(lease_reviewed_body().encode()).hexdigest(), "sig": LEASE_SIGNATURE},
+        {
+            "digest": __import__("hashlib").sha256(lease_reviewed_body().encode()).hexdigest(),
+            "sig": LEASE_SIGNATURE,
+        },
     ).first()
     return bool(row is not None and row[0] is True)
