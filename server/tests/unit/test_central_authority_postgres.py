@@ -80,15 +80,15 @@ class World:
 
 
 @pytest.fixture
-def w(db: str):  # type: ignore[no-untyped-def]
+def w(root_db: str):  # type: ignore[no-untyped-def]
     assert DSN is not None
-    migrate(db, "upgrade", "head")
+    migrate(root_db, "upgrade", "head")
     with psycopg.connect(DSN, autocommit=True) as root:
         for role in ROLES:
             assert not root.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone()
         root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
     engine = create_engine(
-        db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+        root_db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
     )
     logins: dict[str, str] = {}
     try:
@@ -115,12 +115,12 @@ def w(db: str):  # type: ignore[no-untyped-def]
                     tenant_id=tenant,
                     purpose=purpose,
                     generation=1,
-                    database=str(psycopg.conninfo.conninfo_to_dict(db)["dbname"]),
+                    database=str(psycopg.conninfo.conninfo_to_dict(root_db)["dbname"]),
                     valid_until=datetime.now(UTC) + timedelta(hours=2),
                     operation_id=uuid.uuid4(),
                 )
                 logins[key] = binding.login
-        with psycopg.connect(db, autocommit=True) as c:  # the operator registers the issuer
+        with psycopg.connect(root_db, autocommit=True) as c:  # the operator registers the issuer
             aud = uuid.uuid4()
             c.execute(
                 "INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,correlation_id) "
@@ -133,10 +133,10 @@ def w(db: str):  # type: ignore[no-untyped-def]
                 "'p','ACTIVE',%s,now(),now(),1)",
                 (ISSUER, aud),
             )
-        yield World(db, logins)
+        yield World(root_db, logins)
     finally:
         engine.dispose()
-        with psycopg.connect(db, autocommit=True) as c:
+        with psycopg.connect(root_db, autocommit=True) as c:
             for role in (*ROLES, *logins.values()):
                 c.execute(f'DROP OWNED BY "{role}" CASCADE')
         with psycopg.connect(DSN, autocommit=True) as root:
