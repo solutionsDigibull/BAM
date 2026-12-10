@@ -89,6 +89,14 @@ class DatabaseExecutionBoundary:
             or found != len(_NO_WRITE)
         ):
             raise CustomerAdapterUnavailableError(_REFUSED)
+        try:  # the running lease routine IS the reviewed source (R-F1-003); once per root, fail closed
+            from sbam_api.db.auth_lease_sql import lease_body_matches
+
+            matches = lease_body_matches(session)
+        except Exception:
+            raise CustomerAdapterUnavailableError(_REFUSED) from None
+        if not matches:
+            raise CustomerAdapterUnavailableError(_REFUSED)
         _checked[root] = True
 
 
