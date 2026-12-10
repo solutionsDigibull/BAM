@@ -20,6 +20,14 @@ Notable repo-level changes that are not tied to a release. Newest first.
   runs four at a time because the `sbam` role is capped at 5 connections. One marked, temporary workaround remains in
   `test_e13_2_activity_stack.py` for a likely schema defect tracked in #1497 (`code_attempts.manifest_id` points at
   `workflow_manifests`, the code stores `sub_skill_manifests` ids); remove it when #1497 is fixed.
+- #1499's two follow-ups from #1494/#1498: the race in `test_e13_2_sandbox_runs_db.py` now connects as the runtime role
+  `sbam_app` (`CONNECTION LIMIT` 140) with all 16 claimers at once, instead of the owner role `sbam` (capped at 5, four at a
+  time) — a `runtime_sessions` fixture asserts the role and its table privilege before the race runs, so it fails loudly
+  instead of quietly passing as the wrong role. The remaining missing-tenant fixture defect (`fk_projects_tenant_id_tenants`)
+  is fixed in `test_code_attempts_db.py` and `test_code_bundles_db.py` (new `lineage_seed.py`/`tenant_seed.py` helpers, shared
+  with the sandbox-runs fixtures); `test_e14_1_certify_db.py` and `test_e13_6_e14_1_cubesandbox.py` needed no change, since
+  both already build their lineage through `certify_seed.py`'s `_approved_sow`/`seed_build`, already fixed. `compose-smoke`'s
+  `make test-int` step is the CI job that runs this whole `@pytest.mark.integration` suite (none of these files are excluded).
 
 ### Engineering metadata
 - Mandatory, removable engineering metadata layer. `docs/engineering/manifest.json` (schema `manifest.schema.json`) inventories the
