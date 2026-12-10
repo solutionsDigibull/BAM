@@ -118,9 +118,12 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         if secret
         else None
     )
-    enforcing = settings.session_enforcement == "on" or (
-        settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
-    )
+    enforcing = session_enforcement_required(settings) or settings.session_enforcement == "on"
+    if session_enforcement_required(settings) and settings.session_enforcement == "off":
+        raise RuntimeError(
+            "session_enforcement=off is refused when db_routing=on, joined_commands=required or the "
+            "environment is deployed: revocation, epoch and operator-grant enforcement must be on"
+        )
     central = (
         CentralSessionGate(lambda: app_sessions(app.state), str(settings.keycloak_issuer))
         if enforcing
@@ -168,6 +171,18 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         state_cache=AuthStateCache(settings.auth_state_cache_seconds),
         workspaces=workspaces,
         workspace_signer=signer,
+    )
+
+
+def session_enforcement_required(settings: Settings) -> bool:
+    """R-F2-001: enforcement is coupled to the authority paths going live, not to an env guess. Routing-ON,
+    required joined commands or a deployed environment ALWAYS run the session gate (`auto` cannot fall to
+    NoSessionGate there and `off` is refused at startup)."""
+    return (
+        settings.db_routing == "on"
+        or settings.joined_commands == "required"
+        or settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
+        or deployed_env(settings.sbam_env)
     )
 
 
