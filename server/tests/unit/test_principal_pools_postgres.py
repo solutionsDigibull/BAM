@@ -77,7 +77,9 @@ class Rig:
             return int(
                 conn.execute(
                     "SELECT count(*) FROM pg_stat_activity WHERE usename=%s", (login,)
-                ).fetchone()[0]  # type: ignore[index]
+                ).fetchone()[
+                    0
+                ]  # type: ignore[index]
             )
 
 

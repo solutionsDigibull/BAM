@@ -2,7 +2,8 @@
 """Objective #3: the first REAL business mutation through JoinedCustomerCommand on actual restricted
 tenant COMMAND logins, real central authority, real admission/lease rows (no synthetic authority).
 
-Reuses the routing-ON `world` fixture. Two-connection races prove command-first and revocation-first."""
+Reuses the routing-ON `world` fixture. Two-connection races prove command-first and revocation-first.
+"""
 
 import threading
 import time
@@ -273,6 +274,7 @@ def test_j07_update_and_archive_through_joined_runtime_keep_precise_business_err
     app.state.joined_commands = _runtime(world)
     try:
         token = _token(world, "j07")
+
         def mk(name: str, key: str) -> Any:
             return _gated(
                 world,
@@ -282,6 +284,7 @@ def test_j07_update_and_archive_through_joined_runtime_keep_precise_business_err
                 json={"name": name},
                 headers={"Idempotency-Key": key},
             )
+
         one, two = mk("J07 One", "key-j07-0001"), mk("J07 Two", "key-j07-0002")
         assert one.status_code == two.status_code == 201
         dup = mk("J07 One", "key-j07-0003")  # business refusal keeps its own code, not a 503
@@ -363,8 +366,7 @@ def test_j08_command_login_cannot_mutate_leases_directly_and_routine_refuses_for
             "INSERT INTO sbam.customer_session_operations(id,tenant_id,actor_id,operation_id,"
             "fingerprint,context_key,result_outcome,result_reason,deny_until,row_version,created_at,"
             "updated_at) VALUES(gen_random_uuid(),:t,:a,'forged-op','"
-            + "a"
-            * 64
+            + "a" * 64
             + "','tenant','allow',"
             "'allowed',now(),1,now(),now())",
             {"t": TENANT_A, "a": row[2]},
@@ -432,7 +434,7 @@ def test_j09_database_boundary_accepts_restricted_command_and_refuses_everything
     time.sleep(1.2)
     _enroll(world, "j09")
     runtime = JoinedCommandRuntime(_sessions(world), ISSUER, boundary, FENCE)
-    session, ports = runtime.open(_user("j09"), SessionRole.ADMIN)
+    session, _ports = runtime.open(_user("j09"), SessionRole.ADMIN)
     session.rollback()
     session.close()
     # a READ-purpose root is refused
@@ -746,7 +748,9 @@ def test_j14_invitation_create_resend_revoke_through_joined_command(world: World
             assert root.execute(
                 "SELECT count(*) FROM sbam.email_outbox WHERE idempotency_key LIKE %s",
                 (f"invitation:{iid}:send:%",),
-            ).fetchone() == (1,)  # the email is queued WITH the change, sent after commit
+            ).fetchone() == (
+                1,
+            )  # the email is queued WITH the change, sent after commit
         dup = _gated(
             world,
             "POST",

@@ -104,7 +104,8 @@ def pg(root_db: str) -> Iterator[tuple[str, str, sessionmaker[Session], Clock]]:
             (aud,),
         )
         conn.execute(
-            "INSERT INTO sbam.identity_issuers(issuer_id,issuer_uri,config_version,client_policy_ref,"
+            "INSERT INTO sbam.identity_issuers(issuer_id,issuer_uri,config_version,"
+            "client_policy_ref,"
             "lifecycle,audit_id,created_at,updated_at,row_version) "
             "VALUES(gen_random_uuid(),%s,1,'p','ACTIVE',%s,now(),now(),1)",
             (ISSUER, aud),
@@ -173,7 +174,7 @@ def _wait_blocked(thread: threading.Thread) -> None:
 
 
 def test_guard_pg01_revoke_first_blocks_the_write_until_commit_then_denies_it(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, cmd_dsn, sessions, clock = pg
+    _dsn, cmd_dsn, sessions, clock = pg
     revoker = _revoke(cmd_dsn)  # a logout in flight holds the family row lock, uncommitted
     out: dict[str, object] = {}
 
@@ -195,7 +196,7 @@ def test_guard_pg01_revoke_first_blocks_the_write_until_commit_then_denies_it(pg
 
 
 def test_guard_pg02_business_first_holds_authority_until_commit_and_revoke_waits(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, cmd_dsn, sessions, clock = pg
+    _dsn, cmd_dsn, sessions, clock = pg
     writer = sessions()
     acquire(writer, authority(clock))  # the business transaction owns the authority guards
     done = threading.Event()
@@ -220,7 +221,7 @@ def test_guard_pg02_business_first_holds_authority_until_commit_and_revoke_waits
 
 @pytest.mark.parametrize("change", ["role", "deactivate", "membership", "tenant"])
 def test_guard_pg03_concurrent_grant_changes_are_linearized_and_then_enforced(pg, change) -> None:  # type: ignore[no-untyped-def]
-    dsn, cmd_dsn, sessions, clock = pg
+    dsn, _cmd_dsn, sessions, clock = pg
     with psycopg.connect(dsn) as conn:
         conn.execute(
             "INSERT INTO sbam.project_members(id,tenant_id,project_id,user_id,role,row_version)"
@@ -272,7 +273,7 @@ def test_guard_pg03_concurrent_grant_changes_are_linearized_and_then_enforced(pg
 
 
 def test_guard_pg04_tenant_then_project_order_has_no_inversion_deadlock(pg) -> None:  # type: ignore[no-untyped-def]
-    _, cmd_dsn, sessions, clock = pg
+    _, _cmd_dsn, sessions, clock = pg
     errors: list[str] = []
 
     def run(project_first_writer: bool) -> None:
@@ -309,7 +310,7 @@ def test_guard_pg04_tenant_then_project_order_has_no_inversion_deadlock(pg) -> N
 
 
 def test_guard_pg05_late_expiry_refuses_the_commit_and_nothing_persists(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, cmd_dsn, sessions, clock = pg
+    dsn, _cmd_dsn, sessions, clock = pg
     session = sessions()
     _arm_idle(dsn, 2)  # idle horizon 2s from now (not held yet)
     install(session, lambda: authority(clock), lambda: True)
@@ -356,7 +357,7 @@ def test_guard_pg06_savepoint_rollback_keeps_the_outer_guards_held(pg) -> None: 
 
 
 def test_guard_pg07_armed_session_without_authority_cannot_write_and_unarmed_can(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, cmd_dsn, sessions, _ = pg
+    dsn, _cmd_dsn, sessions, _ = pg
     unarmed = sessions()
     install(unarmed, lambda: None, lambda: False)
     unarmed.execute(text("UPDATE sbam.projects SET name='auth-phase' WHERE id=:p"), {"p": PA})
@@ -424,7 +425,7 @@ def test_guard_pg10_reads_and_comment_text_are_not_writes(statement: str) -> Non
 
 
 def test_guard_pg11_comment_led_write_on_an_armed_session_is_refused(pg) -> None:  # type: ignore[no-untyped-def]
-    _, cmd_dsn, sessions, _ = pg
+    _, _cmd_dsn, sessions, _ = pg
     armed = sessions()
     install(armed, lambda: None, lambda: True)
     with pytest.raises(ApiError):
@@ -437,7 +438,7 @@ def test_guard_pg11_comment_led_write_on_an_armed_session_is_refused(pg) -> None
 def test_guard_pg12_installed_hook_composes_with_acquire_without_recursion(pg) -> None:  # type: ignore[no-untyped-def]
     """A write that DECLARES tenant intent through the installed hook (acquire issues its own
     FOR NO KEY UPDATE on tenants) completes, takes the declared mode and holds it to commit."""
-    dsn, cmd_dsn, sessions, clock = pg
+    dsn, _cmd_dsn, sessions, clock = pg
     session = sessions()
     install(session, lambda: authority(clock), lambda: True)
     session.execute(text("UPDATE sbam.tenants SET updated_at=now() WHERE id=:t"), {"t": A})
@@ -507,7 +508,7 @@ def test_guard_pg13_mutual_actors_editing_each_other_do_not_deadlock(pg) -> None
 
 
 def test_guard_pg14_archived_project_and_inactive_users_refused_under_lock(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, cmd_dsn, sessions, clock = pg
+    dsn, _cmd_dsn, sessions, clock = pg
     with psycopg.connect(dsn) as conn:
         conn.execute("UPDATE sbam.projects SET status='ARCHIVED' WHERE id=%s", (PA,))
     with sessions() as session, pytest.raises(ApiError) as caught:
@@ -525,7 +526,7 @@ def test_guard_pg14_archived_project_and_inactive_users_refused_under_lock(pg) -
 
 
 def test_guard_pg15_expiry_during_the_lease_lock_wait_is_judged_after_the_wait(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, cmd_dsn, sessions, clock = pg
+    dsn, _cmd_dsn, sessions, clock = pg
     _arm_idle(dsn, 2)  # idle horizon 2s from now
     holder = psycopg.connect(
         dsn
@@ -558,7 +559,7 @@ def test_guard_pg15_expiry_during_the_lease_lock_wait_is_judged_after_the_wait(p
 
 
 def test_guard_pg16_expiry_during_the_final_recheck_query_is_judged_after_it(pg) -> None:  # type: ignore[no-untyped-def]
-    dsn, cmd_dsn, sessions, clock = pg
+    dsn, _cmd_dsn, sessions, clock = pg
     _arm_idle(dsn, 2)  # idle horizon 2s from now
     session = sessions()
     install(session, lambda: authority(clock), lambda: True)

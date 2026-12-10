@@ -23,16 +23,14 @@ def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":  # SQLite (tests) builds from the models
         return
-    dupes = bind.execute(
-        sa.text("""
+    dupes = bind.execute(sa.text("""
             SELECT count(*) FROM (
               SELECT 1 FROM sbam.audit_log
               WHERE tenant_id IS NULL AND idempotency_key IS NOT NULL
               GROUP BY entity_type, coalesce(entity_id, ''), idempotency_key
               HAVING count(*) > 1
             ) d
-            """)
-    ).scalar_one()
+            """)).scalar_one()
     if dupes:
         raise RuntimeError(
             f"{dupes} keyed platform audit event(s) already have duplicates; audit_log is "

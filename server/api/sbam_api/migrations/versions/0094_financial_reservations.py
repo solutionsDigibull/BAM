@@ -107,8 +107,7 @@ TABLES = (
 
 def upgrade() -> None:
     bind = op.get_bind()
-    if bind.scalar(
-        text("""SELECT EXISTS (
+    if bind.scalar(text("""SELECT EXISTS (
       SELECT 1 FROM pg_catalog.pg_default_acl d
       CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
       WHERE d.defaclrole=current_user::regrole::oid
@@ -116,8 +115,7 @@ def upgrade() -> None:
       AND d.defaclobjtype IN ('r','f') AND a.grantee<>d.defaclrole
       AND NOT (d.defaclobjtype='r' AND NOT a.is_grantable
         AND a.grantee=coalesce(to_regrole('sbam_app')::oid,0))
-    )""")
-    ):
+    )""")):
         raise RuntimeError("unreviewed financial reservation default privileges")
     for name in RELATIONS:
         if bind.scalar(text("SELECT to_regclass(:name) IS NOT NULL"), {"name": "sbam." + name}):
@@ -136,15 +134,13 @@ def upgrade() -> None:
         op.execute(f"REVOKE ALL ON sbam.{name} FROM PUBLIC")
         if bind.scalar(text("SELECT to_regrole('sbam_app') IS NOT NULL")):
             op.execute(f"REVOKE ALL ON sbam.{name} FROM sbam_app")
-    if bind.scalar(
-        text("""SELECT EXISTS (
+    if bind.scalar(text("""SELECT EXISTS (
       SELECT 1 FROM pg_catalog.pg_class c
       CROSS JOIN LATERAL pg_catalog.aclexplode(
         coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a
       WHERE c.relnamespace='sbam'::regnamespace
       AND c.relname IN ('financial_budgets','financial_reservations','financial_budget_events')
-      AND a.grantee<>c.relowner)""")
-    ):
+      AND a.grantee<>c.relowner)""")):
         raise RuntimeError("financial reservation tables must remain owner-only")
     op.execute("""CREATE FUNCTION sbam.guard_financial_budget() RETURNS trigger
       LANGUAGE plpgsql SET search_path=pg_catalog AS $$ BEGIN
@@ -315,11 +311,9 @@ def downgrade() -> None:
         "LOCK TABLE sbam.financial_budget_events,sbam.financial_reservations,"
         "sbam.financial_budgets IN ACCESS EXCLUSIVE MODE NOWAIT"
     )
-    if op.get_bind().scalar(
-        text("""SELECT EXISTS(SELECT 1 FROM sbam.financial_budgets)
+    if op.get_bind().scalar(text("""SELECT EXISTS(SELECT 1 FROM sbam.financial_budgets)
       OR EXISTS(SELECT 1 FROM sbam.financial_reservations)
-      OR EXISTS(SELECT 1 FROM sbam.financial_budget_events)""")
-    ):
+      OR EXISTS(SELECT 1 FROM sbam.financial_budget_events)""")):
         raise RuntimeError("retained financial exposure; nonempty downgrade refused")
     for name in reversed(RELATIONS):
         op.drop_table(name, schema="sbam")

@@ -334,7 +334,9 @@ def test_job03_llm_derivative_sweep_deletes_only_each_tenants_expired_rows(world
         assert root.execute(
             "SELECT count(*) FROM sbam.audit_log WHERE action='LLM_DERIVATIVES_SWEPT' "
             "AND tenant_id IS NOT NULL"
-        ).fetchone() == (2,)  # one evidence row per tenant, never a NULL tenant
+        ).fetchone() == (
+            2,
+        )  # one evidence row per tenant, never a NULL tenant
 
 
 # --- 4 derived-file sweep ---

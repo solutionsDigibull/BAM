@@ -78,12 +78,10 @@ def downgrade() -> None:
             raise RuntimeError("fixed tenant barrier installed: refusing to restore GUC policy")
     for table in TABLES:
         bind.execute(sa.text(f"ALTER TABLE sbam.{table} ENABLE ROW LEVEL SECURITY"))
-        bind.execute(
-            sa.text(f"""CREATE POLICY identity_scope ON sbam.{table} USING (
+        bind.execute(sa.text(f"""CREATE POLICY identity_scope ON sbam.{table} USING (
                 current_setting('app.rls_bypass', true) = 'on' OR
                 tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
             ) WITH CHECK (
                 current_setting('app.rls_bypass', true) = 'on' OR
                 tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
-            )""")
-        )
+            )"""))

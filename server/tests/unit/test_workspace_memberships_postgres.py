@@ -141,7 +141,9 @@ def test_ws_pg03_routine_through_the_restricted_login(root_db: str) -> None:
                 job.execute("SELECT * FROM bam_platform.workspaces_for_subject_v1(%s)", (SUB,))
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 job.execute("SELECT bam_platform.sole_tenant_of_sub(%s)", (SUB,))
-        with psycopg.connect(root_db, autocommit=True) as conn:  # audit attribution: ambiguous -> NULL
+        with psycopg.connect(
+            root_db, autocommit=True
+        ) as conn:  # audit attribution: ambiguous -> NULL
             _user(conn, T4, status="ACTIVE", sub="two-tenant")
             _user(conn, T2, sub="two-tenant")
             _user(conn, T1, sub="one-tenant")

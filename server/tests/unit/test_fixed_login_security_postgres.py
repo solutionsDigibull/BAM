@@ -61,7 +61,8 @@ def world() -> Iterator[World]:
         base.host is not None
         or base.username != "harness_owner"
         or base.database != "labcontrol"
-        or base.query != {"host": "/tmp/bam-q-9adc59-socket"}  # noqa: S108 - exact owned fixture socket
+        or base.query
+        != {"host": "/tmp/bam-q-9adc59-socket"}  # noqa: S108 - exact owned fixture socket
     ):
         pytest.fail("only the explicit owned qualification Unix socket is accepted")
     name = "fixed_login_" + uuid.uuid4().hex[:12]

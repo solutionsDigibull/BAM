@@ -31,8 +31,7 @@ def upgrade() -> None:
         "ALTER TABLE sbam.global_principals "
         "ADD COLUMN auth_valid_after timestamptz NOT NULL DEFAULT to_timestamp(0)"
     )
-    op.execute(
-        """
+    op.execute("""
 CREATE FUNCTION sbam.guard_auth_horizon() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
 BEGIN
@@ -41,8 +40,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END $$;
-"""
-    )
+""")
     op.execute("REVOKE ALL ON FUNCTION sbam.guard_auth_horizon() FROM PUBLIC")
     op.execute(
         "CREATE TRIGGER guard_auth_horizon BEFORE UPDATE ON sbam.global_principals "

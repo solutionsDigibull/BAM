@@ -159,9 +159,9 @@ def test_e1_11_t04_sandbox_has_no_egress_but_reaches_mock_api() -> None:
         return docker("exec", cid, "python", "-c", probe, url)
 
     assert reach("https://example.org").returncode != 0, "sandbox-runner reached the internet"
-    assert reach("http://postgres:5432").returncode != 0, (
-        "sandbox-runner reached a core service other than sbam-mock-api"
-    )
+    assert (
+        reach("http://postgres:5432").returncode != 0
+    ), "sandbox-runner reached a core service other than sbam-mock-api"
     mock = reach("http://sbam-mock-api:8090/health")
     assert mock.returncode == 0, mock.stderr
     mode = docker("exec", cid, "printenv", "SANDBOX_MODE").stdout.strip()

@@ -72,12 +72,8 @@ def database(
         # the journal and lease. They have no production route yet; each needs its
         # own reviewed routine (like `apply_lease_mutation_v1`) BEFORE it is wired,
         # and this synthetic grant must then go away.
-        connection.execute(
-            text(f'GRANT INSERT ON sbam.customer_session_operations TO "{role}"')
-        )
-        connection.execute(
-            text(f'GRANT UPDATE ON sbam.customer_session_leases TO "{role}"')
-        )
+        connection.execute(text(f'GRANT INSERT ON sbam.customer_session_operations TO "{role}"'))
+        connection.execute(text(f'GRANT UPDATE ON sbam.customer_session_leases TO "{role}"'))
     return owner, probe, tables
 
 

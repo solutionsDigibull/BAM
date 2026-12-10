@@ -274,9 +274,7 @@ def upgrade() -> None:
         function = (
             "guard_expense_event"
             if table == "expense_events"
-            else "guard_expense_outbox"
-            if table == "expense_outbox"
-            else "guard_expense_fact"
+            else "guard_expense_outbox" if table == "expense_outbox" else "guard_expense_fact"
         )
         operations = (
             "UPDATE OR DELETE" if table == "expense_outbox" else "INSERT OR UPDATE OR DELETE"

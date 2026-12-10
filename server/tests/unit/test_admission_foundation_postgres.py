@@ -32,13 +32,16 @@ def test_admission_pg01_canonical_upgrade_private_acl_empty_roundtrip(inbox_db: 
     migrate(inbox_db, "downgrade", THIS)
     with psycopg.connect(inbox_db) as conn:
         assert THIS in {r[0] for r in conn.execute("SELECT version_num FROM sbam.alembic_version")}
-        assert conn.execute(
-            """SELECT count(*) FROM pg_class c CROSS JOIN LATERAL
+        assert (
+            conn.execute(
+                """SELECT count(*) FROM pg_class c CROSS JOIN LATERAL
           aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
           WHERE c.relnamespace='sbam'::regnamespace AND c.relname=ANY(%s)
           AND a.grantee<>c.relowner""",
-            (list(NAMES),),
-        ).fetchone() == (0,)
+                (list(NAMES),),
+            ).fetchone()
+            == (0,)
+        )
     migrate(inbox_db, "downgrade", BEFORE)
     migrate(inbox_db, "upgrade", THIS)
     migrate(inbox_db, "upgrade", "head")

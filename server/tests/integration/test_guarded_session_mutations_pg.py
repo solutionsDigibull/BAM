@@ -83,7 +83,7 @@ def database(
         # which is the test's single live tenant.
         connection.execute(
             text(
-                f'GRANT SELECT, UPDATE (updated_at, row_version, idle_seconds) ON '
+                f"GRANT SELECT, UPDATE (updated_at, row_version, idle_seconds) ON "
                 f'sbam.customer_session_leases TO "{role}"'
             )
         )

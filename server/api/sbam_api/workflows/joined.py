@@ -27,7 +27,8 @@ def rename_via_runtime(
     """Rename under the joined command. FDE writer on the tenant-context lease: the assignment and the
     project's active state are re-verified HERE under FOR SHARE locks (member, then project), in the
     same transaction as the write; the route's `active_project` guard is not trusted. No `project_id` on
-    the command: the admission creates no per-project lease (same shape as `set_goal_via_runtime`)."""
+    the command: the admission creates no per-project lease (same shape as `set_goal_via_runtime`).
+    """
     # one id for the journal and the audit row's correlation
     operation = key or "op-" + uuid.uuid4().hex
 

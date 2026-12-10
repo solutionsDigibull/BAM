@@ -159,7 +159,8 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             for admin, tenant in ((ADMIN_A, TENANT_A), (ADMIN_B, TENANT_B)):
                 conn.execute(
                     text(
-                        "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version)"
+                        "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,"
+                        "status,row_version) "
                         " VALUES(:i,:t,:s,'{sbam-admin}','ACTIVE',1)"
                     ),
                     {"i": admin, "t": tenant, "s": str(admin)},
@@ -466,7 +467,8 @@ def test_on09_human_command_extends_and_logout_all_revokes_every_device(world: W
     assert _gated(world, "POST", "/auth/logout-all", one).status_code == 204
     for token in (one, three):
         assert _gated(world, "GET", "/admin/projects", token).status_code == 401
-    # logout-everywhere advanced the central authentication horizon: a token authenticated BEFORE it,
+    # logout-everywhere advanced the central authentication horizon: a token authenticated
+    # BEFORE it,
     # even with a brand-new sid, is a stale authentication and is refused (the central equivalent of
     # the retired user_sessions `sessions_valid_after`). This is the on09 security guarantee.
     stale = world.realm.token(

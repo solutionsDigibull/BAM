@@ -198,18 +198,18 @@ def test_e16_1_catalog_status_matches_the_code() -> None:
     for name, m in catalog_by_name().items():
         if m["status"] == "emitted":
             evidence = m["evidence"]
-            assert evidence["contains"] in (REPO / evidence["file"]).read_text(encoding="utf-8"), (
-                name
-            )
+            assert evidence["contains"] in (REPO / evidence["file"]).read_text(
+                encoding="utf-8"
+            ), name
         else:
             assert m["status"] == "planned", name
             assert m["owner"] and m["emitter"], f"{name}: planned metrics name an owner and emitter"
             base = re.sub(r"(_bucket|_total|_seconds)+$", "", name)
             spellings = {name, base, base.replace("_", ".")}
             hits = [s for s in spellings if s in code]
-            assert not hits, (
-                f"{name} now appears in server/ ({hits}): mark it emitted, with evidence"
-            )
+            assert (
+                not hits
+            ), f"{name} now appears in server/ ({hits}): mark it emitted, with evidence"
 
 
 def test_e16_1_t_security_metric_labels_hold_no_personal_data_or_unbounded_ids() -> None:
@@ -263,9 +263,9 @@ def test_e16_1_t_security_env_references_are_declared_and_dollars_escaped() -> N
     for path in sorted(ALERTING.glob("*.yaml")):
         text = path.read_text(encoding="utf-8")
         refs = set(re.findall(r"(?<!\$)\$\{(\w+)\}", text))
-        assert refs <= declared, (
-            f"{path.name}: {sorted(refs - declared)} not passed to the container"
-        )
+        assert (
+            refs <= declared
+        ), f"{path.name}: {sorted(refs - declared)} not passed to the container"
         # Grafana expands every $VAR in provisioning files: a template's $labels must be $$labels.
         bare = re.findall(r"(?<!\$)\$(?!\{)[A-Za-z_]\w*", text)
         assert not bare, f"{path.name}: unescaped $ (write $$): {bare}"
@@ -369,9 +369,9 @@ def test_e16_1_t06_grafana_is_not_publicly_reachable() -> None:
     assert str(svc["environment"]["GF_AUTH_ANONYMOUS_ENABLED"]).lower() == "false"
     assert str(svc["environment"]["GF_USERS_ALLOW_SIGN_UP"]).lower() == "false"
     for p in svc["ports"]:
-        assert str(p).startswith("127.0.0.1:"), (
-            f"{p} must bind to loopback only (Netbird for remote)"
-        )
+        assert str(p).startswith(
+            "127.0.0.1:"
+        ), f"{p} must bind to loopback only (Netbird for remote)"
     assert "GRAFANA_ADMIN_PASSWORD" in str(svc["environment"]["GF_SECURITY_ADMIN_PASSWORD"])
 
 

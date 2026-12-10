@@ -209,7 +209,8 @@ def test_p04_a_stranger_and_an_unassigned_fde_never_reach_or_see_the_thread(join
 
 def test_p05_first_save_race_loser_is_a_precise_412_never_a_503(joined: World) -> None:
     """A (a joined command on the PRIVATE root) inserts the first thread and is held before COMMIT; B
-    (HTTP, same user, joined) blocks on the unique index; after A commits, B gets the savepoint 412."""
+    (HTTP, same user, joined) blocks on the unique index; after A commits, B gets the savepoint 412.
+    """
     world = joined
     fde = _new_fde(world)
     pid = _project(world, "p05", assign=fde)
@@ -274,7 +275,8 @@ def test_p07_command_first_holds_authority_so_revocation_waits_then_wins_afterwa
     joined: World,
 ) -> None:
     """The ATOMICITY the PRIVATE root exists for: the private write holds R0/R1 to COMMIT, a concurrent
-    logout-all must WAIT (observed in pg_locks), the thread commits first, revocation completes after."""
+    logout-all must WAIT (observed in pg_locks), the thread commits first, revocation completes after.
+    """
     world = joined
     fde = _new_fde(world)
     pid = _project(world, "p07", assign=fde)

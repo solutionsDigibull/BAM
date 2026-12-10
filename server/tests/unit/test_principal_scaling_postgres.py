@@ -131,9 +131,9 @@ def test_scale01_table_acls_do_not_grow_with_the_number_of_principals(world: Sca
             "WHERE n.nspname='sbam'"
         ).fetchone()
         assert longest is not None and longest[0] is not None
-        assert int(str(longest[0])) <= 8, (
-            f"ACL has {longest[0]} items for {N} principals"
-        )  # owner + a few groups
+        assert (
+            int(str(longest[0])) <= 8
+        ), f"ACL has {longest[0]} items for {N} principals"  # owner + a few groups
         # and nothing was granted to a tenant login directly
         direct = conn.execute(
             "SELECT count(*) FROM pg_class c, aclexplode(c.relacl) a JOIN pg_roles r ON r.oid=a.grantee "

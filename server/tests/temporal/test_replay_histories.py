@@ -281,9 +281,9 @@ def test_e10_6_t05_history_has_no_secrets_or_pii(path: Path) -> None:
 def test_e10_6_t05_scan_flags_a_bearer_token_inside_a_payload(tmp_path: Path) -> None:
     data = json.loads(SUB_SKILL_HISTORY.read_text("utf-8"))
     secret = base64.b64encode(b'{"authorization": "Bearer abcdef0123456789xyz"}').decode()
-    data["events"][0]["workflowExecutionStartedEventAttributes"]["input"]["payloads"][0]["data"] = (
-        secret
-    )
+    data["events"][0]["workflowExecutionStartedEventAttributes"]["input"]["payloads"][0][
+        "data"
+    ] = secret
     planted = tmp_path / "planted.json"
     planted.write_text(json.dumps(data), "utf-8")
     assert "bearer token" in leaks(decoded(planted))

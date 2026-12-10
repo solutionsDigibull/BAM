@@ -80,7 +80,9 @@ pytestmark = pytest.mark.integration
 DB = f"sbam_e135b_{uuid.uuid4().hex[:10]}"
 RUNNER_IMAGE = "sbam-sandbox-runner:e13-5b-test"
 MOCK_IMAGE = "sbam-mock-api:e13-5b-test"
-CONTROL_TOKEN = "e135b-control-token-0123456789"  # noqa: S105 - a throwaway token, throwaway container
+CONTROL_TOKEN = (
+    "e135b-control-token-0123456789"  # noqa: S105 - a throwaway token, throwaway container
+)
 MARKER = b"\n--- mock journal ---\n"
 
 CRM = {

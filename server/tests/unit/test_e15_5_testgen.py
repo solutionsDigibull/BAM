@@ -133,9 +133,9 @@ def test_e15_5_each_document_names_only_its_own_tables() -> None:
         mine = set(SET.domains[item.domain].tables)
         others = {t for name, d in SET.domains.items() if name != item.domain for t in d.tables}
         assert all(t in text for t in mine), f"{item.id} does not mention its own tables"
-        assert not [t for t in others - mine if t in text], (
-            f"{item.id} mentions another domain's table"
-        )
+        assert not [
+            t for t in others - mine if t in text
+        ], f"{item.id} mentions another domain's table"
 
 
 def test_e15_5_the_handoff_table_is_a_declared_table_and_the_conditions_match_the_state() -> None:

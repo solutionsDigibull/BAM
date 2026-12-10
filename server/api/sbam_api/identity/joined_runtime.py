@@ -82,7 +82,8 @@ def capture_current(
     session: Session, *, user: CurrentUser, issuer: str
 ) -> tuple[CentralCapture, Binding, int]:
     """Take R0/R1 (to COMMIT) and return the CURRENT admission's capture for this caller. Fails closed
-    (SBAUT) on any stale/revoked/expired state; the tenant is derived by the database from the login."""
+    (SBAUT) on any stale/revoked/expired state; the tenant is derived by the database from the login.
+    """
     if user.tenant_id is None or user.session_id is None or user.client_id is None:
         raise CustomerAdapterUnavailableError("verified customer binding unavailable")
     row = central.admission_capture(
@@ -166,7 +167,8 @@ class JoinedCommandRuntime:
 
     def current_app_lease(self, user: CurrentUser) -> str:
         """BFF bootstrap: the server-owned lease id of THIS verified session (read; commits nothing).
-        Same ordered prefix as a command (C0 -> boundary -> R0/R1 capture) on a fresh COMMAND root."""
+        Same ordered prefix as a command (C0 -> boundary -> R0/R1 capture) on a fresh COMMAND root.
+        """
         from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 
         if user.tenant_id is None:

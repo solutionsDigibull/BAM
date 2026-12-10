@@ -165,9 +165,9 @@ def test_ingress_pg03_concurrent_redelivery_commits_one_fact(database: str) -> N
                     .scalar_one()
                     is not True
                 ):
-                    assert time.monotonic() < deadline, (
-                        "duplicate insert did not reach lock barrier"
-                    )
+                    assert (
+                        time.monotonic() < deadline
+                    ), "duplicate insert did not reach lock barrier"
                     time.sleep(0.01)
                 first.commit()
                 replay = future.result(timeout=5)

@@ -55,9 +55,9 @@ def sent_text(world: World, spec: Request) -> str:
 def problem_code(res: Response) -> str | None:
     if res.status_code < 400:
         return None
-    assert res.headers["content-type"].startswith(PROBLEM_JSON), (
-        f"{res.status_code} is not problem+json: {res.headers['content-type']}"
-    )
+    assert res.headers["content-type"].startswith(
+        PROBLEM_JSON
+    ), f"{res.status_code} is not problem+json: {res.headers['content-type']}"
     code = res.json()["code"]
     assert isinstance(code, str)
     return code

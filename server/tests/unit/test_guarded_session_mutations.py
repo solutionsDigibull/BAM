@@ -100,9 +100,7 @@ def test_writer_refuses_reuse_after_success() -> None:
 
 def test_conditional_revision_failure_never_inserts_journal_and_is_sticky() -> None:
     w = World()
-    w.mock.execute.side_effect = DBAPIError(
-        "apply_lease_mutation_v1", {}, SyntheticSqlError()
-    )
+    w.mock.execute.side_effect = DBAPIError("apply_lease_mutation_v1", {}, SyntheticSqlError())
     with pytest.raises(SessionMutationUnavailableError, match="revision unavailable"):
         w.apply()
     assert w.mock.execute.call_count == 1

@@ -263,7 +263,8 @@ def test_c02_a_stranger_cannot_reach_another_fdes_connection(joined: World) -> N
 
 def test_c03_first_write_race_loser_is_a_precise_412_never_a_503(joined: World) -> None:
     """A (a joined command on the PRIVATE root) creates the entry and is held before COMMIT; B (HTTP)
-    creates the same name and blocks on the unique index; after A commits B gets the savepoint 412."""
+    creates the same name and blocks on the unique index; after A commits B gets the savepoint 412.
+    """
     world = joined
     fde = _new_fde(world)
     pid = _project(world, "c03", assign=fde)

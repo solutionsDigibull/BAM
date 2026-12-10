@@ -165,9 +165,9 @@ class PrincipalPoolManager:
         binding = pool.binding
         raw: Any = None
         stack = ExitStack()
-        leases: list[
-            Any
-        ] = []  # the ACTUAL lease objects: retained, never GC-finalized, when unsure
+        leases: list[Any] = (
+            []
+        )  # the ACTUAL lease objects: retained, never GC-finalized, when unsure
         try:
             try:
                 leases.append(

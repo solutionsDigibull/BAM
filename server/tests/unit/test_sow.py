@@ -41,9 +41,9 @@ def test_e0_5_t01_fixture_validates(name: str) -> None:
 
 def test_e0_5_t01_json_schema_equals_committed_snapshot() -> None:
     committed = json.loads((SCHEMAS / "sow_document.schema.json").read_text(encoding="utf-8"))
-    assert committed == schemas()["sow_document"], (
-        "regenerate: cd server && uv run python -m sbam_contracts.sow"
-    )
+    assert (
+        committed == schemas()["sow_document"]
+    ), "regenerate: cd server && uv run python -m sbam_contracts.sow"
     assert committed["additionalProperties"] is False
 
 

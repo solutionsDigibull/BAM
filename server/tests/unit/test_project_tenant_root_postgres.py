@@ -157,7 +157,8 @@ def test_root_pg01_roundtrip_preserves_ids_members_and_exact_fk(root_db: str) ->
     migrate(root_db, "upgrade", THIS)
     cfg = config()
     cfg.set_main_option(
-        "sqlalchemy.url", root_db.replace("postgresql://", "postgresql+psycopg://", 1).replace("%", "%%")
+        "sqlalchemy.url",
+        root_db.replace("postgresql://", "postgresql+psycopg://", 1).replace("%", "%%"),
     )
     # Metadata tracks current single head, not the historical intermediate0084 schema.
     # Keep the roundtrip assertions above pinned to0084, then qualify the current head.

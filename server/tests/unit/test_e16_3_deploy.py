@@ -123,9 +123,9 @@ def test_e16_3_t04_tag_without_digest_and_build_fail(
 def test_e16_3_t04_inline_password_fails(configs: dict[str, dict[str, Any]]) -> None:
     cfg = copy.deepcopy(configs["prod"])
     cfg["services"]["postgres"]["environment"]["POSTGRES_PASSWORD"] = "hunter2hunter2"  # noqa: S105
-    cfg["services"]["sbam-api"]["environment"]["DATABASE_URL"] = (
-        "postgresql://sbam:hunter2@postgres/sbam"
-    )
+    cfg["services"]["sbam-api"]["environment"][
+        "DATABASE_URL"
+    ] = "postgresql://sbam:hunter2@postgres/sbam"
     cfg["services"]["temporal"]["environment"]["X_TOKEN"] = "change-me-token"  # noqa: S105
     found = errors(lint.lint_config(cfg, "prod"))
     assert any("R4 postgres" in f and "POSTGRES_PASSWORD" in f for f in found)
@@ -138,7 +138,9 @@ def test_e16_3_t04_secret_definition_rules(configs: dict[str, dict[str, Any]]) -
     cfg = copy.deepcopy(configs["prod"])
     cfg["secrets"]["auth_secret"] = {"environment": "AUTH_SECRET"}
     cfg["services"]["sbam-web"]["secrets"][0]["mode"] = "0644"
-    cfg["services"]["sbam-web"]["environment"]["AUTH_SECRET_FILE"] = "/run/secrets/not_granted"  # noqa: S105
+    cfg["services"]["sbam-web"]["environment"][
+        "AUTH_SECRET_FILE"
+    ] = "/run/secrets/not_granted"  # noqa: S105
     found = errors(lint.lint_config(cfg, "prod"))
     assert any("R8 auth_secret" in f and "`file:` secret" in f for f in found)
     assert any("R8 sbam-web" in f and "mode 0400" in f for f in found)
@@ -967,9 +969,9 @@ def test_e16_3_new_variables_are_documented_with_a_default() -> None:
         used |= set(re.findall(r"\$\{(SBAM_[A-Z_]+)", (COMPOSE / name).read_text(encoding="utf-8")))
     caddy_vars = set(re.findall(r"\{\$(SBAM_[A-Z_]+)", CADDY))
     for var in used | caddy_vars:
-        assert re.search(rf"^#?\s*{var}=", documented, re.MULTILINE), (
-            f"{var} is not in .env.example/release.env.example"
-        )
+        assert re.search(
+            rf"^#?\s*{var}=", documented, re.MULTILINE
+        ), f"{var} is not in .env.example/release.env.example"
 
 
 def test_e16_3_make_compose_lint_target_exists() -> None:

@@ -92,14 +92,12 @@ def test_html_t02_tables_become_table_blocks() -> None:
 
 def test_html_t03_script_style_and_comments_are_dropped() -> None:
     marker = "S3CRET-DO-NOT-LEAK"
-    parsed = run(
-        f"""<html><head><style>.x{{content:"{marker}"}}</style>
+    parsed = run(f"""<html><head><style>.x{{content:"{marker}"}}</style>
         <script>var k = "{marker}";</script></head><body>
         <!-- {marker} --><p>Visible</p><script type="module">fetch("{marker}")</script>
         <noscript>{marker}</noscript><template><p>{marker}</p></template>
         <iframe src="https://example.invalid">{marker}</iframe>
-        <svg><title>{marker}</title><text>{marker}</text></svg></body></html>""".encode()
-    )
+        <svg><title>{marker}</title><text>{marker}</text></svg></body></html>""".encode())
     assert marker not in str(parsed.markdown) and marker not in as_json(parsed)
     assert parsed.markdown == "Visible\n"
 
