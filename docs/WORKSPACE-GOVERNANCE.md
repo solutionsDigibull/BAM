@@ -1,77 +1,88 @@
-# Workspace governance — one canonical BAM, no fragmentation
+# Workspace governance: one canonical BAM, nothing permanent outside it
 
-This repository accumulated fragmented implementations because many agent sessions created
-long-lived worktrees and external working directories that outlived their task and were never
-retired. This document is the durable rule set that prevents recurrence. It complements
-`AGENTS.md` (the per-issue dev workflow); where they overlap, AGENTS.md governs day-to-day issue work
-and this file governs workspace lifecycle, consolidation and cleanup.
+Rewritten 2026-12-10 after the second consolidation. It supersedes the 2026-12-09 version, which told
+agents to put scratch and evidence *outside* the checkout. That scattered lab, archive, environment and scratch
+directories across the home folder, which is the fragmentation this file prevents.
+`AGENTS.md` governs day-to-day issue work; this file governs where things live and how long they live.
 
-## 1. The canonical workspace is authoritative
+## 1. The one location
 
-- The **only** permanent BAM development workspace is `/home/Fool/Arch - Work/BAM` (the main checkout).
-- All work converges into a branch of that checkout. No other directory is a permanent BAM repo.
-- Git **branches and bundles inside this one `.git`** are the preservation mechanism for historical and
-  in-flight work. Many branches are normal and fine; they are history, not fragmentation. The
-  fragmentation to avoid is *extra working directories* (worktrees and external clones), not refs.
+`~/Arch - Work/BAM/` is the only permanent BAM location. Everything BAM-related is in one of four places inside it:
 
-## 2. Temporary workspace lifecycle (every worktree / scratch dir)
+| Place | In Git? | Holds | Lifecycle |
+|---|---|---|---|
+| the tracked tree (`server/`, `client/`, `compose/`, `scripts/`, `docs/`) | yes | source, configuration templates, docs, ADRs, runbooks | normal review |
+| `.workspace/recovery/` | no | git bundles, patches, source snapshots, manifests (the only recovery store) | kept; indexed in `MANIFEST.md` |
+| `.workspace/evidence/` | no | run logs, gate results, benchmark and review evidence, historical inputs | kept; summarised into `docs/` when it becomes a decision |
+| `.workspace/state/` (mode 0700) | no | secrets, private keys, `.env` files, database dumps | kept; never copied into Git, logs or reports |
+| `.workspace/tmp/<purpose>-<ts>/` | no | scratch, throwaway checkouts, generated output | **expires** (see 3) |
+| `.claude/worktrees/<issue>-<slug>/` | no | the one worktree for one issue | removed when the branch is integrated (see 3) |
 
-A temporary workspace is legitimate only with all four of:
-1. **Purpose** — one task/issue, stated.
-2. **Owner** — one session, recorded.
-3. **Integration path** — the branch it will merge/cherry-pick into (always the canonical line).
-4. **Retirement condition** — when it is removed (e.g. "when its branch is integrated or superseded").
+`.workspace/` is gitignored and mode 0700. **Never run `git clean -x` or `-X` in the canonical checkout**: it deletes
+`.workspace/`. `.claude/hooks/guard-workspace.mjs` blocks it for Claude sessions; other agents must obey it by rule.
 
-Rules:
-- One task = one branch = at most one worktree. Create worktrees under a single predictable root
-  (`.codex/worktrees/` or `bam-work/`), never as new top-level `~/bam-*` or `Arch - Work/bam-*` repos.
-- When the task is integrated or abandoned, **prune the worktree the same day** with
-  `git worktree remove <path>` (keeps the branch). Do not leave idle worktrees carrying 1–2 GB of
-  regenerable `node_modules`/`.venv`/`.next`.
-- Scratch, evidence and report output goes **outside the checkout** (e.g. `consolidation-scratch/`,
-  `Arch - Work/BAM-archive/`), never committed as 100k-line doc dumps. Only authoritative, concise
-  knowledge enters `docs/`.
+## 2. What is forbidden
 
-## 3. Branch lifecycle
+- A new `bam*`, `sbam*`, `BAM-*`, `*-hosting-lab`, `cubesandbox-*` or `consolidation-*` directory anywhere outside the
+  canonical workspace (home directory, `Arch - Work/`, `Downloads/`, `/tmp`, `/dev/shm`). This includes archives,
+  "labs", evaluation directories and env-file directories.
+- A second checkout or clone of BAM. Use a worktree under a sanctioned root.
+- A worktree outside `.claude/worktrees/` or `.workspace/tmp/`.
+- Secrets, private keys, database dumps or `.env` files in Git, in `docs/`, in an issue or PR, or in any agent report.
+  They live in `.workspace/state/` and are referred to by path and variable *name* only.
+- Output-only directories (logs, reports, evidence) outside `.workspace/evidence/`.
 
-- Branch from fresh `upstream/dev` (or the current integration line); integrate as one small reviewed change.
-- A branch whose commits are already patch-equivalent at the integration head (`git cherry <head> <branch>`
-  shows no `+`) is **integrated** — prune its worktree; the branch may be deleted once no worktree needs it.
-- Deliberately-shelved work is a `parked/*` branch with a one-line reason, not an external directory copy.
+Tools that insist on their own home (for example a Codex desktop worktree under `~/.codex/`) must point their
+workspace at a sanctioned root; if one cannot, its checkout is a temporary workspace with a lifecycle and is
+reported by `make workspace-audit` until it is retired.
 
-## 4. Integration checkpoints & verification
+## 3. Temporary workspaces: explicit lifecycle, automatic cleanup
 
-- Integrate in dependency-aware batches; each batch: review → verify → recoverable commit → record.
-- Tag a recoverable baseline before a batch (e.g. `consolidation-baseline-YYYYMMDD`).
-- **Verification envelope on this host:** unit/api/contract pytest, the PG security gate
-  (`scripts/ci/pg_security_gate.sh`; the disposable fixture runs `--network none`, unix-socket only, so it
-  works on kernels lacking docker bridge/veth), and client `pnpm lint/typecheck/test/build`. The full
-  multi-container real-stack, browser/e2e, and CubeSandbox KVM need bridge networking and **cannot run on
-  a host without it** — defer and report them as environment-blocked, never as "passed."
-- The implementing session is never the sole acceptor. Independent verification + Opus review for
-  significant changes. Record the exact commit + environment for each verification result.
+A temporary workspace has all four of: a **purpose**, an **owner**, an **integration path** (the branch it merges
+into, always the canonical line) and a **retirement condition**.
 
-## 5. Agent coordination
+- Scratch: `scripts/ops/workspace.sh new-tmp <purpose> [ttl_hours]` creates `.workspace/tmp/<purpose>-<ts>/` with a
+  `.lifecycle` record (owner, created, expires). Default TTL is 24 hours. Anything in `.workspace/tmp/` without a
+  record is a violation.
+- Worktrees: one task = one branch = at most one worktree, under `.claude/worktrees/` (or `.workspace/tmp/` with a TTL).
+  Remove it the day the branch is integrated (`git worktree remove`; never `rm -rf` a registered worktree).
+- **Automatic cleanup:** `scripts/ops/workspace.sh reap --apply` runs daily from a systemd user timer
+  (`scripts/ops/systemd/`). It removes expired scratch and integrated, clean-enough, idle worktrees (idle 24 h, HEAD
+  contained in `origin/dev`, `upstream/dev` or `origin/main`) under the sanctioned roots only, and prunes dead registry
+  entries. It never touches anything outside the sanctioned roots and never fetches.
+- Install/refresh the timer: `install -m 755 scripts/ops/workspace.sh .workspace/bin/workspace.sh && cp scripts/ops/systemd/bam-workspace-reap.* ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now bam-workspace-reap.timer`.
+  The timer runs the copy in `.workspace/bin/` so it keeps working while the checked-out branch changes; refresh the copy when the script changes.
+- **Preserve before remove, always:** a detached HEAD gets an `archive/wt-<name>` tag; staged, unstaged and untracked
+  changes are saved under `.workspace/recovery/snapshots/reaped-*`. Committed work is safe in the branch refs.
+- Run `make workspace-audit` at the start and end of any consolidation or long agent session. It fails while a
+  violation exists. Reap with `make workspace-reap` (dry run) or `make workspace-reap APPLY=1`.
 
-- Sessions coordinate over Imbo. On a single account, address a sibling session as `<account-id>/<session>`
-  (e.g. `11270840/ba0193`); the MCP `send` tool is for contacts/groups, the `imbo` CLI for own sessions.
-- One principal/reviewer (Opus) orchestrates; lower-cost sessions do reading, running and routine edits.
-- **Only one session mutates the working tree at a time.** Read-only git (log/show/diff/cherry) may run
-  concurrently. Never let two sessions edit overlapping files without explicit coordination.
+### Scheduled agent automations
 
-## 6. Cleanup discipline
+A recurring agent automation (for example under `~/.codex/automations/`) that works on BAM must carry a bound
+(`COUNT=` or `UNTIL=` in its `rrule`) and a stop condition in its prompt (for example "stop when PR N is merged").
+When its goal is reached it is set to `status = "PAUSED"`, not left active. `workspace.sh audit` flags any ACTIVE
+BAM automation without `COUNT`/`UNTIL`. Its worktree must be under `.claude/worktrees/` or `.workspace/tmp/`.
 
-- Removal must be evidence-backed: prove no uncommitted unique work, no active process/service dependency,
-  and no config reference before deleting. Worktree pruning is safe (branch preserved). Regenerable
-  artifacts (`node_modules`, `.venv`, `.next`, extracted toolchains, full upstream clones) are retirable.
-- Preserve: historical evidence/reports (`BAM-archive/`, recovery bundles), and operational secrets
-  (e.g. the host `.env`). Required operational storage and verified recovery backups may live outside the
-  checkout **with a stated justification**; nothing else should.
-- Use the right tool per artifact (`git worktree remove`, `git branch -d`, targeted `rm`). Never blanket
-  `rm -rf` broad `~/bam-*`/`BAM*` globs.
+## 4. Recovery
 
-## 7. Durable record
+- All recovery material is in `.workspace/recovery/` (`MANIFEST.md` lists every item, its origin and its verification).
+- Bundle heads are also pinned as refs under `refs/recovery/<bundle>/*` in the canonical `.git`, so `git gc` cannot
+  drop objects that only a bundle used to reach. Do not delete `refs/recovery/*`.
+- Retired or superseded branches are kept as branch refs, tags (`archive/*`) or `parked/*` branches with a one-line
+  reason, never as directory copies.
 
-The consolidation ledger (`docs/implementation/CONSOLIDATION-LEDGER.md`) and the implementation register
-are the resumable memory. Record dispositions, decisions, integrations, verification evidence and cleanup
-there so future sessions do not re-investigate history. Keep them concise and accurate.
+## 5. Integration (unchanged principles)
+
+- Branch from the current integration line; integrate as small reviewed changes; record the verification with the
+  exact commit and environment. Environment-blocked checks (multi-container stack, browser e2e, CubeSandbox KVM on a
+  host without bridge networking) are reported as blocked, never as passed.
+- The implementing session is never the sole acceptor. Only one session mutates a working tree at a time.
+- Parked deliverables are branches (`parked/*`), described in `docs/implementation/PARKED-DELIVERABLES.md`.
+
+## 6. Agent coordination
+
+- Sessions coordinate over Imbo; `.workspace/evidence/` is where shared run output goes, and a finding that matters
+  is promoted into `docs/`.
+- Agents that cannot honour these rules (no hook support) are still bound by them; `make workspace-audit` is how a
+  breach is found.

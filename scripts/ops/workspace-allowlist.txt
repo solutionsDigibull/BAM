@@ -1,0 +1,10 @@
+# Directories outside the canonical workspace that `scripts/ops/workspace.sh audit` accepts. One absolute path per line.
+# Keep this list nearly empty: every entry is a documented exception to docs/WORKSPACE-GOVERNANCE.md.
+#
+# Runtime IPC of the disposable Postgres security-gate fixture (scripts/ci/pg_security_gate.sh and the *_postgres tests
+# bind-mount a unix-socket directory; a unix socket path must be short, so it cannot live under "Arch - Work/BAM/.workspace").
+# These hold sockets and a lock, not source, evidence or state, and are recreated per gate run.
+/tmp/bam-pg-security
+/tmp/bam-q-9adc59-socket
+/tmp/bam-inbox-9adc59-socket
+/tmp/bam-terminal-9adc59-socket
