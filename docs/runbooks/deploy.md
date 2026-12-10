@@ -85,6 +85,26 @@ It never runs `down`, `-v`, a volume command or an Alembic downgrade. Data volum
 
 **Migrations must be expand/contract.** A release only adds columns and tables, and its code still works with the previous schema. Drops come in a later release, once no running version reads them. That is what lets a rollback swap only the app images.
 
+## Central authority is not enforced by a plain migrate
+
+The central-authority and JOB-authority tables exist after `migrate`, but a default (routing-OFF) database is **not** authority-enforced:
+migration 0068 gives `sbam_app` full DML on every `sbam` table (and default privileges on future ones), and nothing in migrate, startup
+or deploy revokes it. Until a reviewed activation step does, `sbam_app` can write the authority tables directly and bypass the
+`bam_auth` routines. Do not call an environment routing-ready or authority-enforced until both hold:
+
+1. `revoke_legacy_runtime` (`tenancy/provisioning.py`) has run in that environment (today only `scripts/e2e/provision_routing.py` calls it);
+2. this query, run as a superuser or the schema owner, returns no row with `granted = true`:
+
+```sql
+SELECT t.name AS table_name, p.priv, has_table_privilege('sbam_app', format('sbam.%I', t.name), p.priv) AS granted
+FROM (VALUES ('customer_session_leases'), ('customer_session_operations'), ('tenant_principal_bindings'),
+             ('customer_security_epochs'), ('customer_session_admissions')) AS t(name)
+CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE')) AS p(priv)
+WHERE has_table_privilege('sbam_app', format('sbam.%I', t.name), p.priv);
+```
+
+An empty result means `sbam_app` cannot write those five tables. Keep this check even after an automated activation gate exists.
+
 ## Rollback drill (E16.4-T03)
 
 On staging, deploy a release whose API cannot become ready, for example one with `SBAM_API_IMAGE` pointing at an image whose `/health/ready` returns 503. Expected:

@@ -16,6 +16,8 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `bam_auth` job routines (`db/auth_job_sql.py`, `install_job_authority`) and their ORM models. Foundation only: the run runtime, the
   activity interceptor and the revocation writers are not written yet, and the Postgres security gate does not exercise these routines
   yet (no PG tests for them). Design: `docs/security/job-authority.md`.
+- Not enforced by default: a plain migrate leaves `sbam_app` with full DML on the authority tables (migration 0068), so the central
+  authority is not a security boundary until `revoke_legacy_runtime` has run. Pre-activation check: `docs/runbooks/deploy.md`.
 
 ### Database
 - Regression test locking the financial exposure classification (private authority, zero generic exposure) in the policy catalog.
