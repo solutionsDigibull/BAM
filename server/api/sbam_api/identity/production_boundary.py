@@ -83,12 +83,13 @@ class DatabaseExecutionBoundary:
             row = probe_command_boundary(session, _NO_WRITE, _ROUTINES)
         except Exception:
             raise CustomerAdapterUnavailableError(_REFUSED) from None
-        privileged, owns, table_dml, col_update, routines_ok, found = row
+        privileged, owns, table_dml, col_update, col_insert, routines_ok, found = row
         if (
             privileged is not False
             or owns is not False
             or table_dml is not False
             or col_update is not False
+            or col_insert is not False
             or routines_ok is not True
             or found != len(_NO_WRITE)
         ):

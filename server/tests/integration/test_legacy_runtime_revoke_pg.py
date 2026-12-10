@@ -7,8 +7,8 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from sbam_api.db.boundary_probe import legacy_runtime_can_write
-from sbam_api.identity.production_boundary import _LEGACY_ROLE, _NO_WRITE
+from sbam_api.db.boundary_probe import legacy_runtime_can_write, probe_command_boundary
+from sbam_api.identity.production_boundary import _LEGACY_ROLE, _NO_WRITE, _ROUTINES
 from sbam_api.tenancy import activate_routing
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
@@ -66,6 +66,79 @@ def test_after_revoke_the_legacy_runtime_role_cannot_write_the_authority_tables(
 
             revoke_legacy_runtime(connection, _LEGACY_ROLE)
             assert legacy_runtime_can_write(Session(bind=connection), _LEGACY_ROLE, _NO_WRITE) is False
+        finally:
+            trans.rollback()
+
+
+def test_column_level_insert_grant_is_detected_and_revoked(owner_engine: Engine) -> None:
+    """`has_table_privilege` is false for a column-only INSERT grant, yet that role can still insert
+    rows; the probe must see it, and the activation revoke must remove it."""
+    from sbam_api.tenancy.provisioning import revoke_legacy_runtime
+
+    with owner_engine.connect() as connection:
+        trans = connection.begin()
+        try:
+            _role(connection)
+            connection.exec_driver_sql(
+                "GRANT USAGE ON SCHEMA sbam TO sbam_app", execution_options={"no_parameters": True}
+            )
+            column = connection.exec_driver_sql(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema='sbam' AND table_name='customer_session_leases' "
+                "ORDER BY ordinal_position LIMIT 1"
+            ).scalar_one()
+            connection.exec_driver_sql(
+                f'GRANT INSERT ("{column}") ON sbam.customer_session_leases TO sbam_app',
+                execution_options={"no_parameters": True},
+            )
+            table_level = connection.exec_driver_sql(
+                "SELECT has_table_privilege('sbam_app','sbam.customer_session_leases','INSERT')"
+            ).scalar_one()
+            assert table_level is False  # the case the old probe missed
+            session = Session(bind=connection)
+            assert legacy_runtime_can_write(session, _LEGACY_ROLE, _NO_WRITE) is True
+            revoke_legacy_runtime(connection, _LEGACY_ROLE)
+            assert legacy_runtime_can_write(session, _LEGACY_ROLE, _NO_WRITE) is False
+        finally:
+            trans.rollback()
+
+
+def test_column_level_insert_grant_is_flagged_by_the_command_principal_probe(
+    owner_engine: Engine,
+) -> None:
+    """The COMMAND principal check claims no write capability on the authority tables, so a role
+    holding INSERT on one column must read as col_insert (has_table_privilege alone says no)."""
+    with owner_engine.connect() as connection:
+        trans = connection.begin()
+        try:
+            connection.exec_driver_sql(
+                "CREATE ROLE sbam_colinsert_probe NOLOGIN",
+                execution_options={"no_parameters": True},
+            )
+            connection.exec_driver_sql(
+                "GRANT USAGE ON SCHEMA sbam TO sbam_colinsert_probe",
+                execution_options={"no_parameters": True},
+            )
+            session = Session(bind=connection)
+            connection.exec_driver_sql(
+                "SET LOCAL ROLE sbam_colinsert_probe", execution_options={"no_parameters": True}
+            )
+            assert probe_command_boundary(session, _NO_WRITE, _ROUTINES).col_insert is False
+            connection.exec_driver_sql("RESET ROLE", execution_options={"no_parameters": True})
+            column = connection.exec_driver_sql(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema='sbam' AND table_name='customer_session_leases' "
+                "ORDER BY ordinal_position LIMIT 1"
+            ).scalar_one()
+            connection.exec_driver_sql(
+                f'GRANT INSERT ("{column}") ON sbam.customer_session_leases '
+                "TO sbam_colinsert_probe",
+                execution_options={"no_parameters": True},
+            )
+            connection.exec_driver_sql(
+                "SET LOCAL ROLE sbam_colinsert_probe", execution_options={"no_parameters": True}
+            )
+            assert probe_command_boundary(session, _NO_WRITE, _ROUTINES).col_insert is True
         finally:
             trans.rollback()
 
