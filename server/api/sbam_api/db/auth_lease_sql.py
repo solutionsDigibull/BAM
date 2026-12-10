@@ -85,3 +85,23 @@ REVOKE ALL ON FUNCTION bam_auth.apply_lease_mutation_v1(uuid,uuid,uuid,integer,t
 
 def lease_ddl() -> tuple[str, ...]:
     return (LEASE_SQL,)
+
+
+# Delivery model: the routine is created ONCE per database by `install_joined_command_interface`
+# (never silently replaced). A reviewed BODY change reaches an existing database only through the explicit
+# maintenance step `provisioning.upgrade_lease_routine` (CREATE OR REPLACE keeps owner, ACL and grants), and
+# `lease_body_current` lets a startup/maintenance probe prove the running body IS the reviewed source.
+LEASE_REPLACE_SQL = LEASE_SQL.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1)
+
+
+def lease_reviewed_body() -> str:
+    start = LEASE_SQL.index("AS $$") + len("AS $$")
+    return LEASE_SQL[start : LEASE_SQL.rindex("$$;")]
+
+
+def lease_body_current(connection: object) -> bool:
+    """True only when the installed routine's body is byte-identical to the reviewed source."""
+    row = connection.exec_driver_sql(  # type: ignore[attr-defined]
+        "SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure(%s)", (LEASE_SIGNATURE,)
+    ).first()
+    return row is not None and row[0] == lease_reviewed_body()

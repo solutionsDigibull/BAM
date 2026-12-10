@@ -355,6 +355,18 @@ def install_joined_command_interface(
 JOINED_PURPOSES = (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE)
 
 
+def upgrade_lease_routine(connection: Connection) -> None:
+    """Maintenance (owner connection): bring an installed `apply_lease_mutation_v1` to the reviewed body.
+    CREATE OR REPLACE preserves owner, SECURITY DEFINER ACL and grants; refuses unless already installed."""
+    from sbam_api.db.auth_lease_sql import LEASE_REPLACE_SQL, LEASE_SIGNATURE, lease_body_current
+
+    if connection.exec_driver_sql("SELECT to_regprocedure(%s)", (LEASE_SIGNATURE,)).scalar() is None:
+        raise ValueError("the lease routine is not installed; run install_joined_command_interface")
+    connection.exec_driver_sql(LEASE_REPLACE_SQL, execution_options={"no_parameters": True})
+    if not lease_body_current(connection):
+        raise ValueError("lease routine body does not match the reviewed source after upgrade")
+
+
 def install_private_authority(connection: Connection) -> None:
     """Maintenance install of the PRIVATE purpose's narrow authority interface, ON TOP of an
     installed central authority, COMMAND C0, admission capture and COMMAND joined interface:
