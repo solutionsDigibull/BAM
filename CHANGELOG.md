@@ -4,6 +4,17 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Performance
+- `scripts/perf/`: two reusable, offline benchmarks measuring patterns already fixed elsewhere rather
+  than asserting their benefit. `bench_event_loop_blocking.py` (stdlib only) shows a blocking call made
+  directly inside an `async def` activity delivers 0 heartbeat ticks across the whole block (one gap
+  for the entire duration), vs. the expected ~10ms cadence via `asyncio.to_thread` — the pattern behind
+  the event-loop-hygiene fixes in `ast_gate.py`/`start_waiting.py`/`cognee_backend.py`.
+  `bench_http_client_reuse.py` (needs `httpx`, run from `server/`'s venv) shows building a new
+  `httpx.Client` per call costs ~3.6us/call in construction/teardown alone (before any request),
+  vs. amortized-to-zero for a client shared per worker process — the pattern behind `shared_client()`/
+  `shared_registry()`. Results and usage: `docs/runbooks/perf-benchmarks.md`.
+
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
   overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
