@@ -97,7 +97,7 @@ class GlobalPrincipal(_SecurityRevision, Base):
     # auth_time predates this is a stale authentication and is refused at admission. Advanced by
     # logout-everywhere, credential/MFA reset and disable; monotonic (guard_auth_horizon trigger).
     auth_valid_after: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default="1970-01-01 00:00:00+00"
+        DateTime(timezone=True), server_default=func.to_timestamp(0)
     )
     audit_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("audit_log.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED")
