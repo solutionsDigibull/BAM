@@ -4,6 +4,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Workers
+- Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
+  `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
+  non-files, read the rest into a `path -> bytes` map). `repo_attach.py` now exposes it as `read_tar`
+  (alongside the `read_tree` it already shared with `server_stage.py`, which already imported from
+  it), and `server_stage.py` calls that instead of its own copy. `gates/ast_checks.py`'s
+  `read_bundle` (byte/entry/name limits and a hash check, over an attacker-reachable bundle) stays
+  separate — it is not the same thing with extra steps, it is a different, hardened reader. No
+  behavior change; 61 relevant tests pass.
+
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
   overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
