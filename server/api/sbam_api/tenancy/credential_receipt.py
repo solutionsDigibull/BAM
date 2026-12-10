@@ -21,11 +21,20 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalUnavailableError
+from sbam_api.tenancy.principal_sessions import (
+    PrincipalBinding,
+    PrincipalPurpose,
+    PrincipalUnavailableError,
+)
 from sqlalchemy import text
 from sqlalchemy.orm import Session, SessionTransaction
 
 _FAILED = "database credential receipt unavailable"
+# The reviewed C0 routine of each joined-command purpose (fixed names; never built from input).
+_C0_ROUTINE = {
+    PrincipalPurpose.COMMAND: "bam_auth.assert_credential_v1",
+    PrincipalPurpose.PRIVATE: "bam_auth.assert_private_credential_v1",
+}
 
 
 @dataclass(frozen=True)
@@ -60,7 +69,11 @@ def _backend_pid(dbapi: Any) -> int:
 
 
 def acquire_credential_receipt(session: Session, binding: PrincipalBinding) -> CredentialReceipt:
-    """Run C0 once on the session's active root and record the receipt. Fails closed on anything."""
+    """Run C0 once on the session's active root and record the receipt. Fails closed on anything.
+    Each joined-command purpose proves ONLY its own binding (COMMAND and PRIVATE have separate
+    routines); READ/JOB have none."""
+    if binding.purpose not in _C0_ROUTINE:
+        raise PrincipalUnavailableError(_FAILED)
     root = session.get_transaction()
     if (
         root is None
@@ -84,7 +97,7 @@ def acquire_credential_receipt(session: Session, binding: PrincipalBinding) -> C
             text(
                 "SELECT role_oid,login,database_name,tenant_id,credential_generation,purpose,"
                 "backend_pid,transaction_id::text,checked_at,binding_valid_until "
-                "FROM bam_auth.assert_credential_v1(:t,:g,:l,:o,:d)"
+                "FROM " + _C0_ROUTINE[binding.purpose] + "(:t,:g,:l,:o,:d)"
             ),
             {
                 "t": binding.tenant_id,

@@ -6,8 +6,8 @@
   },
   "customer_command": {
    "exempt": 12,
-   "joined": 13,
-   "unmigrated": 62
+   "joined": 15,
+   "unmigrated": 61
   },
   "derived_publication": {
    "exempt": 8,
@@ -145,17 +145,28 @@
    "note": "",
    "status": "unmigrated"
   },
-  "server/api/sbam_api/assistant/service.py::put": {
+  "server/api/sbam_api/assistant/service.py::apply_put": {
    "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
+    "flush"
+   ],
+   "layer": "api",
+   "line": 54,
+   "note": "no-commit apply path of the joined command on the PRIVATE root; tests/api/test_private_joined_postgres.py p03-p07",
+   "status": "joined"
+  },
+  "server/api/sbam_api/assistant/service.py::put": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 41,
-   "note": "",
-   "status": "unmigrated"
+   "line": 42,
+   "note": "PUT /projects/{id}/assistant-thread via apply_put + assistant/joined.py::put_via_runtime (FDE, PRIVATE-purpose root, install_private_authority); tests/api/test_private_joined_postgres.py p03-p07",
+   "status": "joined"
   },
   "server/api/sbam_api/audit/outbox.py::dispatch_pending": {
    "category": "platform_maintenance",
@@ -1838,7 +1849,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 57,
+   "line": 58,
    "note": "no-commit apply path of the joined command; tests/api/test_masters_joined_postgres.py m01,m02",
    "status": "joined"
   },
@@ -1849,7 +1860,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 49,
+   "line": 50,
    "note": "PUT /admin/master-lists/{key} via apply_put_list + masters/joined.py::put_list_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m01,m02,m07,m08",
    "status": "joined"
   },
@@ -1895,7 +1906,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 85,
+   "line": 86,
    "note": "no-commit apply path of the joined command; tests/api/test_masters_joined_postgres.py m01,m02",
    "status": "joined"
   },
@@ -1906,7 +1917,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 77,
+   "line": 78,
    "note": "PUT /admin/rule-settings/{key} via apply_put_setting + masters/joined.py::put_setting_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m01,m02",
    "status": "joined"
   },
@@ -1950,7 +1961,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 122,
+   "line": 123,
    "note": "POST /admin/rules/{id}/approve via apply_approve + masters/joined.py::approve_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m06",
    "status": "joined"
   },
@@ -1961,7 +1972,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 156,
+   "line": 157,
    "note": "POST /admin/rules/{id}/reject via apply_reject + masters/joined.py::reject_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m06",
    "status": "joined"
   },
@@ -2006,7 +2017,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 227,
+   "line": 200,
    "note": "no-commit apply path of the joined command; tests/api/test_masters_joined_postgres.py m03,m04,m05",
    "status": "joined"
   },
@@ -2017,7 +2028,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 219,
+   "line": 192,
    "note": "POST /admin/masters/{type} via apply_create_entry + masters/joined.py::create_entry_via_runtime (ADMIN, project FOR SHARE in-tx); tests/api/test_masters_joined_postgres.py m03,m04,m05",
    "status": "joined"
   },
@@ -2028,7 +2039,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 445,
+   "line": 418,
    "note": "",
    "status": "unmigrated"
   },
@@ -2039,7 +2050,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 286,
+   "line": 259,
    "note": "POST /admin/masters/{type}/{id}/versions via apply_new_version + masters/joined.py::new_version_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m03",
    "status": "joined"
   },
@@ -2050,7 +2061,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 346,
+   "line": 319,
    "note": "POST /admin/masters/{type}/{id}/retire via apply_retire_entry + masters/joined.py::retire_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m03",
    "status": "joined"
   },

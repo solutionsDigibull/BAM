@@ -32,6 +32,7 @@ from sbam_api.identity.request_adapters import (
 from sbam_api.identity.session_policy import Binding, SessionRole
 from sbam_api.identity.session_transactions import CustomerContext, RecoveryPermit
 from sbam_api.tenancy.credential_receipt import acquire_credential_receipt, assert_credential_held
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 
 Clock = Callable[[], datetime]
 
@@ -186,13 +187,20 @@ class JoinedCommandRuntime:
             session.close()
 
     def open(
-        self, user: CurrentUser, role: SessionRole, project_id: UUID | None = None
+        self,
+        user: CurrentUser,
+        role: SessionRole,
+        project_id: UUID | None = None,
+        purpose: PrincipalPurpose = PrincipalPurpose.COMMAND,
     ) -> tuple[Session, CustomerSessionPorts]:
-        from sbam_api.tenancy.principal_sessions import PrincipalPurpose
-
+        """`purpose`: COMMAND (default) or PRIVATE (the private actor stores: a private write is
+        atomic with the caller's current session authority). No other purpose runs a joined
+        command."""
+        if purpose not in (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE):
+            raise CustomerAdapterUnavailableError("purpose cannot run a joined command")
         if user.tenant_id is None:
             raise CustomerAdapterUnavailableError("verified customer binding unavailable")
-        session = self.sessions.for_tenant(user.tenant_id, PrincipalPurpose.COMMAND)  # type: ignore[attr-defined]
+        session = self.sessions.for_tenant(user.tenant_id, purpose)  # type: ignore[attr-defined]
         try:
             ports = open_customer_command(
                 session,

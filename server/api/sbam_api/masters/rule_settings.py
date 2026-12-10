@@ -24,10 +24,11 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conflict import conflict_scope
 from sbam_api.core.conventions import ApiError, etag, not_found
 from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.masters.models import RuleSettingRow
-from sbam_api.masters.service import _correlation, conflict_scope, version_conflict
+from sbam_api.masters.service import _correlation, version_conflict
 
 
 class RuleSettingRepository(TenantScopedRepository[RuleSettingRow]):

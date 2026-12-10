@@ -84,3 +84,21 @@ def credential_ddl() -> tuple[str, ...]:
         "ON bam_guard.principal_bindings TO bam_auth_owner",
         CREDENTIAL_SQL,
     )
+
+
+# --- PRIVATE purpose: the same C0 proof, a separate routine ------------------------------------
+# A PRIVATE-purpose principal (the private actor stores: assistant threads, connections) runs its
+# commands in the SAME joined transaction model as COMMAND, so a revocation is atomic with the
+# private write. It gets its OWN credential routine (below) instead of a loosened COMMAND routine:
+# `assert_credential_v1` stays frozen to 'command'; this one is the identical body, bound to
+# 'private'. Each purpose can therefore prove ONLY its own binding, and READ/JOB prove neither.
+PRIVATE_CREDENTIAL_SIGNATURE = "bam_auth.assert_private_credential_v1(uuid,bigint,text,oid,text)"
+PRIVATE_CREDENTIAL_SQL = CREDENTIAL_SQL.replace(
+    "assert_credential_v1", "assert_private_credential_v1"
+).replace("'command'::text", "'private'::text")
+
+
+def private_credential_ddl() -> tuple[str, ...]:
+    """The PRIVATE C0 routine on top of an installed central authority + COMMAND C0 (the schema,
+    owner and dependency grants already exist). No caller EXECUTE grant here."""
+    return (PRIVATE_CREDENTIAL_SQL,)

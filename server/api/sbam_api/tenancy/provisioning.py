@@ -279,11 +279,24 @@ _JOINED_TABLES = (
 )
 
 
-def install_joined_command_interface(connection: Connection) -> None:
-    """Maintenance install of the narrow tenant-COMMAND interface to the authority tables the joined
-    command needs (see the block comment above). Requires the central authority + command group."""
-    group = runtime_group(PrincipalPurpose.COMMAND)
+def install_joined_command_interface(
+    connection: Connection, purpose: PrincipalPurpose = PrincipalPurpose.COMMAND
+) -> None:
+    """Maintenance install of the narrow tenant interface to the authority tables the joined
+    command needs (see the block comment above), for ONE joined-command purpose: COMMAND, or
+    PRIVATE (the private actor stores run the same joined transaction, so a revocation is atomic
+    with a private write). Requires the central authority + that purpose's runtime group. The
+    reviewed lease routine is created once (with COMMAND) and EXECUTE-granted per purpose."""
+    if purpose not in JOINED_PURPOSES:
+        raise ValueError("only COMMAND and PRIVATE run the joined command")
+    group = runtime_group(purpose)
     grp = sql.Identifier(group)
+    all_groups = [runtime_group(p) for p in PrincipalPurpose]
+    scope = (
+        "bam_joined_command_scope"
+        if purpose is PrincipalPurpose.COMMAND
+        else ("bam_joined_" + purpose.value + "_scope")
+    )
     for table in _JOINED_TABLES:
         tbl = sql.Identifier("sbam", table)
         other_roles = [
@@ -291,8 +304,8 @@ def install_joined_command_interface(connection: Connection) -> None:
             for r in connection.exec_driver_sql(
                 "SELECT DISTINCT r.rolname FROM pg_class c, aclexplode(c.relacl) a "
                 "JOIN pg_roles r ON r.oid=a.grantee WHERE c.oid=%s::regclass "
-                "AND r.rolname NOT IN (%s) AND r.oid<>c.relowner",
-                (f"sbam.{table}", group),
+                "AND NOT (r.rolname = ANY(%s)) AND r.oid<>c.relowner",
+                (f"sbam.{table}", all_groups),
             )
         ]
         connection.exec_driver_sql(
@@ -309,15 +322,15 @@ def install_joined_command_interface(connection: Connection) -> None:
                 .as_string()
             )
         connection.exec_driver_sql(
-            sql.SQL("DROP POLICY IF EXISTS bam_joined_command_scope ON {}").format(tbl).as_string()
+            sql.SQL("DROP POLICY IF EXISTS {} ON {}").format(sql.Identifier(scope), tbl).as_string()
         )
         connection.exec_driver_sql(
             sql.SQL(
-                "CREATE POLICY bam_joined_command_scope ON {} FOR ALL TO {} "
+                "CREATE POLICY {} ON {} FOR ALL TO {} "
                 "USING (tenant_id=(SELECT b.tenant_id FROM bam_guard.tenant_binding() b)) "
                 "WITH CHECK (tenant_id=(SELECT b.tenant_id FROM bam_guard.tenant_binding() b))"
             )
-            .format(tbl, grp)
+            .format(sql.Identifier(scope), tbl, grp)
             .as_string()
         )
         connection.exec_driver_sql(sql.SQL("GRANT SELECT ON {} TO {}").format(tbl, grp).as_string())
@@ -329,12 +342,58 @@ def install_joined_command_interface(connection: Connection) -> None:
             )
     from sbam_api.db.auth_lease_sql import LEASE_SIGNATURE, lease_ddl
 
-    for statement in lease_ddl():
-        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    if purpose is PrincipalPurpose.COMMAND:  # the routine itself is created exactly once
+        for statement in lease_ddl():
+            connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     connection.exec_driver_sql(
         sql.SQL("GRANT EXECUTE ON FUNCTION " + LEASE_SIGNATURE + " TO {}").format(grp).as_string()
     )
     # NO direct DML: the lease and the journal change only through the reviewed routine above.
+
+
+JOINED_PURPOSES = (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE)
+
+
+def install_private_authority(connection: Connection) -> None:
+    """Maintenance install of the PRIVATE purpose's narrow authority interface, ON TOP of an
+    installed central authority, COMMAND C0, admission capture and COMMAND joined interface:
+
+    * `bam_auth.assert_private_credential_v1` (the C0 proof bound to 'private'), and
+    * EXECUTE for the PRIVATE runtime group on EXACTLY three routines: that credential routine,
+      `admission_capture_v1` and `apply_lease_mutation_v1`, plus the same own-tenant authority
+      table interface COMMAND has (`install_joined_command_interface(PRIVATE)`).
+
+    The PRIVATE group gets NO other `bam_auth` routine (no admit/revoke/hold/operator). READ and JOB
+    still get none. Why: private writes (assistant threads, connections) must be atomic with the
+    caller's current session authority; a non-atomic fence would let a write commit after a
+    concurrent logout-all."""
+    from sbam_api.db.auth_capture_sql import CAPTURE_SIGNATURE
+    from sbam_api.db.auth_command_sql import PRIVATE_CREDENTIAL_SIGNATURE, private_credential_ddl
+
+    group = runtime_group(PrincipalPurpose.PRIVATE)
+    if not connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
+        raise ValueError("the PRIVATE runtime group must exist first")
+    for statement in private_credential_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    grp = sql.Identifier(group)
+    connection.exec_driver_sql(
+        sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}").format(grp).as_string()
+    )
+    for signature in (PRIVATE_CREDENTIAL_SIGNATURE, CAPTURE_SIGNATURE):
+        connection.exec_driver_sql(
+            sql.SQL("GRANT EXECUTE ON FUNCTION " + signature + " TO {}").format(grp).as_string()
+        )
+    install_joined_command_interface(connection, PrincipalPurpose.PRIVATE)
+    # A private-actor handler re-verifies the caller's project assignment FOR SHARE in its own
+    # transaction (the tenant, user, project and membership rows). PostgreSQL gates a row lock on a
+    # column UPDATE privilege, so the group gets the ONE harmless audit column on those tables, as
+    # COMMAND has it on `tenants`; the rows stay otherwise unchangeable.
+    for table in ("tenants", "users", "projects", "project_members"):
+        connection.exec_driver_sql(
+            sql.SQL("GRANT UPDATE (updated_at) ON TABLE {} TO {}")
+            .format(sql.Identifier(SCHEMA, table), grp)
+            .as_string()
+        )
 
 
 def install_operator_authority(

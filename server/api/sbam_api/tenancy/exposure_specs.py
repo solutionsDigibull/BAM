@@ -89,7 +89,7 @@ def _spec(policy: RelationPolicy) -> TableExposure:
     if table in READ_ONLY:
         return TableExposure(
             table,
-            {READ: SEL, COMMAND: SEL, JOB: SEL},
+            {READ: SEL, COMMAND: SEL, JOB: SEL, PRIVATE: SEL},
             barrier,
             "own tenant row only (barrier on id); changes are platform operations",
         )

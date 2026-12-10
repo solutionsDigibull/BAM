@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from sbam_api.assistant import service
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import etag
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import private_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
@@ -55,6 +56,14 @@ def put_assistant_thread(
     user: Fde,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> AssistantThread:
-    return _out(project_id, service.put(session, user, project_id, body, if_match), response)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return _out(project_id, service.put(session, user, project_id, body, if_match), response)
+    from sbam_api.assistant import joined  # lazy: import cycle
+
+    view = joined.put_via_runtime(runtime, user, project_id, body, if_match, idempotency_key)
+    return _out(project_id, view, response)

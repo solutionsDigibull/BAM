@@ -38,6 +38,7 @@ from sbam_api.tenancy.provisioning import (
     install_admission_capture,
     install_credential_c0,
     install_joined_command_interface,
+    install_private_authority,
     provision_principal,
     revoke_legacy_runtime,
 )
@@ -217,6 +218,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             install_credential_c0(conn)  # C0 credential proof on the routed COMMAND login
             install_admission_capture(conn)  # current-admission capture for the joined command
             install_joined_command_interface(conn)
+            install_private_authority(conn)  # PRIVATE purpose: the narrow joined-command interface
             aud = uuid.uuid4()
             conn.execute(
                 text(

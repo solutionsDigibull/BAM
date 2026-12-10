@@ -18,8 +18,7 @@
 """
 
 import uuid
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -41,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conflict import conflict_scope
 from sbam_api.core.conventions import ApiError, etag, not_found
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.db.repository import StaleRowVersion
@@ -80,33 +80,6 @@ def _repo(session: Session, user: CurrentUser) -> MasterEntryRepository:
 
 def _correlation() -> str:
     return correlation_id_var.get() or "unknown"
-
-
-@contextmanager
-def conflict_scope(
-    session: Session,
-    in_command: bool,
-    factory: Callable[[], ApiError],
-    catch: tuple[type[Exception], ...] = (IntegrityError, StaleRowVersion),
-) -> Iterator[None]:
-    """A lost write race is the precise 409 `factory()` builds, in both execution paths.
-
-    Direct path: the original `rollback()` then raise (its root is not nested, which the request
-    write guard needs). Joined command (`in_command`): the writes run in a SAVEPOINT and the
-    refusal is raised from inside the business callback (the command refuses `rollback()`, and an
-    escaped IntegrityError would be a 503); the outer joined transaction stays usable."""
-    if not in_command:
-        try:
-            yield
-        except catch:
-            session.rollback()
-            raise factory() from None
-        return
-    try:
-        with session.begin_nested():
-            yield
-    except catch:
-        raise factory() from None
 
 
 # --- validation -----------------------------------------------------------------------------

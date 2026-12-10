@@ -63,7 +63,7 @@ class DatabaseExecutionBoundary:
         binding = session.info.get("fixed_principal_binding")
         if (
             binding is None
-            or binding.purpose is not PrincipalPurpose.COMMAND
+            or binding.purpose not in (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE)
             or str(binding.tenant_id) != context.tenant_id
         ):
             raise CustomerAdapterUnavailableError(_REFUSED)

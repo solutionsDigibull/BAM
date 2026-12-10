@@ -18,7 +18,8 @@ installs this recipe. The emitted DDL contains no raw `sbam` grant and no caller
 The approved trusted auth-component caller is a tenant-specific COMMAND-purpose LOGIN
 whose credential delivery is restricted to the trusted auth component. Generic tenant
 COMMAND services do not inherit EXECUTE just because their registry purpose is command.
-READ/JOB/PRIVATE identities receive no auth-function EXECUTE. A new universal multi-tenant
+READ and JOB identities receive no auth-function EXECUTE. PRIVATE receives exactly three (see
+"PRIVATE purpose amendment" below). A new universal multi-tenant
 "authority" principal is not introduced. A compromised trusted auth component can
 impersonate served actors within its tenant authority; this residual trust is explicit.
 
@@ -277,3 +278,46 @@ locks. No operation receipt or family mutation survives; the root remains usable
 The emitted SQL is byte-identical to the17-case candidate. This is not permission to
 continue business work after an authentication failure; production callers must abort
 or follow the separately reviewed recovery contract.
+
+## PRIVATE purpose amendment (owner-approved boundary change; independent review still required)
+
+**Problem.** The private actor stores (assistant threads, connections) are PRIVATE_ACTOR relations:
+only a PRIVATE-purpose principal may touch them, never COMMAND. Under the previous rule ("READ/JOB/PRIVATE
+get no auth-function EXECUTE") a private write could not hold the caller's current session authority
+(R0/R1) to COMMIT, so it could commit after a concurrent logout-all. A non-atomic COMMAND-side fence
+would not close that gap.
+
+**Decision (narrowest atomic model).** The PRIVATE root runs the SAME joined-command transaction as
+COMMAND (`run_joined(..., purpose=PRIVATE)`; `JoinedCommandRuntime.open(..., purpose)`), and the PRIVATE
+runtime group receives exactly:
+
+- `bam_auth.assert_private_credential_v1(uuid,bigint,text,oid,text)` - the C0 proof, the identical body
+  to `assert_credential_v1` bound to `'private'` (the COMMAND routine stays frozen to `'command'`; each
+  purpose can prove only its own binding, READ/JOB neither);
+- `bam_auth.admission_capture_v1(text,text,text,uuid)` and `bam_auth.apply_lease_mutation_v1(...)`;
+- the same own-tenant authority-table interface COMMAND has (RLS scope policy `bam_joined_private_scope`,
+  SELECT, and the single lock column `updated_at`; NO DML) plus that lock column on `tenants`, `users`,
+  `projects`, `project_members` (a row lock needs a column UPDATE privilege) and SELECT on `tenants`.
+
+It does NOT receive any admit / revoke / hold / operator routine, the COMMAND C0, or any DML on the
+authority tables. COMMAND and READ still cannot reach the private stores. The residual trust is the same
+as COMMAND's (the PRIVATE login can mutate leases of its own tenant through the reviewed routine); the
+private COMMAND-side data isolation is unchanged because COMMAND never touches the private stores.
+
+**Why not the alternatives.** (A-wide) granting PRIVATE all `bam_auth` routines: rejected, it would let a
+private-store login admit/revoke sessions. (B) COMMAND-side routines writing the private tables:
+rejected, it would put private actor data in the COMMAND blast radius and need per-table definer
+routines that cannot verify the actor without a proof of the same transaction. (C) a non-atomic fence:
+rejected by owner decision (atomic enforcement preferred).
+
+**Installation.** `tenancy/provisioning.py::install_private_authority` (maintenance, after
+`install_central_authority`, `install_credential_c0`, `install_admission_capture` and the COMMAND
+`install_joined_command_interface`). `install_joined_command_interface` now takes a purpose and its
+"keep" policies exclude every runtime group, so installing PRIVATE never widens COMMAND.
+
+**Proof.** `tests/api/test_private_joined_postgres.py` (real restricted PRIVATE/COMMAND/READ logins, two
+connections): the privilege matrix is exactly as above (p01); COMMAND/READ cannot read the private store
+(p02); default-off vs joined atomic put, replay, 428/412 (p03); a stranger or unassigned FDE never reaches
+or sees another user's thread (p04); first-save race loser is a precise 412 (p05); revocation-first (p06);
+command-first - the revoker WAITS in pg_locks and the private write commits first (p07).
+

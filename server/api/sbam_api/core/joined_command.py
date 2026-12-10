@@ -26,7 +26,7 @@ from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.request_adapters import CustomerAdapterUnavailableError
 from sbam_api.identity.session_policy import Activity, SessionRole
 from sbam_api.identity.session_transactions import Operation, Outcome, Request, Result
-from sbam_api.tenancy.principal_sessions import PrincipalUnavailableError
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
 
 T = TypeVar("T")
 
@@ -73,6 +73,7 @@ def run_joined[T](
     project_id: uuid.UUID | None = None,
     retain_days: int = 30,
     commit_as_flush: bool = False,
+    purpose: PrincipalPurpose = PrincipalPurpose.COMMAND,
 ) -> T:
     operation_id = key or "op-" + uuid.uuid4().hex
     if (
@@ -87,7 +88,7 @@ def run_joined[T](
         json.dumps([command, payload], sort_keys=True, default=str).encode()
     ).hexdigest()
     try:
-        session, ports = runtime.open(user, role, project_id)
+        session, ports = runtime.open(user, role, project_id, purpose)
     except (SQLAlchemyError, CustomerAdapterUnavailableError, PrincipalUnavailableError):
         refused_open = _unauthenticated()
         refused_open.commit_state = "no"  # type: ignore[attr-defined]  # nothing ran, nothing committed

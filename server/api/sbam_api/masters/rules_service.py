@@ -36,10 +36,11 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conflict import conflict_scope
 from sbam_api.core.conventions import ApiError, etag, not_found
 from sbam_api.masters.models import MasterEntry, MasterEntryVersion
 from sbam_api.masters.repository import MasterEntryRepository
-from sbam_api.masters.service import _active_project, _correlation, conflict_scope, version_conflict
+from sbam_api.masters.service import _active_project, _correlation, version_conflict
 
 LIFECYCLE_FILTERS = ("draft", "active", "retired", "all")
 
