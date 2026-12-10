@@ -45,6 +45,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import content_disposition, validate_idempotency_key
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
@@ -105,16 +106,25 @@ def save_sow_version(
     user: User,
     session: Db,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SowVersionSummary:
-    saved = versions.save(
-        session,
-        backend(request),
-        user,
-        project_id,
-        body,
-        if_match,
-        correlation_id_var.get() or "sow-save",
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        saved = versions.save(
+            session,
+            backend(request),
+            user,
+            project_id,
+            body,
+            if_match,
+            correlation_id_var.get() or "sow-save",
+        )
+    else:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        saved = joined.save_version_via_runtime(
+            runtime, backend(request), user, project_id, body, if_match, idempotency_key
+        )
     response.headers["ETag"] = saved.etag
     if not saved.created:
         response.status_code = 200
@@ -125,13 +135,21 @@ def save_sow_version(
 def sow_new_version(
     project_id: Project,
     body: SowNewVersionRequest,
+    request: Request,
     response: Response,
     user: User,
     session: Db,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SowVersionSummary:
-    saved = start_new_version(
-        session, user, project_id, body, correlation_id_var.get() or "sow-new-version"
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        saved = start_new_version(
+            session, user, project_id, body, correlation_id_var.get() or "sow-new-version"
+        )
+    else:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        saved = joined.new_version_via_runtime(runtime, user, project_id, body, idempotency_key)
     response.headers["ETag"] = saved.etag
     return saved.version
 
