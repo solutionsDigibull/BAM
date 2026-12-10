@@ -19,7 +19,6 @@ N02B-T12 the synchronous 200/201 answer is removed: the routes answer 202 only
 """
 
 import hashlib
-import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -160,13 +159,24 @@ def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clamd: FakeClamd) -> Scan
 
 
 def test_n02b_t01_the_request_answers_202_while_the_scan_would_take_seconds(
-    h: ScanHarness, clamd: FakeClamd
+    h: ScanHarness, clamd: FakeClamd, caplog: pytest.LogCaptureFixture
 ) -> None:
     clamd.delay = 3.0
     payload, token = workbook(), h.admin_a()
-    started = time.monotonic()
+    caplog.set_level("INFO", logger="sbam_api.request")
     res = h.go(payload, token=token)
-    assert time.monotonic() - started < 2.0 and res.status_code == 202, res.text
+    request = next(
+        (
+            record
+            for record in caplog.records
+            if record.name == "sbam_api.request"
+            and record.getMessage() == "request"
+            and getattr(record, "route", None) == "/admin/masters/import"
+        ),
+        None,
+    )
+    assert res.status_code == 202, res.text
+    assert request is not None and request.duration_ms < 2_000
     body = res.json()
     assert res.headers["preference-applied"] == "respond-async"
     assert body["kind"] == "IMPORT" and body["state"] == "QUEUED"
