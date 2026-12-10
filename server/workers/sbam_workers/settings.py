@@ -17,6 +17,20 @@ class WorkerSettings(BaseSettings):
     temporal_host: str = Field(pattern=r"^[^:\s]+:\d+$", description="host:port")
     temporal_namespace: str = Field(default="sbam", min_length=1)
     database_url: str = Field(min_length=1)  # the run mirror (temporal_runs)
+    # The mirror engine's pool (legacy `db_routing=off` only; routed pools have their own budget).
+    # The defaults are SQLAlchemy's own (5 + 10, 30 s), so leaving these unset changes nothing;
+    # the recycle only retires a socket that is already 30 min old (pre_ping guards the rest).
+    # One worker process holds at most pool_size + max_overflow sockets: see the connection budget.
+    database_pool_size: int = Field(default=5, ge=1, le=64)
+    database_max_overflow: int = Field(default=10, ge=0, le=64)
+    database_pool_timeout: float = Field(default=30.0, gt=0, le=300)
+    database_pool_recycle_seconds: int = Field(default=1800, ge=-1)
+    # Threads that run the sync (database) activities, and the most activities a queue's Temporal
+    # worker runs at once. None = the thread count, so a started activity never waits for a thread
+    # while its heartbeat/timeout clock runs. It also caps async activities (LLM waits); raise it
+    # to let those overlap more.
+    activity_threads: int = Field(default=16, ge=1, le=256)
+    activity_max_concurrent: int | None = Field(default=None, ge=1, le=1000)
     log_level: str = "INFO"
     # Fixed-LOGIN routing for background work: `on` = every session is the activity tenant's own JOB
     # principal (no legacy engine, no fallback, tenantless access refused). `shadow` is API-only.
@@ -211,6 +225,16 @@ class WorkerSettings(BaseSettings):
     @classmethod
     def _empty_sandbox_value_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("activity_max_concurrent", mode="before")
+    @classmethod
+    def _empty_concurrency_is_the_thread_count(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @property
+    def activity_concurrency(self) -> int:
+        """Activities one queue's worker runs at once (the Temporal `max_concurrent_activities`)."""
+        return self.activity_max_concurrent or self.activity_threads
 
     @field_validator(
         "llm_project_budget_usd",

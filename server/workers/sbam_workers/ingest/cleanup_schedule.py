@@ -14,17 +14,15 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
     ScheduleCalendarSpec,
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleRange,
     ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
 )
 
 from sbam_workers.registry import startup_for
+from sbam_workers.schedules import ensure_schedule
 
 log = logging.getLogger("sbam_workers.cleanup")
 
@@ -50,16 +48,5 @@ async def ensure_cleanup_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition. Idempotent: every
     ingest worker calls it on start. An operator's pause is kept."""
     wanted = cleanup_schedule()
-    try:
-        await client.create_schedule(CLEANUP_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, CLEANUP_SCHEDULE_ID, wanted):
         log.info("created schedule %s (%02d:00 UTC)", CLEANUP_SCHEDULE_ID, CLEANUP_HOUR_UTC)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(CLEANUP_SCHEDULE_ID).update(converge)

@@ -51,7 +51,6 @@ from typing import Any, Final
 
 from openpyxl import Workbook
 from sbam_api.db.repository import TenantContext
-from sbam_api.schema_sql.repository import WorkflowSchemaRepository
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope
 from sbam_api.testgen import seed_fit
 from sbam_api.testgen.models import CaseRow, DatasetRow
@@ -60,7 +59,6 @@ from sbam_api.testgen.service import body_of, files_hashes, mocks_hashes
 from sbam_api.testgen.validate import case_errors, declared_tables, input_schema
 from sbam_contracts import gate_expr
 from sbam_contracts.build import BuildStageInput
-from sbam_contracts.build_dashboard import GateStatus
 from sbam_contracts.isatvon14 import SubSkill as SubSkillModel
 from sbam_contracts.pipeline import IdResult
 from sbam_contracts.testgen import (
@@ -530,22 +528,6 @@ class SqlDatasetStore:
                 )
             session.commit()
             return dataset.id
-
-
-class SqlSchemaSource:
-    """The Workflow's latest PASSED `schema.sql`, the one the sandbox builds its database from."""
-
-    def __init__(self, sessions: sessionmaker[Session], storage: StorageBackend) -> None:
-        self.sessions = sessions
-        self.storage = storage
-
-    def __call__(self, inp: BuildStageInput) -> str | None:
-        with self.sessions() as session:
-            row = WorkflowSchemaRepository(
-                session, TenantContext(inp.tenant_id, inp.project_id)
-            ).latest(inp.workflow_id, status=GateStatus.PASSED)
-            key = row.storage_key if row is not None else None
-        return self.storage.get(key).decode("utf-8") if key else None
 
 
 def stage_key(inp: BuildStageInput) -> str:

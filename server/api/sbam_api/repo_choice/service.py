@@ -14,6 +14,7 @@ are recorded in one place and the build only goes on after the record exists.
 * A Sub-Skill that is not in the Workflow, the project or the tenant is a 404, as everywhere.
 """
 
+import asyncio
 import uuid
 from typing import Final
 
@@ -170,7 +171,8 @@ async def answer_question(
 ) -> RepoAnswered:
     """Signal the FDE's answer to the Sub-Skill's newest build; the build records the decision."""
     ctx = user.context(project_id)
-    question = _pending_question(session, ctx, workflow_id, sub_id)
+    # A database read (the request's session, used one step at a time): off the event loop.
+    question = await asyncio.to_thread(_pending_question, session, ctx, workflow_id, sub_id)
     build_id = await latest_build_id(client, sub_id)
     if build_id is None:
         raise not_found()

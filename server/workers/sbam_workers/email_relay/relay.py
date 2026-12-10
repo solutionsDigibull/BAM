@@ -26,13 +26,10 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
     ScheduleIntervalSpec,
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
 )
 from temporalio.common import RetryPolicy
 
@@ -56,6 +53,7 @@ with workflow.unsafe.imports_passed_through():
         TransientSmtpError,
     )
     from sbam_workers.registry import activity_for, startup_for, workflow_for
+    from sbam_workers.schedules import ensure_schedule
     from sbam_workers.settings import WorkerSettings
 
 RELAY_WORKFLOW = "RelayEmailOutbox"
@@ -155,16 +153,5 @@ def relay_schedule() -> Schedule:
 async def ensure_relay_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition (idempotent)."""
     wanted = relay_schedule()
-    try:
-        await client.create_schedule(RELAY_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, RELAY_SCHEDULE_ID, wanted):
         log.info("created schedule %s (every %s)", RELAY_SCHEDULE_ID, RELAY_EVERY)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(RELAY_SCHEDULE_ID).update(converge)

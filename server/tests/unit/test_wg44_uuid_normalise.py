@@ -25,7 +25,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 
 srv = load("llm_mock_server_wg44", REPO / "compose/docker/llm-mock/server.py")
-rec = load("llm_record_proxy_wg44", REPO / "scripts/llm_record_proxy.py")
+rec = load("llm_record_proxy_wg44", REPO / "scripts/dev/llm_record_proxy.py")
 
 
 def prompt(

@@ -1,4 +1,4 @@
-"""A-10 (#437): `scripts/dependency_audit.py` blocks an unreviewed advisory and nothing else."""
+"""A-10 (#437): `scripts/ci/dependency_audit.py` blocks an unreviewed advisory and nothing else."""
 
 import importlib.util
 import json
@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "dependency_audit.py"
+SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "ci" / "dependency_audit.py"
 spec = importlib.util.spec_from_file_location("dependency_audit", SCRIPT)
 assert spec and spec.loader
 audit = importlib.util.module_from_spec(spec)

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import ROLE_ADMIN, ROLE_FDE, CurrentUser
+from sbam_api.core.clock import aware
 from sbam_api.core.conventions import ApiError, check_if_match, not_found
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.identity import repository as identity_repository
@@ -79,10 +80,6 @@ def _conflict(detail: str) -> ApiError:
     return ApiError(409, ErrorCode.CONFLICT, "Conflict", detail)
 
 
-def _aware(moment: datetime) -> datetime:
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)  # SQLite drops the zone
-
-
 def _queue_email(
     session: Session,
     actor: CurrentUser,
@@ -106,7 +103,7 @@ def _queue_email(
                 "tenant_name": tenant.name,
                 "inviter_name": inviter_name or "An administrator",
                 "accept_url": f"{base}?token={token}",
-                "expires_at": _aware(row.expires_at).strftime("%Y-%m-%d %H:%M UTC"),
+                "expires_at": aware(row.expires_at).strftime("%Y-%m-%d %H:%M UTC"),
                 "roles": list(row.roles),
             },
             idempotency_key=key,
@@ -167,7 +164,7 @@ def apply_create(
         raise _rate_limited(3600, "Too many invitations created.")
     live = repo.live_for(email)
     if live is not None:
-        if _aware(live.expires_at) > now:
+        if aware(live.expires_at) > now:
             raise _conflict(PENDING_DETAIL)
         _expire_row(session, live, now)
     token = tokens.new_token()
@@ -254,11 +251,11 @@ def apply_resend(
     now = _now()
     if row.state != InvitationState.PENDING.value:
         raise _conflict("Only a pending invitation can be resent.")
-    if _aware(row.expires_at) <= now:
+    if aware(row.expires_at) <= now:
         _expire_row(session, row, now)
         return row, True
     if row.last_sent_at is not None:
-        wait = _aware(row.last_sent_at) + timedelta(seconds=config.resend_cooldown_seconds) - now
+        wait = aware(row.last_sent_at) + timedelta(seconds=config.resend_cooldown_seconds) - now
         if wait.total_seconds() > 0:
             raise _rate_limited(wait.total_seconds(), "This invitation was just sent.")
     outbox = EmailOutboxRepository(session, actor.context())

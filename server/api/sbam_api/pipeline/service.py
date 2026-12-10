@@ -51,6 +51,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.offload import session_scope
 from sbam_api.ingest.repository import DocumentVersionRepository
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
@@ -392,7 +393,7 @@ async def start_project_pipeline(
     guarantees one execution when two requests get past the checks on different connections."""
     ctx = user.context(project_id)
     correlation_id = correlation_id_var.get() or str(uuid7())
-    with sessions() as session:
+    async with session_scope(sessions) as session:
         try:
             if idempotency_key:  # a retry: the same run, whatever state the pipeline is in now
                 replay = await asyncio.to_thread(

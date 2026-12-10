@@ -199,10 +199,23 @@ def _live_client(bifrost_url: str | None) -> tuple[LlmClient, sessionmaker[Sessi
         llm_timeout_seconds=120,
         **extra,  # type: ignore[arg-type]
     )
-    client = LlmClient(
-        conf, PromptRegistry(), SqlCallStore(sessions), LangfuseTracer(conf), httpx.AsyncClient()
-    )
+    http = httpx.AsyncClient()
+    _live_http.append(http)  # closed by `_closing` once the gate has run
+    client = LlmClient(conf, PromptRegistry(), SqlCallStore(sessions), LangfuseTracer(conf), http)
     return client, sessions
+
+
+_live_http: list[httpx.AsyncClient] = []
+
+
+async def _closing[T](coroutine: Awaitable[T]) -> T:
+    """Run a gate, then close every HTTP client the live factories opened for it."""
+    try:
+        return await coroutine
+    finally:
+        opened, _live_http[:] = list(_live_http), []
+        for http in opened:
+            await http.aclose()
 
 
 def live_reader_factory(bifrost_url: str | None = None) -> Callable[[], OcrReader]:
@@ -661,7 +674,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         coroutine = run_gate(
             live_reader_factory(args.bifrost_url), record=args.record, runs=args.runs
         )
-    report = asyncio.run(coroutine)
+    report = asyncio.run(_closing(coroutine))
     print(render_report(report))
     return EXIT[report.decision.verdict]
 

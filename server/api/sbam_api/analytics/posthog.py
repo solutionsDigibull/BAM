@@ -12,7 +12,6 @@ laptop without the `analytics` profile.
 import logging
 import os
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from functools import cache
 from typing import Any, Protocol
 
@@ -23,6 +22,7 @@ from sqlalchemy.orm import Session
 from sbam_api.analytics.events import build_event, event_for
 from sbam_api.audit.models import AuditLog, NotificationOutbox
 from sbam_api.audit.repository import previous_transition_at
+from sbam_api.core.clock import aware
 
 log = logging.getLogger("sbam_api.analytics")
 
@@ -48,10 +48,6 @@ class PostHogClient:
             self.url, json={"api_key": self.api_key, "batch": batch}, timeout=TIMEOUT_SECONDS
         )
         response.raise_for_status()
-
-
-def _aware(when: datetime) -> datetime:
-    return when if when.tzinfo else when.replace(tzinfo=UTC)  # SQLite (tests) drops the zone
 
 
 class Analytics:
@@ -89,8 +85,8 @@ class Analytics:
             tenant_id=row.tenant_id,
             payload=row.payload,
             actor_id=audit.actor_id,
-            at=_aware(audit.at),
-            previous_at=_aware(previous) if previous is not None else None,
+            at=aware(audit.at),
+            previous_at=aware(previous) if previous is not None else None,
             environment=self.environment,
             salt=self.salt,
         )

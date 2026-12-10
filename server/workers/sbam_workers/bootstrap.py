@@ -30,6 +30,7 @@ from temporalio.client import Client
 from temporalio.worker import Worker
 
 from sbam_workers import mirror, registry, telemetry
+from sbam_workers.llm.http import close_shared_client
 from sbam_workers.queues import QueueError, parse_queues
 from sbam_workers.settings import WorkerSettings
 from sbam_workers.tenant_scope import TenantScopeInterceptor
@@ -60,9 +61,15 @@ DRAIN = timedelta(seconds=120)
 
 
 def build_workers(
-    client: Client, queues: Sequence[TaskQueue], executor: ThreadPoolExecutor
+    client: Client,
+    queues: Sequence[TaskQueue],
+    executor: ThreadPoolExecutor,
+    max_concurrent_activities: int = 16,
 ) -> list[Worker]:
-    """One Temporal worker per queue, serving whatever the registry holds for that queue."""
+    """One Temporal worker per queue, serving whatever the registry holds for that queue.
+
+    `max_concurrent_activities` (the SDK default is 100) should not exceed the executor's threads,
+    or a started sync activity can sit in the executor's queue while its timeouts run."""
     registry.load_all()
     workers = []
     for queue in queues:
@@ -74,6 +81,7 @@ def build_workers(
                 workflows=workflows,
                 activities=activities,
                 activity_executor=executor,  # sync activities (DB) run on threads
+                max_concurrent_activities=max_concurrent_activities,
                 graceful_shutdown_timeout=DRAIN,
                 interceptors=[TenantScopeInterceptor()],
             )
@@ -114,9 +122,27 @@ async def serve(
     client = await connect(
         settings.temporal_host, settings.temporal_namespace, telemetry.tracer(settings)
     )
-    with ThreadPoolExecutor(max_workers=16, thread_name_prefix="activity") as executor:
+    try:
+        await _serve_workers(settings, client, queues, reconcile_every, stop)
+    finally:
+        # after the workers have drained and the executor joined: nothing still uses these
+        await close_shared_client()
+        await asyncio.to_thread(mirror.dispose)
+    log.info("worker stopped")
+
+
+async def _serve_workers(
+    settings: WorkerSettings,
+    client: Client,
+    queues: Sequence[TaskQueue],
+    reconcile_every: float,
+    stop: asyncio.Event,
+) -> None:
+    with ThreadPoolExecutor(
+        max_workers=settings.activity_threads, thread_name_prefix="activity"
+    ) as executor:
         async with contextlib.AsyncExitStack() as stack:
-            for worker in build_workers(client, queues, executor):
+            for worker in build_workers(client, queues, executor, settings.activity_concurrency):
                 await stack.enter_async_context(worker)
             log.info("worker serving %s", ", ".join(q.value for q in queues))
             await registry.run_startup(client, queues)  # e.g. the PurgeDeleted schedule (E4.9)
@@ -132,7 +158,6 @@ async def serve(
             finally:
                 for task in tasks:
                     task.cancel()
-    log.info("worker stopped")
 
 
 def main(argv: Sequence[str] | None = None) -> int:

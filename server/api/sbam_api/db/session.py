@@ -63,6 +63,8 @@ def api_engine(settings: Any) -> Engine:
         kwargs = {
             "pool_size": settings.database_pool_size,
             "max_overflow": settings.database_max_overflow,
+            "pool_timeout": settings.database_pool_timeout,
+            "pool_recycle": settings.database_pool_recycle_seconds,
         }
     return make_engine(settings.database_url, timeouts=API_TIMEOUTS, **kwargs)
 

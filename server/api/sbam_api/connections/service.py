@@ -18,7 +18,6 @@ Rules held here:
 
 import uuid
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from pydantic import SecretStr
@@ -463,14 +462,6 @@ _REASON = {
     ConnectionStatus.SET: BlockerReason.NOT_TESTED,
     ConnectionStatus.TEST_FAILED: BlockerReason.TEST_FAILED,
 }
-
-
-@dataclass(frozen=True)
-class _Entry:
-    name: str
-    required: bool
-    purpose: str
-    where_to_get: str
 
 
 def commit_blockers(session: Session, ctx: TenantContext, workflow_id: uuid.UUID) -> Readiness:
