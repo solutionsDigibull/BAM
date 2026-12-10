@@ -34,7 +34,9 @@ AUTHENTICATORS = {
     "webauthn-authenticator",
     "conditional-user-configured",
     "conditional-credential",
+    "conditional-level-of-authentication",  # ADR 0055: acr from the flow's real levels
 }
+LOA_FLOWS = {"browser-mfa level 1", "browser-mfa level 2"}
 
 
 def realm(mfa: str = "admins") -> dict[str, Any]:
@@ -86,7 +88,10 @@ def test_a18_t03_admins_mode_gates_the_second_factor_on_the_marker_role() -> Non
     r = realm("admins")
     assert r["browserFlow"] == "browser-mfa"
     steps = executions(r)
-    assert set(steps) == {"browser-mfa", "browser-mfa forms", "browser-mfa admins"} | FACTOR_FLOWS
+    assert (
+        set(steps)
+        == {"browser-mfa", "browser-mfa forms", "browser-mfa admins"} | FACTOR_FLOWS | LOA_FLOWS
+    )
     gate = [
         e for e in steps["browser-mfa admins"] if e.get("authenticator") == "conditional-user-role"
     ]
@@ -98,11 +103,13 @@ def test_a18_t03_admins_mode_gates_the_second_factor_on_the_marker_role() -> Non
         by_name(steps["browser-mfa admins"])["browser-mfa second factor"]["requirement"]
         == "REQUIRED"
     )
-    forms = by_name(steps["browser-mfa forms"])
-    assert forms["browser-mfa admins"]["requirement"] == "CONDITIONAL"
-    assert forms["browser-mfa super-admin key"]["requirement"] == "CONDITIONAL"
-    assert forms["auth-username-password-form"]["requirement"] == "REQUIRED"
+    level2 = by_name(steps["browser-mfa level 2"])
+    assert level2["browser-mfa admins"]["requirement"] == "CONDITIONAL"
+    assert level2["browser-mfa super-admin key"]["requirement"] == "CONDITIONAL"
+    assert by_name(steps["browser-mfa level 1"])["auth-username-password-form"]["requirement"] == "REQUIRED"
     assert {c["alias"] for c in r["authenticatorConfig"]} == {
+        "browser-mfa-loa-1",
+        "browser-mfa-loa-2",
         "mfa-required",
         "mfa-required-no-factor-used",
         "super-admin-role",
@@ -150,11 +157,15 @@ def test_a18_t05_all_mode_asks_every_user_for_a_second_factor() -> None:
     steps = executions(r)
     assert (
         set(steps)
-        == {"browser-mfa", "browser-mfa forms", "browser-mfa standard factor"} | FACTOR_FLOWS
+        == {"browser-mfa", "browser-mfa forms", "browser-mfa standard factor"}
+        | FACTOR_FLOWS
+        | LOA_FLOWS
     )
-    forms = [e.get("authenticator") or e["flowAlias"] for e in steps["browser-mfa forms"]]
-    assert forms == [
-        "auth-username-password-form",
+    level1 = [e.get("authenticator") or e["flowAlias"] for e in steps["browser-mfa level 1"]]
+    level2 = [e.get("authenticator") or e["flowAlias"] for e in steps["browser-mfa level 2"]]
+    assert level1 == ["conditional-level-of-authentication", "auth-username-password-form"]
+    assert level2 == [
+        "conditional-level-of-authentication",
         "browser-mfa super-admin key",
         "browser-mfa standard factor",
     ]
@@ -328,3 +339,26 @@ def test_no_flow_or_config_value_looks_like_a_secret(mfa: str) -> None:
     for flow in r["authenticationFlows"]:
         for step in flow["authenticationExecutions"]:
             assert set(step) <= STEP_KEYS
+
+
+def test_adr0055_acr_comes_from_the_flow_never_a_static_claim() -> None:
+    r = realm("all")
+    assert r["attributes"]["acr.loa.map"] == '{"1":1,"2":2}'
+    scope = next(c for c in r["clientScopes"] if c["name"] == "acr")
+    assert [m["protocolMapper"] for m in scope["protocolMappers"]] == ["oidc-acr-mapper"]
+    for client in r["clients"]:
+        assert "acr" in client["defaultClientScopes"]
+        assert client["attributes"]["acr.loa.map"] == '{"1":1,"2":2}'
+        # default.acr.values only REQUESTS level 2 so the second-factor subflow always runs
+        assert client["attributes"]["default.acr.values"] == "2"
+        for mapper in client.get("protocolMappers", []):
+            assert mapper["protocolMapper"] != "oidc-hardcoded-claim" or (
+                mapper["config"].get("claim.name") != "acr"
+            )
+    steps = executions(r)
+    assert by_name(steps["browser-mfa level 1"])["conditional-level-of-authentication"][
+        "authenticatorConfig"
+    ] == "browser-mfa-loa-1"
+    assert by_name(steps["browser-mfa level 2"])["conditional-level-of-authentication"][
+        "authenticatorConfig"
+    ] == "browser-mfa-loa-2"
