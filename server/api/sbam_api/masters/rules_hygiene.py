@@ -173,6 +173,20 @@ def merge(
     if_match: str | None,
 ) -> tuple[MasterEntry, MasterEntryVersion]:
     """Retire a draft as merged into another live rule of its scope."""
+    out = apply_merge(session, user, entry_id, into, if_match)
+    session.commit()
+    return out
+
+
+def apply_merge(
+    session: Session,
+    user: CurrentUser,
+    entry_id: uuid.UUID,
+    into: str,
+    if_match: str | None,
+    in_command: bool = False,
+) -> tuple[MasterEntry, MasterEntryVersion]:
+    """Retire a draft as merged into another live rule of its scope, NO commit."""
     repo = MasterEntryRepository(session, user.context())
     entry, _, rule = _rule_for_update(repo, entry_id, if_match)
     now = rule_lifecycle(MasterStatus(entry.status))
@@ -196,18 +210,26 @@ def merge(
             "retired_reason": reason,
         }
     )
-    return _append(session, user, repo, entry, merged, "RULE_MERGED", now, reason)
+    return _append(
+        session, user, repo, entry, merged, "RULE_MERGED", now, reason, in_command=in_command
+    )
 
 
 def dismiss(session: Session, user: CurrentUser, a: str, b: str) -> None:
     """Keep both rules of a near-duplicate pair: never shown as duplicates again."""
+    if apply_dismiss(session, user, a, b):
+        session.commit()
+
+
+def apply_dismiss(session: Session, user: CurrentUser, a: str, b: str) -> bool:
+    """The dismissal's audit row, NO commit; False when the pair was already dismissed."""
     repo = MasterEntryRepository(session, user.context())
     ids = {e.stable_id for e in repo.all_of_type(MasterType.RULES.value)}
     x, y = _pair(a.strip().upper(), b.strip().upper())
     if x == y or x not in ids or y not in ids:
         raise not_found()
     if (x, y) in _dismissed(session, user):
-        return
+        return False
     record(
         session,
         tenant_id=user.context().tenant_id,
@@ -218,7 +240,7 @@ def dismiss(session: Session, user: CurrentUser, a: str, b: str) -> None:
         after={"pair": [x, y]},
         correlation_id=_correlation(),
     )
-    session.commit()
+    return True
 
 
 # --- hygiene and counts ---------------------------------------------------------------------------

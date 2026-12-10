@@ -20,15 +20,14 @@ from sbam_contracts.rules_workspace import (
     RuleSettingDoc,
     RuleSettingKey,
 )
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, etag, not_found
-from sbam_api.db.repository import StaleRowVersion, TenantScopedRepository
+from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.masters.models import RuleSettingRow
-from sbam_api.masters.service import _correlation, version_conflict
+from sbam_api.masters.service import _correlation, conflict_scope, version_conflict
 
 
 class RuleSettingRepository(TenantScopedRepository[RuleSettingRow]):
@@ -78,6 +77,21 @@ def get_setting(session: Session, user: CurrentUser, key: str) -> tuple[RuleSett
 def put_setting(
     session: Session, user: CurrentUser, key: str, body: dict[str, Any], if_match: str | None
 ) -> tuple[RuleSettingDoc, int]:
+    out = apply_put_setting(session, user, key, body, if_match)
+    session.commit()
+    return out
+
+
+def apply_put_setting(
+    session: Session,
+    user: CurrentUser,
+    key: str,
+    body: dict[str, Any],
+    if_match: str | None,
+    in_command: bool = False,
+) -> tuple[RuleSettingDoc, int]:
+    """The replacement and its audit row, NO commit. A concurrent first save or replace is the
+    precise 409 (a savepoint under the joined command)."""
     which = setting_key(key)
     if not if_match:
         raise ApiError(
@@ -89,7 +103,7 @@ def put_setting(
     if if_match.strip().removeprefix("W/") != etag(row.row_version if row else 0):
         raise version_conflict()
     stored = doc.model_dump(mode="json")
-    try:
+    with conflict_scope(session, in_command, version_conflict):
         if row is None:
             row = repo.add(
                 RuleSettingRow(key=which.value, doc=stored, created_by=user.keycloak_sub)
@@ -107,8 +121,4 @@ def put_setting(
             after={"key": which.value, "row_version": row.row_version},
             correlation_id=_correlation(),
         )
-        session.commit()
-    except (IntegrityError, StaleRowVersion):  # a concurrent first save or replace won
-        session.rollback()
-        raise version_conflict() from None
     return doc, row.row_version

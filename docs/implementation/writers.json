@@ -29,9 +29,9 @@
    "unmigrated": 15
   },
   "privileged_admin": {
-   "exempt": 1,
-   "joined": 16,
-   "unmigrated": 50
+   "exempt": 3,
+   "joined": 28,
+   "unmigrated": 41
   },
   "tenant_job": {
    "exempt": 55,
@@ -1829,17 +1829,27 @@
    "note": "",
    "status": "unmigrated"
   },
+  "server/api/sbam_api/masters/lists.py::apply_put_list": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 57,
+   "note": "no-commit apply path of the joined command; tests/api/test_masters_joined_postgres.py m01,m02",
+   "status": "joined"
+  },
   "server/api/sbam_api/masters/lists.py::put_list": {
    "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
-    "add",
     "commit"
    ],
    "layer": "api",
-   "line": 50,
-   "note": "",
-   "status": "unmigrated"
+   "line": 49,
+   "note": "PUT /admin/master-lists/{key} via apply_put_list + masters/joined.py::put_list_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m01,m02,m07,m08",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/repository.py::add_snapshot": {
    "category": "privileged_admin",
@@ -1872,21 +1882,31 @@
     "merge"
    ],
    "layer": "api",
-   "line": 398,
-   "note": "",
-   "status": "unmigrated"
+   "line": 457,
+   "note": "not a DB writer: 'merge' is the rule-merge service call; the write is rules_hygiene.merge (joined)",
+   "status": "exempt"
+  },
+  "server/api/sbam_api/masters/rule_settings.py::apply_put_setting": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 85,
+   "note": "no-commit apply path of the joined command; tests/api/test_masters_joined_postgres.py m01,m02",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/rule_settings.py::put_setting": {
    "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
-    "add",
     "commit"
    ],
    "layer": "api",
-   "line": 78,
-   "note": "",
-   "status": "unmigrated"
+   "line": 77,
+   "note": "PUT /admin/rule-settings/{key} via apply_put_setting + masters/joined.py::put_setting_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m01,m02",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/rules_hygiene.py::_dismissed": {
    "category": "privileged_admin",
@@ -1896,8 +1916,8 @@
    ],
    "layer": "api",
    "line": 96,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'add' is set.add on a local set (it only reads the audit search)",
+   "status": "exempt"
   },
   "server/api/sbam_api/masters/rules_hygiene.py::dismiss": {
    "category": "privileged_admin",
@@ -1906,20 +1926,42 @@
     "commit"
    ],
    "layer": "api",
-   "line": 202,
-   "note": "",
-   "status": "unmigrated"
+   "line": 218,
+   "note": "POST /admin/rules/duplicates/dismiss via apply_dismiss + masters/joined.py::dismiss_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m06",
+   "status": "joined"
   },
-  "server/api/sbam_api/masters/rules_service.py::_append": {
+  "server/api/sbam_api/masters/rules_hygiene.py::merge": {
    "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 76,
-   "note": "",
-   "status": "unmigrated"
+   "line": 168,
+   "note": "POST /admin/rules/{id}/merge via apply_merge + masters/joined.py::merge_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m06",
+   "status": "joined"
+  },
+  "server/api/sbam_api/masters/rules_service.py::approve": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 122,
+   "note": "POST /admin/rules/{id}/approve via apply_approve + masters/joined.py::approve_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m06",
+   "status": "joined"
+  },
+  "server/api/sbam_api/masters/rules_service.py::reject": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 156,
+   "note": "POST /admin/rules/{id}/reject via apply_reject + masters/joined.py::reject_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m06",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/samples.py::load_samples": {
    "category": "privileged_admin",
@@ -1955,17 +1997,27 @@
    "note": "",
    "status": "unmigrated"
   },
+  "server/api/sbam_api/masters/service.py::apply_create_entry": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 238,
+   "note": "no-commit apply path of the joined command; tests/api/test_masters_joined_postgres.py m03,m04,m05",
+   "status": "joined"
+  },
   "server/api/sbam_api/masters/service.py::create_entry": {
    "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
-    "add",
     "commit"
    ],
    "layer": "api",
-   "line": 191,
-   "note": "",
-   "status": "unmigrated"
+   "line": 230,
+   "note": "POST /admin/masters/{type} via apply_create_entry + masters/joined.py::create_entry_via_runtime (ADMIN, project FOR SHARE in-tx); tests/api/test_masters_joined_postgres.py m03,m04,m05",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/service.py::create_snapshot": {
    "category": "privileged_admin",
@@ -1974,7 +2026,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 373,
+   "line": 456,
    "note": "",
    "status": "unmigrated"
   },
@@ -1985,9 +2037,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 235,
-   "note": "",
-   "status": "unmigrated"
+   "line": 297,
+   "note": "POST /admin/masters/{type}/{id}/versions via apply_new_version + masters/joined.py::new_version_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m03",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/service.py::retire_entry": {
    "category": "privileged_admin",
@@ -1996,9 +2048,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 284,
-   "note": "",
-   "status": "unmigrated"
+   "line": 357,
+   "note": "POST /admin/masters/{type}/{id}/retire via apply_retire_entry + masters/joined.py::retire_via_runtime (ADMIN); tests/api/test_masters_joined_postgres.py m03",
+   "status": "joined"
   },
   "server/api/sbam_api/metering/pricing.py::__post_init__": {
    "category": "financial",
