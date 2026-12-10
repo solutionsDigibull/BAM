@@ -99,6 +99,7 @@ The machines above are implemented in `server/contracts/sbam_contracts/state_mac
 | SOW_GENERATING | `sow_generated` | SOW_REVIEW | SYSTEM |
 | SOW_GENERATING | `sow_generation_failed` | SOW_GENERATION_FAILED | SYSTEM |
 | SOW_REVIEW | `approve_sow` | SOW_APPROVED | FDE |
+| SOW_REVIEW | `discard_scope_change` | WORKFLOW_CREATED | FDE |
 | SOW_APPROVED | `workflow_created` | WORKFLOW_CREATED | SYSTEM |
 | WORKFLOW_CREATED | `start_processing` | INGESTING | FDE |
 | WORKFLOW_CREATED | `start_scope_change` | SOW_REVIEW | FDE |
@@ -176,6 +177,8 @@ The machines above are implemented in `server/contracts/sbam_contracts/state_mac
 | GENERATED | `open_review` | IN_REVIEW | SYSTEM |
 | IN_REVIEW | `edit` | IN_REVIEW | FDE |
 | IN_REVIEW | `approve` | APPROVED | FDE |
+| GENERATED | `discard` | SUPERSEDED | FDE |
+| IN_REVIEW | `discard` | SUPERSEDED | FDE |
 | APPROVED | `superseded` | SUPERSEDED | SYSTEM |
 
 **Sub-Skill** — terminal: SUPERSEDED
