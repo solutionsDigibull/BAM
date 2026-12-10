@@ -123,8 +123,22 @@ def issue_access(
     secret: str | None,
     now: float | None = None,
 ) -> DocumentAccess:
-    """A short-lived link for one released document, audited (who, which document, never the
-    content)."""
+    """A short-lived link for one released document, audited, then commit (the direct path)."""
+    out = apply_issue_access(session, user, project_id, document_id, secret, now)
+    session.commit()
+    return out
+
+
+def apply_issue_access(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    secret: str | None,
+    now: float | None = None,
+) -> DocumentAccess:
+    """A short-lived link for one released document and its audit row, NO commit (who, which
+    document, never the content)."""
     ctx = user.context(project_id)
     document, version = released_document(session, ctx, document_id)
     issued = int(time.time() if now is None else now)
@@ -152,7 +166,7 @@ def issue_access(
         after={"project_id": str(project_id), "title": document.title, "expires_at": expires},
         correlation_id=correlation_id_var.get() or "unknown",
     )
-    session.commit()
+    session.flush()
     return DocumentAccess(
         url=f"{API_BASE}/document-access/{document.id}?{urlencode(query)}",
         expires_at=datetime.fromtimestamp(expires, UTC),

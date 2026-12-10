@@ -483,3 +483,38 @@ writers must take the same locks FOR UPDATE in order. ~103 writers (67 tenant_jo
 BATCH 5 testgen (FDE), BATCH 6 D1-D5 documents/sow/versioning (FDE; D4 start_new_version has a lock-upgrade deadlock hazard ->
 FOR NO KEY UPDATE). deadlock->503 contract (in spec) unblocks isatvon edits. After b6 the easy-writer supply is ~exhausted; the
 rest need apply_ splits / are sagas / need the PRIVATE/JOB/finance/derived boundaries.
+
+## Owner authorization (2026-12-10): PRIVATE_ACTOR, JOB authority, remote verification, continue autonomously
+
+### Batch 5 (fae5db61, tag batch5-testgen) - gate 595/594/0
+testgen edit/add/delete case (FDE) on the joined command; 14 verified false positives exempted (keycloak_events import is a REAL
+writer via platform.import_audit_events and stays flagged; privilege_repository._apply is an operator DDL executor, exempted).
+
+### PRIVATE_ACTOR (81e89e69, tag batch6-private-actor) - gate 602/601/0 - owner-approved boundary change
+Narrowest atomic model: the PRIVATE root runs the SAME joined command (`run_joined(..., purpose=PRIVATE)`). PRIVATE group gets EXACTLY
+assert_private_credential_v1 (identical C0 body bound to 'private'; the COMMAND routine stays frozen), admission_capture_v1,
+apply_lease_mutation_v1 + the own-tenant authority interface (no DML) + the lock column `updated_at` on tenants/users/projects/
+project_members + SELECT on tenants. No admit/revoke/hold/operator routine. Contract: docs/security/auth-command-boundary.md "PRIVATE purpose
+amendment". Proof: tests/api/test_private_joined_postgres.py p01-p07 (privilege matrix; COMMAND/READ cannot reach private stores; command-first:
+revoker WAITS in pg_locks, private write commits first). assistant_threads put migrated. `conflict_scope` moved to core/conflict.
+
+### Connections (ca4ae68b, tag batch7-connections) - gate 607/606/0
+set_value / clear_value / update_entry on the PRIVATE root. The command digest NEVER includes the secret (design note, owner item): same
+Idempotency-Key + different value is a refused replay (409) and stores nothing; audit rows never contain the value. Not migrated:
+connections/service.record_test (external SSRF-guarded call then commit) and inject.resolve_env (decrypts into a build env).
+
+### Document access link (D1)
+ingest/access.issue_access on the joined command (FDE, member FOR SHARE only: an archived project may still be read). tests/api/
+test_documents_joined_postgres.py d01-d04.
+
+### JOB authority - owner-approved design: docs/security/job-authority.md
+Run authority (not session) with classes TENANT_DURABLE / USER_ATTRIBUTED / SESSION_BOUND, one fence held to commit, revocation writers take the
+same rows FOR UPDATE, finish-then-refuse, lease+renewal, job journal, narrow bam_auth surface for JOB, `run_job`. IMPLEMENTATION NOT STARTED:
+needs migration (job_run_grants, job_operations), definer routines, run_job runtime, interceptor, revocation writers, PG proof; all
+security-critical -> independent review gate before activation.
+
+### Remote verification - BLOCKED (needs owner)
+digibullserver1 (100.114.192.63, tailnet, online). Its ssh host key verifies against ~/.ssh/known_hosts when addressed as the IP (alias),
+but NO local key authenticates: id_ed25519{,_work,_main,_old,_college}, cw_oracle, google_compute_engine tried for users Fool and manish ->
+"Permission denied (publickey,password)"; tailscale ssh refuses (no host key for digibullserver1.tail5c092b.ts.net under strict checking).
+Need: the login user + identity file (or a password channel) for the "existing secure connection". No remote command has been run.

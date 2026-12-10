@@ -6,8 +6,8 @@
   },
   "customer_command": {
    "exempt": 12,
-   "joined": 22,
-   "unmigrated": 57
+   "joined": 24,
+   "unmigrated": 56
   },
   "derived_publication": {
    "exempt": 8,
@@ -1068,6 +1068,17 @@
    "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
    "status": "exempt"
   },
+  "server/api/sbam_api/ingest/access.py::apply_issue_access": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 132,
+   "note": "GET /projects/{id}/documents/{id}/access via apply_issue_access + ingest/joined.py::issue_access_via_runtime (FDE, member FOR SHARE; archived still readable); tests/api/test_documents_joined_postgres.py d01-d04",
+   "status": "joined"
+  },
   "server/api/sbam_api/ingest/access.py::issue_access": {
    "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
@@ -1076,8 +1087,8 @@
    ],
    "layer": "api",
    "line": 118,
-   "note": "",
-   "status": "unmigrated"
+   "note": "GET /projects/{id}/documents/{id}/access via apply_issue_access + ingest/joined.py::issue_access_via_runtime (FDE, member FOR SHARE; archived still readable); tests/api/test_documents_joined_postgres.py d01-d04",
+   "status": "joined"
   },
   "server/api/sbam_api/ingest/cleanup.py::_pass": {
    "category": "platform_maintenance",
@@ -1209,7 +1220,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 232,
+   "line": 244,
    "note": "",
    "status": "unmigrated"
   },
@@ -1220,7 +1231,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 158,
+   "line": 170,
    "note": "",
    "status": "unmigrated"
   },

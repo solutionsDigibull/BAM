@@ -44,6 +44,7 @@ from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser, authenticated, fde, internal
 from sbam_api.core.conventions import ApiError, content_disposition, not_found
 from sbam_api.core.ids import uuid7
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
@@ -142,12 +143,23 @@ def list_documents(
 
 @router.get("/projects/{project_id}/documents/{document_id}/access", response_model=DocumentAccess)
 def document_access(
-    project_id: Project, document_id: UUID, request: Request, user: User, session: Db
+    project_id: Project,
+    document_id: UUID,
+    request: Request,
+    user: User,
+    session: Db,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> DocumentAccess:
     """A short-lived signed link to the stored original of one released document (#895)."""
-    secret = request.app.state.settings.storage_signing_key
-    return access.issue_access(
-        session, user, project_id, document_id, secret.get_secret_value() if secret else None
+    signing = request.app.state.settings.storage_signing_key
+    secret = signing.get_secret_value() if signing else None
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return access.issue_access(session, user, project_id, document_id, secret)
+    from sbam_api.ingest import joined  # lazy: import cycle
+
+    return joined.issue_access_via_runtime(
+        runtime, user, project_id, document_id, secret, idempotency_key
     )
 
 
