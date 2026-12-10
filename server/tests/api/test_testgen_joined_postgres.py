@@ -15,6 +15,7 @@ import uuid
 from typing import Any
 
 import pytest
+from pydantic import JsonValue
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.logging import operation_correlation
@@ -47,7 +48,11 @@ from test_joined_route_postgres import _runtime, _token
 from test_token_budget_joined_postgres import _wait_for_lock_waiter
 from test_workflows_joined_postgres import _enroll_fde, _fde_user, _new_fde
 
-INPUT = {"mobile_number": "9999900000", "otp_payload": "123456", "device_fingerprint": "fp-1"}
+INPUT: dict[str, JsonValue] = {
+    "mobile_number": "9999900000",
+    "otp_payload": "123456",
+    "device_fingerprint": "fp-1",
+}
 KINDS = (
     (CaseKind.PASS_FIRST, ExpectedTerminal.SUCCESS),
     (CaseKind.ESCALATION, ExpectedTerminal.ESCALATED),
@@ -198,27 +203,27 @@ def _write(
 
 def _audit(world: World, action: str, correlation: str) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
-                (action, correlation),
-            ).fetchone()[0]
-        )
+        row = root.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND correlation_id=%s",
+            (action, correlation),
+        ).fetchone()
+        assert row is not None
+        return int(row[0])
 
 
 def _versions(world: World, seed: dict[str, Any]) -> int:
     with world.root() as root:
-        return int(
-            root.execute(
-                "SELECT count(*) FROM sbam.test_datasets WHERE sub_skill_id=%s", (seed["sub"],)
-            ).fetchone()[0]
-        )
+        row = root.execute(
+            "SELECT count(*) FROM sbam.test_datasets WHERE sub_skill_id=%s", (seed["sub"],)
+        ).fetchone()
+        assert row is not None
+        return int(row[0])
 
 
 @pytest.fixture
 def joined(world: World) -> Any:
     time.sleep(1.2)  # a previous test's logout-all advanced the authentication horizon
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     yield world
     app.state.joined_commands = None
@@ -228,7 +233,7 @@ def test_g01_default_off_then_joined_edit_add_delete(world: World) -> None:
     time.sleep(1.2)
     fde = _new_fde(world)
     seed = _seed(world, "g01", assign=fde)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = None
     try:
         token = _enroll_fde(world, fde, "g01f")

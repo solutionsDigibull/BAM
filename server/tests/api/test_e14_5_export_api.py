@@ -189,7 +189,7 @@ def exports(h: Harness) -> list[Artifact]:  # noqa: F811
 def test_e14_5_t01_happy_export_has_every_entry_and_checksums_verify(
     h: Harness,
     client: FakeClient,
-    monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notified: list[Any] = []
 

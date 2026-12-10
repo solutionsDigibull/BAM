@@ -1,6 +1,6 @@
 # 0054 — Authentication-invalidation horizon alongside principal/family epochs
 
-- Status: Proposed (architectural direction fixed by the owner; independent security review required)
+- Status: Proposed
 - Runtime: central authority SQL core (`db/auth_write_sql.py`, `db/platform_authority_sql.py`); migration `0105_auth_invalidation_horizon`
 - Date: 2026-12-08
 - Related: ADR 0053 (unified customer identity and session policy), ADR 0049 (operator authority); CHECKPOINT-20261208; register IMPL-CA

@@ -45,9 +45,9 @@ def _user(
         )
 
 
-def test_ws_pg01_one_account_may_have_one_row_in_each_tenant_only(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db, autocommit=True) as conn:
+def test_ws_pg01_one_account_may_have_one_row_in_each_tenant_only(root_db: str) -> None:
+    migrate(root_db, "upgrade", THIS)
+    with psycopg.connect(root_db, autocommit=True) as conn:
         _tenant(conn, T1, "A")
         _tenant(conn, T2, "B")
         _user(conn, T1)
@@ -63,43 +63,43 @@ def test_ws_pg01_one_account_may_have_one_row_in_each_tenant_only(db: str) -> No
         assert "uq_users_tenant_keycloak_sub" in names and "uq_users_keycloak_sub" not in names
 
 
-def test_ws_pg02_downgrade_is_refused_while_memberships_are_shared(db: str) -> None:
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db, autocommit=True) as conn:
+def test_ws_pg02_downgrade_is_refused_while_memberships_are_shared(root_db: str) -> None:
+    migrate(root_db, "upgrade", THIS)
+    with psycopg.connect(root_db, autocommit=True) as conn:
         _tenant(conn, T1, "A")
         _tenant(conn, T2, "B")
         _user(conn, T1)
         _user(conn, T2)
     with pytest.raises(RuntimeError, match="several tenant memberships"):
-        migrate(db, "downgrade", BEFORE)
-    with psycopg.connect(db, autocommit=True) as conn:
+        migrate(root_db, "downgrade", BEFORE)
+    with psycopg.connect(root_db, autocommit=True) as conn:
         conn.execute("DELETE FROM sbam.users WHERE tenant_id=%s", (T2,))
-    migrate(db, "downgrade", BEFORE)  # unshared: restores the global constraint
-    with psycopg.connect(db, autocommit=True) as conn:
+    migrate(root_db, "downgrade", BEFORE)  # unshared: restores the global constraint
+    with psycopg.connect(root_db, autocommit=True) as conn:
         assert conn.execute(
             "SELECT 1 FROM pg_constraint WHERE conname='uq_users_keycloak_sub'"
         ).fetchone()
-    migrate(db, "upgrade", "head")
+    migrate(root_db, "upgrade", "head")
 
 
-def _as(db: str, login: str, password: str) -> Any:
-    base: dict[str, Any] = dict(psycopg.conninfo.conninfo_to_dict(db))
+def _as(root_db: str, login: str, password: str) -> Any:
+    base: dict[str, Any] = dict(psycopg.conninfo.conninfo_to_dict(root_db))
     base.update(user=login, password=password)
     return psycopg.connect(autocommit=True, **base)
 
 
-def test_ws_pg03_routine_through_the_restricted_login(db: str) -> None:
+def test_ws_pg03_routine_through_the_restricted_login(root_db: str) -> None:
     assert DSN is not None
-    migrate(db, "upgrade", "head")
+    migrate(root_db, "upgrade", "head")
     with psycopg.connect(DSN, autocommit=True) as root:
         for role in ("bam_guard_owner", "bam_platform_owner", JOB, WS):
             assert not root.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone()
         root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
     engine = create_engine(
-        db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+        root_db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
     )
     try:
-        with psycopg.connect(db, autocommit=True) as conn:
+        with psycopg.connect(root_db, autocommit=True) as conn:
             _tenant(conn, T1, "Alpha")
             _tenant(conn, T2, "Beta")
             _tenant(conn, T3, "Gamma", "SUSPENDED")
@@ -115,7 +115,7 @@ def test_ws_pg03_routine_through_the_restricted_login(db: str) -> None:
             install_platform_interface(
                 conn, job_login=JOB, password="j", workspace_login=WS, workspace_password="w"
             )
-        with _as(db, WS, "w") as ws:
+        with _as(root_db, WS, "w") as ws:
             rows = ws.execute(
                 "SELECT * FROM bam_platform.workspaces_for_subject_v1(%s)", (SUB,)
             ).fetchall()
@@ -136,16 +136,16 @@ def test_ws_pg03_routine_through_the_restricted_login(db: str) -> None:
                 ws.execute("SELECT bam_platform.last_audit_written_v1('x')")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 ws.execute("SELECT bam_platform.sole_tenant_of_sub(%s)", (SUB,))
-        with _as(db, JOB, "j") as job:  # the job login cannot list workspaces
+        with _as(root_db, JOB, "j") as job:  # the job login cannot list workspaces
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 job.execute("SELECT * FROM bam_platform.workspaces_for_subject_v1(%s)", (SUB,))
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 job.execute("SELECT bam_platform.sole_tenant_of_sub(%s)", (SUB,))
-        with psycopg.connect(db, autocommit=True) as conn:  # audit attribution: ambiguous -> NULL
+        with psycopg.connect(root_db, autocommit=True) as conn:  # audit attribution: ambiguous -> NULL
             _user(conn, T4, status="ACTIVE", sub="two-tenant")
             _user(conn, T2, sub="two-tenant")
             _user(conn, T1, sub="one-tenant")
-        with _as(db, JOB, "j") as job:
+        with _as(root_db, JOB, "j") as job:
             written = job.execute(
                 "SELECT * FROM bam_platform.import_audit_events_v1('keycloak_event',%s::jsonb,NULL)",
                 (
@@ -154,7 +154,7 @@ def test_ws_pg03_routine_through_the_restricted_login(db: str) -> None:
                 ),
             ).fetchall()
             assert len(written) == 2
-        with psycopg.connect(db, autocommit=True) as conn:
+        with psycopg.connect(root_db, autocommit=True) as conn:
             got: dict[Any, Any] = dict(
                 conn.execute(
                     "SELECT entity_id,tenant_id FROM sbam.audit_log WHERE entity_type='keycloak_event'"
@@ -163,7 +163,7 @@ def test_ws_pg03_routine_through_the_restricted_login(db: str) -> None:
             assert got["e1"] is None and got["e2"] == T1
     finally:
         engine.dispose()
-        with psycopg.connect(db, autocommit=True) as conn:
+        with psycopg.connect(root_db, autocommit=True) as conn:
             conn.execute("DROP OWNED BY bam_guard_owner CASCADE")
             conn.execute("DROP OWNED BY bam_platform_owner CASCADE")
             conn.execute(f"DROP OWNED BY {JOB}")

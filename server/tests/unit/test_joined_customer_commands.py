@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 from sbam_api.identity.joined_commands import JoinedCustomerCommand
+from sbam_api.identity.repositories.central_authority import bound_fingerprint
 from sbam_api.identity.repositories.customer_authority import CustomerAuthorityGuard
 from sbam_api.identity.repositories.session import GuardedSessionReader
 from sbam_api.identity.session_policy import Activity, Binding, Lease, Limits
@@ -228,9 +229,15 @@ def test_replay_does_not_repeat_business(world: World) -> None:
     )
     world.reader.lookup.return_value = Journal(
         world.context,
-        hashlib.sha256(
-            ("joined-command-v1:" + world.request.fingerprint + ":" + "b" * 64).encode()
-        ).hexdigest(),
+        bound_fingerprint(
+            world.context.tenant_id,
+            world.context.actor_id,
+            world.binding.lease_id,
+            world.request.operation_id,
+            hashlib.sha256(
+                ("joined-command-v1:" + world.request.fingerprint + ":" + "b" * 64).encode()
+            ).hexdigest(),
+        ),
         prior,
     )
     receipt = world.run()

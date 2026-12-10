@@ -211,7 +211,7 @@ def ref() -> WorkflowRef:
 
 def loaded(
     ms01_files: dict[str, bytes],
-    draft: dict[str, Any] | None = None,  # noqa: F811
+    draft: dict[str, Any] | None = None,
 ) -> tuple[ImageInput, str]:
     bundle = build_bundle(request(ms01_files))
     server = WorkflowServerRecord(

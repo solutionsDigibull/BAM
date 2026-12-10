@@ -100,7 +100,7 @@ def test_a02_the_message_names_the_construct_not_the_body() -> None:
 @pytest.mark.parametrize("name", GOOD)
 def test_a02_every_recorded_legitimate_answer_still_passes(
     template: Any,
-    name: str,  # noqa: F811
+    name: str,
 ) -> None:
     """The recorded `sbam-codegen` answers (MS01.1, the stock-reserve and edge-enum cases) are what
     a correct body looks like: the allowlist must not reject them."""

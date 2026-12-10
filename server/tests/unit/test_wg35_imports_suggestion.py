@@ -66,7 +66,7 @@ STDLIB = ("datetime", "decimal", "re", "math", "collections", "itertools", "stat
 @pytest.mark.parametrize("module", STDLIB)
 def test_imp_t01_a_standard_library_import_passes_the_pre_check(
     template: LoadedTemplate,
-    module: str,  # noqa: F811
+    module: str,
 ) -> None:
     source = f"import {module}\nreturn {{}}"
     assert edge_check(template, action_body=source) == set()
@@ -85,7 +85,7 @@ def test_imp_t01_datetime_is_not_in_the_suggested_list_and_still_passes(
 
 def test_imp_t01_the_ast_gate_agrees(
     template: LoadedTemplate,
-    good: dict[str, bytes],  # noqa: F811
+    good: dict[str, bytes],
 ) -> None:
     files = in_helpers(good, "import datetime\nimport decimal\nimport re\n")
     assert "IMPORT_NOT_ALLOWED" not in codes(rules(template, files), GateName.AST_IMPORTS)
@@ -108,7 +108,7 @@ def test_imp_t01_a_third_party_import_that_is_not_suggested_passes_too(
 )  # fmt: skip
 def test_imp_t02_a_denied_module_still_fails_the_pre_check(
     template: LoadedTemplate,
-    module: str,  # noqa: F811
+    module: str,
 ) -> None:
     assert BodyFindingCode.FORBIDDEN_IMPORT in edge_check(
         template, action_body=f"import {module}\nreturn {{}}"
@@ -122,7 +122,7 @@ def test_imp_t02_a_denied_module_still_fails_the_pre_check(
 def test_imp_t02_a_denied_module_still_fails_the_ast_gate(
     template: LoadedTemplate,
     good: dict[str, bytes],
-    module: str,  # noqa: F811
+    module: str,
 ) -> None:
     files = in_action(good, f"    import {module}\n")
     found = codes(rules(template, files), GateName.AST_IMPORTS)
@@ -143,7 +143,7 @@ def test_imp_t02_free_neighbours_of_denied_names_stay_free() -> None:
 
 def test_imp_t03_an_undeclared_import_is_not_resolved_and_adds_no_dependency(
     template: LoadedTemplate,
-    good: dict[str, bytes],  # noqa: F811
+    good: dict[str, bytes],
 ) -> None:
     before = import_allowlist(template.base_imports, ())
     files = in_helpers(good, "import httpx\n")
@@ -154,7 +154,7 @@ def test_imp_t03_an_undeclared_import_is_not_resolved_and_adds_no_dependency(
 
 def test_imp_t04_an_unresolvable_import_does_not_block_certification(
     template: LoadedTemplate,
-    good: dict[str, bytes],  # noqa: F811
+    good: dict[str, bytes],
 ) -> None:
     files = in_helpers(good, "import a_package_that_does_not_exist\n")
     assert GateName.AST_IMPORTS not in only_failed(rules(template, files))

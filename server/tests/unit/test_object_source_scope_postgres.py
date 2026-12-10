@@ -16,9 +16,9 @@ DA, DB, ARTIFACT, VERSION = (uuid.uuid4() for _ in range(4))
 
 
 @pytest.fixture
-def source_db(db: str) -> Iterator[str]:
-    migrate(db, "upgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+def source_db(root_db: str) -> Iterator[str]:
+    migrate(root_db, "upgrade", BEFORE)
+    with psycopg.connect(root_db) as conn:
         for identity, tenant, project in ((DA, A, PA), (DB, B, PB)):
             conn.execute(
                 "INSERT INTO sbam.documents(id,tenant_id,project_id,title,row_version)V"
@@ -37,7 +37,7 @@ def source_db(db: str) -> Iterator[str]:
             "'retained-version',%s,4,'text/plain',1)",
             (VERSION, A, PA, DA, next(iter(DocumentVersionState)).value, "b" * 64),
         )
-    yield db
+    yield root_db
 
 
 def head(conn: psycopg.Connection[tuple[object, ...]]) -> object:

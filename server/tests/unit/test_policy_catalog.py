@@ -142,13 +142,13 @@ def test_plan02_reserved_hostile_or_overlapping_roles_refused(kw: dict[str, obje
 
 def view_grant(
     name: str, cols: tuple[str, ...], bases: tuple[str, ...], roles: tuple[str, ...], **kw
-):  # type: ignore[no-untyped-def]  # noqa: E501
+):  # type: ignore[no-untyped-def]
     return ViewGrant(name, cols, bases, roles, **{"receipt_sha256": R, **kw})
 
 
 def routine_grant(
     sig: str, bases: tuple[str, ...], roles: tuple[str, ...], access: RoutineAccess, **kw
-):  # type: ignore[no-untyped-def]  # noqa: E501
+):  # type: ignore[no-untyped-def]
     return RoutineGrant(sig, bases, roles, access, **{"receipt_sha256": R, **kw})
 
 
@@ -297,6 +297,8 @@ AUTH_0085 = {
     "global_session_families": (None, None, None),
     "identity_issuers": (None, None, None),
     "principal_identities": (None, None, None),
+    "operator_grants": (None, None, None),
+    "operator_sessions": (None, None, None),
 }
 
 

@@ -179,7 +179,7 @@ def test_w01_default_off_uses_the_guarded_path_and_joined_route_commits_everythi
 ) -> None:
     time.sleep(1.2)
     fde = _new_fde(world)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = None
     try:
         pid, wid = _seed(world, "w01", assign=fde)  # admin writes run joined only if mounted
@@ -206,7 +206,7 @@ def test_w02_precise_business_errors_survive_the_joined_runner(world: World) -> 
     time.sleep(1.2)
     fde = _new_fde(world)
     stranger = _new_fde(world)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     try:
         pid, wid = _seed(world, "w02", assign=fde)
@@ -235,7 +235,7 @@ def test_w02_precise_business_errors_survive_the_joined_runner(world: World) -> 
 def test_w03_revocation_first_denies_and_changes_nothing(world: World) -> None:
     time.sleep(1.2)
     fde = _new_fde(world)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     try:
         pid, wid = _seed(world, "w03", assign=fde)

@@ -85,7 +85,7 @@ def template() -> Iterator[str]:
 
 
 @pytest.fixture
-def db(template: str) -> Iterator[str]:
+def root_db(template: str) -> Iterator[str]:
     assert DSN is not None
     name = "root_case_" + uuid.uuid4().hex[:12]
     with psycopg.connect(DSN, autocommit=True) as conn:
@@ -116,17 +116,17 @@ def _head(conn: psycopg.Connection[tuple[object, ...]]) -> object:
     return row[0]
 
 
-def test_root_pg01_roundtrip_preserves_ids_members_and_exact_fk(db: str) -> None:
+def test_root_pg01_roundtrip_preserves_ids_members_and_exact_fk(root_db: str) -> None:
     member = uuid.uuid4()
-    with psycopg.connect(db) as conn:
+    with psycopg.connect(root_db) as conn:
         conn.execute(
             "INSERT INTO sbam.project_members(id,tenant_id,project_id,user_id,role,row_version)"
             "VALUES(%s,%s,%s,%s,'FDE',1)",
             (member, A, PA, UA),
         )
         before = conn.execute("SELECT id,tenant_id FROM sbam.projects ORDER BY id").fetchall()
-    migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+    migrate(root_db, "upgrade", THIS)
+    with psycopg.connect(root_db) as conn:
         assert conn.execute(
             "SELECT convalidated,confdeltype FROM pg_constraint "
             "WHERE conrelid='sbam.projects'::regclass "
@@ -135,10 +135,10 @@ def test_root_pg01_roundtrip_preserves_ids_members_and_exact_fk(db: str) -> None
         assert (
             conn.execute("SELECT id,tenant_id FROM sbam.projects ORDER BY id").fetchall() == before
         )
-    with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(db) as conn:
+    with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(root_db) as conn:
         conn.execute("DELETE FROM sbam.tenants WHERE id=%s", (A,))
-    migrate(db, "downgrade", BEFORE)
-    with psycopg.connect(db) as conn:
+    migrate(root_db, "downgrade", BEFORE)
+    with psycopg.connect(root_db) as conn:
         assert _head(conn) == BEFORE
         assert (
             conn.execute("SELECT id,tenant_id FROM sbam.projects ORDER BY id").fetchall() == before
@@ -154,10 +154,10 @@ def test_root_pg01_roundtrip_preserves_ids_members_and_exact_fk(db: str) -> None
         }
         assert {"fk_project_members_tenant_project", "fk_project_members_tenant_user"} <= names
         assert len(names) == 4
-    migrate(db, "upgrade", THIS)
+    migrate(root_db, "upgrade", THIS)
     cfg = config()
     cfg.set_main_option(
-        "sqlalchemy.url", db.replace("postgresql://", "postgresql+psycopg://", 1).replace("%", "%%")
+        "sqlalchemy.url", root_db.replace("postgresql://", "postgresql+psycopg://", 1).replace("%", "%%")
     )
     # Metadata tracks current single head, not the historical intermediate0084 schema.
     # Keep the roundtrip assertions above pinned to0084, then qualify the current head.
@@ -165,13 +165,13 @@ def test_root_pg01_roundtrip_preserves_ids_members_and_exact_fk(db: str) -> None
     command.check(cfg)
 
 
-def test_root_pg02_orphan_refusal_keeps_old_head_and_all_rows(db: str) -> None:
+def test_root_pg02_orphan_refusal_keeps_old_head_and_all_rows(root_db: str) -> None:
     orphan, tenant = uuid.uuid4(), uuid.uuid4()
-    with psycopg.connect(db) as conn:
+    with psycopg.connect(root_db) as conn:
         _project(conn, orphan, tenant)
     with pytest.raises(RuntimeError, match="orphan"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(root_db, "upgrade", THIS)
+    with psycopg.connect(root_db) as conn:
         assert _head(conn) == BEFORE
         assert conn.execute(
             "SELECT tenant_id FROM sbam.projects WHERE id=%s", (orphan,)
@@ -179,11 +179,11 @@ def test_root_pg02_orphan_refusal_keeps_old_head_and_all_rows(db: str) -> None:
         assert conn.execute("SELECT count(*) FROM sbam.projects").fetchone() == (3,)
 
 
-def test_root_pg03_busy_table_refuses_nowait_and_releases_first_table(db: str) -> None:
-    with psycopg.connect(db) as writer:
+def test_root_pg03_busy_table_refuses_nowait_and_releases_first_table(root_db: str) -> None:
+    with psycopg.connect(root_db) as writer:
         writer.execute("SELECT id FROM sbam.projects WHERE id=%s FOR UPDATE", (PA,))
         with pytest.raises(OperationalError) as caught:
-            migrate(db, "upgrade", THIS)
+            migrate(root_db, "upgrade", THIS)
         assert getattr(caught.value.orig, "sqlstate", None) == "55P03"
         assert writer.execute(
             "SELECT id FROM sbam.tenants WHERE id=%s FOR UPDATE NOWAIT", (A,)
@@ -191,15 +191,15 @@ def test_root_pg03_busy_table_refuses_nowait_and_releases_first_table(db: str) -
         assert _head(writer) == BEFORE
 
 
-def test_root_pg04_size_refusal_is_a_real_row_budget_not_capacity_claim(db: str) -> None:
-    with psycopg.connect(db) as conn:
+def test_root_pg04_size_refusal_is_a_real_row_budget_not_capacity_claim(root_db: str) -> None:
+    with psycopg.connect(root_db) as conn:
         conn.execute(
             "INSERT INTO sbam.tenants(id,name,status,row_version) "
             "SELECT gen_random_uuid(),'budget-'||n,'ACTIVE',1 FROM generate_series(1,10001)n"
         )
     with pytest.raises(RuntimeError, match="small-table"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(root_db, "upgrade", THIS)
+    with psycopg.connect(root_db) as conn:
         assert _head(conn) == BEFORE
         assert conn.execute("SELECT count(*) FROM sbam.tenants").fetchone() == (10003,)
 
@@ -211,25 +211,25 @@ def test_root_pg04_size_refusal_is_a_real_row_budget_not_capacity_claim(db: str)
         "CREATE TABLE sbam.inherited_projects() INHERITS(sbam.projects)",
     ],
 )
-def test_root_pg05_unexpected_nullable_or_inherited_shape_refuses(db: str, alter: str) -> None:
-    with psycopg.connect(db) as conn:
+def test_root_pg05_unexpected_nullable_or_inherited_shape_refuses(root_db: str, alter: str) -> None:
+    with psycopg.connect(root_db) as conn:
         conn.execute(alter)
     with pytest.raises(RuntimeError, match=r"nonnullable|inheritance"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(root_db, "upgrade", THIS)
+    with psycopg.connect(root_db) as conn:
         assert _head(conn) == BEFORE
         assert conn.execute("SELECT count(*) FROM sbam.projects").fetchone() == (2,)
 
 
-def test_root_pg06_unknown_existing_fk_is_not_silently_adopted(db: str) -> None:
-    with psycopg.connect(db) as conn:
+def test_root_pg06_unknown_existing_fk_is_not_silently_adopted(root_db: str) -> None:
+    with psycopg.connect(root_db) as conn:
         conn.execute(
             "ALTER TABLE sbam.projects ADD CONSTRAINT operator_root_fk "
             "FOREIGN KEY(tenant_id) REFERENCES sbam.tenants(id) ON DELETE RESTRICT"
         )
     with pytest.raises(RuntimeError, match="existing tenant-root"):
-        migrate(db, "upgrade", THIS)
-    with psycopg.connect(db) as conn:
+        migrate(root_db, "upgrade", THIS)
+    with psycopg.connect(root_db) as conn:
         assert _head(conn) == BEFORE
         assert conn.execute(
             "SELECT conname FROM pg_constraint "
@@ -237,9 +237,9 @@ def test_root_pg06_unknown_existing_fk_is_not_silently_adopted(db: str) -> None:
         ).fetchall() == [("operator_root_fk",)]
 
 
-def test_root_pg07_filtered_preflight_refuses_instead_of_assuming_empty(db: str) -> None:
+def test_root_pg07_filtered_preflight_refuses_instead_of_assuming_empty(root_db: str) -> None:
     role = "root_owner_" + uuid.uuid4().hex[:12]
-    with psycopg.connect(db, autocommit=True) as conn:
+    with psycopg.connect(root_db, autocommit=True) as conn:
         conn.execute(
             sql.SQL("CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS").format(sql.Identifier(role))
         )
@@ -255,7 +255,7 @@ def test_root_pg07_filtered_preflight_refuses_instead_of_assuming_empty(db: str)
             "ALTER TABLE sbam.projects FORCE ROW LEVEL SECURITY;"
             "CREATE POLICY deny_all ON sbam.projects USING(false)"
         )
-    engine = make_engine(db, poolclass=NullPool)
+    engine = make_engine(root_db, poolclass=NullPool)
     try:
         with engine.begin() as conn:
             conn.exec_driver_sql(
@@ -267,12 +267,12 @@ def test_root_pg07_filtered_preflight_refuses_instead_of_assuming_empty(db: str)
                 with Operations.context(MigrationContext.configure(conn)):
                     revision.module.upgrade()
             conn.exec_driver_sql("RESET ROLE")
-        with psycopg.connect(db) as conn:
+        with psycopg.connect(root_db) as conn:
             assert _head(conn) == BEFORE
             assert conn.execute("SELECT count(*) FROM sbam.projects").fetchone() == (2,)
     finally:
         engine.dispose()
-        with psycopg.connect(db, autocommit=True) as conn:
+        with psycopg.connect(root_db, autocommit=True) as conn:
             conn.execute(
                 sql.SQL("REASSIGN OWNED BY {} TO harness_owner").format(sql.Identifier(role))
             )

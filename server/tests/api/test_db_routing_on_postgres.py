@@ -12,10 +12,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
+from fastapi import FastAPI
 from alembic import command
 from fastapi.testclient import TestClient
 from psycopg import sql
@@ -33,9 +34,9 @@ from sbam_api.tenancy.principal_pools import PoolConfig, PrincipalPoolManager, S
 from sbam_api.tenancy.principal_security_sql import install_registry
 from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpose
 from sbam_api.tenancy.provisioning import (
+    install_admission_capture,
     install_barriers,
     install_central_authority,
-    install_admission_capture,
     install_credential_c0,
     install_joined_command_interface,
     install_private_authority,
@@ -46,7 +47,7 @@ from sbam_contracts.api import API_BASE
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
-from test_auth import AUDIENCE, ISSUER, TENANT_A, TENANT_B, FakeJwks, Realm
+from test_auth import AUDIENCE, ISSUER, TENANT_A as TENANT_A, TENANT_B, FakeJwks, Realm
 from test_core_app import ALL_OK, make_settings
 from test_identity import Audit
 
@@ -75,6 +76,11 @@ class World:
     budget: PrincipalConnectionBudget
     gated: TestClient
     clock: Clock
+
+    @property
+    def gated_app(self) -> FastAPI:
+        """The FastAPI app behind TestClient, typed for test-only state setup."""
+        return cast(FastAPI, self.gated.app)
 
     def token(self, sub: uuid.UUID, tenant: uuid.UUID) -> str:
         return self.realm.token(sub, tenant_id=[str(tenant)], **ADMIN)

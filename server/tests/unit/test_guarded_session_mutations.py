@@ -7,6 +7,8 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.exc import DBAPIError
+from sbam_api.db.auth_write_sql import SQLSTATE
 from sbam_api.identity.repositories.session import GuardedSessionReader
 from sbam_api.identity.repositories.session_mutations import (
     GuardedSessionMutations,
@@ -22,10 +24,13 @@ from sbam_api.identity.session_transactions import (
     Request,
     SessionSnapshot,
 )
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 NOW = datetime(2026, 12, 4, tzinfo=UTC)
+
+
+class SyntheticSqlError(Exception):
+    sqlstate = SQLSTATE
 
 
 class World:
@@ -59,9 +64,6 @@ class World:
         self.journal = Journal(self.context, "a" * 64, result)
         self.retain_until = NOW + timedelta(days=1)
         self.mock = Mock(spec=Session)
-        cursor = Mock(spec=CursorResult)
-        cursor.rowcount = 1
-        self.mock.execute.return_value = cursor
         self.reader = Mock(spec=GuardedSessionReader)
         self.writer = GuardedSessionMutations(cast(Session, self.mock), self.context, self.reader)
 
@@ -73,17 +75,15 @@ class World:
 def test_single_root_conditional_update_and_journal_insert_without_commit() -> None:
     w = World()
     w.apply()
-    assert w.mock.execute.call_count == 2
-    update = w.mock.execute.call_args_list[0].args[0]
-    insert = w.mock.execute.call_args_list[1].args[0]
-    assert update.table.name == "customer_session_leases"
-    assert insert.table.name == "customer_session_operations"
-    params = update.compile().params
-    assert w.original.lease.binding.client_id in params.values()
-    assert w.original.deployment_id in params.values()
-    assert str(update).count("tenant_id") >= 1 and str(update).count("actor_id") >= 1
-    assert update.get_execution_options()["synchronize_session"] is False
-    assert insert.compile().params["result_outcome"] == "allow"
+    assert w.mock.execute.call_count == 1
+    mutation = w.mock.execute.call_args.args[0]
+    params = w.mock.execute.call_args.args[1]
+    assert "bam_auth.apply_lease_mutation_v1" in str(mutation)
+    assert w.original.lease.binding.client_id == params["cl"]
+    assert w.original.deployment_id == params["dep"]
+    assert str(params["l"]) == w.original.lease.binding.lease_id
+    assert params["op"] == w.journal.result.operation_id
+    assert params["out"] == "allow"
     assert w.reader.assert_loaded.call_count == 3
     w.mock.begin.assert_not_called()
     w.mock.commit.assert_not_called()
@@ -95,13 +95,14 @@ def test_writer_refuses_reuse_after_success() -> None:
     w.apply()
     with pytest.raises(SessionMutationUnavailableError, match="already attempted"):
         w.apply()
-    assert w.mock.execute.call_count == 2
+    assert w.mock.execute.call_count == 1
 
 
-@pytest.mark.parametrize("rowcount", [0, 2, -1])
-def test_conditional_revision_failure_never_inserts_journal_and_is_sticky(rowcount: int) -> None:
+def test_conditional_revision_failure_never_inserts_journal_and_is_sticky() -> None:
     w = World()
-    w.mock.execute.return_value.rowcount = rowcount
+    w.mock.execute.side_effect = DBAPIError(
+        "apply_lease_mutation_v1", {}, SyntheticSqlError()
+    )
     with pytest.raises(SessionMutationUnavailableError, match="revision unavailable"):
         w.apply()
     assert w.mock.execute.call_count == 1
@@ -109,14 +110,12 @@ def test_conditional_revision_failure_never_inserts_journal_and_is_sticky(rowcou
         w.apply()
 
 
-@pytest.mark.parametrize("phase", ["update", "journal", "flush", "postwait"])
+@pytest.mark.parametrize("phase", ["update", "flush", "postwait"])
 def test_sql_or_guard_failure_preserves_owner_rollback_responsibility(phase: str) -> None:
     w = World()
     error = RuntimeError("synthetic failure")
     if phase == "update":
         w.mock.execute.side_effect = error
-    elif phase == "journal":
-        w.mock.execute.side_effect = [w.mock.execute.return_value, error]
     elif phase == "flush":
         w.mock.flush.side_effect = error
     else:
@@ -218,9 +217,9 @@ def test_terminal_denial_is_persisted_as_deny_not_allow() -> None:
     )
     w.journal = replace(w.journal, result=result)
     w.apply()
-    params = w.mock.execute.call_args_list[1].args[0].compile().params
-    assert params["result_outcome"] == "deny"
-    assert params["result_reason"] == "idle_expired"
+    params = w.mock.execute.call_args.args[1]
+    assert params["out"] == "deny"
+    assert params["why"] == "idle_expired"
 
 
 def test_fractional_caps_cannot_be_silently_truncated_in_storage() -> None:

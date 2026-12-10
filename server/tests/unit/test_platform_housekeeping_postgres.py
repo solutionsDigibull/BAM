@@ -52,22 +52,22 @@ def _invitation(
     return iid
 
 
-def _as(db: str, login: str, password: str) -> Any:
-    base: dict[str, Any] = dict(psycopg.conninfo.conninfo_to_dict(db))
+def _as(root_db: str, login: str, password: str) -> Any:
+    base: dict[str, Any] = dict(psycopg.conninfo.conninfo_to_dict(root_db))
     base.update(user=login, password=password)
     return psycopg.connect(autocommit=True, **base)
 
 
 @pytest.fixture
-def platform(db: str):  # type: ignore[no-untyped-def]
+def platform(root_db: str):  # type: ignore[no-untyped-def]
     assert DSN is not None
-    migrate(db, "upgrade", "head")
+    migrate(root_db, "upgrade", "head")
     with psycopg.connect(DSN, autocommit=True) as root:
         for role in ("bam_guard_owner", "bam_platform_owner", JOB, WS):
             assert not root.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone()
         root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
     engine = create_engine(
-        db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+        root_db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
     )
     try:
         with engine.begin() as conn:
@@ -76,10 +76,10 @@ def platform(db: str):  # type: ignore[no-untyped-def]
             install_platform_interface(
                 conn, job_login=JOB, password="j", workspace_login=WS, workspace_password="w"
             )
-        yield db
+        yield root_db
     finally:
         engine.dispose()
-        with psycopg.connect(db, autocommit=True) as conn:
+        with psycopg.connect(root_db, autocommit=True) as conn:
             for role in ("bam_guard_owner", "bam_platform_owner", JOB, WS):
                 conn.execute(f"DROP OWNED BY {role} CASCADE")
         with psycopg.connect(DSN, autocommit=True) as root:

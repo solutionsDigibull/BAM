@@ -89,10 +89,10 @@ def _arm_idle(dsn: str, seconds: float, sid: str = SID) -> None:
 
 
 @pytest.fixture
-def pg(db: str) -> Iterator[tuple[str, str, sessionmaker[Session], Clock]]:
-    migrate(db, "upgrade", "head")
-    dbname = str(psycopg.conninfo.conninfo_to_dict(db)["dbname"])
-    with psycopg.connect(db) as conn:
+def pg(root_db: str) -> Iterator[tuple[str, str, sessionmaker[Session], Clock]]:
+    migrate(root_db, "upgrade", "head")
+    dbname = str(psycopg.conninfo.conninfo_to_dict(root_db)["dbname"])
+    with psycopg.connect(root_db) as conn:
         conn.execute(
             "UPDATE sbam.users SET portal_roles='{sbam-admin}',keycloak_sub=id::text WHERE id=%s",
             (UA,),
@@ -113,7 +113,7 @@ def pg(db: str) -> Iterator[tuple[str, str, sessionmaker[Session], Clock]]:
         for role in ("bam_auth_owner", "bam_guard_owner"):  # clear any leftover from a failed run
             root.execute(f'DROP ROLE IF EXISTS "{role}"')
         root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
-    setup = make_engine(db, poolclass=NullPool)
+    setup = make_engine(root_db, poolclass=NullPool)
     with setup.begin() as c:
         install_registry(c)
         install_barriers(c)
@@ -128,14 +128,14 @@ def pg(db: str) -> Iterator[tuple[str, str, sessionmaker[Session], Clock]]:
             operation_id=uuid.uuid4(),
         )
     setup.dispose()
-    cmd_dsn = make_cmd_dsn(db, binding.login)
+    cmd_dsn = make_cmd_dsn(root_db, binding.login)
     _admit(cmd_dsn, str(UA), SID)
     engine = make_engine(cmd_dsn, poolclass=NullPool)
     try:
-        yield db, cmd_dsn, sessionmaker(engine, expire_on_commit=False), Clock()
+        yield root_db, cmd_dsn, sessionmaker(engine, expire_on_commit=False), Clock()
     finally:
         engine.dispose()
-        with psycopg.connect(db, autocommit=True) as c:
+        with psycopg.connect(root_db, autocommit=True) as c:
             for role in (binding.login, "bam_auth_owner", "bam_guard_owner"):
                 c.execute(f'DROP OWNED BY "{role}" CASCADE')
         with psycopg.connect(DSN or "", autocommit=True) as root:
@@ -143,9 +143,9 @@ def pg(db: str) -> Iterator[tuple[str, str, sessionmaker[Session], Clock]]:
                 root.execute(f'DROP ROLE IF EXISTS "{role}"')
 
 
-def make_cmd_dsn(db: str, login: str) -> str:
-    """The same DSN as `db` but authenticating as `login` (owned-socket trust; no password)."""
-    return make_url(db).set(username=login).render_as_string(hide_password=False)
+def make_cmd_dsn(root_db: str, login: str) -> str:
+    """The same DSN as `root_db` but authenticating as `login` (owned-socket trust; no password)."""
+    return make_url(root_db).set(username=login).render_as_string(hide_password=False)
 
 
 def authority(clock: Clock, **kw: object) -> WriteAuthority:

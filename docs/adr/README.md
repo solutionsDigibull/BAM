@@ -59,6 +59,7 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0051](0051-vault-runtime-delivery.md) | Coherent Vault runtime delivery (#1345) | Proposed | refines 0014 |
 | [0052](0052-claude-code-cli-agent.md) | Claude Code CLI as an optional local coding agent, with a documented exception to Bifrost-only LLM calls (#748) | Proposed | refines 0015, 0028 |
 | [0053](0053-unified-customer-identity-and-session-policy.md) | Unified customer identity and durable session policy (#1411) | Proposed | refines 0005, 0025, 0050 |
+| [0054](0054-authentication-invalidation-horizon.md) | Authentication-invalidation horizon alongside principal/family epochs | Proposed | refines 0053 |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 

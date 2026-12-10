@@ -243,7 +243,7 @@ def test_j06_http_route_uses_joined_command_when_runtime_is_mounted(world: World
     from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 
     time.sleep(1.2)
-    app = world.gated.app
+    app = world.gated_app
     assert getattr(app.state, "joined_commands", None) is None  # default OFF: current guarded path
     app.state.joined_commands = JoinedCommandRuntime(_sessions(world), ISSUER, BOUNDARY, FENCE)
     try:
@@ -269,7 +269,7 @@ def test_j07_update_and_archive_through_joined_runtime_keep_precise_business_err
     world: World,
 ) -> None:
     time.sleep(1.2)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     try:
         token = _token(world, "j07")
@@ -482,7 +482,7 @@ def test_j10_required_mode_is_fail_closed(world: World, tmp_path: Any) -> None:
     base = make_settings(tmp_path)
     with pytest.raises(RuntimeError):  # routing off -> refuses to start
         create_app(base.model_copy(update={"joined_commands": "required"}), ALL_OK, None)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_mode = "required"  # required but runtime absent: refuse, never legacy
     try:
         token = _token(world, "j10")
@@ -502,7 +502,7 @@ def test_j11_members_and_goal_through_joined_command(world: World) -> None:
             "VALUES(%s,%s,%s,'{sbam-fde}','ACTIVE',1)",
             (fde, TENANT_A, str(fde)),
         )
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     try:
         admin = _token(world, "j11a")
@@ -578,7 +578,7 @@ def test_j11_members_and_goal_through_joined_command(world: World) -> None:
 
 def test_j12_bff_app_lease_bootstrap_binds_commands_to_the_servers_lease(world: World) -> None:
     time.sleep(1.2)
-    app = world.gated.app
+    app = world.gated_app
     runtime = JoinedCommandRuntime(
         _sessions(world), ISSUER, BOUNDARY, FENCE, require_app_lease=True
     )
@@ -655,7 +655,7 @@ class _FakeUsers:
 
 def test_j13_invite_and_user_update_through_joined_command(world: World) -> None:
     time.sleep(1.2)
-    app = world.gated.app
+    app = world.gated_app
     fake = _FakeUsers()
     original_users = app.state.auth.users
     app.state.auth.users = fake
@@ -726,7 +726,7 @@ def test_j13_invite_and_user_update_through_joined_command(world: World) -> None
 
 def test_j14_invitation_create_resend_revoke_through_joined_command(world: World) -> None:
     time.sleep(1.2)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     try:
         admin = _token(world, "j14")
@@ -806,7 +806,7 @@ def test_j15_journal_fingerprint_is_bound_and_expired_lease_is_not_captured(worl
     from sbam_api.identity.repositories.central_authority import bound_fingerprint
 
     time.sleep(1.2)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     try:
         token = _token(world, "j15")

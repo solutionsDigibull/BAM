@@ -23,9 +23,9 @@ COUNTS = (
 
 
 @pytest.fixture
-def lineage_db(db: str) -> Iterator[str]:
-    migrate(db, "upgrade", BEFORE)
-    yield db
+def lineage_db(root_db: str) -> Iterator[str]:
+    migrate(root_db, "upgrade", BEFORE)
+    yield root_db
 
 
 def _setting(

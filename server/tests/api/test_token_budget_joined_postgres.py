@@ -148,7 +148,7 @@ def _enroll_admin(world: World, sid: str) -> str:
 @pytest.fixture
 def joined(world: World) -> Any:
     time.sleep(1.2)  # a previous test's logout-all advanced the authentication horizon
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     yield world
     app.state.joined_commands = None
@@ -158,7 +158,7 @@ def test_t01_default_off_then_joined_put_caps_commits_business_audit_and_command
     world: World,
 ) -> None:
     time.sleep(1.2)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = None
     try:
         pid = _project(world, "t01")

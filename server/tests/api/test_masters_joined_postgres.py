@@ -88,7 +88,7 @@ def _call(
 @pytest.fixture
 def joined(world: World) -> Any:
     time.sleep(1.2)  # a previous test's logout-all advanced the authentication horizon
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = _runtime(world)
     yield world
     app.state.joined_commands = None
@@ -157,7 +157,7 @@ def test_m01_default_off_then_joined_put_commits_business_audit_and_command_toge
 ) -> None:
     time.sleep(1.2)
     _clear(world, table)
-    app = world.gated.app
+    app = world.gated_app
     app.state.joined_commands = None
     try:
         token = _enroll(world, "m01-" + table)
