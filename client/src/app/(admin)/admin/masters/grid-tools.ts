@@ -126,7 +126,10 @@ export const csvCell = (s: string) => {
 };
 
 export function toCsv(info: MasterTypeInfo, rows: MasterEntry[]): string {
-  const head = [...info.columns.map((c) => c.header), "Status"];
+  // A master may have its own "Status" column (Tool Factory's record status); the entry's lifecycle
+  // status then gets a distinct header so the file never carries two columns of the same name (DIG-12).
+  const taken = info.columns.some((c) => c.header.trim().toLowerCase() === "status");
+  const head = [...info.columns.map((c) => c.header), taken ? "Entry status" : "Status"];
   const lines = rows.map((e) =>
     [...info.columns.map((c) => cellText(e.payload[c.field])), e.status].map(csvCell).join(","),
   );

@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 import sbam_api.isatvon.models  # noqa: F401 - sub_skills, a foreign-key target
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scope_key, scoped_fk, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -28,6 +28,8 @@ class DatasetRow(ProjectOwned, Base):
         UniqueConstraint("sub_skill_id", "version"),
         CheckConstraint("version >= 1", name="version_positive"),
         CheckConstraint("synthetic", name="synthetic_always"),
+        scope_key(),
+        scoped_fk("test_datasets", "sub_skill_id", "sub_skills"),
     )
 
     sub_skill_id: Mapped[uuid.UUID] = mapped_column(
@@ -50,6 +52,7 @@ class CaseRow(ProjectOwned, Base):
         UniqueConstraint("dataset_id", "name"),
         status_check(CaseKind, "kind"),
         status_check(ExpectedTerminal, "expected_terminal"),
+        scoped_fk("test_cases", "dataset_id", "test_datasets"),
     )
 
     dataset_id: Mapped[uuid.UUID] = mapped_column(

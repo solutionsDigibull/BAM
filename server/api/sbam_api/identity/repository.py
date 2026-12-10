@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from sbam_contracts.identity import UserStatus
+from sbam_contracts.identity import TenantStatus, UserStatus
 from sqlalchemy import ColumnElement, String, and_, cast, delete, func, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
@@ -33,18 +33,25 @@ def list_tenants(session: Session, after: uuid.UUID | None, limit: int) -> list[
     return list(session.scalars(query))
 
 
-def user_by_sub(session: Session, keycloak_sub: str) -> User | None:
-    return session.scalars(select(User).where(User.keycloak_sub == keycloak_sub)).one_or_none()
+def user_by_sub(
+    session: Session, keycloak_sub: str, tenant_id: uuid.UUID | None = None
+) -> User | None:
+    """The account's membership row IN ONE TENANT. An account may belong to several tenants (0097),
+    so a lookup that is not tenant-bound would be ambiguous: it never picks "the first"; with no
+    tenant given it answers only when exactly one row exists."""
+    query = select(User).where(User.keycloak_sub == keycloak_sub)
+    if tenant_id is not None:
+        query = query.where(User.tenant_id == tenant_id)
+    rows = session.scalars(query.limit(2)).all()
+    return rows[0] if len(rows) == 1 else None
 
 
 def insert_user_if_new(session: Session, values: dict[str, Any]) -> bool:
-    """`INSERT … ON CONFLICT (keycloak_sub) DO NOTHING`; True when this call created the row."""
+    """`INSERT … ON CONFLICT DO NOTHING`; True when this call created the row. Any unique conflict
+    (the tenant's own row for this subject, or the id already used by another tenant's membership)
+    creates nothing: the caller then fails closed instead of adopting someone else's row."""
     dialect = postgresql if session.get_bind().dialect.name == "postgresql" else sqlite
-    stmt = (
-        dialect.insert(User)
-        .values(row_version=1, **values)
-        .on_conflict_do_nothing(index_elements=["keycloak_sub"])
-    )
+    stmt = dialect.insert(User).values(row_version=1, **values).on_conflict_do_nothing()
     return bool(session.execute(stmt).rowcount)  # type: ignore[attr-defined]
 
 
@@ -111,6 +118,17 @@ def clear_idp_sync(session: Session, user_id: uuid.UUID, stamp: datetime) -> Non
 class UserRepository(TenantScopedRepository[User]):
     model = User
 
+    def lock_shared(self, ids: Iterable[uuid.UUID]) -> None:
+        """Lock these users FOR SHARE in ONE id-ordered statement (the approved R4 order)."""
+        wanted = list(ids)
+        if wanted:
+            self.session.execute(
+                self._scoped()
+                .where(User.id.in_(wanted))
+                .order_by(User.id)
+                .with_for_update(read=True)
+            ).all()
+
     def among(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, User]:
         rows = self.session.scalars(self._scoped().where(User.id.in_(list(ids))))
         return {row.id: row for row in rows}
@@ -154,14 +172,41 @@ class UserRepository(TenantScopedRepository[User]):
         return sum(ROLE_ADMIN in row.portal_roles for row in rows)
 
 
+def memberships_of_subject(session: Session, keycloak_sub: str) -> list[tuple[Any, ...]]:
+    """Legacy (un-routed) membership listing: (tenant, tenant name, user id, roles, status) of the
+    subject's undeleted ACTIVE/INVITED rows in ACTIVE tenants. Routed deployments use the reviewed
+    platform routine instead; no tenant principal can see another tenant's rows."""
+    query = (
+        select(User.tenant_id, Tenant.name, User.id, User.portal_roles, User.status)
+        .join(Tenant, Tenant.id == User.tenant_id)
+        .where(
+            User.keycloak_sub == keycloak_sub,
+            User.deleted_at.is_(None),
+            User.status == UserStatus.ACTIVE.value,
+            Tenant.status == TenantStatus.ACTIVE.value,
+        )
+        .order_by(Tenant.name, User.tenant_id)
+        .limit(51)
+    )
+    rows = [tuple(row) for row in session.execute(query)]
+    if len(rows) > 50:  # never a silently truncated list: the caller refuses an overflow
+        raise OverflowError("too many workspaces")
+    return rows
+
+
 def tenants_of_subs(session: Session, subs: Iterable[str]) -> dict[str, uuid.UUID]:
     """System job only: the tenant of each Keycloak user id we know (users mirror). A super-admin
-    has none, an unknown id is absent."""
+    has none, an unknown id is absent, and an account with memberships in SEVERAL tenants is absent
+    too (an identity-provider event cannot be attributed to one of them)."""
     wanted = sorted(set(subs))
     if not wanted:
         return {}
     query = select(User.keycloak_sub, User.tenant_id).where(User.keycloak_sub.in_(wanted))
-    return {sub: tenant for sub, tenant in session.execute(query) if tenant is not None}
+    seen: dict[str, set[uuid.UUID]] = {}
+    for sub, tenant in session.execute(query):
+        if tenant is not None:
+            seen.setdefault(sub, set()).add(tenant)
+    return {sub: next(iter(tenants)) for sub, tenants in seen.items() if len(tenants) == 1}
 
 
 # --- Signed-out sessions (A-32, #458) -------------------------------------------------------------

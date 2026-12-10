@@ -80,7 +80,7 @@ Between steps 3 and 4 the running services still hold the old secret: Keycloak a
 503 `IDP_UNAVAILABLE` (tenant creation, invites, role changes) and user changes stay pending until
 the relay converges them (A-13). Keep the gap short. Check afterwards:
 
-- `POST /admin/tenants` with a throwaway tenant name answers 201 (then archive it), or
+- `python -m sbam_api.identity.tenant_cli create --name <throwaway> --operator <you>` prints `created <id>` (then suspend it), or
 - the next `ImportKeycloakEvents` run in Temporal succeeds (every 5 minutes).
 
 Laptops: change `KEYCLOAK_ADMIN_CLIENT_SECRET` in `compose/.env` and re-run `keycloak-seed` (it sets

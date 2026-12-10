@@ -23,7 +23,11 @@ from sbam_api.core.auth import (
     Auth,
     Jwks,
     NoOrgs,
+    NoRevocations,
+    NoSessionGate,
     NoUserAdmin,
+    SessionGate,
+    SessionRevocations,
     TokenVerifier,
 )
 from sbam_api.core.auth_cache import AuthStateCache
@@ -48,10 +52,14 @@ from sbam_api.core.settings import (
     load_settings,
 )
 from sbam_api.core.telemetry import configure_telemetry
+from sbam_api.core.workspace import NoWorkspaces, WorkspaceDirectory, WorkspaceSigner
+from sbam_api.db.platform_access import PlatformWorkspaces
 from sbam_api.db.session import app_sessions
 from sbam_api.identity.keycloak_admin import KeycloakOrgs, KeycloakUsers
 from sbam_api.identity.revocation import SqlSessionRevocations
 from sbam_api.identity.service import SqlUserDirectory
+from sbam_api.identity.session_gate import CentralSessionGate
+from sbam_api.identity.workspace_directory import PlatformWorkspaceDirectory, SqlWorkspaceDirectory
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.registry.preflight import prerequisite_checks
 
@@ -107,20 +115,56 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         if secret
         else None
     )
+    enforcing = settings.session_enforcement == "on" or (
+        settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
+    )
+    central = (
+        CentralSessionGate(lambda: app_sessions(app.state), str(settings.keycloak_issuer))
+        if enforcing
+        else None
+    )
+    app.state.session_authority = central
+    gate: SessionGate = central if central is not None else NoSessionGate()
+    # With session leases the legacy sid denylist (a platform table) is not consulted: leases carry
+    # revocation per tenant and fixed-LOGIN tenant principals have no access to the denylist.
+    revocations: SessionRevocations = (
+        NoRevocations() if central else SqlSessionRevocations(lambda: app_sessions(app.state))
+    )
+    workspaces: WorkspaceDirectory
+    if settings.workspace_config is not None:
+        workspaces = PlatformWorkspaceDirectory(
+            PlatformWorkspaces.from_config(settings.workspace_config)
+        )
+    elif settings.db_routing == "on":
+        workspaces = (
+            NoWorkspaces()
+        )  # routed and no reviewed interface configured: deny, no fallback
+    else:
+        workspaces = SqlWorkspaceDirectory(lambda: app_sessions(app.state))
+    key = settings.workspace_context_key
+    signer = (
+        WorkspaceSigner(key.get_secret_value().encode(), settings.workspace_context_seconds)
+        if key
+        else None
+    )
     return Auth(
         TokenVerifier(
             str(settings.keycloak_issuer),
             settings.keycloak_audience,
             Jwks(jwks_url(settings)),
             api_clients(settings),
+            require_azp=settings.keycloak_require_azp or deployed_env(settings.sbam_env),
         ),
         audit=audit,
         directory=SqlUserDirectory(lambda: app_sessions(app.state), audit),
         memberships=SqlMemberships(lambda: app_sessions(app.state)),
-        revocations=SqlSessionRevocations(lambda: app_sessions(app.state)),
+        revocations=revocations,
+        sessions=gate,
         orgs=KeycloakOrgs(*kc) if kc else NoOrgs(),
         users=KeycloakUsers(*kc) if kc else NoUserAdmin(),
         state_cache=AuthStateCache(settings.auth_state_cache_seconds),
+        workspaces=workspaces,
+        workspace_signer=signer,
     )
 
 
@@ -142,6 +186,15 @@ def create_app(
         telemetry={"auto_configure": False, "tracing": False, "metrics": False, "logs": False},
     )
     app.state.settings = settings
+    app.state.joined_commands = None
+    from sbam_api.core.joined_mode import AppLeaseMiddleware
+
+    app.add_middleware(AppLeaseMiddleware)
+    app.state.joined_mode = settings.joined_commands
+    if settings.joined_commands == "required":
+        from sbam_api.identity.joined_runtime import build_required_runtime
+
+        app.state.joined_commands = build_required_runtime(app.state, settings)
     install_docs_security(app, settings)  # the docs' Authorize button (#656)
     app.state.auth = auth or default_auth(app, settings)
     app.state.limiter = RateLimiter(
@@ -153,6 +206,7 @@ def create_app(
                 settings.rate_limit_writes_per_minute,
                 settings.rate_limit_llm_per_minute,
                 lambda: app_sessions(app.state),
+                replicas=settings.sbam_api_replicas,
             )
             if settings.sbam_api_replicas > 1
             else None

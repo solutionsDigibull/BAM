@@ -55,7 +55,7 @@ def require_assurance(
         and fresh
     ):
         return user
-    challenge = 'Bearer error="insufficient_user_authentication", ' f'acr_values="{minimum}"'
+    challenge = f'Bearer error="insufficient_user_authentication", acr_values="{minimum}"'
     if max_age is not None:
         challenge += f', max_age="{max_age}"'
     raise ApiError(

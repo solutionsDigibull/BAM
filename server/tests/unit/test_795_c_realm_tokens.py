@@ -45,6 +45,9 @@ class FakeAdmin:
         }
         self.writes: list[str] = []
 
+    def login_themes(self) -> set[str]:
+        return {"keycloak.v2", "bullm"}  # the BuLLM theme is mounted (#1477)
+
     def api(self, method: str, path: str, body: Any = None) -> Any:
         if path == "":
             if method == "GET":

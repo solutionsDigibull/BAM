@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from sbam_contracts.email_outbox import EmailKind, OutboxState
-from sqlalchemy import JSON, DateTime, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, String, Text, false, literal_column
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.db.base import Base, TenantOwned, status_check
@@ -39,6 +39,8 @@ class EmailOutbox(TenantOwned, Base):
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(String(500))
+    # Retention never deletes a held record, whatever its state or age (ADR 0048, audit R19).
+    legal_hold: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 # A retry never double-sends the same logical message within a tenant.
@@ -50,3 +52,12 @@ Index(
 )
 # The dispatcher's claim query: due rows by state and next_attempt_at.
 Index("ix_email_outbox_state_next_attempt_at", EmailOutbox.state, EmailOutbox.next_attempt_at)
+
+Index(
+    "ix_email_outbox_retention",
+    EmailOutbox.state,
+    EmailOutbox.sent_at,
+    EmailOutbox.updated_at,
+    postgresql_where=literal_column("legal_hold = false AND state IN ('SENT','DEAD')"),
+    sqlite_where=literal_column("legal_hold = 0 AND state IN ('SENT','DEAD')"),
+)

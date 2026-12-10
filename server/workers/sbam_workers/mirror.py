@@ -45,8 +45,15 @@ def configure(sessions: sessionmaker[Session]) -> None:
 def sessions() -> sessionmaker[Session]:
     global _sessions
     if _sessions is None:
-        url = WorkerSettings().database_url  # type: ignore[call-arg]
-        _sessions = make_sessionmaker(make_engine(url, timeouts=WORKER_TIMEOUTS))
+        settings = WorkerSettings()  # type: ignore[call-arg]
+        if settings.db_routing == "on":
+            from sbam_api.db.session import build_sessions
+
+            _sessions = build_sessions(settings)  # per-tenant JOB principals; no legacy engine
+        else:
+            _sessions = make_sessionmaker(
+                make_engine(settings.database_url, timeouts=WORKER_TIMEOUTS)
+            )
     return _sessions
 
 

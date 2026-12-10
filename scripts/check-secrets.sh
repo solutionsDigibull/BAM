@@ -28,6 +28,10 @@ done
 DB_SECRETS="postgres_password sbam_db_password sbam_app_db_password temporal_db_password keycloak_db_password langfuse_db_password"
 OTHER_SECRETS="keycloak_admin_password keycloak_admin_client_secret tusd_hook_secret upload_token_key mock_control_token storage_signing_key auth_secret openrouter_api_key cognee_user_secret bifrost_virtual_key sbam_secrets_keys"
 
+# PostgreSQL TLS material (audit R3), made by compose/postgres/gen-tls.sh: PEM files, so they are
+# multi-line and exempt from the one-line secret rules above; mode, owner and shape still apply.
+TLS_FILES="postgres_ca postgres_tls_cert postgres_tls_key"
+
 fail=0
 bad() { echo "FAIL $1: $2"; fail=1; }
 
@@ -57,6 +61,15 @@ for name in $DB_SECRETS $OTHER_SECRETS; do
       [ "$name" = cognee_user_secret ] && min=32 # the knowledge worker preflight refuses a shorter one (A-09)
       if [ "$name" != openrouter_api_key ] && [ "${#value}" -lt "$min" ]; then bad "$name" "shorter than $min characters"; fi ;;
   esac
+done
+
+for name in $TLS_FILES; do
+  f="$DIR/$name"
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then bad "$name" "missing (run compose/postgres/gen-tls.sh)"; continue; fi
+  if [ -L "$f" ] || [ ! -f "$f" ]; then bad "$name" "must be a regular file, not a symlink or directory"; continue; fi
+  [ "$(stat -c '%a' "$f")" = "400" ] || bad "$name" "mode is $(stat -c '%a' "$f"), must be 0400"
+  [ "$(stat -c '%u' "$f")" = "$OWNER_UID" ] || bad "$name" "owned by uid $(stat -c '%u' "$f"), must be uid $OWNER_UID"
+  head -n1 "$f" | grep -q '^-----BEGIN ' || bad "$name" "is not a PEM file"
 done
 
 # The upload-token key must not be the tusd hook secret: rotating or leaking one must not touch the other.

@@ -213,3 +213,42 @@ def test_e1_6_objects_are_read_only(tmp_path: Path) -> None:
     store = LocalDiskBackend(tmp_path)
     obj = store.put(b"frozen", SCOPE, Kind.EXPORTS, "application/zip")
     assert (store.root / obj.storage_key).stat().st_mode & 0o777 == 0o444
+
+
+def test_audit_r4_s3_objects_are_written_with_server_side_encryption() -> None:
+    with mock_aws():
+        client = boto3.client("s3", region_name="us-east-1")
+        client.create_bucket(Bucket=BUCKET)
+        store = S3Backend(BUCKET, client)  # the default asks for AES256
+        obj = store.put(b"secret", SCOPE, Kind.UPLOADS, "text/plain")
+        assert client.head_object(Bucket=BUCKET, Key=obj.storage_key)["ServerSideEncryption"] == (
+            "AES256"
+        )
+        store.put(b"secret", SCOPE, Kind.UPLOADS, "text/plain")  # in use again: the copy path
+        assert client.head_object(Bucket=BUCKET, Key=obj.storage_key)["ServerSideEncryption"] == (
+            "AES256"
+        )
+
+
+def test_audit_r4_the_write_asks_for_encryption_and_a_kms_key_when_configured() -> None:
+    calls: list[dict[str, object]] = []
+
+    class Spy:
+        def head_object(self, **_: object) -> None:
+            from botocore.exceptions import ClientError
+
+            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+
+        def upload_fileobj(self, *_: object, **kwargs: object) -> None:
+            calls.append(kwargs)
+
+    for sse, kms, expect in (
+        ("AES256", None, {"ServerSideEncryption": "AES256"}),
+        ("aws:kms", "key-1", {"ServerSideEncryption": "aws:kms", "SSEKMSKeyId": "key-1"}),
+        (None, None, None),  # the bucket's own default: nothing extra is asked
+    ):
+        calls.clear()
+        S3Backend(BUCKET, Spy(), sse=sse, kms_key_id=kms).put(
+            b"x", SCOPE, Kind.UPLOADS, "text/plain"
+        )
+        assert calls[0].get("ExtraArgs") == expect, sse

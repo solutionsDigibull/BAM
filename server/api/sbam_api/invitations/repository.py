@@ -44,7 +44,14 @@ class InvitationRepository(TenantScopedRepository[Invitation]):
         return int(self.session.scalar(query) or 0)
 
 
-def accept_by_hash(session: Session, token_hash: str, now: datetime) -> dict[str, Any] | None:
+def accept_by_hash(
+    session: Session,
+    token_hash: str,
+    now: datetime,
+    *,
+    membership: bool = False,
+    email: str | None = None,
+) -> dict[str, Any] | None:
     """Flip PENDING -> ACCEPTED in one statement, only if the token matches and has not expired.
 
     `UPDATE ... WHERE state = 'PENDING' AND expires_at > now RETURNING`: two concurrent accepts of
@@ -58,6 +65,10 @@ def accept_by_hash(session: Session, token_hash: str, now: datetime) -> dict[str
             Invitation.state == PENDING,
             Invitation.expires_at > now,
             Invitation.deleted_at.is_(None),
+            # the two kinds never accept each other's tokens; a membership accept must also be the
+            # invited address, decided IN the statement so a race cannot consume it for someone else
+            Invitation.membership.is_(membership),
+            *([Invitation.email == email] if email is not None else []),
         )
         .values(
             state=InvitationState.ACCEPTED.value,

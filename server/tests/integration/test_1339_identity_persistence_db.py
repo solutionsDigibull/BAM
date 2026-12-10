@@ -167,7 +167,7 @@ def test_model_t01_downgrade_cannot_discard_failed_checkpoint(database: Engine) 
 def test_model_t03_real_pg_borrowed_provisioning_update_cannot_flush(database: Engine) -> None:
     from identity_persistence import ACTOR
     from sbam_api.core.conventions import ApiError
-    from sbam_api.db.tenant_guc import platform_scope
+    from sbam_api.db.operator_scope import operator_scope as platform_scope
     from sbam_api.identity.approval_repository import InternalOperatorContext
 
     with Session(database, expire_on_commit=False) as session:

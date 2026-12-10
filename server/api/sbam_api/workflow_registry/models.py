@@ -19,7 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 import sbam_api.workflows.models  # noqa: F401 - workflows, a foreign-key target
 from sbam_api.certifications.models import Json
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scoped_fk, status_check
 
 
 class RegisteredWorkflowRow(ProjectOwned, Base):
@@ -35,6 +35,8 @@ class RegisteredWorkflowRow(ProjectOwned, Base):
             name="uq_registered_workflows_version",
         ),
         UniqueConstraint("tenant_id", "registry_name", name="uq_registered_workflows_name"),
+        scoped_fk("registered_workflows", "workflow_id", "workflows"),
+        scoped_fk("registered_workflows", "certification_id", "certifications"),
     )
 
     workflow_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.workflows.id"), index=True)

@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 import sbam_api.workflows.models  # noqa: F401 - workflows, a foreign-key target
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scope_key, scoped_fk
 from sbam_api.state_machine import Stateful, state_check
 from sbam_api.state_machine.registry import register_entity
 
@@ -33,6 +33,9 @@ class MacroSkill(Stateful, ProjectOwned, Base):
         state_check(MachineName.AGENT),
         UniqueConstraint("workflow_id", "macro_category"),
         UniqueConstraint("workflow_id", "order"),
+        scope_key(),
+        scoped_fk("macro_skills", "workflow_id", "workflows"),
+        scoped_fk("macro_skills", "sow_version_id", "sow_versions"),
     )
     machine = MachineName.AGENT
 
@@ -65,6 +68,10 @@ class SubSkill(Stateful, ProjectOwned, Base):
         state_check(MachineName.SUB_SKILL),
         UniqueConstraint("macro_skill_id", "order"),
         UniqueConstraint("workflow_id", "skill_id"),
+        scope_key(),
+        scoped_fk("sub_skills", "workflow_id", "workflows"),
+        scoped_fk("sub_skills", "reused_from_id", "sub_skills"),
+        scoped_fk("sub_skills", "macro_skill_id", "macro_skills"),
     )
     machine = MachineName.SUB_SKILL
 
@@ -97,6 +104,10 @@ class SubSkillEdit(ProjectOwned, Base):
     values; `created_at` is when. Rows are only ever inserted."""
 
     __tablename__ = "sub_skill_edits"
+    __table_args__ = (
+        scoped_fk("sub_skill_edits", "sub_skill_id", "sub_skills"),
+        scoped_fk("sub_skill_edits", "workflow_id", "workflows"),
+    )
 
     sub_skill_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey(f"{SCHEMA}.sub_skills.id"), index=True

@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 
 from sbam_api.db.repository import TenantContext
+from sbam_api.llm.models import SOURCE_PROJECT_DOCUMENTS
 from sbam_api.llm.repository import (
     LlmBudgetReservationRepository,
     LlmCallRepository,
@@ -33,6 +34,13 @@ class LlmScope:
     temporal_workflow_id: str
     activity_id: str
     attempt: int = 1  # the Temporal activity attempt
+    # Authority of the ANSWER (derived-data lineage): who may be served it and what it was derived
+    # from. Defaults are the narrowest safe reading of a worker call: visible inside this project
+    # only, derived from the project's documents as a whole. A caller that processes one document
+    # declares it in `sources` (kind, id) so deleting that document removes exactly its answers.
+    visibility: str = "PROJECT"
+    owner_user_id: uuid.UUID | None = None
+    sources: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -52,8 +60,15 @@ class CallStore(Protocol):
         ...
 
     def put_derivative(
-        self, scope: LlmScope, values: dict[str, Any], *, replace: bool = False
-    ) -> None: ...
+        self,
+        scope: LlmScope,
+        values: dict[str, Any],
+        *,
+        replace: bool = False,
+        epochs: dict[tuple[str, str], int] | None = None,
+    ) -> bool: ...
+
+    def source_epochs(self, scope: LlmScope) -> dict[tuple[str, str], int]: ...
 
     def claim(self, scope: LlmScope, cache_key: str, owner: str, lease_s: float) -> bool:
         """Take the hold on `cache_key` (#419): True for exactly one caller at a time; a lease that
@@ -157,12 +172,39 @@ class SqlCallStore:
             return row.output
 
     def put_derivative(
-        self, scope: LlmScope, values: dict[str, Any], *, replace: bool = False
-    ) -> None:
+        self,
+        scope: LlmScope,
+        values: dict[str, Any],
+        *,
+        replace: bool = False,
+        epochs: dict[tuple[str, str], int] | None = None,
+    ) -> bool:
+        """Store the answer under the scope's authority; False when it was not stored (a source was
+        deleted or restored since `epochs` were read, or an entry already existed)."""
         with self.sessions() as session:
             repo = LlmDerivativeRepository(session, TenantContext(scope.tenant_id, None))
-            repo.put({**values, "created_by": "sbam-worker"}, replace=replace)
+            stored = repo.put(
+                {
+                    **values,
+                    "created_by": "sbam-worker",
+                    "project_id": scope.project_id,
+                    "visibility": scope.visibility,
+                    "owner_user_id": scope.owner_user_id,
+                },
+                replace=replace,
+                sources=scope.sources or None,
+                epochs=epochs,
+            )
             session.commit()
+            return stored
+
+    def source_epochs(self, scope: LlmScope) -> dict[tuple[str, str], int]:
+        """The epochs of this scope's sources, read BEFORE the model is asked (the fence)."""
+        declared = scope.sources or ((SOURCE_PROJECT_DOCUMENTS, str(scope.project_id)),)
+        with self.sessions() as session:
+            return LlmDerivativeRepository(session, TenantContext(scope.tenant_id, None)).epochs(
+                declared
+            )
 
     def claim(self, scope: LlmScope, cache_key: str, owner: str, lease_s: float) -> bool:
         with self.sessions() as session:

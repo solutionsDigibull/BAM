@@ -103,6 +103,11 @@ class Admin:
         result, _ = self._call(method, f"{self.base}/admin/realms/{self.realm}{path}", body)
         return result
 
+    def login_themes(self) -> set[str]:
+        """The login themes this Keycloak has installed (built in and mounted)."""
+        info, _ = self._call("GET", f"{self.base}/admin/serverinfo")
+        return {t["name"] for t in (info or {}).get("themes", {}).get("login", [])}
+
     def post_location(self, path: str, body: Any) -> str:
         _, headers = self._call("POST", f"{self.base}/admin/realms/{self.realm}{path}", body)
         return headers.get("Location", "")
@@ -296,6 +301,29 @@ def enforce_realm_flags(kc: Admin, plan: Plan, smtp_configured: bool = False) ->
         kc.api("PUT", "", {**realm, **diff})
 
 
+# The BuLLM login theme (#719), mounted by compose.yaml at /opt/keycloak/themes/bullm. The realm
+# file has no loginTheme (imported once, pinned by tests): a deployed realm gets it here (#1477).
+LOGIN_THEME = "bullm"
+
+
+def enforce_login_theme(kc: Admin, plan: Plan) -> None:
+    """The realm's login theme is the BuLLM one, as the local seed sets it (DIG-14). Only when this
+    Keycloak has it installed: a realm pointed at a missing theme would break its sign-in page."""
+    realm = kc.api("GET", "")
+    if realm.get("loginTheme") == LOGIN_THEME:
+        return
+    if LOGIN_THEME not in kc.login_themes():
+        print(
+            f"harden_realm: login theme '{LOGIN_THEME}' is not installed; mount "
+            f"compose/keycloak/themes/{LOGIN_THEME} at /opt/keycloak/themes/{LOGIN_THEME} "
+            "(compose.yaml does) and run again",
+            file=sys.stderr,
+        )
+        return
+    if plan.do(f"set loginTheme={LOGIN_THEME}"):
+        kc.api("PUT", "", {**realm, "loginTheme": LOGIN_THEME})
+
+
 def enforce_smtp(
     kc: Admin,
     plan: Plan,
@@ -369,14 +397,90 @@ def sync_web_clients(kc: Admin, origin: str, plan: Plan) -> None:
             kc.api("PUT", f"/clients/{client['id']}", body)
 
 
+AUTH_TIME_MAPPER = {
+    "name": "auth_time",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-usersessionmodel-note-mapper",
+    "config": {
+        "user.session.note": "AUTH_TIME",
+        "claim.name": "auth_time",
+        "jsonType.label": "long",
+        "access.token.claim": "true",
+        "id.token.claim": "true",
+        "introspection.token.claim": "true",
+    },
+}
+
+
+def enforce_auth_time_mapper(kc: Admin, plan: Plan) -> None:
+    """Plan/repair ONLY the basic scope's standard signed authentication timestamp.
+
+    Missing/ambiguous scopes or conflicting claim producers require operator review.
+    Never creates a scope, changes its client links, deletes other mappers or infers MFA.
+    """
+    scopes = kc.api("GET", "/client-scopes")
+    if not isinstance(scopes, list):
+        raise KeycloakError("auth_time mapper: invalid client-scope inventory")
+    matches = [s for s in scopes if isinstance(s, dict) and s.get("name") == "basic"]
+    if len(matches) != 1 or not isinstance(matches[0].get("id"), str) or not matches[0]["id"]:
+        raise KeycloakError("auth_time mapper: exactly one existing basic scope required")
+    scope = matches[0]
+    if scope.get("protocol") != "openid-connect":
+        raise KeycloakError("auth_time mapper: basic scope protocol refused")
+    path = f"/client-scopes/{quoted(scope['id'])}/protocol-mappers/models"
+    mappers = kc.api("GET", path)
+    if not isinstance(mappers, list) or any(not isinstance(m, dict) for m in mappers):
+        raise KeycloakError("auth_time mapper: invalid mapper inventory")
+    candidates = []
+    for mapper in mappers:
+        config = mapper.get("config", {})
+        if not isinstance(config, dict):
+            raise KeycloakError("auth_time mapper: invalid mapper configuration")
+        if mapper.get("name") == "auth_time" or config.get("claim.name") == "auth_time":
+            candidates.append(mapper)
+    if len(candidates) > 1:
+        raise KeycloakError("auth_time mapper: ambiguous claim producers refused")
+    if not candidates:
+        if plan.do("add signed auth_time mapper to basic client scope"):
+            kc.api("POST", path, AUTH_TIME_MAPPER)
+        return
+    current = candidates[0]
+    if (
+        current.get("name") != "auth_time"
+        or current.get("protocol") != "openid-connect"
+        or current.get("protocolMapper") != AUTH_TIME_MAPPER["protocolMapper"]
+    ):
+        raise KeycloakError("auth_time mapper: conflicting claim producer refused")
+    desired_config = AUTH_TIME_MAPPER["config"]
+    if all(current["config"].get(k) == v for k, v in desired_config.items()):
+        return
+    mapper_id = current.get("id")
+    if not isinstance(mapper_id, str) or not mapper_id:
+        raise KeycloakError("auth_time mapper: existing mapper identity required")
+    # Preserve provider metadata and unrelated configuration keys on an exact owned mapper.
+    replacement = {**current, "config": {**current["config"], **desired_config}}
+    if plan.do("repair signed auth_time mapper in basic client scope"):
+        kc.api("PUT", f"{path}/{quoted(mapper_id)}", replacement)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--url", required=True, help="Keycloak base URL, e.g. http://localhost:8080"
     )
     parser.add_argument("--realm", default="bullm")
+    parser.add_argument(
+        "--auth-time-only",
+        action="store_true",
+        help="plan only the existing basic-scope auth_time repair; no other hardening",
+    )
+    parser.add_argument(
+        "--apply-auth-time",
+        action="store_true",
+        help="apply the reviewed auth_time-only plan (requires --auth-time-only)",
+    )
     parser.add_argument("--admin-user", default="admin")
-    parser.add_argument("--mfa", choices=render_realm.MFA_MODES, default="admins")
+    parser.add_argument("--mfa", choices=render_realm.MFA_MODES, default=render_realm.DEFAULT_MFA)
     parser.add_argument("--rollback", action="store_true", help="undo this script's changes")
     parser.add_argument("--dry-run", action="store_true", help="print the changes, make none")
     parser.add_argument(
@@ -397,6 +501,29 @@ def main(argv: list[str] | None = None) -> int:
         "(default: https://$SBAM_PORTAL_HOST)",
     )
     args = parser.parse_args(argv)
+    if args.apply_auth_time and not args.auth_time_only:
+        parser.error("--apply-auth-time requires --auth-time-only")
+    if args.auth_time_only:
+        if args.rollback:
+            parser.error("auth_time is required for session enforcement; no automatic rollback")
+        password = os.environ.get("KEYCLOAK_ADMIN_PASSWORD")
+        if not password:
+            print("KEYCLOAK_ADMIN_PASSWORD is not set", file=sys.stderr)
+            return 2
+        # Plan-first default for this newly added operation. The explicit apply switch is
+        # for the realm owner after reviewing the offline-tested plan, never auto-run.
+        plan = Plan(dry_run=args.dry_run or not args.apply_auth_time)
+        try:
+            kc = Admin(args.url, args.realm, args.admin_user, password)
+            enforce_auth_time_mapper(kc, plan)
+        except KeycloakError as exc:
+            print(f"harden_realm: {exc}", file=sys.stderr)
+            return 1
+        for step in plan.steps:
+            print(("would " if plan.dry_run else "") + step)
+        if not plan.steps:
+            print("nothing to change: basic auth_time mapper is already as wanted")
+        return 0
     if args.origin:
         try:
             args.origin = render_realm.public_origin(args.origin)
@@ -433,6 +560,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.smtp_password_changed,
             )
             enforce_realm_flags(kc, plan, smtp_configured=smtp is not None)
+            enforce_login_theme(kc, plan)
             strip_offline_access(kc, plan)
             if smtp is None:
                 print(f"harden_realm: {render_realm.NO_SMTP}", file=sys.stderr)

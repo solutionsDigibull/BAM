@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:sow/revert_request:0.1.0",
+  "additionalProperties": false,
+  "description": "`POST P/sow/revert`: drop the open draft and go back to the approved version. The draft\nbecomes SUPERSEDED (it stays in the history), the project returns to WORKFLOW_CREATED and the\ncurrent version is the approved one again. The answer is the approved `SowVersionSummary`.",
+  "properties": {
+    "reason": {
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason"
+    }
+  },
+  "title": "SowRevertRequest",
+  "type": "object"
+}

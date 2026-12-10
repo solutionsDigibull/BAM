@@ -20,13 +20,12 @@ vi.mock("@/auth", () => ({
 
 const { devAuthEnabled } = await import("@/lib/session");
 const { devSignIn } = await import("./actions");
-const { default: FdeLoginPage } = await import("./login-fde/page");
-const { default: AdminLoginPage } = await import("./login-admin/page");
+const { default: LoginPage } = await import("./login/page");
 
 const PICKER = /Development sign-in/;
 
-async function renderPage(page: typeof FdeLoginPage) {
-  render(await page({ searchParams: Promise.resolve({}) }));
+async function renderPage(page: typeof LoginPage, workspace?: string) {
+  render(await page({ searchParams: Promise.resolve(workspace ? { workspace } : {}) }));
 }
 
 describe("no dev sign-in picker in a production build (#795 item 13)", () => {
@@ -53,11 +52,11 @@ describe("no dev sign-in picker in a production build (#795 item 13)", () => {
     expect(devAuthEnabled()).toBe(false);
   });
 
-  it("795_c_t11 the FDE and admin login pages of a production build show no picker", async () => {
+  it("795_c_t11 the neutral login of a production build shows no picker, whichever workspace is hinted", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("SBAM_DEV_AUTH", "1"); // even when someone sets it
-    for (const page of [FdeLoginPage, AdminLoginPage]) {
-      await renderPage(page);
+    for (const workspace of [undefined, "admin", "fde"]) {
+      await renderPage(LoginPage, workspace);
       expect(screen.queryByText(PICKER)).toBeNull();
       cleanup();
     }
@@ -76,7 +75,7 @@ describe("no dev sign-in picker in a production build (#795 item 13)", () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("SBAM_DEV_AUTH", "1");
     expect(devAuthEnabled()).toBe(true);
-    await renderPage(FdeLoginPage);
+    await renderPage(LoginPage);
     expect(screen.getByText(PICKER)).toBeTruthy();
   });
 });

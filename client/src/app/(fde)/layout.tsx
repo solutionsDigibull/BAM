@@ -8,10 +8,11 @@ import { PortalShell } from "@/components/shell/portal-shell";
 import { Forbidden } from "@/components/ui-kit";
 import { isAdmin, isFde } from "@/lib/roles";
 import { getSession } from "@/lib/session";
+import { loginUrl } from "@/lib/login-routing";
 
 export default async function FdeLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
-  if (!session) redirect("/login-fde");
+  if (!session) redirect(loginUrl());
   if (!isFde(session.roles)) {
     return (
       <Forbidden

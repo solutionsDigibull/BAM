@@ -155,7 +155,7 @@ class Denying:
         self.wait = wait
         self.asked: list[tuple[str, str]] = []
 
-    def hit(self, kind: str, user_id: str) -> float:
+    def hit(self, kind: str, user_id: str, privileged: bool = False) -> float:
         self.asked.append((kind, user_id))
         return self.wait
 

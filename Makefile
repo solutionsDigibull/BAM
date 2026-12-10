@@ -10,7 +10,9 @@ PROFILE_LIST := $(subst $(comma), ,$(PROFILES))
 ifneq ($(filter-out $(VALID_PROFILES),$(PROFILE_LIST)),)
 $(error unknown PROFILES '$(filter-out $(VALID_PROFILES),$(PROFILE_LIST))'; valid profiles: $(VALID_PROFILES))
 endif
-COMPOSE := docker compose --env-file $(ENV_FILE) -f compose/compose.yaml -f compose/compose.override.yaml 	$(foreach p,$(PROFILE_LIST),-f compose/compose.$(p).yaml)
+# Recipes run in other directories (server/), so use an absolute path, and always quote it (it may hold spaces).
+ENV_PATH := $(if $(filter /%,$(ENV_FILE)),$(ENV_FILE),$(CURDIR)/$(ENV_FILE))
+COMPOSE := docker compose --env-file "$(ENV_PATH)" -f compose/compose.yaml -f compose/compose.override.yaml 	$(foreach p,$(PROFILE_LIST),-f compose/compose.$(p).yaml)
 PROJECT := $(or $(COMPOSE_PROJECT_NAME),sbam)
 
 doctor:
@@ -64,7 +66,7 @@ SKILL_RUNTIME_IMAGE ?= skill-runtime:local
 SANDBOX_LOCAL := $(filter sandbox-local,$(PROFILE_LIST))
 
 up:
-	@test -f $(ENV_FILE) || { echo "$(ENV_FILE) not found: cp compose/.env.example compose/.env and set the passwords" >&2; exit 1; }
+	@test -f "$(ENV_PATH)" || { echo "$(ENV_FILE) not found: cp compose/.env.example compose/.env and set the passwords" >&2; exit 1; }
 ifneq ($(SANDBOX_LOCAL),)
 	@d="$(SANDBOX_RUNTIME_DIGEST)"; test -n "$$d" || d="$$(docker image inspect --format '{{.Id}}' $(SKILL_RUNTIME_IMAGE) 2>/dev/null)"; \
 	if [ -n "$$d" ]; then export SANDBOX_RUNTIME_DIGEST="$$d"; else echo "sandbox-local: $(SKILL_RUNTIME_IMAGE) not built yet; run 'make runtime-registry' (builds it), then 'make up PROFILES=sandbox-local' again" >&2; fi; \
@@ -99,7 +101,7 @@ runtime-registry:
 	docker build -q -f compose/docker/skill-runtime.Dockerfile -t skill-runtime:local .
 	docker run --rm --network none skill-runtime:local sbam-runtime-registry \
 	  --image-digest "$$(docker image inspect --format '{{.Id}}' skill-runtime:local)" > runtime_registry.json
-	cd server && DATABASE_URL="postgresql://sbam:$$(sed -n 's/^SBAM_DB_PASSWORD=//p' ../$(ENV_FILE))@127.0.0.1:$${POSTGRES_PORT:-5432}/sbam" \
+	cd server && DATABASE_URL="postgresql://sbam:$$(sed -n 's/^SBAM_DB_PASSWORD=//p' "$(ENV_PATH)")@127.0.0.1:$${POSTGRES_PORT:-5432}/sbam" \
 	  uv run python -m sbam_api.registry.sync ../runtime_registry.json --activate
 
 # Loads the registry of $(SKILL_RUNTIME_IMAGE) through the running API container, so it needs no host uv or DB access.

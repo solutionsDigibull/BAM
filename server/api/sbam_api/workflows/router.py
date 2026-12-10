@@ -18,11 +18,13 @@ from sbam_contracts.projects import WorkflowRename, WorkflowSummary
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
-from sbam_api.core.conventions import etag
+from sbam_api.core.conventions import etag, not_found
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 from sbam_api.workflows import service
+from sbam_api.workflows.repository import WorkflowRepository
 
 router = APIRouter(tags=["workflows"])
 
@@ -53,8 +55,22 @@ def rename(
     user: User,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> WorkflowSummary:
-    row = service.rename(session, user, project_id, workflow_id, body, if_match)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        row = service.rename(session, user, project_id, workflow_id, body, if_match)
+    else:
+        from sbam_api.workflows import joined  # lazy: import cycle
+
+        done = joined.rename_via_runtime(
+            runtime, user, project_id, workflow_id, body, if_match, idempotency_key
+        )
+        found = WorkflowRepository(session, user.context(project_id)).get(done)
+        if found is None:
+            raise not_found()
+        row = found
     response.headers["ETag"] = etag(row.row_version)
     return service.summary(row)

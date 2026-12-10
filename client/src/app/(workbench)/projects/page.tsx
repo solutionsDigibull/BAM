@@ -2,19 +2,20 @@ import { Button } from "antd";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { signOut } from "@/app/(auth)/actions";
+import { signOut, signOutEverywhere } from "@/app/(auth)/actions";
 import { Forbidden } from "@/components/ui-kit";
 import { isAdmin, isFde } from "@/lib/roles";
 import { getSession, sessionToken } from "@/lib/session";
 
 import { ProjectsLanding } from "./projects-landing";
+import { loginUrl } from "@/lib/login-routing";
 
 export const metadata = { title: "My projects" };
 
 // FDE-only. The proxy already guards /projects; the guard is kept here too (defence in depth), as in the FDE layout.
 export default async function MyProjectsPage() {
   const session = await getSession();
-  if (!session) redirect("/login-fde");
+  if (!session) redirect(loginUrl());
   if (!isFde(session.roles)) {
     return (
       <Forbidden
@@ -34,6 +35,7 @@ export default async function MyProjectsPage() {
     <ProjectsLanding
       user={typeof token?.email === "string" ? token.email : "FDE"}
       signOut={signOut}
+      signOutEverywhere={signOutEverywhere}
     />
   );
 }

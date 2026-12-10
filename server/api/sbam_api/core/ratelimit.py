@@ -78,29 +78,75 @@ class SlidingWindow:
             del self._hits[next(iter(self._hits))]
 
 
+class RateLimiterUnavailableError(ApiError):
+    """The shared budget cannot be consulted and the caller is privileged: fail closed (A-17)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            503,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            "Request limiting unavailable",
+            "This action cannot be admitted right now; nothing was changed. Try again shortly.",
+            headers={"Retry-After": "5"},
+        )
+
+
 class SharedBudget:
     """The same two budgets counted in PostgreSQL, so N replicas share one limit.
 
     A fixed window per minute (a burst across a minute boundary can reach twice the limit, which
     the in-process sliding window, applied first, trims to its own limit per replica). `hit`
     returns 0 when allowed, else the seconds until the window ends.
+
+    When the table cannot be reached (database exhausted or down) the policy is explicit (A-17):
+    * a privileged caller (admin/operator) is REFUSED (503, fail closed): their limits guard the
+      most sensitive writes and must not silently vanish;
+    * everyone else is judged by a degraded local window of `limit / replicas`, so N replicas still
+      admit about the cluster limit instead of N times it;
+    * after `BREAKER_FAILURES` consecutive failures the database is not asked again for
+      `BREAKER_SECONDS` (bounded failure handling: the limiter must not add load to a database
+      that is already exhausted).
     """
+
+    BREAKER_FAILURES = 3
+    BREAKER_SECONDS = 5.0
 
     def __init__(
         self,
         writes_per_minute: int,
         llm_per_minute: int,
         sessions: Callable[[], sessionmaker[Session]],
+        replicas: int = 1,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.limits = {"w": writes_per_minute, "l": llm_per_minute}
         self.sessions = sessions
+        self.clock = clock
         self._calls = 0
         self._last_warning = 0.0
+        self._failures = 0
+        self._open_until = 0.0
+        shares = max(1, replicas)
+        self._degraded = {
+            kind: SlidingWindow(max(1, limit // shares)) for kind, limit in self.limits.items()
+        }
 
-    def hit(self, kind: str, user_id: str) -> float:
+    def _degrade(self, kind: str, user_id: str, privileged: bool) -> float:
+        now = self.clock()
+        if now - self._last_warning > 60:  # one line a minute, not one per request
+            self._last_warning = now
+            log.warning("shared rate-limit table unavailable: degraded policy in force")
+        if privileged:
+            raise RateLimiterUnavailableError()
+        return self._degraded[kind].hit(user_id, now)
+
+    def hit(self, kind: str, user_id: str, privileged: bool = False) -> float:
         limit = self.limits[kind]
         if limit <= 0:
             return 0.0
+        now = self.clock()
+        if now < self._open_until:  # breaker open: do not load the exhausted database
+            return self._degrade(kind, user_id, privileged)
         self._calls += 1  # a racy count only moves when the sweep runs
         try:
             with self.sessions()() as session:
@@ -109,11 +155,12 @@ class SharedBudget:
                     sweep(session)
                 session.commit()
         except SQLAlchemyError:
-            now = time.monotonic()
-            if now - self._last_warning > 60:  # one line a minute, not one per request
-                self._last_warning = now
-                log.warning("shared rate-limit table unavailable: judging by this process alone")
-            return 0.0
+            self._failures += 1
+            if self._failures >= self.BREAKER_FAILURES:
+                self._open_until = self.clock() + self.BREAKER_SECONDS
+                self._failures = 0
+            return self._degrade(kind, user_id, privileged)
+        self._failures = 0
         return float(left) if hits > limit else 0.0
 
 
@@ -130,7 +177,7 @@ class RateLimiter:
         self.clock = clock
         self.shared = shared
 
-    def check(self, user_id: str, method: str, path: str) -> None:
+    def check(self, user_id: str, method: str, path: str, privileged: bool = False) -> None:
         if method not in WRITE_METHODS:
             return
         now = self.clock()
@@ -139,7 +186,9 @@ class RateLimiter:
         if not wait and llm:
             wait = self.llm.hit(user_id, now)
         if not wait and self.shared is not None:  # after the local windows: they are free
-            wait = self.shared.hit("w", user_id) or (self.shared.hit("l", user_id) if llm else 0.0)
+            wait = self.shared.hit("w", user_id, privileged) or (
+                self.shared.hit("l", user_id, privileged) if llm else 0.0
+            )
         if wait:
             seconds = str(math.ceil(wait))
             raise ApiError(

@@ -57,7 +57,7 @@ from sbam_api.sow.exports import DOWNLOAD_CONTENT_TYPES, download_name, export_k
 from sbam_api.sow.new_version import start_new_version
 from sbam_api.sow.regenerate import start_regenerate
 from sbam_api.storage.router import backend
-from sbam_api.storage.signing import signed_url
+from sbam_api.storage.signing import link_holder, signed_url
 from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["sow"])
@@ -205,6 +205,7 @@ async def export_sow_version(
         key,
         user.context(project_id),
         EXPORT_URL_TTL,
+        holder=link_holder(user.user_id, user.session_id),
         filename=download_name(project_id, version, format),
         content_type=DOWNLOAD_CONTENT_TYPES[format],
     )
