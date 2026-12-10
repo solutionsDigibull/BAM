@@ -21,7 +21,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.logging import operation_correlation
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
-from sbam_api.masters import lists, rule_settings, rules_hygiene, rules_service, service
+from sbam_api.masters import bulk, documents, lists, rule_settings, rules_hygiene, rules_service, samples, service
 
 
 def _run[T](
@@ -39,6 +39,57 @@ def _run[T](
             return step(session)
 
     return run_joined(runtime, user, business, command=command, payload=payload, key=operation)
+
+
+def bulk_rows_via_runtime(
+    runtime: JoinedCommandRuntime,
+    user: CurrentUser,
+    master_type: Any,
+    body: Any,
+    project_id: uuid.UUID | None,
+    key: str | None,
+) -> Any:
+    return _run(
+        runtime,
+        user,
+        "master_bulk",
+        [master_type.value, body.model_dump(mode="json"), str(project_id) if project_id else None],
+        key,
+        lambda s: bulk.bulk_rows(s, user, master_type, body, project_id, in_command=True),
+    )
+
+
+def load_samples_via_runtime(runtime: JoinedCommandRuntime, user: CurrentUser, key: str | None) -> Any:
+    return _run(
+        runtime, user, "master_samples_load", [], key, lambda s: samples.load_samples(s, user, in_command=True)
+    )
+
+
+def reroute_document_via_runtime(
+    runtime: JoinedCommandRuntime,
+    user: CurrentUser,
+    document_id: uuid.UUID,
+    master_type: MasterType,
+    master_entry_id: Any,
+    if_match: str | None,
+    key: str | None,
+) -> Any:
+    """`reroute` ends with one `session.commit()` (adapted to a flush by the command)."""
+    operation = key or "op-" + uuid.uuid4().hex
+
+    def business(session: Session) -> Any:
+        with operation_correlation(operation):
+            return documents.reroute(session, user, document_id, master_type, master_entry_id, if_match)
+
+    return run_joined(
+        runtime,
+        user,
+        business,
+        command="master_document_reroute",
+        payload=[str(document_id), master_type.value, str(master_entry_id), if_match],
+        key=operation,
+        commit_as_flush=True,
+    )
 
 
 def put_list_via_runtime(

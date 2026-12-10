@@ -247,10 +247,17 @@ def _xlsx(name: str, data: bytes) -> Response:
 
 
 @router.post("/admin/masters/samples")
-def load_samples(user: Admin, session: Db) -> MasterSamplesReport:
+def load_samples(
+    user: Admin, session: Db, request: Request, idempotency_key: IdempotencyKey = None
+) -> MasterSamplesReport:
     """Load BuLLM samples (#1355): the reference workbook rows for this tenant; existing ids are
     skipped, never overwritten, so a second load writes nothing. Rules arrive as drafts."""
-    return samples.load_samples(session, user)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return samples.load_samples(session, user)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    return joined.load_samples_via_runtime(runtime, user, idempotency_key)  # type: ignore[no-any-return]
 
 
 @router.post("/admin/masters/{master_type}", status_code=201)
@@ -291,10 +298,19 @@ def bulk_rows(
     body: MasterBulkRequest,
     user: Admin,
     session: Db,
+    request: Request,
     project_id: uuid.UUID | None = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterBulkReport:
     """Validate or add many rows of one master at once (#782); see `bulk`."""
-    return bulk.bulk_rows(session, user, master_type, body, project_id)
+    runtime = runtime_for(request.app.state)
+    if runtime is None or body.mode == "validate":  # a dry run writes nothing: no command
+        return bulk.bulk_rows(session, user, master_type, body, project_id)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    return joined.bulk_rows_via_runtime(  # type: ignore[no-any-return]
+        runtime, user, master_type, body, project_id, idempotency_key
+    )
 
 
 @router.get("/admin/masters/{master_type}/{entry_id}")
@@ -646,9 +662,19 @@ def route_document(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterDocumentOut:
-    row = documents.reroute(
-        session, user, document_id, MasterType(body.master_type), body.master_entry_id, if_match
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        row = documents.reroute(
+            session, user, document_id, MasterType(body.master_type), body.master_entry_id, if_match
+        )
+    else:
+        from sbam_api.masters import joined  # lazy: import cycle
+
+        row = joined.reroute_document_via_runtime(
+            runtime, user, document_id, MasterType(body.master_type), body.master_entry_id, if_match, idempotency_key
+        )
     return _document(row, response)
