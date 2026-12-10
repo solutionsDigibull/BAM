@@ -35,6 +35,8 @@ from sbam_api.identity.session_transactions import CustomerContext, RecoveryPerm
 from sbam_api.tenancy.credential_receipt import current_receipt
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 
+_LEGACY_ROLE = "sbam_app"  # 0068 runtime role; activation (`revoke_legacy_runtime`) strips its table access
+
 _REFUSED = "customer execution boundary unavailable"
 _NO_WRITE = (
     "customer_session_leases",
@@ -88,6 +90,14 @@ class DatabaseExecutionBoundary:
             or routines_ok is not True
             or found != len(_NO_WRITE)
         ):
+            raise CustomerAdapterUnavailableError(_REFUSED)
+        try:  # R-F1-004: the legacy shared role must NOT be able to write the authority tables directly
+            from sbam_api.db.boundary_probe import legacy_runtime_can_write
+
+            legacy_open = legacy_runtime_can_write(session, _LEGACY_ROLE, _NO_WRITE)
+        except Exception:
+            raise CustomerAdapterUnavailableError(_REFUSED) from None
+        if legacy_open:
             raise CustomerAdapterUnavailableError(_REFUSED)
         try:  # the running lease routine IS the reviewed source (R-F1-003); once per root, fail closed
             from sbam_api.db.auth_lease_sql import lease_body_matches

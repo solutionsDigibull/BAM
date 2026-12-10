@@ -28,3 +28,19 @@ SELECT (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole) AS privileged,
 def probe_command_boundary(session: Session, tables: Sequence[str], routines: Sequence[str]) -> Any:
     """(privileged, owns, table_dml, col_update, routines_ok, found) for `current_user`."""
     return session.execute(text(_PROBE), {"names": list(tables), "routines": list(routines)}).one()
+
+
+_LEGACY = """
+SELECT COALESCE(bool_or(
+         has_table_privilege(r.oid,c.oid,'INSERT') OR has_table_privilege(r.oid,c.oid,'UPDATE')
+      OR has_table_privilege(r.oid,c.oid,'DELETE') OR has_table_privilege(r.oid,c.oid,'TRUNCATE')
+      OR has_any_column_privilege(r.oid,c.oid,'UPDATE')), false)
+  FROM pg_roles r JOIN pg_class c ON c.relnamespace='sbam'::regnamespace AND c.relname = ANY(CAST(:names AS text[]))
+ WHERE r.rolname = :role
+"""
+
+
+def legacy_runtime_can_write(session: Session, role: str, tables: Sequence[str]) -> bool:
+    """True when the legacy shared runtime role (`sbam_app`) can still write any of `tables` directly.
+    A role that does not exist cannot (False). Used to prove the authority tables are routine-only."""
+    return bool(session.execute(text(_LEGACY), {"names": list(tables), "role": role}).scalar())
