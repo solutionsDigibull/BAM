@@ -43,7 +43,7 @@ Recommendations:
 ## Network containment
 
 - The account is used from two containers only: `sbam-api` and `worker-ingest`
-  (`compose/compose.deploy.yaml`, Docker secret `keycloak_admin_client_secret`, mode 0400, uid 10001).
+  (`compose/compose.deploy.yaml`, Docker secret `keycloak_admin_client_secret`, `root:sbam-secrets` mode 0440).
   No other service mounts the secret.
 - They reach Keycloak on the internal network (`KEYCLOAK_INTERNAL_URL`, http://keycloak:8080/realms/bullm), not through the public
   proxy. The proxy answers 404 for the admin REST paths on the public hostname (`KC_HOSTNAME`), and
@@ -72,7 +72,7 @@ cid=$($kc get clients -r bullm -q clientId=sbam-api-admin --fields id --format c
 $kc update "clients/$cid" -r bullm -s "secret=$(cat "$secrets/keycloak_admin_client_secret.new")"
 # 4. Swap the file and restart the two services that use it
 mv "$secrets/keycloak_admin_client_secret.new" "$secrets/keycloak_admin_client_secret"
-chown 10001:10001 "$secrets/keycloak_admin_client_secret" && chmod 0400 "$secrets/keycloak_admin_client_secret"
+chgrp sbam-secrets "$secrets/keycloak_admin_client_secret" && chmod 0440 "$secrets/keycloak_admin_client_secret"
 $compose up -d --force-recreate sbam-api worker-ingest
 ```
 

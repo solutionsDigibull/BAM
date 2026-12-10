@@ -47,22 +47,26 @@ x-worker-deploy: &worker-deploy
   # Deploy drain (E16.4): longer than the worker's own drain (bootstrap.DRAIN, 120 s), so running
   # activities finish before Docker kills the old container.
   stop_grace_period: 150s
+  # Secret files are root:sbam-secrets 0440 on the VM (scripts/check-secrets.sh); Compose ignores per-secret uid/gid/mode outside
+  # Swarm, so a non-root service reads them through this supplementary group. A service sees only the secrets it mounts.
+  group_add: ["${SBAM_SECRETS_GID:-10100}"]
   secrets:
-    - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
-    - { source: postgres_ca, target: postgres_ca, uid: "10001", gid: "10001", mode: 0400 }
+    - { source: sbam_app_db_password, target: sbam_app_db_password }
+    - { source: postgres_ca, target: postgres_ca }
 
 services:
   # --- data -------------------------------------------------------------------------------------
   postgres:
-    entrypoint: [/bin/sh, /sbam/with-secrets.sh, docker-entrypoint.sh]
+    # prepare-tls.sh runs as root before the image's entrypoint drops to uid 70 (which would lose the secrets group): see the script.
+    entrypoint: [/bin/sh, /sbam/with-secrets.sh, /bin/sh, /sbam/prepare-tls.sh, docker-entrypoint.sh]
     command:
       - postgres
       - -c
       - ssl=on
       - -c
-      - ssl_cert_file=/run/secrets/postgres_tls_cert
+      - ssl_cert_file=/run/postgres-tls/server.crt
       - -c
-      - ssl_key_file=/run/secrets/postgres_tls_key
+      - ssl_key_file=/run/postgres-tls/server.key
       - -c
       - ssl_min_protocol_version=TLSv1.3
       - -c
@@ -85,19 +89,25 @@ services:
       TEMPORAL_DB_PASSWORD_FILE: /run/secrets/temporal_db_password
       KEYCLOAK_DB_PASSWORD_FILE: /run/secrets/keycloak_db_password
       LANGFUSE_DB_PASSWORD_FILE: /run/secrets/langfuse_db_password
-    volumes: [*wrapper-mount, "./postgres/pg_hba.deploy.conf:/etc/sbam/pg_hba.conf:ro"]
+    volumes:
+      - *wrapper-mount
+      - ./postgres/prepare-tls.sh:/sbam/prepare-tls.sh:ro
+      - ./postgres/pg_hba.deploy.conf:/etc/sbam/pg_hba.conf:ro
+    tmpfs: ["/run/postgres-tls:mode=0700,uid=70,gid=70,noexec,nosuid"]  # the server's own 0600 copy of the TLS key and cert
     ports: !reset null
     networks: !override [sbam_internal]
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: postgres_password, target: postgres_password, uid: "0", gid: "0", mode: 0400 }
-      - { source: sbam_db_password, target: sbam_db_password, uid: "0", gid: "0", mode: 0400 }
-      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "0", gid: "0", mode: 0400 }
-      - { source: temporal_db_password, target: temporal_db_password, uid: "0", gid: "0", mode: 0400 }
-      - { source: keycloak_db_password, target: keycloak_db_password, uid: "0", gid: "0", mode: 0400 }
-      - { source: langfuse_db_password, target: langfuse_db_password, uid: "0", gid: "0", mode: 0400 }
-      # TLS (audit R3): the key must belong to the postgres user (uid 70 in the alpine image).
-      - { source: postgres_tls_key, target: postgres_tls_key, uid: "70", gid: "70", mode: 0400 }
-      - { source: postgres_tls_cert, target: postgres_tls_cert, uid: "70", gid: "70", mode: 0400 }
+      - { source: postgres_password, target: postgres_password }
+      - { source: sbam_db_password, target: sbam_db_password }
+      - { source: sbam_app_db_password, target: sbam_app_db_password }
+      - { source: temporal_db_password, target: temporal_db_password }
+      - { source: keycloak_db_password, target: keycloak_db_password }
+      - { source: langfuse_db_password, target: langfuse_db_password }
+      # TLS (audit R3): readable by the postgres user through the shared secrets group (root:group 0440; Postgres accepts
+      # a root-owned key at 0640 or stricter when the server user is in the file's group).
+      - { source: postgres_tls_key, target: postgres_tls_key }
+      - { source: postgres_tls_cert, target: postgres_tls_cert }
 
   # --- identity ---------------------------------------------------------------------------------
   keycloak:
@@ -127,9 +137,10 @@ services:
       - ./keycloak/password-blacklist.txt:/opt/keycloak/data/password-blacklists/common-passwords.txt:ro
     ports: !override
       - ${SBAM_OPS_BIND:?set the VM Netbird address}:${KEYCLOAK_PORT:-8080}:8080
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: keycloak_db_password, target: keycloak_db_password, uid: "1000", gid: "0", mode: 0400 }
-      - { source: keycloak_admin_password, target: keycloak_admin_password, uid: "1000", gid: "0", mode: 0400 }
+      - { source: keycloak_db_password, target: keycloak_db_password }
+      - { source: keycloak_admin_password, target: keycloak_admin_password }
 
   # --- workflow engine --------------------------------------------------------------------------
   temporal-schema:
@@ -149,8 +160,9 @@ services:
       SQL_PASSWORD: !reset null
       SQL_PASSWORD_FILE: /run/secrets/temporal_db_password
     volumes: [*wrapper-mount]
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: temporal_db_password, target: temporal_db_password, uid: "1000", gid: "1000", mode: 0400 }
+      - { source: temporal_db_password, target: temporal_db_password }
 
   temporal:
     entrypoint: *wrapper
@@ -161,8 +173,9 @@ services:
     volumes: [*wrapper-mount]
     ports: !reset null
     networks: !override [sbam_internal]
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: temporal_db_password, target: temporal_db_password, uid: "1000", gid: "1000", mode: 0400 }
+      - { source: temporal_db_password, target: temporal_db_password }
 
   temporal-ui:
     # Ops UI: Netbird only (TD §20.5). Never routed by the proxy.
@@ -178,10 +191,11 @@ services:
       OPENROUTER_API_KEY_FILE: /run/secrets/openrouter_api_key
     volumes: [*wrapper-mount]
     ports: !reset null
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
       # Only bifrost gets the OpenRouter key, never api or workers (ADR 0001). 0400 root-owned on the host
       # (the file may be empty on dev VMs that use the mock provider).
-      - { source: openrouter_api_key, target: openrouter_api_key, uid: "1000", gid: "0", mode: 0400 }
+      - { source: openrouter_api_key, target: openrouter_api_key }
 
   clamav:
     ports: !reset null
@@ -195,8 +209,9 @@ services:
       - *wrapper-mount
     ports: !reset null
     networks: !override [sbam_internal]
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: tusd_hook_secret, target: tusd_hook_secret, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: tusd_hook_secret, target: tusd_hook_secret }
 
   # --- SBAM -------------------------------------------------------------------------------------
   db-roles:
@@ -207,9 +222,10 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       SBAM_APP_DB_PASSWORD_FILE: /run/secrets/sbam_app_db_password
     volumes: [*wrapper-mount, "./postgres/roles.sh:/roles.sh:ro"]
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: postgres_password, target: postgres_password, uid: "0", gid: "0", mode: 0400 }
-      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "0", gid: "0", mode: 0400 }
+      - { source: postgres_password, target: postgres_password }
+      - { source: sbam_app_db_password, target: sbam_app_db_password }
 
   api-migrate:
     image: ${SBAM_API_IMAGE:?set in the release env file (ghcr.io/solutionsdigibull/sbam-api@sha256:...)}
@@ -221,9 +237,10 @@ services:
       DATABASE_URL_TEMPLATE: postgresql://sbam:__SBAM_DB_PASSWORD__@postgres:5432/sbam?sslmode=verify-full&sslrootcert=/run/secrets/postgres_ca
       SBAM_DB_PASSWORD_FILE: /run/secrets/sbam_db_password
     volumes: [*wrapper-mount]
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: sbam_db_password, target: sbam_db_password, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: postgres_ca, target: postgres_ca, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_db_password, target: sbam_db_password }
+      - { source: postgres_ca, target: postgres_ca }
 
   sbam-api:
     image: ${SBAM_API_IMAGE:?set in the release env file (ghcr.io/solutionsdigibull/sbam-api@sha256:...)}
@@ -251,14 +268,15 @@ services:
     volumes: [*wrapper-mount]
     ports: !reset null
     networks: !override [sbam_internal]
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: postgres_ca, target: postgres_ca, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: storage_signing_key, target: storage_signing_key, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: keycloak_admin_client_secret, target: keycloak_admin_client_secret, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: tusd_hook_secret, target: tusd_hook_secret, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: upload_token_key, target: upload_token_key, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: sbam_secrets_keys, target: sbam_secrets_keys, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password }
+      - { source: postgres_ca, target: postgres_ca }
+      - { source: storage_signing_key, target: storage_signing_key }
+      - { source: keycloak_admin_client_secret, target: keycloak_admin_client_secret }
+      - { source: tusd_hook_secret, target: tusd_hook_secret }
+      - { source: upload_token_key, target: upload_token_key }
+      - { source: sbam_secrets_keys, target: sbam_secrets_keys }
 
   worker-ingest:
     <<: *worker-deploy
@@ -269,10 +287,11 @@ services:
       # Keycloak events into the audit log (A-18b): read as sbam-api-admin, the secret is a Docker secret.
       KEYCLOAK_ADMIN_CLIENT_SECRET: !reset null
       KEYCLOAK_ADMIN_CLIENT_SECRET_FILE: /run/secrets/keycloak_admin_client_secret
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: postgres_ca, target: postgres_ca, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: keycloak_admin_client_secret, target: keycloak_admin_client_secret, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password }
+      - { source: postgres_ca, target: postgres_ca }
+      - { source: keycloak_admin_client_secret, target: keycloak_admin_client_secret }
 
   worker-knowledge:
     <<: *worker-deploy
@@ -288,11 +307,12 @@ services:
       COGNEE_USER_SECRET_FILE: /run/secrets/cognee_user_secret
       LLM_API_KEY_FILE: /run/secrets/bifrost_virtual_key
       EMBEDDING_API_KEY_FILE: /run/secrets/bifrost_virtual_key
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: postgres_ca, target: postgres_ca, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: cognee_user_secret, target: cognee_user_secret, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: bifrost_virtual_key, target: bifrost_virtual_key, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password }
+      - { source: postgres_ca, target: postgres_ca }
+      - { source: cognee_user_secret, target: cognee_user_secret }
+      - { source: bifrost_virtual_key, target: bifrost_virtual_key }
 
   worker-llm:
     <<: *worker-deploy
@@ -317,10 +337,11 @@ services:
       # The mock API's control token (E13.2): the same secret the service reads itself.
       MOCK_CONTROL_TOKEN: !reset null
       MOCK_CONTROL_TOKEN_FILE: /run/secrets/mock_control_token
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: sbam_app_db_password, target: sbam_app_db_password, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: postgres_ca, target: postgres_ca, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: mock_control_token, target: mock_control_token, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: sbam_app_db_password, target: sbam_app_db_password }
+      - { source: postgres_ca, target: postgres_ca }
+      - { source: mock_control_token, target: mock_control_token }
 
   worker-certify:
     <<: *worker-deploy
@@ -348,8 +369,9 @@ services:
     environment:
       MOCK_CONTROL_TOKEN: !reset null
       MOCK_CONTROL_TOKEN_FILE: /run/secrets/mock_control_token # the service reads the file itself
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: mock_control_token, target: mock_control_token, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: mock_control_token, target: mock_control_token }
 
   sbam-web:
     image: ${SBAM_WEB_IMAGE:?set in the release env file (ghcr.io/solutionsdigibull/sbam-web@sha256:...)}
@@ -365,8 +387,9 @@ services:
     volumes: [*wrapper-mount]
     ports: !reset null
     networks: !override [sbam_internal]
+    group_add: ["${SBAM_SECRETS_GID:-10100}"]
     secrets:
-      - { source: auth_secret, target: auth_secret, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: auth_secret, target: auth_secret }
 
   # --- edge -------------------------------------------------------------------------------------
   proxy:
