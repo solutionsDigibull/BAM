@@ -58,7 +58,7 @@ def test_catalog_pg01_actual_app_role_has_no_finance_access(database: str) -> No
     ],
 )
 def test_catalog_pg02_retained_history_refuses_mutation(
-    database: str,  # noqa: F811
+    database: str,  # noqa: F811 - imported fixture is registered from sibling test module
     statement: str,
 ) -> None:
     seeded(database)

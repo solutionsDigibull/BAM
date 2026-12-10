@@ -69,7 +69,7 @@ def test_expense_pg01_actual_private_role_and_atomic_meaning(database: str) -> N
     ],
 )
 def test_expense_pg02_meaning_and_history_cannot_mutate(
-    database: str,  # noqa: F811
+    database: str,  # noqa: F811 - imported fixture is registered from sibling test module
     sql: str,
 ) -> None:
     seeded(database)

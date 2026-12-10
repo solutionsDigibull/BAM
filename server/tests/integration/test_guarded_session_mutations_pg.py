@@ -74,13 +74,17 @@ def database(
     from sbam_api.db.auth_lease_sql import LEASE_SIGNATURE, lease_ddl
 
     with owner.begin() as connection:
-        # Reads and row locks only (row_version/idle_seconds UPDATE lets THIS synthetic fixture simulate
-        # a concurrent writer; the production COMMAND grant is updated_at only); every lease/journal WRITE goes through the reviewed routine. The
-        # tenant helper is a SYNTHETIC stub (the real one derives it from the fixed LOGIN): it returns
-        # the tenant of the most recently enrolled admission, which is the test's single live tenant.
+        # Reads and row locks only (row_version/idle_seconds UPDATE lets THIS
+        # synthetic fixture simulate a concurrent writer; the production COMMAND
+        # grant is updated_at only); every lease/journal WRITE goes through the
+        # reviewed routine. The
+        # tenant helper is a SYNTHETIC stub (the real one derives it from the fixed
+        # LOGIN): it returns the tenant of the most recently enrolled admission,
+        # which is the test's single live tenant.
         connection.execute(
             text(
-                f'GRANT SELECT, UPDATE (updated_at, row_version, idle_seconds) ON sbam.customer_session_leases TO "{role}"'
+                f'GRANT SELECT, UPDATE (updated_at, row_version, idle_seconds) ON '
+                f'sbam.customer_session_leases TO "{role}"'
             )
         )
         connection.execute(text(f'GRANT SELECT ON sbam.customer_session_operations TO "{role}"'))
@@ -585,9 +589,11 @@ def test_joined_pg_concurrent_revocation_wins_the_race_denies_and_commits_no_bus
     enrolled: tuple[CustomerContext, Binding, dict[str, Any]],
     joined_effects: Table,
 ) -> None:
-    """Two real PostgreSQL connections: a concurrent revocation that holds the admission row makes
-    the joined command (a restricted probe LOGIN) WAIT at `reader.load` FOR UPDATE, and once the
-    revocation commits the command denies (`admission_revoked`) and commits no business/outbox — only
+    """Two real PostgreSQL connections: a concurrent revocation that holds the
+    admission row makes the joined command (a restricted probe LOGIN) WAIT at
+    `reader.load` FOR UPDATE, and once the
+    revocation commits the command denies (`admission_revoked`) and commits no
+    business/outbox — only
     the denial journal and its audit. This is the joined-path equivalent of the write-guard
     revoke-first race, through the actual lease/admission tables."""
     from sbam_api.identity.joined_commands import JoinedCustomerCommand
@@ -599,8 +605,10 @@ def test_joined_pg_concurrent_revocation_wins_the_race_denies_and_commits_no_bus
     revoker = owner.connect()
     revoker.execute(
         text(
-            "UPDATE sbam.customer_session_admissions SET revoked=true,terminal_reason='admission_revoked',"
-            "row_version=row_version+1 WHERE id=(SELECT admission_id FROM sbam.customer_session_leases "
+            "UPDATE sbam.customer_session_admissions SET revoked=true,"
+            "terminal_reason='admission_revoked',"
+            "row_version=row_version+1 WHERE id=(SELECT admission_id FROM "
+            "sbam.customer_session_leases "
             "WHERE id=:lease)"
         ),
         {"lease": records["lease"]},

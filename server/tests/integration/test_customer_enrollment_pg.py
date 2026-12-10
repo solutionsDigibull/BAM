@@ -68,9 +68,10 @@ def database(
             text(f'GRANT SELECT,INSERT ON sbam.customer_session_challenges TO "{role}"')
         )
         connection.execute(text(f'GRANT INSERT ON sbam.customer_session_leases TO "{role}"'))
-        # The enrollment/reauthentication/step-up writers still do DIRECT ORM DML on the journal and the
-        # lease. They have no production route yet; each needs its own reviewed routine (like
-        # `apply_lease_mutation_v1`) BEFORE it is wired, and this synthetic grant must then go away.
+        # The enrollment/reauthentication/step-up writers still do DIRECT ORM DML on
+        # the journal and lease. They have no production route yet; each needs its
+        # own reviewed routine (like `apply_lease_mutation_v1`) BEFORE it is wired,
+        # and this synthetic grant must then go away.
         connection.execute(
             text(f'GRANT INSERT ON sbam.customer_session_operations TO "{role}"')
         )

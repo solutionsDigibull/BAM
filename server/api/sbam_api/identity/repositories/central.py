@@ -68,7 +68,8 @@ class CentralIdentityGuard:
         routine_locked: bool = False,
     ) -> None:
         """`routine_locked=True`: the restricted tenant COMMAND login has no privilege on the global
-        issuer/principal/identity/family tables, so R0/R1 were ALREADY taken and verified FOR SHARE (to
+        issuer/principal/identity/family tables, so R0/R1 were ALREADY taken and
+        verified FOR SHARE (to
         COMMIT, on this exact root) by the reviewed SECURITY DEFINER routines `hold_central_v1` +
         `admission_capture_v1` (`identity/joined_runtime.py`). No raw central read is attempted."""
         self._session, self._context = session, context
