@@ -1086,6 +1086,17 @@ def test_e16_3_secrets_wrong_group_fails(tmp_path: Path) -> None:
     )
 
 
+def test_e16_3_overlays_never_append_a_duplicate_group_add() -> None:
+    """Compose appends lists when overlays merge. An overlay that repeats `group_add` for a
+    service the deploy overlay already covers yields two equal items, which older Compose
+    releases reject ("group_add items at 0 and 1 are equal"; CI saw it, a newer local Compose
+    hides it). Overlays loaded after compose.deploy.yaml must use `!override`."""
+    for name in ("compose.deploy.obs.yaml",):
+        for number, line in enumerate((COMPOSE / name).read_text().splitlines(), 1):
+            if line.strip().startswith("group_add:"):
+                assert "!override" in line, f"{name}:{number} needs `group_add: !override`"
+
+
 @needs_docker
 @pytest.mark.parametrize("env", ENVS)
 def test_e16_3_postgres_tls_is_read_from_a_root_prepared_copy(
