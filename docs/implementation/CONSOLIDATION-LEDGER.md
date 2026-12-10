@@ -395,3 +395,49 @@ Blockers on the bulk:
   refactor + two-connection PG test + 6-min gate each. This is multi-session mechanical work, not blocked.
 ENVIRONMENT-BLOCKED (cannot verify on this host — no KVM/bridge networking): routing-ON runtime ACTIVATION acceptance,
 unified-login, browser journeys, real-stack e2e, CubeSandbox. These need a KVM-capable multi-container host.
+
+## ENGINEERING SESSION 2 (2026-12-10) — contracts recovered + migrations
+Baseline ceff50b4. Agents: builder(sonnet) impl, tester(haiku) investigation/verify, me(opus) architect/review.
+
+### Batches done + verified
+- BATCH 1 workflow_rename (f351c761) — see above.
+- BATCH 2 (57cebad9, tag batch2-admin-singletons): admin_licenses/admin_settings/srim_defaults PUT + srim reset joined
+  (ADMIN). JOINED-ONLY nested savepoint maps IntegrityError->412 (direct path keeps non-nested root for the write guard).
+  PART A: flipped 10 already-migrated-but-mislabeled writers to joined (projects/invitations/identity, j02/06/07/11/13/14).
+  Migrated 12->30, outstanding 378->363. Gate 572/571/0.
+
+### Deadlock / concurrency contract (RATIFIED)
+- IntegrityError (optimistic-concurrency insert race): wrap the add+flush in session.begin_nested() ONLY in the joined
+  path (savepoint:bool), catch -> raise a business ApiError (412/409). Does NOT poison the outer command. Direct path
+  keeps its non-nested root (the legacy write guard's credential receipt needs it). Proven by batch2 s03.
+- True deadlock/serialization (OperationalError 40P01/40001): poisons the whole tx; cannot be mapped to a business error
+  -> must surface as 503 (idempotent retry). (Relevant to macro_skill_edit; do NOT port conflicts_are_409 into joined.)
+
+### The 5 "blocked" contracts — recovered (detail in consolidation-scratch/*.md)
+- PRIVATE_ACTOR (assistant_threads, notifications, project_connections): DECISION Option A (parallel PRIVATE command).
+  Design in consolidation-scratch/private-actor-design.md. Generalize assert_credential_v1 purpose check to
+  IN('command','private'); grant admission_capture/lease/C0 EXECUTE + tenants UPDATE(updated_at) to runtime_group(PRIVATE);
+  purpose param on open_customer_command/JoinedCommandRuntime.open/run_joined; in-tx actor-ownership re-verify; non-secret
+  digest for connections. Closes a REAL gap (private writes commit after mid-request logout-all today). ACHIEVABLE -> building.
+- financial (13): 3 false positives (exempt), 3 migratable now (token_budget put_caps/raise_cap_admin ADMIN,
+  raise_cap_fde FDE), 7 disabled foundations blocked on the FINANCE OUTER BOUNDARY (G-FINANCE-RUNTIME, large; no caller
+  yet; preserve). Finance schema/routines exist (0096 bam_finance apply_terminal_v1) but uninstalled.
+- tenant_job (122): 52 false positives + 3 non-DB deletes (exempt/reclassify); real = 67, ALL blocked on the JOB AUTHORITY
+  BOUNDARY (typed job entry binding the run lease, commit-time tenant/project revalidation, publication fence, Temporal
+  revocation). Belongs to 69a986, NOT built. Workers route via TenantScopeInterceptor on PrincipalPurpose.JOB (exists, RLS+grants only).
+- derived_publication (63 = 27 api + 36 worker): llm_derivatives lineage+epoch-fence+retire FOUNDATION exists + PG-tested
+  (0099). 8 false positives; registry/sync -> operator_tool; 36 worker need the JOB boundary; ~20 api need lineage wiring +
+  a PROJECT PURGE path (only per-document purge exists). ~1 migratable now.
+- BIGGEST UNLOCK = the JOB authority boundary: ~103 writers (67 tenant_job + 36 derived-worker). Large greenfield SECURITY
+  DEFINER build + Temporal revocation model = a security-architecture design worth owner review; DESIGNED, deferred as a
+  focused multi-session build (preserve all foundations; do NOT remove).
+
+### Inventory reconciliation (the real 376/378 discrepancy)
+~66 entries are NOT DB writers: 55 confirmed false positives (52 tenant_job + 3 finance) + 3 non-DB deletes + 8 derived
+false positives, plus registry/sync -> operator_tool. Exempting these + flipping already-migrated gives the true picture.
+
+### Remote verification environment (FOUND; needs owner authorization to USE)
+digibullserver1 (100.114.192.63, tail5c092b tailnet, ONLINE) runs the CubeSandbox host (nested KVM; :23000 health, :22088
+console) + hosted BAM dev dev-layout stack. This is the environment for the real-stack/e2e/browser/CubeSandbox verification
+this archlinux box cannot do (no docker bridge/veth). Using it = remote infra -> OWNER AUTHORIZATION REQUIRED before running.
+Note: the deployed stack still uses transitional user_sessions (central-authority cutover not done remotely); E2E/bam-stack FAIL/deferred.
