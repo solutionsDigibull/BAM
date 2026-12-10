@@ -26,6 +26,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
   pool ceilings. `docs/runbooks/postgres-connection-budget.md` has the arithmetic; `make pg-budget`
   (`scripts/ci/pg_connection_budget.py`) re-derives it from compose and the code defaults; it runs in `make check` and CI.
   Needs a Postgres restart to apply; arithmetic only, not measured on a live server.
+- `make pg-budget` modelled the API readiness engine as SQLAlchemy's 5 + 10 although `core/health.py` builds it 1 + 0 through `_probe_pool`
+  (the checker only searched the `make_engine(...)` call text). It now follows the `**helper(...)` the call spreads and exits 2 instead of
+  guessing when a pool argument is unresolvable or not an integer literal. Scenario A 242 -> 228, B 268 -> 254, C 208 -> 194; the running
+  pools did not change. `max_connections` (320) and the role limits are left as they are (Temporal's peak is unmeasured). Runbook arithmetic updated.
 
 ### API
 - Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject

@@ -34,7 +34,7 @@ Per process (legacy engine, `DB_ROUTING=off`, the default, nothing in compose ch
 | Process | Engine | Pool + overflow | Source |
 | --- | --- | --- | --- |
 | API (one uvicorn process, two sockets) | `api_engine` | 10 + 20 = 30 | `core/settings.py` `database_pool_size`, `database_max_overflow`; `compose.yaml` `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW` |
-| API | readiness engine | 5 + 10 = 15 (SQLAlchemy default) | `core/health.py` `make_engine(...)` without pool arguments |
+| API | readiness engine | 1 + 0 = 1 | `core/health.py` `_probe_pool` (spread into `make_engine`); the checker reads it from there |
 | API | build-idle gauge | 1 + 0 = 1 | `core/build_metrics.py` |
 | each of 6 workers | mirror engine | 5 + 10 = 15 (SQLAlchemy default) | `workers/mirror.py`; no worker pool setting yet |
 
@@ -54,19 +54,20 @@ pool 1 + overflow 1) exist per process when `workspace_config` / `platform_jobs_
 
 | Scenario | API | Workers (6) | Fixed | Total |
 | --- | --- | --- | --- | --- |
-| A, legacy (default) | 30 + 15 + 1 = 46 | 90 | 106 | 242 |
-| B, API `shadow`, workers legacy | 24 + 46 + 2 = 72 | 90 | 106 | 268 |
-| C, routing `on` everywhere | 24 + 15 + 1 + 2 = 42 | 6 x (8 + 2) = 60 | 106 | 208 |
+| A, legacy (default) | 30 + 1 + 1 = 32 | 90 | 106 | 228 |
+| B, API `shadow`, workers legacy | 24 + 32 + 2 = 58 | 90 | 106 | 254 |
+| C, routing `on` everywhere | 24 + 1 + 1 + 2 = 28 | 6 x (8 + 2) = 60 | 106 | 194 |
 
 (`Fixed` = 41 + 20 + 40 + 5 = 106.) Allowed = `max_connections` - reserved - headroom, where headroom is
 `headroom_percent` of the ordinary slots, kept free for backups, `psql`, `db-roles` and other one-shots:
-320 - 5 = 315 ordinary slots, 10 % = 32, so 283 usable. Scenario B is the binding one at 268, which is why the
-value is 320 and not 300 (300 leaves 265 usable and B fails by 3). A lower value such as 200 does not hold with
-today's pool defaults either: even legacy scenario A needs 242 before headroom.
+320 - 5 = 315 ordinary slots, 10 % = 32, so 283 usable. Scenario B is the binding one at 254; `make pg-budget`
+prints the smallest `max_connections` that passes each scenario (A 259, B 288, C 221 with these pools). 320 is
+kept, not lowered to 288: the modelled Temporal demand is a floor and the real stack was seen above it (see
+"Needs measurement"), and `max_connections` needs a restart. Lower it only after measuring Temporal's peak.
 
-`sbam_app` is the role both the API and the workers use in legacy mode: 46 + 90 = 136, limit 140. The limit has to
+`sbam_app` is the role both the API and the workers use in legacy mode: 32 + 90 = 122, limit 140. The limit has to
 stay at or above that demand: a role over its limit fails at connect (`too many connections for role`), it does
-not queue the way a full SQLAlchemy pool does. Sum of the role limits + reserved = 255 + 5 = 260 <= 320, so the
+not queue the way a full SQLAlchemy pool does. Sum of the role limits + reserved = 210 + 5 = 215 <= 320, so the
 limited roles can never take every slot; tenant LOGIN roles (routing) have no per-role limit and are bounded only
 by the per-process budgets above (`tenancy/connection_budget.py`).
 
@@ -91,10 +92,11 @@ The checker reads those defaults from the code, so it sees the change.
    (`docker compose up -d postgres` recreates it); role limits apply on the next `db-roles` run, no restart.
 5. Do not raise `max_connections` instead of fixing pools without checking RAM (below).
 
-Planned reductions (other changes, not part of this one): worker pool 4 + 2 and a 1 + 0 readiness engine take
-scenario A to 46 - 14 = 32 for the API and 6 x 6 = 36 for the workers; the checker reads those defaults from
-`workers/settings.py` and `core/health.py`, will show the lower totals, and `max_connections` and the `sbam_app`
-limit can then be lowered (the checker prints the new minimum).
+The readiness engine (1 + 0) was already what ran; the checker used to model it as SQLAlchemy's 5 + 10 because
+it looked for `pool_size=` only in the `make_engine(...)` call text and the arguments come from `_probe_pool`.
+It now follows the `**helper(...)` it spreads, and fails (exit 2) rather than guess when a pool argument is not
+an integer literal. That correction alone took scenario A from 242 to 228 and B from 268 to 254; no pool in the
+running code changed.
 
 ## Needs measurement
 

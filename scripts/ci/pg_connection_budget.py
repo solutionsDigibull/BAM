@@ -10,7 +10,8 @@ Stdlib only. Derives the budget from files, nothing is executed and no database 
   * compose/postgres/roles.sh   ROLE_CONNECTION_LIMITS
   * server/**             pool defaults, read by regex from core/settings.py, core/health.py,
                           core/build_metrics.py, workers/settings.py (SQLAlchemy's 5 + 10 when a
-                          file sets no pool arguments)
+                          file sets no pool arguments; health.py's engine takes its pool from the
+                          `_probe_pool` helper it spreads into make_engine)
   * docs/runbooks/postgres-connection-budget.md   the `Budget inputs` table (vendor allowances,
                           headroom percent, SQLAlchemy defaults)
 
@@ -136,18 +137,41 @@ def _call_args(text: str, func: str) -> str | None:
     return None
 
 
+def _literal(name: str, text: str, what: str) -> int | None:
+    """Integer written for `name` as `name=N` or `"name": N`; None when `name` is absent. A name
+    present with a non-literal value is an error: guessing would hide the real pool."""
+    if not re.search(rf"\b{name}\b", text):
+        return None
+    match = re.search(rf"""\b{name}["']?\s*[:=]\s*(\d+)\b""", text)
+    if not match:
+        raise ParseError(f"{what}: {name} is not an integer literal")
+    return int(match.group(1))
+
+
+def _function_body(text: str, name: str) -> str | None:
+    """Source of the top-level `def name(...)` up to the next top-level statement, or None."""
+    match = re.search(rf"^def {name}\(.*?(?=^\S)", text + "\n#", re.M | re.S)
+    return match.group(0) if match else None
+
+
 def _call_pool(
     text: str, func: str, default: tuple[int, int], what: str
 ) -> tuple[int, int]:
+    """(pool_size, max_overflow) the first `func(...)` call builds: from its own arguments, or from
+    the `**helper(...)` it spreads (health.py builds its engine through `_probe_pool`). Arguments
+    that are written nowhere mean SQLAlchemy's defaults; arguments that cannot be resolved fail."""
     args = _call_args(text, func)
     if args is None:
         raise ParseError(f"{what}: no {func}(...) call found")
-    pool = re.search(r"pool_size\s*=\s*(\d+)", args)
-    overflow = re.search(r"max_overflow\s*=\s*(\d+)", args)
-    return (
-        int(pool.group(1)) if pool else default[0],
-        int(overflow.group(1)) if overflow else default[1],
-    )
+    source = args
+    for helper in re.findall(r"\*\*\s*(\w+)\(", args):
+        body = _function_body(text, helper)
+        if body is None:
+            raise ParseError(f"{what}: cannot resolve **{helper}(...) in the {func}(...) call")
+        source += "\n" + body
+    pool = _literal("pool_size", source, what)
+    overflow = _literal("max_overflow", source, what)
+    return (default[0] if pool is None else pool, default[1] if overflow is None else overflow)
 
 
 def _setting_default(text: str, name: str) -> int | None:

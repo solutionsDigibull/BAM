@@ -97,6 +97,65 @@ def test_worker_pool_setting_in_code_is_read(tmp_path: Path) -> None:
     assert "workers 6 x 6" in result.stdout
 
 
+def test_readiness_engine_pool_comes_from_the_probe_helper(tmp_path: Path) -> None:
+    """health.py spreads `**_probe_pool(...)` into make_engine; the old regex saw no `pool_size`
+    in the call text and modelled SQLAlchemy's 5 + 10 (15) instead of the real 1 + 0."""
+    root = tree(tmp_path)
+    real = run(root)
+    assert real.returncode == 0, real.stdout
+    assert "API 1 x (30 + health 1 + gauge 1)" in real.stdout
+    assert "health 15" not in real.stdout
+    edit(
+        root / "server/api/sbam_api/core/health.py",
+        '{"pool_size": 1, "max_overflow": 0,',
+        '{"pool_size": 3, "max_overflow": 2,',
+    )
+    result = run(root)
+    assert result.returncode == 0, result.stdout
+    assert "API 1 x (30 + health 5 + gauge 1)" in result.stdout
+
+
+def test_gauge_engine_pool_is_read_from_its_call(tmp_path: Path) -> None:
+    root = tree(tmp_path)
+    edit(
+        root / "server/api/sbam_api/core/build_metrics.py",
+        "pool_size=1, max_overflow=0",
+        "pool_size=2, max_overflow=1",
+    )
+    result = run(root)
+    assert result.returncode == 0, result.stdout
+    assert "API 1 x (30 + health 1 + gauge 3)" in result.stdout
+
+
+def test_engine_without_pool_arguments_is_modelled_as_the_sqlalchemy_default(
+    tmp_path: Path,
+) -> None:
+    root = tree(tmp_path)
+    edit(
+        root / "server/api/sbam_api/core/health.py",
+        "        **_probe_pool(settings.database_url),\n",
+        "",
+    )
+    result = run(root)
+    assert result.returncode == 0, result.stdout
+    assert "API 1 x (30 + health 15 + gauge 1)" in result.stdout
+
+
+def test_unresolvable_or_non_literal_pool_arguments_exit_2(tmp_path: Path) -> None:
+    """Guessing a pool the checker cannot read would hide the real worst case."""
+    health = "server/api/sbam_api/core/health.py"
+    missing = tree(tmp_path / "missing")
+    edit(missing / health, "def _probe_pool(", "def _renamed_probe_pool(")
+    result = run(missing)
+    assert result.returncode == 2
+    assert "cannot resolve **_probe_pool" in result.stderr
+    computed = tree(tmp_path / "computed")
+    edit(computed / health, '{"pool_size": 1,', '{"pool_size": CHECK_POOL,')
+    result = run(computed)
+    assert result.returncode == 2
+    assert "pool_size is not an integer literal" in result.stderr
+
+
 def test_role_limit_below_demand_fails(tmp_path: Path) -> None:
     root = tree(tmp_path)
     edit(root / "compose/postgres/roles.sh", "sbam_app=140", "sbam_app=100")
