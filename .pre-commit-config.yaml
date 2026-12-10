@@ -26,9 +26,33 @@ repos:
         language: system
         files: ^(server|compose)/.*\.py$
         pass_filenames: false
+      - id: standards
+        name: repository standards
+        entry: python3 scripts/ci/check_standards.py
+        language: system
+        always_run: true
+        pass_filenames: false
+      - id: metadata-check
+        name: engineering metadata
+        entry: make metadata-check
+        language: system
+        always_run: true
+        pass_filenames: false
+      - id: contracts-check
+        name: generated contracts are current (needs `make install`)
+        entry: make contracts-check
+        language: system
+        files: ^(server/contracts|client/src/contracts)/
+        pass_filenames: false
+      - id: migrations-check
+        name: single Alembic head
+        entry: make migrations-check
+        language: system
+        files: ^server/api/sbam_api/migrations/
+        pass_filenames: false
       - id: runtime-lock
         name: skill-runtime lock pinned + hashed
-        entry: uv run --directory server python ../scripts/check_runtime_lock.py
+        entry: uv run --directory server python ../scripts/ci/check_runtime_lock.py
         language: system
         files: ^compose/docker/skill-runtime/requirements\.lock$
         pass_filenames: false

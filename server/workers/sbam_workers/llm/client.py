@@ -50,6 +50,7 @@ from pydantic import BaseModel
 from temporalio import activity
 
 from sbam_workers.llm.budget import Budget
+from sbam_workers.llm.http import shared_client
 from sbam_workers.llm.reask import Attempt, Message, Reply, run_structured, strip_fences
 from sbam_workers.llm.registry import Prompt, PromptRegistry
 from sbam_workers.llm.store import CallStore, LlmScope
@@ -352,6 +353,10 @@ class LlmClient:
         self.tracer = tracer
         self.http = http
         self.budget = Budget(settings, store)
+
+    def _http(self) -> httpx.AsyncClient:
+        """The injected client (tests), else the process-wide one (`llm.http`)."""
+        return self.http if self.http is not None else shared_client()
 
     async def _reused[T: BaseModel](
         self,
@@ -698,13 +703,12 @@ class LlmClient:
         }
         began = time.monotonic()
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    f"{url.rstrip('/')}/v1/ask",
-                    json=body,
-                    headers={"X-Agent-Token": secret},
-                    timeout=self.settings.llm_timeout_seconds,
-                )
+            response = await self._http().post(
+                f"{url.rstrip('/')}/v1/ask",
+                json=body,
+                headers={"X-Agent-Token": secret},
+                timeout=self.settings.llm_timeout_seconds,
+            )
         except httpx.HTTPError as exc:
             raise LlmTransportError(f"{type(exc).__name__} calling the CLI sidecar") from exc
         if response.status_code in (401, 400):
@@ -755,15 +759,9 @@ class LlmClient:
         url = f"{str(self.settings.bifrost_url).rstrip('/')}/v1/chat/completions"
         began = time.monotonic()
         try:
-            if self.http is not None:
-                response = await self.http.post(
-                    url, json=body, timeout=self.settings.llm_timeout_seconds
-                )
-            else:
-                async with httpx.AsyncClient() as client:
-                    response = await client.post(
-                        url, json=body, timeout=self.settings.llm_timeout_seconds
-                    )
+            response = await self._http().post(
+                url, json=body, timeout=self.settings.llm_timeout_seconds
+            )
         except httpx.HTTPError as exc:
             raise LlmTransportError(f"{type(exc).__name__} calling Bifrost") from exc
         latency = int((time.monotonic() - began) * 1000)

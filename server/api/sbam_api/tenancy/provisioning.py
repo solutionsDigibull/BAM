@@ -397,6 +397,52 @@ def install_private_authority(connection: Connection) -> None:
         )
 
 
+def install_job_authority(connection: Connection) -> None:
+    """Maintenance install of the JOB authority routines (`db/auth_job_sql.py`, docs/security/
+    job-authority.md) ON TOP of an installed central authority and migration 0106 (the grant and
+    journal tables). EXECUTE goes to exactly two runtime groups, each only the routines it needs:
+
+    * JOB: the C0 proof bound to 'job', `job_run_capture_v1`, `apply_job_operation_v1`,
+      `renew_job_run_v1` (a durable activity runs ONE joined JOB command on the run grant);
+    * COMMAND: `create_job_run_grant_v1`, `revoke_job_run_v1`, `revoke_project_job_runs_v1` (the
+      human start / cancel paths write the grant; no tenant principal has DML on grant or journal).
+
+    READ and PRIVATE get none; JOB gets no COMMAND/PRIVATE/admit/revoke/hold/operator routine and no
+    authority-table privilege."""
+    from sbam_api.db.auth_job_sql import job_ddl
+
+    for statement in job_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for purpose in (PrincipalPurpose.JOB, PrincipalPurpose.COMMAND):
+        group = runtime_group(purpose)
+        if not connection.exec_driver_sql(
+            "SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)
+        ).first():
+            continue  # a group created later receives its grants from `grant_job_authority`
+        grant_job_authority(connection, purpose)
+
+
+def grant_job_authority(connection: Connection, purpose: PrincipalPurpose) -> None:
+    """EXECUTE on the JOB-authority routines for ONE runtime group (JOB or COMMAND only)."""
+    from sbam_api.db.auth_job_sql import COMMAND_SIGNATURES, JOB_SIGNATURES
+
+    signatures: tuple[str, ...]
+    if purpose is PrincipalPurpose.JOB:
+        signatures = JOB_SIGNATURES
+    elif purpose is PrincipalPurpose.COMMAND:
+        signatures = COMMAND_SIGNATURES
+    else:
+        raise ValueError("only JOB and COMMAND receive JOB-authority routines")
+    grp = sql.Identifier(runtime_group(purpose))
+    connection.exec_driver_sql(
+        sql.SQL("GRANT USAGE ON SCHEMA bam_auth TO {}").format(grp).as_string()
+    )
+    for signature in signatures:
+        connection.exec_driver_sql(
+            sql.SQL("GRANT EXECUTE ON FUNCTION " + signature + " TO {}").format(grp).as_string()
+        )
+
+
 def install_operator_authority(
     connection: Connection,
     *,

@@ -2,8 +2,8 @@
 
 It reads only what the fixture needs: CFB version 3 or 4, the FAT and mini FAT, the directory tree
 and the `__substg1.0_<tag>` property streams. It is written separately from the fixture writer in
-`scripts/generate_test_fixtures.py`, so the two check each other. The file was also opened once with
-the real `olefile` and `extract-msg` (see issue #202).
+`scripts/dev/generate_test_fixtures.py`, so the two check each other. The file was also opened once
+with the real `olefile` and `extract-msg` (see issue #202).
 """
 
 import struct

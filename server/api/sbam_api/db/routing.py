@@ -49,19 +49,29 @@ class RoutingMode(StrEnum):
     ON = "on"
 
 
+MAX_SHADOW_KEYS = 4096  # (tenant, purpose) probe timestamps kept; far above any real tenant count
+
+
 class ShadowCounters:
-    def __init__(self) -> None:
+    def __init__(self, max_keys: int = MAX_SHADOW_KEYS) -> None:
         self.ok = self.mismatch = self.skipped = 0
+        # Insertion order is timestamp order (a refreshed key is re-inserted last), oldest first.
         self._last: dict[tuple[uuid.UUID, PrincipalPurpose], float] = {}
+        self._max_keys = max(1, max_keys)
         self._lock = threading.Lock()
 
     def due(self, tenant: uuid.UUID, purpose: PrincipalPurpose, every: float) -> bool:
+        key = (tenant, purpose)
         now = time.monotonic()
         with self._lock:
-            if now - self._last.get((tenant, purpose), -1e9) < every:
+            last = self._last.get(key)
+            if last is not None and now - last < every:
                 self.skipped += 1
                 return False
-            self._last[(tenant, purpose)] = now
+            self._last.pop(key, None)  # re-inserted last below, so the dict stays oldest-first
+            while len(self._last) >= self._max_keys:
+                del self._last[next(iter(self._last))]  # worst case: probed one interval early
+            self._last[key] = now
             return True
 
 

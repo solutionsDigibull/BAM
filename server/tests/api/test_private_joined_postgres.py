@@ -37,6 +37,20 @@ from test_workflows_joined_postgres import _enroll_fde, _fde_user, _new_fde
 
 from test_token_budget_joined_postgres import _project  # isort: skip
 
+PRIVATE_STORES = {
+    "assistant_threads",
+    "project_connections",
+    "notifications",
+    "notification_outbox",
+    "audit_log",
+}
+# authority tables PRIVATE may row-lock through the single `updated_at` column (no DML, RLS tenant scope)
+AUTHORITY_LOCKS = {
+    "tenant_principal_bindings",
+    "customer_security_epochs",
+    "customer_session_admissions",
+    "customer_session_leases",
+}
 GROUPS = {p: f"bam_rt_{p.value}" for p in PrincipalPurpose}
 PRIVATE_ROUTINES = {
     "bam_auth.assert_private_credential_v1(uuid,bigint,text,oid,text)",
@@ -130,6 +144,34 @@ def test_p01_the_private_group_has_exactly_the_reviewed_authority_surface(world:
                     "SELECT has_table_privilege(%s, %s, %s)",
                     (GROUPS[PrincipalPurpose.PRIVATE], f"sbam.{table}", privilege),
                 ).fetchone() == (False,), (table, privilege)
+
+
+def test_p01b_private_can_only_touch_the_lock_column_of_the_rows_it_must_lock(world: World) -> None:
+    """A row lock needs a column UPDATE privilege. PRIVATE gets EXACTLY `updated_at` on the four rows
+    its handler re-verifies, and no table-level write and no other column anywhere in the schema."""
+    group = GROUPS[PrincipalPurpose.PRIVATE]
+    with world.root() as root:
+        locked = {"tenants", "users", "projects", "project_members"}
+        for table in locked:
+            for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+                assert root.execute(
+                    "SELECT has_table_privilege(%s,%s,%s)", (group, f"sbam.{table}", privilege)
+                ).fetchone() == (False,), (table, privilege)
+        rows = root.execute(
+            "SELECT table_name, column_name FROM information_schema.column_privileges "
+            "WHERE grantee=%s AND table_schema='sbam' AND privilege_type IN ('UPDATE','INSERT')",
+            (group,),
+        ).fetchall()
+        # every writable column PRIVATE has is a private store's own content, or exactly one `updated_at`
+        # lock column on the four rows its handler re-verifies / the authority rows it holds
+        lock_tables = locked | AUTHORITY_LOCKS
+        unexpected = {(t, c) for t, c in rows if t in lock_tables and c != "updated_at"} | {
+            (t, c) for t, c in rows if t not in lock_tables and t not in PRIVATE_STORES
+        }
+        assert not unexpected, unexpected
+        assert {(t, c) for t, c in rows if t in lock_tables} == {
+            (t, "updated_at") for t in lock_tables
+        }
 
 
 def test_p02_command_and_read_cannot_reach_the_private_store(world: World) -> None:

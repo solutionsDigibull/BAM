@@ -28,7 +28,7 @@ def load(path: str, name: str) -> ModuleType:
 
 
 generator = load("compose/docker/skill-runtime/registry.py", "skill_runtime_registry")
-lock_check = load("scripts/check_runtime_lock.py", "check_runtime_lock")
+lock_check = load("scripts/ci/check_runtime_lock.py", "check_runtime_lock")
 
 
 def test_e12_1_t02_same_environment_same_registry_except_generated_at() -> None:

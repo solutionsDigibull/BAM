@@ -42,6 +42,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.offload import session_scope
 from sbam_api.knowledge.repository import KnowledgeVersionRepository
 from sbam_api.pipeline.service import PIPELINE_QUEUE, TemporalUnavailable
 from sbam_api.projects.models import Project
@@ -204,7 +205,7 @@ async def start_regenerate(
 ) -> Run:
     correlation_id = correlation_id_var.get() or str(uuid7())
     hint = clean_hint(hint)
-    with sessions() as session:
+    async with session_scope(sessions) as session:
         try:
             if idempotency_key:
                 replay = await asyncio.to_thread(_prior, session, user, project_id, idempotency_key)

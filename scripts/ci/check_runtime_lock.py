@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Policy check for the skill-runtime lock (E12.1): every requirement is pinned with hashes.
 
-    python scripts/check_runtime_lock.py [compose/docker/skill-runtime/requirements.lock]
+    python scripts/ci/check_runtime_lock.py [compose/docker/skill-runtime/requirements.lock]
 
 Fails (exit 1, one line per problem) when a requirement is not `name==version`, has no
 `--hash=sha256:…`, or uses a URL / editable / index option, so `pip install --require-hashes`
@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-DEFAULT = Path(__file__).resolve().parents[1] / "compose/docker/skill-runtime/requirements.lock"
+DEFAULT = Path(__file__).resolve().parents[2] / "compose/docker/skill-runtime/requirements.lock"
 PINNED = re.compile(
     r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(\[[A-Za-z0-9,._-]+\])?==[^\s;]+(\s*;.*)?$"
 )

@@ -1,6 +1,7 @@
 """E2.1 static checks on the committed realm export (compose/keycloak/realm-bullm.json)."""
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -80,3 +81,21 @@ def test_e2_1_t08_export_has_no_users_credentials_or_secrets() -> None:
     keys = {path.rsplit(".", 1)[-1].lower() for path, _ in walk(REALM)}
     assert not keys & {"credentials", "secret", "clientsecret", "password", "hashediterations"}
     assert "change-me" not in REALM_FILE.read_text(encoding="utf-8")
+
+
+# `${...}` in the realm file is Keycloak's import-time substitution, a way to get a secret into a
+# file that must never hold one. Only these are meant to be there: the web port, filled from the
+# container env with a default, and the user-profile display names, which are message keys Keycloak
+# translates (not environment lookups). Anything else needs a reviewed addition here.
+PLACEHOLDERS = {
+    "WEB_PORT:3000",
+    "username",
+    "email",
+    "firstName",
+    "lastName",
+}
+
+
+def test_every_placeholder_in_the_realm_file_is_a_documented_non_secret() -> None:
+    found = set(re.findall(r"\$\{([^}]*)\}", REALM_FILE.read_text(encoding="utf-8")))
+    assert found == PLACEHOLDERS, found ^ PLACEHOLDERS  # neither a new one nor a stale entry

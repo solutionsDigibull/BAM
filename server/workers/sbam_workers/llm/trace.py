@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 from opentelemetry import metrics
 
+from sbam_workers.llm.http import shared_client
 from sbam_workers.settings import WorkerSettings
 
 log = logging.getLogger("sbam_workers.llm.trace")
@@ -162,21 +163,16 @@ class LangfuseTracer:
     async def _post(self, batch: list[dict[str, Any]]) -> None:
         s = self.settings
         assert s.langfuse_host and s.langfuse_secret_key  # noqa: S101 - guarded by `enabled`
-        owns = self.client is None
-        client = self.client or httpx.AsyncClient(timeout=EXPORT_TIMEOUT_SECONDS)
-        try:
-            response = await client.post(
-                f"{str(s.langfuse_host).rstrip('/')}/api/public/ingestion",
-                json={"batch": batch},
-                auth=(s.langfuse_public_key or "", s.langfuse_secret_key.get_secret_value()),
-                timeout=EXPORT_TIMEOUT_SECONDS,
-            )
-            response.raise_for_status()
-            # 207: the batch was taken but events can still be refused one by one (e.g. a
-            # naive datetime). Treat that as a failed export, not as delivered.
-            refused = response.json().get("errors") if response.status_code == 207 else None
-            if refused:
-                raise LangfuseRejected(f"{len(refused)} event(s) refused")
-        finally:
-            if owns:
-                await client.aclose()
+        client = self.client or shared_client()  # keep-alive across the generations of a worker
+        response = await client.post(
+            f"{str(s.langfuse_host).rstrip('/')}/api/public/ingestion",
+            json={"batch": batch},
+            auth=(s.langfuse_public_key or "", s.langfuse_secret_key.get_secret_value()),
+            timeout=EXPORT_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        # 207: the batch was taken but events can still be refused one by one (e.g. a
+        # naive datetime). Treat that as a failed export, not as delivered.
+        refused = response.json().get("errors") if response.status_code == 207 else None
+        if refused:
+            raise LangfuseRejected(f"{len(refused)} event(s) refused")

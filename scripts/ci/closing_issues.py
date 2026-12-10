@@ -5,7 +5,7 @@ into `dev`, so `.github/workflows/close-issues.yml` runs this on every merge int
 what it prints. Same keywords as GitHub: close(s|d), fix(es|ed), resolve(s|d), optional colon,
 then `#N` in this repository. `owner/repo#N`, `Part of #N` and anything inside code are ignored.
 
-    PR_BODY="Closes #12, fixes #13" python3 scripts/closing_issues.py   # prints 12 and 13
+    PR_BODY="Closes #12, fixes #13" python3 scripts/ci/closing_issues.py   # prints 12 and 13
 """
 
 import os

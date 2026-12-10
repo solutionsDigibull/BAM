@@ -66,6 +66,9 @@ services:
   # --- data -------------------------------------------------------------------------------------
   postgres:
     image: postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    # Connection budget: arithmetic in docs/runbooks/postgres-connection-budget.md, checked by `make pg-budget`.
+    # compose.deploy.yaml replaces this command, so it repeats both flags; keep the two in step.
+    command: ["postgres", "-c", "max_connections=320", "-c", "superuser_reserved_connections=5"]
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
       SBAM_DB_PASSWORD: ${SBAM_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
@@ -233,6 +236,8 @@ services:
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+      # Agroal pool ceiling, explicit so the Postgres connection budget does not depend on the version default.
+      KC_DB_POOL_MAX_SIZE: "20"
       KC_HEALTH_ENABLED: "true"
       # Prometheus metrics on the management port 9000 (/metrics, #795), next to /health; the port is not
       # published, so only the internal network can read them. Alerting on them is #1038.
@@ -294,6 +299,8 @@ services:
       POSTGRES_SEEDS: postgres
       POSTGRES_USER: temporal
       POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+      # Per store (temporal and temporal_visibility): the connection ceiling, explicit for the budget.
+      SQL_MAX_CONNS: "20"
       DBNAME: temporal
       VISIBILITY_DBNAME: temporal_visibility
       BIND_ON_IP: 0.0.0.0

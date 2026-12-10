@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import find_by_key, record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.clock import aware
 from sbam_api.core.conventions import ApiError, locked, not_found
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.db.base import utcnow
@@ -158,7 +159,7 @@ def due_versions(
     document = DocumentRepository(session, ctx).get(target.document_id, include_deleted=True)
     if document is None or document.deleted_at is None or document.purge_after is None:
         return None
-    if _aware(document.purge_after) > _aware(as_of):
+    if aware(document.purge_after) > aware(as_of):
         return None
     if usage.is_frozen(session, ctx, document.id):
         return None
@@ -168,13 +169,6 @@ def due_versions(
 
 def _correlation() -> str:
     return correlation_id_var.get() or "unknown"
-
-
-def _aware(value: datetime) -> datetime:
-    """SQLite drops the zone; Postgres keeps it. Everything here is UTC."""
-    from datetime import UTC
-
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def to_out(document: Document, version: DocumentVersion) -> DocumentOut:
@@ -345,7 +339,7 @@ def restore_document(
         raise ApiError(409, ErrorCode.CONFLICT, "Not deleted", "This document is not deleted.")
     version_repo = DocumentVersionRepository(session, ctx)
     versions = version_repo.of_document(document.id)
-    expired = document.purge_after is not None and now >= _aware(document.purge_after)
+    expired = document.purge_after is not None and now >= aware(document.purge_after)
     if expired or any(v.state == S.PURGED.value for v in versions):
         raise _gone()
     deleted = [v for v in versions if v.state == S.DELETED.value]
@@ -526,7 +520,7 @@ def purge_document(
     document = DocumentRepository(session, ctx).get_for_update(target.document_id)
     if document is None or document.deleted_at is None:  # gone, or restored after it was selected
         return PurgeOutcome.SKIPPED
-    if document.purge_after is None or _aware(document.purge_after) > _aware(as_of):
+    if document.purge_after is None or aware(document.purge_after) > aware(as_of):
         return PurgeOutcome.SKIPPED
     version_repo = DocumentVersionRepository(session, ctx)
     pending = [v for v in version_repo.of_document(document.id) if v.state == S.DELETED.value]

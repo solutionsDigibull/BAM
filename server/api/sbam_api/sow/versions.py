@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.clock import aware_or_none
 from sbam_api.core.conventions import ApiError, etag, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.knowledge import graph
@@ -78,11 +79,6 @@ def _numbers(session: Session, user: CurrentUser, project_id: uuid.UUID) -> dict
     return {r.id: r.version for r in rows}
 
 
-def _aware(when: datetime | None) -> datetime | None:
-    """Aware UTC, as the approval response gives it (SQLite, in tests, drops the zone)."""
-    return when if when is None or when.tzinfo else when.replace(tzinfo=UTC)
-
-
 def summary(row: SowVersion, numbers: dict[uuid.UUID, int]) -> SowVersionSummary:
     return SowVersionSummary(
         id=row.id,
@@ -96,7 +92,7 @@ def summary(row: SowVersion, numbers: dict[uuid.UUID, int]) -> SowVersionSummary
         author=row.created_by if row.source == SowSource.EDITED.value else None,
         created_at=row.created_at,
         approved_by=row.approved_by if row.approved_at is not None else None,
-        approved_at=_aware(row.approved_at),
+        approved_at=aware_or_none(row.approved_at),
         verification=(
             None if row.verification is None else SowVerification.model_validate(row.verification)
         ),

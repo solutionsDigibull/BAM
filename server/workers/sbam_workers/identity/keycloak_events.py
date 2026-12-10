@@ -16,13 +16,10 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
     ScheduleIntervalSpec,
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
 )
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
@@ -38,6 +35,7 @@ with workflow.unsafe.imports_passed_through():
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
+    from sbam_workers.schedules import ensure_schedule
     from sbam_workers.settings import WorkerSettings
 
 IMPORT_WORKFLOW = "ImportKeycloakEvents"
@@ -125,16 +123,5 @@ def import_schedule() -> Schedule:
 async def ensure_import_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition (idempotent)."""
     wanted = import_schedule()
-    try:
-        await client.create_schedule(IMPORT_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, IMPORT_SCHEDULE_ID, wanted):
         log.info("created schedule %s (every %s)", IMPORT_SCHEDULE_ID, IMPORT_EVERY)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(IMPORT_SCHEDULE_ID).update(converge)

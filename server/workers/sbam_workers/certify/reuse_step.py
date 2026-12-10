@@ -67,6 +67,7 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers import mirror
 from sbam_workers.build.codegen.bundle import bundle_sha256
 from sbam_workers.certify import reuse
+from sbam_workers.certify.digests import bare_digest
 from sbam_workers.certify.subskill import approved_manifest
 from sbam_workers.registry import activity_for
 from sbam_workers.test.suite import SuiteBuildError, build_suite
@@ -94,10 +95,6 @@ class Verified:
 
     problem: str | None
     attempt: CodeAttempt | None = None
-
-
-def _digest(value: str) -> str:
-    return value.removeprefix("sha256:")
 
 
 def _bundle_files(data: bytes) -> dict[str, str] | None:
@@ -145,7 +142,7 @@ class ReuseCertifications:
             attempt_id = uuid.UUID(str(evidence["code_attempt_id"]))
             sandbox_id = uuid.UUID(str(evidence["sandbox_run_id"]))
             test_id = uuid.UUID(str(evidence["test_run_id"]))
-            certified_bundle = _digest(str(evidence["bundle_sha256"]))
+            certified_bundle = bare_digest(str(evidence["bundle_sha256"]))
             manifest_sha = str(evidence["manifest_sha256"])
         except (KeyError, ValueError):
             return Verified(reuse.EVIDENCE_TAMPERED)
@@ -379,7 +376,7 @@ class ReuseCertifications:
         manifest_id, attempt_id = uuid7(), uuid7()
         record_block = {
             "code_attempt_id": str(attempt_id),
-            "bundle_sha256": _digest(str(evidence["bundle_sha256"])),
+            "bundle_sha256": bare_digest(str(evidence["bundle_sha256"])),
             "gates": list(evidence["gates"]),
             "test_run_id": str(evidence["test_run_id"]),
             "sandbox_run_id": str(evidence["sandbox_run_id"]),

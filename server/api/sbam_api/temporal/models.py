@@ -6,12 +6,21 @@ rows whose last update was lost. Terminal states are final.
 """
 
 import uuid
+from datetime import datetime
 
 from sbam_contracts.runs import RunState, SubjectType
-from sqlalchemy import String, UniqueConstraint, Uuid
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, ProjectOwned, scope_key, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, TenantOwned, scope_key, status_check
 
 
 class TemporalRun(ProjectOwned, Base):
@@ -32,3 +41,90 @@ class TemporalRun(ProjectOwned, Base):
     state: Mapped[str] = mapped_column(String(16), index=True)
     current_stage: Mapped[str | None] = mapped_column(String(100))
     last_error: Mapped[str | None] = mapped_column(String(500))
+
+
+JOB_AUTHORITY_CLASSES = ("TENANT_DURABLE", "USER_ATTRIBUTED", "SESSION_BOUND")
+JOB_REVOKE_REASONS = (
+    "cancelled",
+    "tenant_suspended",
+    "project_archived",
+    "origin_user_disabled",
+    "session_revoked",
+    "lease_expired",
+    "erased",
+)
+
+
+class JobRunGrant(ProjectOwned, Base):
+    """`job_run_grants`: the RUN's authority (docs/security/job-authority.md), not a human session.
+
+    One row per execution, created in the same transaction as its `temporal_runs` row. A job
+    activity is authorized by `bam_auth.job_run_capture_v1`, which holds tenant, project and this
+    row FOR SHARE to COMMIT; every revocation writer takes the same rows FOR UPDATE in the same
+    order. Written ONLY by the
+    reviewed `bam_auth` routines (no runtime principal has DML)."""
+
+    __tablename__ = "job_run_grants"
+    __table_args__ = (
+        scope_key(),
+        UniqueConstraint("tenant_id", "temporal_workflow_id", "temporal_run_id"),
+        CheckConstraint(
+            "authority_class IN ('TENANT_DURABLE','USER_ATTRIBUTED','SESSION_BOUND')",
+            name="authority_class_valid",
+        ),
+        CheckConstraint(
+            "(authority_class = 'TENANT_DURABLE') OR origin_user_id IS NOT NULL",
+            name="origin_user_for_attributed",
+        ),
+        CheckConstraint(
+            "(authority_class = 'SESSION_BOUND') = (origin_admission_id IS NOT NULL)",
+            name="admission_only_for_session_bound",
+        ),
+        CheckConstraint(
+            "lease_until > started_at AND lease_until <= max_until", name="lease_window"
+        ),
+        CheckConstraint("(revoked_at IS NULL) = (revoke_reason IS NULL)", name="revocation_pair"),
+        CheckConstraint(
+            "revoke_reason IS NULL OR revoke_reason IN ('cancelled','tenant_suspended',"
+            "'project_archived','origin_user_disabled','session_revoked','lease_expired','erased')",
+            name="revoke_reason_valid",
+        ),
+        CheckConstraint("revision >= 1", name="revision_positive"),
+    )
+
+    temporal_workflow_id: Mapped[str] = mapped_column(String(200))
+    temporal_run_id: Mapped[str] = mapped_column(String(64))
+    authority_class: Mapped[str] = mapped_column(String(16))
+    origin_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # SESSION_BOUND only: the admission whose live session this run acts with.
+    origin_admission_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lease_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    max_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoke_reason: Mapped[str | None] = mapped_column(String(24))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class JobOperation(TenantOwned, Base):
+    """`job_operations`: the append-only journal of one activity of one run (idempotency + audit).
+
+    Unique per (tenant, grant, activity): a retry of a committed activity is a REPLAY that
+    returns the retained outcome, never a second effect. The fingerprint binds the command and its
+    payload."""
+
+    __tablename__ = "job_operations"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "grant_id", "activity_id"),
+        CheckConstraint("outcome IN ('allow','deny')", name="outcome_valid"),
+        # Portable length check so the ORM metadata also builds on SQLite (the API test fixtures).
+        # The hex-only regex `~ '^[0-9a-f]{64}$'` is enforced by migration 0106 and by
+        # `bam_auth.job_run_capture_v1` on Postgres.
+        CheckConstraint("length(fingerprint) = 64", name="fingerprint_sha256"),
+    )
+
+    grant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.job_run_grants.id"))
+    activity_id: Mapped[str] = mapped_column(String(200))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    outcome: Mapped[str] = mapped_column(String(8))
+    reason: Mapped[str] = mapped_column(String(64))

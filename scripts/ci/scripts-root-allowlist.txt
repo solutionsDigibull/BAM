@@ -1,0 +1,26 @@
+# Files allowed directly under scripts/ (checked by scripts/ci/check_standards.py). New scripts belong in a
+# subfolder: scripts/ci (CI gates), scripts/dev (developer tools), scripts/oneoff, scripts/hosting, scripts/ops, ...
+# Each entry below is referenced by hosting runbooks, the consolidation ledger, compose files, server/api|workers
+# or the runbooks by its scripts/<name> path, so moving it needs those owners' agreement.
+scripts/backup-prune.sh  # backup tooling referenced by compose/backup and runbooks
+scripts/backup.sh  # backup tooling referenced by compose/backup, systemd unit and runbooks
+scripts/build_masters_reference_0_3.py  # masters fixture builder, referenced by contract tests
+scripts/build_masters_template.py  # referenced by server/api masters exporter
+scripts/check-cert-expiry.sh  # referenced by hosting runbooks and deploy tests
+scripts/check-images.sh  # referenced by hosting runbooks and perf docs
+scripts/check-secrets.sh  # referenced by compose/.env.example, compose/postgres and runbooks
+scripts/ci-deploy.sh  # used by deploy-env.yml and compose/netbird policy
+scripts/ci-llm-egress-guard.sh  # used by ci.yml and a unit test
+scripts/ci-smoke-gate.sh  # used by ci.yml and hosting runbooks
+scripts/compose_lint.py  # used by Makefile/ci.yml; referenced by compose/compose.prod.yaml
+scripts/deploy.sh  # used by deploy workflows; referenced widely by runbooks and hosting runbooks
+scripts/llm_cost_baseline.sql  # referenced by runbook and perf audit
+scripts/netbird_matrix.py  # referenced by compose/netbird/policies.json
+scripts/restore-drill.sh  # referenced by runbooks and hosting runbooks
+scripts/sandbox-template.sh  # referenced by compose Dockerfile and server/workers
+scripts/sandbox_template_hash.py  # referenced by compose Dockerfile and server/workers
+scripts/staging-proof.sh  # referenced by ADRs, runbooks and staging tests
+scripts/unblocked_issues.py  # referenced by AGENTS.md, .claude/settings.json and skills
+scripts/verify-host.sh  # referenced by runbooks/prerequisites.md
+scripts/verify-public-exposure.sh  # referenced by deploy tests and audits
+scripts/writer_inventory.py  # referenced by docs/implementation register and contracts

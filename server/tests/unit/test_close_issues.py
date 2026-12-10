@@ -10,7 +10,9 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[3]
 WORKFLOW = REPO / ".github" / "workflows" / "close-issues.yml"
-_spec = importlib.util.spec_from_file_location("closing_issues", REPO / "scripts/closing_issues.py")
+_spec = importlib.util.spec_from_file_location(
+    "closing_issues", REPO / "scripts/ci/closing_issues.py"
+)
 assert _spec and _spec.loader
 parser = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(parser)

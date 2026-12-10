@@ -26,6 +26,7 @@ from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 from sbam_api.staging import service
+from sbam_api.staging.http import staging_client
 from sbam_api.storage.base import StorageBackend
 from sbam_api.storage.router import backend
 
@@ -51,18 +52,12 @@ PASS_REQUEST = ("content-type", "accept", "mcp-session-id", "mcp-protocol-versio
 PASS_RESPONSE = ("content-type", "mcp-session-id", "mcp-protocol-version")
 
 
-def _client(request: Request, timeout: float) -> httpx.AsyncClient:
-    """`app.state.staging_transport` lets a test stand in for the container."""
-    transport = getattr(request.app.state, "staging_transport", None)
-    return httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False)
-
-
 async def _health(request: Request, endpoint: str) -> StagingHealth:
     """Any answer below 500 means the workflow server is up: its MCP endpoint answers a plain GET
     with a 4xx, which is still a live server."""
+    client = await staging_client(request.app.state)
     try:
-        async with _client(request, PROBE_TIMEOUT) as client:
-            answer = await client.get(endpoint.rstrip("/") + "/mcp")
+        answer = await client.get(endpoint.rstrip("/") + "/mcp", timeout=PROBE_TIMEOUT)
     except httpx.HTTPError:
         return StagingHealth.UNREACHABLE
     return StagingHealth.HEALTHY if answer.status_code < 500 else StagingHealth.UNREACHABLE
@@ -130,11 +125,15 @@ async def _forward(
     if len(body) > MAX_BODY:
         raise ApiError(413, ErrorCode.VALIDATION_ERROR, "The request body is too large")
     headers = {k: v for k, v in request.headers.items() if k.lower() in PASS_REQUEST}
+    client = await staging_client(request.app.state)
     try:
-        async with _client(request, FORWARD_TIMEOUT) as client:
-            answer = await client.request(
-                method, endpoint.rstrip("/") + "/mcp", content=body or None, headers=headers
-            )
+        answer = await client.request(
+            method,
+            endpoint.rstrip("/") + "/mcp",
+            content=body or None,
+            headers=headers,
+            timeout=FORWARD_TIMEOUT,
+        )
     except httpx.HTTPError:
         raise service.not_running("the workflow server did not answer") from None
     passed = {k: v for k, v in answer.headers.items() if k.lower() in PASS_RESPONSE}

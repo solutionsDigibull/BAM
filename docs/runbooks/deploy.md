@@ -85,6 +85,32 @@ It never runs `down`, `-v`, a volume command or an Alembic downgrade. Data volum
 
 **Migrations must be expand/contract.** A release only adds columns and tables, and its code still works with the previous schema. Drops come in a later release, once no running version reads them. That is what lets a rollback swap only the app images.
 
+## Routing-ready preconditions (central authority is not enforced by a plain migrate)
+
+The central-authority and JOB-authority tables exist after `migrate`, but a default database is **not** authority-enforced, and a control can
+be silently off. Do not call an environment routing-ready or authority-enforced until **all** of these hold, each verified (not assumed).
+In this checkpoint **none is enforced automatically**; the checks below are manual. Keep them after any automated gate lands.
+
+1. **Legacy runtime access revoked.** Migration 0068 gives `sbam_app` full DML on every `sbam` table plus default privileges, and nothing in
+   migrate, startup or deploy revokes it. `revoke_legacy_runtime` (`tenancy/provisioning.py`) must have run (today only
+   `scripts/e2e/provision_routing.py` calls it), and this query, run as a superuser or the schema owner, must return **no rows**:
+
+   ```sql
+   SELECT t.name AS table_name, p.priv, has_table_privilege('sbam_app', format('sbam.%I', t.name), p.priv) AS granted
+   FROM (VALUES ('customer_session_leases'), ('customer_session_operations'), ('tenant_principal_bindings'),
+                ('customer_security_epochs'), ('customer_session_admissions')) AS t(name)
+   CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('DELETE')) AS p(priv)
+   WHERE has_table_privilege('sbam_app', format('sbam.%I', t.name), p.priv);
+   ```
+
+2. **Session enforcement resolves ON.** The session gate (which also enforces operator revocation through `operator_admit_v1`) is installed only
+   when `SESSION_ENFORCEMENT=on`, or `auto` with a `SBAM_ENV` that is not a dev name (`core/settings.py` `deployed_env`, `main.py`). Nothing
+   refuses `off`. Set `SESSION_ENFORCEMENT=on` explicitly and check the running container's environment; with `off`, a revoked operator or
+   tenant session passes on its token alone.
+3. **Authority routines match the reviewed source, JOB routines installed and granted.** Not checkable from this checkpoint: there is no
+   routine-body drift check yet, and the JOB routines (`bam_auth.job_*`) have no behavioural tests. Treat the JOB authority as not ready.
+4. **The realm emits `acr`** (ADR 0055, requires a `render_realm` change and a deployed realm). Not in this checkpoint.
+
 ## Rollback drill (E16.4-T03)
 
 On staging, deploy a release whose API cannot become ready, for example one with `SBAM_API_IMAGE` pointing at an image whose `/health/ready` returns 503. Expected:

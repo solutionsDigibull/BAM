@@ -5,7 +5,9 @@ from pathlib import Path
 from types import ModuleType
 
 REPO = Path(__file__).resolve().parents[3]
-_spec = importlib.util.spec_from_file_location("ci_assert_ran", REPO / "scripts/ci_assert_ran.py")
+_spec = importlib.util.spec_from_file_location(
+    "ci_assert_ran", REPO / "scripts/ci/ci_assert_ran.py"
+)
 assert _spec and _spec.loader
 guard: ModuleType = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard)

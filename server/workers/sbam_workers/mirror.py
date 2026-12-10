@@ -10,10 +10,11 @@ workflow finished): it asks Temporal for the real status of each stale RUNNING r
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sbam_api.db.repository import TenantContext
-from sbam_api.db.session import WORKER_TIMEOUTS, make_engine, make_sessionmaker
+from sbam_api.db.session import WORKER_TIMEOUTS, engine_url, make_engine, make_sessionmaker
 from sbam_api.temporal.repository import TemporalRunRepository, unfinished_runs
 from sbam_contracts.runs import MirrorUpdate, RunState, TaskQueue
 from sqlalchemy.orm import Session, sessionmaker
@@ -52,9 +53,39 @@ def sessions() -> sessionmaker[Session]:
             _sessions = build_sessions(settings)  # per-tenant JOB principals; no legacy engine
         else:
             _sessions = make_sessionmaker(
-                make_engine(settings.database_url, timeouts=WORKER_TIMEOUTS)
+                make_engine(
+                    settings.database_url, timeouts=WORKER_TIMEOUTS, **pool_options(settings)
+                )
             )
     return _sessions
+
+
+def pool_options(settings: WorkerSettings) -> dict[str, Any]:
+    """Pool arguments for the mirror engine. SQLite (tests) has no sized pool, so only a
+    PostgreSQL URL gets them."""
+    if not engine_url(settings.database_url).startswith("postgresql"):
+        return {}
+    return {
+        "pool_size": settings.database_pool_size,
+        "max_overflow": settings.database_max_overflow,
+        "pool_timeout": settings.database_pool_timeout,
+        "pool_recycle": settings.database_pool_recycle_seconds,
+    }
+
+
+def dispose() -> None:
+    """Close the mirror's pooled sockets (worker shutdown). The next use builds them again."""
+    global _sessions
+    sessions_, _sessions = _sessions, None
+    if sessions_ is None:
+        return
+    manager = getattr(sessions_, "manager", None)  # routed: per-principal pools
+    if manager is not None:
+        manager.close()
+        return
+    bind = sessions_.kw.get("bind")
+    if bind is not None:
+        bind.dispose()
 
 
 def _apply(update: MirrorUpdate) -> bool:

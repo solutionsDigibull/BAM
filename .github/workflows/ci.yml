@@ -55,6 +55,18 @@ jobs:
           cache-dependency-path: client/pnpm-lock.yaml
       - run: make install
       - run: make lint
+      - run: make standards pg-budget
+      - name: engineering metadata (CHANGELOG freshness vs the PR base)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          METADATA_PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_REF:refs/remotes/origin/$BASE_REF" || echo "base fetch failed; freshness is skipped"
+            make metadata-check METADATA_BASE="origin/$BASE_REF"
+          else
+            make metadata-check
+          fi
 
   types:
     runs-on: ubuntu-latest
@@ -121,10 +133,10 @@ jobs:
             --junitxml=../reports/server-fastmcp.xml
       - name: Opt-in tests must run, not skip (#476)
         run: |
-          uv run scripts/ci_assert_ran.py reports/server-unit.xml test_e9_4_schema_sql \
+          uv run scripts/ci/ci_assert_ran.py reports/server-unit.xml test_e9_4_schema_sql \
             test_a30_db_timeouts test_llm_derivatives_postgres test_419_llm_inflight_postgres \
             test_419_budget_postgres
-          uv run scripts/ci_assert_ran.py reports/server-fastmcp.xml test_codegen_templates_contract
+          uv run scripts/ci/ci_assert_ran.py reports/server-fastmcp.xml test_codegen_templates_contract
       - run: pnpm --dir client test
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

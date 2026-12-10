@@ -1,9 +1,9 @@
 """E0.17: the Outlook .msg fixture (`documents/with_attachment.msg`), for the E4.6 loader (#72).
 
-The fixture is an OLE (CFB) file written by hand by `scripts/generate_test_fixtures.py`. These tests
-read it back with `tests/msg_reader.py`, a separately written reader. In addition, when the fixture
-was made it was opened with the real `olefile` (strictest defect level) and `extract-msg`, which
-returned the same sender, subject, recipient, body and attachment bytes.
+The fixture is an OLE (CFB) file written by hand by `scripts/dev/generate_test_fixtures.py`. These
+tests read it back with `tests/msg_reader.py`, a separately written reader. In addition, when the
+fixture was made it was opened with the real `olefile` (strictest defect level) and `extract-msg`,
+which returned the same sender, subject, recipient, body and attachment bytes.
 """
 
 import hashlib
@@ -75,7 +75,7 @@ def test_e0_17_only_example_com_addresses_appear_in_the_message() -> None:
 def test_e0_17_the_fixture_is_exactly_what_the_generator_writes() -> None:
     """Regenerating gives the same bytes, so SHA256SUMS never changes by accident."""
     spec = importlib.util.spec_from_file_location(
-        "generate_test_fixtures", REPO / "scripts" / "generate_test_fixtures.py"
+        "generate_test_fixtures", REPO / "scripts" / "dev" / "generate_test_fixtures.py"
     )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
@@ -102,7 +102,7 @@ def test_e0_17_the_reader_refuses_what_is_not_a_compound_file(broken: bytes) -> 
 def test_e0_17_the_writer_handles_small_and_large_streams() -> None:
     """Streams under 4096 bytes use the mini stream, the rest sectors; both must read back."""
     spec = importlib.util.spec_from_file_location(
-        "generate_test_fixtures", REPO / "scripts" / "generate_test_fixtures.py"
+        "generate_test_fixtures", REPO / "scripts" / "dev" / "generate_test_fixtures.py"
     )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)

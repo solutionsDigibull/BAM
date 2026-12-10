@@ -123,6 +123,12 @@ class Settings(BaseSettings):
     # allowlist is active. Only an explicit dev-environment opt-out disables it.
     keycloak_require_azp: bool = True
     database_max_overflow: int = Field(default=20, ge=0, le=400)
+    # Seconds a request waits for a free pooled connection before failing (SQLAlchemy's default, 30,
+    # kept). Lower it to turn a saturated pool into a fast 503 instead of a 30 s stall per thread.
+    database_pool_timeout: float = Field(default=30.0, gt=0, le=300)
+    # A pooled connection older than this is replaced on checkout (with pre_ping, this only caps the
+    # age of a socket against server/proxy idle limits). -1 = never recycle.
+    database_pool_recycle_seconds: int = Field(default=1800, ge=-1)
     # Seconds "which projects, which granted roles" is kept per (user, session). 0 = off, the
     # default: a role or assignment taken away is then gone on the very next request (A-04).
     auth_state_cache_seconds: float = Field(default=0, ge=0, le=60)

@@ -30,6 +30,15 @@ teardown() {
   fi
   rm -rf "$dir" "$inbox" "$terminal"  # the socket directory itself may belong to the container user: keep it
 }
+# Concurrency: the container, DIR, the pinned sockets and the cluster-wide roles the suites create
+# (bam_guard_owner ...) are SHARED by name, so two runs at once corrupt each other (a teardown kills the
+# other's database; the suites' own role guards then fail). `up`/`down` therefore refuse while a gate
+# holds the lock (the gate exports PG_FIXTURE_LOCK_HELD after taking it itself).
+lock="${PG_FIXTURE_LOCK:-/tmp/bam-pg-security.lock}"
+if [ "${PG_FIXTURE_LOCK_HELD:-}" != "1" ] && [ "$cmd" != "" ]; then
+  exec 8>"$lock"
+  flock -n 8 || { echo "another PG gate holds $lock; wait for it or run it yourself" >&2; exit 75; }
+fi
 case "$cmd" in
 up)
   command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }

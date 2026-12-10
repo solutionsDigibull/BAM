@@ -1,0 +1,2 @@
+# Dockerfiles whose literal FROM image has no @sha256 digest (checked by scripts/ci/check_standards.py).
+# Pin the image and remove the entry; dependabot's docker ecosystem then keeps the digest current.

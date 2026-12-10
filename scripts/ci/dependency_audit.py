@@ -6,11 +6,11 @@ Reads the two scanners' JSON reports and the reviewed allowlist, and exits 1 whe
   server:  uv export --frozen --no-dev --no-hashes --all-packages --no-emit-workspace -o req.txt
            uvx --from pip-audit==2.10.1 pip-audit -r req.txt --no-deps --disable-pip -f json -o py.json
   client:  (cd client && pnpm audit --prod --json > ../node.json)
-  check:   python3 scripts/dependency_audit.py --python py.json --node node.json
+  check:   python3 scripts/ci/dependency_audit.py --python py.json --node node.json
 
 * pip-audit gives no severity, so every Python advisory with no allowlist entry blocks.
 * pnpm audit blocks on high and critical; moderate and low are printed, not blocking.
-* An allowlist entry (`scripts/dependency-audit-allowlist.json`) names the package, the advisory ids
+* An allowlist entry (`scripts/ci/dependency-audit-allowlist.json`) names the package, the advisory ids
   it covers, why it cannot be reached or fixed, who reviewed it and when it expires. An advisory is
   allowed only by an entry that lists its id (or one of its aliases): a NEW advisory on the same
   package still blocks. An entry past its `expires` date blocks again, so the review is repeated.

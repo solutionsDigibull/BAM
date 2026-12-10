@@ -1,5 +1,5 @@
 # SBAM developer commands. On Windows run these from Git Bash or WSL2.
-.PHONY: doctor install lint typecheck test check contracts contracts-check migrations-check up ps down logs seed test-int e2e reset runtime-registry runtime-registry-load compose-lint
+.PHONY: pg-budget standards workspace-audit workspace-reap doctor install lint typecheck test check contracts contracts-check migrations-check up ps down logs seed test-int e2e reset runtime-registry runtime-registry-load compose-lint
 
 # Compose stack (TD §20.3). ENV_FILE can point at another env file, e.g. `make up ENV_FILE=/tmp/ci.env`.
 ENV_FILE ?= compose/.env
@@ -16,7 +16,7 @@ COMPOSE := docker compose --env-file "$(ENV_PATH)" -f compose/compose.yaml -f co
 PROJECT := $(or $(COMPOSE_PROJECT_NAME),sbam)
 
 doctor:
-	bash scripts/doctor.sh
+	bash scripts/dev/doctor.sh
 
 install:
 	cd server && uv sync --locked
@@ -24,12 +24,28 @@ install:
 
 lint:
 	cd server && uv run ruff check . && uv run black --check .
-	cd server && uv run python ../scripts/check_runtime_lock.py  # skill-runtime lock pinned + hashed (#67)
+	cd server && uv run python ../scripts/ci/check_runtime_lock.py  # skill-runtime lock pinned + hashed (#67)
 	pnpm --dir client lint
 	pnpm --dir client format:check
 
+# Repository standards (required files, CODEOWNERS perimeter, junk, size cap, version pins, ADRs); stdlib only, offline.
+standards:
+	python3 scripts/ci/check_standards.py
+	@$(MAKE) --no-print-directory metadata-check
+
+# Engineering metadata (docs/engineering/README.md): manifest, required artifacts, validators; METADATA_BASE=origin/dev adds the CHANGELOG freshness rule.
+.PHONY: metadata-check metadata-verify-removable
+metadata-check:
+	python3 scripts/ci/engineering_metadata.py check $(if $(METADATA_BASE),--base $(METADATA_BASE))
+
+metadata-verify-removable: # proves the removable metadata can be stripped without touching the product
+	python3 scripts/ci/engineering_metadata.py verify-removable
+
 compose-lint: # deployed envs (dev/staging/prod): digests, ports, secrets, startup order (E16.3, #142); needs docker
 	python3 scripts/compose_lint.py
+
+pg-budget: # worst-case Postgres connections vs max_connections (docs/runbooks/postgres-connection-budget.md); stdlib only
+	python3 scripts/ci/pg_connection_budget.py
 
 typecheck:
 	cd server && uv run mypy
@@ -39,7 +55,7 @@ test:
 	cd server && uv run pytest
 	pnpm --dir client test
 
-check: lint typecheck test contracts-check migrations-check
+check: standards pg-budget lint typecheck test contracts-check migrations-check
 	pnpm --dir client build
 
 # Pydantic -> JSON Schemas (server/contracts/schemas) + TypeScript (client/src/contracts). Commit the result.
@@ -119,3 +135,9 @@ reset:
 	@test "$(CONFIRM)" = yes || { echo "reset deletes all stack data. Run: make reset CONFIRM=yes" >&2; exit 1; }
 	$(COMPOSE) down -v --remove-orphans
 	docker volume ls -q --filter label=com.docker.compose.project=$(PROJECT) | xargs -r docker volume rm
+
+# Workspace lifecycle (docs/WORKSPACE-GOVERNANCE.md): audit for stray BAM directories/worktrees, reap expired scratch.
+workspace-audit:
+	@scripts/ops/workspace.sh audit
+workspace-reap: # dry run; add APPLY=1 to remove (state is preserved first)
+	@scripts/ops/workspace.sh reap $(if $(APPLY),--apply,)

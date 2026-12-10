@@ -42,6 +42,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.offload import session_scope
 from sbam_api.db.repository import TenantContext
 from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
 from sbam_api.knowledge.repository import KnowledgeSourceRepository, KnowledgeVersionRepository
@@ -279,7 +280,7 @@ async def start_rebuild(
     """Start `KnowledgeRebuild`; the new version is BUILDING when this returns."""
     ctx = user.context(project_id)
     correlation_id = correlation_id_var.get() or str(uuid7())
-    with sessions() as session:
+    async with session_scope(sessions) as session:
         try:
             if idempotency_key:
                 replay = await asyncio.to_thread(

@@ -7,6 +7,7 @@ import asyncio
 
 from fastapi import Request
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.datastructures import State
 from temporalio.client import Client
 
 from sbam_api.core.settings import Settings
@@ -26,7 +27,11 @@ def session_factory(request: Request) -> sessionmaker[Session]:
 
 async def temporal_client(request: Request) -> Client:
     """The app's Temporal client, connected on first use. Unreachable -> 503 (retried next call)."""
-    state = request.app.state
+    return await app_temporal(request.app.state)
+
+
+async def app_temporal(state: State) -> Client:
+    """`temporal_client` for callers that hold the app state, not a request (readiness)."""
     if getattr(state, "temporal", None) is None:
         async with _lock:
             if getattr(state, "temporal", None) is None:

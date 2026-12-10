@@ -37,6 +37,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.offload import session_scope
 from sbam_api.isatvon.models import SubSkill
 from sbam_api.isatvon.repository import SubSkillRepository
 from sbam_api.pipeline.service import TemporalUnavailable, signal_pipeline
@@ -200,7 +201,7 @@ async def start_rebuild(
     idempotency_key: str | None = None,
 ) -> Run:
     correlation_id = correlation_id_var.get() or str(uuid7())
-    with sessions() as session:
+    async with session_scope(sessions) as session:
         try:
             if idempotency_key:
                 replay = await asyncio.to_thread(
