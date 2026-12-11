@@ -6,7 +6,7 @@ it to find rows still RUNNING. It is never reachable from a request.
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sbam_contracts.runs import TERMINAL_STATES, Run, RunState, SubjectType
 from sqlalchemy import cast, func, or_, select
@@ -296,6 +296,70 @@ def orphan_regenerates(session: Session, committed_before: datetime, limit: int 
             )
         )
         out.append(OrphanStart(row.tenant_id, uuid.UUID(row.entity_id), run_id, row.actor_id, "", int(attempts or 0)))  # type: ignore[arg-type]
+        if len(out) >= limit:
+            break
+    return out
+
+
+@dataclass(frozen=True)
+class OrphanSignal:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    action: str  # the committed *_REQUESTED audit action
+    signal_key: str
+    actor_id: str
+    chosen: list[uuid.UUID]
+    wanted: list[uuid.UUID]
+    attempts: int
+
+
+def orphan_signals(
+    session: Session, action: str, committed_before: datetime, window: timedelta, limit: int = 50
+) -> list[OrphanSignal]:
+    """System job only: committed signal commands (`action` audit carrying `signal_key`) that were never settled
+    (no `<action>_SETTLED` audit) inside the recent window. The workflow's own outcome query stays the authority."""
+    from sbam_api.audit.models import AuditLog
+
+    rows = session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == action,
+            AuditLog.at < committed_before,
+            AuditLog.at > committed_before - window,
+        )
+        .order_by(AuditLog.at)
+        .limit(limit * 4)
+    ).all()
+    out: list[OrphanSignal] = []
+    for row in rows:
+        after = row.after or {}
+        key = after.get("signal_key")
+        if not key or row.tenant_id is None:
+            continue
+        settled = session.scalar(
+            select(func.count()).select_from(AuditLog).where(
+                AuditLog.action == action + "_SETTLED",
+                AuditLog.tenant_id == row.tenant_id,
+                AuditLog.after["signal_key"].as_string() == key,
+            )
+        )
+        if settled:
+            continue
+        attempts = session.scalar(
+            select(func.count()).select_from(AuditLog).where(
+                AuditLog.action == action + "_SWEPT",
+                AuditLog.tenant_id == row.tenant_id,
+                AuditLog.after["signal_key"].as_string() == key,
+            )
+        )
+        out.append(
+            OrphanSignal(
+                row.tenant_id, uuid.UUID(after["project_id"]), action, key, row.actor_id,
+                [uuid.UUID(i) for i in after.get("chosen", [])],
+                [uuid.UUID(i) for i in after.get("sub_skill_ids", [])],
+                int(attempts or 0),
+            )
+        )  # fmt: skip
         if len(out) >= limit:
             break
     return out

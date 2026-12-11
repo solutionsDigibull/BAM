@@ -111,3 +111,117 @@ def edit_macro_skill_via_runtime(
         [str(project_id), str(workflow_id), str(macro_id), body.model_dump(mode="json"), if_match],
         key, work,
     )  # fmt: skip
+
+
+async def generate_via_runtime(
+    runtime: JoinedCommandRuntime,
+    sessions: Any,
+    get_client: Any,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    sub_skill_ids: list[uuid.UUID],
+    key: str | None,
+) -> Any:
+    """SIGNAL template. ONE joined command commits the Sub-Skills' VALID -> BUILDING moves, the
+    GENERATE_REQUESTED audit (carrying the server-generated `signal_key`, the chosen ids and the actor), the
+    lease and the journal. AFTER it, with no lock held, `generate` is signalled to the waiting pipeline. A
+    signal that cannot be delivered is settled by the WORKFLOW (`pipeline.signals.settle`): applied => the
+    command stands; not applied => the Sub-Skills go back to VALID by a compensating command. A crash in the gap
+    is re-driven by `sbam_workers.mirror.resend_orphan_signals` (idempotent re-send on the same key, bounded)."""
+    import asyncio
+
+    from sbam_contracts.pipeline import Generate, PipelineStage
+    from sbam_contracts.state_machines import Actor
+
+    from sbam_api.audit.repository import record
+    from sbam_api.core.ids import uuid7
+    from sbam_api.core.logging import correlation_id_var
+    from sbam_api.core.offload import session_scope
+    from sbam_api.isatvon import generate as gen
+    from sbam_api.isatvon.models import SubSkill
+    from sbam_api.pipeline import signals
+    from sbam_api.pipeline.service import (
+        PipelineNotWaiting,
+        TemporalUnavailable,
+        signal_pipeline,
+    )
+    from sbam_api.state_machine import TransitionCommand, apply_transition
+    from sbam_api.temporal.client import OrchestratorUnavailable
+
+    ctx = user.context(project_id)
+    correlation_id = correlation_id_var.get() or str(uuid7())
+    if key:
+        async with session_scope(sessions) as look:
+            replay = await asyncio.to_thread(gen._prior, look, user, project_id, workflow_id, key)
+        if replay is not None:
+            return replay
+    signal_key = str(uuid7())
+    operation = key or "op-" + uuid.uuid4().hex
+
+    def commit(session: Session) -> tuple[Any, list[uuid.UUID], list[uuid.UUID]]:
+        require_fde_active(session, user, project_id)
+        with operation_correlation(operation):
+            wanted, chosen = gen._check(session, user, project_id, workflow_id, sub_skill_ids)
+            run = gen._pipeline_run(session, user, project_id)
+            gen._enter_building(session, user, project_id, chosen, correlation_id)
+            record(
+                session,
+                tenant_id=ctx.tenant_id,
+                actor_id=str(user.user_id),
+                action=gen.GENERATE_REQUESTED,
+                entity_type="workflow",
+                entity_id=str(workflow_id),
+                correlation_id=correlation_id,
+                after={
+                    "run_id": str(run.id),
+                    "sub_skill_ids": [str(i) for i in wanted],
+                    "chosen": [str(s.id) for s in chosen],
+                    "signal_key": signal_key,
+                    "project_id": str(project_id),
+                },
+                idempotency_key=gen.KEY_PREFIX + key if key else None,
+            )
+            return run, wanted, [s.id for s in chosen]
+
+    run, wanted, chosen = await asyncio.to_thread(
+        run_joined, runtime, user, commit,
+        command="isatvon_generate", payload=[str(project_id), str(workflow_id), [str(i) for i in sub_skill_ids]],
+        key=operation, role=SessionRole.FDE,
+    )  # fmt: skip
+    signal = Generate(sub_skill_ids=wanted, idempotency_key=signal_key, actor_id=str(user.user_id))
+    try:
+        client = await get_client()
+        await signal_pipeline(client, project_id, "generate", signal, expect_stage=PipelineStage.WAIT_GENERATE)
+        return run
+    except (PipelineNotWaiting, OrchestratorUnavailable) as failure:
+        fate = signals.Fate.UNKNOWN
+        try:
+            fate = await signals.settle(await get_client(), project_id, signal_key)
+        except OrchestratorUnavailable:
+            pass
+        if fate is signals.Fate.APPLIED:
+            return run  # it was taken after all: the command stands
+        if fate is signals.Fate.NOT_APPLIED:
+
+            def compensate(session: Session) -> None:
+                with operation_correlation(operation):
+                    for sub_id in chosen:
+                        apply_transition(
+                            session, ctx,
+                            TransitionCommand(
+                                model=SubSkill, entity_id=sub_id, event="build_aborted", actor=Actor.SYSTEM,
+                                actor_id="SYSTEM", correlation_id=operation,
+                                idempotency_key=f"{signal_key}:signal_withdrawn:{sub_id}",
+                            ),
+                        )  # fmt: skip
+
+            await asyncio.to_thread(
+                run_joined, runtime, user, compensate,
+                command="isatvon_generate_compensate", payload=[str(project_id), signal_key],
+                key="op-" + uuid.uuid4().hex, role=SessionRole.FDE,
+            )  # fmt: skip
+        # UNKNOWN: left committed; the sweep settles it. The caller is told to retry.
+        if isinstance(failure, OrchestratorUnavailable):
+            raise TemporalUnavailable() from None
+        raise

@@ -304,6 +304,21 @@ async def generate(
     """Build the reviewed breakdown: signals the pipeline waiting at WAIT_GENERATE (#678)."""
     if idempotency_key is not None:
         validate_idempotency_key(idempotency_key)
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.isatvon import joined  # lazy: import cycle
+
+        run = await joined.generate_via_runtime(
+            runtime,
+            app_sessions(request.app.state),
+            lambda: temporal_client(request),
+            user,
+            project_id,
+            workflow_id,
+            body.sub_skill_ids if body else [],
+            idempotency_key,
+        )
+        return RunAccepted(run=run)
     run = await start_generate(
         app_sessions(request.app.state),
         lambda: temporal_client(request),
