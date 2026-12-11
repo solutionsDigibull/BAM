@@ -76,7 +76,7 @@ up(){
     local harden=( "$VENV" -I "$ROOT/compose/keycloak/harden_realm.py" --url "http://127.0.0.1:$KC_PORT" \
       --mfa all --blacklist-mounted )  # no --origin: seed.sh already set the portal URIs for WEB_PORT (http)
     KEYCLOAK_ADMIN_PASSWORD="$KC_PW" "${harden[@]}" || die "harden_realm failed"
-    KEYCLOAK_ADMIN_PASSWORD="$KC_PW" "${harden[@]}" --verify || die "realm not hardened: not routing-ready"
+    KEYCLOAK_ADMIN_PASSWORD="$KC_PW" "${harden[@]}" --verify --allow-login-client sbam-swagger || die "realm not hardened: not routing-ready"
   fi
 
   # the swagger client: enable auth-code with PKCE + emit auth_time in the access token (session note)

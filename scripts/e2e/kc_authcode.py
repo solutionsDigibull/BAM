@@ -64,7 +64,7 @@ def main() -> None:
             "state": "x",
             "code_challenge": challenge,
             "code_challenge_method": "S256",
-            "acr_values": args.acr,
+            **({"acr_values": args.acr} if args.acr else {}),  # --acr "" omits it (probe a client's default)
         }
     )
     page = opener.open(f"{base}/auth?{auth_q}").read().decode()

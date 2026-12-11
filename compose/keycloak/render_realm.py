@@ -294,8 +294,10 @@ def add_loa(realm: dict, flows: list[dict], configs: list[dict]) -> None:
     """ADR 0055: the `acr` claim comes from the sign-in flow itself. The password step is the LEVEL 1
     conditional subflow, the second factor (the super-admin key or the standard factor) the LEVEL 2
     one (Keycloak's "Condition - Level of Authentication"). The token's `acr` is the level the user
-    actually completed; nothing here assigns 2. A client's `default.acr.values` only REQUESTS level 2 so
-    that mandatory MFA always runs the second-factor subflow."""
+    actually completed; nothing here assigns 2. A client's `default.acr.values` REQUESTS level 2 when it asks
+    for nothing, and `minimum.acr.value` raises an explicit lower request (`acr_values=1`) to 2, so the second
+    factor cannot be skipped by asking for level 1 (proved live: without it a portal client given
+    `acr_values=1` returned a password-only acr 1 token, even for a user with OTP enrolled)."""
     forms = next(f for f in flows if f["alias"] == f"{FLOW} forms")
     steps = forms["authenticationExecutions"]
     password, rest = steps[0], steps[1:]
@@ -355,7 +357,7 @@ def add_loa(realm: dict, flows: list[dict], configs: list[dict]) -> None:
     )
     for client in realm.get("clients", []):
         client.setdefault("attributes", {}).update(
-            {"acr.loa.map": LOA_MAP, "default.acr.values": "2"}
+            {"acr.loa.map": LOA_MAP, "default.acr.values": "2", "minimum.acr.value": "2"}
         )
         scopes = client.setdefault("defaultClientScopes", [])
         if "acr" not in scopes:

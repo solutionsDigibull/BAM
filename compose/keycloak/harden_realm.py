@@ -458,12 +458,43 @@ def enforce_acr(kc: Admin, mode: str, plan: Plan) -> None:
             raise KeycloakError(f"client {client_id!r} is missing from the realm")
         client = found[0]
         attrs = dict(client.get("attributes") or {})
-        want = {"acr.loa.map": render_realm.LOA_MAP, "default.acr.values": "2"}
+        want = {
+            "acr.loa.map": render_realm.LOA_MAP,
+            "default.acr.values": "2",
+            "minimum.acr.value": "2",  # an explicit acr_values=1 is raised to 2: MFA cannot be skipped by asking
+        }
         if any(attrs.get(k) != v for k, v in want.items()) and plan.do(f"set {client_id!r} acr map"):
             kc.api("PUT", f"/clients/{client['id']}", {**client, "attributes": {**attrs, **want}})
         defaults = client.get("defaultClientScopes") or []
         if "acr" not in defaults and plan.do(f"add acr scope to {client_id!r}"):
             kc.api("PUT", f"/clients/{client['id']}/default-client-scopes/{scope['id']}")
+
+
+# Keycloak's own clients. Any OTHER client that can sign a user in with a password (browser or direct grant) and is
+# not a portal client reaches a token WITHOUT the second factor (it has no `acr` wiring), so the activation gate
+# names it. `sbam-swagger` is created by seed.sh for local development only and never exists in a deployed realm.
+BUILTIN_CLIENTS = frozenset(
+    {"account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console"}
+)
+
+
+def unexpected_login_clients(kc: Admin, allowed: frozenset[str]) -> list[str]:
+    """Clients that can sign a user in WITHOUT the browser flow's second factor: any non-portal login client
+    (standard, implicit or direct grant; not Keycloak's own, not explicitly allowed) and any portal client that
+    enables a direct (ROPC) or implicit grant."""
+    portals = frozenset(render_realm.portal_client_ids())
+    known = BUILTIN_CLIENTS | portals | allowed
+    found = kc.api("GET", "/clients?max=1000") or []
+    out = []
+    for c in found:
+        name = c["clientId"]
+        direct = c.get("directAccessGrantsEnabled") or c.get("implicitFlowEnabled")
+        if name in portals:  # a portal signs in through the browser flow ONLY: a direct (password) grant or an
+            if direct:  # implicit flow skips it, and so the second factor
+                out.append(name)
+        elif name not in known and (c.get("standardFlowEnabled") or direct):
+            out.append(name)
+    return sorted(out)
 
 
 AUTH_TIME_MAPPER = {
@@ -559,6 +590,14 @@ def main(argv: list[str] | None = None) -> int:
         "already hardened (MFA-all required-OTP flow, acr.loa.map and the acr scope on the portal clients)",
     )
     parser.add_argument(
+        "--allow-login-client",
+        action="append",
+        default=[],
+        metavar="CLIENT_ID",
+        help="--verify: a non-portal client that may sign users in (a LOCAL rehearsal's sbam-swagger); never in a "
+        "deployed realm, where any other login client is a way around the second factor",
+    )
+    parser.add_argument(
         "--smtp-password-changed",
         action="store_true",
         help=f"send {render_realm.SMTP_PASSWORD_ENV} again (Keycloak never shows the stored one)",
@@ -652,6 +691,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.webauthn_uv and mode != "off":
                 enforce_webauthn_policy(kc, plan)
             strip_offline_access(kc, plan)
+            if args.verify:  # the gate also refuses a login path that skips the second factor
+                for client_id in unexpected_login_clients(kc, frozenset(args.allow_login_client)):
+                    plan.steps.append(
+                        f"login client {client_id!r} can sign users in without the second factor (not a portal client, "
+                        "or a portal with a direct/implicit grant): remove it, or --allow-login-client for a local rehearsal"
+                    )
             if smtp is None:
                 print(f"harden_realm: {render_realm.NO_SMTP}", file=sys.stderr)
         if args.origin:

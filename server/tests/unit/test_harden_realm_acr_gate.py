@@ -28,6 +28,7 @@ class LiveRealm:
         self.scopes: list[dict[str, Any]] = []
         self.clients = {c: {"id": f"id-{c}", "clientId": c, "attributes": {}, "defaultClientScopes": ["basic"]} for c in PORTALS}
         self.writes: list[str] = []
+        self.extra: list[dict[str, Any]] = []  # non-portal clients present in the realm
         if hardened:
             scratch: dict[str, Any] = {"attributes": {}, "clientScopes": [], "clients": []}
             flows, configs = render_realm.mfa_flows("all")
@@ -35,7 +36,7 @@ class LiveRealm:
             self.realm["attributes"] = dict(scratch["attributes"])
             self.scopes = [{**scratch["clientScopes"][0], "id": "scope-acr"}]
             for c in self.clients.values():
-                c["attributes"] = {"acr.loa.map": render_realm.LOA_MAP, "default.acr.values": "2"}
+                c["attributes"] = {"acr.loa.map": render_realm.LOA_MAP, "default.acr.values": "2", "minimum.acr.value": "2"}
                 c["defaultClientScopes"].append("acr")
 
     def api(self, method: str, path: str, body: Any = None) -> Any:
@@ -51,6 +52,8 @@ class LiveRealm:
             self.writes.append("POST scope")
             self.scopes.append({**body, "id": "scope-acr"})
             return None
+        if path.startswith("/clients?max="):
+            return [copy.deepcopy(c) for c in [*self.clients.values(), *self.extra]]
         if path.startswith("/clients?clientId="):
             cid = path.split("=", 1)[1]
             return [copy.deepcopy(self.clients[cid])] if cid in self.clients else []
@@ -120,3 +123,42 @@ def test_acr_gate_05_mandatory_mfa_for_everyone_is_the_default_and_a_rendered_re
     assert realm["attributes"]["acr.loa.map"] == render_realm.LOA_MAP
     assert realm["browserFlow"] == render_realm.FLOW
     assert all(c["attributes"]["default.acr.values"] == "2" for c in realm["clients"] if c["clientId"] in PORTALS)
+
+
+def test_acr_gate_06_an_explicit_acr_1_request_is_raised_to_2_by_the_portal_clients() -> None:
+    """MFA is client-REQUESTED unless the client has a minimum: with only `default.acr.values` a portal given
+    `acr_values=1` returned a password-only acr 1 token (proved live), a mandatory-MFA bypass."""
+    realm = render_realm.harden(json.loads((KEYCLOAK / "realm-bullm.json").read_text()), "all")
+    for client in realm["clients"]:
+        if client["clientId"] in PORTALS:
+            assert client["attributes"]["minimum.acr.value"] == "2"
+    kc = LiveRealm(hardened=False)
+    harden_realm.enforce_acr(kc, "all", harden_realm.Plan(False))
+    assert all(c["attributes"]["minimum.acr.value"] == "2" for c in kc.clients.values())
+
+
+def test_acr_gate_07_verify_names_a_non_portal_login_client_unless_a_local_rehearsal_allows_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "test")
+    monkeypatch.delenv("SBAM_PORTAL_HOST", raising=False)
+    for name in ("apply", "enforce_smtp", "enforce_realm_flags", "enforce_login_theme", "enforce_audit_events", "strip_offline_access"):
+        monkeypatch.setattr(harden_realm, name, lambda *a, **k: None)
+    live = LiveRealm(hardened=True)
+    live.extra = [
+        {"clientId": "sbam-swagger", "standardFlowEnabled": True, "directAccessGrantsEnabled": False},
+        {"clientId": "realm-management", "standardFlowEnabled": True},  # Keycloak's own
+        {"clientId": "sbam-api-admin", "standardFlowEnabled": False, "serviceAccountsEnabled": True},  # no user login
+    ]
+    monkeypatch.setattr(harden_realm, "Admin", lambda *a: live)
+    argv = ["--url", "http://kc.test", "--mfa", "all", "--blacklist-mounted", "--verify"]
+    assert harden_realm.main(argv) == 1
+    assert "'sbam-swagger'" in capsys.readouterr().out
+    assert harden_realm.main([*argv, "--allow-login-client", "sbam-swagger"]) == 0
+    # a direct-grant (ROPC) client skips the browser flow entirely: flagged even when it is not "login capable" by redirect
+    live.extra = [{"clientId": "ropc-app", "standardFlowEnabled": False, "directAccessGrantsEnabled": True}]
+    assert harden_realm.main(argv) == 1 and "'ropc-app'" in capsys.readouterr().out
+    # and a PORTAL client that enables a direct grant is just as bad
+    live.extra = []
+    live.clients[PORTALS[0]]["directAccessGrantsEnabled"] = True
+    assert harden_realm.main(argv) == 1 and f"'{PORTALS[0]}'" in capsys.readouterr().out
