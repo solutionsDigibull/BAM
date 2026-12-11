@@ -1,0 +1,22 @@
+{
+  "$schema": "components.schema.json",
+  "schema_version": 1,
+  "components": [
+    {
+      "path": "server/workers/sbam_workers/ingest/stage_support.py",
+      "purpose": "The _gone/_load/_transition/_dispatch helpers shared by the DocumentVersion ingest stages: not-found handling, a loaded row, a state transition, dispatching notifications after commit.",
+      "owner": "d2",
+      "last_verified_commit": "8eeab4dc",
+      "last_verified_date": "2026-12-11",
+      "dependencies": [],
+      "decisions": [
+        {
+          "date": "2026-12-11",
+          "text": "Extracted from byte-for-byte (scan.py, parsing.py) or functionally identical (type_detection.py) duplicate code in the three DocumentVersion ingest stages. master_documents.py keeps its own _gone/_load (a different model, MasterDocument, with established cross-imports into master_ocr.py and its tests) rather than being forced into this abstraction.",
+          "session": "BAM reconciliation, 2026-12-11"
+        }
+      ],
+      "unfinished_work": []
+    }
+  ]
+}

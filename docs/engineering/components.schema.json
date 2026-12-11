@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "First-party component metadata",
+  "description": "Schema for docs/engineering/components.json. scripts/ci/component_metadata.py implements this subset: type, const, enum, required, properties, additionalProperties=false, items, minItems, minLength, maxLength, pattern.",
+  "type": "object",
+  "required": ["schema_version", "components"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "const": 1 },
+    "components": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "purpose", "owner"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Repo-relative module file or directory. No spaces, no trailing slash.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._/-]+[A-Za-z0-9._-]$"
+          },
+          "purpose": {
+            "description": "One line: what this component is for, not how it works.",
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 200
+          },
+          "owner": {
+            "description": "A role slug (D1, D2, D3 lane or a role), never a person.",
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9-]*$"
+          },
+          "planned_architecture": {
+            "description": "Where this is headed if its current shape is not final. Omit if it is.",
+            "type": "string",
+            "maxLength": 400
+          },
+          "last_verified_commit": {
+            "description": "Short or full SHA this record was last checked against, or 'unknown'.",
+            "type": "string",
+            "pattern": "^([0-9a-f]{7,40}|unknown)$"
+          },
+          "last_verified_date": {
+            "description": "ISO date this record was last checked, or 'unknown'.",
+            "type": "string",
+            "pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2}|unknown)$"
+          },
+          "dependencies": {
+            "description": "Other components' `path` values this one depends on.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "decisions": {
+            "description": "Short decision notes too small for their own ADR.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["date", "text"],
+              "additionalProperties": false,
+              "properties": {
+                "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+                "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+                "session": {
+                  "description": "The agent session or run that made this verified, free text.",
+                  "type": "string",
+                  "maxLength": 100
+                }
+              }
+            }
+          },
+          "unfinished_work": {
+            "description": "Short, concrete items. Not a TODO list duplicate of code comments.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+          }
+        }
+      }
+    }
+  }
+}
