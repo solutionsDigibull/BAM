@@ -187,6 +187,32 @@ routes:
       admin_a: "201"
       admin_b: "201"
 
+  # ADR 0050: privileged-account approval is a tenant-admin action that needs fresh acr-2 assurance. The matrix
+  # tokens carry no acr, so an admin gets the RFC 9470 step-up 401 BEFORE any database work; the full flow
+  # (OTP, lock, budget, one operation) is proven in test_account_approval_routes / test_approval_service_postgres.
+  request_approval_api_v1_admin_account_approvals_post:
+    request:
+      method: POST
+      path: /api/v1/admin/account-approvals
+      headers: {Idempotency-Key: rbac-matrix-0001}
+      json: {purpose: CREATE, target_email: new.admin@gamma-corp.test}
+    expect: &approval_step_up
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "404 NOT_FOUND"
+      admin_a: "401 UNAUTHENTICATED"
+      admin_b: "401 UNAUTHENTICATED"
+      fde_a_assigned: "403 WRONG_PORTAL"
+      fde_a_unassigned: "403 WRONG_PORTAL"
+      fde_b: "403 WRONG_PORTAL"
+
+  confirm_approval_api_v1_admin_account_approvals__approval_id__confirm_post:
+    request:
+      method: POST
+      path: /api/v1/admin/account-approvals/{approval_id}/confirm
+      params: {approval_id: "00000000-0000-4000-8000-000000000001"}
+      json: {code: "123456"}
+    expect: *approval_step_up
+
   patch_user_api_v1_admin_users__user_id__patch:
     request:
       method: PATCH
