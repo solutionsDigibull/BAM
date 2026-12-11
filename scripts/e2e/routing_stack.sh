@@ -32,6 +32,10 @@ up(){
   mkdir -p "$STATE"; chmod 700 "$STATE"
   [ -f "$STATE/env" ] || printf 'KC_PW=%s\nSEED_PW=%s\nAUTH_SECRET=%s\nWS_KEY=%s\n' \
     "$(openssl rand -hex 12)" "Aa1!$(openssl rand -hex 10)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >"$STATE/env"
+  # the Keycloak admin client secret and the BFF attestation key (the joined ADMIN path needs both); added to an
+  # env file written by an older run too
+  grep -q '^ADMIN_SECRET=' "$STATE/env" || printf 'ADMIN_SECRET=%s\n' "$(openssl rand -hex 24)" >>"$STATE/env"
+  grep -q '^ATTEST_KEY=' "$STATE/env" || printf 'ATTEST_KEY=%s\n' "$(openssl rand -hex 32)" >>"$STATE/env"
   # shellcheck disable=SC1091
   . "$STATE/env"; KC_PW="$KC_PW"
 
@@ -63,7 +67,8 @@ up(){
   for _ in $(seq 1 90); do curl -fs "http://127.0.0.1:$KC_PORT/realms/bullm/.well-known/openid-configuration" >/dev/null 2>&1 && break; sleep 2; done
   curl -fs "http://127.0.0.1:$KC_PORT/realms/bullm/.well-known/openid-configuration" >/dev/null || die "keycloak realm not up"
   docker exec -e KC_URL=http://localhost:8080 -e KEYCLOAK_ADMIN_PASSWORD="$KC_PW" \
-    -e SEED_USER_PASSWORD="$SEED_PW" -e "WEB_PORT=$WEB_PORT" -e "API_PORT=$API_PORT" "$KC_NAME" bash /seed.sh >/dev/null
+    -e SEED_USER_PASSWORD="$SEED_PW" -e "WEB_PORT=$WEB_PORT" -e "API_PORT=$API_PORT" \
+    -e KEYCLOAK_ADMIN_CLIENT_SECRET="$ADMIN_SECRET" "$KC_NAME" bash /seed.sh >/dev/null
 
   # --- ACTIVATION GATE: the realm is HARDENED (DEC-MFA=all, ADR 0055: mandatory second factor for every session,
   # FDE included, and the realm emits `acr` from acr.loa.map). `seed.sh` leaves the stock dev realm; without this a
@@ -107,6 +112,21 @@ PY
     PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" "$VENV" -I -m sbam_api.tenancy.activate_routing ) \
     || die "activate_routing failed"
 
+  # --- joined ADMIN/FDE commands (JOINED_COMMANDS=required): the deployment controller's recovery lease, published
+  # OUTSIDE SQL (owner-writable only, never group/world writable). A rehearsal publishes a long-lived one; the fence
+  # still caps every permit at 30 s. RT_JOINED=0 is an explicit opt-out (legacy request path) for a quick smoke.
+  JOINED="${RT_JOINED:-1}"; if [ "$JOINED" = 1 ]; then JOINED=required; else JOINED=off; fi
+  "$VENV" -I - "$STATE/recovery-lease.json" <<'PY'
+import json, os, sys
+from datetime import UTC, datetime, timedelta
+path = sys.argv[1]
+body = {"deployment_id": "routing-rehearsal", "generation": 1, "valid_until": (datetime.now(UTC) + timedelta(days=30)).isoformat()}
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as handle:
+    json.dump(body, handle)
+os.chmod(path, 0o600)
+PY
+
   # --- BAM API: DB_ROUTING=on, SESSION_ENFORCEMENT=on, the workspace/operator/invitation LOGINs configured ---
   [ -n "$(listener "$API_PORT")" ] && kill "$(listener "$API_PORT")" 2>/dev/null || true
   mkdir -p "$STATE/storage"
@@ -115,6 +135,8 @@ PY
     KEYCLOAK_ISSUER="$ISSUER" KEYCLOAK_AUDIENCE=sbam-api \
     SESSION_ENFORCEMENT=on SBAM_ENV=development STORAGE_ROOT="$STATE/storage" \
     TEMPORAL_HOST=127.0.0.1:1 WORKSPACE_CONTEXT_KEY="$WS_KEY" \
+    KEYCLOAK_ADMIN_CLIENT_SECRET="$ADMIN_SECRET" BFF_ATTESTATION_KEY="$ATTEST_KEY" \
+    JOINED_COMMANDS="$JOINED" RECOVERY_LEASE_PATH="$STATE/recovery-lease.json" \
     WORKSPACE_CONFIG="$STATE/workspace.json" OPERATOR_CONFIG="$STATE/operator.json" \
     INVITATION_ACCEPT_CONFIG="$STATE/invitation-accept.json" \
     PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
@@ -122,6 +144,9 @@ PY
       --host 127.0.0.1 --port "$API_PORT" >"$STATE/api.log" 2>&1 </dev/null & disown )
   # /me needs auth; any HTTP response (incl. 401) means the API is serving.
   for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$API_PORT/api/v1/me")" != 000 ] && break; sleep 1; done
+  if [ "${RT_SKIP_REALM_HARDEN:-0}" != 1 ]; then  # first sign-in enrols TOTP (kc_authcode.py), admins included
+    for u in admin-a admin-b fde-a1; do token "$u" >/dev/null || die "could not enrol TOTP for $u"; done
+  fi
   echo "routing stack up: api :$API_PORT (DB_ROUTING=on)  keycloak :$KC_PORT  pg :$PG_PORT  ($STATE)"
 }
 
