@@ -172,7 +172,7 @@ async def import_workbook(
     required (400 without); `Prefer: respond-async` is answered with `Preference-Applied`.
     """
     runtime = runtime_for(request.app.state)
-    if runtime is not None and mode == ImportMode.UPSERT:
+    if runtime is not None:  # the joined admin command needs acr 2 whatever the mode
         require_assurance(user, minimum=2, max_age=ASSURANCE_MAX_AGE)  # before the body is read
     data = await file.read(MAX_WORKBOOK_BYTES + 1)  # one byte over is enough to answer 413
     key = validate_idempotency_key(idempotency_key)
