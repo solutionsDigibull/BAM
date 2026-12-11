@@ -1422,7 +1422,7 @@
    ],
    "layer": "api",
    "line": 344,
-   "note": "",
+   "note": "covered-by edit/delete: called only inside the joined isatvon edit/delete commands; not independently joined.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/edits.py::_renumber": {
@@ -1433,7 +1433,7 @@
    ],
    "layer": "api",
    "line": 193,
-   "note": "",
+   "note": "covered-by edit/delete/reorder: called only inside edit_sub_skill/edit_macro_skill/delete_sub_skill which run in the joined isatvon commands (ed01/ed04/ed06); not independently joined.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/isatvon/edits.py::delete_sub_skill": {
@@ -1444,8 +1444,8 @@
    ],
    "layer": "api",
    "line": 387,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via isatvon/joined.py::delete_sub_skill_via_runtime; test_isatvon_edits_joined_postgres.py ed06-07; 5c82ec60.",
+   "status": "joined"
   },
   "server/api/sbam_api/isatvon/export.py::export_workbook": {
    "category": "customer_command",
@@ -1455,8 +1455,8 @@
    ],
    "layer": "api",
    "line": 211,
-   "note": "",
-   "status": "unmigrated"
+   "note": "customer_read_audit_export: GET /isatvon/export.xlsx writes a storage object + ISATVON_EXPORTED audit on a READ; a joined GET would wrongly consume an idempotency key on a read. Exempt from the COMMAND adapter; SOW export shares this shape. (Same decision applies to sow export.)",
+   "status": "exempt"
   },
   "server/api/sbam_api/isatvon/generate.py::_commit": {
    "category": "customer_command",
@@ -1466,8 +1466,8 @@
    ],
    "layer": "api",
    "line": 151,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via isatvon/joined.py::generate_via_runtime; test_isatvon_generate_joined_postgres.py gen01-05.",
+   "status": "joined"
   },
   "server/api/sbam_api/isatvon/rebuild.py::_commit": {
    "category": "customer_command",
@@ -1477,8 +1477,8 @@
    ],
    "layer": "api",
    "line": 168,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via rebuild_via_runtime; reb01-03.",
+   "status": "joined"
   },
   "server/api/sbam_api/isatvon/regenerate.py::_commit": {
    "category": "customer_command",
@@ -1500,8 +1500,8 @@
    ],
    "layer": "api",
    "line": 171,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via delete_sub_skill_via_runtime; ed06-07.",
+   "status": "joined"
   },
   "server/api/sbam_api/isatvon/router.py::edit_macro_skill": {
    "category": "customer_command",
@@ -1511,8 +1511,8 @@
    ],
    "layer": "api",
    "line": 207,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via edit_macro_skill_via_runtime; ed01-03,ed08.",
+   "status": "joined"
   },
   "server/api/sbam_api/isatvon/router.py::edit_sub_skill": {
    "category": "customer_command",
@@ -1522,8 +1522,8 @@
    ],
    "layer": "api",
    "line": 142,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via edit_sub_skill_via_runtime; ed04-05.",
+   "status": "joined"
   },
   "server/api/sbam_api/knowledge/service.py::_commit_rebuild": {
    "category": "derived_publication",
@@ -2886,7 +2886,7 @@
    ],
    "layer": "api",
    "line": 105,
-   "note": "",
+   "note": "FOLLOW-UP reclassify customer_command->tenant_job: only caller is workers/sbam_workers/commit/activities.py (commit_freeze/WorkflowFreezer.freeze); worker activity, not a customer command. Route-level Commit decision already joined (d2c15234).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/versioning/patch_generate.py::_commit": {
@@ -2931,8 +2931,8 @@
    ],
    "layer": "api",
    "line": 72,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via versioning/joined.py::start_patch_via_runtime; test_request_change_new_version_joined_postgres.py nv01-05 (commit-first, replace-start, sweep, bounded abandon).",
+   "status": "joined"
   },
   "server/api/sbam_api/workflow_commit/checks.py::evaluate": {
    "category": "customer_command",
@@ -2953,7 +2953,7 @@
    ],
    "layer": "api",
    "line": 98,
-   "note": "",
+   "note": "FOLLOW-UP reclassify customer_command->tenant_job: the freeze port invoked by the worker activity; not a customer command.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/workflow_commit/service.py::_approve": {
