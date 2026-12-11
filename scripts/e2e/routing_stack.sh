@@ -87,7 +87,12 @@ with psycopg.connect(host='127.0.0.1',port=port,user='harness_owner',password=pw
         c.execute("INSERT INTO sbam.users(id,tenant_id,keycloak_sub,email,portal_roles,status,row_version) VALUES(%s,%s,%s,%s,%s,'ACTIVE',1)",(ids[u],t,ids[u],f"{u}@sbam.test",roles))
 PY
 
-  # --- BAM API: DB_ROUTING=on, SESSION_ENFORCEMENT=on ---
+  # --- routing-ready activation (R-F1-004): the schema OWNER strips the legacy runtime role's access ---
+  ( cd "$ROOT/server" && SBAM_OWNER_DSN="postgresql+psycopg://harness_owner:$PG_PW@127.0.0.1:$PG_PORT/routing_ws" \
+    PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" "$VENV" -I -m sbam_api.tenancy.activate_routing ) \
+    || die "activate_routing failed"
+
+  # --- BAM API: DB_ROUTING=on, SESSION_ENFORCEMENT=on, the workspace/operator/invitation LOGINs configured ---
   [ -n "$(listener "$API_PORT")" ] && kill "$(listener "$API_PORT")" 2>/dev/null || true
   mkdir -p "$STATE/storage"
   ( cd "$ROOT/server" && DATABASE_URL="postgresql+psycopg://harness_owner:$PG_PW@127.0.0.1:$PG_PORT/routing_ws" \
