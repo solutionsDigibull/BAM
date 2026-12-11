@@ -23,7 +23,6 @@ Messages name constructs, never the body's text.
 
 import ast
 import builtins
-from collections.abc import Iterable
 from typing import Final
 
 Finding = tuple[str, ast.AST, str]  # (code, node, message)
@@ -214,8 +213,3 @@ def _bomb_range(node: ast.Call) -> list[Finding]:
         if any(s is not None and s > MAX_ITEMS for s in sizes):
             return [("RESOURCE_BOMB", node, f"range past {MAX_ITEMS} items")]
     return []
-
-
-def codes() -> Iterable[str]:
-    """The codes this layer can emit, for the finding-code registry."""
-    return ("DISALLOWED_SYNTAX", "FORBIDDEN_CALL", "PRIVATE_ATTRIBUTE", "RESOURCE_BOMB")
