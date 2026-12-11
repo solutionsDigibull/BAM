@@ -211,7 +211,7 @@ class PlatformOperation(Base):
     operation_kind: Mapped[str] = mapped_column(String(40))
     request_key: Mapped[str] = mapped_column(String(128))
     intent_fingerprint: Mapped[str] = mapped_column(String(64))
-    result: Mapped[dict[str, object]] = mapped_column(JSONB)
+    result: Mapped[dict[str, object]] = mapped_column(JSONB().with_variant(JSON(), "sqlite"))
     audit_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("audit_log.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED")
     )
