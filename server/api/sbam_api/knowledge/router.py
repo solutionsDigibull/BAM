@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.session import app_sessions
@@ -97,10 +98,16 @@ def cancel(
     kv_id: UUID,
     user: User,
     session: Db,
+    request: Request,
     idempotency_key: IdempotencyKey = None,
 ) -> KnowledgeVersionOut:
     """#1199: ask the running build to stop. No If-Match: the version has no row_version on the
     wire, and the write is idempotent (set once, a repeat changes nothing)."""
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.knowledge import joined  # lazy: import cycle
+
+        return joined.cancel_via_runtime(runtime, user, project_id, kv_id, idempotency_key)
     return request_cancel(session, user, project_id, kv_id, idempotency_key=idempotency_key)
 
 
