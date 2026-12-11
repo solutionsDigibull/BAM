@@ -80,6 +80,9 @@ JOB_EXTRA_COLUMNS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
                 "id", "tenant_id", "created_at", "updated_at", "deleted_at", "created_by", "row_version",
                 "source_kind", "source_id", "request_snapshot", "ownership_marker", "state", "checkpoint",
                 "attempts", "lease_fence",
+                # NULL at insert; the ORM names every mapped column, and the CHECK constraints (lease pair,
+                # checkpoint/subject) keep an inserted row consistent.
+                "idp_subject", "lease_owner", "lease_until", "next_attempt_at", "last_error_code",
             ),
         ),  # fmt: skip
         (
