@@ -51,12 +51,13 @@ with workflow.unsafe.imports_passed_through():
 
     from sbam_workers.ingest import attachments, ocr, parsing, relevance, type_detection
     from sbam_workers.ingest.scan import PERMANENT, mark_scan_failed, scan_clamav
+    from sbam_workers.ingest.stage_support import NOT_FOUND
     from sbam_workers.registry import workflow_for
 
 DETECT_RETRY = RetryPolicy(
     maximum_attempts=3,
     initial_interval=timedelta(seconds=2),
-    non_retryable_error_types=[type_detection.NOT_FOUND, type_detection.NOT_DETECTABLE],
+    non_retryable_error_types=[NOT_FOUND, type_detection.NOT_DETECTABLE],
 )
 PARSE_RETRY = RetryPolicy(
     maximum_attempts=3,

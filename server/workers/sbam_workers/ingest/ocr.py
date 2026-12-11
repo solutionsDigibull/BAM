@@ -65,12 +65,11 @@ from sbam_workers.ingest.parsing import (
     ParseDeps,
     ParseFailure,
     _fail,
-    _gone,
-    _load,
     _outcome,
     store_and_finish,
 )
 from sbam_workers.ingest.rasterize import PageSource, PageUnreadable, open_source
+from sbam_workers.ingest.stage_support import gone, load_version
 from sbam_workers.llm.client import (
     ContextTooLarge,
     LlmClient,
@@ -240,7 +239,7 @@ async def ocr_version(
     try:
         data = await asyncio.to_thread(deps.storage.get, waiting.key)
     except FileNotFoundError:
-        raise _gone("stored file") from None
+        raise gone("stored file") from None
     try:
         source = await asyncio.to_thread(deps.open_source, data, waiting.detected_type)
     except ParseError as exc:
@@ -259,7 +258,7 @@ async def ocr_version(
 
 def _pending(deps: OcrDeps, ctx: TenantContext, inp: StageRef) -> ParseOutcome | Pending:
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         require_clean(version)
         if version.state in (S.PARSED.value, S.PARSE_FAILED.value):
             return _outcome(version)
@@ -289,7 +288,7 @@ def _existing(deps: OcrDeps, json_key: str | None) -> tuple[list[Block], list[Ta
     try:
         document = ParsedDocument.model_validate_json(deps.storage.get(json_key))
     except FileNotFoundError:
-        raise _gone("parsed text") from None
+        raise gone("parsed text") from None
     return document.blocks, document.tables
 
 
