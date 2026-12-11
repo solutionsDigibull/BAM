@@ -3,11 +3,14 @@
 the tenant advisory lock. No other statement; no table DML here (the JOB principal has none on `users`).
 """
 
+from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy import text  # noqa: TID251 - the two reviewed routine calls and the advisory lock
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+
+SessionFactory = Callable[[], Session]  # a sessionmaker, or one tenant's JOB session checkout
 
 
 class RoutineMirror:

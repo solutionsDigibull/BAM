@@ -22,11 +22,11 @@ from sqlalchemy import (
     select,  # noqa: TID251 - tenant-pinned discovery query, scoped below
 )
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
 from sbam_api.identity.models import User
+from sbam_api.identity.provisioning_mirror_repository import SessionFactory
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from sbam_api.invitations.models import Invitation
@@ -49,12 +49,12 @@ def _plain_user_id(value: str | None) -> bool:
 
 
 def discover(
-    sessions: sessionmaker[Session],
+    sessions: SessionFactory,
     ctx: TenantContext,
     *,
     limit: int = BATCH,
 ) -> int:
-    """Create at most `limit` missing operations for this tenant; returns how many this call made."""
+    """Create at most `limit` missing operations for this tenant; returns how many were made."""
     if not 0 < limit <= BATCH:
         raise ValueError("bounded batch required")
     made = 0

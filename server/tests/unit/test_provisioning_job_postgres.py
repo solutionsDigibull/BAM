@@ -226,3 +226,42 @@ def test_jx06_the_job_reaches_only_its_own_tenants_operations(rig: Rig) -> None:
     assert rig.row(
         "SELECT state FROM sbam.identity_provisioning_operations WHERE id=%s", foreign
     ) == ("PENDING",)
+
+
+def test_jx07_the_tenant_pass_discovers_advances_and_settles_in_one_call(rig: Rig) -> None:
+    from sbam_api.identity.provisioning_driver import drive_tenant
+
+    result = drive_tenant(rig.sessions, rig.ctx, rig.provider, mirror=RoutineMirror())
+    assert (result.discovered, result.advanced) == (
+        1,
+        2,
+    )  # PENDING->PREPARED->ACTIVE; COMPLETE is the third step
+    assert drive_tenant(rig.sessions, rig.ctx, rig.provider, mirror=RoutineMirror()).discovered == 0
+    assert rig.member()[0] == "ACTIVE" and rig.row(
+        "SELECT state FROM sbam.identity_provisioning_operations WHERE id=%s", rig.op()
+    ) == ("COMPLETE",)
+    assert rig.provider.calls == ["PENDING", "PREPARED", "ACTIVE"]
+    second = uuid.uuid4()  # a second accepted invitation whose operation has spent its retries
+    with rig.w.root() as c:
+        c.execute(
+            "INSERT INTO sbam.invitations(id,tenant_id,email,roles,membership,state,token_hash,expires_at,accepted_at,created_by,row_version,resend_count) "
+            "VALUES(%s,%s,%s,ARRAY['sbam-fde'],false,'ACCEPTED',%s,now()+interval '1 day',now(),%s,1,0)",
+            (
+                second,
+                A,
+                f"second-{second.hex[:8]}@example.test",
+                uuid.uuid4().hex * 2,
+                str(rig.admin),
+            ),
+        )
+    assert rig.discover() == 1
+    with rig.w.root() as c:
+        c.execute(
+            "UPDATE sbam.identity_provisioning_operations SET attempts=10 WHERE source_id=%s",
+            (second,),
+        )
+    assert drive_tenant(rig.sessions, rig.ctx, rig.provider, mirror=RoutineMirror()).settled == 1
+    assert rig.row(
+        "SELECT state,last_error_code FROM sbam.identity_provisioning_operations WHERE source_id=%s",
+        second,
+    ) == ("FAILED", "RETRY_EXHAUSTED")
