@@ -142,8 +142,11 @@ def test_serve_sizes_the_executor_and_the_workers_from_settings(
 
     disposed: list[str] = []
 
-    async def close_http() -> None:
-        disposed.append("http")
+    async def close_llm_http() -> None:
+        disposed.append("llm-http")
+
+    async def close_sandbox_http() -> None:
+        disposed.append("sandbox-http")
 
     monkeypatch.setattr(bootstrap, "ThreadPoolExecutor", recording_executor)
     monkeypatch.setattr(bootstrap, "connect", connect)
@@ -155,7 +158,8 @@ def test_serve_sizes_the_executor_and_the_workers_from_settings(
     monkeypatch.setattr(bootstrap, "build_workers", build_workers)
     monkeypatch.setattr(registry, "run_startup", run_startup)
     monkeypatch.setattr(mirror, "dispose", lambda: disposed.append("mirror"))
-    monkeypatch.setattr(bootstrap, "close_shared_client", close_http)
+    monkeypatch.setattr(bootstrap, "close_llm_client", close_llm_http)
+    monkeypatch.setattr(bootstrap, "close_sandbox_client", close_sandbox_http)
 
     async def go() -> None:
         stop = asyncio.Event()
@@ -165,4 +169,5 @@ def test_serve_sizes_the_executor_and_the_workers_from_settings(
 
     asyncio.run(go())
     assert (threads, caps) == ([5], [7])
-    assert disposed == ["http", "mirror"]  # both released once the workers have stopped
+    # all three released once the workers have stopped
+    assert disposed == ["llm-http", "sandbox-http", "mirror"]
