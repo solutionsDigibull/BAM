@@ -665,3 +665,20 @@ def grant_provisioning_mirror(connection: Connection) -> None:
     group = sql.Identifier(runtime_group(PrincipalPurpose.JOB)).as_string()
     for statement in provisioning_grants(group):
         connection.exec_driver_sql(statement)
+
+
+def install_approval_housekeeping(connection: Connection, *, login: str) -> None:
+    """Maintenance install of `bam_platform.purge_account_approvals_v1` (`db/platform_approval_housekeeping_sql.py`),
+    after `install_platform_interface`. EXECUTE goes to ONE existing LOGIN: the platform-job LOGIN, as for the
+    other housekeeping routines. Never a tenant principal, never the legacy runtime role."""
+    from sbam_api.db.platform_approval_housekeeping_sql import (
+        APPROVAL_HOUSEKEEPING_SIGNATURES,
+        approval_housekeeping_ddl,
+    )
+    from sbam_api.db.platform_sql import execute_grants
+
+    for statement in approval_housekeeping_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for statement in execute_grants(sql.Identifier(login).as_string(), APPROVAL_HOUSEKEEPING_SIGNATURES):
+        connection.exec_driver_sql(statement)
+

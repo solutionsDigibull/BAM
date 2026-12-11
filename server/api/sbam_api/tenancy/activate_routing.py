@@ -48,6 +48,7 @@ def activation_problems(connection: Any) -> list[str]:
     out += platform_admin_authority_problems(connection)
     out += membership_authority_problems(connection)
     out += provisioning_authority_problems(connection)
+    out += approval_housekeeping_problems(connection)
     return out
 
 
@@ -132,6 +133,13 @@ def provisioning_authority_problems(connection: Any) -> list[str]:
             ).scalar():
                 out.append(f"{group} can execute {sig}: only the JOB group may")
     return out
+
+
+def approval_housekeeping_problems(connection: Any) -> list[str]:
+    """The approval-retention routine (installed on demand): callable by the platform-job LOGIN, never PUBLIC."""
+    from sbam_api.db.platform_approval_housekeeping_sql import APPROVAL_HOUSEKEEPING_SIGNATURES
+
+    return _grant_problems(connection, "approval housekeeping", APPROVAL_HOUSEKEEPING_SIGNATURES)
 
 
 def main() -> int:

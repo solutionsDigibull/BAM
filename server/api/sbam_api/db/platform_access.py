@@ -170,6 +170,20 @@ class PlatformJobs(_PlatformClient):
             if done < limit:
                 return total
 
+    def purge_account_approvals(self, now: datetime, retain_days: int, limit: int = 5000) -> int:
+        """Hard-delete unconsumed (PENDING/EXPIRED/LOCKED) approval intents past retention, in every tenant.
+        Never a consumed approval; the evidence is one count-only audit row per tenant."""
+        total = 0
+        while True:
+            rows = self._call(
+                "SELECT * FROM bam_platform.purge_account_approvals_v1(CAST(:n AS timestamptz),:d,:l)",
+                {"n": now, "d": retain_days, "l": limit},
+            )
+            done = sum(int(r[1]) for r in rows)
+            total += done
+            if done < limit:
+                return total
+
     def last_audit_written(self, entity: str) -> datetime | None:
         rows = self._call("SELECT bam_platform.last_audit_written_v1(:e)", {"e": entity})
         value: datetime | None = rows[0][0] if rows else None
