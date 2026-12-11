@@ -261,3 +261,67 @@ def test_appr09_out_of_scope_intents_and_the_live_intent_cap_are_refused(world: 
         Outcome.ISSUED
     ] * 3 + [Outcome.CONFLICT]
     assert len(box.sent) == 3
+
+
+def test_appr10_the_failure_budget_is_durable_per_actor_across_intents_and_sessions(
+    world: World,
+) -> None:
+    wrong = "000000"
+    intents = []
+    for i in range(3):  # three intents, each driven to LOCKED: nine wrong codes in the window
+        box = Mailbox()
+        intents.append((issue(world, box, key=f"idem-b{i}").approval_id, box))
+        for _ in range(3):
+            assert do_confirm(
+                world, intents[-1][0], wrong if intents[-1][1].sent[0][1] != wrong else "111111"
+            ).outcome in (Outcome.REJECTED, Outcome.LOCKED)
+    box = Mailbox()
+    fresh = issue(
+        world, box, key="idem-b3"
+    )  # fewer than 6 intents: a fourth may still be issued...
+    assert (
+        fresh.outcome is Outcome.THROTTLED
+    )  # ...but nine failures are spent, so the actor is throttled
+    assert count(world, ProvisioningOperation) == 0 and box.sent == []
+    other_session = actor(world, "sid-2")  # a new session does not reset the actor's budget
+    with world.sessions() as s:
+        res = request_intent(
+            s, other_session, intent(world), KEYS, NOW, idempotency_key="idem-b4", send=box
+        )
+    assert res.outcome is Outcome.THROTTLED
+    later = NOW + timedelta(hours=1, minutes=6)  # the window passes: the budget is available again
+    with world.sessions() as s:
+        res = request_intent(
+            s, actor(world), intent(world), KEYS, later, idempotency_key="idem-b5", send=box
+        )
+        s.commit()
+    assert res.outcome is Outcome.ISSUED
+
+
+def test_appr11_a_pending_intent_cannot_be_confirmed_once_the_actors_budget_is_spent(
+    world: World,
+) -> None:
+    box = Mailbox()
+    live = issue(world, box, key="idem-live")  # issued while the budget is unspent
+    for i in range(3):
+        spent = Mailbox()
+        res = issue(world, spent, key=f"idem-s{i}")
+        for _ in range(3):
+            do_confirm(
+                world, res.approval_id, "999999" if spent.sent[0][1] != "999999" else "888888"
+            )
+    assert (
+        do_confirm(world, live.approval_id, box.sent[0][1]).outcome is Outcome.THROTTLED
+    )  # even the right code
+    assert count(world, ProvisioningOperation) == 0
+
+
+def test_appr12_the_hourly_intent_cap_bounds_guess_spreading(world: World) -> None:
+    outcomes = []
+    for i in range(8):
+        box = Mailbox()
+        res = issue(world, box, key=f"idem-c{i}")
+        outcomes.append(res.outcome)
+        if res.approval_id is not None and res.outcome is Outcome.ISSUED:
+            do_confirm(world, res.approval_id, box.sent[0][1])  # consume it so it is not 'live'
+    assert outcomes[:6] == [Outcome.ISSUED] * 6 and outcomes[6:] == [Outcome.THROTTLED] * 2

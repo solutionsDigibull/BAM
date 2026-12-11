@@ -24,7 +24,7 @@ import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from pydantic import SecretStr
@@ -52,6 +52,9 @@ from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 
 MAX_LIVE_INTENTS = 3
+BUDGET_WINDOW = timedelta(hours=1)
+MAX_INTENTS_PER_WINDOW = 6  # intents an actor may start per window, however they ended
+MAX_FAILURES_PER_WINDOW = 9  # wrong codes an actor may spend per window across ALL their intents
 _NAMESPACE = uuid.UUID("0d5e7a52-6a0e-4c0e-8d52-7f3c3a1e9b44")
 
 
@@ -75,6 +78,7 @@ class Outcome(StrEnum):
     CONFLICT = (
         "CONFLICT"  # the idempotency key was used for a different request, or too many live intents
     )
+    THROTTLED = "THROTTLED"  # the actor's durable per-window budget is spent: no code is compared or charged
     CONSUMED = "CONSUMED"
     REJECTED = "REJECTED"  # wrong code: attempt charged
     LOCKED = "LOCKED"
@@ -103,6 +107,22 @@ def _grant_is_current(session: Session, actor: ApprovalActor) -> bool:
         and user.deleted_at is None
         and "sbam-admin" in user.portal_roles
     )
+
+
+def _spent(session: Session, actor: ApprovalActor, now: datetime) -> tuple[int, int]:
+    """(intents started, wrong codes spent) by this actor in the window, read from the durable intent rows.
+
+    The window is measured on each intent's `expires_at` (issue time + TTL), so it follows the injected clock
+    and survives restarts and every instance. The caller already holds the tenant row lock, so two requests
+    of one actor cannot both read the budget as unspent and then both spend it."""
+    started, failed = session.execute(
+        select(func.count(), func.coalesce(func.sum(AccountApproval.attempts), 0)).where(
+            AccountApproval.tenant_id == actor.tenant_id,
+            AccountApproval.actor_id == actor.user_id,
+            AccountApproval.expires_at > now - BUDGET_WINDOW,
+        )
+    ).one()
+    return int(started), int(failed)
 
 
 def _fingerprint(actor: ApprovalActor, intent: PrivilegedAccountIntent) -> str:
@@ -155,6 +175,9 @@ def request_intent(
     )
     if (live or 0) >= MAX_LIVE_INTENTS:
         return Result(Outcome.CONFLICT)
+    started, failed = _spent(session, actor, now)
+    if started >= MAX_INTENTS_PER_WINDOW or failed >= MAX_FAILURES_PER_WINDOW:
+        return Result(Outcome.THROTTLED)
     approval_id = uuid.uuid4()
     issued = issue_versioned(
         keyring,
@@ -217,6 +240,13 @@ def confirm(
         return Result(
             Outcome.REFUSED, row.id
         )  # revoked since the intent: nothing consumed or charged
+    if (
+        row.state == ApprovalState.PENDING.value
+        and _spent(session, actor, now)[1] >= MAX_FAILURES_PER_WINDOW
+    ):
+        return Result(
+            Outcome.THROTTLED, row.id
+        )  # spent budget: compare nothing, charge nothing, consume nothing
     intent = PrivilegedAccountIntent.model_validate(row.request_snapshot)
     binding = ApprovalBinding(
         row.id, row.actor_sub, row.session_id, row.approval_email, intent, row.expires_at
