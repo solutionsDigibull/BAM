@@ -1,6 +1,7 @@
-# 0053 — CubeSandbox on the shared testing server: what was measured, what is needed where
+# 0056 — CubeSandbox on the shared testing server: what was measured, what is needed where
 
-- Status: Accepted for the testing server. Each decision says what staging and production would add.
+- Status: Accepted
+- Scope: for the testing server. Each decision says what staging and production would add.
 - Date: 2026-12-04
 - Related: [0023](0023-sandbox-adapter.md), [0055](0055-shared-cubesandbox-host-and-gateway.md),
   [local-host runbook](../runbooks/cubesandbox-local-host.md), [reboot runbook](../runbooks/cubesandbox-reboot-recovery.md)

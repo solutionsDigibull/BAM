@@ -1,6 +1,7 @@
-# 0052 — One shared CubeSandbox host behind an access gateway
+# 0055 — One shared CubeSandbox host behind an access gateway
 
-- Status: Accepted for the current host (refined by [0056](0056-cubesandbox-testing-server-evaluation.md)); the deployment model (decision 1) has an open migration, see Consequences
+- Status: Accepted
+- Scope: for the current host (refined by [0056](0056-cubesandbox-testing-server-evaluation.md)); the deployment model (decision 1) has an open migration, see Consequences
 - Date: 2026-12-03
 - Related: [0023](0023-sandbox-adapter.md), [0026](0026-generated-code-threat-model.md),
   [sandbox-host runbook](../runbooks/sandbox-host.md), [cubesandbox-local-host runbook](../runbooks/cubesandbox-local-host.md)
