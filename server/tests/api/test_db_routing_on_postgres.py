@@ -172,6 +172,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
                     PrincipalPurpose.READ,
                     PrincipalPurpose.COMMAND,
                     PrincipalPurpose.PRIVATE,
+                    PrincipalPurpose.JOB,
                 ):
                     binding, _password = provision_principal(
                         conn,
