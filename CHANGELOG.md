@@ -4,6 +4,13 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Ops
+- Shared CubeSandbox host, server-side work from the hosted BAM box, now in dev: access gateway with hashed-token auth,
+  per-run egress evidence service, template channels, release installer and manifest, reboot recovery and acceptance
+  scripts, restic backups and node_exporter metrics. ADRs for this work are 0055 (shared host), 0056 (testing-server
+  evaluation) and 0057 (portability); 0052-0054 belong to other decisions. The host script is allowlisted at the
+  `scripts/` root as the operator entry point.
+
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
   `meteorjson` shim and removed the resolved `filelock` exception from the dependency audit allowlist.
