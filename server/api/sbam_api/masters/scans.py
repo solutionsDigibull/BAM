@@ -167,8 +167,8 @@ def authorize_request(
         )
     except ApiError as exc:
         if (
-            exc.status != 409
-        ):  # a replay of the same key: the rest of the request re-checks idempotency
+            exc.status != 409 or exc.code != ErrorCode.CONFLICT
+        ):  # only the journal's replay continues
             raise
 
 

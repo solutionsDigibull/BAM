@@ -15,7 +15,7 @@ key's tenant. Not built yet: 404.
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Final
+from typing import Any, Final
 
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.exports import EXPORT_VERSION, ExportAccepted, ExportInput, export_workflow_id
@@ -25,10 +25,11 @@ from temporalio.client import Client
 
 from sbam_api.artifacts.models import ArtifactKind
 from sbam_api.artifacts.repository import ArtifactRepository
-from sbam_api.audit.repository import entity_history
+from sbam_api.audit.repository import entity_history, record
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
+from sbam_api.core.job_grants import create_user_attributed_grant
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.repository import TenantContext
@@ -42,6 +43,10 @@ from sbam_api.versioning.repository import WorkflowVersionRepository
 from sbam_api.workflows.repository import WorkflowRepository
 
 ENTITY: Final = "workflow"
+EXPORT_REQUESTED: Final = (
+    "EXPORT_REQUESTED"  # audit: the authorized request (grant + intent), before any run
+)
+GRANT_SECONDS: Final = 1800
 EXPORTED: Final = "EXPORTED"  # audit: {version, storage_key, sha256, size, run_id}
 EXPORT_FAILED: Final = "EXPORT_HASH_MISMATCH"  # audit (the alert): {version, run_id, reason}
 URL_TTL: Final = 300  # seconds
@@ -102,6 +107,58 @@ def _prepare(
         return None if found is None else to_run(found)
 
 
+def authorize_request(
+    runtime: Any,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    version: str,
+    run_id: uuid.UUID,
+    key: str,
+) -> None:
+    """The export request, authorized FULLY before any run starts.
+
+    One joined command (session, lease, project assignment) whose business step proves the version
+    is frozen, creates the run's job grant (the activity's authority) and writes the intent row. A
+    refusal leaves no grant, no row and no workflow. A repeat of the key is the journal's replay
+    (409 CONFLICT): the same actor and request already passed."""
+    from sbam_api.core.joined_command import run_joined
+    from sbam_api.identity.session_policy import SessionRole
+
+    ctx = user.context(project_id)
+
+    def business(session: Session) -> None:
+        frozen_version(session, ctx, workflow_id, version)
+        create_user_attributed_grant(
+            session,
+            project_id,
+            export_workflow_id(run_id),
+            str(run_id),
+            user.user_id,
+            GRANT_SECONDS,
+        )
+        record(
+            session,
+            tenant_id=ctx.tenant_id,
+            actor_id=str(user.user_id),
+            action=EXPORT_REQUESTED,
+            entity_type=ENTITY,
+            entity_id=str(workflow_id),
+            after={"version": version, "run_id": str(run_id)},
+            correlation_id=correlation_id_var.get() or str(uuid7()),
+        )
+
+    try:
+        run_joined(
+            runtime, user, business, command="export_request",
+            payload=[str(workflow_id), version], key=f"{key}:request",
+            role=SessionRole.FDE, project_id=project_id,
+        )  # fmt: skip
+    except ApiError as exc:
+        if exc.status != 409 or exc.code != ErrorCode.CONFLICT:  # not the journal's replay
+            raise
+
+
 async def request_export(
     sessions: sessionmaker[Session],
     get_client: Callable[[], Awaitable[Client]],
@@ -110,9 +167,16 @@ async def request_export(
     workflow_id: uuid.UUID,
     version: str,
     key: str,
+    runtime: Any = None,
 ) -> ExportAccepted:
     ctx = user.context(project_id)
     run_id = run_id_of(ctx, workflow_id, version, require_uuid_key(key))
+    if (
+        runtime is not None
+    ):  # joined authority ON: authorize and record the intent BEFORE the run starts
+        await asyncio.to_thread(
+            authorize_request, runtime, user, project_id, workflow_id, version, run_id, key
+        )
     run = await asyncio.to_thread(_prepare, sessions, ctx, workflow_id, version, run_id)
     if run is None:
         spec = StartSpec(
