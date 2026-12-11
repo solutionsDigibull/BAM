@@ -12,7 +12,7 @@ the group is inert (no LOGIN, no elevated attribute, owns nothing, member of not
 """
 
 from psycopg import sql
-from sbam_api.tenancy.exposure_specs import JOB_COLUMNS, all_exposures
+from sbam_api.tenancy.exposure_specs import JOB_COLUMNS, JOB_EXTRA_COLUMNS, all_exposures
 from sbam_api.tenancy.principal_sessions import PrincipalBinding, PrincipalPurpose
 from sqlalchemy import Connection
 
@@ -93,6 +93,19 @@ def _grant_table_privileges(connection: Connection, grantee: sql.Identifier, pur
                 )
                 .as_string()
             )
+    if principal is PrincipalPurpose.JOB:
+        for table, grants in JOB_EXTRA_COLUMNS.items():
+            for privilege, columns in grants:
+                connection.exec_driver_sql(
+                    sql.SQL("GRANT {} ({}) ON TABLE {} TO {}")
+                    .format(
+                        sql.SQL(privilege),
+                        sql.SQL(", ").join(sql.Identifier(c) for c in columns),
+                        sql.Identifier(SCHEMA, table),
+                        grantee,
+                    )
+                    .as_string()
+                )
     if principal is PrincipalPurpose.COMMAND:
         # The ordered authority guard takes the tenant row FOR SHARE, which PostgreSQL gates on a
         # column UPDATE privilege. One harmless audit column only: the row stays unchangeable.

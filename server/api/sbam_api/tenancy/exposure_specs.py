@@ -68,6 +68,30 @@ JOB_COLUMNS: dict[str, tuple[str, tuple[str, ...]]] = {
     # The identity-provider sync relay reads user rows and clears/sets ONLY its own sync mark.
     "users": ("UPDATE", ("idp_sync_pending_at", "idp_synced_roles", "updated_at")),
 }
+# Column-limited extras that need more than one privilege (table-level SELECT is implied for every table here).
+# The provisioning executor (ADR 0050) owns its journal: it creates and advances `identity_provisioning_operations`
+# rows. It reads accepted `invitations` to discover work and gets NO write on them. It never writes `users`: the
+# mirror changes only through `bam_auth.apply_provisioning_mirror_v1` (db/auth_provisioning_sql.py).
+JOB_EXTRA_COLUMNS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "identity_provisioning_operations": (
+        (
+            "INSERT",
+            (
+                "id", "tenant_id", "created_at", "updated_at", "deleted_at", "created_by", "row_version",
+                "source_kind", "source_id", "request_snapshot", "ownership_marker", "state", "checkpoint",
+                "attempts", "lease_fence",
+            ),
+        ),  # fmt: skip
+        (
+            "UPDATE",
+            (
+                "idp_subject", "state", "checkpoint", "attempts", "lease_fence", "lease_owner",
+                "lease_until", "next_attempt_at", "last_error_code", "updated_at", "row_version",
+            ),
+        ),  # fmt: skip
+    ),
+    "invitations": (),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,8 +142,8 @@ def _spec(policy: RelationPolicy) -> TableExposure:
         privileges = {READ: SEL, COMMAND: write}  # jobs never write authority tables
     if table == "audit_log":
         privileges[JOB] = ("INSERT", "SELECT")  # jobs append evidence and check their own run row
-    if table in JOB_COLUMNS:
-        privileges[JOB] = SEL  # plus the exact UPDATE columns granted by `grant_exposure`
+    if table in JOB_COLUMNS or table in JOB_EXTRA_COLUMNS:
+        privileges[JOB] = SEL  # plus the exact column grants made by `grant_exposure`
     if table in AUDIT_APPEND:
         # Reads that are themselves audited (exports, denials) append evidence rows; append-only,
         # confined to the caller's own tenant by the barrier's WITH CHECK.
