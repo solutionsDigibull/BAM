@@ -15,6 +15,7 @@ Registered by `wiring.py` (#117) in place of the stub.
 """
 
 import ast
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 
@@ -132,8 +133,15 @@ class AstGate:
                     trees[name] = tree
         return list(run_rule_checks(trees, given.params, given.template, given.modules))
 
-    @activity.defn(name=STAGE)
-    async def run(self, inp: BuildStageInput) -> IdResult:
+    def _find(self, inp: BuildStageInput) -> tuple[
+        uuid.UUID,
+        str,
+        tuple[str, str, str],
+        uuid.UUID | None,
+        str | None,
+        dict[str, str],
+        str | None,
+    ]:
         with self.sessions() as session:
             row = CodeAttemptRepository(session, self._ctx(inp)).find(
                 inp.sub_skill_id, inp.build_no, inp.cycle, inp.attempt
@@ -144,12 +152,27 @@ class AstGate:
                     type=INPUT_MISMATCH,
                     non_retryable=True,
                 )
-            attempt_id, status = row.id, row.status
-            template_ref = (row.template_name, row.template_version, row.template_sha256)
-            manifest_id: uuid.UUID | None = row.manifest_id
-            bundle_key: str | None = row.bundle_key
-            hashes: dict[str, str] = dict(row.files or {})
-            bundle_sha: str | None = row.bundle_sha256
+            return (
+                row.id,
+                row.status,
+                (row.template_name, row.template_version, row.template_sha256),
+                row.manifest_id,
+                row.bundle_key,
+                dict(row.files or {}),
+                row.bundle_sha256,
+            )
+
+    @activity.defn(name=STAGE)
+    async def run(self, inp: BuildStageInput) -> IdResult:
+        (
+            attempt_id,
+            status,
+            template_ref,
+            manifest_id,
+            bundle_key,
+            hashes,
+            bundle_sha,
+        ) = await asyncio.to_thread(self._find, inp)
         if status != CodeAttemptStatus.ASSEMBLED or not bundle_key or not bundle_sha:
             message = f"code_attempts {attempt_id} is {status}, not assembled"
             raise _fail(message, attempt_id, INPUT_MISMATCH)

@@ -1,0 +1,10 @@
+[Unit]
+Description=Encrypted OpenBao volume image into the SBAM backup repository (consistent LVM snapshot)
+Wants=docker.service
+After=docker.service sbam-backup.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/sbam/bin/vault-backup.sh
+Nice=10
+IOSchedulingClass=idle

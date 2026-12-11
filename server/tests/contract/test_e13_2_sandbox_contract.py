@@ -31,6 +31,7 @@ from sbam_contracts.sandbox import (
     parse_egress_target,
     template_alias,
 )
+from sbam_contracts.template_channel import channel_alias
 
 HEX = "a" * 64
 NOW = datetime(2026, 10, 29, tzinfo=UTC)
@@ -503,3 +504,21 @@ def test_e13_2_the_runner_request_without_a_harness_block_is_refused() -> None:
     del body["harness"]
     with pytest.raises(ValidationError):
         RunnerRequest.model_validate(body)
+
+
+def test_template_channel_keeps_a_branch_build_off_the_default_alias() -> None:
+    """Same digest, other harness code: the channel gives it its own alias, within 64 characters."""
+    base = template_alias(f"sha256:{HEX}")
+    assert (
+        channel_alias(base, None) == base and channel_alias(base, "") == base
+    )  # unchanged by default
+    dev = channel_alias(base, "alice")
+    assert dev == f"{ALIAS_PREFIX}alice-{HEX[: 56 - len('alice') - 1]}" and dev != base
+    assert len(dev) <= 64 and len(channel_alias(base, "a" * 12)) <= 64
+    assert channel_alias(base, "alice") != channel_alias(base, "bob")
+
+
+@pytest.mark.parametrize("bad", ["Alice", "a-b", "a b", "x" * 13, "../x", "a/b"])
+def test_template_channel_rejects_anything_that_is_not_a_short_lowercase_word(bad: str) -> None:
+    with pytest.raises(ValueError):
+        channel_alias(template_alias(f"sha256:{HEX}"), bad)

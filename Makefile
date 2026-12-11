@@ -1,5 +1,5 @@
 # SBAM developer commands. On Windows run these from Git Bash or WSL2.
-.PHONY: pg-budget standards workspace-audit workspace-reap doctor install lint typecheck test check contracts contracts-check migrations-check up ps down logs seed test-int e2e reset runtime-registry runtime-registry-load compose-lint
+.PHONY: pg-budget standards workspace-audit workspace-reap doctor map install lint typecheck test check contracts contracts-check migrations-check up ps down logs seed test-int e2e reset runtime-registry runtime-registry-load compose-lint
 
 # Compose stack (TD §20.3). ENV_FILE can point at another env file, e.g. `make up ENV_FILE=/tmp/ci.env`.
 ENV_FILE ?= compose/.env
@@ -17,6 +17,9 @@ PROJECT := $(or $(COMPOSE_PROJECT_NAME),sbam)
 
 doctor:
 	bash scripts/dev/doctor.sh
+
+map:
+	python3 scripts/dev/map.py $(ARGS)
 
 install:
 	cd server && uv sync --locked
