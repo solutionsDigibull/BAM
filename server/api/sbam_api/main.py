@@ -152,6 +152,7 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         from sbam_api.db.platform_access import PlatformAccounts
 
         accounts = PlatformAccounts.from_config(settings.workspace_config)
+        app.state.platform_accounts = accounts
         app.state.platform_clients = [*getattr(app.state, "platform_clients", []), accounts]
         account_sessions = accounts.sessions
     if enforcing and settings.db_routing == "on" and account_sessions is None:
