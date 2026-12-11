@@ -113,11 +113,11 @@ def membership_authority_problems(connection: Any) -> list[str]:
 def provisioning_authority_problems(connection: Any) -> list[str]:
     """The provisioning-mirror routine (installed on demand): callable by the JOB runtime group ONLY. Any other
     runtime group holding EXECUTE would let a COMMAND/READ/PRIVATE login change `users` through it."""
-    from sbam_api.db.auth_provisioning_sql import MIRROR_SIGNATURES
+    from sbam_api.db.auth_provisioning_sql import INTERNAL, MIRROR_SIGNATURES
     from sbam_api.tenancy.principal_sessions import PrincipalPurpose
     from sbam_api.tenancy.runtime_groups import runtime_group
 
-    out = _grant_problems(connection, "provisioning mirror", MIRROR_SIGNATURES)
+    out = _grant_problems(connection, "provisioning mirror", MIRROR_SIGNATURES, INTERNAL)
     for sig in MIRROR_SIGNATURES:
         if connection.exec_driver_sql("SELECT to_regprocedure(%s)", (sig,)).scalar() is None:
             continue

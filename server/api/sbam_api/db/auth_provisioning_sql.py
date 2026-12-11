@@ -31,17 +31,52 @@ operation, so no cycle. One audit row per effect, in the same transaction, never
 from sbam_api.db.auth_job_sql import OWNER
 
 MIRROR_SIGNATURE = "bam_auth.apply_provisioning_mirror_v1(uuid,text,text,uuid,integer)"
-MIRROR_SIGNATURES = (MIRROR_SIGNATURE,)
+AUTHORIZE_SIGNATURE = "bam_auth.apply_provisioning_authorize_v1(uuid,uuid,integer)"
+SOURCE_OK_SIGNATURE = "bam_auth.provisioning_source_ok_v1(uuid,uuid)"
+MIRROR_SIGNATURES = (MIRROR_SIGNATURE, AUTHORIZE_SIGNATURE)  # EXECUTE for the JOB group
+INTERNAL = (SOURCE_OK_SIGNATURE,)  # callable by nobody but the definers that use it
 
 _REFUSE = "RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT'"
 
 ROUTINES_SQL = rf"""
+CREATE FUNCTION bam_auth.provisioning_source_ok_v1(p_operation uuid, p_tenant uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE op sbam.identity_provisioning_operations%ROWTYPE; src sbam.invitations%ROWTYPE; mail text;
+BEGIN
+ SELECT * INTO op FROM sbam.identity_provisioning_operations o WHERE o.id = p_operation AND o.tenant_id = p_tenant AND o.deleted_at IS NULL;
+ IF NOT FOUND OR op.source_kind <> 'INVITATION' THEN RETURN false; END IF;
+ mail := lower((op.request_snapshot::jsonb)->>'email');
+ IF mail IS NULL OR (op.request_snapshot::jsonb)->'roles' IS DISTINCT FROM '["sbam-fde"]'::jsonb THEN RETURN false; END IF;
+ SELECT * INTO src FROM sbam.invitations i WHERE i.id = op.source_id AND i.tenant_id = p_tenant AND i.deleted_at IS NULL;
+ RETURN FOUND AND src.state = 'ACCEPTED' AND src.accepted_at IS NOT NULL AND src.membership = false
+  AND lower(src.email) = mail AND src.roles = ARRAY['sbam-fde']::varchar[] AND src.created_by = op.created_by
+  AND EXISTS (SELECT 1 FROM sbam.tenants x WHERE x.id = p_tenant AND x.status = 'ACTIVE' AND x.keycloak_org_id IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM sbam.users a WHERE a.tenant_id = p_tenant AND a.id::text = op.created_by AND a.keycloak_sub = op.created_by
+              AND a.status = 'ACTIVE' AND a.deleted_at IS NULL AND 'sbam-admin' = ANY(a.portal_roles));
+END $$;
+
+CREATE FUNCTION bam_auth.apply_provisioning_authorize_v1(p_operation uuid, p_owner uuid, p_fence integer)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid; nowts timestamptz := clock_timestamp(); op sbam.identity_provisioning_operations%ROWTYPE;
+BEGIN
+ IF p_operation IS NULL OR p_owner IS NULL OR p_fence IS NULL OR p_fence < 1 THEN {_REFUSE}; END IF;
+ t := bam_auth.caller_tenant_v1();
+ SELECT * INTO op FROM sbam.identity_provisioning_operations o WHERE o.id = p_operation AND o.tenant_id = t AND o.deleted_at IS NULL;
+ IF NOT FOUND OR op.lease_owner IS DISTINCT FROM p_owner OR op.lease_fence <> p_fence
+  OR op.lease_until IS NULL OR op.lease_until <= nowts OR op.source_kind <> 'INVITATION'
+  OR op.state NOT IN ('PENDING','PREPARED','ACTIVE') THEN
+  {_REFUSE};
+ END IF;
+ -- the pre-provider gate: 'REVOKED' means the SERVER sees the source authority gone; any fault is SBAUT
+ RETURN CASE WHEN bam_auth.provisioning_source_ok_v1(op.id, t) THEN 'OK' ELSE 'REVOKED' END;
+END $$;
+
 CREATE FUNCTION bam_auth.apply_provisioning_mirror_v1(
  p_operation uuid, p_action text, p_subject text, p_owner uuid, p_fence integer)
 RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
  t uuid; nowts timestamptz := clock_timestamp(); op sbam.identity_provisioning_operations%ROWTYPE;
- usr sbam.users%ROWTYPE; mail text; sub uuid; authority_ok boolean; src sbam.invitations%ROWTYPE;
+ usr sbam.users%ROWTYPE; mail text; sub uuid; authority_ok boolean;
 BEGIN
  IF p_operation IS NULL OR p_owner IS NULL OR p_fence IS NULL OR p_fence < 1
   OR p_action IS NULL OR p_action NOT IN ('CREATE_INVITED','ACTIVATE','DEACTIVATE_REFUSED')
@@ -61,13 +96,7 @@ BEGIN
  IF op.state = 'PENDING' AND p_action <> 'CREATE_INVITED' THEN {_REFUSE}; END IF;
  IF op.state = 'PREPARED' AND (p_action = 'CREATE_INVITED' OR op.idp_subject IS DISTINCT FROM p_subject) THEN {_REFUSE}; END IF;
  IF op.state NOT IN ('PENDING','PREPARED') THEN {_REFUSE}; END IF;
-
- SELECT * INTO src FROM sbam.invitations i WHERE i.id = op.source_id AND i.tenant_id = t AND i.deleted_at IS NULL;
- authority_ok := FOUND AND src.state = 'ACCEPTED' AND src.accepted_at IS NOT NULL AND src.membership = false
-  AND lower(src.email) = mail AND src.roles = ARRAY['sbam-fde']::varchar[] AND src.created_by = op.created_by
-  AND EXISTS (SELECT 1 FROM sbam.tenants x WHERE x.id = t AND x.status = 'ACTIVE' AND x.keycloak_org_id IS NOT NULL)
-  AND EXISTS (SELECT 1 FROM sbam.users a WHERE a.tenant_id = t AND a.id::text = op.created_by AND a.keycloak_sub = op.created_by
-              AND a.status = 'ACTIVE' AND a.deleted_at IS NULL AND 'sbam-admin' = ANY(a.portal_roles));
+ authority_ok := bam_auth.provisioning_source_ok_v1(op.id, t);
 
  IF p_action = 'DEACTIVATE_REFUSED' THEN
   IF authority_ok THEN {_REFUSE}; END IF;  -- the caller cannot assert a refusal the server does not see
@@ -119,8 +148,9 @@ BEGIN
 END $$;
 """
 
-_OWNERSHIP = tuple(f"ALTER FUNCTION {s} OWNER TO {OWNER}" for s in MIRROR_SIGNATURES) + tuple(
-    f"REVOKE ALL ON FUNCTION {s} FROM PUBLIC" for s in MIRROR_SIGNATURES
+_ALL = (*MIRROR_SIGNATURES, *INTERNAL)
+_OWNERSHIP = tuple(f"ALTER FUNCTION {s} OWNER TO {OWNER}" for s in _ALL) + tuple(
+    f"REVOKE ALL ON FUNCTION {s} FROM PUBLIC" for s in _ALL
 )
 
 OWNER_GRANTS = (
