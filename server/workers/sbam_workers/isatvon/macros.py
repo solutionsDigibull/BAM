@@ -278,19 +278,15 @@ def _store(
                 idempotency_key=f"{inp.run_id}:extract_macro_skills:{order}",
             )
             rows.append(row)
-        workflow = WorkflowRepository(session, ctx).get(src.workflow_id)
-        if workflow is not None and workflow.error_reason is not None:
-            workflow.error_reason = None  # this extraction succeeded
+        WorkflowRepository(session, ctx).set_error_reason(src.workflow_id, None)
         session.commit()
         return [r.id for r in rows]
 
 
 def _failed(deps: SowDeps, inp: WorkflowRef, kind: str, reason: str) -> ApplicationError:
     with deps.sessions() as session:
-        workflow = WorkflowRepository(session, _ctx(inp)).get(inp.workflow_id)
-        if workflow is not None:
-            workflow.error_reason = reason[:300]
-            session.commit()
+        WorkflowRepository(session, _ctx(inp)).set_error_reason(inp.workflow_id, reason)
+        session.commit()
     log.warning(
         "macro extraction failed",
         extra={

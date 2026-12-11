@@ -12,11 +12,14 @@ from typing import Any
 
 import httpx
 from sbam_contracts.preflight import CheckStatus, PreflightCheck
+from starlette.datastructures import State
 
 from sbam_api.core.settings import Settings
+from sbam_api.core.shared_http import shared_client
 
 log = logging.getLogger("sbam_api.preflight")
 PROBE_TIMEOUT_SECONDS = 20.0
+BIFROST_PROBE_CLIENT = "preflight_bifrost_client"
 _REFUSED = frozenset({401, 402, 403})
 
 KEY_FIX = (
@@ -55,12 +58,19 @@ def _classify(check_id: str, name: str, status: int, body: str) -> PreflightChec
 
 
 async def _probe(
-    settings: Settings, check_id: str, name: str, path: str, body: Mapping[str, object]
+    state: State,
+    settings: Settings,
+    check_id: str,
+    name: str,
+    path: str,
+    body: Mapping[str, object],
 ) -> PreflightCheck:
     url = f"{str(settings.bifrost_url).rstrip('/')}{path}"
     try:
-        async with httpx.AsyncClient(timeout=PROBE_TIMEOUT_SECONDS) as client:
-            response = await client.post(url, json=body)
+        client = shared_client(
+            state, BIFROST_PROBE_CLIENT, lambda: httpx.AsyncClient(timeout=PROBE_TIMEOUT_SECONDS)
+        )
+        response = await client.post(url, json=body)
     except httpx.HTTPError as exc:
         log.warning(
             "preflight probe failed", extra={"check": check_id, "exc_type": type(exc).__name__}
@@ -91,7 +101,8 @@ def mock_check(check_id: str, name: str) -> PreflightCheck:
 Probe = Callable[[], Coroutine[Any, Any, PreflightCheck]]
 
 
-def provider_probes(settings: Settings) -> dict[str, Probe]:
+def provider_probes(settings: Settings, state: State | None = None) -> dict[str, Probe]:
+    state = state if state is not None else State()
     if settings.llm_provider == "mock":
         return {
             "embeddings": lambda: _done(mock_check("embeddings", "Embeddings (knowledge search)")),
@@ -99,6 +110,7 @@ def provider_probes(settings: Settings) -> dict[str, Probe]:
         }
     return {
         "embeddings": lambda: _probe(
+            state,
             settings,
             "embeddings",
             "Embeddings (knowledge search)",
@@ -106,6 +118,7 @@ def provider_probes(settings: Settings) -> dict[str, Probe]:
             {"model": "sbam-embed", "input": "ping"},
         ),
         "chat_model": lambda: _probe(
+            state,
             settings,
             "chat_model",
             "Language model (SOW, build)",

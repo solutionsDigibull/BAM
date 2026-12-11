@@ -35,6 +35,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any, Final
 
 from pydantic import ValidationError
@@ -52,6 +53,7 @@ from sbam_api.manifests.repository import SubSkillManifestRepository
 from sbam_api.sandbox.repository import SandboxRunRepository
 from sbam_api.state_machine import SYSTEM_ACTOR_ID, TransitionCommand, apply_transition
 from sbam_api.storage.base import StorageBackend
+from sbam_api.storage.factory import make_backend
 from sbam_api.testgen.repository import CaseRepository, DatasetRepository
 from sbam_api.testruns.repository import TestRunRepository
 from sbam_contracts.build import BuildStageInput
@@ -70,6 +72,7 @@ from sbam_workers.certify import reuse
 from sbam_workers.certify.digests import bare_digest
 from sbam_workers.certify.subskill import approved_manifest
 from sbam_workers.registry import activity_for
+from sbam_workers.settings import WorkerSettings
 from sbam_workers.test.suite import SuiteBuildError, build_suite
 
 log = logging.getLogger("sbam_workers.certify.reuse_step")
@@ -505,14 +508,14 @@ def sql_current_manifest(sessions: sessionmaker[Session]) -> CurrentManifest:
     return current
 
 
+@lru_cache(maxsize=1)
+def _storage() -> StorageBackend:
+    return make_backend(WorkerSettings())  # type: ignore[call-arg]  # values from the env
+
+
 def _stage() -> ReuseCertifications:
-    from sbam_api.storage.factory import make_backend
-
-    from sbam_workers.settings import WorkerSettings
-
-    storage = make_backend(WorkerSettings())  # type: ignore[call-arg]  # values from the env
     sessions = mirror.sessions()
-    return ReuseCertifications(sessions, storage, sql_current_manifest(sessions))
+    return ReuseCertifications(sessions, _storage(), sql_current_manifest(sessions))
 
 
 @activity_for(TaskQueue.CERTIFY)

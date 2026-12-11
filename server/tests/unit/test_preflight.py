@@ -147,7 +147,7 @@ def test_the_answer_is_cached_so_a_polling_page_bills_nothing_more(
     async def ok() -> bool:
         return True
 
-    def probes(_: Settings) -> dict[str, Any]:
+    def probes(_: Settings, __: Any = None) -> dict[str, Any]:
         async def probe() -> PreflightCheck:
             calls["probe"] += 1
             return PreflightCheck(id="chat_model", name="Model", status=CheckStatus.OK)
