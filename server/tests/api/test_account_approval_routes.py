@@ -25,7 +25,7 @@ from sbam_api.identity.approval_keyring import (
 )
 from sbam_api.identity.approval_otp import ApprovalKeyring
 from sbam_api.identity.approval_service import Outcome, Result
-from test_auth import ADMIN_A, TENANT_A
+from test_auth import ADMIN_A, TENANT_A, TENANT_B
 from test_projects import ADMIN
 
 KEYS = ApprovalKeyring({1: b"\x01" * 32}, active=1)
@@ -36,8 +36,10 @@ KEY = "idem-key-0001"
 def w(tmp_path: Path) -> Iterator[InvitationWorld]:
     world = InvitationWorld(tmp_path)
     from sbam_api.identity.approval_models import AccountApproval
+    from sbam_api.identity.provisioning_models import ProvisioningOperation
 
-    AccountApproval.__table__.create(world.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
+    for table in (AccountApproval.__table__, ProvisioningOperation.__table__):
+        table.create(world.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
     world.client.app.state.approval_keyring = KEYS  # type: ignore[attr-defined]
     world.client.app.state.joined_commands = object()  # type: ignore[attr-defined]  # presence only: run_joined is replaced
     yield world
@@ -340,3 +342,54 @@ def test_route08_an_intent_issued_before_a_rotation_still_verifies_for_one_ttl_t
     assert again.key_version == 2  # new intents sign with the new key
     prev.unlink()  # rotation step 2, after one TTL: the old key is retired and its intents conceal
     assert check(load_keyring(tmp_path, 2)) is None
+
+
+def test_route09_another_tenants_admin_with_fresh_assurance_gets_the_one_concealed_404(
+    w: InvitationWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real service behind the route on a real session: tenant A's admin asks, tenant B's admin (acr 2, verified)
+    cannot confirm, learn or charge it; the intent is still PENDING and uncharged for its owner."""
+    from sbam_api.identity.approval_models import AccountApproval
+    from test_projects import ADMIN_B
+
+    def run(runtime: object, user: CurrentUser, fn: Any, **_: Any) -> Any:
+        with w.sessions() as session:
+            value = fn(session)
+            session.commit()
+            return value
+
+    monkeypatch.setattr(approval_router, "run_joined", run)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        approval_router,
+        "code_sender",
+        lambda *a, **k: lambda approval, to, code, expires: sent.append(code.get_secret_value()),
+    )
+    issued = post(w, fresh(w))
+    assert issued.status_code == 201, issued.text
+    approval = issued.json()["approval_id"]
+    other = w.realm.token(
+        ADMIN_B,
+        tenant_id=[str(TENANT_B)],
+        acr="2",
+        auth_time=int(time.time()),
+        email="b@example.test",
+        email_verified=True,
+        sid="sid-b",
+        **ADMIN,
+    )
+    res = post(
+        w, other, {"code": sent[0]}, path=f"/admin/account-approvals/{approval}/confirm", key=None
+    )
+    assert res.status_code == 404 and res.json()["code"] == "NOT_FOUND"
+    with w.sessions() as s:
+        row = s.get(AccountApproval, uuid.UUID(approval))
+        assert row is not None and (row.state, row.attempts) == ("PENDING", 0)
+    ok = post(
+        w,
+        fresh(w),
+        {"code": sent[0]},
+        path=f"/admin/account-approvals/{approval}/confirm",
+        key=None,
+    )
+    assert ok.status_code == 200 and ok.json()["state"] == "CONSUMED"  # the owner is unaffected

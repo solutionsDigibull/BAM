@@ -59,6 +59,16 @@ UNSCOPED: dict[tuple[str, str], str] = {
     # A notification belongs to its recipient (filtered by user id), not to a tenant id in the
     # path; the matrix holds it to 404 for everyone else.
     ("POST", f"{API}/notifications/{{notification_id}}/read"): "user-scoped",
+    # An approval intent belongs to the actor, session and mailbox that asked (ADR 0050). The lookup
+    # is keyed by (tenant, actor, session, id) under a row lock, so another tenant's admin, another
+    # session of the same admin and an unknown id are one concealed 404 that charges nothing. The
+    # route demands fresh acr-2 assurance BEFORE the lookup (RFC 9470 step-up 401), so the
+    # cross-tenant 404 is proven with acr-2 tokens in tests/api/test_account_approval_routes.py
+    # (route09), not with the matrix's acr-less cross-tenant token.
+    (
+        "POST",
+        f"{API}/admin/account-approvals/{{approval_id}}/confirm",
+    ): "actor/session-bound intent; step-up precedes the concealed 404",
     # Published JSON Schemas: static platform data, the same for every tenant.
     ("GET", f"{API}/schemas/isatvon/{{version}}"): "static platform schema",
     ("GET", f"{API}/schemas/manifest/{{name}}"): "static platform schema",
