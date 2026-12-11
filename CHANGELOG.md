@@ -64,6 +64,12 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
   swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
   in flight at process exit; it now gathers them first.
+- Deduplicated the run-mirror-then-notify sequence repeated at the end of 4 standalone workflows
+  (`build/change_note_workflow.py`, `commit/workflow.py`, `ingest/masters_scan_workflow.py`,
+  `knowledge/rebuild.py`): each ran near-identical inline code to mirror its run state into the
+  run-status table and dispatch the completion notification. Extracted into `run_status.py`; all 4
+  workflows call it instead of repeating it. No behavior change; full `tests/unit tests/contract
+  tests/temporal` suite passes (10247 passed), including Temporal replay for all 4 workflows.
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
