@@ -78,6 +78,13 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
   swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
   in flight at process exit; it now gathers them first.
+- `isatvon/macros.py`'s `_failed` and its success path loaded the `Workflow` row, mutated
+  `error_reason` on it, and committed — an ORM update tied to the row's optimistic-lock version.
+  `isatvon/sub_skills.py`'s own `_failed` already avoids this (its docstring: "Macro Skills fail in
+  parallel and must not trip over the Workflow's row version") by calling
+  `WorkflowRepository.set_error_reason`, a plain `UPDATE` with no row-version check. `macros.py` now
+  does the same. No behavior change in the single-writer case; existing tests already assert both
+  the clear-on-success and set-on-failure paths (25 tests pass).
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
