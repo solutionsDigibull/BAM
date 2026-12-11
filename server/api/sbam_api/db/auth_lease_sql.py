@@ -3,7 +3,7 @@
 
 `bam_auth.apply_lease_mutation_v1` is the ONLY way the joined customer command changes a session lease and
 appends its immutable operation journal row. SECURITY DEFINER, owner `bam_auth_owner`, fixed search_path,
-PUBLIC revoked, EXECUTE to the COMMAND runtime group only. It re-derives the tenant from the caller's own
+PUBLIC revoked, EXECUTE to the joined-command runtime groups only (bam_rt_command and bam_rt_private; provisioning.py). It re-derives the tenant from the caller's own
 fixed LOGIN, locks admission (SHARE) then lease (UPDATE) in the approved order, and refuses (SBAUT) unless:
 the lease is exactly the one the caller loaded (id, admission, actor, client, generations, deployment,
 recovery generation, row_version, not deleted); the version advances by exactly one; activity and
@@ -68,7 +68,7 @@ BEGIN
   ||':'||p_fingerprint,'UTF8')),'hex');
  UPDATE sbam.customer_session_leases SET last_interactive_at=p_last_interactive, observed_at=p_observed,
   idle_seconds=p_idle, absolute_seconds=p_absolute, token_seconds=p_token, step_up_seconds=p_step_up,
-  revoked=p_revoked, terminal_reason=p_terminal, row_version=p_new_version, updated_at=p_observed
+  revoked=p_revoked, terminal_reason=p_terminal, row_version=p_new_version, updated_at=clock_timestamp()
   WHERE tenant_id=t AND id=p_lease;
  INSERT INTO sbam.customer_session_operations(id,tenant_id,actor_id,operation_id,fingerprint,context_key,
   result_outcome,result_reason,result_revision,result_expires_at,result_idle_seconds,
@@ -85,3 +85,39 @@ REVOKE ALL ON FUNCTION bam_auth.apply_lease_mutation_v1(uuid,uuid,uuid,integer,t
 
 def lease_ddl() -> tuple[str, ...]:
     return (LEASE_SQL,)
+
+
+# Delivery model: the routine is created ONCE per database by `install_joined_command_interface`
+# (never silently replaced). A reviewed BODY change reaches an existing database only through the explicit
+# maintenance step `provisioning.upgrade_lease_routine` (CREATE OR REPLACE keeps owner, ACL and grants), and
+# `lease_body_current` lets a startup/maintenance probe prove the running body IS the reviewed source.
+LEASE_REPLACE_SQL = LEASE_SQL.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", 1)
+
+
+def lease_reviewed_body() -> str:
+    start = LEASE_SQL.index("AS $$") + len("AS $$")
+    return LEASE_SQL[start : LEASE_SQL.rindex("$$;")]
+
+
+def lease_body_current(connection: object) -> bool:
+    """True only when the installed routine's body is byte-identical to the reviewed source."""
+    row = connection.exec_driver_sql(  # type: ignore[attr-defined]
+        "SELECT prosrc FROM pg_proc WHERE oid = to_regprocedure(%s)", (LEASE_SIGNATURE,)
+    ).first()
+    return row is not None and row[0] == lease_reviewed_body()
+
+
+def lease_body_matches(session: object) -> bool:
+    """Boundary form of `lease_body_current` for a (non-owner) runtime session: pg_proc is world-readable;
+    only a sha256 digest compare of the body (the text between the $$ delimiters) runs, so nothing but a boolean leaves the database.
+    """
+    row = session.execute(  # type: ignore[attr-defined]
+        __import__("sqlalchemy").text(
+            "SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') = :digest FROM pg_proc WHERE oid = to_regprocedure(:sig)"
+        ),
+        {
+            "digest": __import__("hashlib").sha256(lease_reviewed_body().encode()).hexdigest(),
+            "sig": LEASE_SIGNATURE,
+        },
+    ).first()
+    return bool(row is not None and row[0] is True)
