@@ -78,6 +78,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
   swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
   in flight at process exit; it now gathers them first.
+- `certify/workflow.py` and `certify/reuse_step.py` built a new storage backend (an S3-mode boto3
+  client, per call) on every `certify_macros`/`validate_workflow`/`certify_workflow`/
+  `reuse_certifications` activity invocation. Both now cache it with `@lru_cache(maxsize=1)`, the
+  same established pattern `ingest/parsing.py`'s `_deps()` and `repo_fetch/activity.py`'s `_storage()`
+  already use. No behavior change; 114 relevant tests pass.
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
