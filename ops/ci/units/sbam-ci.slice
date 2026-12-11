@@ -1,0 +1,15 @@
+[Unit]
+Description=Shared CI job VMs (resource ceiling for everything CI runs)
+Documentation=file://@INSTALL_ROOT@/current/docs/ci-runbook.md
+
+[Slice]
+# Low priority by design: under contention BAM, CubeSandbox and the DigiShell VMs (weight 100) win. Ceilings are hard.
+CPUWeight=@CI_SLICE_CPU_WEIGHT@
+IOWeight=@CI_SLICE_IO_WEIGHT@
+MemoryMax=@CI_SLICE_MEM_MAX_MB@M
+# Backstop below the hard limit: when admission is bypassed or wrong, the kernel throttles and reclaims here instead of OOM-killing at MemoryMax (measured
+# 2026-12-04: two VMs touching 9.2 GiB were both OOM-killed without it, both completed, slower, with MemoryHigh=7G; docs/ci-profiling-findings.md).
+MemoryHigh=@CI_SLICE_MEM_HIGH_MB@M
+MemorySwapMax=0
+TasksMax=4096
+@CI_SLICE_IO_LINE@

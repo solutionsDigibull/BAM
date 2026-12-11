@@ -1,0 +1,13 @@
+[Unit]
+Description=Host-side egress filter for CI job VMs (nft table sbam_ci)
+Before=sbam-ci-controller.service
+After=network-pre.target nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f @INSTALL_ROOT@/current/ci-egress.rendered.nft
+ExecStop=-/usr/sbin/nft delete table inet sbam_ci
+
+[Install]
+WantedBy=multi-user.target

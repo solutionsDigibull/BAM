@@ -1,0 +1,29 @@
+# Egress filter for the CI job VMs, enforced on the HOST (a job runs as root inside its VM and could undo any in-guest rule).
+# QEMU's user-mode networking makes every guest connection a socket of the qemu process, which runs as @CI_VM_USER@, so the match is
+# `meta skuid`. Own table: it never touches the existing ruleset. Rendered by install.sh (@CI_VM_USER@, @CI_DNS_ALLOW@).
+# Allowed: DNS to the host's resolver(s) and TCP 80/443 to PUBLIC addresses. Dropped: every private, loopback, tailnet, link-local and
+# docker/VM address (so the host, its services, other VMs, the tailnet and the metadata ranges are unreachable), and every other port.
+table inet sbam_ci {
+  set private4 {
+    type ipv4_addr; flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 }
+  }
+  set private6 {
+    type ipv6_addr; flags interval
+    elements = { ::/128, ::1/128, fc00::/7, fe80::/10, ff00::/8 }
+  }
+  set dns4 { type ipv4_addr; elements = { @CI_DNS_ALLOW4@ } }
+  chain vm_out {
+    ct state established,related accept
+    ip daddr @dns4 udp dport 53 accept
+    ip daddr @dns4 tcp dport 53 accept
+    ip daddr @private4 counter drop
+    ip6 daddr @private6 counter drop
+    tcp dport { 80, 443 } accept
+    counter drop
+  }
+  chain egress {
+    type filter hook output priority filter - 1; policy accept;
+    meta skuid "@CI_VM_USER@" jump vm_out
+  }
+}
