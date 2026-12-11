@@ -1,0 +1,147 @@
+# ruff: noqa: E501, S608
+"""Reviewed routine through which the provisioning executor (a tenant JOB principal) changes the `users` mirror.
+
+CANDIDATE for independent security review; not installed by any runtime path, no worker calls it yet.
+
+Creating or activating a membership is a PRIVILEGE-GRANTING write, so the JOB principal gets NO direct DML on
+`users`. It gets EXECUTE on ONE routine that derives everything it writes from durable server state, never from
+its arguments: the tenant is the caller's own fixed LOGIN binding (`bam_auth.caller_tenant_v1`), the email and
+roles come from the OPERATION's snapshot, and the operation must be exactly the one the caller currently holds:
+lease owner AND fence AND an unexpired lease measured on the DATABASE clock. A stale worker, a different tenant's
+operation or a replayed fence is refused with SBAUT and changes nothing.
+
+`bam_auth.apply_provisioning_mirror_v1(p_operation uuid, p_action text, p_subject text, p_owner uuid, p_fence int)`
+returns the resulting membership status, or 'REPLAY' when the exact result already exists:
+  CREATE_INVITED      operation PENDING: insert the INVITED row (id = subject) for the snapshot email with exactly
+                      the snapshot roles. An identical row is a REPLAY; ANY other row for that id / email / sub in
+                      the tenant is refused (no takeover of an unrelated account).
+  ACTIVATE            operation PREPARED, subject = the operation's retained subject: the owned INVITED/ACTIVE row
+                      becomes ACTIVE.
+  DEACTIVATE_REFUSED  operation PREPARED and the source authority is NO LONGER current (checked here, not claimed by
+                      the caller): the owned row becomes DEACTIVATED, queued for the IdP-sync relay, audited.
+Only the INVITATION source and exactly the role set ['sbam-fde'] are accepted: an APPROVAL source (sbam-admin)
+needs its own reviewed extension. The source authority re-checked on every call: tenant ACTIVE with an
+organization, invitation ACCEPTED for exactly this email/roles/creator, creator an ACTIVE `sbam-admin` of the
+tenant whose subject is the operation's `created_by`.
+
+Lock order: operation row, then users row. Admin role paths lock tenant then users; nothing takes users then
+operation, so no cycle. One audit row per effect, in the same transaction, never carrying credentials.
+"""
+
+from sbam_api.db.auth_job_sql import OWNER
+
+MIRROR_SIGNATURE = "bam_auth.apply_provisioning_mirror_v1(uuid,text,text,uuid,integer)"
+MIRROR_SIGNATURES = (MIRROR_SIGNATURE,)
+
+_REFUSE = "RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT'"
+
+ROUTINES_SQL = rf"""
+CREATE FUNCTION bam_auth.apply_provisioning_mirror_v1(
+ p_operation uuid, p_action text, p_subject text, p_owner uuid, p_fence integer)
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE
+ t uuid; nowts timestamptz := clock_timestamp(); op sbam.identity_provisioning_operations%ROWTYPE;
+ usr sbam.users%ROWTYPE; mail text; sub uuid; authority_ok boolean; src sbam.invitations%ROWTYPE;
+BEGIN
+ IF p_operation IS NULL OR p_owner IS NULL OR p_fence IS NULL OR p_fence < 1
+  OR p_action IS NULL OR p_action NOT IN ('CREATE_INVITED','ACTIVATE','DEACTIVATE_REFUSED')
+  OR p_subject IS NULL OR p_subject !~ '^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$' THEN
+  {_REFUSE};
+ END IF;
+ sub := p_subject::uuid;
+ t := bam_auth.caller_tenant_v1();
+ SELECT * INTO op FROM sbam.identity_provisioning_operations o
+  WHERE o.id = p_operation AND o.tenant_id = t AND o.deleted_at IS NULL FOR UPDATE;
+ IF NOT FOUND OR op.lease_owner IS DISTINCT FROM p_owner OR op.lease_fence <> p_fence
+  OR op.lease_until IS NULL OR op.lease_until <= nowts OR op.source_kind <> 'INVITATION' THEN
+  {_REFUSE};
+ END IF;
+ mail := lower((op.request_snapshot::jsonb)->>'email');
+ IF mail IS NULL OR (op.request_snapshot::jsonb)->'roles' IS DISTINCT FROM '["sbam-fde"]'::jsonb THEN {_REFUSE}; END IF;
+ IF op.state = 'PENDING' AND p_action <> 'CREATE_INVITED' THEN {_REFUSE}; END IF;
+ IF op.state = 'PREPARED' AND (p_action = 'CREATE_INVITED' OR op.idp_subject IS DISTINCT FROM p_subject) THEN {_REFUSE}; END IF;
+ IF op.state NOT IN ('PENDING','PREPARED') THEN {_REFUSE}; END IF;
+
+ SELECT * INTO src FROM sbam.invitations i WHERE i.id = op.source_id AND i.tenant_id = t AND i.deleted_at IS NULL;
+ authority_ok := FOUND AND src.state = 'ACCEPTED' AND src.accepted_at IS NOT NULL AND src.membership = false
+  AND lower(src.email) = mail AND src.roles = ARRAY['sbam-fde']::varchar[] AND src.created_by = op.created_by
+  AND EXISTS (SELECT 1 FROM sbam.tenants x WHERE x.id = t AND x.status = 'ACTIVE' AND x.keycloak_org_id IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM sbam.users a WHERE a.tenant_id = t AND a.id::text = op.created_by AND a.keycloak_sub = op.created_by
+              AND a.status = 'ACTIVE' AND a.deleted_at IS NULL AND 'sbam-admin' = ANY(a.portal_roles));
+
+ IF p_action = 'DEACTIVATE_REFUSED' THEN
+  IF authority_ok THEN {_REFUSE}; END IF;  -- the caller cannot assert a refusal the server does not see
+ ELSIF NOT authority_ok THEN
+  {_REFUSE};
+ END IF;
+
+ SELECT * INTO usr FROM sbam.users u WHERE u.tenant_id = t AND (u.id = sub OR u.keycloak_sub = p_subject OR lower(u.email) = mail) FOR UPDATE;
+ IF FOUND AND (usr.id <> sub OR usr.keycloak_sub <> p_subject OR lower(usr.email) <> mail OR usr.created_by IS DISTINCT FROM op.created_by
+   OR usr.portal_roles <> ARRAY['sbam-fde']::varchar[] OR usr.deleted_at IS NOT NULL) THEN
+  {_REFUSE};  -- an unrelated account is never adopted, activated or deactivated
+ END IF;
+ IF EXISTS (SELECT 1 FROM sbam.users u WHERE u.tenant_id = t AND u.id <> COALESCE(usr.id, sub)
+            AND (u.keycloak_sub = p_subject OR lower(u.email) = mail)) THEN {_REFUSE}; END IF;
+
+ IF p_action = 'CREATE_INVITED' THEN
+  IF FOUND THEN
+   IF usr.status NOT IN ('INVITED','ACTIVE') THEN {_REFUSE}; END IF;
+   RETURN 'REPLAY';
+  END IF;
+  INSERT INTO sbam.users(id,tenant_id,keycloak_sub,email,portal_roles,status,created_by,created_at,updated_at,row_version)
+   VALUES(sub,t,p_subject,mail,ARRAY['sbam-fde']::varchar[],'INVITED',op.created_by,nowts,nowts,1);
+  INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,correlation_id,at)
+   VALUES(gen_random_uuid(),t,'system','PROVISIONING_MIRROR_CREATED','user',sub::text,
+    jsonb_build_object('operation_id',op.id,'roles',jsonb_build_array('sbam-fde')),'provisioning:'||op.id::text,nowts);
+  RETURN 'INVITED';
+ END IF;
+
+ IF NOT FOUND THEN {_REFUSE}; END IF;
+ IF p_action = 'ACTIVATE' THEN
+  IF usr.status = 'ACTIVE' THEN RETURN 'REPLAY'; END IF;
+  IF usr.status <> 'INVITED' OR usr.idp_sync_pending_at IS NOT NULL THEN {_REFUSE}; END IF;
+  UPDATE sbam.users SET status='ACTIVE', updated_at=nowts, row_version=row_version+1 WHERE id = usr.id;
+  INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,correlation_id,at)
+   VALUES(gen_random_uuid(),t,'system','PROVISIONING_MIRROR_ACTIVATED','user',usr.id::text,
+    jsonb_build_object('operation_id',op.id),'provisioning:'||op.id::text,nowts);
+  RETURN 'ACTIVE';
+ END IF;
+
+ IF usr.status = 'DEACTIVATED' THEN RETURN 'REPLAY'; END IF;
+ UPDATE sbam.users SET status='DEACTIVATED', updated_at=nowts, row_version=row_version+1,
+   idp_synced_roles = CASE WHEN idp_sync_pending_at IS NULL THEN portal_roles ELSE idp_synced_roles END,
+   idp_sync_pending_at = COALESCE(idp_sync_pending_at, nowts)
+  WHERE id = usr.id;
+ INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,before,after,correlation_id,at)
+  VALUES(gen_random_uuid(),t,'system','USER_DEACTIVATED','user',usr.id::text,jsonb_build_object('status',usr.status),
+   jsonb_build_object('status','DEACTIVATED','reason','PROVISIONING_REFUSED'),'provisioning:'||op.id::text,nowts);
+ RETURN 'DEACTIVATED';
+END $$;
+"""
+
+_OWNERSHIP = tuple(f"ALTER FUNCTION {s} OWNER TO {OWNER}" for s in MIRROR_SIGNATURES) + tuple(
+    f"REVOKE ALL ON FUNCTION {s} FROM PUBLIC" for s in MIRROR_SIGNATURES
+)
+
+OWNER_GRANTS = (
+    # Whole-row reads (the routine selects rowtypes); a row lock needs a column UPDATE privilege that is never used.
+    f"GRANT SELECT, UPDATE (updated_at) ON sbam.identity_provisioning_operations TO {OWNER}",
+    f"GRANT SELECT ON sbam.invitations TO {OWNER}",
+    f"GRANT SELECT (id,status,keycloak_org_id) ON sbam.tenants TO {OWNER}",
+    f"GRANT SELECT, INSERT (id,tenant_id,keycloak_sub,email,portal_roles,status,created_by,created_at,updated_at,row_version), "
+    f"UPDATE (status,idp_sync_pending_at,idp_synced_roles,updated_at,row_version) ON sbam.users TO {OWNER}",
+    f"GRANT INSERT ON sbam.audit_log TO {OWNER}",
+)
+
+
+def provisioning_ddl() -> tuple[str, ...]:
+    """Maintenance recipe on top of an installed central authority (`caller_tenant_v1` exists). No caller grant here."""
+    return (*OWNER_GRANTS, ROUTINES_SQL, *_OWNERSHIP)
+
+
+def provisioning_grants(group: str) -> tuple[str, ...]:
+    """EXECUTE for ONE runtime group (the JOB group). Never COMMAND, PRIVATE or READ."""
+    return (
+        f"GRANT USAGE ON SCHEMA bam_auth TO {group}",
+        *(f"GRANT EXECUTE ON FUNCTION {s} TO {group}" for s in MIRROR_SIGNATURES),
+    )
