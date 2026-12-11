@@ -2964,8 +2964,8 @@
    ],
    "layer": "api",
    "line": 156,
-   "note": "",
-   "status": "unmigrated"
+   "note": "commit request via workflow_commit/joined.py::request_commit_via_runtime (FDE): approval audit (WORKFLOW_COMMIT_REQUESTED, who+manifest hash+key) committed FIRST; WorkflowCommit started outside the lock (USE_EXISTING); no compensation (a durable decision, idempotent steps): a lost start is finished by the same key; tests/api/test_workflow_commit_joined_postgres.py wc01-wc04. The checks read storage inside the command (bundle digest) - unchanged from legacy",
+   "status": "joined"
   },
   "server/api/sbam_api/workflow_registry/service.py::register": {
    "category": "customer_command",
