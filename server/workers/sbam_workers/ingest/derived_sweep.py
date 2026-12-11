@@ -43,18 +43,8 @@ SWEEP_SCHEDULE_ID = "sweep-derived-files"
 SWEEP_HOUR_UTC = 4
 log = logging.getLogger("sbam_workers.derived_sweep")
 
-_storage: ListableStorage | None = None
-
-
-def configure(storage: ListableStorage | None) -> None:
-    """Use this storage (tests). Otherwise the one the worker settings name."""
-    global _storage
-    _storage = storage
-
 
 def _backend() -> ListableStorage:
-    if _storage is not None:
-        return _storage
     try:
         backend = make_backend(WorkerSettings())  # type: ignore[call-arg]
     except ValueError as exc:  # no STORAGE_ROOT / S3_BUCKET: retrying cannot fix it

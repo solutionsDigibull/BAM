@@ -10,7 +10,24 @@ Notable repo-level changes that are not tied to a release. Newest first.
   scripts, restic backups and node_exporter metrics. ADRs for this work are 0055 (shared host), 0056 (testing-server
   evaluation) and 0057 (portability); 0052-0054 belong to other decisions. The host script is allowlisted at the
   `scripts/` root as the operator entry point.
+### Engineering metadata
+- Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
+  `verify-removable`: `inspect PATH` (one artifact's full row, whether it exists, its validator's
+  current result — one command instead of re-deriving this by hand each session), `search TERM` (rows
+  whose path/kind/owner/update_when/validate mention TERM), `update PATH --field F --value V` (changes
+  one field, refusing a value `check` would then reject and refusing to weaken a core artifact), and
+  `regenerate` (re-sorts/re-formats the manifest, changing no value; idempotent). `docs/engineering/
+  README.md` documents them. No schema or behavior change to `check`/`strip`/`verify-removable`.
 ### Workers
+- Dead-code cleanup in `server/workers/sbam_workers/`: no behavior change. Removed `BundleInvalid`
+  (`knowledge/okf.py`), an exception class never raised or caught anywhere; `configure()`/`_storage`
+  in `ingest/derived_sweep.py`, a test-injection seam the one test exercising that module never calls
+  (it overrides the Temporal activity directly instead); and an unused `log = logging.getLogger(...)`
+  module logger (with its now-unused `import logging`) in `ingest/ocr.py`, `ingest/masters_scan.py`,
+  `ingest/master_documents.py` and `ingest/attachments.py`; and four unreferenced build-pipeline
+  helpers superseded by other code or never wired up: `codegen/allowlist.py`'s `codes()`, `codegen/
+  params.py`'s `_SCALARS`, `gates/static_tools.py`'s `CONFIGS`, and `gates/ast_rules.py`'s `CODES`
+  (the live registry is `gates/ast_checks.py`'s own `CODES`).
 - `commit_register` reuses one Bifrost registry `httpx.Client` per worker process (`shared_registry`) instead of building one per
   register that was never closed. A missing `BIFROST_SETUP_TOKEN` still raises the retryable `RegistryUnavailable` and caches nothing.
 - Event-loop and shutdown hygiene in worker activities: `ast_gate.run` and `start_waiting_ingestions` ran a blocking SQLAlchemy
