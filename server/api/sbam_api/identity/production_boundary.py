@@ -35,6 +35,10 @@ from sbam_api.identity.session_transactions import CustomerContext, RecoveryPerm
 from sbam_api.tenancy.credential_receipt import current_receipt
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 
+_LEGACY_ROLE = (
+    "sbam_app"  # 0068 runtime role; activation (`revoke_legacy_runtime`) strips its table access
+)
+
 _REFUSED = "customer execution boundary unavailable"
 _NO_WRITE = (
     "customer_session_leases",
@@ -42,6 +46,8 @@ _NO_WRITE = (
     "tenant_principal_bindings",
     "customer_security_epochs",
     "customer_session_admissions",
+    "job_run_grants",  # 0106 job authority: routine-only, like the five above
+    "job_operations",
 )
 _ROUTINES = (
     "bam_auth.admission_capture_v1(text,text,text,uuid)",
@@ -79,15 +85,32 @@ class DatabaseExecutionBoundary:
             row = probe_command_boundary(session, _NO_WRITE, _ROUTINES)
         except Exception:
             raise CustomerAdapterUnavailableError(_REFUSED) from None
-        privileged, owns, table_dml, col_update, routines_ok, found = row
+        privileged, owns, table_dml, col_update, col_insert, routines_ok, found = row
         if (
             privileged is not False
             or owns is not False
             or table_dml is not False
             or col_update is not False
+            or col_insert is not False
             or routines_ok is not True
             or found != len(_NO_WRITE)
         ):
+            raise CustomerAdapterUnavailableError(_REFUSED)
+        try:  # R-F1-004: the legacy shared role must NOT be able to write the authority tables directly
+            from sbam_api.db.boundary_probe import legacy_runtime_can_write
+
+            legacy_open = legacy_runtime_can_write(session, _LEGACY_ROLE, _NO_WRITE)
+        except Exception:
+            raise CustomerAdapterUnavailableError(_REFUSED) from None
+        if legacy_open:
+            raise CustomerAdapterUnavailableError(_REFUSED)
+        try:  # the running lease routine IS the reviewed source (R-F1-003); once per root, fail closed
+            from sbam_api.db.auth_lease_sql import lease_body_matches
+
+            matches = lease_body_matches(session)
+        except Exception:
+            raise CustomerAdapterUnavailableError(_REFUSED) from None
+        if not matches:
             raise CustomerAdapterUnavailableError(_REFUSED)
         _checked[root] = True
 
@@ -102,14 +125,22 @@ class FileLeaseRecoveryFence:
 
     def __call__(self, context: CustomerContext, clock: Any) -> RecoveryPermit:
         try:
-            info = os.stat(self._path, follow_symlinks=False)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-                or info.st_uid != os.geteuid()
-            ):
-                raise ValueError("lease file permissions")
-            data = json.loads(self._path.read_text(encoding="utf-8"))
+            fd = os.open(
+                self._path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )  # one open: no stat/read TOCTOU
+            try:
+                info = os.fstat(fd)
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+                    or info.st_uid != os.geteuid()
+                    or info.st_size > 4096
+                ):
+                    raise ValueError("lease file permissions")
+                with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
+                    data = json.loads(handle.read())
+            finally:
+                os.close(fd)
             valid_until = datetime.fromisoformat(data["valid_until"])
             deployment, generation = data["deployment_id"], data["generation"]
             if valid_until.utcoffset() is None or type(generation) is not int:
