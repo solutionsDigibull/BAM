@@ -343,10 +343,12 @@ def test_c3s03_a_hash_mismatch_commits_its_alert_and_writes_no_artifact(
     assert (
         _count(
             world,
-            "SELECT count(*) FROM sbam.audit_log WHERE action='EXPORT_HASH_MISMATCH' OR action='EXPORT_FAILED'",
+            "SELECT count(*) FROM sbam.audit_log WHERE action='EXPORT_HASH_MISMATCH' AND entity_id=%s AND idempotency_key=%s",
+            str(workflow),
+            f"EXPORT_HASH_MISMATCH:{run}",
         )
-        >= 1
-    )  # the alert committed
+        == 1
+    )  # THIS run's alert committed (scoped to this workflow and run)
     assert (
         _count(
             world,
