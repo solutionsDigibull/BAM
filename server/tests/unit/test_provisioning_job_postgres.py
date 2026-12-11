@@ -190,3 +190,39 @@ def test_jx05_a_failed_provider_call_retries_the_same_operation_with_no_second_m
         rig.provider.calls == ["PENDING", "PENDING", "PREPARED", "ACTIVE"]
         and rig.member()[0] == "ACTIVE"
     )
+
+
+def test_jx06_the_job_reaches_only_its_own_tenants_operations(rig: Rig) -> None:
+    from test_central_authority_postgres import B
+
+    foreign = uuid.uuid4()
+    with rig.w.root() as c:  # another tenant's operation, written by the owner
+        c.execute(
+            "INSERT INTO sbam.identity_provisioning_operations(id,tenant_id,source_kind,source_id,request_snapshot,ownership_marker,state,checkpoint,attempts,lease_fence,created_by,row_version) "
+            "VALUES(%s,%s,'INVITATION',%s,'{\"email\":\"x@example.test\",\"roles\":[\"sbam-fde\"]}'::json,%s,'PENDING','PENDING',0,0,'someone',1)",
+            (foreign, B, uuid.uuid4(), uuid.uuid4()),
+        )
+    with rig.engine.begin() as conn:
+        assert (
+            conn.exec_driver_sql(
+                "SELECT count(*) FROM sbam.identity_provisioning_operations WHERE id=%s", (foreign,)
+            ).scalar()
+            == 0
+        )  # invisible
+        assert (
+            conn.exec_driver_sql(
+                "UPDATE sbam.identity_provisioning_operations SET state='FAILED' WHERE id=%s",
+                (foreign,),
+            ).rowcount
+            == 0
+        )
+    with pytest.raises(Exception, match=r"row-level security|violates"):
+        with rig.engine.begin() as conn:  # and it cannot plant one in another tenant
+            conn.exec_driver_sql(
+                "INSERT INTO sbam.identity_provisioning_operations(id,tenant_id,source_kind,source_id,request_snapshot,ownership_marker,state,checkpoint,attempts,lease_fence,created_by,row_version) "
+                "VALUES(%s,%s,'INVITATION',%s,'{\"email\":\"y@example.test\",\"roles\":[\"sbam-fde\"]}'::json,%s,'PENDING','PENDING',0,0,'someone',1)",
+                (uuid.uuid4(), B, uuid.uuid4(), uuid.uuid4()),
+            )
+    assert rig.row(
+        "SELECT state FROM sbam.identity_provisioning_operations WHERE id=%s", foreign
+    ) == ("PENDING",)
