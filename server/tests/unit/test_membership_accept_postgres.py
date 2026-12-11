@@ -311,3 +311,94 @@ def test_mem07_only_the_account_login_can_execute_and_the_authorize_check_is_int
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("SELECT * FROM sbam.users")
     assert _state(member, inv)[0][0] == "PENDING"
+
+
+def test_mem08_the_email_must_be_the_verified_session_email_not_the_token_holders_choice(
+    member: World,
+) -> None:
+    """A token holder whose VERIFIED email differs from the invited address gets no membership, whatever they claim
+    elsewhere: the routine binds the invitation to the email argument, so the wiring must pass only the verified one.
+    """
+    _session(member, "m-sid")
+    inv = _invite(member, email="invited@sbam.test")
+    before = _state(member, inv)
+    assert _accept(member, inv, email="attacker-verified@sbam.test") == []
+    assert _state(member, inv) == before
+    assert len(_accept(member, inv, email="invited@sbam.test")) == 1
+
+
+def test_mem09_two_tokens_for_one_subject_and_tenant_race_to_exactly_one_membership(
+    member: World,
+) -> None:
+    _session(member, "m-sid")
+    first = _invite(member)
+    with (
+        member.root() as c
+    ):  # a second live membership invitation in the SAME tenant (another address; one pending per address)
+        token2, iid2 = "tok-" + uuid.uuid4().hex, uuid.uuid4()
+        c.execute(
+            "INSERT INTO sbam.invitations(id,tenant_id,email,roles,membership,state,token_hash,expires_at,row_version,resend_count) "
+            "VALUES(%s,%s,%s,%s,true,'PENDING',%s,now()+interval '7 days',1,0)",
+            (iid2, first["tid"], "second@sbam.test", ["sbam-fde"], _hash(token2)),
+        )
+        assert c.execute(
+            "SELECT count(*) FROM pg_indexes WHERE schemaname='sbam' AND tablename='users' AND indexdef ILIKE '%UNIQUE%(tenant_id, keycloak_sub)%'"
+        ).fetchone() == (1,)
+    barrier = threading.Barrier(2)
+    outcomes: list[str] = []
+
+    def worker(token: str, email: str) -> None:
+        try:
+            with as_login(member, WS) as c:
+                barrier.wait(timeout=10)
+                rows = c.execute(
+                    ACCEPT, (ISSUER, SUB_B, "m-sid", _hash(token), first["email"], None)
+                ).fetchall()
+                outcomes.append("won" if rows else "none")
+        except psycopg.errors.UniqueViolation:
+            outcomes.append("conflict")  # the loser rolls back whole: its token is not consumed
+
+    threads = [
+        threading.Thread(target=worker, args=(t, e))
+        for t, e in ((first["token"], first["email"]), (token2, "second@sbam.test"))
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert outcomes.count("won") == 1 and sorted(outcomes) in (
+        ["conflict", "won"],
+        ["none", "won"],
+    ), outcomes
+    with member.root() as c:
+        assert c.execute(
+            "SELECT count(*) FROM sbam.users WHERE tenant_id=%s AND keycloak_sub=%s",
+            (first["tid"], SUB_B),
+        ).fetchone() == (1,)
+        assert c.execute(
+            "SELECT count(*) FROM sbam.invitations WHERE tenant_id=%s AND state='ACCEPTED'",
+            (first["tid"],),
+        ).fetchone() == (1,)
+
+
+def test_mem10_client_refuses_unverified_or_missing_email_before_any_database_call() -> None:
+    from sbam_api.db.platform_access import accept_membership
+
+    class Boom:
+        def _call(self, *a: Any, **k: Any) -> Any:
+            raise AssertionError("must not reach the database")
+
+    for email, verified in ((None, True), ("", True), ("a@sbam.test", False)):
+        assert (
+            accept_membership(
+                Boom(),  # type: ignore[arg-type]
+                issuer=ISSUER,
+                subject=SUB_B,
+                sid="s",
+                token_hash="a" * 64,
+                verified_email=email,
+                email_verified=verified,
+                display_name=None,
+            )
+            is None
+        )

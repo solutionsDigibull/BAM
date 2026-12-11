@@ -74,7 +74,8 @@ class _PlatformClient:
 class PlatformOperator(_PlatformClient):
     """The operator-authority LOGIN (ADR 0049): EXECUTE on the `bam_platform.operator_*` routines only, no
     table access, not a tenant principal. The session gate admits/revokes a NULL-tenant super-admin
-    session through it, never through a tenant-routed login (routing.py refuses a tenant-less request)."""
+    session through it, never through a tenant-routed login (routing.py refuses a tenant-less request).
+    """
 
     def sessions(self) -> sessionmaker[Session]:
         return sessionmaker(bind=self._engine, expire_on_commit=False)
@@ -193,3 +194,45 @@ class PlatformJobs(_PlatformClient):
             )
             written += [row[0] for row in result]
         return written
+
+
+def accept_membership(
+    client: "PlatformAccounts",
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    token_hash: str,
+    verified_email: str | None,
+    email_verified: bool,
+    display_name: str | None,
+) -> dict[str, Any] | None:
+    """Accept a membership invitation as the signed-in account (`bam_platform.accept_membership_v1`).
+
+    The address bound to the invitation is the account's VERIFIED email only: an unverified or missing
+    email is refused here, before any database call, and the argument has no request-body source. The
+    routine itself re-checks the account session. None for every refusal (the API answers one 404).
+    """
+    if not email_verified or not verified_email:
+        return None
+    rows = client._call(
+        "SELECT * FROM bam_platform.accept_membership_v1(:i,:s,:sid,:h,:e,:n)",
+        {
+            "i": issuer,
+            "s": subject,
+            "sid": sid,
+            "h": token_hash,
+            "e": verified_email.lower(),
+            "n": display_name,
+        },
+    )
+    if not rows:
+        return None
+    r = rows[0]
+    return {
+        "invitation_id": r[0],
+        "tenant_id": r[1],
+        "tenant_name": r[2],
+        "roles": list(r[3] or []),
+        "user_id": r[4],
+    }
