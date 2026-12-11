@@ -35,8 +35,8 @@ async function withoutTokens(res: Response, req: NextRequest): Promise<Response>
   if (!res.headers.get("content-type")?.includes("json")) return res;
   const body = await res.json();
   // S6c, completed: ask the central authority HERE, on the session read itself, so a revoked cookie reads as
-  // `null` on the very first /api/auth/session without any BFF page visit having ended it first (cached a few
-  // seconds per session; an unreachable authority is not a revoke).
+  // `null` on the very first /api/auth/session without any BFF page visit having ended it first (never cached; an unreachable authority
+  // is not a revoke but also never an identity).
   if (body && typeof body === "object" && typeof body.accessToken === "string" && !body.error) {
     const verdict = await admit(
       {
@@ -47,8 +47,12 @@ async function withoutTokens(res: Response, req: NextRequest): Promise<Response>
       API_URL,
     );
     if (verdict === "revoked") return noSession(res);
-    if (verdict === "unavailable")
+    if (verdict === "unavailable") {
+      // FAIL CLOSED: an identity is never returned on a guess. Nothing is persisted (only this body is null, the
+      // cookie is untouched), so the next read once the authority is back is the live session again.
       console.warn(JSON.stringify({ event: "session_admit_unavailable" }));
+      return noSession(res);
+    }
   }
   // S6c: a session the authority ended (error set by the jwt callback) is NO session: null, not an identity
   // shell, so a revoked or replayed cookie learns nothing (no name, no email, no roles).

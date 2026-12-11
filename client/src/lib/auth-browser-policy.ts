@@ -7,11 +7,26 @@ export const isPrivateResponse = (path: string): boolean =>
 
 /** HTTP caching and browser history are separate; restored documents also need revalidation. */
 export function privateResponse<T extends Response>(response: T): T {
-  response.headers.set("Cache-Control", "private, no-store, max-age=0, must-revalidate");
-  response.headers.set("Pragma", "no-cache");
-  response.headers.set("Expires", "0");
-  response.headers.set("Referrer-Policy", "no-referrer");
-  return response;
+  const set = (target: Response) => {
+    target.headers.set("Cache-Control", "private, no-store, max-age=0, must-revalidate");
+    target.headers.set("Pragma", "no-cache");
+    target.headers.set("Expires", "0");
+    target.headers.set("Referrer-Policy", "no-referrer");
+    return target;
+  };
+  try {
+    return set(response) as T;
+  } catch (error) {
+    // `Response.redirect()` / `Response.error()` have IMMUTABLE headers (Auth.js answers its callback errors with
+    // one: "TypeError: immutable" in renderToResponse). Copy into a mutable Response and set the headers there.
+    if (!(error instanceof TypeError)) throw error;
+    const copy = new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: new Headers(response.headers),
+    });
+    return set(copy) as T;
+  }
 }
 
 /**

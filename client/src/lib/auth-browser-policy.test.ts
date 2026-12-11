@@ -44,6 +44,16 @@ describe("browser authentication privacy", () => {
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(response.headers.get("set-cookie")).toContain("HttpOnly");
   });
+
+  it("an IMMUTABLE response (Auth.js answers callback errors with Response.redirect) is copied, not a TypeError", () => {
+    const redirect = Response.redirect("https://app.example/login", 302);
+    expect(() => redirect.headers.set("x", "1")).toThrow(); // the premise: these headers cannot be set
+    const out = privateResponse(redirect);
+    expect(out.status).toBe(302);
+    expect(out.headers.get("location")).toBe("https://app.example/login");
+    expect(out.headers.get("cache-control")).toContain("no-store");
+    expect(out.headers.get("referrer-policy")).toBe("no-referrer");
+  });
 });
 
 it("does not carry OAuth artefacts into resource callback links", () => {

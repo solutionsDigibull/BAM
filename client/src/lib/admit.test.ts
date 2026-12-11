@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ADMIT_TTL_MS, admit, resetAdmitCache } from "./admit";
+import { admit, resetAdmitCache } from "./admit";
 
 const reply = (status: number) => vi.fn(async () => new Response(null, { status }));
 const input = { accessToken: "tok", appLease: undefined, context: undefined };
@@ -19,14 +19,33 @@ describe("server-side admit of the BFF session", () => {
     });
     expect(await admit(input, "http://api", boom as never, 2)).toBe("unavailable");
   });
-  it("is cached briefly per session, then asks the authority again (a revoke is seen within the TTL)", async () => {
-    const f = reply(200);
-    await admit(input, "http://api", f as never, 1000);
-    await admit(input, "http://api", f as never, 1000 + ADMIT_TTL_MS - 1);
-    expect(f).toHaveBeenCalledTimes(1);
+  it("NEVER serves a past answer: a revoke is seen by the very next ask (no result cache)", async () => {
+    const ok = reply(200);
+    expect(await admit(input, "http://api", ok as never, 1000)).toBe("ok");
     const revoked = reply(401);
-    expect(await admit(input, "http://api", revoked as never, 1000 + ADMIT_TTL_MS)).toBe("revoked");
+    expect(await admit(input, "http://api", revoked as never, 1001)).toBe("revoked"); // 1 ms later, not 5 s
+    expect(revoked).toHaveBeenCalledTimes(1);
   });
+
+  it("concurrent asks for the same session share ONE call, and the answer is not kept afterwards", async () => {
+    let release: (r: Response) => void = () => undefined;
+    const slow = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const first = admit(input, "http://api", slow as never, 1);
+    const second = admit(input, "http://api", slow as never, 1);
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    release(new Response("{}", { status: 200 }));
+    expect(await Promise.all([first, second])).toEqual(["ok", "ok"]);
+    expect(slow).toHaveBeenCalledTimes(1);
+    const next = reply(401);
+    expect(await admit(input, "http://api", next as never, 2)).toBe("revoked"); // a later ask goes to the authority
+  });
+
   it("sends the bearer token, never in the URL, and the workspace context only as a header", async () => {
     const f = reply(200);
     await admit({ accessToken: "tok", context: "ctx" }, "http://api", f as never, 1);

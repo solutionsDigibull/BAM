@@ -23,11 +23,14 @@ describe("auth responses are private", () => {
     const response = await GET(new NextRequest("https://app.example/api/auth/session"));
     expect(await response.text()).toBe("null"); // no name, no email, no roles
   });
-  it("s6c an unreachable authority is not a revoke: the session is returned without its tokens", async () => {
+  it("s6c an unreachable authority FAILS CLOSED: null, never the identity (and the cookie is untouched)", async () => {
     handlers.GET.mockResolvedValue(sessionResponse());
     admitResult.mockResolvedValue("unavailable");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const response = await GET(new NextRequest("https://app.example/api/auth/session"));
-    expect(await response.json()).toEqual({ user: { name: "synthetic" } });
+    expect(await response.text()).toBe("null");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("session_admit_unavailable"));
+    warn.mockRestore();
   });
   it("strips server tokens from the public session response and keeps cookie updates", async () => {
     admitResult.mockResolvedValue("ok");

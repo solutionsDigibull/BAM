@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 const handlers = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }));
 vi.mock("@/auth", () => ({ handlers }));
 vi.mock("@/lib/session", () => ({ keycloakEnabled: () => true }));
+vi.mock("@/lib/admit", () => ({ admit: async () => "ok" })); // the central admit has its own tests
 import { NextRequest } from "next/server";
 
 import { GET } from "./[...nextauth]/route";

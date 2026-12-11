@@ -2,16 +2,24 @@
 // cookie is only a token carrier: a stateless encrypted JWT looks "live" until its own expiry, so logout-all,
 // a revoked admission or an epoch bump elsewhere would not end it. Every protected page and every session
 // read therefore asks sbam-api (which re-admits on each request) and treats a 401 as "session over".
-// Results are cached for a few seconds per session so a page of many requests costs one call, which also
-// bounds how long a revoke can go unnoticed by the shell (the API itself re-admits every data request).
-import { APP_LEASE_HEADER, APP_LEASE_SIG_HEADER, APP_LEASE_TS_HEADER, isAppLease, signAppLease } from "./app-lease";
+// NOTHING is cached: a revoked session must never be served from a stale "ok" (the 5 s result cache let a
+// logout-everywhere go unseen on /api/auth/session, the jwt callback and the proxy for up to 5 s: proved live).
+// Concurrent asks for the same session share ONE in-flight call, so a page of parallel requests still costs one
+// call, and the answer is never older than the request that asked. This is the ONE admit every session-read path
+// uses (direct GET /api/auth/session, the jwt/session callbacks and refresh, the proxy, the page guard).
+import {
+  APP_LEASE_HEADER,
+  APP_LEASE_SIG_HEADER,
+  APP_LEASE_TS_HEADER,
+  isAppLease,
+  signAppLease,
+} from "./app-lease";
 import { CONTEXT_HEADER } from "./tenant-workspace";
 
 export type Admit = "ok" | "revoked" | "unavailable";
 
-export const ADMIT_TTL_MS = 5_000;
-const MAX_ENTRIES = 1_000;
-const cache = new Map<string, { at: number; result: Admit }>();
+export const ADMIT_TTL_MS = 0; // no result cache: see the header
+const inflight = new Map<string, Promise<Admit>>();
 
 async function digest(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -19,7 +27,7 @@ async function digest(text: string): Promise<string> {
 }
 
 export function resetAdmitCache(): void {
-  cache.clear();
+  inflight.clear();
 }
 
 export async function admit(
@@ -29,16 +37,39 @@ export async function admit(
   now: number = Date.now(),
 ): Promise<Admit> {
   // the key never holds a token: its hash identifies (token, lease, workspace context) for a moment
-  const key = await digest(`${input.accessToken}\n${String(input.appLease ?? "")}\n${input.context ?? ""}`);
-  const hit = cache.get(key);
-  if (hit && now - hit.at < ADMIT_TTL_MS) return hit.result;
+  const key = await digest(
+    `${input.accessToken}\n${String(input.appLease ?? "")}\n${input.context ?? ""}`,
+  );
+  const pending = inflight.get(key);
+  if (pending) return pending; // an identical ask is already on its way: share it, never reuse its past answer
+  const run = ask(input, apiUrl, doFetch, now);
+  inflight.set(key, run);
+  try {
+    return await run;
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+async function ask(
+  input: { accessToken: string; appLease?: unknown; context?: string },
+  apiUrl: string,
+  doFetch: typeof fetch,
+  now: number,
+): Promise<Admit> {
   const path = "/api/v1/me";
   const headers = new Headers({ authorization: `Bearer ${input.accessToken}` });
   if (isAppLease(input.appLease)) {
     headers.set(APP_LEASE_HEADER, input.appLease);
     const attestKey = process.env.BFF_ATTESTATION_KEY;
     if (attestKey) {
-      const signed = await signAppLease(attestKey, input.appLease, "GET", path, Math.floor(now / 1000));
+      const signed = await signAppLease(
+        attestKey,
+        input.appLease,
+        "GET",
+        path,
+        Math.floor(now / 1000),
+      );
       headers.set(APP_LEASE_TS_HEADER, signed.ts);
       headers.set(APP_LEASE_SIG_HEADER, signed.sig);
     }
@@ -57,10 +88,6 @@ export async function admit(
     result = res.ok ? "ok" : res.status === 401 ? "revoked" : "unavailable";
   } catch {
     result = "unavailable";
-  }
-  if (result !== "unavailable") {
-    if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
-    cache.set(key, { at: now, result });
   }
   return result;
 }
