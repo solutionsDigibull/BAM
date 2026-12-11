@@ -247,7 +247,13 @@ def test_mir06_job_has_no_direct_user_writes_and_only_the_job_group_can_execute(
         for sql in (
             "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,email,portal_roles,status,row_version) VALUES(gen_random_uuid(),%s,'x','x@example.test',ARRAY['sbam-admin'],'ACTIVE',1)",
             "UPDATE sbam.users SET portal_roles=ARRAY['sbam-admin']",
-            "UPDATE sbam.identity_provisioning_operations SET state='COMPLETE'",
+            # the operation journal is the JOB's by NAMED columns only: the immutable binding and any delete are not
+            "UPDATE sbam.identity_provisioning_operations SET request_snapshot='{}'::json",
+            "UPDATE sbam.identity_provisioning_operations SET source_id=gen_random_uuid()",
+            "UPDATE sbam.identity_provisioning_operations SET ownership_marker=gen_random_uuid()",
+            "UPDATE sbam.identity_provisioning_operations SET created_by='x'",
+            "DELETE FROM sbam.identity_provisioning_operations",
+            "DELETE FROM sbam.users",
         ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(sql, (A,) if "%s" in sql else None)
