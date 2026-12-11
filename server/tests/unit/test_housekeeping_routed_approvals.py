@@ -1,4 +1,4 @@
-"""The routed identity sweep (routing ON) runs the approval-retention routine: the approved purge runs."""
+"""The routed identity sweep runs the approval-retention routine (the approved purge runs)."""
 
 from datetime import UTC, datetime
 from pathlib import Path
