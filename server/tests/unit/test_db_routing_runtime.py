@@ -70,9 +70,10 @@ def test_exposure_read_purpose_never_writes_and_jobs_never_write_authority() -> 
         allowed = {"SELECT", "INSERT"} if name in AUDIT_APPEND else {"SELECT"}
         assert set(spec.for_purpose(PrincipalPurpose.READ)) <= allowed, name
     assert not exposure_for("project_members").for_purpose(PrincipalPurpose.JOB)
-    # Reviewed exception (ADR 0050): the provisioning executor reads accepted invitations (SELECT only) and owns
-    # its operation journal by NAMED columns; no table-level write on any authority table, and `users` changes
-    # only through the reviewed routine, never a column grant beyond the sync relay's.
+    # Invariant: a JOB never writes a SESSION/CREDENTIAL authority table (leases, sessions, grants, users).
+    # The provisioning QUEUE is the single reviewed exception (ADR 0050): the executor reads accepted invitations
+    # (SELECT only) and owns its operation journal by NAMED columns. `users` changes only through the reviewed
+    # routine `bam_auth.apply_provisioning_mirror_v1`, never a JOB grant beyond the sync relay's.
     from sbam_api.tenancy.exposure_specs import JOB_EXTRA_COLUMNS, TENANT_AUTHORITY
 
     assert exposure_for("invitations").for_purpose(PrincipalPurpose.JOB) == ("SELECT",)
