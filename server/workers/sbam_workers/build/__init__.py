@@ -1,1 +1,1 @@
-"""Build activities (schema.sql, Sub-Skill build; #107, E11.x). Stubs until they land."""
+"""Build activities (schema.sql, Sub-Skill build, codegen, gates; #107, E11.x)."""
