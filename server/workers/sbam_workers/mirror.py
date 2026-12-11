@@ -728,8 +728,8 @@ async def start_orphan_isatvon_regenerates(
     """START sweep: a committed `ISATVON_REGENERATE_STARTED` with no run row. NOT_FOUND on the
     deterministic id => start with the committed run id (`conflict=FAIL`); an execution exists =>
     link it. Bounded by `MAX_START_ATTEMPTS`, then `ISATVON_REGENERATE_ABANDONED` (nothing to
-    compensate: the API moved no state). A request that carried a hint is abandoned at once: only the
-    length was audited, so the sweep cannot start it with the same input."""
+    compensate: the API moved no state). A request that carried a hint is abandoned at once: only
+    its length was audited, so the sweep cannot start it with the same input."""
     from sbam_api.isatvon.regenerate import regenerate_spec
     from sbam_api.temporal.service import PipelineRunning, _record, start_run
     from sbam_contracts.isatvon_workbench import regenerate_workflow_id
