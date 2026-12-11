@@ -63,6 +63,7 @@ from sbam_api.core.conventions import (
 from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
+from sbam_api.identity.assurance import require_assurance
 from sbam_api.masters import (
     bulk,
     documents,
@@ -81,6 +82,7 @@ from sbam_api.storage.router import backend
 from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["masters"])
+ASSURANCE_MAX_AGE = 300  # privileged tenant-data changes need a fresh acr-2 authentication
 
 Admin = Annotated[CurrentUser, Depends(admin)]
 
@@ -169,6 +171,9 @@ async def import_workbook(
     in Temporal, read the result at `GET /admin/masters/scans/{scan_id}`. An `Idempotency-Key` is
     required (400 without); `Prefer: respond-async` is answered with `Preference-Applied`.
     """
+    runtime = runtime_for(request.app.state)
+    if runtime is not None and mode == ImportMode.UPSERT:
+        require_assurance(user, minimum=2, max_age=ASSURANCE_MAX_AGE)  # before the body is read
     data = await file.read(MAX_WORKBOOK_BYTES + 1)  # one byte over is enough to answer 413
     key = validate_idempotency_key(idempotency_key)
     upload = scans.Upload(MastersScanKind.IMPORT, file.filename or "", data, project_id, mode=mode)
@@ -179,6 +184,7 @@ async def import_workbook(
         backend(request),
         upload,
         key,
+        runtime,
     )
     response.status_code = 202
     if scans.wants_async(prefer):
@@ -617,6 +623,9 @@ async def attach_document(
     the document is in the result of `GET /admin/masters/scans/{scan_id}`. An `Idempotency-Key` is
     required (400 without); `Prefer: respond-async` is answered with `Preference-Applied`.
     """
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        require_assurance(user, minimum=2, max_age=ASSURANCE_MAX_AGE)  # before the body is read
     data = await file.read(MAX_FILE_BYTES + 1)  # one byte over is enough to answer 413
     chosen = MasterType(master_type) if master_type else None
     key = validate_idempotency_key(idempotency_key)
@@ -630,6 +639,7 @@ async def attach_document(
         backend(request),
         upload,
         key,
+        runtime,
     )
     response.status_code = 202
     if scans.wants_async(prefer):
@@ -675,6 +685,12 @@ def route_document(
         from sbam_api.masters import joined  # lazy: import cycle
 
         row = joined.reroute_document_via_runtime(
-            runtime, user, document_id, MasterType(body.master_type), body.master_entry_id, if_match, idempotency_key
+            runtime,
+            user,
+            document_id,
+            MasterType(body.master_type),
+            body.master_entry_id,
+            if_match,
+            idempotency_key,
         )
     return _document(row, response)
