@@ -21,6 +21,7 @@ from temporalio.common import (
     SearchAttributePair,
     TypedSearchAttributes,
     WorkflowIDConflictPolicy,
+    WorkflowIDReusePolicy,
 )
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError
@@ -102,6 +103,9 @@ async def start_run(
             id=spec.workflow_id,
             task_queue=spec.queue.value,
             id_conflict_policy=conflict,
+            # pinned (was the server default): a new run for the same id is allowed only after the prior one is
+            # terminal; a concurrent double start is rejected by `conflict` (FAIL for ProjectPipeline)
+            id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
             search_attributes=search_attributes(spec) if with_search_attributes else None,
             rpc_timeout=RPC_TIMEOUT,
         )
