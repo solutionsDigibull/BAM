@@ -119,32 +119,6 @@ _WRITES: Final = re.compile(r"\b(update|delete|truncate|drop|alter|replace|merge
 # A Name or attribute the rules treat as "the handoff writer module".
 HANDOFF_MODULE: Final = "state_handoff"
 
-CODES: Final = {
-    GateName.AST_DECOUPLING: ["CROSS_IMPORT"],
-    GateName.AST_NO_MANUAL_LOOP: [
-        "WHILE_LOOP",
-        "MANUAL_LOOP",
-        "RECURSION",
-        "RETRY_CONSTRUCT",
-        "RETRY_DECORATOR",
-        "UNBOUNDED_ITERATION",
-        "RESOURCE_BOMB",
-    ],
-    GateName.AST_HANDOFF: [
-        "HANDOFF_FIELD_MISSING",
-        "APPEND_MISSING",
-        "HANDOFF_PRIVATE_ACCESS",
-        "HANDOFF_MUTATION",
-    ],
-    GateName.AST_IMPORTS: [
-        "DYNAMIC_ACCESS",
-        "FORBIDDEN_CALL",
-        "FORBIDDEN_IMPORT",
-        "IMPORT_NOT_ALLOWED",
-    ],
-    GateName.AST_SQL_SAFETY: ["SQL_NOT_LITERAL", "DYNAMIC_SQL"],
-}
-
 
 def _snippet(node: ast.AST) -> str | None:
     """The offending code, first line only and at most 200 chars (the issue's `snippet`)."""

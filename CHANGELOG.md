@@ -4,6 +4,26 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Workers
+- Dead-code cleanup in `server/workers/sbam_workers/`: no behavior change. Removed `BundleInvalid`
+  (`knowledge/okf.py`), an exception class never raised or caught anywhere; `configure()`/`_storage`
+  in `ingest/derived_sweep.py`, a test-injection seam the one test exercising that module never calls
+  (it overrides the Temporal activity directly instead); and an unused `log = logging.getLogger(...)`
+  module logger (with its now-unused `import logging`) in `ingest/ocr.py`, `ingest/masters_scan.py`,
+  `ingest/master_documents.py` and `ingest/attachments.py`; and four unreferenced build-pipeline
+  helpers superseded by other code or never wired up: `codegen/allowlist.py`'s `codes()`, `codegen/
+  params.py`'s `_SCALARS`, `gates/static_tools.py`'s `CONFIGS`, and `gates/ast_rules.py`'s `CODES`
+  (the live registry is `gates/ast_checks.py`'s own `CODES`).
+- `commit_register` reuses one Bifrost registry `httpx.Client` per worker process (`shared_registry`) instead of building one per
+  register that was never closed. A missing `BIFROST_SETUP_TOKEN` still raises the retryable `RegistryUnavailable` and caches nothing.
+- Event-loop and shutdown hygiene in worker activities: `ast_gate.run` and `start_waiting_ingestions` ran a blocking SQLAlchemy
+  read directly in an `async def` activity; both now do it in `asyncio.to_thread`. `knowledge/build._heartbeating` cancelled its
+  heartbeat task but never awaited it; it now awaits (suppressed) after cancel. `cognee_backend` wrote file bytes synchronously
+  inside an async method; moved to a thread. `staging/egress_proxy._pipe` caught `asyncio.CancelledError` alongside
+  `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
+  swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
+  in flight at process exit; it now gathers them first.
+
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
   `meteorjson` shim and removed the resolved `filelock` exception from the dependency audit allowlist.

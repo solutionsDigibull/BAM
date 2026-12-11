@@ -45,7 +45,6 @@ _SQL_RESERVED: Final = frozenset(
 )
 _PYDANTIC_RESERVED: Final = frozenset(dir(BaseModel))
 _BUILTINS: Final = frozenset(dir(builtins))
-_SCALARS: Final = ("string", "integer", "number", "boolean")
 _NON_ALNUM: Final = re.compile(r"[^0-9a-zA-Z]+")
 
 
