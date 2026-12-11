@@ -69,7 +69,9 @@ def test_exposure_read_purpose_never_writes_and_jobs_never_write_authority() -> 
     for name, spec in all_exposures().items():
         allowed = {"SELECT", "INSERT"} if name in AUDIT_APPEND else {"SELECT"}
         assert set(spec.for_purpose(PrincipalPurpose.READ)) <= allowed, name
-    assert not exposure_for("project_members").for_purpose(PrincipalPurpose.JOB)
+    assert exposure_for("project_members").for_purpose(PrincipalPurpose.JOB) == (
+        "SELECT",
+    )  # read-only
     # Invariant: a JOB never writes a SESSION/CREDENTIAL authority table (leases, sessions, grants, users).
     # The provisioning QUEUE is the single reviewed exception (ADR 0050): the executor reads accepted invitations
     # (SELECT only) and owns its operation journal by NAMED columns. `users` changes only through the reviewed

@@ -124,10 +124,12 @@ def authorize_request(
     (409 CONFLICT): the same actor and request already passed."""
     from sbam_api.core.joined_command import run_joined
     from sbam_api.identity.session_policy import SessionRole
+    from sbam_api.projects.joined import require_fde_active
 
     ctx = user.context(project_id)
 
     def business(session: Session) -> None:
+        require_fde_active(session, user, project_id)  # assignment + active project, under lock
         frozen_version(session, ctx, workflow_id, version)
         create_user_attributed_grant(
             session,
@@ -152,7 +154,7 @@ def authorize_request(
         run_joined(
             runtime, user, business, command="export_request",
             payload=[str(workflow_id), version], key=f"{key}:request",
-            role=SessionRole.FDE, project_id=project_id,
+            role=SessionRole.FDE,
         )  # fmt: skip
     except ApiError as exc:
         if exc.status != 409 or exc.code != ErrorCode.CONFLICT:  # not the journal's replay
