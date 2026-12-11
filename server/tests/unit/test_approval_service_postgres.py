@@ -59,7 +59,7 @@ class Mailbox:
     def __init__(self) -> None:
         self.sent: list[tuple[str, str]] = []
 
-    def __call__(self, to: str, code: SecretStr, expires: Any) -> None:
+    def __call__(self, approval: uuid.UUID, to: str, code: SecretStr, expires: Any) -> None:
         self.sent.append((to, code.get_secret_value()))
 
 
