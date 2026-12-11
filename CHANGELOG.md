@@ -51,6 +51,18 @@ Notable repo-level changes that are not tied to a release. Newest first.
   one field, refusing a value `check` would then reject and refusing to weaken a core artifact), and
   `regenerate` (re-sorts/re-formats the manifest, changing no value; idempotent). `docs/engineering/
   README.md` documents them. No schema or behavior change to `check`/`strip`/`verify-removable`.
+- New, finer-grained layer: first-party **component** metadata (purpose, planned architecture,
+  dependencies, last-verified commit/date, short decision notes, unfinished work) — a different shape
+  from the governance-artifact rows above (a whole file or directory like `AGENTS.md`), covering a
+  source component instead. `docs/engineering/components.json` (schema: `components.schema.json`),
+  `scripts/ci/component_metadata.py` (`check`/`search`/`show`/`update`/`regenerate`/`remove`,
+  importing the existing `validate_schema` from `engineering_metadata.py` rather than a second copy of
+  it), wired into `make components-check`, `make standards`, pre-commit and CI the same way the
+  manifest layer is. `docs/engineering/README.md` "Components" section documents it. Seeded with one
+  real entry (`ingest/stage_support.py`, this session's own dedup) rather than a one-time pass over
+  the whole tree — not every component needs tracking, and `check` validates what is tracked, not
+  universal coverage. 17 new tests (`tests/unit/test_component_metadata.py`); the existing engineering
+  metadata layer is unaffected (82 relevant tests pass across both).
 ### Workers
 - Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
   `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
