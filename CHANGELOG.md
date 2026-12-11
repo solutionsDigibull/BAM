@@ -82,6 +82,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
   (checked after every certifying sandbox test). New `sandbox/http.py` keyed by event loop, same pattern as `llm/http.py`'s
   shared Bifrost client, kept separate since it talks to an unrelated endpoint and its own timeout/limits should never drift
   with the LLM path's. No behavior change; 225 relevant tests pass.
+- `certify/workflow.py` and `certify/reuse_step.py` built a new storage backend (an S3-mode boto3
+  client, per call) on every `certify_macros`/`validate_workflow`/`certify_workflow`/
+  `reuse_certifications` activity invocation. Both now cache it with `@lru_cache(maxsize=1)`, the
+  same established pattern `ingest/parsing.py`'s `_deps()` and `repo_fetch/activity.py`'s `_storage()`
+  already use. No behavior change; 114 relevant tests pass.
 - Deduplicated the run-mirror-then-notify sequence repeated at the end of 4 standalone workflows
   (`build/change_note_workflow.py`, `commit/workflow.py`, `ingest/masters_scan_workflow.py`,
   `knowledge/rebuild.py`): each ran near-identical inline code to mirror its run state into the
