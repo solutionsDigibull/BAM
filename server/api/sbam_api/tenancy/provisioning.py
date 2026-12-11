@@ -620,3 +620,19 @@ def install_invitation_accept(connection: Connection, *, login: str, password: s
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in execute_grants(sql.Identifier(login).as_string(), ACCEPT_SIGNATURES):
         connection.exec_driver_sql(statement)
+
+
+def install_membership_accept(connection: Connection, *, login: str) -> None:
+    """Maintenance install of the membership-invitation accept routine
+    (`db/platform_membership_sql.py`), after `install_platform_interface`,
+    `install_operator_authority` and `install_account_authority` (the owner role and the
+    identity/account tables exist). EXECUTE on `accept_membership_v1` goes to ONE existing LOGIN:
+    the workspace/account LOGIN the API already uses for a no-tenant account. The internal
+    `account_authorize_v1` is executable by nobody else. Never a tenant principal, never the
+    legacy runtime role."""
+    from sbam_api.db.platform_membership_sql import membership_ddl, membership_grants
+
+    for statement in membership_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for statement in membership_grants(login):
+        connection.exec_driver_sql(statement)
