@@ -122,7 +122,7 @@ def request_intent(
     now: datetime,
     *,
     idempotency_key: str,
-    send: Callable[[str, SecretStr, datetime], None],
+    send: Callable[[uuid.UUID, str, SecretStr, datetime], None],
 ) -> Result:
     if intent.tenant_id != actor.tenant_id or intent.target_role != "sbam-admin":
         return Result(Outcome.REFUSED)  # super-admin / other-tenant targets are not this channel
@@ -183,7 +183,9 @@ def request_intent(
             request_fingerprint=fingerprint,
         )
     )
-    send(row.approval_email, issued.issued.code, row.expires_at)  # queued in THIS transaction
+    send(
+        row.id, row.approval_email, issued.issued.code, row.expires_at
+    )  # queued in THIS transaction
     record(
         session,
         tenant_id=actor.tenant_id,
