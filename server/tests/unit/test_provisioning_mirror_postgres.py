@@ -314,3 +314,46 @@ def test_mir08_the_routine_is_in_the_drift_registry_and_the_activation_gate_chec
             assert routine_drift(conn).changed
     finally:
         engine.dispose()
+
+
+AUTHORIZE = "SELECT bam_auth.apply_provisioning_authorize_v1(%s,%s,%s)"
+
+
+def _authorize(target: Op, **kw: Any) -> Any:
+    with target.w.as_(kw.pop("who", "a_job"), autocommit=True) as c:
+        args = (
+            kw.get("op", target.id),
+            kw.get("owner", target.owner),
+            kw.get("fence", target.fence),
+        )
+        return c.execute(AUTHORIZE, args).fetchone()[0]
+
+
+def test_mir09_authorize_is_a_read_only_gate_ok_or_revoked_and_faults_are_refused(
+    jw: World,
+) -> None:
+    op = Op(jw)
+    assert _authorize(op) == "OK"
+    op.set(
+        "UPDATE sbam.users SET portal_roles=ARRAY['sbam-fde'] WHERE id=%s", op.admin
+    )  # the creator lost admin
+    assert (
+        _authorize(op) == "REVOKED"
+    )  # the server sees the authority gone: the caller may then refuse
+    for kw in ({"owner": uuid.uuid4()}, {"fence": 3}, {"op": uuid.uuid4()}):
+        with pytest.raises(psycopg.errors.Error):
+            _authorize(op, **kw)  # lease faults are never reported as a revocation
+    op.set(
+        "UPDATE sbam.identity_provisioning_operations SET lease_until=now()-interval '1 second' WHERE id=%s",
+        op.id,
+    )
+    with pytest.raises(psycopg.errors.Error):
+        _authorize(op)
+    for who in ("a_cmd", "a_read"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            _authorize(op, who=who)
+    with jw.as_("a_job", autocommit=True) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        c.execute(
+            "SELECT bam_auth.provisioning_source_ok_v1(%s,%s)", (op.id, A)
+        )  # the internal helper: nobody
+    assert [u for u in op.users() if u[4] is not None] == []  # nothing created by the operation
