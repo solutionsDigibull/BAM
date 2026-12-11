@@ -695,3 +695,79 @@ async def resend_orphan_decisions(
         await asyncio.to_thread(_decision_note, orphan, "SIGNAL_ABANDONED", reason=why)
         handled += 1
     return handled
+
+
+# --- START sweep for isatvon regenerate (Macro / Sub-Skill) ---
+def _orphan_isatvon_regenerates(cutoff: datetime) -> list[Any]:
+    from sbam_api.temporal.repository import orphan_isatvon_regenerates
+
+    with sessions()() as session:
+        return orphan_isatvon_regenerates(session, cutoff)
+
+
+def _regen_note(orphan: Any, action: str, **extra: Any) -> None:
+    from sbam_api.audit.repository import record
+
+    with sessions()() as session:
+        record(
+            session,
+            tenant_id=orphan.tenant_id,
+            actor_id="SYSTEM",
+            action=action,
+            entity_type="macro_skill",
+            entity_id=str(orphan.macro_id),
+            correlation_id="isatvon-regenerate-sweep",
+            after={"run_id": str(orphan.run_id), **extra},
+        )
+        session.commit()
+
+
+async def start_orphan_isatvon_regenerates(
+    client: Client, older_than: timedelta = timedelta(minutes=2)
+) -> int:
+    """START sweep: a committed `ISATVON_REGENERATE_STARTED` with no run row. NOT_FOUND on the
+    deterministic id => start with the committed run id (`conflict=FAIL`); an execution exists =>
+    link it. Bounded by `MAX_START_ATTEMPTS`, then `ISATVON_REGENERATE_ABANDONED` (nothing to
+    compensate: the API moved no state). A request that carried a hint is abandoned at once: only the
+    length was audited, so the sweep cannot start it with the same input."""
+    from sbam_api.isatvon.regenerate import regenerate_spec
+    from sbam_api.temporal.service import PipelineRunning, _record, start_run
+    from sbam_contracts.isatvon_workbench import regenerate_workflow_id
+    from temporalio.common import WorkflowIDConflictPolicy
+
+    cutoff = datetime.now(UTC) - older_than
+    driven = 0
+    for orphan in await asyncio.to_thread(_orphan_isatvon_regenerates, cutoff):
+        spec = regenerate_spec(
+            orphan.tenant_id, orphan.project_id, orphan.workflow_id, orphan.macro_id, orphan.sub_id,
+            None, "isatvon-regenerate-sweep", orphan.actor_id, orphan.run_id,
+        )  # fmt: skip
+        handle = client.get_workflow_handle(regenerate_workflow_id(orphan.macro_id))
+        try:
+            described = await handle.describe()
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                continue  # unknown: next round
+        else:
+            temporal_run_id = getattr(described, "run_id", None)
+            if temporal_run_id:
+                await asyncio.to_thread(_record, sessions(), spec, temporal_run_id)
+                driven += 1
+            continue
+        if orphan.hint_chars or orphan.attempts >= MAX_START_ATTEMPTS:
+            why = "hint cannot be replayed" if orphan.hint_chars else "attempts exhausted"
+            await asyncio.to_thread(_regen_note, orphan, "ISATVON_REGENERATE_ABANDONED", reason=why)
+            continue
+        attempt = orphan.attempts + 1
+        await asyncio.to_thread(_regen_note, orphan, "ISATVON_REGENERATE_SWEPT", attempt=attempt)
+        try:
+            conflict = WorkflowIDConflictPolicy.FAIL
+            await start_run(
+                client, sessions(), spec, with_search_attributes=True, conflict=conflict
+            )
+            driven += 1
+        except PipelineRunning:
+            continue
+        except Exception:  # noqa: S112 - rejected or unreachable: counted, the next round retries
+            continue
+    return driven

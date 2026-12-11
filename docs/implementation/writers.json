@@ -1488,8 +1488,8 @@
    ],
    "layer": "api",
    "line": 127,
-   "note": "",
-   "status": "unmigrated"
+   "note": "regenerate (macro+sub) via isatvon/joined.py::regenerate_via_runtime (FDE), START template: server run_id committed first (audit+lease+journal, no state moved), start outside the lock conflict=FAIL, rejected start settled by ISATVON_REGENERATE_START_FAILED, crash gap re-driven by mirror.start_orphan_isatvon_regenerates (bounded 5 then ABANDONED; hint requests abandoned: only hint length is audited); tests/api/test_isatvon_regenerate_joined_postgres.py ir01-ir06",
+   "status": "joined"
   },
   "server/api/sbam_api/isatvon/router.py::delete_sub_skill": {
    "category": "customer_command",

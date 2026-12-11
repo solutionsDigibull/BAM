@@ -269,3 +269,87 @@ async def rebuild_via_runtime(
         module=reb, action=reb.REBUILD_REQUESTED, enter=reb._retry, signal_name="rebuild_subskills",
         signal_model=RebuildSubSkills, expect_stage=PipelineStage.WAIT_REBUILD, command="isatvon_rebuild",
     )  # fmt: skip
+
+
+async def regenerate_via_runtime(
+    runtime: JoinedCommandRuntime, sessions: Any, get_client: Any, user: CurrentUser,
+    project_id: uuid.UUID, workflow_id: uuid.UUID, entity_id: uuid.UUID, hint: str | None,
+    *, is_sub: bool, key: str | None, with_search_attributes: bool = True,
+) -> Any:  # fmt: skip
+    """START template for Macro / Sub-Skill regeneration. The run id is generated BEFORE the commit; ONE joined
+    command commits the `ISATVON_REGENERATE_STARTED` audit (run id, target, workflow) + lease + journal. The API
+    moves no state (the `IsatvonRegenerate` workflow does the work), so a lost start leaves nothing stuck. The
+    workflow starts OUTSIDE the lock under its deterministic id with `conflict=FAIL`. A rejected start (already
+    running / orchestrator down) is settled by an `ISATVON_REGENERATE_START_FAILED` marker so the sweep never
+    starts it later behind the FDE's back; a crash in the gap is re-driven by
+    `sbam_workers.mirror.start_orphan_isatvon_regenerates` (bounded)."""
+    import asyncio
+
+    from temporalio.common import WorkflowIDConflictPolicy
+
+    from sbam_api.audit.repository import record
+    from sbam_api.core.ids import uuid7
+    from sbam_api.core.logging import correlation_id_var
+    from sbam_api.core.offload import session_scope
+    from sbam_api.isatvon import regenerate as rg
+    from sbam_api.pipeline.service import PendingRun, TemporalUnavailable
+    from sbam_api.sow.regenerate import clean_hint
+    from sbam_api.temporal.client import OrchestratorUnavailable
+    from sbam_api.temporal.service import PipelineRunning, start_run
+
+    correlation_id = correlation_id_var.get() or str(uuid7())
+    hint = clean_hint(hint)
+    if key:
+        async with session_scope(sessions) as look:
+            replay = await asyncio.to_thread(rg._prior, look, user, project_id, workflow_id, entity_id, key, is_sub=is_sub)
+        if replay is not None:
+            return replay
+    operation = key or "op-" + uuid.uuid4().hex
+    run_id = uuid7()
+
+    def commit(session: Session) -> Any:
+        require_fde_active(session, user, project_id)
+        with operation_correlation(operation):
+            macro_id, sub_id, tenant_id = rg._check(session, user, project_id, workflow_id, entity_id, is_sub)
+            spec = rg.regenerate_spec(
+                tenant_id, project_id, workflow_id, macro_id, sub_id, hint, correlation_id, str(user.user_id), run_id
+            )
+
+            pending = PendingRun(id=run_id, temporal_workflow_id=spec.workflow_id)
+            rg._commit(session, user, project_id, macro_id, sub_id, pending, hint, key, correlation_id, workflow_id, commit=False)  # type: ignore[arg-type]
+            return spec, macro_id
+
+    spec, macro_id = await asyncio.to_thread(
+        run_joined, runtime, user, commit,
+        command="isatvon_regenerate", payload=[str(project_id), str(workflow_id), str(entity_id), hint, is_sub],
+        key=operation, role=SessionRole.FDE, commit_as_flush=True,
+    )  # fmt: skip
+
+    def settle_failed(reason: str) -> Any:
+        def mark(session: Session) -> None:
+            with operation_correlation(operation):
+                record(
+                    session, tenant_id=spec.input.tenant_id, actor_id="SYSTEM", action=rg.START_FAILED,
+                    entity_type="macro_skill", entity_id=str(macro_id), correlation_id=operation,
+                    after={"run_id": str(run_id), "reason": reason},
+                    idempotency_key=f"{run_id}:start_rejected",
+                )  # fmt: skip
+
+        return asyncio.to_thread(
+            run_joined, runtime, user, mark, command="isatvon_regenerate_compensate",
+            payload=[str(project_id), str(run_id)], key="op-" + uuid.uuid4().hex, role=SessionRole.FDE,
+            commit_as_flush=True,
+        )  # fmt: skip
+
+    try:
+        client = await get_client()
+        return await start_run(
+            client, sessions, spec, with_search_attributes=with_search_attributes,
+            conflict=WorkflowIDConflictPolicy.FAIL,
+        )  # fmt: skip
+    except PipelineRunning:
+        await settle_failed("already running")
+        raise rg._running() from None
+    except OrchestratorUnavailable:
+        await settle_failed("orchestrator unavailable")
+        raise TemporalUnavailable() from None

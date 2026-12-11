@@ -436,3 +436,78 @@ def orphan_decisions(
         if len(out) >= limit:
             break
     return out
+
+
+@dataclass(frozen=True)
+class OrphanRegen:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    workflow_id: uuid.UUID
+    macro_id: uuid.UUID
+    sub_id: uuid.UUID | None
+    run_id: uuid.UUID
+    actor_id: str
+    hint_chars: int
+    attempts: int
+
+
+def orphan_isatvon_regenerates(
+    session: Session, committed_before: datetime, window: timedelta = timedelta(days=2), limit: int = 50
+) -> list[OrphanRegen]:
+    """System job only: ISATVON regenerations that COMMITTED (`ISATVON_REGENERATE_STARTED` audit carrying the run
+    id) but have no run row and no `_START_FAILED` / `_ABANDONED` marker (a crash between commit and start)."""
+    from sbam_api.audit.models import AuditLog
+
+    def marked(row: AuditLog, action: str, run_id: str) -> int:
+        return int(
+            session.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(
+                    AuditLog.action == action,
+                    AuditLog.tenant_id == row.tenant_id,
+                    AuditLog.after["run_id"].as_string() == run_id,
+                )
+            )
+            or 0
+        )
+
+    rows = session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == "ISATVON_REGENERATE_STARTED",
+            AuditLog.at < committed_before,
+            AuditLog.at > committed_before - window,
+        )
+        .order_by(AuditLog.at)
+        .limit(limit * 4)
+    ).all()
+    out: list[OrphanRegen] = []
+    for row in rows:
+        after = row.after or {}
+        if row.tenant_id is None or not after.get("workflow_id") or not after.get("project_id"):
+            continue  # written by the legacy path (start first): never an orphan
+        run_id = str(after["run_id"])
+        if session.get(TemporalRun, uuid.UUID(run_id)) is not None:
+            continue
+        if marked(row, "ISATVON_REGENERATE_START_FAILED", run_id) or marked(
+            row, "ISATVON_REGENERATE_ABANDONED", run_id
+        ):
+            continue
+        sub = after.get("sub_skill_id")
+        out.append(
+            OrphanRegen(
+                row.tenant_id,
+                uuid.UUID(after["project_id"]),
+                uuid.UUID(after["workflow_id"]),
+                uuid.UUID(row.entity_id),
+                uuid.UUID(sub) if sub else None,
+                uuid.UUID(run_id),
+                row.actor_id,
+                int(after.get("hint_chars") or 0),
+                marked(row, "ISATVON_REGENERATE_SWEPT", run_id),
+            )
+        )
+        if len(out) >= limit:
+            break
+    return out
