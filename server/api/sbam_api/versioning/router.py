@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
@@ -66,11 +67,19 @@ def new_version(
     workflow_id: UUID,
     sub_skill_id: UUID,
     body: NewVersionRequest,
+    request: Request,
     user: User,
     session: Db,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> NewVersionStarted:
     key = validate_idempotency_key(idempotency_key)
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.versioning import joined  # lazy: import cycle
+
+        return joined.start_patch_via_runtime(
+            runtime, user, project_id, workflow_id, sub_skill_id, body, key
+        )
     return service.start_patch(session, user, project_id, workflow_id, sub_skill_id, body, key)
 
 
