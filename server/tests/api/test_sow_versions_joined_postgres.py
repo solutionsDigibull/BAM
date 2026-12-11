@@ -17,6 +17,7 @@ from joined_pg_harness import (
     World,
     _gated,
     assert_command_evidence,
+    assert_no_command_evidence,
     enroll,
     fde_token,
     joined,
@@ -29,7 +30,9 @@ from sbam_api.core.ids import uuid7
 from sbam_api.db.repository import TenantContext
 from sbam_api.sow.service import Generation, record_generation
 from sbam_api.sow.tiptap import to_tiptap
+from sbam_contracts.pipeline import PipelineStage, PipelineStatus
 from sbam_contracts.sow import SowDocument
+from temporalio.service import RPCError, RPCStatusCode
 from test_db_routing_on_postgres import TENANT_A
 from test_pipeline_start_joined_postgres import _owner_sessions
 
@@ -268,3 +271,160 @@ def test_nv03_an_open_draft_blocks_a_second_new_version(world: World) -> None:
         assert res.status_code == 409, res.text
         assert res.json()["code"] == "DRAFT_EXISTS"
     assert _versions(world, pid) == 2
+
+
+class FakePipeline:
+    """A project pipeline workflow as the approve path sees it: the `status` query and the `sow_approved` signal."""
+
+    def __init__(
+        self, stage: PipelineStage = PipelineStage.WAIT_SOW_APPROVAL, signal_fails: bool = False
+    ) -> None:
+        self.stage, self.signal_fails = stage, signal_fails
+        self.signals: list[tuple[str, Any]] = []
+
+    def get_workflow_handle(self, id: str, **_: Any) -> "FakePipeline":
+        return self
+
+    async def query(self, name: str, **_: Any) -> PipelineStatus:
+        assert name == "status"
+        return PipelineStatus(stage=self.stage)
+
+    async def signal(self, name: str, payload: Any, **_: Any) -> None:
+        if self.signal_fails:
+            raise RPCError("unavailable", RPCStatusCode.UNAVAILABLE, b"")
+        self.signals.append((name, payload))
+
+
+def _approve(world: World, token: str, pid: str, sha: str, k: str, number: int = 1):  # type: ignore[no-untyped-def]
+    return _gated(
+        world, "POST", f"/projects/{pid}/sow/versions/{number}/approve", token,
+        json={"sha256": sha}, headers={"Idempotency-Key": k},
+    )  # fmt: skip
+
+
+def _approved_count(world: World, pid: str) -> int:
+    return int(
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.sow_versions WHERE project_id=%s AND state='APPROVED'",
+            (pid,),
+        )
+    )
+
+
+def _sha(world: World, pid: str) -> str:
+    return str(
+        scalar(
+            world, "SELECT sha256 FROM sbam.sow_versions WHERE project_id=%s AND version=1", (pid,)
+        )
+    )
+
+
+def test_ap01_approval_commits_first_then_the_pipeline_is_told_once(world: World) -> None:
+    _fde, pid, token, _ = _setup(world, "Ap01")
+    fake = FakePipeline()
+    world.gated_app.state.temporal = fake
+    with joined(world):
+        k = key("op-ap01")
+        res = _approve(world, token, pid, _sha(world, pid), k)
+        assert res.status_code == 200, res.text
+    assert _approved_count(world, pid) == 1
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.sows s JOIN sbam.sow_versions v ON v.id=s.approved_version_id WHERE s.project_id=%s AND v.state='APPROVED'",
+            (pid,),
+        )
+        == 1
+    )
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='SOW_APPROVED' "
+            "AND entity_id=(SELECT id::text FROM sbam.sow_versions WHERE project_id=%s AND version=1)",
+            (pid,),
+        )
+        == 1
+    )
+    assert_command_evidence(world, "sow_approve", k)
+    assert [name for name, _ in fake.signals] == ["sow_approved"]
+    assert (
+        scalar(
+            world,
+            "SELECT signal_sent_at IS NOT NULL FROM sbam.sow_versions WHERE project_id=%s AND version=1",
+            (pid,),
+        )
+        is True
+    )
+
+
+def test_ap02_a_pipeline_that_is_not_waiting_refuses_before_anything_commits(world: World) -> None:
+    _fde, pid, token, _ = _setup(world, "Ap02")
+    fake = FakePipeline(stage=PipelineStage.INGEST)
+    world.gated_app.state.temporal = fake
+    with joined(world):
+        k = key("op-ap02")
+        res = _approve(world, token, pid, _sha(world, pid), k)
+        assert res.status_code == 409, res.text
+    assert _approved_count(world, pid) == 0
+    assert fake.signals == []
+    assert_no_command_evidence(world, "sow_approve", k)
+
+
+def test_ap03_a_stale_hash_is_409_and_commits_only_the_journal(world: World) -> None:
+    _fde, pid, token, _ = _setup(world, "Ap03")
+    world.gated_app.state.temporal = FakePipeline()
+    with joined(world):
+        k = key("op-ap03")
+        res = _approve(world, token, pid, "0" * 64, k)
+        assert res.status_code == 409, res.text
+    assert _approved_count(world, pid) == 0
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='SOW_APPROVED' AND tenant_id=%s AND after->>'version'='1' AND correlation_id IS NOT NULL AND entity_id=(SELECT id::text FROM sbam.sow_versions WHERE project_id=%s AND version=1)",
+            (TENANT_A, pid),
+        )
+        == 0
+    )
+    assert_command_evidence(world, "sow_approve", k)
+
+
+def test_ap04_a_lost_signal_keeps_the_approval_and_a_retry_redelivers_it_once(world: World) -> None:
+    _fde, pid, token, _ = _setup(world, "Ap04")
+    sha = _sha(world, pid)
+    world.gated_app.state.temporal = FakePipeline(signal_fails=True)
+    with joined(world):
+        res = _approve(world, token, pid, sha, key("op-ap04a"))
+        assert res.status_code == 503, res.text
+        assert _approved_count(world, pid) == 1  # the decision committed first, the telling failed
+        assert (
+            scalar(
+                world,
+                "SELECT signal_sent_at IS NULL FROM sbam.sow_versions WHERE project_id=%s AND version=1",
+                (pid,),
+            )
+            is True
+        )
+        healthy = FakePipeline()
+        world.gated_app.state.temporal = healthy
+        again = _approve(world, token, pid, sha, key("op-ap04b"))
+        assert again.status_code == 200, again.text
+    assert [name for name, _ in healthy.signals] == ["sow_approved"]
+    assert _approved_count(world, pid) == 1
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='SOW_APPROVED' AND entity_id=(SELECT id::text FROM sbam.sow_versions WHERE project_id=%s AND version=1)",
+            (pid,),
+        )
+        == 1
+    )
+    assert (
+        scalar(
+            world,
+            "SELECT signal_sent_at IS NOT NULL FROM sbam.sow_versions WHERE project_id=%s AND version=1",
+            (pid,),
+        )
+        is True
+    )
