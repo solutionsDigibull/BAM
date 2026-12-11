@@ -45,20 +45,16 @@ def activation_problems(connection: Any) -> list[str]:
             if ok is not True:
                 out.append(f"{group} lacks EXECUTE on {sig} (run grant_job_authority)")
     out += account_authority_problems(connection)
+    out += platform_admin_authority_problems(connection)
     return out
 
 
-def account_authority_problems(connection: Any) -> list[str]:
-    """The ACCOUNT session authority (no-workspace accounts, migration 0107) is installed and callable ONLY by
-    the dedicated workspace LOGIN: EXECUTE is granted to at least one role, never to PUBLIC, and the legacy runtime
-    role is denied (`sbam_app` must not admit or revoke an account session). A missing routine is reported by the
-    reviewed-routine drift check; a missing table here."""
-    from sbam_api.db.platform_account_sql import ACCOUNT_SIGNATURES
-
+def _grant_problems(connection: Any, label: str, signatures: tuple[str, ...], internal: tuple[str, ...] = ()) -> list[str]:
+    """For reviewed authority routines: EXECUTE is granted to at least one role, never to PUBLIC, and the legacy
+    runtime role is denied. `internal` helpers must be callable by NO role but their owner."""
     out: list[str] = []
-    if connection.exec_driver_sql("SELECT to_regclass('sbam.account_sessions')").scalar() is None:
-        return ["sbam.account_sessions is missing (run migration 0107)"]
-    for sig in ACCOUNT_SIGNATURES:
+    legacy = connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (_LEGACY_ROLE,)).first()
+    for sig in (*signatures, *internal):
         oid = connection.exec_driver_sql("SELECT to_regprocedure(%s)::oid", (sig,)).scalar()
         if oid is None:
             continue  # reported as `missing` by the drift check
@@ -71,15 +67,37 @@ def account_authority_problems(connection: Any) -> list[str]:
             ).all()
         ]
         if 0 in grantees:
-            out.append(f"account authority routine granted to PUBLIC: {sig}")
-        if not grantees:
-            out.append(f"account authority routine has no caller granted EXECUTE: {sig}")
-        legacy = connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (_LEGACY_ROLE,)).first()
+            out.append(f"{label} routine granted to PUBLIC: {sig}")
+        if sig in internal:
+            if grantees:
+                out.append(f"{label} internal routine callable by a role: {sig}")
+        elif not grantees:
+            out.append(f"{label} routine has no caller granted EXECUTE: {sig}")
         if legacy is not None and connection.exec_driver_sql(
             "SELECT has_function_privilege(%s, %s::oid, 'EXECUTE')", (_LEGACY_ROLE, oid)
         ).scalar():
             out.append(f"legacy runtime role can execute {sig}")
     return out
+
+
+def account_authority_problems(connection: Any) -> list[str]:
+    """The ACCOUNT session authority (no-workspace accounts, migration 0107) is installed and callable ONLY by
+    the dedicated workspace LOGIN. A missing routine is reported by the drift check; a missing table here."""
+    from sbam_api.db.platform_account_sql import ACCOUNT_SIGNATURES
+
+    if connection.exec_driver_sql("SELECT to_regclass('sbam.account_sessions')").scalar() is None:
+        return ["sbam.account_sessions is missing (run migration 0107)"]
+    return _grant_problems(connection, "account authority", ACCOUNT_SIGNATURES)
+
+
+def platform_admin_authority_problems(connection: Any) -> list[str]:
+    """The platform ADMIN-WRITE authority (migration 0108): its journal table exists, the admin-write routines are
+    callable only by the operator-session LOGIN, the internal `operator_authorize_v1` by nobody else."""
+    from sbam_api.db.platform_admin_sql import ADMIN_WRITE_SIGNATURES, INTERNAL
+
+    if connection.exec_driver_sql("SELECT to_regclass('sbam.platform_operations')").scalar() is None:
+        return ["sbam.platform_operations is missing (run migration 0108)"]
+    return _grant_problems(connection, "platform admin", ADMIN_WRITE_SIGNATURES, INTERNAL)
 
 
 def main() -> int:

@@ -146,6 +146,7 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         logging.getLogger(__name__).error(  # loud at boot: operator (super-admin) sessions cannot be admitted
             "routing is ON but operator_config is unset: super-admin requests will fail closed"
         )
+    app.state.operator_sessions = operator_sessions  # the platform admin-write channel (filetype import)
     account_sessions = None
     if enforcing and settings.workspace_config is not None:
         from sbam_api.db.platform_access import PlatformAccounts

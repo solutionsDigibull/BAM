@@ -1,0 +1,152 @@
+# ruff: noqa: S106, S608, E501, RUF100, F811, F401
+"""Platform ADMIN-WRITE authority (migration 0108): the super-admin Filetype import through the reviewed
+`bam_platform.filetype_import_v1` on the operator-session LOGIN, on real PostgreSQL. Operator authority is verified
+INSIDE the routine; rows + one platform audit + one journal row are written in one transaction; a retry answers the
+recorded result; nobody but the operator-session login can execute it."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import psycopg
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
+from test_central_authority_postgres import DSN, ISSUER, SUB_A, UA, World, as_login, w
+
+pytest_plugins = ("test_project_tenant_root_postgres",)
+OPS, OP, PJ = "bam_ops_adm", "bam_op_adm", "bam_pj_adm"
+ROLES = ("bam_platform_owner", OPS, OP, PJ)
+FT = "SELECT bam_platform.filetype_import_v1(%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb)"
+OP_SUB = "op-sub-adm"
+
+
+@pytest.fixture
+def adm(w: World):  # type: ignore[no-untyped-def]
+    from sbam_api.tenancy.provisioning import (
+        install_operator_authority,
+        install_platform_admin_authority,
+        install_platform_interface,
+    )
+
+    engine = create_engine(w.db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool)
+    for role in ROLES:
+        with psycopg.connect(DSN or "", autocommit=True) as root:
+            assert not root.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone()
+    try:
+        with engine.begin() as conn:
+            install_platform_interface(conn, job_login=PJ, password="j")
+            install_operator_authority(conn, operator_login=OP, password="o", session_login=OPS, session_password="s")
+            install_platform_admin_authority(conn, login=OPS)
+        with as_login(w, OP) as c:  # an operator exists and has a grant
+            c.execute("SELECT bam_platform.operator_register_issuer_v1(%s,'policy','tester')", (ISSUER,))
+            c.execute("SELECT bam_platform.operator_grant_v1(%s,%s,'tester')", (ISSUER, OP_SUB))
+        yield w
+    finally:
+        engine.dispose()
+        with psycopg.connect(w.db, autocommit=True) as c:
+            for role in ROLES:
+                c.execute(f'DROP OWNED BY "{role}" CASCADE')
+        with psycopg.connect(DSN or "", autocommit=True) as root:
+            for role in ROLES:
+                root.execute(f'DROP ROLE IF EXISTS "{role}"')
+
+
+def _admit_operator(w: World, sid: str) -> None:
+    with as_login(w, OPS) as s:
+        row = s.execute(
+            "SELECT * FROM bam_platform.operator_admit_v1(%s,%s,%s,%s::timestamptz,300,14400,true)",
+            (ISSUER, OP_SUB, sid, datetime.now(UTC) - timedelta(seconds=5)),
+        ).fetchone()
+        assert row[0] == "ALLOW", row
+
+
+def _rows(*labels: str) -> str:
+    return json.dumps([{"row_label": lbl, "payload": {"tier": 3, "note": lbl}} for lbl in labels])
+
+
+def _import(w: World, sid: str, key: str, rows: str, sha: str = "sha256:" + "a" * 64, label: str | None = "BAM 0.3") -> int:
+    with as_login(w, OPS) as s:
+        return s.execute(FT, (ISSUER, OP_SUB, sid, key, sha, label, rows, json.dumps({}), json.dumps([]))).fetchone()[0]
+
+
+def _count(w: World, sql: str, *params: Any) -> int:
+    with w.root() as r:
+        return int(r.execute(sql, params).fetchone()[0])
+
+
+def test_fa01_an_admitted_operator_writes_rows_audit_and_journal_once(adm: World) -> None:
+    _admit_operator(adm, "op-sid-1")
+    assert _import(adm, "op-sid-1", "import-key-0001", _rows("Filetype #7", "Filetype #8")) == 2
+    assert _count(adm, "SELECT count(*) FROM sbam.filetype_row_versions WHERE workbook_sha256=%s AND version=2", "sha256:" + "a" * 64) == 2
+    assert _count(adm, "SELECT count(*) FROM sbam.audit_log WHERE action='FILETYPE_VERSION_IMPORTED' AND tenant_id IS NULL AND entity_id=%s", "sha256:" + "a" * 64) == 1
+    assert _count(adm, "SELECT count(*) FROM sbam.platform_operations WHERE operation_kind='FILETYPE_IMPORT' AND request_key='import-key-0001'") == 1
+    # a retry with the same key and intent answers the recorded result and writes NOTHING more
+    assert _import(adm, "op-sid-1", "import-key-0001", _rows("Filetype #7", "Filetype #8")) == 2
+    assert _count(adm, "SELECT count(*) FROM sbam.filetype_row_versions WHERE workbook_sha256=%s", "sha256:" + "a" * 64) == 2
+    assert _count(adm, "SELECT count(*) FROM sbam.audit_log WHERE action='FILETYPE_VERSION_IMPORTED' AND entity_id=%s", "sha256:" + "a" * 64) == 1
+    # another intent under the same key is refused
+    with pytest.raises(psycopg.errors.InvalidParameterValue):
+        _import(adm, "op-sid-1", "import-key-0001", _rows("Filetype #9"))
+    # the next import of the same row is the next version
+    assert _import(adm, "op-sid-1", "import-key-0002", _rows("Filetype #7"), sha="sha256:" + "b" * 64) == 1
+    assert _count(adm, "SELECT version FROM sbam.filetype_row_versions WHERE workbook_sha256=%s", "sha256:" + "b" * 64) == 3
+
+
+def test_fa02_a_caller_that_is_not_a_current_admitted_operator_writes_nothing(adm: World) -> None:
+    sha = "sha256:" + "c" * 64
+    # never admitted: no family/operator session
+    with pytest.raises(psycopg.errors.InvalidParameterValue):
+        _import(adm, "never-admitted", "import-key-0003", _rows("Filetype #7"), sha=sha)
+    # an ordinary tenant user is not an operator
+    with as_login(adm, OPS) as s, pytest.raises(psycopg.errors.InvalidParameterValue):
+        s.execute(FT, (ISSUER, SUB_A, "tenant-sid", "import-key-0004", sha, None, _rows("Filetype #7"), "{}", "[]"))
+    # an operator whose SESSION was revoked, or whose GRANT was revoked, is refused too
+    _admit_operator(adm, "op-sid-2")
+    with as_login(adm, OPS) as s:
+        s.execute("SELECT bam_platform.operator_revoke_session_v1(%s,%s)", (ISSUER, "op-sid-2"))
+    with pytest.raises(psycopg.errors.InvalidParameterValue):
+        _import(adm, "op-sid-2", "import-key-0005", _rows("Filetype #7"), sha=sha)
+    assert _count(adm, "SELECT count(*) FROM sbam.filetype_row_versions WHERE workbook_sha256=%s", sha) == 0
+    assert _count(adm, "SELECT count(*) FROM sbam.audit_log WHERE entity_id=%s", sha) == 0
+    assert _count(adm, "SELECT count(*) FROM sbam.platform_operations WHERE request_key LIKE 'import-key-000%%' AND request_key IN ('import-key-0003','import-key-0004','import-key-0005')") == 0
+
+
+def test_fa03_the_shape_is_bounded(adm: World) -> None:
+    _admit_operator(adm, "op-sid-3")
+    for bad in (_rows("Filetype #44"), _rows("Filetype #0"), _rows("not a label"), "[]", '[{"row_label":"Filetype #7","payload":5}]'):
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            _import(adm, "op-sid-3", "import-key-" + str(abs(hash(bad)))[:6].ljust(8, "0"), bad, sha="sha256:" + "d" * 64)
+    assert _count(adm, "SELECT count(*) FROM sbam.filetype_row_versions WHERE workbook_sha256=%s", "sha256:" + "d" * 64) == 0
+
+
+def test_fa04_only_the_operator_session_login_can_execute_it(adm: World) -> None:
+    args = (ISSUER, OP_SUB, "s", "import-key-0009", "sha256:x", None, _rows("Filetype #7"), "{}", "[]")
+    with adm.as_("a_cmd") as t, pytest.raises(psycopg.errors.InsufficientPrivilege):  # a tenant principal
+        t.execute(FT, args)
+    with as_login(adm, OP) as o, pytest.raises(psycopg.errors.InsufficientPrivilege):  # the operator-OPERATIONS login
+        o.execute(FT, args)
+    with as_login(adm, PJ) as j, pytest.raises(psycopg.errors.InsufficientPrivilege):  # the platform-job login
+        j.execute(FT, args)
+    with as_login(adm, OPS) as s, pytest.raises(psycopg.errors.InsufficientPrivilege):  # the internal helper is nobody's
+        s.execute("SELECT bam_platform.operator_authorize_v1(%s,%s,%s)", (ISSUER, OP_SUB, "s"))
+
+
+def test_fa05_the_activation_gate_checks_grants_table_and_reviewed_bodies(adm: World) -> None:
+    from sbam_api.tenancy.activate_routing import platform_admin_authority_problems
+
+    engine = create_engine(adm.db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool)
+    try:
+        with engine.connect() as conn:
+            assert platform_admin_authority_problems(conn) == []
+        with psycopg.connect(adm.db, autocommit=True) as root:
+            root.execute("GRANT EXECUTE ON FUNCTION bam_platform.operator_authorize_v1(text,text,text) TO " + PJ)
+        with engine.connect() as conn:
+            assert any("internal routine callable" in p for p in platform_admin_authority_problems(conn))
+        with psycopg.connect(adm.db, autocommit=True) as root:
+            root.execute("REVOKE EXECUTE ON FUNCTION bam_platform.operator_authorize_v1(text,text,text) FROM " + PJ)
+            root.execute("GRANT EXECUTE ON FUNCTION bam_platform.filetype_import_v1(text,text,text,text,text,text,jsonb,jsonb,jsonb) TO PUBLIC")
+        with engine.connect() as conn:
+            assert any("granted to PUBLIC" in p for p in platform_admin_authority_problems(conn))
+    finally:
+        engine.dispose()

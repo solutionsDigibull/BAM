@@ -544,8 +544,8 @@
    ],
    "layer": "api",
    "line": 82,
-   "note": "",
-   "status": "unmigrated"
+   "note": "super-admin PLATFORM write via the reviewed routine bam_platform.filetype_import_v1 (db/platform_admin_sql.py, migration 0108 platform_operations): operator authority re-verified inside (operator_authorize_v1, internal), rows + ONE platform audit + ONE journal row in one tx, idempotent on the request key; EXECUTE only to the operator-session LOGIN; authorization (SuperAdmin + operator admit) precedes the ClamAV scan/quarantine; legacy session write kept only when the platform channel is not configured (development); tests/unit/test_platform_admin_authority_postgres.py fa01-fa05 + tests/api/test_filetypes_import.py authz-first",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/filetypes/importer.py::import_filetypes": {
    "category": "privileged_admin",
@@ -555,8 +555,8 @@
    ],
    "layer": "api",
    "line": 38,
-   "note": "",
-   "status": "unmigrated"
+   "note": "super-admin PLATFORM write via the reviewed routine bam_platform.filetype_import_v1 (db/platform_admin_sql.py, migration 0108 platform_operations): operator authority re-verified inside (operator_authorize_v1, internal), rows + ONE platform audit + ONE journal row in one tx, idempotent on the request key; EXECUTE only to the operator-session LOGIN; authorization (SuperAdmin + operator admit) precedes the ClamAV scan/quarantine; legacy session write kept only when the platform channel is not configured (development); tests/unit/test_platform_admin_authority_postgres.py fa01-fa05 + tests/api/test_filetypes_import.py authz-first",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/financial_reservations/repository.py::_append": {
    "category": "financial",

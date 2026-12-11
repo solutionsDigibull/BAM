@@ -6,9 +6,9 @@ same for every tenant; only a super-admin changes them, through a new workbook v
 """
 
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, Header, Request, UploadFile
 from sbam_contracts.masters import FiletypePayload
 from sbam_contracts.masters_api import FiletypeInfo, ImportMode, ImportReport
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
@@ -61,6 +61,35 @@ def list_filetypes(session: Db) -> list[FiletypeInfo]:
     return [_info(f, row) for f, row in zip(FILETYPES, current_payloads(session), strict=True)]
 
 
+def _platform_write(request: Request, user: CurrentUser, idempotency_key: str | None):  # type: ignore[no-untyped-def]
+    """The platform admin-write channel (operator-session LOGIN) when configured, else None (dev)."""
+    sessions = getattr(request.app.state, "operator_sessions", None)
+    if sessions is None or not user.session_id:
+        return None
+    from sbam_api.identity.repositories import central_authority
+
+    issuer = str(request.app.state.settings.keycloak_issuer)
+
+    def write(
+        sha256: str,
+        label: str | None,
+        rows: list[dict[str, Any]],
+        before: dict[str, Any],
+        warnings: list[str],
+    ) -> int:
+        digest = sha256.removeprefix("sha256:")[:60]
+        key = idempotency_key or f"ft-{digest}-{(label or '')[:30]}"
+        with sessions()() as session:
+            n = central_authority.filetype_import(
+                session, issuer=issuer, subject=user.keycloak_sub, sid=str(user.session_id), key=key,
+                sha256=sha256, label=label, rows=rows, before=before, warnings=warnings,
+            )  # fmt: skip
+            session.commit()
+            return n
+
+    return write
+
+
 @router.post("/admin/filetypes/import")
 def import_filetypes(
     request: Request,
@@ -69,6 +98,7 @@ def import_filetypes(
     session: Db,
     mode: Annotated[ImportMode, Form()] = ImportMode.VALIDATE_ONLY,
     version_label: Annotated[str | None, Form(max_length=100)] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ImportReport:
     """Validate or apply a new version of the Filetype tab (super-admin only); see `importer`."""
     # imported here: `importer` reuses the masters import, and masters imports ingest -> filetypes
@@ -77,5 +107,6 @@ def import_filetypes(
     data = file.file.read(MAX_WORKBOOK_BYTES + 1)  # one byte over is enough to answer 413
     settings = request.app.state.settings
     return importer.import_filetypes(
-        session, user, settings, backend(request), file.filename or "", data, mode, version_label
+        session, user, settings, backend(request), file.filename or "", data, mode, version_label,
+        authority=_platform_write(request, user, idempotency_key),
     )

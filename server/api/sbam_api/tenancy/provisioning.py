@@ -586,6 +586,20 @@ def install_account_authority(connection: Connection, *, login: str) -> None:
         connection.exec_driver_sql(statement)
 
 
+def install_platform_admin_authority(connection: Connection, *, login: str) -> None:
+    """Maintenance install of the platform ADMIN-WRITE authority (`db/platform_admin_sql.py`, migration 0108's
+    `platform_operations`), after `install_platform_interface` and `install_operator_authority`. EXECUTE on the
+    admin-write routines goes to ONE existing LOGIN: the operator-SESSION login the API already uses for operator
+    admission. The internal `operator_authorize_v1` is executable by nobody else. Never a tenant principal, never the
+    legacy runtime role."""
+    from sbam_api.db.platform_admin_sql import admin_ddl, admin_grants
+
+    for statement in admin_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for statement in admin_grants(login):
+        connection.exec_driver_sql(statement)
+
+
 def install_invitation_accept(connection: Connection, *, login: str, password: str) -> None:
     """Maintenance install, ON TOP of `install_platform_interface` (the platform owner role exists): the
     anonymous invitation-accept routine and ONE dedicated LOGIN with EXECUTE on it alone."""

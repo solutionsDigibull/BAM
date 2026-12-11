@@ -194,3 +194,20 @@ def test_e3_13_infected_workbook_is_quarantined_under_the_platform_scope(
     assert audit.tenant_id is None and audit.after is not None
     assert audit.after["quarantine_key"] == key
     assert h.versions() == []
+
+
+def test_e3_13_t_authz_first_an_unauthorized_import_is_refused_before_ANY_scan_or_quarantine(
+    h: FiletypeHarness, clamd: FakeClamd
+) -> None:
+    """Authorization precedes the ClamAV scan and the storage quarantine (the effect-before-authorization lesson)."""
+    tenant_admin = h.realm.token(
+        uuid.uuid4(), tenant_id=[str(test_projects.TENANT_A)], realm_access={"roles": ["sbam-admin"]}
+    )
+    fde = h.realm.token(uuid.uuid4(), tenant_id=[str(test_projects.TENANT_A)], realm_access={"roles": ["sbam-fde"]})
+    for token in (tenant_admin, fde, "not-a-token"):
+        res = h.call(
+            "POST", "/admin/filetypes/import", token,
+            files={"file": ("filetypes.xlsx", workbook(retier), XLSX)}, data={"mode": "upsert"},
+        )  # fmt: skip
+        assert res.status_code in (401, 403), res.text
+    assert clamd.scans == 0 and h.versions() == []  # nothing was scanned, quarantined or written

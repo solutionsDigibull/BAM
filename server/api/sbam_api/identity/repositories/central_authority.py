@@ -110,6 +110,37 @@ def operator_admit(
     return Admission(row[0], row[1], row[2], row[3])
 
 
+def filetype_import(
+    session: Any,
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    key: str,
+    sha256: str,
+    label: str | None,
+    rows: list[dict[str, Any]],
+    before: dict[str, Any],
+    warnings: list[str],
+) -> int:
+    """`bam_platform.filetype_import_v1`: the platform admin-write (operator authority re-verified inside, the
+    rows + one audit + one journal row in one transaction, idempotent on `key`). Returns the rows written."""
+    import json
+
+    return int(
+        session.execute(
+            text(
+                "SELECT bam_platform.filetype_import_v1(:i,:s,:sid,:k,:sha,:lbl,CAST(:rows AS jsonb),"
+                "CAST(:before AS jsonb),CAST(:warn AS jsonb))"
+            ),
+            {
+                "i": issuer, "s": subject, "sid": sid, "k": key, "sha": sha256, "lbl": label,
+                "rows": json.dumps(rows), "before": json.dumps(before), "warn": json.dumps(warnings),
+            },
+        ).scalar_one()
+    )
+
+
 def account_admit(
     session: Any,
     *,
