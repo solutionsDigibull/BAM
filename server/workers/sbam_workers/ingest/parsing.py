@@ -31,13 +31,11 @@ from typing import Any, BinaryIO, cast
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
 from pydantic import BaseModel
-from sbam_api.audit.outbox import LogSink, dispatch_pending
 from sbam_api.audit.repository import record
 from sbam_api.core.conventions import ApiError
 from sbam_api.db.repository import TenantContext
 from sbam_api.ingest.models import DocumentVersion
 from sbam_api.ingest.repository import DocumentVersionRepository
-from sbam_api.state_machine import TransitionCommand, apply_transition
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope
 from sbam_api.storage.factory import make_backend
@@ -45,7 +43,6 @@ from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import MAX_FILE_BYTES, ParseOutcome, ParseReport
 from sbam_contracts.pipeline import StageRef
 from sbam_contracts.runs import TaskQueue
-from sbam_contracts.state_machines import Actor
 from sbam_contracts.state_machines import DocumentVersionState as S
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
@@ -56,12 +53,12 @@ from sbam_workers.ingest.guard import require_clean
 from sbam_workers.ingest.isolation import current_tenant
 from sbam_workers.ingest.loaders import Heartbeat, Parsed, ParseError, loader_for, no_heartbeat
 from sbam_workers.ingest.loaders.base import BEAT_EVERY
+from sbam_workers.ingest.stage_support import NOT_FOUND, dispatch, gone, load_version, transition
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 
 log = logging.getLogger("sbam_workers.ingest.parsing")
 
-NOT_FOUND = "NotFound"  # the version or its file is gone: retrying cannot help
 NOT_PARSEABLE = "NotParseable"  # not in PARSING, or the type was never detected
 PERMANENT = frozenset({NOT_FOUND, NOT_PARSEABLE, "NotScanned"})
 # A derivative of a 15 MB file may be larger than the file (doc.json repeats the text with where
@@ -82,18 +79,6 @@ class ParseFailure(BaseModel):
     code: ErrorCode
 
 
-def _gone(what: str) -> ApplicationError:
-    return ApplicationError(f"{what} not found", type=NOT_FOUND, non_retryable=True)
-
-
-def _load(session: Session, ctx: TenantContext, version_id: uuid.UUID) -> DocumentVersion:
-    session.expire_all()
-    version: DocumentVersion | None = DocumentVersionRepository(session, ctx).get(version_id)
-    if version is None:
-        raise _gone("document version")
-    return version
-
-
 def _outcome(version: DocumentVersion) -> ParseOutcome:
     done = version.state == S.PARSED.value
     return ParseOutcome(
@@ -107,7 +92,7 @@ def _outcome(version: DocumentVersion) -> ParseOutcome:
 def parse_version(deps: ParseDeps, inp: StageRef, beat: Heartbeat = no_heartbeat) -> ParseOutcome:
     ctx = TenantContext(inp.tenant_id, inp.project_id)
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         require_clean(version)
         if version.state in (S.PARSED.value, S.PARSE_FAILED.value):  # an earlier attempt finished
             return _outcome(version)
@@ -125,7 +110,7 @@ def parse_version(deps: ParseDeps, inp: StageRef, beat: Heartbeat = no_heartbeat
     try:
         data = deps.storage.get(key)
     except FileNotFoundError:
-        raise _gone("stored file") from None
+        raise gone("stored file") from None
     tenant = current_tenant.set(str(inp.tenant_id))  # an isolated loader limits one slot per tenant
     try:
         parsed = loader(data, beat)
@@ -189,7 +174,7 @@ def _pending_ocr(
     `ocr_needed_pages` is how the workflow knows to run the OCR step."""
     report = parsed.report.model_copy(update={"tables": len(parsed.tables)})
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         if version.state != S.PARSING.value:  # another attempt got here first
             return _outcome(version)
         version.derived_md_key, version.derived_json_key = md_key, json_key
@@ -212,11 +197,11 @@ def _complete(
 ) -> ParseOutcome:
     report = parsed.report.model_copy(update={"tables": len(parsed.tables)})
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         if version.state != S.PARSING.value:  # another attempt got here first
             return _outcome(version)
-        _transition(session, ctx, inp, version.id, "parse_completed")
-        version = _load(session, ctx, inp.ref_id)
+        transition(session, ctx, inp, version.id, "parse_completed")
+        version = load_version(session, ctx, inp.ref_id)
         # The OCR step replaces the text pass's files: the old keys are named before they go (#496).
         superseded = [
             k
@@ -280,17 +265,17 @@ def _fail(
     deps: ParseDeps, ctx: TenantContext, inp: StageRef, code: ErrorCode, report: ParseReport
 ) -> ParseOutcome:
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         if version.state != S.PARSING.value:  # another attempt got here first
             return _outcome(version)
-        _transition(session, ctx, inp, version.id, "parse_failed")
-        version = _load(session, ctx, inp.ref_id)
+        transition(session, ctx, inp, version.id, "parse_failed")
+        version = load_version(session, ctx, inp.ref_id)
         version.parse_code = code.value
         version.parse_report = report.model_dump(mode="json")
         DocumentVersionRepository(session, ctx).update(version, version.row_version)
         session.commit()
         outcome = _outcome(version)
-    _dispatch(deps.sessions)
+    dispatch(deps.sessions)
     return outcome
 
 
@@ -340,36 +325,10 @@ def mark_failed(deps: ParseDeps, failure: ParseFailure) -> ParseOutcome:
     inp = failure.ref
     ctx = TenantContext(inp.tenant_id, inp.project_id)
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         if version.state != S.PARSING.value:  # parsed or failed in the meantime: keep that answer
             return _outcome(version)
     return _fail(deps, ctx, inp, failure.code, ParseReport(warnings=[failure.code.value]))
-
-
-def _transition(
-    session: Session, ctx: TenantContext, inp: StageRef, version_id: uuid.UUID, event: str
-) -> None:
-    apply_transition(
-        session,
-        ctx,
-        TransitionCommand(
-            model=DocumentVersion,
-            entity_id=version_id,
-            event=event,
-            actor=Actor.SYSTEM,
-            actor_id=SYSTEM_ACTOR_ID,
-            correlation_id=inp.correlation_id,
-            idempotency_key=f"{inp.run_id}:{event}",
-        ),
-    )
-
-
-def _dispatch(sessions: sessionmaker[Session]) -> None:
-    """After commit only; a failed dispatch leaves the notification pending."""
-    try:
-        dispatch_pending(sessions, LogSink())
-    except Exception as exc:
-        log.warning("notification dispatch failed", extra={"exc_type": type(exc).__name__})
 
 
 @lru_cache(maxsize=1)
