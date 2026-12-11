@@ -14,11 +14,15 @@ import httpx
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
+from starlette.datastructures import State
 from temporalio.client import Client
 
 from sbam_api.core.bulkhead import REGISTRY
 from sbam_api.core.settings import Settings, deployed_env, jwks_url
+from sbam_api.core.shared_http import shared_client
 from sbam_api.db.session import API_TIMEOUTS, engine_url, make_engine, ping
+
+KEYCLOAK_JWKS_CLIENT = "health_keycloak_client"
 
 Check = Callable[[], Awaitable[bool]]
 CHECK_TIMEOUT_SECONDS = 2.0
@@ -35,12 +39,16 @@ def _probe_pool(database_url: str) -> dict[str, Any]:
 def default_checks(
     settings: Settings,
     *,
+    state: State | None = None,
     temporal_client: Callable[[], Awaitable[Client]] | None = None,
     engines: list[Engine] | None = None,
 ) -> dict[str, Check]:
     """`temporal_client` is the app's shared client (`temporal.deps.app_temporal`): the check then
     reuses it instead of opening a second connection. `engines` collects what the checks hold open,
-    so the app's shutdown can dispose it."""
+    so the app's shutdown can dispose it. `state` is `app.state`, for `keycloak_jwks`'s shared HTTP
+    client (one per app, not one per readiness probe); a caller that never runs that check (most
+    tests) can omit it."""
+    state = state if state is not None else State()
     jwks = jwks_url(settings)
 
     # Two probes every few seconds need one connection, not the API's pool; a probe that cannot get
@@ -89,8 +97,10 @@ def default_checks(
         return await clients[0].service_client.check_health()
 
     async def keycloak_jwks() -> bool:
-        async with httpx.AsyncClient(timeout=CHECK_TIMEOUT_SECONDS) as client:
-            response = await client.get(jwks)
+        client = shared_client(
+            state, KEYCLOAK_JWKS_CLIENT, lambda: httpx.AsyncClient(timeout=CHECK_TIMEOUT_SECONDS)
+        )
+        response = await client.get(jwks)
         return response.status_code == 200 and "keys" in response.json()
 
     checks: dict[str, Check] = {
