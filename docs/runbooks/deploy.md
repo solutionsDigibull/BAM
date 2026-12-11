@@ -113,7 +113,16 @@ In this checkpoint **none is enforced automatically**; the checks below are manu
    tenant session passes on its token alone.
 3. **Authority routines match the reviewed source, JOB routines installed and granted.** Not checkable from this checkpoint: there is no
    routine-body drift check yet, and the JOB routines (`bam_auth.job_*`) have no behavioural tests. Treat the JOB authority as not ready.
-4. **The realm emits `acr`** (ADR 0055, requires a `render_realm` change and a deployed realm). Not in this checkpoint.
+4. **The realm is hardened and emits `acr`** (DEC-MFA=all, ADR 0055: every session reaches acr 2, FDE included). A fresh realm gets it from
+   `render_realm.py` (default `--mfa all`); an EXISTING realm only through `harden_realm.py`, because `--import-realm` skips it. Gate, read-only
+   (exit 1 and the list of differences unless the realm already has the required-OTP `browser-mfa` flow, `acr.loa.map`, and the `acr` scope on the
+   portal clients):
+
+   ```
+   KEYCLOAK_ADMIN_PASSWORD=... python compose/keycloak/harden_realm.py --url <keycloak> --mfa all --blacklist-mounted --verify
+   ```
+
+   `scripts/e2e/routing_stack.sh` applies and then verifies this before it reports the stack up. An environment is not routing-ready until it passes.
 
 ## Rollback drill (E16.4-T03)
 

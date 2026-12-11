@@ -157,6 +157,7 @@ def test_795_c_t06_main_runs_both_steps_but_rollback_leaves_them(
     kc = FakeAdmin({"realm": "bullm"}, offline=("optional",))
     monkeypatch.setattr(harden_realm, "Admin", lambda *a: kc)
     monkeypatch.setattr(harden_realm, "apply", lambda *a: None)  # the MFA part is tested elsewhere
+    monkeypatch.setattr(harden_realm, "enforce_acr", lambda *a: None)  # tests/unit/test_harden_realm_acr_gate.py
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "test")
     monkeypatch.delenv("SBAM_PORTAL_HOST", raising=False)
 

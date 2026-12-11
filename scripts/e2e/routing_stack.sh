@@ -58,11 +58,26 @@ up(){
     -e KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true -e SEED_USER_PASSWORD="$SEED_PW" -e "WEB_PORT=$WEB_PORT" \
     -v "$kc/realm-bullm.json:/opt/keycloak/data/import/realm-bullm.json:ro" \
     -v "$kc/themes/bullm:/opt/keycloak/themes/bullm:ro" -v "$kc/seed.sh:/seed.sh:ro" \
+    -v "$kc/password-blacklist.txt:/opt/keycloak/data/password-blacklists/common-passwords.txt:ro" \
     "$KC_IMAGE" start-dev --import-realm >/dev/null
   for _ in $(seq 1 90); do curl -fs "http://127.0.0.1:$KC_PORT/realms/bullm/.well-known/openid-configuration" >/dev/null 2>&1 && break; sleep 2; done
   curl -fs "http://127.0.0.1:$KC_PORT/realms/bullm/.well-known/openid-configuration" >/dev/null || die "keycloak realm not up"
   docker exec -e KC_URL=http://localhost:8080 -e KEYCLOAK_ADMIN_PASSWORD="$KC_PW" \
     -e SEED_USER_PASSWORD="$SEED_PW" -e "WEB_PORT=$WEB_PORT" -e "API_PORT=$API_PORT" "$KC_NAME" bash /seed.sh >/dev/null
+
+  # --- ACTIVATION GATE: the realm is HARDENED (DEC-MFA=all, ADR 0055: mandatory second factor for every session,
+  # FDE included, and the realm emits `acr` from acr.loa.map). `seed.sh` leaves the stock dev realm; without this a
+  # "routing-ready" stack would accept password-only sessions and mint no acr (same class as R-F1-004 / R-F2-001).
+  # Applied here, then VERIFIED read-only; the stack is not routing-ready if --verify still finds a difference.
+  # RT_SKIP_REALM_HARDEN=1 is an explicit opt-out for a scripted password-only login rehearsal: it says so loudly.
+  if [ "${RT_SKIP_REALM_HARDEN:-0}" = 1 ]; then
+    echo "WARNING: realm NOT hardened (RT_SKIP_REALM_HARDEN=1): this stack is NOT routing-ready (no MFA, no acr)" >&2
+  else
+    local harden=( "$VENV" -I "$ROOT/compose/keycloak/harden_realm.py" --url "http://127.0.0.1:$KC_PORT" \
+      --mfa all --blacklist-mounted --origin "http://localhost:$WEB_PORT" )
+    KEYCLOAK_ADMIN_PASSWORD="$KC_PW" "${harden[@]}" || die "harden_realm failed"
+    KEYCLOAK_ADMIN_PASSWORD="$KC_PW" "${harden[@]}" --verify || die "realm not hardened: not routing-ready"
+  fi
 
   # the swagger client: enable auth-code with PKCE + emit auth_time in the access token (session note)
   local sid; sid=$(kcadm "get clients -r bullm -q clientId=sbam-swagger --fields id --format csv --noquotes" | tr -d '\r')

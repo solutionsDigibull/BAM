@@ -75,7 +75,7 @@ The operator tenant tool (`python -m sbam_api.identity.tenant_cli create`, ADR 0
 
 ## Keycloak sign-in hardening (A-18, #438)
 
-`compose/keycloak/render_realm.py` writes the realm file a deployed environment imports. Besides the public origin it sets the password policy and the second factor (`--mfa admins|all|off`, default `admins`); the committed dev realm has neither, so `keycloak-seed` users keep working. What an operator needs to know:
+`compose/keycloak/render_realm.py` writes the realm file a deployed environment imports. Besides the public origin it sets the password policy and the second factor (`--mfa admins|all|off`, default `all`); the committed dev realm has neither, so `keycloak-seed` users keep working. What an operator needs to know:
 
 - **Admins enrol at their next sign-in.** A user holding `sbam-admin` or `super-admin` who has no second factor is sent to set up TOTP right after the password; a wrong code neither enrols nor lets them in. Tell them before the first deploy. A user who loses the device is reset in the Keycloak admin console (Users, Credentials, delete the OTP): they enrol again at the next sign-in. Keep a second `super-admin` with its own device so one lost phone never locks the operator out.
 - **The realm is imported once.** `--import-realm` skips a realm that already exists, so a new `passwordPolicy`, flow or role reaches a running staging or production realm through `compose/keycloak/harden_realm.py`, which uses the same definitions as `render_realm.py` (a test checks the two end in the same state). Mount `password-blacklist.txt` first (compose.deploy.yaml does), then:

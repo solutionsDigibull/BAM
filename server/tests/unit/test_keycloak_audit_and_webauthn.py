@@ -160,6 +160,7 @@ def run_main(
 ) -> tuple[int, FakeKeycloak]:
     monkeypatch.setattr(harden_realm, "Admin", lambda *a: kc)
     monkeypatch.setattr(harden_realm, "apply", lambda *a: None)  # the MFA flows: tested elsewhere
+    monkeypatch.setattr(harden_realm, "enforce_acr", lambda *a: None)  # tests/unit/test_harden_realm_acr_gate.py
     monkeypatch.setattr(harden_realm, "enforce_login_theme", lambda *a: None)
     monkeypatch.setattr(harden_realm, "strip_offline_access", lambda *a: None)
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "test")

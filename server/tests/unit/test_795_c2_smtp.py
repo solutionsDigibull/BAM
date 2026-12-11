@@ -113,6 +113,7 @@ def test_795_c_t19_main_without_smtp_keeps_reset_off_and_says_why(
     kc = MaskingAdmin({"realm": "bullm", "resetPasswordAllowed": True})
     monkeypatch.setattr(harden_realm, "Admin", lambda *a: kc)
     monkeypatch.setattr(harden_realm, "apply", lambda *a: None)
+    monkeypatch.setattr(harden_realm, "enforce_acr", lambda *a: None)  # tests/unit/test_harden_realm_acr_gate.py
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "test")
     for name in (*ENV, "SBAM_SMTP_PASSWORD", "SBAM_PORTAL_HOST"):
         monkeypatch.delenv(name, raising=False)
