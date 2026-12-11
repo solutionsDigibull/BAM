@@ -304,3 +304,92 @@ def _abandon(orphan: Any) -> None:
             idempotency_key=f"{orphan.run_id}:start_abandoned",
         )
         session.commit()
+
+
+async def start_orphan_rebuilds(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
+    """`start_orphans` for `KnowledgeRebuild`: a committed BUILDING version whose execution was never started
+    (NOT_FOUND on `knowledge-<project>`) is started with the committed run id; an existing execution without a
+    run row is linked; bounded, then the version is compensated to FAILED."""
+    from sbam_api.knowledge.service import rebuild_spec
+    from sbam_api.temporal.service import PipelineRunning, _record, start_run
+    from sbam_contracts.knowledge import knowledge_workflow_id
+    from temporalio.common import WorkflowIDConflictPolicy
+
+    cutoff = datetime.now(UTC) - older_than
+    candidates = await asyncio.to_thread(_orphan_rebuilds, cutoff)
+    driven = 0
+    for orphan in candidates:
+        spec = rebuild_spec(orphan.tenant_id, orphan.project_id, orphan.run_id, "rebuild-sweep")
+        try:
+            described = await client.get_workflow_handle(knowledge_workflow_id(orphan.project_id)).describe()
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                continue
+        else:
+            temporal_run_id = getattr(described, "run_id", None)
+            if temporal_run_id:
+                try:
+                    await asyncio.to_thread(_record, sessions(), spec, temporal_run_id)
+                    driven += 1
+                except Exception:
+                    pass
+            continue
+        if orphan.attempts >= MAX_START_ATTEMPTS:
+            await asyncio.to_thread(_abandon_rebuild, orphan)
+            continue
+        await asyncio.to_thread(_note_rebuild_attempt, orphan)
+        try:
+            await start_run(client, sessions(), spec, with_search_attributes=True, conflict=WorkflowIDConflictPolicy.FAIL)
+            driven += 1
+        except PipelineRunning:
+            continue
+        except Exception:
+            continue
+    return driven
+
+
+def _orphan_rebuilds(cutoff: datetime) -> list[Any]:
+    from sbam_api.temporal.repository import orphan_rebuilds
+
+    with sessions()() as session:
+        return orphan_rebuilds(session, cutoff)
+
+
+def _note_rebuild_attempt(orphan: Any) -> None:
+    from sbam_api.audit.repository import record
+
+    with sessions()() as session:
+        record(
+            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="KNOWLEDGE_REBUILD_SWEPT",
+            entity_type="project", entity_id=str(orphan.project_id), correlation_id="rebuild-sweep",
+            after={"run_id": str(orphan.run_id), "attempt": orphan.attempts + 1},
+        )  # fmt: skip
+        session.commit()
+
+
+def _abandon_rebuild(orphan: Any) -> None:
+    from sbam_api.audit.repository import record
+    from sbam_api.knowledge.models import KnowledgeVersion
+    from sbam_api.knowledge.repository import KnowledgeVersionRepository
+    from sbam_api.state_machine.service import TransitionCommand, apply_transition
+    from sbam_contracts.state_machines import Actor
+
+    ctx = TenantContext(orphan.tenant_id, orphan.project_id)
+    with sessions()() as session:
+        row = KnowledgeVersionRepository(session, ctx).by_run(orphan.run_id)
+        if row is not None:
+            apply_transition(
+                session, ctx,
+                TransitionCommand(
+                    model=KnowledgeVersion, entity_id=row.id, event="build_failed", actor=Actor.SYSTEM,
+                    actor_id="SYSTEM", correlation_id="rebuild-sweep",
+                    idempotency_key=f"{orphan.run_id}:start_abandoned",
+                ),
+            )  # fmt: skip
+        record(
+            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="KNOWLEDGE_REBUILD_ABANDONED",
+            entity_type="project", entity_id=str(orphan.project_id), correlation_id="rebuild-sweep",
+            after={"run_id": str(orphan.run_id), "attempts": orphan.attempts},
+            idempotency_key=f"{orphan.run_id}:start_abandoned",
+        )  # fmt: skip
+        session.commit()

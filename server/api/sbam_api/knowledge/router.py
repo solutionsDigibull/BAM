@@ -77,6 +77,20 @@ async def rebuild(
     idempotency_key: IdempotencyKey = None,
 ) -> RunAccepted:
     settings: Settings = request.app.state.settings
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.knowledge import joined  # lazy: import cycle
+
+        run = await joined.rebuild_via_runtime(
+            runtime,
+            app_sessions(request.app.state),
+            lambda: temporal_client(request),
+            user,
+            project_id,
+            idempotency_key=idempotency_key,
+            with_search_attributes=settings.temporal_search_attributes,
+        )
+        return RunAccepted(run=run)
     run = await start_rebuild(
         app_sessions(request.app.state),
         lambda: temporal_client(request),

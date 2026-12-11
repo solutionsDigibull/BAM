@@ -14,6 +14,8 @@
 import asyncio
 import logging
 import uuid
+
+from pydantic import BaseModel
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
@@ -236,11 +238,33 @@ def _check_rebuildable(session: Session, user: CurrentUser, project_id: uuid.UUI
         raise KnowledgeBuilding()
 
 
+class PendingKnowledgeRun(BaseModel):
+    """A rebuild committed BEFORE its execution exists: only the server-generated run id is needed."""
+
+    id: uuid.UUID
+
+
+def rebuild_spec(
+    tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID, correlation_id: str
+) -> StartSpec:
+    return StartSpec(
+        workflow=KNOWLEDGE_REBUILD,
+        workflow_id=knowledge_workflow_id(project_id),
+        queue=TaskQueue.KNOWLEDGE,
+        subject_type=SubjectType.PROJECT,
+        subject_id=project_id,
+        stage="knowledge",
+        input=RunInput(
+            tenant_id=tenant_id, project_id=project_id, run_id=run_id, correlation_id=correlation_id
+        ),
+    )
+
+
 def _commit_rebuild(
     session: Session,
     user: CurrentUser,
     project_id: uuid.UUID,
-    run: Run,
+    run: Run | PendingKnowledgeRun,
     key: str | None,
     correlation_id: str,
 ) -> None:

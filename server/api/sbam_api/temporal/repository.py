@@ -213,3 +213,45 @@ def orphan_starts(session: Session, committed_before: datetime, limit: int = 50)
         if len(out) >= limit:
             break
     return out
+
+
+def orphan_rebuilds(session: Session, committed_before: datetime, limit: int = 50) -> list[OrphanStart]:
+    """System job only: knowledge rebuilds that COMMITTED (BUILDING version for a run id, `KNOWLEDGE_REBUILD_STARTED`
+    audit) but have no run row. Same shape as `orphan_starts`; `before` carries no state (the version is the state)."""
+    from sbam_api.audit.models import AuditLog
+    from sbam_api.knowledge.models import KnowledgeVersion
+
+    rows = session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == "KNOWLEDGE_REBUILD_STARTED",
+            AuditLog.entity_type == "project",
+            AuditLog.at < committed_before,
+        )
+        .order_by(AuditLog.at.desc())
+        .limit(limit * 4)
+    ).all()
+    out: list[OrphanStart] = []
+    seen: set[str] = set()
+    for row in rows:
+        if row.entity_id in seen or row.entity_id is None:
+            continue
+        seen.add(row.entity_id)
+        run_id = uuid.UUID((row.after or {})["run_id"])
+        version = session.scalar(
+            select(KnowledgeVersion).where(KnowledgeVersion.run_id == run_id, KnowledgeVersion.tenant_id == row.tenant_id)
+        )
+        if version is None or version.state != "BUILDING" or session.get(TemporalRun, run_id) is not None:
+            continue
+        attempts = session.scalar(
+            select(func.count()).select_from(AuditLog).where(
+                AuditLog.action == "KNOWLEDGE_REBUILD_SWEPT",
+                AuditLog.entity_id == row.entity_id,
+                AuditLog.tenant_id == row.tenant_id,
+                AuditLog.after["run_id"].as_string() == str(run_id),
+            )
+        )
+        out.append(OrphanStart(row.tenant_id, uuid.UUID(row.entity_id), run_id, row.actor_id, "", int(attempts or 0)))  # type: ignore[arg-type]
+        if len(out) >= limit:
+            break
+    return out

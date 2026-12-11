@@ -103,7 +103,7 @@ async def _reconcile_loop(client: Client, every: float) -> None:
             fixed = await mirror.reconcile(client)
             if fixed:
                 log.info("reconciler repaired %d run mirror row(s)", fixed)
-            driven = await mirror.start_orphans(client)
+            driven = await mirror.start_orphans(client) + await mirror.start_orphan_rebuilds(client)
             if driven:
                 log.info("reconciler re-drove %d committed-but-unstarted pipeline start(s)", driven)
         except Exception as exc:  # a failed pass must never stop the worker
