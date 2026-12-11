@@ -10,6 +10,7 @@ The workflow is deterministic; it hands `workflow.now()` to the activity so a re
 same moment.
 """
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 
@@ -30,6 +31,7 @@ with workflow.unsafe.imports_passed_through():
     from sbam_api.ingest.ingestion import start_stale_waiting
     from sbam_api.ingest.repository import waiting_for_ingestion
     from sbam_contracts.runs import TaskQueue
+    from sqlalchemy.orm import Session, sessionmaker
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
@@ -47,14 +49,18 @@ class StartWaitingResult(BaseModel):
     failed: int = 0
 
 
+def _any_waiting(sessions: sessionmaker[Session], as_of: datetime) -> bool:
+    with sessions() as session:
+        return bool(waiting_for_ingestion(session, as_of, 1))
+
+
 @activity_for(TaskQueue.INGEST)
 @activity.defn(name="start_waiting_ingestions")
 async def start_waiting_ingestions(as_of: datetime) -> StartWaitingResult:
     sessions = mirror.sessions()
     # Look before calling Temporal: most runs find nothing and need no Temporal call.
-    with sessions() as session:
-        if not waiting_for_ingestion(session, as_of - GRACE, 1):
-            return StartWaitingResult()
+    if not await asyncio.to_thread(_any_waiting, sessions, as_of - GRACE):
+        return StartWaitingResult()
     client = activity.client()  # the worker's own connection, not a new one per run
     started, failed = await start_stale_waiting(client, sessions, as_of - GRACE)
     log.info("waiting ingestions started: started=%s failed=%s", started, failed)

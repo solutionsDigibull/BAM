@@ -26,15 +26,28 @@ make metadata-verify-removable   # proves the layer can be stripped without touc
 python3 scripts/ci/engineering_metadata.py check --base origin/dev   # also the CHANGELOG freshness rule
 python3 scripts/ci/engineering_metadata.py strip                     # dry run: list the removable files
 python3 scripts/ci/engineering_metadata.py strip --apply             # delete exactly those files
+python3 scripts/ci/engineering_metadata.py inspect docs/adr          # one artifact's row + live status
+python3 scripts/ci/engineering_metadata.py search decision           # rows matching a term, any field
+python3 scripts/ci/engineering_metadata.py update docs/adr --field owner --value platform-lead
+python3 scripts/ci/engineering_metadata.py regenerate                # canonical formatting, no value change
 ```
 
 `make standards` runs `metadata-check`, so it also runs in pre-commit and the CI `lint` job (CI adds
 `--base` on pull requests). Exit codes: 0 ok, 1 violation, 2 usage.
 
+`inspect`/`search` are read-only (for a 24-row manifest `jq`/an editor would do the same job; these just
+read the schema's own fields instead of raw JSON, and `inspect` also reports whether the artifact exists
+and its validator's current result). `update` changes one field of one row in place, refuses a value
+`check` would then reject (bad enum, bad owner slug, wrong type, a core artifact's required/removable/kind
+weakened), and rolls back if the result would make the manifest itself invalid. `regenerate` only
+re-sorts and re-formats the file; it never changes a value, and running it twice in a row is a no-op.
+
 ## Add an artifact
 
 Create the file, add a row (pick the narrowest `validate`: `exists`, `nonempty`, `adr-index`,
-`changelog-format` or `codeowners`), set `removable` to `true` only if no code reads it, run
+`changelog-format` or `codeowners`) — by hand, or `update PATH --field F --value V` after adding a
+minimal row by hand (there is no `add`: a brand-new row needs a human-written `update_when`, which `update`
+deliberately doesn't invent for you) — set `removable` to `true` only if no code reads it, run
 `make metadata-check` and `make metadata-verify-removable`. A `removable` row that something starts reading
 makes `metadata-verify-removable` fail and name the reader.
 

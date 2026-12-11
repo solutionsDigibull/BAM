@@ -1,0 +1,15 @@
+[Unit]
+Description=CubeSandbox local host: ensure guest, CubeAPI and template (BAM)
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=@SERVICE_USER@
+WorkingDirectory=@INSTALL_ROOT@/current
+Environment=CUBESANDBOX_ENV=/etc/digibull/cubesandbox.env
+ExecStart=@INSTALL_ROOT@/current/scripts/cubesandbox-host.sh ensure
+TimeoutStartSec=2h
+
+[Install]
+WantedBy=multi-user.target

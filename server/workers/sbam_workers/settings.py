@@ -163,6 +163,10 @@ class WorkerSettings(BaseSettings):
     cube_proxy_node_ip: str | None = None  # CubeProxy (data plane: exec, files)
     cube_proxy_port_http: int = Field(default=80, ge=1, le=65535)
     cube_sandbox_domain: str = Field(default="cube.app", min_length=1)
+    # A template channel (1-12 lowercase letters/digits): the alias becomes
+    # sbam-rt-<channel>-<hex>, so a build of the same runtime digest with other harness or
+    # worker code (a developer's branch) never takes hosted BAM's alias.
+    sandbox_template_channel: str | None = None
     # JSONL of `EgressEvent`s written by the host collector (compose/sandbox-host), one per attempt
     sandbox_egress_log_path: str | None = None
     # Or, when the collector runs on another host (CubeSandbox in a laptop VM, say): its read-only
@@ -209,6 +213,7 @@ class WorkerSettings(BaseSettings):
         "cube_api_url",
         "cube_api_key",
         "cube_proxy_node_ip",
+        "sandbox_template_channel",
         "sandbox_egress_log_path",
         "sandbox_egress_url",
         "sandbox_egress_token",
