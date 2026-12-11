@@ -207,12 +207,12 @@ def accept_membership(
     email_verified: bool,
     display_name: str | None,
 ) -> dict[str, Any] | None:
-    """Accept a membership invitation as the signed-in account (`bam_platform.accept_membership_v1`).
+    """Accept a membership invitation as the signed-in account.
 
-    The address bound to the invitation is the account's VERIFIED email only: an unverified or missing
-    email is refused here, before any database call, and the argument has no request-body source. The
-    routine itself re-checks the account session. None for every refusal (the API answers one 404).
-    """
+    Calls `bam_platform.accept_membership_v1`. The address bound to the invitation is the
+    account's VERIFIED email only: an unverified or missing email is refused here, before any
+    database call, and the argument has no request-body source. The routine re-checks the
+    account session. None for every refusal (the API answers one 404)."""
     if not email_verified or not verified_email:
         return None
     rows = client._call(
