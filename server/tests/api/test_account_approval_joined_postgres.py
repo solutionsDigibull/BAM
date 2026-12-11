@@ -11,7 +11,15 @@ from typing import Any
 
 import pytest
 from sbam_api.identity.approval_otp import ApprovalKeyring
-from test_db_routing_on_postgres import ADMIN_A, TENANT_A, World, _gated, world  # noqa: F401
+from test_db_routing_on_postgres import (  # noqa: F401
+    ADMIN_A,
+    ADMIN_B,
+    TENANT_A,
+    TENANT_B,
+    World,
+    _gated,
+    world,
+)
 from test_joined_route_postgres import _enroll, _runtime, _token
 
 KEYS = ApprovalKeyring({1: b"\x07" * 32}, active=1)
@@ -194,3 +202,35 @@ def test_e2e04_concurrent_confirms_through_the_real_adapter_create_one_operation
         )
         == 1
     )
+
+
+def test_e2e05_another_tenants_acr2_admin_gets_the_single_concealed_404_through_the_real_path(
+    wired: World,
+) -> None:
+    token, approval, code = _issue(wired, "ap05a")
+    time.sleep(0.2)
+    other_sid = "ap05b"
+    other = wired.realm.token(
+        ADMIN_B,
+        tenant_id=[str(TENANT_B)],
+        sid=other_sid,
+        auth_time=int(datetime.now(UTC).timestamp()),
+        azp="sbam-admin",
+        acr="2",
+        email="b@example.test",
+        email_verified=True,
+        realm_access={"roles": ["sbam-admin"]},
+    )
+    assert (
+        _gated(wired, "GET", "/admin/projects", other).status_code == 200
+    )  # tenant B's session is enrolled
+    res = _post(wired, f"/admin/account-approvals/{approval}/confirm", other, {"code": code})
+    assert res.status_code == 404 and res.json()["code"] == "NOT_FOUND"
+    assert _rows(
+        wired, "SELECT state, attempts FROM sbam.account_approvals WHERE id=%s", approval
+    ) == [("PENDING", 0)]
+    assert not _rows(
+        wired, "SELECT 1 FROM sbam.identity_provisioning_operations WHERE source_id=%s", approval
+    )
+    done = _post(wired, f"/admin/account-approvals/{approval}/confirm", token, {"code": code})
+    assert done.status_code == 200 and done.json()["state"] == "CONSUMED"  # the owner is unaffected
