@@ -124,7 +124,9 @@ def test_p01_the_private_group_has_exactly_the_reviewed_authority_surface(world:
                 "SELECT 1 FROM pg_roles WHERE rolname=%s", (GROUPS[purpose],)
             ).fetchone():
                 continue  # this world provisions no such group
-            held = executable(GROUPS[purpose])
+            # JOB legitimately holds ONLY the job-authority routines (installed with the joined interface); neither
+            # READ nor JOB holds a customer joined-command routine (COMMAND/PRIVATE C0, admission capture, lease).
+            held = {r for r in executable(GROUPS[purpose]) if "_job_" not in r and "job_run" not in r}
             assert not any(
                 r.startswith(
                     ("bam_auth.assert_", "bam_auth.admission_capture", "bam_auth.apply_lease")
