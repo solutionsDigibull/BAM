@@ -36,6 +36,13 @@ regexes = ['''change-me-''', '''PLACEHOLDER''', '''dev1:''', '''_KEY[ \t]*=[ \t]
 # 5. Test fixtures and audit proofs of concept: values there are fake on purpose.
 paths = ['''^server/tests/''', '''^docs/audit/poc/''', '''^client/e2e/''']
 
+[[rules.allowlists]]
+description = "Alembic migration name constants: a `*_KEY = \"...\"` constant holding the migration's own constraint/index name (e.g. `SCOPE_KEY = \"uq_sub_skill_manifests_tenant_id_project_id_id\"`), not a secret. Both conditions required: the path, and a value shaped like a multi-word snake_case Postgres identifier (so a real random value on a migration's `*_KEY` line is still a finding)."
+condition = "AND"
+paths = ['''^server/api/sbam_api/migrations/versions/''']
+regexTarget = "line"
+regexes = ['''_KEY[ \t]*=[ \t]*["'][a-z][a-z]*(?:_[a-z]+){2,}["']''']
+
 [[allowlists]]
 description = "Sample-project master lists (#1300): the `key` field is a master-entry id such as OR-MC-POLICY-01, not a secret"
 targetRules = ["generic-api-key"]
