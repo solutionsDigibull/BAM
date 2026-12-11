@@ -62,7 +62,7 @@ class FakeTemporal:
             async def describe(self) -> Any:
                 if id not in started:
                     raise RPCError("not found", RPCStatusCode.NOT_FOUND, b"")
-                return object()
+                return type("D", (), {"run_id": "tmp-linked"})()
 
         return H()
 
@@ -187,3 +187,27 @@ def test_pip05_a_sweep_racing_the_inline_start_fails_harmlessly(world: World) ->
 
     assert asyncio.run(mirror.start_orphans(Racing(), older_than=timedelta(0))) == 0
     assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTING"  # untouched
+
+
+def test_pip06_started_but_unrecorded_execution_is_linked_not_restarted(world: World) -> None:
+    from sbam_api.core.auth import CurrentUser
+    from sbam_api.pipeline.joined import commit_start
+    from test_joined_route_postgres import _runtime
+
+    fde, pid, token = _setup(world, "Pip06")
+    user = CurrentUser(
+        user_id=fde, keycloak_sub=str(fde), tenant_id=__import__("joined_pg_harness").TENANT_A,
+        roles=frozenset({"sbam-fde"}), session_id="pip06", client_id="sbam-fde", acr="1",
+        email="f@example.test", email_verified=True, auth_time=int(time.time()),
+        assigned_project_ids=frozenset({uuid.UUID(pid)}),
+    )
+    committed = commit_start(_runtime(world), user, uuid.UUID(pid), key("op-pip06"), "corr-pip06", True)
+    fake = FakeTemporal()
+    fake.started[f"pipeline-{pid}"] = committed.pipeline_input  # Temporal started it; the process died before the mirror write
+    mirror.configure(_owner_sessions(world))
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (committed.pending.id,)) == 0
+    asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0)))
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (committed.pending.id,)) == 1
+    assert fake.started[f"pipeline-{pid}"] is committed.pipeline_input  # linked, never started a second time
+    asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0)))  # idempotent
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (committed.pending.id,)) == 1

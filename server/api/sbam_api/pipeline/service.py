@@ -133,15 +133,9 @@ class PipelineNotWaiting(ApiError):  # noqa: N818 - name from the E7.1 / E10.1 s
         )
 
 
-async def start_pipeline(
-    client: Client,
-    sessions: sessionmaker[Session],
-    pipeline_input: PipelineInput,
-    *,
-    with_search_attributes: bool = True,
-) -> Run:
+def pipeline_spec(pipeline_input: PipelineInput) -> StartSpec:
     resume = pipeline_input.resume
-    spec = StartSpec(
+    return StartSpec(
         workflow=PROJECT_PIPELINE,
         workflow_id=pipeline_workflow_id(pipeline_input.project_id),
         queue=PIPELINE_QUEUE,
@@ -150,10 +144,19 @@ async def start_pipeline(
         stage=(resume.stage if resume is not None else PipelineStage.INGEST).value,
         input=pipeline_input,
     )
+
+
+async def start_pipeline(
+    client: Client,
+    sessions: sessionmaker[Session],
+    pipeline_input: PipelineInput,
+    *,
+    with_search_attributes: bool = True,
+) -> Run:
     return await start_run(
         client,
         sessions,
-        spec,
+        pipeline_spec(pipeline_input),
         with_search_attributes=with_search_attributes,
         conflict=WorkflowIDConflictPolicy.FAIL,
     )

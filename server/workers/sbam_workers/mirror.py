@@ -162,7 +162,6 @@ async def start_orphans(client: Client, older_than: timedelta = timedelta(minute
     compensated to the retryable failed state once `MAX_START_ATTEMPTS` is reached. Returns starts driven."""
     from sbam_api.pipeline import service as pipeline
     from sbam_api.temporal.service import PipelineRunning
-    from sbam_contracts.pipeline import PipelineInput
     from sbam_contracts.runs import pipeline_workflow_id
 
     cutoff = datetime.now(UTC) - older_than
@@ -171,11 +170,27 @@ async def start_orphans(client: Client, older_than: timedelta = timedelta(minute
     for orphan in candidates:
         workflow_id = pipeline_workflow_id(orphan.project_id)
         try:
-            await client.get_workflow_handle(workflow_id).describe()
-            continue  # an execution exists (running or closed): reconcile owns it, never a second start
+            described = await client.get_workflow_handle(workflow_id).describe()
         except RPCError as exc:
             if exc.status != RPCStatusCode.NOT_FOUND:
                 continue  # Temporal unreachable: next round
+        else:
+            # The execution exists (running or closed) but its run row was never written (the process died
+            # between the Temporal start and the mirror write): link it, idempotently. Never a second start;
+            # a closed execution is then repaired by `reconcile` (the row starts RUNNING).
+            temporal_run_id = getattr(described, "run_id", None)
+            if temporal_run_id:
+                try:
+                    pipeline_input = await asyncio.to_thread(_rebuild_input, orphan)
+                    from sbam_api.temporal.service import _record
+
+                    await asyncio.to_thread(
+                        _record, sessions(), pipeline.pipeline_spec(pipeline_input), temporal_run_id
+                    )
+                    driven += 1
+                except Exception:
+                    pass  # next round
+            continue
         if orphan.attempts >= MAX_START_ATTEMPTS:
             await asyncio.to_thread(_abandon, orphan)
             continue

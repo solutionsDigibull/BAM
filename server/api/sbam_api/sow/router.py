@@ -276,8 +276,24 @@ async def approve_sow_version(
     body: SowApproveRequest,
     request: Request,
     user: User,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SowApproval:
     settings: Settings = request.app.state.settings
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        return await joined.approve_via_runtime(  # type: ignore[no-any-return]
+            runtime,
+            app_sessions(request.app.state),
+            lambda: temporal_client(request),
+            user,
+            project_id,
+            version,
+            body,
+            idempotency_key,
+            with_search_attributes=settings.temporal_search_attributes,
+        )
     return await approve_version(
         app_sessions(request.app.state),
         lambda: temporal_client(request),

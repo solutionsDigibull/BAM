@@ -77,3 +77,66 @@ def new_version_via_runtime(
         [str(project_id), body.model_dump(mode="json")], key,
         lambda s, op: start_new_version(s, user, project_id, body, op),
     )  # fmt: skip
+
+
+async def approve_via_runtime(
+    runtime: JoinedCommandRuntime,
+    sessions: Any,
+    get_client: Any,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    number: int,
+    body: Any,
+    key: str | None,
+    *,
+    with_search_attributes: bool = True,
+) -> Any:
+    """Approve = the commit-first template already: the approval (state, SOW_APPROVED audit, lease, journal)
+    commits as ONE joined command; the pipeline is told AFTER, outside any lock, and `signal_sent_at` +
+    `redeliver_pending` re-drive a crash in the gap (an approval never lost, never sent twice).
+
+    The delivery bookkeeping (`claim_delivery`/`release_delivery`/`signal_sent_at`) is system state about the
+    already-authorised approval, written after it by the same tenant principal, not a customer command."""
+    import asyncio
+
+    from sbam_api.core.ids import uuid7
+    from sbam_api.core.logging import correlation_id_var
+    from sbam_api.core.offload import session_scope
+    from sbam_api.sow import approve
+
+    if (user.username or "").startswith(approve.SERVICE_ACCOUNT_PREFIX):
+        raise approve.ApiError(403, approve.ErrorCode.WRONG_PORTAL, "Approval needs a person",
+                               "A SOW is approved by an FDE signed in interactively, never by a service account.")  # fmt: skip
+    correlation_id = correlation_id_var.get() or str(uuid7())
+    async with session_scope(sessions) as look:  # read-only, no lock: can the pipeline take it?
+        replaces = await asyncio.to_thread(approve._would_be_scope_change, look, user, project_id, number)
+    if replaces is not None:
+        async with session_scope(sessions) as look:
+            waiting = await asyncio.to_thread(approve._waiting_build, look, user, project_id)
+        await approve._precheck(get_client, project_id, replaces, waiting)
+    operation = key or "op-" + uuid.uuid4().hex
+
+    def business(session: Session) -> Any:
+        require_assigned_fde(session, user, project_id)
+        with operation_correlation(operation):
+            return approve._prepare(session, user, project_id, number, body.sha256, correlation_id)
+
+    prepared = await asyncio.to_thread(
+        run_joined, runtime, user, business,
+        command="sow_approve", payload=[str(project_id), number, body.sha256],
+        key=operation, role=SessionRole.FDE,
+    )  # fmt: skip
+    if prepared.signal:
+        await approve.deliver_approval(
+            sessions,
+            get_client,
+            ctx=user.context(project_id),
+            version_id=prepared.version_id,
+            sha256=prepared.sha256,
+            actor_id=str(user.user_id),
+            scope_change=prepared.scope_change,
+            correlation_id=correlation_id,
+            redelivery=prepared.redelivery,
+            with_search_attributes=with_search_attributes,
+        )
+    return prepared.approval
