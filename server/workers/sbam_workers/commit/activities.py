@@ -23,6 +23,7 @@ its reason; Bifrost being down is retried.
 """
 
 import logging
+import threading
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -225,6 +226,23 @@ def make_registry(settings: WorkerSettings) -> BifrostRegistry:
     return HttpBifrostRegistry(str(settings.bifrost_url), token.get_secret_value())
 
 
+def shared_registry(settings: WorkerSettings) -> Callable[[], BifrostRegistry]:
+    """`make_registry`, built on first use and then reused: one `httpx.Client` (its connection
+    pool) for the worker process instead of a new one, never closed, for every register. The
+    client is thread-safe, and the token is fixed for the process (the steps are cached). A missing
+    token raises as before and caches nothing, so the retry that follows can still succeed."""
+    lock = threading.Lock()
+    held: list[BifrostRegistry] = []
+
+    def get() -> BifrostRegistry:
+        with lock:
+            if not held:
+                held.append(make_registry(settings))
+            return held[0]
+
+    return get
+
+
 def make_runtime(
     settings: WorkerSettings, sessions: sessionmaker[Session], storage: StorageBackend
 ) -> StagingRuntime:
@@ -262,7 +280,7 @@ def _steps() -> CommitSteps:
     return CommitSteps(
         mirror.sessions(),
         make_backend(settings),
-        lambda: make_registry(settings),
+        shared_registry(settings),
         OrderedFreezer(),
         make_runtime(settings, mirror.sessions(), make_backend(settings)),
     )
