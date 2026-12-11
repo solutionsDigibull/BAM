@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 
-import { privateResponse } from "@/lib/auth-browser-policy";
+import { privateResponse, redirectTo } from "@/lib/auth-browser-policy";
 import { terminateSession } from "@/lib/end-session";
 
 /**
@@ -16,5 +16,5 @@ export async function GET(req: NextRequest) {
     return privateResponse(new Response(null, { status: 403 }));
   }
   const target = await terminateSession(false);
-  return privateResponse(Response.redirect(new URL(target, req.url), 303));
+  return privateResponse(redirectTo(new URL(target, req.url)));
 }

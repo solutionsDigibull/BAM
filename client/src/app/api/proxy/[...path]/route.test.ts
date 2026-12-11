@@ -14,6 +14,10 @@ vi.mock("@/auth", () => ({
     },
 }));
 
+// The central session admit (src/lib/admit.ts has its own tests): "ok" unless a test says the session was revoked.
+const admitResult = vi.fn<() => Promise<string>>();
+vi.mock("@/lib/admit", () => ({ admit: () => admitResult() }));
+
 const { GET, POST } = await import("./route");
 
 const upstream = vi.fn<typeof fetch>();
@@ -35,6 +39,8 @@ describe("API proxy (E1.14)", () => {
     vi.stubEnv("SBAM_API_URL", "http://sbam-api:8000");
     vi.stubGlobal("fetch", upstream);
     session.mockResolvedValue({ accessToken: "session-token" });
+    admitResult.mockReset();
+    admitResult.mockResolvedValue("ok");
     upstream.mockReset();
     upstream.mockResolvedValue(
       new Response('{"ok":true}', { headers: { "content-type": "application/json", etag: '"5"' } }),
@@ -54,6 +60,22 @@ describe("API proxy (E1.14)", () => {
     expect(res.headers.get("etag")).toBe('"5"');
     expect([...res.headers.keys()]).not.toContain("authorization");
     expect(await res.text()).not.toContain("session-token");
+  });
+
+  it("m2 a REVOKED session is 401 on every route, /workspaces included, and nothing reaches the API", async () => {
+    admitResult.mockResolvedValue("revoked");
+    for (const path of ["api/v1/workspaces", "api/v1/me", "api/v1/projects"]) {
+      const res = await call(GET, path);
+      expect(res.status).toBe(401);
+      expect(await res.text()).not.toContain("tenant");
+    }
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("m2 an unreachable authority is not a revoke: the request goes on (the API re-admits it)", async () => {
+    admitResult.mockResolvedValue("unavailable");
+    expect((await call(GET, "api/v1/workspaces")).status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
   });
 
   it("ws01 forwards the workspace context ONLY from the httpOnly cookie, never from a header", async () => {

@@ -6,6 +6,7 @@
 import type { NextRequest } from "next/server";
 
 import { auth } from "@/auth";
+import { admit } from "@/lib/admit";
 
 import {
   APP_LEASE_HEADER,
@@ -67,6 +68,19 @@ async function forward(
 
   const accessToken = req.auth?.accessToken;
   if (typeof accessToken !== "string") return problem(401, "Unauthorized");
+
+  // Central session admit (S6c), the same one /me and the protected pages use: a REVOKED session answers 401
+  // here too. Without it, routes the API does not re-admit (e.g. /workspaces) kept answering a revoked cookie.
+  // Unreachable authority is not a revoke: the API still refuses every data request on its own.
+  const admitted = await admit(
+    {
+      accessToken,
+      appLease: req.auth?.appLease,
+      context: req.cookies.get(cookieName(isSecure()))?.value,
+    },
+    API_URL,
+  );
+  if (admitted === "revoked") return problem(401, "Unauthorized");
 
   // Allowlist: the browser's Authorization and Cookie never reach sbam-api.
   const headers = new Headers({ authorization: `Bearer ${accessToken}` });

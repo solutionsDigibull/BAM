@@ -13,6 +13,7 @@ Run with the server package on PYTHONPATH and `uv run --offline`. Owned/disposab
 from __future__ import annotations
 
 import argparse
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -31,6 +32,7 @@ from sbam_api.tenancy.provisioning import (
     install_central_authority,
     install_admission_capture,
     install_credential_c0,
+    install_invitation_accept,
     install_joined_command_interface,
     install_operator_authority,
     install_platform_interface,
@@ -106,6 +108,7 @@ def main() -> None:
             session_login="bam_ops_rt",
             session_password=pw,
         )
+        install_invitation_accept(conn, login="bam_acc_rt", password=pw)
         # register the Keycloak realm issuer (an operator action in production)
         aud = uuid.uuid4()
         conn.execute(
@@ -159,6 +162,17 @@ def main() -> None:
         sslmode="disable",
         lifecycle_dsn=db_dsn,
     )
+    # The trusted configs the API reads for its platform LOGINs (workspace selection, operator
+    # sessions, invitation accept). Each secret file is 0600 and holds the LOGIN's password.
+    for name, login in (("workspace.json", "bam_ws_rt"), ("operator.json", "bam_op_rt"),
+                        ("invitation-accept.json", "bam_acc_rt")):
+        secret = out / f"{login}-secret"
+        secret.write_text(pw)
+        secret.chmod(0o600)
+        cfg = out / name
+        cfg.write_text(json.dumps({"login": login, "secret_file": str(secret), "host": args.host,
+                                   "port": args.port, "database": args.db, "sslmode": "disable"}))
+        cfg.chmod(0o600)
     # patch sslmode/lifecycle already written; just report
     print(f"routing config: {path}")
     print(f"bindings: {len(bindings)} principals across {len(tenants)} tenants")

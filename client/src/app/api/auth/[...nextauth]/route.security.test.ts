@@ -4,11 +4,33 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const handlers = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }));
 vi.mock("@/auth", () => ({ handlers }));
 vi.mock("@/lib/session", () => ({ keycloakEnabled: () => true }));
+const admitResult = vi.hoisted(() => vi.fn<() => Promise<string>>());
+vi.mock("@/lib/admit", () => ({ admit: () => admitResult() }));
 import { GET, POST } from "./route";
 
 afterEach(() => vi.resetAllMocks());
+const sessionResponse = () =>
+  new Response(
+    JSON.stringify({ user: { name: "synthetic" }, accessToken: "synthetic-access", appLease: "l" }),
+    {
+      headers: { "content-type": "application/json" },
+    },
+  );
 describe("auth responses are private", () => {
+  it("s6c a REVOKED cookie reads as null on the first /api/auth/session, with no BFF visit before it", async () => {
+    handlers.GET.mockResolvedValue(sessionResponse());
+    admitResult.mockResolvedValue("revoked");
+    const response = await GET(new NextRequest("https://app.example/api/auth/session"));
+    expect(await response.text()).toBe("null"); // no name, no email, no roles
+  });
+  it("s6c an unreachable authority is not a revoke: the session is returned without its tokens", async () => {
+    handlers.GET.mockResolvedValue(sessionResponse());
+    admitResult.mockResolvedValue("unavailable");
+    const response = await GET(new NextRequest("https://app.example/api/auth/session"));
+    expect(await response.json()).toEqual({ user: { name: "synthetic" } });
+  });
   it("strips server tokens from the public session response and keeps cookie updates", async () => {
+    admitResult.mockResolvedValue("ok");
     handlers.GET.mockResolvedValue(
       new Response(
         JSON.stringify({

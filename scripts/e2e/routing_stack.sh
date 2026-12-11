@@ -95,6 +95,8 @@ PY
     KEYCLOAK_ISSUER="$ISSUER" KEYCLOAK_AUDIENCE=sbam-api \
     SESSION_ENFORCEMENT=on SBAM_ENV=development STORAGE_ROOT="$STATE/storage" \
     TEMPORAL_HOST=127.0.0.1:1 WORKSPACE_CONTEXT_KEY="$WS_KEY" \
+    WORKSPACE_CONFIG="$STATE/workspace.json" OPERATOR_CONFIG="$STATE/operator.json" \
+    INVITATION_ACCEPT_CONFIG="$STATE/invitation-accept.json" \
     PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
     setsid nohup uv run --offline python -m uvicorn sbam_api.main:create_app --factory \
       --host 127.0.0.1 --port "$API_PORT" >"$STATE/api.log" 2>&1 </dev/null & disown )

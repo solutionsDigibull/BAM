@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { auth } from "@/auth";
-import { privateResponse } from "@/lib/auth-browser-policy";
+import { privateResponse, redirectTo } from "@/lib/auth-browser-policy";
 
 /**
  * Refresh the Keycloak tokens (the jwt callback does it and Auth.js writes the new cookie, which a page
@@ -13,7 +13,7 @@ const SAFE_TARGET = /^\/(?:admin|projects|registry)(?:[/?][^\\\s]*)?$|^\/$/;
 const handler = auth((req) => {
   const to = req.nextUrl.searchParams.get("to") ?? "/";
   const target = SAFE_TARGET.test(to) && !to.startsWith("//") ? to : "/";
-  return privateResponse(Response.redirect(new URL(target, req.url), 303));
+  return privateResponse(redirectTo(new URL(target, req.url)));
 });
 
 export const GET = (req: NextRequest, ctx: unknown) =>

@@ -14,6 +14,14 @@ export function privateResponse<T extends Response>(response: T): T {
   return response;
 }
 
+/**
+ * A redirect whose headers can still be set. `Response.redirect()` returns a Response with IMMUTABLE headers, so
+ * `privateResponse(Response.redirect(...))` threw "TypeError: immutable" (the stale-cookie 500 on /api/session/end).
+ */
+export function redirectTo(url: URL | string, status: 301 | 302 | 303 | 307 | 308 = 303): Response {
+  return new Response(null, { status, headers: { location: String(url) } });
+}
+
 /** Do not retain OAuth artefacts as a post-login resource destination. */
 export function resourceDestination(path: string, search: string): string {
   const params = new URLSearchParams(search);
