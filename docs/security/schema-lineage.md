@@ -37,3 +37,9 @@ rows). It then adds keys and `NOT VALID` constraints (new writes checked immedia
 (`SHARE UPDATE EXCLUSIVE`; writers continue). For a large database run `alembic upgrade 0090_scope_lineage_not_valid`,
 then later `alembic upgrade head`. Downgrade of 0091 is a documented no-op (stricter state kept); 0090 drops
 exactly the constraints it added.
+
+## Correction: `code_attempts.manifest_id` (0107, #1497)
+0090 pointed `fk_code_attempts_manifest_scope` at `workflow_manifests`; the workers store `sub_skill_manifests` ids there.
+`0107_code_attempt_manifest_fk` adds `scope_key()` to `sub_skill_manifests` and re-creates the key against it, validated in
+the same step (one small table, orphan scan first; a `manifest_id` with no manifest in its tenant and project refuses the upgrade
+without repair). Its downgrade restores the old key NOT VALID, since rows written under 0107 cannot validate against the old target.
