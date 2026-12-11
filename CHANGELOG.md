@@ -4,6 +4,20 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### CI
+- Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
+  filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
+  read-only golden image. Seven stable jobs (`lint`, `secret-scan`, `hadolint`, `dependency-audit`, `bandit`,
+  `contract-drift`, `temporal-replay`) now name a runner profile (`sbam-ci-xs`/`sbam-ci-s`) in `runs-on`, and run
+  self-hosted only when the repository variable `CI_SELF_HOSTED` is `true` and the run is not from a fork;
+  otherwise `ubuntu-latest` exactly as before. `CI_SELF_HOSTED` stays unset, so merging this changes no routing.
+  Fork/untrusted boundary: `docs/ci-fork-security-review.md` (two layers the owner must still confirm from
+  GitHub's org settings before activation: `L1` fork-workflow approval, `L7` an org-scoped runner group).
+  HostCap (ADR 0059) is the host-wide capacity governor (`ops/capacity/hostcap.py`): one dynamic pool, leases,
+  floors, shadow-first adoption, so the CI VMs and other host workloads never oversubscribe memory together.
+  Everything else (`unit`, `api`, `compose-smoke`, `rbac-idor`, `types`, image jobs, release, deploy, playwright,
+  sandbox-runner) stays hosted, unchanged.
+
 ### Ops
 - Shared CubeSandbox host, server-side work from the hosted BAM box, now in dev: access gateway with hashed-token auth,
   per-run egress evidence service, template channels, release installer and manifest, reboot recovery and acceptance
@@ -70,6 +84,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
   run-status table and dispatch the completion notification. Extracted into `run_status.py`; all 4
   workflows call it instead of repeating it. No behavior change; full `tests/unit tests/contract
   tests/temporal` suite passes (10247 passed), including Temporal replay for all 4 workflows.
+- Deduplicated the `_gone`/`_load`/`_transition`/`_dispatch` helpers shared by the three
+  `DocumentVersion` ingest stages (`scan.py`, `parsing.py`, `type_detection.py`): byte-for-byte
+  identical (or, for `type_detection.py`'s inline transition, functionally identical) logic for
+  raising a non-retryable "not found" error, loading a version with `session.expire_all()`, applying
+  a state transition, and dispatching pending notifications after commit. Extracted into
+  `server/workers/sbam_workers/ingest/stage_support.py`; `ocr.py` and the `DocumentIngestion`
+  workflow's `non_retryable_error_types` list updated to the new location. `master_documents.py`
+  keeps its own `_gone`/`_load` (a different model, `MasterDocument`, with established cross-imports
+  into `master_ocr.py` and its tests) — left untouched rather than forced into the same abstraction.
+  No behavior change; 302 relevant tests (including a full Temporal replay) pass.
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
