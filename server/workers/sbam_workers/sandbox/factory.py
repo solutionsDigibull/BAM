@@ -81,6 +81,7 @@ def make_sandbox(settings: WorkerSettings) -> Sandbox:
                 proxy_port=settings.cube_proxy_port_http,
                 sandbox_domain=settings.cube_sandbox_domain,
                 api_key=key,
+                template_channel=settings.sandbox_template_channel,
             )
         )
         return Sandbox(SandboxMode.CUBESANDBOX, backend, _egress_reader(settings))

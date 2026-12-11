@@ -4,7 +4,66 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Ops
+- Shared CubeSandbox host, server-side work from the hosted BAM box, now in dev: access gateway with hashed-token auth,
+  per-run egress evidence service, template channels, release installer and manifest, reboot recovery and acceptance
+  scripts, restic backups and node_exporter metrics. ADRs for this work are 0055 (shared host), 0056 (testing-server
+  evaluation) and 0057 (portability); 0052-0054 belong to other decisions. The host script is allowlisted at the
+  `scripts/` root as the operator entry point.
+### Developer experience
+- `make map` (`scripts/dev/map.py`): a one-screen map of every `server/api` and `server/workers`
+  module, read straight from its `__init__.py`'s own docstring — one command instead of grepping or
+  re-exploring the tree each session. `--stale` flags a module whose docstring still says "stub(s)";
+  a name/text filter narrows to one area (`make map ARGS=ingest`). Running `--stale` found 6 worker
+  modules (`build`, `certify`, `ingest`, `isatvon`, `knowledge`, `sow`) whose docstrings still claimed
+  "stubs until they land" despite being fully built (2,100-14,100 lines each) — fixed alongside the
+  tool, since leaving a known-false claim in place after writing the tool to find it would defeat the
+  point.
+### Performance
+- `scripts/perf/`: two reusable, offline benchmarks measuring patterns already fixed elsewhere rather
+  than asserting their benefit. `bench_event_loop_blocking.py` (stdlib only) shows a blocking call made
+  directly inside an `async def` activity delivers 0 heartbeat ticks across the whole block (one gap
+  for the entire duration), vs. the expected ~10ms cadence via `asyncio.to_thread` — the pattern behind
+  the event-loop-hygiene fixes in `ast_gate.py`/`start_waiting.py`/`cognee_backend.py`.
+  `bench_http_client_reuse.py` (needs `httpx`, run from `server/`'s venv) shows building a new
+  `httpx.Client` per call costs ~3.6us/call in construction/teardown alone (before any request),
+  vs. amortized-to-zero for a client shared per worker process — the pattern behind `shared_client()`/
+  `shared_registry()`. Results and usage: `docs/runbooks/perf-benchmarks.md`.
+### Engineering metadata
+- Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
+  `verify-removable`: `inspect PATH` (one artifact's full row, whether it exists, its validator's
+  current result — one command instead of re-deriving this by hand each session), `search TERM` (rows
+  whose path/kind/owner/update_when/validate mention TERM), `update PATH --field F --value V` (changes
+  one field, refusing a value `check` would then reject and refusing to weaken a core artifact), and
+  `regenerate` (re-sorts/re-formats the manifest, changing no value; idempotent). `docs/engineering/
+  README.md` documents them. No schema or behavior change to `check`/`strip`/`verify-removable`.
 ### Workers
+- Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
+  `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
+  non-files, read the rest into a `path -> bytes` map). `repo_attach.py` now exposes it as `read_tar`
+  (alongside the `read_tree` it already shared with `server_stage.py`, which already imported from
+  it), and `server_stage.py` calls that instead of its own copy. `gates/ast_checks.py`'s
+  `read_bundle` (byte/entry/name limits and a hash check, over an attacker-reachable bundle) stays
+  separate — it is not the same thing with extra steps, it is a different, hardened reader. No
+  behavior change; 61 relevant tests pass.
+- Dead-code cleanup in `server/workers/sbam_workers/`: no behavior change. Removed `BundleInvalid`
+  (`knowledge/okf.py`), an exception class never raised or caught anywhere; `configure()`/`_storage`
+  in `ingest/derived_sweep.py`, a test-injection seam the one test exercising that module never calls
+  (it overrides the Temporal activity directly instead); and an unused `log = logging.getLogger(...)`
+  module logger (with its now-unused `import logging`) in `ingest/ocr.py`, `ingest/masters_scan.py`,
+  `ingest/master_documents.py` and `ingest/attachments.py`; and four unreferenced build-pipeline
+  helpers superseded by other code or never wired up: `codegen/allowlist.py`'s `codes()`, `codegen/
+  params.py`'s `_SCALARS`, `gates/static_tools.py`'s `CONFIGS`, and `gates/ast_rules.py`'s `CODES`
+  (the live registry is `gates/ast_checks.py`'s own `CODES`).
+- `commit_register` reuses one Bifrost registry `httpx.Client` per worker process (`shared_registry`) instead of building one per
+  register that was never closed. A missing `BIFROST_SETUP_TOKEN` still raises the retryable `RegistryUnavailable` and caches nothing.
+- Event-loop and shutdown hygiene in worker activities: `ast_gate.run` and `start_waiting_ingestions` ran a blocking SQLAlchemy
+  read directly in an `async def` activity; both now do it in `asyncio.to_thread`. `knowledge/build._heartbeating` cancelled its
+  heartbeat task but never awaited it; it now awaits (suppressed) after cancel. `cognee_backend` wrote file bytes synchronously
+  inside an async method; moved to a thread. `staging/egress_proxy._pipe` caught `asyncio.CancelledError` alongside
+  `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
+  swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
+  in flight at process exit; it now gathers them first.
 - Deduplicated the `_gone`/`_load`/`_transition`/`_dispatch` helpers shared by the three
   `DocumentVersion` ingest stages (`scan.py`, `parsing.py`, `type_detection.py`): byte-for-byte
   identical (or, for `type_detection.py`'s inline transition, functionally identical) logic for

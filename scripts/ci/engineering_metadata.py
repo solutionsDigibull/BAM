@@ -4,6 +4,10 @@
     python3 scripts/ci/engineering_metadata.py [--root DIR] check [--base REF] [--allow-missing-removable]
     python3 scripts/ci/engineering_metadata.py [--root DIR] strip [--apply]
     python3 scripts/ci/engineering_metadata.py [--root DIR] verify-removable
+    python3 scripts/ci/engineering_metadata.py [--root DIR] inspect PATH
+    python3 scripts/ci/engineering_metadata.py [--root DIR] search TERM
+    python3 scripts/ci/engineering_metadata.py [--root DIR] update PATH --field FIELD --value VALUE
+    python3 scripts/ci/engineering_metadata.py [--root DIR] regenerate
 
 The inventory is docs/engineering/manifest.json (schema: docs/engineering/manifest.schema.json). Stdlib only,
 deterministic, offline. Exit 0 = ok, 1 = violation, 2 = usage error.
@@ -17,6 +21,12 @@ strip              Lists the artifacts marked removable. --apply deletes exactly
 verify-removable   Proves the layer is removable: nothing outside the removable set (and outside docs/) reads
                    a removable path, no Docker build input changes, and a stripped copy in a temp dir still
                    passes `check --allow-missing-removable`, compiles and passes the repository standards.
+inspect            One artifact's full row, whether it exists on disk, and whether its validator passes now.
+search             Rows whose path, kind, owner, update_when or validate contain TERM (case-insensitive).
+update             Change one field (kind, required, removable, owner, update_when, validate) of one row.
+                   Refuses a value `check` would then reject, and refuses to touch a core artifact's
+                   kind/required/removable away from what load_manifest's own invariant demands.
+regenerate         Rewrite the manifest with canonical formatting (sorted by path), changing no value.
 """
 
 from __future__ import annotations
@@ -437,6 +447,166 @@ def check_freshness(root: Path, base: str | None) -> tuple[list[str], str]:
     ], ""
 
 
+# ---------------------------------------------------------------------------------------------------
+# inspect / search / update / regenerate
+
+# Schema constraints for `update`, kept in sync with manifest.schema.json by hand (stdlib only, no
+# jsonschema dependency here either; `check` re-validates the written file against the real schema).
+KINDS = ("decision", "handoff", "ledger", "ownership", "changelog", "plan", "agent-rules", "state")
+OWNER_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
+UPDATABLE_FIELDS = ("kind", "required", "removable", "owner", "update_when", "validate")
+
+
+def _load_raw_manifest(root: Path) -> tuple[dict[str, Any] | None, list[str]]:
+    """The manifest as a raw dict (for writing back), or why it can't be read."""
+    path = root / MANIFEST
+    if not path.is_file():
+        return None, [f"{MANIFEST} is missing"]
+    try:
+        return json.loads(path.read_text(encoding="utf-8")), []
+    except (OSError, ValueError) as exc:
+        return None, [f"{MANIFEST} is not valid JSON: {exc}"]
+
+
+def _write_manifest(root: Path, manifest: dict[str, Any]) -> None:
+    text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+    (root / MANIFEST).write_text(text, encoding="utf-8")
+
+
+def cmd_inspect(root: Path, path: str) -> int:
+    """Everything known about one artifact: its manifest row, whether it currently exists, whether its
+    validator passes right now. One command instead of reading manifest.json and re-deriving this."""
+    rows, problems = load_manifest(root)
+    if problems:
+        print("FAIL inspect refused: the manifest is not usable")
+        for problem in problems:
+            print(f"  - {problem}")
+        return 1
+    row = next((r for r in rows if r["path"] == path), None)
+    if row is None:
+        print(f"no manifest row for path {path!r} (exact match on the manifest's own `path` field;")
+        print(f"try `search {path}` for a fuzzy match)")
+        return 1
+    files = repo_files(root)
+    found = match_files(path, files)
+    print(json.dumps(row, indent=2, ensure_ascii=False))
+    print(f"matches on disk: {len(found)} file(s)" + (f" (e.g. {found[0]})" if found else ""))
+    if not found:
+        print("validator: n/a, nothing to check" if row["removable"] else "validator: FAIL, missing")
+        return 0 if row["removable"] else 1
+    issues = VALIDATORS[row["validate"]](root, path, found, files)
+    print("validator: ok" if not issues else "validator: FAIL\n  - " + "\n  - ".join(issues))
+    return 0 if not issues else 1
+
+
+def cmd_search(root: Path, term: str) -> int:
+    """Every row whose path, kind, owner, update_when or validate mentions `term` (case-insensitive).
+    For a 24-row manifest this is what `grep`/`jq` would do; kept as a verb so the schema's own fields
+    (not raw JSON punctuation) are what gets matched and printed."""
+    rows, problems = load_manifest(root)
+    if problems:
+        print("FAIL search refused: the manifest is not usable")
+        for problem in problems:
+            print(f"  - {problem}")
+        return 1
+    needle = term.lower()
+    hits = [
+        row
+        for row in rows
+        if needle in row["path"].lower()
+        or needle in row["kind"].lower()
+        or needle in row["owner"].lower()
+        or needle in row["update_when"].lower()
+        or needle in row["validate"].lower()
+    ]
+    if not hits:
+        print(f"no rows match {term!r}")
+        return 0
+    for row in hits:
+        flags = ("required" if row["required"] else "optional") + (
+            ", removable" if row["removable"] else ""
+        )
+        print(f"{row['path']}  [{row['kind']}, {flags}, owner {row['owner']}, {row['validate']}]")
+    print(f"{len(hits)} of {len(rows)} row(s)")
+    return 0
+
+
+def cmd_update(root: Path, path: str, field: str, value: str) -> int:
+    """Change one field of one row and write the manifest back. Refuses a value `check` would then
+    reject (bad enum, bad owner slug, wrong type), and refuses to touch a core artifact's identity in
+    a way load_manifest's own invariant forbids (see CORE_ARTIFACTS)."""
+    manifest, problems = _load_raw_manifest(root)
+    if manifest is None:
+        print("FAIL update refused: " + "; ".join(problems))
+        return 1
+    rows = manifest.get("artifacts", [])
+    row = next((r for r in rows if r.get("path") == path), None)
+    if row is None:
+        print(f"no manifest row for path {path!r}")
+        return 1
+    if field not in UPDATABLE_FIELDS:
+        print(f"FAIL: --field must be one of {', '.join(UPDATABLE_FIELDS)} (path is the key, not editable)")
+        return 2
+    parsed: Any = value
+    if field in ("required", "removable"):
+        if value not in ("true", "false"):
+            print(f"FAIL: {field} is a boolean; pass true or false")
+            return 2
+        parsed = value == "true"
+    elif field == "kind" and value not in KINDS:
+        print(f"FAIL: kind must be one of {', '.join(KINDS)}")
+        return 2
+    elif field == "validate" and value not in VALIDATORS:
+        print(f"FAIL: validate must be one of {', '.join(VALIDATORS)}")
+        return 2
+    elif field == "owner" and not OWNER_PATTERN.match(value):
+        print("FAIL: owner must be a role slug: lowercase, starting with a letter (e.g. backend-lead)")
+        return 2
+    elif field == "update_when" and not (10 <= len(value) <= 200):
+        print("FAIL: update_when must be 10-200 characters")
+        return 2
+    before = row.get(field)
+    row[field] = parsed
+    core_kind = CORE_ARTIFACTS.get(path)
+    if core_kind is not None and (
+        (field == "kind" and parsed != core_kind)
+        or (field == "required" and parsed is not True)
+        or (field == "removable" and parsed is not False)
+    ):
+        print(f"FAIL: {path} is a core artifact (kind {core_kind}, required, not removable); refusing")
+        return 1
+    _write_manifest(root, manifest)
+    reloaded, reload_problems = load_manifest(root)
+    if reload_problems:
+        row[field] = before
+        _write_manifest(root, manifest)
+        print("FAIL update would break the manifest, rolled back:")
+        for problem in reload_problems:
+            print(f"  - {problem}")
+        return 1
+    print(f"{path}: {field} {before!r} -> {parsed!r}")
+    return 0
+
+
+def cmd_regenerate(root: Path) -> int:
+    """Rewrite manifest.json with canonical formatting (sorted by path, 2-space indent, trailing
+    newline), changing no value. Idempotent: run again and nothing changes. Catches hand-edits that
+    drifted from the convention (unsorted rows, trailing whitespace, inconsistent indent)."""
+    manifest, problems = _load_raw_manifest(root)
+    if manifest is None:
+        print("FAIL regenerate refused: " + "; ".join(problems))
+        return 1
+    before = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+    manifest["artifacts"] = sorted(manifest.get("artifacts", []), key=lambda r: r["path"])
+    after = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+    if before == after:
+        print("already canonical, no change")
+        return 0
+    (root / MANIFEST).write_text(after, encoding="utf-8")
+    print(f"regenerated {MANIFEST} (re-sorted by path)")
+    return 0
+
+
 def cmd_check(root: Path, base: str | None, allow_missing_removable: bool) -> int:
     manifest_problems, artifact_problems, count = check_artifacts(root, allow_missing_removable)
     freshness_problems, note = check_freshness(root, base)
@@ -779,6 +949,15 @@ def main(argv: list[str] | None = None) -> int:
         "verify-removable",
         help="prove the removable set can be stripped without touching the product",
     )
+    inspect = sub.add_parser("inspect", help="one artifact's row, presence and validator result")
+    inspect.add_argument("path", help="exact `path` value from the manifest")
+    search = sub.add_parser("search", help="rows whose path/kind/owner/update_when/validate match a term")
+    search.add_argument("term", help="case-insensitive substring")
+    update = sub.add_parser("update", help="change one field of one row, refusing an invalid value")
+    update.add_argument("path", help="exact `path` value from the manifest")
+    update.add_argument("--field", required=True, help=f"one of {', '.join(UPDATABLE_FIELDS)}")
+    update.add_argument("--value", required=True, help="the new value (true/false for booleans)")
+    sub.add_parser("regenerate", help="rewrite manifest.json with canonical formatting, no value changes")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     if not root.is_dir():
@@ -787,6 +966,14 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_check(root, args.base, args.allow_missing_removable)
     if args.command == "strip":
         return cmd_strip(root, args.apply)
+    if args.command == "inspect":
+        return cmd_inspect(root, args.path)
+    if args.command == "search":
+        return cmd_search(root, args.term)
+    if args.command == "update":
+        return cmd_update(root, args.path, args.field, args.value)
+    if args.command == "regenerate":
+        return cmd_regenerate(root)
     return cmd_verify_removable(root)
 
 

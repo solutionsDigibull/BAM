@@ -28,7 +28,6 @@ to page 2. Nothing here logs page text or file names.
 """
 
 import asyncio
-import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -83,8 +82,6 @@ from sbam_workers.llm.store import LlmScope, SqlCallStore
 from sbam_workers.llm.trace import LangfuseTracer
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
-
-log = logging.getLogger("sbam_workers.ingest.ocr")
 
 ALIAS = "sbam-ocr"
 PROMPT = "ocr-page"
