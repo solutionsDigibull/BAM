@@ -162,3 +162,59 @@ def undo_retry_via_runtime(
         role=SessionRole.FDE,
         commit_as_flush=True,
     )
+
+
+async def rescore_via_runtime(
+    runtime: JoinedCommandRuntime, sessions, get_client, user: CurrentUser,  # type: ignore[no-untyped-def]
+    project_id: uuid.UUID, key: str | None, *, with_search_attributes: bool = True,
+):  # type: ignore[no-untyped-def]  # fmt: skip
+    """START template for the relevance rescore (advice only: it moves no document and no business state).
+    The run id is generated BEFORE the commit; ONE joined command (FDE) verifies the assignment and the goal and
+    commits the `RELEVANCE_RESCORE_REQUESTED` audit (who asked, the run id) with the lease and the journal. The
+    workflow then starts OUTSIDE the lock under its deterministic id with `TERMINATE_EXISTING` (the latest goal
+    wins: terminate-and-start is ONE Temporal call). A refused start leaves only the audit: nothing is stuck and
+    nothing needs compensating, the FDE presses again (a new key)."""
+    import asyncio
+
+    from temporalio.common import WorkflowIDConflictPolicy
+
+    from sbam_api.audit.repository import record
+    from sbam_api.core.ids import uuid7
+    from sbam_api.core.logging import correlation_id_var
+    from sbam_api.ingest import relevance
+    from sbam_api.pipeline.service import TemporalUnavailable
+    from sbam_api.projects.models import Project
+    from sbam_api.projects.repository import ProjectRepository
+    from sbam_api.temporal.client import OrchestratorUnavailable
+    from sbam_api.temporal.service import start_run
+
+    correlation_id = correlation_id_var.get() or str(uuid7())
+    operation = key or "op-" + uuid.uuid4().hex
+    run_id = uuid7()
+    ctx = user.context(project_id)
+
+    def commit(session: Session) -> None:
+        require_assigned_fde(session, user, project_id)
+        project: Project | None = ProjectRepository(session, user.context()).get(project_id)
+        if project is None or not project.goal:
+            raise relevance.no_goal()
+        with operation_correlation(operation):
+            record(
+                session, tenant_id=ctx.tenant_id, actor_id=str(user.user_id), action="RELEVANCE_RESCORE_REQUESTED",
+                entity_type="project", entity_id=str(project_id), correlation_id=correlation_id,
+                after={"run_id": str(run_id)},
+            )  # fmt: skip
+
+    await asyncio.to_thread(
+        run_joined, runtime, user, commit,
+        command="documents_relevance_rescore", payload=[str(project_id)], key=operation, role=SessionRole.FDE,
+    )  # fmt: skip
+    spec = relevance.rescore_spec(ctx.tenant_id, project_id, run_id, correlation_id)
+    try:
+        client = await get_client()
+        return await start_run(
+            client, sessions, spec, with_search_attributes=with_search_attributes,
+            conflict=WorkflowIDConflictPolicy.TERMINATE_EXISTING,
+        )  # fmt: skip
+    except OrchestratorUnavailable:
+        raise TemporalUnavailable() from None

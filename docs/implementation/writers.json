@@ -2653,8 +2653,8 @@
    ],
    "layer": "api",
    "line": 151,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: 'delete' is the HTTP DELETE method; the route only forwards it to the Staging MCP server (closes its session)",
+   "status": "exempt"
   },
   "server/api/sbam_api/state_machine/service.py::_record_denied": {
    "category": "customer_command",
