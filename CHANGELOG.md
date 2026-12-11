@@ -78,6 +78,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
   swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
   in flight at process exit; it now gathers them first.
+- `sandbox/egress.py`'s `HttpEgressReader` built a new `httpx.AsyncClient` on every call to the sandbox host's egress API
+  (checked after every certifying sandbox test). New `sandbox/http.py` keyed by event loop, same pattern as `llm/http.py`'s
+  shared Bifrost client, kept separate since it talks to an unrelated endpoint and its own timeout/limits should never drift
+  with the LLM path's. No behavior change; 225 relevant tests pass.
 - `certify/workflow.py` and `certify/reuse_step.py` built a new storage backend (an S3-mode boto3
   client, per call) on every `certify_macros`/`validate_workflow`/`certify_workflow`/
   `reuse_certifications` activity invocation. Both now cache it with `@lru_cache(maxsize=1)`, the
