@@ -223,6 +223,8 @@ def accept(
             "changed_paths": changed,
             "attempt": row.after.get("attempt"),
             "reason": reason,
+            "project_id": str(project_id),  # for the delivery sweep (builds.joined)
+            "workflow_id": str(workflow_id),
         },
         correlation_id=_correlation(),
         idempotency_key=idempotency_key,
@@ -259,6 +261,8 @@ def reject(
             "changed_paths": [str(p) for p in row.after.get("changed_paths", [])],
             "attempt": row.after.get("attempt"),
             "reason": reason,
+            "project_id": str(project_id),  # for the delivery sweep (builds.joined)
+            "workflow_id": str(workflow_id),
         },
         correlation_id=_correlation(),
         idempotency_key=idempotency_key,

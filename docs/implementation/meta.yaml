@@ -15,3 +15,11 @@ features:   # one block per feature: docs/implementation/meta/<id>.meta.yaml (re
   g4-g8: {status: planned, ref: FEATURE-STATUS.md}
 roles: {builder: c4ff77, reviewer: 8cfc33, tester: 03c924, reconciler: 366086}
 history: ["2026-12-10 created; g1 partial, g2 started"]
+
+# Joined-writer templates (approved by the reviewer; reuse, do not re-decide)
+templates:
+  start: "ONE joined command commits state+audit+journal with a SERVER run_id -> start Temporal OUTSIDE the lock (deterministic workflow id, conflict=FAIL) -> mirror sweep re-drives NOT_FOUND=>start / exists=>link -> bounded(5) compensation to *_FAILED retryable. NO DB/Temporal write in one tx."
+  signal: "commit state+*_REQUESTED audit with server idempotency_key -> signal outside lock (workflow dedupes on key) -> on failure settle() ASKS THE WORKFLOW (applied=>stand, not-applied=>compensate; never roll back a delivered signal) -> resend sweep bounded(5)."
+  commit_first_irreversible_decision: "For decisions that mutate content later work builds on (e.g. builds accept/reject of a held ISATVON patch), compensation would be WRONG. ONE joined command commits audit+content+edit log+lease+journal atomically; same request key dedups BOTH the commit and the signal; signal sent outside the lock; on failure settle() asks the workflow (key applied => stands); not-applied/unknown => resend sweep on the SAME key, bounded(5); exhausted => audit SIGNAL_ABANDONED + surface to the FDE, NEVER roll back (FDE re-press re-enters idempotently). Reference: builds/joined.py + mirror.resend_orphan_decisions."
+  signal_only_no_db_writer: "A pure signal with no DB write (builds retry, repo_choice repo-answer) has no dual-write risk: idempotency-key dedup in the workflow + FDE re-press is the recovery; no sweep. The build workflow audits the action: retry => state-machine transition 'retry' with Actor.FDE + actor_id; repo-answer => RepoDecision row 'repo_decided' (who, when)."
+history_20261211: ["builds accept/reject -> joined (variant commit_first_irreversible_decision); builds retry + repo_choice answer classified signal_only_no_db_writer"]

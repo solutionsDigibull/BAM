@@ -255,8 +255,8 @@
    ],
    "layer": "api",
    "line": 233,
-   "note": "",
-   "status": "unmigrated"
+   "note": "accept/reject of a held ISATVON patch via builds/joined.py::decide_via_runtime (FDE): COMMIT-FIRST IRREVERSIBLE-DECISION variant (atomic audit+content+edit log+lease+journal; retry signalled outside the lock on the same key; never compensated; mirror.resend_orphan_decisions bounded 5 then SIGNAL_ABANDONED); tests/api/test_builds_decision_joined_postgres.py bd01-bd06",
+   "status": "joined"
   },
   "server/api/sbam_api/builds/router.py::apply": {
    "category": "customer_command",
@@ -266,8 +266,8 @@
    ],
    "layer": "api",
    "line": 255,
-   "note": "",
-   "status": "unmigrated"
+   "note": "accept/reject of a held ISATVON patch via builds/joined.py::decide_via_runtime (FDE): COMMIT-FIRST IRREVERSIBLE-DECISION variant (atomic audit+content+edit log+lease+journal; retry signalled outside the lock on the same key; never compensated; mirror.resend_orphan_decisions bounded 5 then SIGNAL_ABANDONED); tests/api/test_builds_decision_joined_postgres.py bd01-bd06",
+   "status": "joined"
   },
   "server/api/sbam_api/builds/workflow_repos.py::repositories": {
    "category": "customer_command",
