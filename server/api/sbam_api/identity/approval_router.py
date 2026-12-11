@@ -13,7 +13,7 @@ runtime or no keyring is a 503."""
 import threading
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -24,7 +24,6 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, admin
 from sbam_api.core.conventions import ApiError, not_found
-from sbam_api.core.joined_command import run_joined
 from sbam_api.core.joined_mode import runtime_for
 from sbam_api.identity.approval_keyring import ApprovalKeysUnavailableError, keyring_from_env
 from sbam_api.identity.approval_mail import code_sender
@@ -41,6 +40,15 @@ from sbam_api.identity.models import Tenant
 from sbam_api.invitations.repository import EmailOutboxRepository
 
 router = APIRouter(tags=["account-approvals"])
+
+
+def run_joined(*args: Any, **kwargs: Any) -> Any:
+    """`core.joined_command.run_joined`, imported lazily: that module reaches this package's router (cycle)."""
+    from sbam_api.core import joined_command
+
+    return joined_command.run_joined(*args, **kwargs)
+
+
 Admin = Annotated[CurrentUser, Depends(admin)]
 _lock = threading.Lock()
 ASSURANCE_MAX_AGE = 300
@@ -154,7 +162,7 @@ def request_approval(
         )
 
     result: Result = run_joined(
-        runtime,  # type: ignore[arg-type]
+        runtime,
         user,
         business,
         command="account_approval_request",
@@ -186,7 +194,7 @@ def confirm_approval(
         return confirm(session, actor, approval_id, code, keyring, datetime.now(UTC))
 
     result: Result = run_joined(
-        runtime,  # type: ignore[arg-type]
+        runtime,
         user,
         business,
         command="account_approval_confirm",
