@@ -1,0 +1,17 @@
+# Central AI-readable index + feature metadata. ONE file; read your feature's block only. Update after each meaningful change.
+# status: planned|in_progress|partial|completed|blocked. evidence levels (separate): implemented < tested < reviewed < runtime_verified.
+# contributors use agent role + session id (no emails). github: unknown unless stated.
+schema: 1
+repo_root: /home/Fool/Arch - Work/BAM   # all work stays here; builder worktree .workspace/wt/build (branch feat/f1-central-authority)
+updated: 2026-12-10T22:00Z
+lineage: {branch: feat/f1-central-authority, base: f65b83b6, alembic_head: 0106_job_run_authority, next_migration: 0107}
+related_docs: [FEATURE-STATUS.md, IMPLEMENTATION-REGISTER.md, writers.json, register.json]
+features:   # one block per feature: docs/implementation/meta/<id>.meta.yaml (read only the one you need)
+  g1-central-authority: {file: meta/g1-central-authority.meta.yaml, status: partial}
+  g2-routing-on-auth: {file: meta/g2-routing-on-auth.meta.yaml, status: in_progress}
+  g2-kc-theme-and-coherence: {file: meta/g2-kc-theme-and-coherence.meta.yaml, status: planned}
+  review-decisions: {file: meta/review-decisions.meta.yaml, status: in_progress}
+  g3-writers: {status: planned, ref: writers.json, counts: "420: 260 unmigrated/57 joined/98 exempt/5 restricted"}
+  g4-g8: {status: planned, ref: FEATURE-STATUS.md}
+roles: {builder: c4ff77, reviewer: 8cfc33, tester: 03c924, reconciler: 366086}
+history: ["2026-12-10 created; g1 partial, g2 started"]

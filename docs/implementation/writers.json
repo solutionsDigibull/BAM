@@ -7,7 +7,7 @@
   "customer_command": {
    "exempt": 12,
    "joined": 24,
-   "unmigrated": 56
+   "unmigrated": 57
   },
   "derived_publication": {
    "exempt": 8,
@@ -28,7 +28,7 @@
   },
   "primitive": {
    "exempt": 1,
-   "unmigrated": 14
+   "unmigrated": 16
   },
   "privileged_admin": {
    "exempt": 6,
@@ -37,7 +37,7 @@
   },
   "tenant_job": {
    "exempt": 55,
-   "unmigrated": 67
+   "unmigrated": 79
   }
  },
  "contracts": {
@@ -130,7 +130,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 63,
+   "line": 59,
    "note": "not a DB writer: SENT/FAILED are OTel counters; the batch goes to the external analytics client",
    "status": "exempt"
   },
@@ -254,7 +254,18 @@
     "commit"
    ],
    "layer": "api",
-   "line": 232,
+   "line": 233,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/builds/router.py::apply": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 255,
    "note": "",
    "status": "unmigrated"
   },
@@ -331,7 +342,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 212,
+   "line": 211,
    "note": "first-write insert of a connection row; savepoint 412 under the joined command; tests/api/test_connections_joined_postgres.py c03",
    "status": "joined"
   },
@@ -342,7 +353,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 326,
+   "line": 325,
    "note": "no-commit apply path (PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
    "status": "joined"
   },
@@ -353,7 +364,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 246,
+   "line": 245,
    "note": "no-commit apply path (PRIVATE root); tests/api/test_connections_joined_postgres.py c01-c05",
    "status": "joined"
   },
@@ -364,7 +375,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 372,
+   "line": 371,
    "note": "no-commit apply path (PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
    "status": "joined"
   },
@@ -375,7 +386,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 317,
+   "line": 316,
    "note": "DELETE .../connections/{name}/value via apply_clear_value + joined.clear_value_via_runtime (FDE, PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
    "status": "joined"
   },
@@ -386,7 +397,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 431,
+   "line": 430,
    "note": "",
    "status": "unmigrated"
   },
@@ -397,7 +408,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 230,
+   "line": 229,
    "note": "PUT .../connections/{name}/value via apply_set_value + connections/joined.py::set_value_via_runtime (FDE, PRIVATE root; the command digest never includes the secret); tests/api/test_connections_joined_postgres.py c01-c05",
    "status": "joined"
   },
@@ -408,7 +419,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 356,
+   "line": 355,
    "note": "PUT .../connections/{name} via apply_update_entry + joined.update_entry_via_runtime (FDE, PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
    "status": "joined"
   },
@@ -702,7 +713,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 169,
+   "line": 200,
    "note": "",
    "status": "unmigrated"
   },
@@ -713,7 +724,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 108,
+   "line": 137,
    "note": "",
    "status": "unmigrated"
   },
@@ -813,7 +824,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 39,
+   "line": 40,
    "note": "",
    "status": "unmigrated"
   },
@@ -994,7 +1005,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 81,
+   "line": 89,
    "note": "",
    "status": "unmigrated"
   },
@@ -1005,7 +1016,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 45,
+   "line": 53,
    "note": "",
    "status": "unmigrated"
   },
@@ -1016,7 +1027,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 123,
+   "line": 131,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -1027,7 +1038,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 108,
+   "line": 116,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -1164,7 +1175,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 263,
+   "line": 257,
    "note": "",
    "status": "unmigrated"
   },
@@ -1176,7 +1187,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 516,
+   "line": 510,
    "note": "",
    "status": "unmigrated"
   },
@@ -1187,7 +1198,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 330,
+   "line": 324,
    "note": "",
    "status": "unmigrated"
   },
@@ -1198,7 +1209,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 408,
+   "line": 402,
    "note": "",
    "status": "unmigrated"
   },
@@ -1209,7 +1220,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 473,
+   "line": 467,
    "note": "",
    "status": "unmigrated"
   },
@@ -1332,7 +1343,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 323,
+   "line": 320,
    "note": "",
    "status": "unmigrated"
   },
@@ -1343,7 +1354,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 359,
+   "line": 356,
    "note": "",
    "status": "unmigrated"
   },
@@ -1354,7 +1365,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 148,
+   "line": 145,
    "note": "tests/api/test_joined_route_postgres.py j02-j14",
    "status": "joined"
   },
@@ -1365,7 +1376,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 135,
+   "line": 132,
    "note": "POST /admin/invitations (+ membership create) via apply_create + invitations/joined.py::create_via_runtime; tests/api/test_joined_route_postgres.py j14",
    "status": "joined"
   },
@@ -1376,7 +1387,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 424,
+   "line": 421,
    "note": "",
    "status": "unmigrated"
   },
@@ -1387,7 +1398,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 221,
+   "line": 218,
    "note": "POST /admin/invitations/{id}/resend via apply_resend + invitations/joined.py::resend_via_runtime; tests/api/test_joined_route_postgres.py j14 (covers the expired-refusal branch only)",
    "status": "joined"
   },
@@ -1398,7 +1409,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 288,
+   "line": 285,
    "note": "POST /admin/invitations/{id}/revoke via apply_revoke + invitations/joined.py::revoke_via_runtime; tests/api/test_joined_route_postgres.py j14",
    "status": "joined"
   },
@@ -1454,7 +1465,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 150,
+   "line": 151,
    "note": "",
    "status": "unmigrated"
   },
@@ -1465,7 +1476,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 167,
+   "line": 168,
    "note": "",
    "status": "unmigrated"
   },
@@ -1476,7 +1487,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 126,
+   "line": 127,
    "note": "",
    "status": "unmigrated"
   },
@@ -1488,7 +1499,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 159,
+   "line": 171,
    "note": "",
    "status": "unmigrated"
   },
@@ -1499,7 +1510,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 185,
+   "line": 207,
    "note": "",
    "status": "unmigrated"
   },
@@ -1510,7 +1521,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 141,
+   "line": 142,
    "note": "",
    "status": "unmigrated"
   },
@@ -1521,7 +1532,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 238,
+   "line": 263,
    "note": "",
    "status": "unmigrated"
   },
@@ -1532,7 +1543,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 365,
+   "line": 390,
    "note": "",
    "status": "unmigrated"
   },
@@ -1543,7 +1554,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 148,
+   "line": 151,
    "note": "",
    "status": "unmigrated"
   },
@@ -1555,7 +1566,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 123,
+   "line": 126,
    "note": "",
    "status": "unmigrated"
   },
@@ -1725,7 +1736,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 41,
+   "line": 42,
    "note": "",
    "status": "unmigrated"
   },
@@ -1939,7 +1950,7 @@
     "merge"
    ],
    "layer": "api",
-   "line": 457,
+   "line": 473,
    "note": "not a DB writer: 'merge' is the rule-merge service call; the write is rules_hygiene.merge (joined)",
    "status": "exempt"
   },
@@ -2195,7 +2206,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 333,
+   "line": 350,
    "note": "",
    "status": "unmigrated"
   },
@@ -2363,7 +2374,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 177,
+   "line": 178,
    "note": "",
    "status": "unmigrated"
   },
@@ -2375,7 +2386,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 81,
+   "line": 82,
    "note": "",
    "status": "unmigrated"
   },
@@ -2430,7 +2441,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 58,
+   "line": 59,
    "note": "",
    "status": "unmigrated"
   },
@@ -2441,7 +2452,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 323,
+   "line": 324,
    "note": "",
    "status": "unmigrated"
   },
@@ -2452,7 +2463,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 336,
+   "line": 337,
    "note": "",
    "status": "unmigrated"
   },
@@ -2463,7 +2474,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 140,
+   "line": 141,
    "note": "",
    "status": "unmigrated"
   },
@@ -2474,7 +2485,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 330,
+   "line": 331,
    "note": "",
    "status": "unmigrated"
   },
@@ -2518,7 +2529,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 156,
+   "line": 157,
    "note": "",
    "status": "unmigrated"
   },
@@ -2562,7 +2573,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 207,
+   "line": 203,
    "note": "not a DB writer: 'add' is set.add into a local dict of sets (citation check)",
    "status": "exempt"
   },
@@ -2573,7 +2584,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 254,
+   "line": 250,
    "note": "",
    "status": "unmigrated"
   },
@@ -2641,7 +2652,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 152,
+   "line": 151,
    "note": "",
    "status": "unmigrated"
   },
@@ -2689,6 +2700,28 @@
    "note": "",
    "status": "unmigrated"
   },
+  "server/api/sbam_api/temporal/repository.py::orphan_rebuilds": {
+   "category": "primitive",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 218,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/temporal/repository.py::orphan_regenerates": {
+   "category": "primitive",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 260,
+   "note": "",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/temporal/service.py::_record": {
    "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
@@ -2697,7 +2730,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 116,
+   "line": 120,
    "note": "",
    "status": "unmigrated"
   },
@@ -2863,7 +2896,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 179,
+   "line": 180,
    "note": "",
    "status": "unmigrated"
   },
@@ -2875,7 +2908,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 107,
+   "line": 108,
    "note": "",
    "status": "unmigrated"
   },
@@ -3570,7 +3603,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 355,
+   "line": 352,
    "note": "",
    "status": "unmigrated"
   },
@@ -3581,7 +3614,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 452,
+   "line": 449,
    "note": "",
    "status": "unmigrated"
   },
@@ -3592,7 +3625,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 281,
+   "line": 278,
    "note": "",
    "status": "unmigrated"
   },
@@ -3603,7 +3636,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 411,
+   "line": 408,
    "note": "",
    "status": "unmigrated"
   },
@@ -3614,7 +3647,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 549,
+   "line": 546,
    "note": "",
    "status": "unmigrated"
   },
@@ -3625,7 +3658,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 500,
+   "line": 497,
    "note": "",
    "status": "unmigrated"
   },
@@ -4245,7 +4278,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 126,
+   "line": 127,
    "note": "local set models: not a DB writer",
    "status": "exempt"
   },
@@ -4256,7 +4289,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 230,
+   "line": 231,
    "note": "",
    "status": "unmigrated"
   },
@@ -4377,9 +4410,42 @@
     "add"
    ],
    "layer": "worker",
-   "line": 143,
+   "line": 144,
    "note": "OTel counter: not a DB writer",
    "status": "exempt"
+  },
+  "server/workers/sbam_workers/mirror.py::_abandon": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 270,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/mirror.py::_abandon_rebuild": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 370,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/mirror.py::_abandon_regenerate": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 482,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/mirror.py::_apply": {
    "category": "tenant_job",
@@ -4388,7 +4454,73 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 60,
+   "line": 91,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/mirror.py::_compensate_signal": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 582,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/mirror.py::_note_attempt": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 216,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/mirror.py::_note_rebuild_attempt": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 358,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/mirror.py::_note_regenerate_attempt": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 470,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/mirror.py::_note_signal_attempt": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 558,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/mirror.py::_settle_signal": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 570,
    "note": "",
    "status": "unmigrated"
   },
@@ -4410,7 +4542,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 502,
+   "line": 524,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -4421,7 +4553,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 249,
+   "line": 271,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -4432,7 +4564,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 523,
+   "line": 545,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -4443,9 +4575,42 @@
     "add"
    ],
    "layer": "worker",
-   "line": 548,
+   "line": 570,
    "note": "self set add: not a DB writer",
    "status": "exempt"
+  },
+  "server/workers/sbam_workers/pipeline/project_pipeline.py::on_generate": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add"
+   ],
+   "layer": "worker",
+   "line": 234,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/pipeline/project_pipeline.py::on_rebuild": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add"
+   ],
+   "layer": "worker",
+   "line": 240,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/pipeline/project_pipeline.py::on_withdraw": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add"
+   ],
+   "layer": "worker",
+   "line": 246,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/pipeline_state.py::apply_pipeline_transition": {
    "category": "tenant_job",
@@ -4720,7 +4885,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 488,
+   "line": 486,
    "note": "",
    "status": "unmigrated"
   },
