@@ -307,3 +307,99 @@ def test_acc08_audit_never_carries_the_token_or_its_hash(accept_db: str) -> None
     assert rows
     blob = " ".join(" ".join(map(str, r)) for r in rows)
     assert s["token"] not in blob and _hash(s["token"]) not in blob
+
+
+def _routed_client(accept_db: str) -> Any:
+    """The REAL invitations router, error handlers and `PlatformInvitations` client over the real accept LOGIN."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sbam_api.core.errors import install_error_handlers
+    from sbam_api.db.platform_access import PlatformInvitations
+    from sbam_api.invitations.config import InvitationConfig
+    from sbam_api.invitations.router import router
+
+    url = make_url(accept_db).set(drivername="postgresql+psycopg", username=ACC, password="a")
+    engine = create_engine(url, poolclass=NullPool)
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(router, prefix="/api/v1")
+    app.state.platform_invitations = PlatformInvitations(engine)
+    app.state.invitation_config = InvitationConfig(accept_per_minute=10_000)
+    return TestClient(app)
+
+
+def _snapshot(root_db: str, tid: Any) -> tuple[Any, ...]:
+    with psycopg.connect(root_db, autocommit=True) as c:
+        return (
+            c.execute(
+                "SELECT id, state, row_version FROM sbam.invitations WHERE tenant_id=%s ORDER BY id",
+                (tid,),
+            ).fetchall(),
+            c.execute(
+                "SELECT id, status, row_version FROM sbam.users WHERE tenant_id=%s ORDER BY id",
+                (tid,),
+            ).fetchall(),
+            c.execute("SELECT count(*) FROM sbam.audit_log WHERE tenant_id=%s", (tid,)).fetchone(),
+        )
+
+
+def test_acc09_router_answers_one_identical_404_for_every_refusal_and_changes_nothing(
+    accept_db: str,
+) -> None:
+    """Through the real route and the real routine: unknown, malformed, replayed, revoked, membership and expired
+    tokens all answer the same status and body (bar the correlation id); the refusals consume nothing.
+    """
+    client = _routed_client(accept_db)
+    revoked = _seed(accept_db, state="REVOKED", token="tok-revoked-r1")
+    membership = _seed(accept_db, membership=True, token="tok-member-r1")
+    # an expiry in the real past: the routine is called with the route's own clock (now())
+    expired = _seed(accept_db, expires=timedelta(days=-3650), token="tok-expired-r1")
+    live = _seed(accept_db, expires=timedelta(days=3650), token="tok-live-r1")
+    before = {
+        name: _snapshot(accept_db, row["tid"])
+        for name, row in (("revoked", revoked), ("membership", membership))
+    }
+
+    def post(token: str) -> Any:
+        return client.post("/api/v1/invitations/accept", json={"token": token})
+
+    refused = {
+        "unknown": post("never-issued-token-" + uuid.uuid4().hex),
+        "revoked": post(revoked["token"]),
+        "membership": post(membership["token"]),
+        "expired": post(expired["token"]),
+        "malformed": client.post("/api/v1/invitations/accept", content=b"not json"),
+        "short": client.post("/api/v1/invitations/accept", json={"token": "short"}),
+    }
+    shapes = {
+        name: (
+            res.status_code,
+            sorted((k, v) for k, v in res.json().items() if k != "correlation_id"),
+        )
+        for name, res in refused.items()
+    }
+    assert {s[0] for s in shapes.values()} == {404}
+    assert len({repr(s) for s in shapes.values()}) == 1, shapes
+    for token in (revoked["token"], membership["token"], expired["token"]):
+        assert token not in refused["unknown"].text
+    assert {
+        name: _snapshot(accept_db, row["tid"])
+        for name, row in (("revoked", revoked), ("membership", membership))
+    } == before
+    # the expired row is flipped by its own token (documented routine behaviour), nothing else of it changes
+    with psycopg.connect(accept_db, autocommit=True) as c:
+        assert c.execute(
+            "SELECT state FROM sbam.invitations WHERE id=%s", (expired["iid"],)
+        ).fetchone() == ("EXPIRED",)
+        assert c.execute(
+            "SELECT status FROM sbam.users WHERE id=%s", (expired["uid"],)
+        ).fetchone() == ("INVITED",)
+    # the live token still works once, then it is the same 404 as every other refusal
+    ok = post(live["token"])
+    assert ok.status_code == 200 and ok.json()["state"] == "ACCEPTED"
+    again = post(live["token"])
+    assert (
+        again.status_code,
+        sorted((k, v) for k, v in again.json().items() if k != "correlation_id"),
+    ) == shapes["unknown"]
+    assert live["token"] not in ok.text + again.text
