@@ -249,6 +249,8 @@ _AUTH_0085: tuple[RelationPolicy, ...] = (
     _p("principal_identities", _SA, tenant=None),
     _p("operator_grants", _SA, tenant=None),
     _p("operator_sessions", _SA, tenant=None),
+    _p("account_sessions", _SA, tenant=None),  # migration 0107
+    _p("platform_operations", _SA, tenant=None),  # migration 0108
 )
 PROPOSED_AUTH_0085: dict[str, RelationPolicy] = {e.table: e for e in _AUTH_0085}
 # Lookup table for classification: current live tables plus the proposed auth authority set.
