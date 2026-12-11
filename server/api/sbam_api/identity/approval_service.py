@@ -24,7 +24,7 @@ import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from pydantic import SecretStr
@@ -107,6 +107,11 @@ def _grant_is_current(session: Session, actor: ApprovalActor) -> bool:
         and user.deleted_at is None
         and "sbam-admin" in user.portal_roles
     )
+
+
+def _utc(value: datetime) -> datetime:
+    """A stored instant is UTC; SQLite (tests) hands it back naive, PostgreSQL aware."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def _spent(session: Session, actor: ApprovalActor, now: datetime) -> tuple[int, int]:
@@ -249,7 +254,7 @@ def confirm(
         )  # spent budget: compare nothing, charge nothing, consume nothing
     intent = PrivilegedAccountIntent.model_validate(row.request_snapshot)
     binding = ApprovalBinding(
-        row.id, row.actor_sub, row.session_id, row.approval_email, intent, row.expires_at
+        row.id, row.actor_sub, row.session_id, row.approval_email, intent, _utc(row.expires_at)
     )
     decision = verify_versioned(
         keyring,
