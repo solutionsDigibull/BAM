@@ -44,6 +44,41 @@ def activation_problems(connection: Any) -> list[str]:
             ).scalar()
             if ok is not True:
                 out.append(f"{group} lacks EXECUTE on {sig} (run grant_job_authority)")
+    out += account_authority_problems(connection)
+    return out
+
+
+def account_authority_problems(connection: Any) -> list[str]:
+    """The ACCOUNT session authority (no-workspace accounts, migration 0107) is installed and callable ONLY by
+    the dedicated workspace LOGIN: EXECUTE is granted to at least one role, never to PUBLIC, and the legacy runtime
+    role is denied (`sbam_app` must not admit or revoke an account session). A missing routine is reported by the
+    reviewed-routine drift check; a missing table here."""
+    from sbam_api.db.platform_account_sql import ACCOUNT_SIGNATURES
+
+    out: list[str] = []
+    if connection.exec_driver_sql("SELECT to_regclass('sbam.account_sessions')").scalar() is None:
+        return ["sbam.account_sessions is missing (run migration 0107)"]
+    for sig in ACCOUNT_SIGNATURES:
+        oid = connection.exec_driver_sql("SELECT to_regprocedure(%s)::oid", (sig,)).scalar()
+        if oid is None:
+            continue  # reported as `missing` by the drift check
+        grantees = [
+            row[0]
+            for row in connection.exec_driver_sql(
+                "SELECT a.grantee FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a "
+                "WHERE p.oid=%s AND a.privilege_type='EXECUTE' AND a.grantee <> p.proowner",
+                (oid,),
+            ).all()
+        ]
+        if 0 in grantees:
+            out.append(f"account authority routine granted to PUBLIC: {sig}")
+        if not grantees:
+            out.append(f"account authority routine has no caller granted EXECUTE: {sig}")
+        legacy = connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (_LEGACY_ROLE,)).first()
+        if legacy is not None and connection.exec_driver_sql(
+            "SELECT has_function_privilege(%s, %s::oid, 'EXECUTE')", (_LEGACY_ROLE, oid)
+        ).scalar():
+            out.append(f"legacy runtime role can execute {sig}")
     return out
 
 

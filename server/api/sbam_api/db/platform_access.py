@@ -119,6 +119,12 @@ class PlatformWorkspaces(_PlatformClient):
         ]
 
 
+class PlatformAccounts(PlatformOperator):
+    """The ACCOUNT session authority on the workspace-resolution LOGIN (the same trusted config): EXECUTE on the
+    `bam_platform.account_*` routines. `sessions()` is the platform channel the session gate admits a no-tenant
+    account through (`bam_platform.account_admit_v1`)."""
+
+
 class PlatformJobs(_PlatformClient):
     def known_upload_ids(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
         """Which of these upload ids have a reservation in ANY tenant (orphan discovery)."""

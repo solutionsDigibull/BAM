@@ -110,6 +110,55 @@ def operator_admit(
     return Admission(row[0], row[1], row[2], row[3])
 
 
+def account_admit(
+    session: Any,
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    auth_time: datetime,
+    idle_seconds: int,
+    absolute_seconds: int,
+    human: bool,
+) -> Admission:
+    """Account session admission (`bam_platform.account_admit_v1`): a verified account that has NOT selected a
+    workspace. Platform channel (the workspace-resolution LOGIN), fail-closed like the operator path."""
+    row = session.execute(
+        text(
+            "SELECT outcome,reason,expires_at,idle_expires_at FROM bam_platform.account_admit_v1("
+            ":i,:s,:sid,:a,:idle,:abs,:h)"
+        ),
+        {
+            "i": issuer,
+            "s": subject,
+            "sid": sid,
+            "a": auth_time,
+            "idle": idle_seconds,
+            "abs": absolute_seconds,
+            "h": human,
+        },
+    ).one()
+    return Admission(row[0], row[1], row[2], row[3])
+
+
+def account_revoke_session(session: Any, *, issuer: str, sid: str) -> bool:
+    return bool(
+        session.execute(
+            text("SELECT bam_platform.account_revoke_session_v1(:i,:sid)"),
+            {"i": issuer, "sid": sid},
+        ).scalar_one()
+    )
+
+
+def account_revoke_all(session: Any, *, issuer: str, subject: str, sid: str) -> int:
+    return int(
+        session.execute(
+            text("SELECT bam_platform.account_revoke_all_v1(:i,:s,:sid)"),
+            {"i": issuer, "s": subject, "sid": sid},
+        ).scalar_one()
+    )
+
+
 def operator_revoke_session(session: Any, *, issuer: str, sid: str) -> bool:
     return bool(
         session.execute(

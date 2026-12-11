@@ -573,6 +573,19 @@ def install_platform_interface(
             connection.exec_driver_sql(statement)
 
 
+def install_account_authority(connection: Connection, *, login: str) -> None:
+    """Maintenance install of the ACCOUNT session authority (`db/platform_account_sql.py`, migration 0107's
+    `account_sessions`), after `install_platform_interface` and `install_operator_authority` (the platform owner
+    role and the identity tables exist). EXECUTE goes to ONE existing LOGIN: the workspace-resolution LOGIN the API
+    already uses for a no-tenant account. Never a tenant principal, never the legacy runtime role."""
+    from sbam_api.db.platform_account_sql import account_ddl, account_grants
+
+    for statement in account_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    for statement in account_grants(login):
+        connection.exec_driver_sql(statement)
+
+
 def install_invitation_accept(connection: Connection, *, login: str, password: str) -> None:
     """Maintenance install, ON TOP of `install_platform_interface` (the platform owner role exists): the
     anonymous invitation-accept routine and ONE dedicated LOGIN with EXECUTE on it alone."""

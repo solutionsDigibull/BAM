@@ -447,13 +447,17 @@ def verified_identity(request: Request) -> CurrentUser:
     """A verified ACCOUNT with no tenant: the workspace list/select routes. The token's tenant claim
     list is deliberately ignored (BAM's membership rows are the authority) and no workspace context
     is applied; the platform channel (super-admin) never selects a customer workspace."""
-    _, user = _verified(request)
+    auth, user = _verified(request)
     if ROLE_SUPER_ADMIN in user.roles:
         raise wrong_portal()
+    account = CurrentUser(**{**user.__dict__, "tenant_id": None})
+    if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
+        raise unauthenticated()
+    request.state.session_state = auth.sessions.admit(account, request)  # the account authority: revoked => 401
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:
         limiter.check(str(user.user_id), request.method, request.url.path, privileged=False)
-    return CurrentUser(**{**user.__dict__, "tenant_id": None})
+    return account
 
 
 def _apply_workspace(request: Request, auth: Auth, user: CurrentUser) -> CurrentUser:
@@ -499,11 +503,11 @@ def current_user(request: Request) -> CurrentUser:
         bind_request_tenant(user.tenant_id)
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()  # signed out: the token is good until `exp`, the session is not
-    if user.tenant_id is not None or ROLE_SUPER_ADMIN in user.roles:
-        # server-authoritative idle/absolute/revocation (M6); a platform operator (super-admin,
-        # no tenant) is enforced through the central operator authority (ADR 0049), closing the
-        # recorded gap in test_session_fencing_every_mutating_route.py[super_admin].
-        request.state.session_state = auth.sessions.admit(user, request)
+    # server-authoritative idle/absolute/revocation (M6): a tenant request through the tenant authority, a
+    # platform operator (super-admin, no tenant) through the operator authority (ADR 0049), and a verified
+    # account that has NOT selected a workspace through the ACCOUNT authority (fail-closed), so a revoked or
+    # logged-out-everywhere cookie is a 401 on `/me` too.
+    request.state.session_state = auth.sessions.admit(user, request)
     # after verify: a forged token spends nobody's budget
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:

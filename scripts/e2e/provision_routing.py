@@ -31,6 +31,7 @@ from sbam_api.tenancy.provisioning import (
     install_barriers,
     install_central_authority,
     install_admission_capture,
+    install_account_authority,
     install_credential_c0,
     install_invitation_accept,
     install_joined_command_interface,
@@ -108,6 +109,7 @@ def main() -> None:
             session_login="bam_ops_rt",
             session_password=pw,
         )
+        install_account_authority(conn, login="bam_ws_rt")  # no-workspace accounts: the workspace LOGIN admits them
         install_invitation_accept(conn, login="bam_acc_rt", password=pw)
         # register the Keycloak realm issuer (an operator action in production)
         aud = uuid.uuid4()

@@ -44,8 +44,12 @@ class CentralSessionGate:
         sessions: Callable[[], sessionmaker[Session]],
         issuer: str,
         operator_sessions: Callable[[], sessionmaker[Session]] | None = None,
+        account_sessions: Callable[[], sessionmaker[Session]] | None = None,
     ) -> None:
         self.sessions, self.issuer = sessions, issuer
+        # The platform channel for NO-TENANT accounts (a verified account that has not selected a workspace).
+        # Unset: such a request FAILS CLOSED (there is no tenant login to admit it through).
+        self.account_sessions = account_sessions
         # The platform channel for NULL-tenant operators (R-F2: under routing a tenant-less request cannot
         # use `sessions`). Unset: the legacy single-database factory.
         self.operator_sessions = operator_sessions or sessions
@@ -57,7 +61,7 @@ class CentralSessionGate:
             # tenant-routed login. Any other tenant-less caller has no session to enforce.
             if ROLE_SUPER_ADMIN in user.roles:
                 return self._admit_operator(user, request)
-            raise session_expired("no tenant session")
+            return self._admit_account(user, request)
         if not user.session_id:
             raise session_expired("token carries no session identifier")
         if user.auth_time is None or user.auth_time <= 0:
@@ -82,6 +86,40 @@ class CentralSessionGate:
                 human=activity in (Activity.HUMAN_COMMAND, Activity.EXPLICIT_CONTINUE),
             )
             session.commit()  # an ALLOW's activity and a DENY's terminal state both persist
+        if result.outcome != "ALLOW" or result.expires_at is None or result.idle_expires_at is None:
+            raise session_expired(result.reason or "no current authority")
+        return SessionState(result.expires_at, result.idle_expires_at)
+
+    def _admit_account(self, user: CurrentUser, request: Request) -> SessionState:
+        """A no-tenant account: admitted through the ACCOUNT authority on the platform channel
+        (`bam_platform.account_admit_v1`), so a revoked / logged-out-everywhere session is a 401 here too."""
+        if self.account_sessions is None:
+            raise session_expired("no account session authority")
+        if not user.session_id:
+            raise session_expired("token carries no session identifier")
+        if user.auth_time is None or user.auth_time <= 0:
+            raise session_expired("token carries no authentication time")
+        activity = classify(
+            request.method,
+            explicit_continue=request.method == "POST" and request.url.path.endswith(CONTINUE_PATH),
+            background=request.headers.get(BACKGROUND_HEADER) == "1",
+        )
+        limits = strictest(limits_for(user.roles))
+        try:
+            with self.account_sessions()() as session:
+                result = authority.account_admit(
+                    session,
+                    issuer=self.issuer,
+                    subject=user.keycloak_sub,
+                    sid=user.session_id,
+                    auth_time=datetime.fromtimestamp(user.auth_time, UTC),
+                    idle_seconds=int(limits.idle.total_seconds()),
+                    absolute_seconds=int(limits.absolute.total_seconds()),
+                    human=activity in (Activity.HUMAN_COMMAND, Activity.EXPLICIT_CONTINUE),
+                )
+                session.commit()
+        except Exception:  # noqa: BLE001 - fail closed: an unreachable authority admits nobody
+            raise session_expired("account authority unavailable") from None
         if result.outcome != "ALLOW" or result.expires_at is None or result.idle_expires_at is None:
             raise session_expired(result.reason or "no current authority")
         return SessionState(result.expires_at, result.idle_expires_at)
@@ -123,14 +161,27 @@ class CentralSessionGate:
                         session, issuer=self.issuer, sid=user.session_id
                     )
                     session.commit()
+            elif self.account_sessions is not None:
+                with self.account_sessions()() as session:
+                    authority.account_revoke_session(session, issuer=self.issuer, sid=user.session_id)
+                    session.commit()
             return
         with auth_scoped(self.sessions()) as session:
             authority.revoke_session(session, issuer=self.issuer, sid=user.session_id)
             session.commit()
 
     def revoke_all(self, user: CurrentUser) -> int:
-        if user.tenant_id is None or not user.session_id:
+        if not user.session_id:
             return 0
+        if user.tenant_id is None:  # an account that never selected a workspace: the account authority
+            if ROLE_SUPER_ADMIN in user.roles or self.account_sessions is None:
+                return 0
+            with self.account_sessions()() as session:
+                epoch = authority.account_revoke_all(
+                    session, issuer=self.issuer, subject=user.keycloak_sub, sid=user.session_id
+                )
+                session.commit()
+                return epoch
         with auth_scoped(self.sessions()) as session:
             epoch = authority.revoke_all(
                 session, issuer=self.issuer, subject=user.keycloak_sub, sid=user.session_id
