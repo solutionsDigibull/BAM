@@ -8,7 +8,7 @@ The rest need no database.
 import os
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import psycopg
@@ -54,11 +54,17 @@ class Db:
             else:
                 os.environ["DATABASE_URL"] = before
 
-    def replica(self, writes: int, llm: int) -> SharedBudget:
+    def replica(
+        self, writes: int, llm: int, clock: Callable[[], float] | None = None
+    ) -> SharedBudget:
         engine = make_engine(self.url, poolclass=pool.NullPool)
         self.engines.append(engine)
         sessions = sessionmaker(engine)
-        return SharedBudget(writes, llm, lambda: sessions)
+        return (
+            SharedBudget(writes, llm, lambda: sessions, clock=clock)
+            if clock
+            else SharedBudget(writes, llm, lambda: sessions)
+        )
 
     def scalar(self, sql: str) -> object:
         with self.engines[0].connect() as conn:
@@ -94,7 +100,14 @@ def test_a08c_t01_two_replicas_share_one_budget_not_twice_the_limit(db: Db) -> N
 def test_a08c_t02_a_concurrent_burst_from_two_replicas_lets_exactly_the_limit_through(
     db: Db,
 ) -> None:
-    replicas, allowed, lock = [db.replica(10, 10), db.replica(10, 10)], [], threading.Lock()
+    # The window is per wall-clock minute: a burst that straddles a minute boundary may admit up to
+    # twice the limit (documented on SharedBudget). Pin the clock so the burst stays in one minute.
+    pinned = lambda: 1_800_000_000.0  # noqa: E731
+    replicas, allowed, lock = (
+        [db.replica(10, 10, pinned), db.replica(10, 10, pinned)],
+        [],
+        threading.Lock(),
+    )
     start = threading.Barrier(40)
 
     def fire(n: int) -> None:
