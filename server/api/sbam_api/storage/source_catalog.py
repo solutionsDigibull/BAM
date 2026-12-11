@@ -237,6 +237,7 @@ NON_OBJECT_FIELDS = frozenset(tuple(item.split(".")) for item in """
 account_approvals.idempotency_key audit_log.idempotency_key email_outbox.idempotency_key
 customer_session_challenges.context_key customer_session_leases.context_key
 customer_session_operations.context_key global_security_operations.request_key
+platform_operations.request_key platform_operations.result
 expense_conflicts.economic_key expense_events.economic_key usage_conflicts.external_event_key
 usage_observations.external_event_key llm_derivatives.cache_key llm_inflight.cache_key
 documents.archive_path upload_reservations.relative_path
