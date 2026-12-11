@@ -344,6 +344,16 @@ class UserAdmin(Protocol):
         USER_EXISTS when the email is taken."""
         ...
 
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        """`invite` with the provisioning marker, so `find_owned` can prove which intent created the account."""
+        ...
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
+        """The account created for exactly this intent (email, operation marker, tenant), else None."""
+        ...
+
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None: ...
 
     def set_enabled(self, user_id: str, enabled: bool) -> None: ...
@@ -361,6 +371,14 @@ class NoUserAdmin:
     """Keycloak admin credentials not configured: user changes answer 503."""
 
     def invite(self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str]) -> str:
+        raise idp_unavailable()
+
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        raise idp_unavailable()
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
         raise idp_unavailable()
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None:

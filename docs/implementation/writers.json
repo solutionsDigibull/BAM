@@ -971,7 +971,7 @@
    ],
    "layer": "api",
    "line": 195,
-   "note": "tests/api/test_joined_route_postgres.py j02-j14",
+   "note": "invite via identity/joined.py::invite_via_runtime: AUTHORIZE+INTENT (user_invite_request, USER_INVITE_REQUESTED w/ server operation id) -> provider effect (invite_owned, provisioning markers) -> user_invite (USER_INVITED, same operation id); keys :request/:commit; definite failure -> USER_INVITE_FAILED; idp_sync.reconcile_invites closes/cleans only PROVEN-owned accounts, never re-drives; inline effect + sweep (no outbox: reviewed); tests/api/test_invite_ordering_joined_postgres.py iv01-iv05",
    "status": "joined"
   },
   "server/api/sbam_api/identity/service.py::invite_user": {
@@ -984,7 +984,7 @@
    ],
    "layer": "api",
    "line": 151,
-   "note": "POST /admin/users via add_invited_user + identity/joined.py::invite_via_runtime; tests/api/test_joined_route_postgres.py j13",
+   "note": "invite via identity/joined.py::invite_via_runtime: AUTHORIZE+INTENT (user_invite_request, USER_INVITE_REQUESTED w/ server operation id) -> provider effect (invite_owned, provisioning markers) -> user_invite (USER_INVITED, same operation id); keys :request/:commit; definite failure -> USER_INVITE_FAILED; idp_sync.reconcile_invites closes/cleans only PROVEN-owned accounts, never re-drives; inline effect + sweep (no outbox: reviewed); tests/api/test_invite_ordering_joined_postgres.py iv01-iv05",
    "status": "joined"
   },
   "server/api/sbam_api/identity/service.py::update_user": {

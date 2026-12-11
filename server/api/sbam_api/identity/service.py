@@ -193,7 +193,12 @@ def invite_user(session: Session, users: UserAdmin, actor: CurrentUser, body: Us
 
 
 def add_invited_user(
-    session: Session, actor: CurrentUser, kc_id: str, email: str, roles: list[str]
+    session: Session,
+    actor: CurrentUser,
+    kc_id: str,
+    email: str,
+    roles: list[str],
+    operation_id: str | None = None,
 ) -> User:
     """The invited user's row + audit, flushed, NO commit. IntegrityError -> USER_EXISTS."""
     try:
@@ -208,7 +213,18 @@ def add_invited_user(
                     created_by=actor.keycloak_sub,
                 )
             )
-            _audit(session, actor, "USER_INVITED", row, None, {"email": email, "roles": roles})
+            _audit(
+                session,
+                actor,
+                "USER_INVITED",
+                row,
+                None,
+                {
+                    "email": email,
+                    "roles": roles,
+                    **({"operation_id": operation_id} if operation_id else {}),
+                },
+            )
             session.flush()
     except IntegrityError:
         raise user_exists() from None
@@ -216,7 +232,11 @@ def add_invited_user(
 
 
 def _skipped_invite(
-    session: Session, actor: CurrentUser, body: UserInvite, roles: list[str]
+    session: Session,
+    actor: CurrentUser,
+    body: UserInvite,
+    roles: list[str],
+    operation_id: str | None = None,
 ) -> User:
     """The answer for an address another tenant (or an orphan Keycloak account) already holds: a
     transient row shaped like a fresh invite, never added to the session, so its id resolves to
@@ -229,7 +249,11 @@ def _skipped_invite(
         entity_type="user",
         entity_id=None,
         before=None,
-        after={"email": body.email, "roles": roles},
+        after={
+            "email": body.email,
+            "roles": roles,
+            **({"operation_id": operation_id} if operation_id else {}),
+        },
         correlation_id=correlation_id_var.get() or "unknown",
     )
     session.commit()

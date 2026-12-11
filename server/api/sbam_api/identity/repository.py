@@ -11,7 +11,7 @@ uses them:
 
 import uuid
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sbam_contracts.identity import TenantStatus, UserStatus
@@ -229,3 +229,59 @@ def add_revoked_session(
     """Insert the row unless it is there; the caller commits."""
     if session.get(RevokedSession, sid) is None:
         session.add(RevokedSession(sid=sid, keycloak_sub=keycloak_sub, expires_at=expires_at))
+
+
+INVITE_OUTCOMES = (
+    "USER_INVITED",
+    "USER_INVITE_SKIPPED",
+    "USER_INVITE_FAILED",
+    "USER_INVITE_RECONCILED",
+)
+
+
+def open_invite_intents(
+    session: Session, committed_before: datetime, window: timedelta, limit: int
+) -> list[tuple[uuid.UUID, str, str, list[str]]]:
+    """(tenant, operation id, email, roles) of `USER_INVITE_REQUESTED` intents committed before
+    the cutoff (inside `window`) that have NO outcome row (`INVITE_OUTCOMES`) carrying the same
+    operation id. Rows are tenant-scoped by the caller's session; the operation id alone links an
+    intent to its outcome."""
+    from sbam_api.audit.models import AuditLog
+
+    rows = session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == "USER_INVITE_REQUESTED",
+            AuditLog.at < committed_before,
+            AuditLog.at > committed_before - window,
+        )
+        .order_by(AuditLog.at)
+        .limit(limit * 4)
+    ).all()
+    out: list[tuple[uuid.UUID, str, str, list[str]]] = []
+    for row in rows:
+        after = row.after or {}
+        operation = after.get("operation_id")
+        if row.tenant_id is None or not operation or not after.get("email"):
+            continue
+        closed = session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
+                AuditLog.tenant_id == row.tenant_id,
+                AuditLog.action.in_(INVITE_OUTCOMES),
+                AuditLog.after["operation_id"].as_string() == operation,
+            )
+        )
+        if closed:
+            continue
+        roles = list(after.get("roles") or [])
+        out.append((row.tenant_id, str(operation), str(after["email"]), roles))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def user_row_exists(session: Session, keycloak_sub: str) -> bool:
+    count = select(func.count()).select_from(User).where(User.keycloak_sub == keycloak_sub)
+    return bool(session.scalar(count))

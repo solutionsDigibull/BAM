@@ -118,7 +118,7 @@ class CentralSessionGate:
                     human=activity in (Activity.HUMAN_COMMAND, Activity.EXPLICIT_CONTINUE),
                 )
                 session.commit()
-        except Exception:  # noqa: BLE001 - fail closed: an unreachable authority admits nobody
+        except Exception:  # fail closed: an unreachable authority admits nobody
             raise session_expired("account authority unavailable") from None
         if result.outcome != "ALLOW" or result.expires_at is None or result.idle_expires_at is None:
             raise session_expired(result.reason or "no current authority")
