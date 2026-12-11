@@ -7,7 +7,11 @@ single-use accept atomically: PENDING -> ACCEPTED only for a live, non-membershi
 other case is the caller's, so nothing here distinguishes unknown/expired/consumed/revoked), the invited
 users-mirror row of that tenant becomes ACTIVE, and one tenant audit row is written. An expired PENDING
 row hit by its own token is flipped to EXPIRED with an audit row, exactly like the tenant-scoped path.
-Returns the accepted invitation (id, tenant, roles) or no row. The token hash (sha256 hex) is the only input.
+Returns the accepted invitation (id, tenant, roles) or no row.
+
+Note: the users-mirror UPDATE may affect 0 rows. The invite guarantees the INVITED mirror row and accept is
+single-use (a re-accept finds no PENDING row and returns before that UPDATE), so 0 rows is only a deleted-row
+edge for drift reconciliation, not an accept defect. The token hash (sha256 hex) is the only input.
 """
 
 from sbam_api.db.platform_sql import OWNER

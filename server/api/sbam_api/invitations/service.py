@@ -5,8 +5,9 @@ the accept request; the row keeps its SHA-256 hash. Accept is one atomic UPDATE:
 unknown, expired, consumed, revoked or wrong-tenant token all answer the same 404.
 
 Accept activates the tenant membership: an INVITED row of the users mirror for that address in the
-invitation's tenant becomes ACTIVE. Creating the Keycloak account and setting `emailVerified` is
-`invite_user` wiring (E-SMTP.6, #1265), not done here.
+invitation's tenant becomes ACTIVE. Accept is database-only: the invite creates the Keycloak account
+(unverified) and sends the `VERIFY_EMAIL` / `UPDATE_PASSWORD` actions, and Keycloak itself owns
+`emailVerified`. The operation-owned provisioning flow sets it at activation.
 """
 
 import uuid
