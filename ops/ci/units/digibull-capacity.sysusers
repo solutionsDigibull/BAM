@@ -1,0 +1,3 @@
+# Group for the shared HostCap ledger; the CI controller user is the first member.
+g digibull-capacity -
+m sbam-ci-ctl digibull-capacity
