@@ -47,6 +47,8 @@ async function withoutTokens(res: Response, req: NextRequest): Promise<Response>
       API_URL,
     );
     if (verdict === "revoked") return noSession(res);
+    if (verdict === "unavailable")
+      console.warn(JSON.stringify({ event: "session_admit_unavailable" }));
   }
   // S6c: a session the authority ended (error set by the jwt callback) is NO session: null, not an identity
   // shell, so a revoked or replayed cookie learns nothing (no name, no email, no roles).

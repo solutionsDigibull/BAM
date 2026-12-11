@@ -72,10 +72,23 @@ describe("API proxy (E1.14)", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it("m2 an unreachable authority is not a revoke: the request goes on (the API re-admits it)", async () => {
+  it("m2 an unreachable authority is not a revoke for data routes: the request goes on (the API re-admits it)", async () => {
     admitResult.mockResolvedValue("unavailable");
-    expect((await call(GET, "api/v1/workspaces")).status).toBe(200);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect((await call(GET, "api/v1/projects")).status).toBe(200);
     expect(upstream).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("proxy_admit_unavailable"));
+    warn.mockRestore();
+  });
+
+  it("m2 the account routes (/workspaces) FAIL CLOSED when the authority is unreachable: the API does not re-admit them", async () => {
+    admitResult.mockResolvedValue("unavailable");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const path of ["api/v1/workspaces", "api/v1/workspaces/select"]) {
+      expect((await call(path.endsWith("select") ? POST : GET, path)).status).toBe(503);
+    }
+    expect(upstream).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("ws01 forwards the workspace context ONLY from the httpOnly cookie, never from a header", async () => {

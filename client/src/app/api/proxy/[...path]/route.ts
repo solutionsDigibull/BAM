@@ -81,6 +81,15 @@ async function forward(
     API_URL,
   );
   if (admitted === "revoked") return problem(401, "Unauthorized");
+  if (admitted === "unavailable") {
+    // Fail-open ONLY where the API re-admits on its own (tenant-scoped data routes). The account routes
+    // (/workspaces, /workspaces/select) check the token's identity but not the central session, so for them the
+    // proxy admit is the only revoke check: they fail CLOSED. Every occurrence is logged (no token, no path
+    // beyond the route family) so a common "unavailable" is seen instead of silently masking a problem.
+    const accountRoute = /^\/api\/v1\/workspaces(?:\/|$|\?)/.test(path);
+    console.warn(JSON.stringify({ event: "proxy_admit_unavailable", failClosed: accountRoute }));
+    if (accountRoute) return problem(503, "Service Unavailable", "Session check unavailable.");
+  }
 
   // Allowlist: the browser's Authorization and Cookie never reach sbam-api.
   const headers = new Headers({ authorization: `Bearer ${accessToken}` });
