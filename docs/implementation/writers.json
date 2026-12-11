@@ -2398,8 +2398,8 @@
    ],
    "layer": "api",
    "line": 160,
-   "note": "",
-   "status": "unmigrated"
+   "note": "request-change note via request_change/joined.py::request_change_via_runtime (FDE): START template with a conditional start - note committed first (audit+lease+journal), outcome (QUEUED/apply started/PARKED) by its own joined command outside the lock, crash gap parked by mirror.park_orphan_notes; tests/api/test_request_change_joined_postgres.py rc01-rc05",
+   "status": "joined"
   },
   "server/api/sbam_api/request_change/service.py::_store": {
    "category": "customer_command",
@@ -2409,8 +2409,8 @@
    ],
    "layer": "api",
    "line": 106,
-   "note": "",
-   "status": "unmigrated"
+   "note": "request-change note via request_change/joined.py::request_change_via_runtime (FDE): START template with a conditional start - note committed first (audit+lease+journal), outcome (QUEUED/apply started/PARKED) by its own joined command outside the lock, crash gap parked by mirror.park_orphan_notes; tests/api/test_request_change_joined_postgres.py rc01-rc05",
+   "status": "joined"
   },
   "server/api/sbam_api/sandbox/repository.py::claim": {
    "category": "primitive",

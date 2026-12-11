@@ -103,6 +103,72 @@ def list_notes(
     return ChangeNoteList(notes=found, used=len(found))
 
 
+def _replay(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    body: RequestChangeCreate,
+    key: str,
+) -> ChangeNote | None:
+    """The note a repeated key already stored (422 when the key was used for another Sub-Skill)."""
+    tenant_id = user.context(project_id).tenant_id
+    prior = notes.find_note(session, tenant_id, workflow_id, key)
+    if prior is None:
+        return None
+    after = prior.after or {}
+    if after.get("sub_skill_id") != str(body.sub_skill_id):
+        raise ApiError(
+            422,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            "Idempotency-Key already used with a different request",
+        )
+    existing = notes.get_note(
+        session, tenant_id, workflow_id, str(after["workflow_version"]), uuid.UUID(after["note_id"])
+    )
+    if existing is None:
+        raise not_found()
+    return existing
+
+
+def store_note(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    body: RequestChangeCreate,
+    key: str,
+    correlation_id: str,
+) -> tuple[ChangeNote, bool, uuid.UUID]:
+    """(the note, whether it is new, the tenant). Flushes the note; the caller owns the commit."""
+    workflow, sub = _targets(session, user, project_id, workflow_id, body.sub_skill_id)
+    if sub is None:  # a Sub-Skill id was given, so `_targets` found it or raised
+        raise not_found()
+    tenant_id = user.context(project_id).tenant_id
+    existing = _replay(session, user, project_id, workflow_id, body, key)
+    if existing is not None:
+        return existing, False, tenant_id
+    if notes.count(session, tenant_id, workflow_id, workflow.version) >= MAX_NOTES_PER_VERSION:
+        raise limit_reached()
+    note_id = notes.record_note(
+        session,
+        tenant_id=tenant_id,
+        actor_id=str(user.user_id),
+        workflow_id=workflow_id,
+        sub_skill_id=body.sub_skill_id,
+        version=workflow.version,
+        text=body.note,
+        key=key,
+        correlation_id=correlation_id,
+        project_id=project_id,
+    )
+    session.flush()
+    created = notes.get_note(session, tenant_id, workflow_id, workflow.version, note_id)
+    if created is None:
+        raise not_found()
+    return created, True, tenant_id
+
+
 def _store(
     sessions: sessionmaker[Session],
     user: CurrentUser,
@@ -114,47 +180,10 @@ def _store(
 ) -> tuple[ChangeNote, bool, uuid.UUID]:
     """(the note, whether it is new, the tenant). Commits the note."""
     with request_scoped(sessions) as session:  # the request's session; a private one elsewhere
-        workflow, sub = _targets(session, user, project_id, workflow_id, body.sub_skill_id)
-        if sub is None:  # a Sub-Skill id was given, so `_targets` found it or raised
-            raise not_found()
-        tenant_id = user.context(project_id).tenant_id
-        prior = notes.find_note(session, tenant_id, workflow_id, key)
-        if prior is not None:
-            after = prior.after or {}
-            if after.get("sub_skill_id") != str(body.sub_skill_id):
-                raise ApiError(
-                    422,
-                    ErrorCode.IDEMPOTENCY_KEY_REUSED,
-                    "Idempotency-Key already used with a different request",
-                )
-            existing = notes.get_note(
-                session,
-                tenant_id,
-                workflow_id,
-                str(after["workflow_version"]),
-                uuid.UUID(after["note_id"]),
-            )
-            if existing is None:
-                raise not_found()
-            return existing, False, tenant_id
-        if notes.count(session, tenant_id, workflow_id, workflow.version) >= MAX_NOTES_PER_VERSION:
-            raise limit_reached()
-        note_id = notes.record_note(
-            session,
-            tenant_id=tenant_id,
-            actor_id=str(user.user_id),
-            workflow_id=workflow_id,
-            sub_skill_id=body.sub_skill_id,
-            version=workflow.version,
-            text=body.note,
-            key=key,
-            correlation_id=correlation_id,
-        )
-        session.commit()
-        created = notes.get_note(session, tenant_id, workflow_id, workflow.version, note_id)
-        if created is None:
-            raise not_found()
-        return created, True, tenant_id
+        result = store_note(session, user, project_id, workflow_id, body, key, correlation_id)
+        if result[1]:
+            session.commit()
+        return result
 
 
 def _outcome(

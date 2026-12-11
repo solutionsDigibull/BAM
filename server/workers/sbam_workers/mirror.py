@@ -771,3 +771,52 @@ async def start_orphan_isatvon_regenerates(
         except Exception:  # noqa: S112 - rejected or unreachable: counted, the next round retries
             continue
     return driven
+
+
+# --- Request-change notes left PROCESSING by a crash between the commit and the outcome ---
+def _orphan_notes(cutoff: datetime) -> list[Any]:
+    from sbam_api.temporal.repository import orphan_notes
+
+    with sessions()() as session:
+        return orphan_notes(session, cutoff)
+
+
+def _park_note(orphan: Any) -> None:
+    from sbam_api.request_change import notes
+    from sbam_contracts.request_change import ChangeNoteStatus
+
+    with sessions()() as session:
+        notes.record_outcome(
+            session,
+            tenant_id=orphan.tenant_id,
+            workflow_id=orphan.workflow_id,
+            note_id=orphan.note_id,
+            status=ChangeNoteStatus.PARKED,
+            reason="The request was interrupted; send the note again.",
+            correlation_id="note-sweep",
+            actor_id="SYSTEM",
+        )
+        session.commit()
+
+
+async def park_orphan_notes(client: Client, older_than: timedelta = timedelta(minutes=10)) -> int:
+    """A committed note with no outcome whose apply workflow is not running is PARKED (the first
+    outcome wins, so a late workflow outcome is never overwritten). Nothing is started: the start
+    depends on the live build, so the FDE re-sends. A running workflow is left alone."""
+    from sbam_contracts.request_change import request_change_workflow_id
+    from temporalio.client import WorkflowExecutionStatus
+
+    cutoff = datetime.now(UTC) - older_than
+    parked = 0
+    for orphan in await asyncio.to_thread(_orphan_notes, cutoff):
+        handle = client.get_workflow_handle(request_change_workflow_id(orphan.workflow_id))
+        try:
+            described = await handle.describe()
+            if described.status == WorkflowExecutionStatus.RUNNING:
+                continue
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                continue  # unknown: next round
+        await asyncio.to_thread(_park_note, orphan)
+        parked += 1
+    return parked

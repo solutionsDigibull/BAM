@@ -511,3 +511,61 @@ def orphan_isatvon_regenerates(
         if len(out) >= limit:
             break
     return out
+
+
+@dataclass(frozen=True)
+class OrphanNote:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    workflow_id: uuid.UUID
+    note_id: uuid.UUID
+
+
+def orphan_notes(
+    session: Session,
+    committed_before: datetime,
+    window: timedelta = timedelta(days=2),
+    limit: int = 50,
+) -> list[OrphanNote]:
+    """System job only: Request-change notes (`REQUEST_CHANGE_NOTE` audit carrying `project_id`)
+    with no outcome yet (still PROCESSING) committed before the cutoff."""
+    from sbam_api.audit.models import AuditLog
+
+    rows = session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == "REQUEST_CHANGE_NOTE",
+            AuditLog.at < committed_before,
+            AuditLog.at > committed_before - window,
+        )
+        .order_by(AuditLog.at)
+        .limit(limit * 4)
+    ).all()
+    out: list[OrphanNote] = []
+    for row in rows:
+        after = row.after or {}
+        if row.tenant_id is None or not after.get("project_id") or row.entity_id is None:
+            continue  # written by the legacy path: no project id to sweep with
+        outcomes = session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
+                AuditLog.action == "REQUEST_CHANGE_OUTCOME",
+                AuditLog.tenant_id == row.tenant_id,
+                AuditLog.entity_id == row.entity_id,
+                AuditLog.after["note_id"].as_string() == after["note_id"],
+            )
+        )
+        if outcomes:
+            continue
+        out.append(
+            OrphanNote(
+                row.tenant_id,
+                uuid.UUID(after["project_id"]),
+                uuid.UUID(row.entity_id),
+                uuid.UUID(after["note_id"]),
+            )
+        )
+        if len(out) >= limit:
+            break
+    return out
