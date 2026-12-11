@@ -2453,8 +2453,8 @@
    ],
    "layer": "api",
    "line": 324,
-   "note": "",
-   "status": "unmigrated"
+   "note": "post-commit signal delivery for the already-committed approval; Temporal signal is the external effect, sent after commit outside the lock; exactly-once via claim (ap01/ap04); not a joined transaction (WRITER-CLASSES: saga with external effect).",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/sow/approve.py::_mark_sent": {
    "category": "customer_command",
@@ -2464,8 +2464,8 @@
    ],
    "layer": "api",
    "line": 337,
-   "note": "",
-   "status": "unmigrated"
+   "note": "post-commit signal delivery for the already-committed approval; Temporal signal is the external effect, sent after commit outside the lock; exactly-once via claim (ap01/ap04); not a joined transaction (WRITER-CLASSES: saga with external effect).",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/sow/approve.py::_prepare": {
    "category": "customer_command",
@@ -2475,8 +2475,8 @@
    ],
    "layer": "api",
    "line": 141,
-   "note": "",
-   "status": "unmigrated"
+   "note": "decision inside joined sow_approve command (approve_via_runtime, 5d95cd7b); ap01-ap04 (commit-first; not-waiting 409 pre-commit; stale-sha 409 journal-only; lost-signal 503 then exactly-once redelivery); green at 8b6926cf.",
+   "status": "joined"
   },
   "server/api/sbam_api/sow/approve.py::_release": {
    "category": "customer_command",
@@ -2486,8 +2486,8 @@
    ],
    "layer": "api",
    "line": 331,
-   "note": "",
-   "status": "unmigrated"
+   "note": "post-commit signal delivery for the already-committed approval; Temporal signal is the external effect, sent after commit outside the lock; exactly-once via claim (ap01/ap04); not a joined transaction (WRITER-CLASSES: saga with external effect).",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/sow/impact.py::_derives_from": {
    "category": "customer_command",
@@ -2508,7 +2508,7 @@
    ],
    "layer": "api",
    "line": 143,
-   "note": "",
+   "note": "covered-by-approve: only caller is approve._prepare (approve.py:207) inside the joined sow_approve command; not independently joined.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/new_version.py::start_new_version": {
@@ -2519,8 +2519,8 @@
    ],
    "layer": "api",
    "line": 45,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via joined.py::new_version_via_runtime (59b03562); nv01-nv03; NO_APPROVED_SOW/DRAFT_EXISTS 409 journal-only; green at 8b6926cf.",
+   "status": "joined"
   },
   "server/api/sbam_api/sow/regenerate.py::_commit": {
    "category": "customer_command",
@@ -2530,8 +2530,8 @@
    ],
    "layer": "api",
    "line": 157,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via joined.py::regenerate_via_runtime (commit-first+compensation+sweep, e7834deb); sr01-sr03; green.",
+   "status": "joined"
   },
   "server/api/sbam_api/sow/repository.py::claim_delivery": {
    "category": "primitive",
@@ -2541,8 +2541,8 @@
    ],
    "layer": "api",
    "line": 38,
-   "note": "",
-   "status": "unmigrated"
+   "note": "post-commit signal delivery for the already-committed approval; Temporal signal is the external effect, sent after commit outside the lock; exactly-once via claim (ap01/ap04); not a joined transaction (WRITER-CLASSES: saga with external effect).",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/sow/repository.py::release_delivery": {
    "category": "primitive",
@@ -2552,8 +2552,8 @@
    ],
    "layer": "api",
    "line": 56,
-   "note": "",
-   "status": "unmigrated"
+   "note": "post-commit signal delivery for the already-committed approval; Temporal signal is the external effect, sent after commit outside the lock; exactly-once via claim (ap01/ap04); not a joined transaction (WRITER-CLASSES: saga with external effect).",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/sow/service.py::record_generation": {
    "category": "customer_command",
@@ -2563,7 +2563,7 @@
    ],
    "layer": "api",
    "line": 45,
-   "note": "",
+   "note": "FOLLOW-UP reclassify customer_command->tenant_job: called by the generate_sow worker activity; needs JOB authority+lineage, not the COMMAND adapter.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/sow/versions.py::_check_citations": {
@@ -2585,8 +2585,8 @@
    ],
    "layer": "api",
    "line": 250,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via sow/joined.py::save_version_via_runtime (59b03562); test_sow_versions_joined_postgres.py sv01-sv04; green 14-pass at 8b6926cf.",
+   "status": "joined"
   },
   "server/api/sbam_api/srim_defaults/router.py::reset_srim_defaults": {
    "category": "privileged_admin",
