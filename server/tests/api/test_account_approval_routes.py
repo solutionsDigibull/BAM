@@ -174,9 +174,13 @@ def test_route04_each_confirm_outcome_is_one_fixed_answer_and_the_code_is_never_
     status: int,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setattr(
-        approval_router, "run_joined", lambda *a, **k: Result(outcome, uuid.uuid4())
-    )
+    journal: list[Any] = []
+
+    def run(*a: Any, **k: Any) -> Result:
+        journal.append((a[2:], k))  # everything the command journal would be handed
+        return Result(outcome, uuid.uuid4())
+
+    monkeypatch.setattr(approval_router, "run_joined", run)
     caplog.set_level(logging.DEBUG)
     res = post(
         w,
@@ -187,6 +191,8 @@ def test_route04_each_confirm_outcome_is_one_fixed_answer_and_the_code_is_never_
     )
     assert res.status_code == status
     assert "424242" not in res.text and "424242" not in caplog.text
+    assert journal and journal[0][1]["command"] == "account_approval_confirm"
+    assert "424242" not in repr(journal)  # the journal carries the approval id only
     if outcome is Outcome.THROTTLED:
         assert res.headers["retry-after"] == "3600"
 
@@ -264,3 +270,73 @@ def test_route07_the_keyring_loader_refuses_unsafe_or_malformed_keys(tmp_path: P
         keyring_from_env(
             {"SBAM_APPROVAL_KEYS_DIR": str(tmp_path), "SBAM_APPROVAL_KEY_VERSION": "x"}
         )
+
+
+def test_route08_an_intent_issued_before_a_rotation_still_verifies_for_one_ttl_then_not(
+    tmp_path: Path,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sbam_api.identity.approval_otp import (
+        ApprovalBinding,
+        ApprovalDecision,
+        issue_versioned,
+        verify_versioned,
+    )
+    from sbam_contracts.account_approval import ApprovalState, PrivilegedAccountIntent
+
+    old, new = "ab" * 32, "cd" * 32
+    key, prev = tmp_path / "otp_hmac_key", tmp_path / "otp_hmac_key_previous"
+    key.write_text(old)
+    key.chmod(0o600)
+    now = datetime.now(UTC)
+    intent = PrivilegedAccountIntent(
+        purpose="CREATE",
+        target_email="new.admin@example.test",
+        target_role="sbam-admin",
+        tenant_id=uuid.uuid4(),
+    )
+    intent_id = uuid.uuid4()
+    issued = issue_versioned(
+        load_keyring(tmp_path, 1),
+        intent_id,
+        "sub-1",
+        "sid-1",
+        intent,
+        now,
+        approval_email="admin@example.test",
+    )
+    assert issued.key_version == 1
+    binding = ApprovalBinding(
+        intent_id, "sub-1", "sid-1", "admin@example.test", intent, issued.issued.binding.expires_at
+    )
+
+    def check(ring: ApprovalKeyring) -> ApprovalDecision | None:
+        return verify_versioned(
+            ring,
+            1,
+            binding,
+            issued.issued.digest,
+            ApprovalDecision(),
+            actor_sub="sub-1",
+            actor_session_id="sid-1",
+            approval_email="admin@example.test",
+            code=issued.issued.code,
+            now=now + timedelta(minutes=1),
+        )
+
+    key.write_text(
+        new
+    )  # rotation step 1: the new key is active as version 2, the old one is `previous`
+    prev.write_text(old)
+    prev.chmod(0o600)
+    rotated = load_keyring(tmp_path, 2)
+    assert rotated.active == 2
+    decision = check(rotated)
+    assert decision is not None and decision.accepted and decision.state is ApprovalState.CONSUMED
+    again = issue_versioned(
+        rotated, uuid.uuid4(), "sub-1", "sid-1", intent, now, approval_email="admin@example.test"
+    )
+    assert again.key_version == 2  # new intents sign with the new key
+    prev.unlink()  # rotation step 2, after one TTL: the old key is retired and its intents conceal
+    assert check(load_keyring(tmp_path, 2)) is None
