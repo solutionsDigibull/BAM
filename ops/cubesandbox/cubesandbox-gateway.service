@@ -1,0 +1,23 @@
+[Unit]
+Description=CubeSandbox access gateway (auth, ownership, quotas in front of CubeAPI and CubeProxy)
+After=network-online.target tailscaled.service docker.service
+Wants=network-online.target
+
+[Service]
+User=@SERVICE_USER@
+EnvironmentFile=-/etc/digibull/cubesandbox.env
+ExecStart=/usr/bin/python3 -I @INSTALL_ROOT@/current/compose/sandbox-host/cube_gateway.py serve
+Restart=always
+RestartSec=3
+# The gateway only needs the network and its own state; nothing else on the host.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@HOST_ROOT@/state
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

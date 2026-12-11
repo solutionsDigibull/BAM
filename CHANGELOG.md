@@ -4,6 +4,12 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Ops
+- Shared CubeSandbox host, server-side work from the hosted BAM box, now in dev: access gateway with hashed-token auth,
+  per-run egress evidence service, template channels, release installer and manifest, reboot recovery and acceptance
+  scripts, restic backups and node_exporter metrics. ADRs for this work are 0055 (shared host), 0056 (testing-server
+  evaluation) and 0057 (portability); 0052-0054 belong to other decisions. The host script is allowlisted at the
+  `scripts/` root as the operator entry point.
 ### Developer experience
 - `make map` (`scripts/dev/map.py`): a one-screen map of every `server/api` and `server/workers`
   module, read straight from its `__init__.py`'s own docstring — one command instead of grepping or

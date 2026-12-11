@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile the CubeSandbox gateway ledger every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

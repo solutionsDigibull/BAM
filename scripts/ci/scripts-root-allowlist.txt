@@ -24,3 +24,4 @@ scripts/unblocked_issues.py  # referenced by AGENTS.md, .claude/settings.json an
 scripts/verify-host.sh  # referenced by runbooks/prerequisites.md
 scripts/verify-public-exposure.sh  # referenced by deploy tests and audits
 scripts/writer_inventory.py  # referenced by docs/implementation register and contracts
+scripts/cubesandbox-host.sh  # operator entry point for the shared CubeSandbox host: referenced by systemd units, ops/cubesandbox acceptance and runbooks
