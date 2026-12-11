@@ -504,47 +504,60 @@ def _abandon_regenerate(orphan: Any) -> None:
         session.commit()
 
 
+# signal-writer kinds: committed audit action -> (signal name, signal model)
+def _signal_kinds() -> dict[str, tuple[str, Any]]:
+    from sbam_contracts.pipeline import Generate, RebuildSubSkills
+
+    return {
+        "GENERATE_REQUESTED": ("generate", Generate),
+        "REBUILD_REQUESTED": ("rebuild_subskills", RebuildSubSkills),
+    }
+
+
 async def resend_orphan_signals(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
-    """SIGNAL template sweep (isatvon generate): a committed `GENERATE_REQUESTED` whose signal may never have
+    """SIGNAL template sweep (isatvon generate / rebuild): a committed `*_REQUESTED` whose signal may never have
     arrived. The WORKFLOW decides: outcome `applied` => settled, nothing to do; `unseen` => re-send the SAME key
     (idempotent: the workflow dedupes on it), bounded by `MAX_START_ATTEMPTS`, then withdraw; `withdrawn` /
-    `ignored` / gone => compensate the Sub-Skills still BUILDING back to VALID and settle. Never compensates on a
-    guess: only after the workflow itself reports the signal had no effect."""
+    `ignored` / gone => return the Sub-Skills still BUILDING to the state they left and settle. Never
+    compensates on a guess: only after the workflow itself reports the signal had no effect."""
     from sbam_api.pipeline import signals
-    from sbam_contracts.pipeline import Generate
     from sbam_contracts.runs import pipeline_workflow_id
 
     cutoff = datetime.now(UTC) - older_than
-    candidates = await asyncio.to_thread(_orphan_signals, "GENERATE_REQUESTED", cutoff)
     handled = 0
-    for orphan in candidates:
-        handle = client.get_workflow_handle(pipeline_workflow_id(orphan.project_id))
-        try:
-            outcome = str(await handle.query("signal_outcome", orphan.signal_key))
-        except RPCError as exc:
-            outcome = "gone" if exc.status == RPCStatusCode.NOT_FOUND else ""
-        if not outcome:
-            continue  # Temporal unreachable (or a workflow without the query): unknown, next round
-        if outcome == "applied":
-            await asyncio.to_thread(_settle_signal, orphan, "applied")
-            continue
-        if outcome == "unseen" and orphan.attempts < MAX_START_ATTEMPTS:
-            await asyncio.to_thread(_note_signal_attempt, orphan)
+    for action, (signal_name, model) in _signal_kinds().items():
+        for orphan in await asyncio.to_thread(_orphan_signals, action, cutoff):
+            handle = client.get_workflow_handle(pipeline_workflow_id(orphan.project_id))
             try:
-                await handle.signal(
-                    "generate",
-                    Generate(sub_skill_ids=orphan.wanted, idempotency_key=orphan.signal_key, actor_id=orphan.actor_id),
-                )
+                outcome = str(await handle.query("signal_outcome", orphan.signal_key))
+            except RPCError as exc:
+                outcome = "gone" if exc.status == RPCStatusCode.NOT_FOUND else ""
+            if not outcome:
+                continue  # Temporal unreachable (or a workflow without the query): unknown, next round
+            if outcome == "applied":
+                await asyncio.to_thread(_settle_signal, orphan, "applied")
+                continue
+            if outcome == "unseen" and orphan.attempts < MAX_START_ATTEMPTS:
+                await asyncio.to_thread(_note_signal_attempt, orphan)
+                try:
+                    await handle.signal(
+                        signal_name,
+                        model(
+                            sub_skill_ids=orphan.wanted or orphan.chosen,
+                            idempotency_key=orphan.signal_key,
+                            actor_id=orphan.actor_id,
+                        ),
+                    )
+                    handled += 1
+                except RPCError:
+                    pass
+                continue
+            fate = await signals.settle(client, orphan.project_id, orphan.signal_key)
+            if fate is signals.Fate.APPLIED:
+                await asyncio.to_thread(_settle_signal, orphan, "applied")
+            elif fate is signals.Fate.NOT_APPLIED:
+                await asyncio.to_thread(_compensate_signal, orphan)
                 handled += 1
-            except RPCError:
-                pass
-            continue
-        fate = await signals.settle(client, orphan.project_id, orphan.signal_key)
-        if fate is signals.Fate.APPLIED:
-            await asyncio.to_thread(_settle_signal, orphan, "applied")
-        elif fate is signals.Fate.NOT_APPLIED:
-            await asyncio.to_thread(_compensate_signal, orphan)
-            handled += 1
     return handled
 
 
@@ -581,6 +594,7 @@ def _settle_signal(orphan: Any, outcome: str) -> None:
 
 def _compensate_signal(orphan: Any) -> None:
     """The workflow reported the signal had no effect: the Sub-Skills it moved to BUILDING return to VALID."""
+    from sbam_api.isatvon.joined import RETURN_EVENT
     from sbam_api.isatvon.models import SubSkill
     from sbam_api.isatvon.repository import SubSkillRepository
     from sbam_api.state_machine.service import TransitionCommand, apply_transition
@@ -595,7 +609,7 @@ def _compensate_signal(orphan: Any) -> None:
             apply_transition(
                 session, ctx,
                 TransitionCommand(
-                    model=SubSkill, entity_id=sub_id, event="build_aborted", actor=Actor.SYSTEM,
+                    model=SubSkill, entity_id=sub_id, event=RETURN_EVENT[orphan.prior.get(str(sub_id), "VALID")], actor=Actor.SYSTEM,
                     actor_id="SYSTEM", correlation_id="signal-sweep",
                     idempotency_key=f"{orphan.signal_key}:signal_withdrawn:{sub_id}",
                 ),

@@ -311,6 +311,7 @@ class OrphanSignal:
     chosen: list[uuid.UUID]
     wanted: list[uuid.UUID]
     attempts: int
+    prior: dict[str, str]  # sub_skill_id -> the state it left when the command moved it to BUILDING
 
 
 def orphan_signals(
@@ -358,6 +359,7 @@ def orphan_signals(
                 [uuid.UUID(i) for i in after.get("chosen", [])],
                 [uuid.UUID(i) for i in after.get("sub_skill_ids", [])],
                 int(attempts or 0),
+                dict(after.get("prior", {})),
             )
         )  # fmt: skip
         if len(out) >= limit:

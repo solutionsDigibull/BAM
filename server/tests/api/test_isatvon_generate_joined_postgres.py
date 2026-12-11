@@ -41,7 +41,8 @@ class FakePipeline:
     """A waiting ProjectPipeline: the REAL handlers (`on_generate`, `on_withdraw`, `signal_outcome`) on a plain
     instance, so outcome semantics are the workflow's own. `deliver=False` drops signals (the crash / lost-signal case)."""
 
-    def __init__(self, deliver: bool = True, unreachable: bool = False, pid: str | None = None) -> None:
+    def __init__(self, deliver: bool = True, unreachable: bool = False, pid: str | None = None, stage: str = "WAIT_GENERATE") -> None:
+        self.stage = stage
         self.pid = pid  # the project this fake workflow belongs to; every other id is "unreachable" to it
         self.wf = ProjectPipeline()
         self.deliver, self.unreachable = deliver, unreachable
@@ -60,7 +61,7 @@ class FakePipeline:
         if name == "status":
             from sbam_contracts.pipeline import PipelineStage, PipelineStatus
 
-            return PipelineStatus(stage=PipelineStage.WAIT_GENERATE, waiting_for="generate")
+            return PipelineStatus(stage=PipelineStage[self.stage], waiting_for="rebuild_subskills" if self.stage == "WAIT_REBUILD" else "generate")
         raise RPCError("no query", RPCStatusCode.NOT_FOUND, b"")
 
     async def signal(self, name: str, payload: Any = None, **_: Any) -> None:
@@ -71,6 +72,9 @@ class FakePipeline:
         elif name == "generate" and self.deliver:
             self.received.append(payload.idempotency_key)
             self.wf.on_generate(payload)
+        elif name == "rebuild_subskills" and self.deliver:
+            self.received.append(payload.idempotency_key)
+            self.wf.on_rebuild(payload)
 
 
 class _Elsewhere:
@@ -83,7 +87,7 @@ class _Elsewhere:
         raise RPCError("unavailable", RPCStatusCode.UNAVAILABLE, b"")
 
 
-def _seed(world: World, name: str):  # type: ignore[no-untyped-def]
+def _seed(world: World, name: str, wf_state: str = "ISATVON_REVIEW", sub_states: tuple[str, ...] = ("VALID", "VALID")):  # type: ignore[no-untyped-def]
     """FDE + project + approved SOW + ISATVON_REVIEW workflow + 2 VALID Sub-Skills + the pipeline's run row."""
     from sbam_api.isatvon.models import MacroSkill, SubSkill
     from sbam_api.knowledge.models import KnowledgeVersion
@@ -111,7 +115,7 @@ def _seed(world: World, name: str):  # type: ignore[no-untyped-def]
         s.flush()
         sow.current_version_id = sow.approved_version_id = sv.id
         wf = Workflow(id=uuid7(), tenant_id=tenant, project_id=project, sow_version_id=sv.id, major=1, version="1.0.0", name="W", created_by="SYSTEM")
-        wf.state = "ISATVON_REVIEW"
+        wf.state = wf_state
         s.add(wf)
         s.flush()
         macro = MacroSkill(id=uuid7(), tenant_id=tenant, project_id=project, workflow_id=wf.id, sow_version_id=sv.id, macro_category="X", name="M", description="d", order=1, sow_refs=[], agent_ref=None, validation_errors=[])
@@ -119,12 +123,12 @@ def _seed(world: World, name: str):  # type: ignore[no-untyped-def]
         s.add(macro)
         s.flush()
         subs = []
-        for n in (1, 2):
+        for n, sub_state in enumerate(sub_states, start=1):
             sub = SubSkill(id=uuid7(), tenant_id=tenant, project_id=project, macro_skill_id=macro.id, workflow_id=wf.id, skill_id=f"S{n}", skill_name=f"S{n}", order=n, isatvon={}, isatvon_framework_version="1.4", sow_refs=[], validation_errors=[], content_sha256="b" * 64)
-            sub.state = "VALID"
+            sub.state = sub_state
             s.add(sub)
             subs.append(sub.id)
-        s.add(TemporalRun(id=uuid7(), tenant_id=tenant, project_id=project, temporal_workflow_id=f"pipeline-{pid}", temporal_run_id="r1", type="ProjectPipeline", task_queue="ingest", subject_type="project", subject_id=project, state="RUNNING", current_stage="WAIT_GENERATE"))
+        s.add(TemporalRun(id=uuid7(), tenant_id=tenant, project_id=project, temporal_workflow_id=f"pipeline-{pid}", temporal_run_id="r1", type="ProjectPipeline", task_queue="ingest", subject_type="project", subject_id=project, state="RUNNING", current_stage="WAIT_GENERATE" if wf_state == "ISATVON_REVIEW" else "WAIT_REBUILD"))
         s.commit()
         wf_id = wf.id
     engine.dispose()
@@ -141,6 +145,7 @@ def _states(world: World, subs: list[uuid.UUID]) -> list[str]:
 def _no_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     # the skill-runtime registry prerequisite is orthogonal to the signal invariants under test
     monkeypatch.setattr("sbam_api.isatvon.generate.require_build_prerequisites", lambda _s: None)
+    monkeypatch.setattr("sbam_api.isatvon.rebuild.require_build_prerequisites", lambda _s: None)
 
 
 def _generate(world: World, token: str, pid: str, wf: uuid.UUID, k: str):  # type: ignore[no-untyped-def]
@@ -220,3 +225,50 @@ def test_gen05_unreachable_temporal_is_unknown_never_compensated(world: World) -
     mirror.configure(_owner_sessions(world))
     asyncio.run(mirror.resend_orphan_signals(down, older_than=timedelta(0)))
     assert _states(world, subs) == ["BUILDING", "BUILDING"]
+
+
+def _rebuild(world: World, token: str, pid: str, wf: uuid.UUID, k: str):  # type: ignore[no-untyped-def]
+    return _gated(world, "POST", f"/projects/{pid}/workflows/{wf}/rebuild", token, json={}, headers={"Idempotency-Key": k})
+
+
+_REVIEW = ("NEEDS_FDE_REVIEW", "DEPENDENCY_FAILED")
+
+
+def test_reb01_rebuild_commits_first_then_signals_with_the_audited_key(world: World) -> None:
+    fde, pid, token, wf, subs = _seed(world, "Reb01", "NEEDS_FDE_REVIEW", _REVIEW)
+    fake = FakePipeline(pid=pid, stage="WAIT_REBUILD")
+    world.gated_app.state.temporal = fake
+    with joined(world):
+        k = key("op-reb01")
+        res = _rebuild(world, token, pid, wf, k)
+        assert res.status_code == 202, res.text
+    assert _states(world, subs) == ["BUILDING", "BUILDING"]
+    assert_command_evidence(world, "isatvon_rebuild", k)
+    signal_key = scalar(world, "SELECT after->>'signal_key' FROM sbam.audit_log WHERE action='REBUILD_REQUESTED' AND entity_id=%s", (str(wf),))
+    assert fake.received == [signal_key] and fake.wf.signal_outcome(signal_key) == "applied"
+
+
+def test_reb02_a_withdrawn_rebuild_returns_each_sub_skill_to_the_state_it_left(world: World) -> None:
+    fde, pid, token, wf, subs = _seed(world, "Reb02", "NEEDS_FDE_REVIEW", _REVIEW)
+    lossy = FakePipeline(deliver=False, pid=pid, stage="WAIT_REBUILD")
+    world.gated_app.state.temporal = lossy
+    with joined(world):
+        assert _rebuild(world, token, pid, wf, key("op-reb02")).status_code == 202
+    signal_key = scalar(world, "SELECT after->>'signal_key' FROM sbam.audit_log WHERE action='REBUILD_REQUESTED' AND entity_id=%s", (str(wf),))
+    assert _states(world, subs) == ["BUILDING", "BUILDING"]
+    mirror.configure(_owner_sessions(world))
+    for _ in range(mirror.MAX_START_ATTEMPTS + 2):
+        asyncio.run(mirror.resend_orphan_signals(lossy, older_than=timedelta(0)))
+    assert lossy.wf.signal_outcome(signal_key) == "withdrawn"
+    assert _states(world, subs) == ["NEEDS_FDE_REVIEW", "DEPENDENCY_FAILED"]  # exactly where each came from, not VALID
+
+
+def test_reb03_a_rebuild_the_workflow_took_is_not_rolled_back_by_the_sweep(world: World) -> None:
+    fde, pid, token, wf, subs = _seed(world, "Reb03", "NEEDS_FDE_REVIEW", _REVIEW)
+    fake = FakePipeline(pid=pid, stage="WAIT_REBUILD")
+    world.gated_app.state.temporal = fake
+    with joined(world):
+        assert _rebuild(world, token, pid, wf, key("op-reb03")).status_code == 202
+    mirror.configure(_owner_sessions(world))
+    asyncio.run(mirror.resend_orphan_signals(fake, older_than=timedelta(0)))
+    assert _states(world, subs) == ["BUILDING", "BUILDING"] and len(fake.received) == 1
