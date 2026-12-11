@@ -10,6 +10,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
   scripts, restic backups and node_exporter metrics. ADRs for this work are 0055 (shared host), 0056 (testing-server
   evaluation) and 0057 (portability); 0052-0054 belong to other decisions. The host script is allowlisted at the
   `scripts/` root as the operator entry point.
+### Performance
+- `scripts/perf/`: two reusable, offline benchmarks measuring patterns already fixed elsewhere rather
+  than asserting their benefit. `bench_event_loop_blocking.py` (stdlib only) shows a blocking call made
+  directly inside an `async def` activity delivers 0 heartbeat ticks across the whole block (one gap
+  for the entire duration), vs. the expected ~10ms cadence via `asyncio.to_thread` — the pattern behind
+  the event-loop-hygiene fixes in `ast_gate.py`/`start_waiting.py`/`cognee_backend.py`.
+  `bench_http_client_reuse.py` (needs `httpx`, run from `server/`'s venv) shows building a new
+  `httpx.Client` per call costs ~3.6us/call in construction/teardown alone (before any request),
+  vs. amortized-to-zero for a client shared per worker process — the pattern behind `shared_client()`/
+  `shared_registry()`. Results and usage: `docs/runbooks/perf-benchmarks.md`.
 ### Engineering metadata
 - Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
   `verify-removable`: `inspect PATH` (one artifact's full row, whether it exists, its validator's
@@ -19,6 +29,14 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `regenerate` (re-sorts/re-formats the manifest, changing no value; idempotent). `docs/engineering/
   README.md` documents them. No schema or behavior change to `check`/`strip`/`verify-removable`.
 ### Workers
+- Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
+  `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
+  non-files, read the rest into a `path -> bytes` map). `repo_attach.py` now exposes it as `read_tar`
+  (alongside the `read_tree` it already shared with `server_stage.py`, which already imported from
+  it), and `server_stage.py` calls that instead of its own copy. `gates/ast_checks.py`'s
+  `read_bundle` (byte/entry/name limits and a hash check, over an attacker-reachable bundle) stays
+  separate — it is not the same thing with extra steps, it is a different, hardened reader. No
+  behavior change; 61 relevant tests pass.
 - Dead-code cleanup in `server/workers/sbam_workers/`: no behavior change. Removed `BundleInvalid`
   (`knowledge/okf.py`), an exception class never raised or caught anywhere; `configure()`/`_storage`
   in `ingest/derived_sweep.py`, a test-injection seam the one test exercising that module never calls
