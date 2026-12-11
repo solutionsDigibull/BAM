@@ -5,10 +5,11 @@ it to find rows still RUNNING. It is never reachable from a request.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sbam_contracts.runs import TERMINAL_STATES, Run, RunState, SubjectType
-from sqlalchemy import func, or_, select
+from sqlalchemy import cast, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from sbam_api.db.repository import TenantScopedRepository
@@ -150,3 +151,65 @@ def longest_idle_build_seconds(session: Session, now: datetime | None = None) ->
     if oldest.tzinfo is None:
         oldest = oldest.replace(tzinfo=UTC)
     return max(0.0, ((now or datetime.now(UTC)) - oldest).total_seconds())
+
+
+@dataclass(frozen=True)
+class OrphanStart:
+    """A pipeline start that COMMITTED (state moved, `PIPELINE_STARTED` audit with its run id) but has no run row."""
+
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    run_id: uuid.UUID
+    actor_id: str
+    before: str  # the project state the start left
+    attempts: int  # sweep re-drives so far
+
+
+def orphan_starts(session: Session, committed_before: datetime, limit: int = 50) -> list[OrphanStart]:
+    """System job only (reconciler): committed starts of every tenant whose run row is absent and whose project
+    is still in the state the start entered. Latest start per project; oldest first."""
+    from sbam_api.audit.models import AuditLog
+    from sbam_api.projects.models import Project
+
+    started = session.scalars(
+        select(AuditLog)
+        .join(Project, (Project.id == cast(AuditLog.entity_id, Project.id.type)) & (Project.tenant_id == AuditLog.tenant_id))
+        .where(
+            AuditLog.action == "PIPELINE_STARTED",
+            AuditLog.entity_type == "project",
+            AuditLog.at < committed_before,
+            Project.state.in_(("INGESTING", "KNOWLEDGE_BUILDING")),
+        )
+        .order_by(AuditLog.at.desc())
+        .limit(limit * 4)
+    ).all()
+    latest: dict[str, AuditLog] = {}
+    for row in started:
+        if row.entity_id is not None:
+            latest.setdefault(row.entity_id, row)  # newest first
+    out: list[OrphanStart] = []
+    for entity_id, row in sorted(latest.items(), key=lambda kv: kv[1].at):
+        run_id = uuid.UUID((row.after or {})["run_id"])
+        if session.get(TemporalRun, run_id) is not None:
+            continue
+        attempts = session.scalar(
+            select(func.count()).select_from(AuditLog).where(
+                AuditLog.action == "PIPELINE_START_SWEPT",
+                AuditLog.entity_id == entity_id,
+                AuditLog.tenant_id == row.tenant_id,
+                AuditLog.after["run_id"].as_string() == str(run_id),
+            )
+        )
+        out.append(
+            OrphanStart(
+                row.tenant_id,  # type: ignore[arg-type]
+                uuid.UUID(entity_id),
+                run_id,
+                row.actor_id,
+                str((row.before or {}).get("state", "")),
+                int(attempts or 0),
+            )
+        )
+        if len(out) >= limit:
+            break
+    return out

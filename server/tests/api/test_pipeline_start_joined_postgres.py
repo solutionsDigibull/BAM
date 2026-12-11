@@ -1,0 +1,189 @@
+# ruff: noqa: F811, E501
+"""Commit-first pipeline start on the joined command, with its sweep, on real PostgreSQL.
+
+Template for every Temporal-coupled writer: (1) state + audit + journal commit atomically with a server-generated
+run id, (2) Temporal starts OUTSIDE the lock with the deterministic id, (3) a rejected start is compensated to a
+retryable failed state, (4) a committed-but-unstarted start is re-driven by the sweep (bounded), (5) a racing
+double start is harmless (the deterministic id + FAIL policy)."""
+
+import asyncio
+import time
+import uuid
+from datetime import timedelta
+from typing import Any
+
+from joined_pg_harness import (
+    World,
+    _gated,
+    assert_command_evidence,
+    enroll,
+    fde_token,
+    joined,
+    key,
+    scalar,
+    seed_fde_project,
+    world,
+)
+from sbam_api.db.session import make_sessionmaker
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from temporalio.exceptions import WorkflowAlreadyStartedError
+from temporalio.service import RPCError, RPCStatusCode
+from test_ingest_joined_postgres import _seed_document
+
+from sbam_workers import mirror
+
+
+class _Handle:
+    def __init__(self, run_id: str) -> None:
+        self.result_run_id = run_id
+        self.first_execution_run_id = run_id
+
+
+class FakeTemporal:
+    """Deterministic-id semantics of Temporal: a second start of a live id fails; unknown ids are NOT_FOUND."""
+
+    def __init__(self, reject: bool = False) -> None:
+        self.reject = reject
+        self.started: dict[str, Any] = {}
+
+    async def start_workflow(self, workflow: str, inp: Any, *, id: str, **_: Any) -> _Handle:
+        if self.reject:
+            raise RPCError("unavailable", RPCStatusCode.UNAVAILABLE, b"")
+        if id in self.started:
+            raise WorkflowAlreadyStartedError(id, workflow, run_id="r")
+        self.started[id] = inp
+        return _Handle("tmp-" + uuid.uuid4().hex[:12])
+
+    def get_workflow_handle(self, id: str, **_: Any) -> Any:
+        started = self.started
+
+        class H:
+            async def describe(self) -> Any:
+                if id not in started:
+                    raise RPCError("not found", RPCStatusCode.NOT_FOUND, b"")
+                return object()
+
+        return H()
+
+
+def _owner_sessions(world: World):  # type: ignore[no-untyped-def]
+    url = make_url(world.dsn).set(drivername="postgresql+psycopg", database=world.database)
+    return make_sessionmaker(create_engine(url.render_as_string(hide_password=False)))
+
+
+def _start(world: World, token: str, pid: str, k: str) -> Any:
+    return _gated(world, "POST", f"/projects/{pid}/pipeline/start", token, headers={"Idempotency-Key": k})
+
+
+def _setup(world: World, name: str):  # type: ignore[no-untyped-def]
+    fde, pid = seed_fde_project(world, name)
+    _seed_document(world, pid)
+    token = fde_token(world, fde, name.lower())
+    enroll(world, token)
+    return fde, pid, token
+
+
+def test_pip01_commit_first_then_start_outside_the_lock(world: World) -> None:
+    fde, pid, token = _setup(world, "Pip01")
+    fake = FakeTemporal()
+    world.gated_app.state.temporal = fake
+    with joined(world):
+        k = key("op-pip01")
+        res = _start(world, token, pid, k)
+        assert res.status_code == 202, res.text
+    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTING"
+    assert_command_evidence(world, "pipeline_start", k)
+    run_id = res.json()["run"]["id"]
+    assert fake.started[f"pipeline-{pid}"].run_id == uuid.UUID(run_id)  # the committed id is the workflow input's
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (run_id,)) == 1
+    assert scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='PIPELINE_STARTED' AND after->>'run_id'=%s", (run_id,)) == 1
+
+
+def test_pip02_rejected_start_is_compensated_to_a_retryable_failed_state(world: World) -> None:
+    fde, pid, token = _setup(world, "Pip02")
+    world.gated_app.state.temporal = FakeTemporal(reject=True)
+    with joined(world):
+        res = _start(world, token, pid, key("op-pip02"))
+        assert res.status_code == 503, res.text
+    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTION_FAILED"  # retryable, not stuck
+    world.gated_app.state.temporal = FakeTemporal()
+    time.sleep(0.1)
+    with joined(world):
+        again = _start(world, token, pid, key("op-pip02b"))
+        assert again.status_code == 202, again.text
+    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTING"
+
+
+def test_pip03_committed_but_unstarted_is_swept_started_once_and_not_restarted(world: World) -> None:
+    from sbam_api.pipeline.joined import commit_start
+    from sbam_api.identity.joined_runtime import JoinedCommandRuntime  # noqa: F401
+    from test_joined_route_postgres import _runtime
+
+    fde, pid, token = _setup(world, "Pip03")
+    from sbam_api.core.auth import CurrentUser
+
+    user = CurrentUser(
+        user_id=fde, keycloak_sub=str(fde), tenant_id=__import__("joined_pg_harness").TENANT_A,
+        roles=frozenset({"sbam-fde"}), session_id="pip03", client_id="sbam-fde", acr="1",
+        email="f@example.test", email_verified=True, auth_time=int(time.time()),
+        assigned_project_ids=frozenset({uuid.UUID(pid)}),
+    )
+    committed = commit_start(_runtime(world), user, uuid.UUID(pid), key("op-pip03"), "corr-pip03", True)  # "crash" before Temporal
+    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTING"
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (committed.pending.id,)) == 0
+    mirror.configure(_owner_sessions(world))
+    fake = FakeTemporal()
+    assert asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0))) >= 1
+    assert fake.started[f"pipeline-{pid}"].run_id == committed.pending.id  # same id the commit recorded
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (committed.pending.id,)) == 1
+    before = len(fake.started)
+    asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0)))  # nothing left to drive
+    assert len(fake.started) == before
+
+
+def test_pip04_a_permanently_rejected_start_is_bounded_then_compensated(world: World) -> None:
+    from sbam_api.core.auth import CurrentUser
+    from sbam_api.pipeline.joined import commit_start
+    from test_joined_route_postgres import _runtime
+
+    fde, pid, token = _setup(world, "Pip04")
+    user = CurrentUser(
+        user_id=fde, keycloak_sub=str(fde), tenant_id=__import__("joined_pg_harness").TENANT_A,
+        roles=frozenset({"sbam-fde"}), session_id="pip04", client_id="sbam-fde", acr="1",
+        email="f@example.test", email_verified=True, auth_time=int(time.time()),
+        assigned_project_ids=frozenset({uuid.UUID(pid)}),
+    )
+    committed = commit_start(_runtime(world), user, uuid.UUID(pid), key("op-pip04"), "corr-pip04", True)
+    mirror.configure(_owner_sessions(world))
+    rejecting = FakeTemporal(reject=True)
+    for _ in range(mirror.MAX_START_ATTEMPTS + 2):
+        asyncio.run(mirror.start_orphans(rejecting, older_than=timedelta(0)))
+    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTION_FAILED"
+    assert scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='PIPELINE_START_ABANDONED' AND after->>'run_id'=%s", (str(committed.pending.id),)) == 1
+    assert scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='PIPELINE_START_SWEPT' AND after->>'run_id'=%s", (str(committed.pending.id),)) == mirror.MAX_START_ATTEMPTS
+
+
+def test_pip05_a_sweep_racing_the_inline_start_fails_harmlessly(world: World) -> None:
+    from sbam_api.core.auth import CurrentUser
+    from sbam_api.pipeline.joined import commit_start
+    from test_joined_route_postgres import _runtime
+
+    fde, pid, token = _setup(world, "Pip05")
+    user = CurrentUser(
+        user_id=fde, keycloak_sub=str(fde), tenant_id=__import__("joined_pg_harness").TENANT_A,
+        roles=frozenset({"sbam-fde"}), session_id="pip05", client_id="sbam-fde", acr="1",
+        email="f@example.test", email_verified=True, auth_time=int(time.time()),
+        assigned_project_ids=frozenset({uuid.UUID(pid)}),
+    )
+    commit_start(_runtime(world), user, uuid.UUID(pid), key("op-pip05"), "corr-pip05", True)
+    mirror.configure(_owner_sessions(world))
+
+    class Racing(FakeTemporal):
+        """describe says NOT_FOUND, but the inline start wins the id before the sweep's own start."""
+
+        async def start_workflow(self, workflow: str, inp: Any, *, id: str, **kw: Any) -> Any:
+            raise WorkflowAlreadyStartedError(id, workflow, run_id="r")
+
+    assert asyncio.run(mirror.start_orphans(Racing(), older_than=timedelta(0))) == 0
+    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTING"  # untouched

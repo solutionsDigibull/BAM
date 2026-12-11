@@ -149,3 +149,143 @@ def _stale_rows(cutoff: datetime) -> list[tuple[UUID, UUID, str, str, str | None
             (r.tenant_id, r.project_id, r.temporal_workflow_id, r.temporal_run_id, r.current_stage)
             for r in unfinished_runs(session, cutoff)
         ]
+
+
+MAX_START_ATTEMPTS = 5  # re-drives of ONE committed start before it is compensated to a terminal failed state
+
+
+async def start_orphans(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
+    """Re-drive pipeline starts that COMMITTED but never reached Temporal (the process died between the
+    commit and the start). NOT_FOUND on the deterministic id => start it with the committed run id (the
+    `conflict=FAIL` policy makes a race with the inline start or another sweeper harmless); a CLOSED or still
+    RUNNING execution is left to `reconcile` and never restarted. A start Temporal keeps rejecting is
+    compensated to the retryable failed state once `MAX_START_ATTEMPTS` is reached. Returns starts driven."""
+    from sbam_api.pipeline import service as pipeline
+    from sbam_api.temporal.service import PipelineRunning
+    from sbam_contracts.pipeline import PipelineInput
+    from sbam_contracts.runs import pipeline_workflow_id
+
+    cutoff = datetime.now(UTC) - older_than
+    candidates = await asyncio.to_thread(_orphans, cutoff)
+    driven = 0
+    for orphan in candidates:
+        workflow_id = pipeline_workflow_id(orphan.project_id)
+        try:
+            await client.get_workflow_handle(workflow_id).describe()
+            continue  # an execution exists (running or closed): reconcile owns it, never a second start
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                continue  # Temporal unreachable: next round
+        if orphan.attempts >= MAX_START_ATTEMPTS:
+            await asyncio.to_thread(_abandon, orphan)
+            continue
+        await asyncio.to_thread(_note_attempt, orphan)
+        try:
+            pipeline_input = await asyncio.to_thread(_rebuild_input, orphan)
+            await pipeline.start_pipeline(client, sessions(), pipeline_input, with_search_attributes=True)
+            driven += 1
+        except PipelineRunning:
+            continue  # lost the race to the inline start: harmless
+        except Exception:  # transient (Temporal/DB down): counted, retried next round, bounded
+            continue
+    return driven
+
+
+def _orphans(cutoff: datetime) -> list[Any]:
+    from sbam_api.temporal.repository import orphan_starts
+
+    with sessions()() as session:
+        return orphan_starts(session, cutoff)
+
+
+def _note_attempt(orphan: Any) -> None:
+    from sbam_api.audit.repository import record
+
+    with sessions()() as session:
+        record(
+            session,
+            tenant_id=orphan.tenant_id,
+            actor_id="SYSTEM",
+            action="PIPELINE_START_SWEPT",
+            entity_type="project",
+            entity_id=str(orphan.project_id),
+            correlation_id="start-sweep",
+            after={"run_id": str(orphan.run_id), "attempt": orphan.attempts + 1},
+        )
+        session.commit()
+
+
+def _rebuild_input(orphan: Any) -> Any:
+    """The same input the committed start would have sent: documents from the database, resume per state."""
+    from sbam_api.ingest.repository import DocumentVersionRepository
+    from sbam_api.pipeline import service as pipeline
+    from sbam_contracts.pipeline import PipelineInput
+    from sbam_contracts.state_machines import ProjectPipelineState as P
+
+    ctx = TenantContext(orphan.tenant_id, orphan.project_id)
+    with sessions()() as session:
+        documents = DocumentVersionRepository(session, ctx).active_ids()
+        resume = (
+            pipeline._resume(session, _User(orphan, ctx), orphan.project_id, P.KNOWLEDGE_FAILED)
+            if orphan.before == P.KNOWLEDGE_FAILED.value
+            else None
+        )
+    return PipelineInput(
+        tenant_id=orphan.tenant_id,
+        project_id=orphan.project_id,
+        run_id=orphan.run_id,
+        correlation_id="start-sweep",
+        actor_id=orphan.actor_id,
+        document_version_ids=documents,
+        search_attributes=True,
+        resume=resume,
+    )
+
+
+class _User:
+    """The minimum `pipeline._resume` reads from a CurrentUser: its tenant/project context."""
+
+    def __init__(self, orphan: Any, ctx: TenantContext) -> None:
+        self._ctx = ctx
+
+    def context(self, project_id: UUID | None = None) -> TenantContext:
+        return self._ctx
+
+
+def _abandon(orphan: Any) -> None:
+    """Bounded: the start never reached Temporal in MAX_START_ATTEMPTS re-drives. The project returns to the
+    retryable failed state (the FDE can start again) and the abandonment is audited once."""
+    from sbam_api.audit.repository import record
+    from sbam_api.pipeline.joined import failed_event
+    from sbam_api.projects.models import Project
+    from sbam_api.state_machine.service import TransitionCommand, apply_transition
+    from sbam_contracts.state_machines import Actor
+    from sbam_contracts.state_machines import ProjectPipelineState as P
+
+    ctx = TenantContext(orphan.tenant_id, orphan.project_id)
+    with sessions()() as session:
+        apply_transition(
+            session,
+            ctx,
+            TransitionCommand(
+                model=Project,
+                entity_id=orphan.project_id,
+                event=failed_event(P(orphan.before)),
+                actor=Actor.SYSTEM,
+                actor_id="SYSTEM",
+                correlation_id="start-sweep",
+                idempotency_key=f"{orphan.run_id}:start_abandoned",
+            ),
+        )
+        record(
+            session,
+            tenant_id=orphan.tenant_id,
+            actor_id="SYSTEM",
+            action="PIPELINE_START_ABANDONED",
+            entity_type="project",
+            entity_id=str(orphan.project_id),
+            correlation_id="start-sweep",
+            after={"run_id": str(orphan.run_id), "attempts": orphan.attempts},
+            idempotency_key=f"{orphan.run_id}:start_abandoned",
+        )
+        session.commit()
