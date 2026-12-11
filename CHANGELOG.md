@@ -85,6 +85,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `WorkflowRepository.set_error_reason`, a plain `UPDATE` with no row-version check. `macros.py` now
   does the same. No behavior change in the single-writer case; existing tests already assert both
   the clear-on-success and set-on-failure paths (25 tests pass).
+- Deduplicated the `_gone`/`_load`/`_transition`/`_dispatch` helpers shared by the three
+  `DocumentVersion` ingest stages (`scan.py`, `parsing.py`, `type_detection.py`): byte-for-byte
+  identical (or, for `type_detection.py`'s inline transition, functionally identical) logic for
+  raising a non-retryable "not found" error, loading a version with `session.expire_all()`, applying
+  a state transition, and dispatching pending notifications after commit. Extracted into
+  `server/workers/sbam_workers/ingest/stage_support.py`; `ocr.py` and the `DocumentIngestion`
+  workflow's `non_retryable_error_types` list updated to the new location. `master_documents.py`
+  keeps its own `_gone`/`_load` (a different model, `MasterDocument`, with established cross-imports
+  into `master_ocr.py` and its tests) — left untouched rather than forced into the same abstraction.
+  No behavior change; 302 relevant tests (including a full Temporal replay) pass.
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
