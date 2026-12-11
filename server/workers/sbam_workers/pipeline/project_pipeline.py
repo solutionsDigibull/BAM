@@ -614,6 +614,14 @@ class ProjectPipeline:
     def _key(self, step: str) -> str:
         return f"{workflow.info().first_execution_run_id}:{step}"
 
+    def _transition_key(self, machine: MachineName, event: str, nth: int) -> str:
+        """The START transition is keyed on the pre-known `inp.run_id` (generated server-side before the
+        start), so the API can commit it BEFORE the execution exists and this self-applied copy is the same
+        idempotent transition. Every other transition keeps the execution-run-id key."""
+        if machine is MachineName.PROJECT_PIPELINE and event == "start_processing" and nth == 0:
+            return f"{self.inp.run_id}:{machine.value}:{event}:{nth}"
+        return self._key(f"{machine.value}:{event}:{nth}")
+
     async def _enter(self, stage: PipelineStage) -> None:
         self.stage = stage
         await self._mirror(RunState.RUNNING)
@@ -800,7 +808,7 @@ class ProjectPipeline:
             actor=actor,
             actor_id=actor_id,
             correlation_id=self.inp.correlation_id,
-            idempotency_key=self._key(f"{machine.value}:{event}:{nth}"),
+            idempotency_key=self._transition_key(machine, event, nth),
             create=create,
         )
         outcome: TransitionOutcome = await workflow.execute_activity(

@@ -331,11 +331,24 @@ def _resume_generate(
     )
 
 
+class PendingRun(BaseModel):
+    """A run committed BEFORE its execution exists (commit-first start): the id is server-generated and
+    shared with the workflow input, the workflow id is the deterministic per-project one."""
+
+    id: UUID
+    temporal_workflow_id: str
+
+
+def start_processing_key(run_id: UUID) -> str:
+    """The key of the START transition: the pre-known run id, shared with the workflow's own copy."""
+    return f"{run_id}:{MachineName.PROJECT_PIPELINE.value}:start_processing:0"
+
+
 def _commit_start(
     session: Session,
     user: CurrentUser,
     project: Project,
-    run: Run,
+    run: Run | PendingRun,
     key: str | None,
     correlation_id: str,
 ) -> None:
@@ -358,7 +371,7 @@ def _commit_start(
                 # nothing, also when this one is a `retry` out of INGESTION_FAILED. A run that
                 # resumes after ingestion (#674) never sends it, so its retry gets a key of its own.
                 idempotency_key=(
-                    f"{run.temporal_run_id}:{MachineName.PROJECT_PIPELINE.value}:start_processing:0"
+                    start_processing_key(run.id)
                     if P(before) is not P.KNOWLEDGE_FAILED
                     else f"{run.id}:retry"
                 ),
