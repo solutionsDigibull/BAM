@@ -307,6 +307,77 @@ def _fenced_import(
     return _result(inp, written.value, False)
 
 
+def _fenced_attach(
+    deps: ScanDeps, inp: MastersScanInput, data: bytes, user: CurrentUser
+) -> MastersScanResult:
+    """A project-scoped DOCUMENT attach as ONE job activity under the run's grant (after the journaled authorize).
+
+    The grant is captured BEFORE the scan, so a revoked run never reaches clamd; it is held to commit, so the scan,
+    the quarantine evidence or the document row and the outcome commit together. A file-earned refusal (infected,
+    unsupported, too large) is returned as a value: its evidence and a VERDICT row commit, then the FAILED outcome is
+    stored outside the fence. clamd or storage unavailable (503) rolls back and retries. No scan verdict is
+    stored as SCAN_FAILED (never a pass), exactly as the synchronous attach."""
+    from sbam_api.core.joined_command import JoinedBusinessSession
+
+    if deps.job is None or inp.masters_project_id is None:  # guarded by the caller
+        raise ApplicationError("job authority missing", type=UNAVAILABLE)
+
+    def attach(session: Session) -> ApiError | dict[str, Any]:
+        try:
+            after = _attach(deps, JoinedBusinessSession(session), user, inp, data)  # type: ignore[arg-type]
+        except ApiError as exc:
+            if exc.status == 503:
+                raise
+            record(
+                session,
+                tenant_id=inp.tenant_id,
+                actor_id=SYSTEM_ACTOR_ID,
+                action=VERDICT,
+                entity_type=ENTITY,
+                entity_id=str(inp.scan_id),
+                after=_problem_after(exc),
+                correlation_id=inp.correlation_id,
+            )
+            return exc
+        _store_outcome(session, inp, DONE, after)
+        return after
+
+    try:
+        done = run_job_activity(
+            deps.job.sessions, _ref(inp), "attach", attach, payload=[inp.sha256]
+        )
+    except JobRefusedError:
+        return _refused(deps, inp)
+    except IntegrityError:  # an earlier attempt stored the outcome first: that one stands
+        found = _existing_for(deps, inp)
+        if found is not None:
+            _forget(deps, inp)
+            return found
+        raise
+    except ApiError as exc:
+        if exc.status == 503:
+            raise ApplicationError(exc.code.value, type=UNAVAILABLE) from None
+        raise
+    _forget(deps, inp)
+    problem: ApiError | None
+    if done.replayed:
+        found = _existing_for(deps, inp)
+        if found is not None:
+            return found
+        verdict = _verdict_after(deps, inp)
+        if verdict is None or verdict.get("clean"):
+            raise ApplicationError("attach outcome missing", type=UNAVAILABLE)
+        problem = _error_from(verdict)
+    elif isinstance(done.value, ApiError):
+        problem = done.value
+    else:
+        if done.value is None:
+            raise ApplicationError("attach result missing", type=UNAVAILABLE)
+        return _result(inp, done.value, False)
+    with deps.sessions() as session:
+        return _failure(session, inp, problem)
+
+
 def _existing_for(deps: ScanDeps, inp: MastersScanInput) -> MastersScanResult | None:
     with deps.sessions() as session:
         return _existing(session, inp)
@@ -350,6 +421,8 @@ def scan_and_import(deps: ScanDeps, inp: MastersScanInput) -> MastersScanResult:
     user = _user(inp)
     if job_scoped and inp.kind is MastersScanKind.IMPORT:
         return _fenced_import(deps, inp, data, user)
+    if job_scoped and inp.kind is MastersScanKind.DOCUMENT:
+        return _fenced_attach(deps, inp, data, user)
     with deps.sessions() as session:
         try:
             if inp.kind is MastersScanKind.IMPORT:

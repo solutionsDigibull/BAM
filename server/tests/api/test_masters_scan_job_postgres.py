@@ -323,3 +323,81 @@ def test_sw07_the_evidence_rows_carry_ids_and_counts_never_file_bytes_names_or_c
         assert eicar_bytes().decode("latin-1") not in text and "PK\x03\x04" not in text
     verdicts = [p for a, _, p in rows if a == "MASTERS_SCAN_VERDICT"]
     assert {"clean": True} in verdicts and any(v.get("code") == "MALWARE" for v in verdicts)
+
+
+def _request_doc(world: World, sid: str, name: str, data: bytes, key: str) -> tuple[Any, uuid.UUID]:
+    _enroll(world, sid)
+    token = _token(world, sid)
+    res = _gated(
+        world, "POST", "/admin/projects", token, json={"name": "D " + uuid.uuid4().hex[:6]}
+    )
+    assert res.status_code == 201, res.text
+    project = uuid.UUID(res.json()["id"])
+    up = _gated(
+        world,
+        "POST",
+        "/admin/master-documents",
+        token,
+        files={"file": (name, data, "application/octet-stream")},
+        data={"project_id": str(project)},
+        headers={"idempotency-key": key, "prefer": "respond-async"},
+    )
+    assert up.status_code == 202, up.text
+    return up, project
+
+
+def _documents(world: World) -> int:
+    return int(_rows(world, "SELECT count(*) FROM sbam.master_documents")[0][0])
+
+
+def test_sw08_a_clean_document_attach_runs_authorize_then_one_fenced_attach(rig: Any) -> None:
+    world, state, started, clamd = rig
+    up, _ = _request_doc(world, "sw08", "rfq.pdf", b"%PDF-1.7 a clean file", "key-sw08-0001")
+    base = _documents(world)
+    result = _work(world, state, clamd, started[-1].input)
+    scan_id = up.json()["scan_id"]
+    assert result.state.value == "DONE", result
+    assert _ops(world, scan_id) == ["authorize", "attach"] and clamd.scans == 1
+    assert _documents(world) == base + 1 and _count(world, "MASTERS_SCAN_DONE", scan_id) == 1
+    again = _work(world, state, clamd, started[-1].input)  # an activity retry after the outcome
+    assert again.state.value == "DONE" and clamd.scans == 1 and _documents(world) == base + 1
+
+
+def test_sw09_an_infected_document_commits_quarantine_evidence_and_creates_no_document(
+    rig: Any,
+) -> None:
+    world, state, started, clamd = rig
+    up, _ = _request_doc(world, "sw09", "policy.yaml", eicar_bytes(), "key-sw09-0001")
+    base = _documents(world)
+    result = _work(world, state, clamd, started[-1].input)
+    scan_id = up.json()["scan_id"]
+    assert result.state.value == "FAILED" and result.code.value == "MALWARE"
+    assert _documents(world) == base and _count(world, "MASTERS_SCAN_VERDICT", scan_id) == 1
+    assert (
+        _rows(
+            world, "SELECT count(*) FROM sbam.audit_log WHERE action='MASTER_DOCUMENT_QUARANTINED'"
+        )[0][0]
+        >= 1
+    )
+    assert _ops(world, scan_id) == ["authorize", "attach"]
+    scans_before = clamd.scans
+    again = _work(world, state, clamd, started[-1].input)
+    assert again.state.value == "FAILED" and clamd.scans == scans_before
+
+
+def test_sw10_a_revoked_admin_cannot_get_a_document_scanned(rig: Any) -> None:
+    world, state, started, clamd = rig
+    up, _ = _request_doc(world, "sw10", "rfq.pdf", b"%PDF-1.7 b other file", "key-sw10-0001")
+    scan_id = up.json()["scan_id"]
+    base = _documents(world)
+    with world.root() as root:
+        root.execute("UPDATE sbam.users SET portal_roles=ARRAY['sbam-fde'] WHERE id=%s", (ADMIN_A,))
+    try:
+        result = _work(world, state, clamd, started[-1].input)
+    finally:
+        with world.root() as root:
+            root.execute(
+                "UPDATE sbam.users SET portal_roles=ARRAY['sbam-admin'] WHERE id=%s", (ADMIN_A,)
+            )
+    assert result.state.value == "FAILED" and result.code.value == "FORBIDDEN"
+    assert clamd.scans == 0 and _ops(world, scan_id) == [] and _documents(world) == base
