@@ -1,8 +1,9 @@
-# 0054 — Portability and relocation of the shared infrastructure
+# 0057 — Portability and relocation of the shared infrastructure
 
-- Status: Accepted for the testing server (tooling and rehearsals done; no live migration)
+- Status: Accepted
+- Scope: for the testing server (tooling and rehearsals done; no live migration)
 - Date: 2026-12-04
-- Related: [0052](0052-shared-cubesandbox-host-and-gateway.md), [0053](0053-cubesandbox-testing-server-evaluation.md),
+- Related: [0055](0055-shared-cubesandbox-host-and-gateway.md), [0056](0056-cubesandbox-testing-server-evaluation.md),
   [relocation runbook](../runbooks/shared-infra-relocation.md), `scripts/deploy.sh`, `scripts/backup.sh`, `scripts/restore-drill.sh` (E16)
 
 **Requirement added by the owner:** the current implementation must be relocatable (multi-node, dedicated CubeSandbox hardware, cloud) without application source changes or rebuilt integrations.
