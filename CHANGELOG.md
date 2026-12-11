@@ -21,10 +21,8 @@ Notable repo-level changes that are not tied to a release. Newest first.
 ### Tests
 - `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
   PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
-  tests failed in setup. Test-only change: `a_sow` creates its tenant, the sandbox-run fixtures build real lineage, and the claim race
-  runs four at a time because the `sbam` role is capped at 5 connections. One marked, temporary workaround remains in
-  `test_e13_2_activity_stack.py` for a likely schema defect tracked in #1497 (`code_attempts.manifest_id` points at
-  `workflow_manifests`, the code stores `sub_skill_manifests` ids); remove it when #1497 is fixed.
+  tests failed in setup. Test-only change: `a_sow` creates its tenant and the sandbox-run fixtures build real lineage. The temporary
+  `workflow_manifests` row that stood in for the schema defect in #1497 is removed again (see Database).
 - #1499's two follow-ups from #1494/#1498: the race in `test_e13_2_sandbox_runs_db.py` now connects as the runtime role
   `sbam_app` (`CONNECTION LIMIT` 140) with all 16 claimers at once, instead of the owner role `sbam` (capped at 5, four at a
   time) — a `runtime_sessions` fixture asserts the role and its table privilege before the race runs, so it fails loudly
@@ -50,6 +48,13 @@ Notable repo-level changes that are not tied to a release. Newest first.
   authority is not a security boundary until `revoke_legacy_runtime` has run. Routing-ready preconditions (all manual today): `docs/runbooks/deploy.md`.
 
 ### Database
+- `code_attempts.manifest_id` now references `sub_skill_manifests` (migration `0107_code_attempt_manifest_fk`, #1497). 0090 had pointed
+  `fk_code_attempts_manifest_scope` at `workflow_manifests`, but every writer (build wiring, compliance gate, reuse step) stores a
+  `sub_skill_manifests` id, so a real build's insert failed unless a `workflow_manifests` row shared the id. The migration adds
+  `uq_sub_skill_manifests_tenant_id_project_id_id` (`scope_key()` on `SubSkillManifest`) and re-creates the key validated: one small
+  table, and the orphan scan runs first. A `manifest_id` with no `sub_skill_manifests` row in its tenant and project refuses the
+  upgrade without repair (count only). Downgrade restores the old key NOT VALID, because rows written meanwhile hold ids the old
+  target cannot validate. Proven on Postgres 16 (`tests/integration/test_1497_manifest_scope_db.py`).
 - Regression test locking the financial exposure classification (private authority, zero generic exposure) in the policy catalog.
 - Postgres connection budget: explicit `max_connections=320` / `superuser_reserved_connections=5` (compose.yaml and the deploy overlay),
   per-role `CONNECTION LIMIT`s in `compose/postgres/roles.sh` (not for `temporal`: its pool use exceeded a cap of 45 in CI, so it stays uncapped until measured), explicit Keycloak (`KC_DB_POOL_MAX_SIZE`) and Temporal (`SQL_MAX_CONNS`)

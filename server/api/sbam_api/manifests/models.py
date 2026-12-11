@@ -56,6 +56,8 @@ class SubSkillManifest(ProjectOwned, Base):
             "attempt",
             name="uq_sub_skill_manifests_stage_key",
         ),
+        # parent-side key of `fk_code_attempts_manifest_scope` (0107, #1497)
+        scope_key(),
         scoped_fk("sub_skill_manifests", "sub_skill_id", "sub_skills"),
     )
 
