@@ -619,108 +619,79 @@ def _compensate_signal(orphan: Any) -> None:
     _settle_signal(orphan, "withdrawn")
 
 
-# --- COMMIT-FIRST IRREVERSIBLE-DECISION sweep (builds accept / reject of a held ISATVON patch) ---------------------
-DECISION_ACTIONS = ("ISATVON_PATCH_ACCEPTED", "ISATVON_PATCH_REJECTED")
+# --- COMMIT-FIRST IRREVERSIBLE-DECISION sweep (builds accept / reject of a held ISATVON patch) ---
+def _orphan_decisions(cutoff: datetime) -> list[Any]:
+    from sbam_api.temporal.repository import orphan_decisions
 
-
-@dataclass(frozen=True)
-class OrphanDecision:
-    tenant_id: UUID
-    project_id: UUID
-    workflow_id: UUID
-    sub_skill_id: UUID
-    action: str
-    key: str
-    actor_id: str
-    reason: str | None
-    attempts: int
-
-
-def _orphan_decisions(cutoff: datetime) -> list[OrphanDecision]:
-    from sbam_api.audit.models import AuditLog
-    from sqlalchemy import func, select
-
-    out: list[OrphanDecision] = []
     with sessions()() as session:
-        rows = session.scalars(
-            select(AuditLog)
-            .where(AuditLog.action.in_(DECISION_ACTIONS), AuditLog.at < cutoff, AuditLog.at > cutoff - timedelta(days=2))
-            .order_by(AuditLog.at).limit(200)
-        ).all()  # fmt: skip
-        for row in rows:
-            after = row.after or {}
-            if not row.idempotency_key or row.tenant_id is None or "project_id" not in after:
-                continue  # a legacy (pre-joined) decision: nothing to sweep
-            def count(action: str) -> int:
-                return int(session.scalar(
-                    select(func.count()).select_from(AuditLog).where(
-                        AuditLog.action == action, AuditLog.tenant_id == row.tenant_id,
-                        AuditLog.after["key"].as_string() == row.idempotency_key,
-                    )
-                ) or 0)  # fmt: skip
-            if count("PATCH_DECISION_SETTLED") or count("SIGNAL_ABANDONED"):
-                continue
-            out.append(OrphanDecision(
-                row.tenant_id, UUID(after["project_id"]), UUID(after["workflow_id"]), UUID(row.entity_id),
-                row.action, row.idempotency_key, row.actor_id, after.get("reason"), count("PATCH_DECISION_SWEPT"),
-            ))  # fmt: skip
-            if len(out) >= 50:
-                break
-    return out
+        return orphan_decisions(session, cutoff, timedelta(days=2))
 
 
-def _decision_note(orphan: OrphanDecision, action: str, **extra: Any) -> None:
+def _decision_note(orphan: Any, action: str, **extra: Any) -> None:
     from sbam_api.audit.repository import record
 
     with sessions()() as session:
         record(
-            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action=action, entity_type="sub_skill",
-            entity_id=str(orphan.sub_skill_id), correlation_id="decision-sweep",
+            session,
+            tenant_id=orphan.tenant_id,
+            actor_id="SYSTEM",
+            action=action,
+            entity_type="sub_skill",
+            entity_id=str(orphan.sub_skill_id),
+            correlation_id="decision-sweep",
             after={"key": orphan.key, "decision": orphan.action, **extra},
-        )  # fmt: skip
+        )
         session.commit()
 
 
-async def resend_orphan_decisions(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
-    """COMMIT-FIRST IRREVERSIBLE-DECISION sweep. The DECISION (committed `ISATVON_PATCH_*` audit) is the source
-    of truth and is never rolled back; only the delivery of its `retry` signal is retried. The BUILD workflow
-    decides: key in `retry_keys` => settled; build still waiting => re-send the SAME key (idempotent), bounded by
-    `MAX_START_ATTEMPTS`; exhausted, or the build no longer waits => audit `SIGNAL_ABANDONED` (no rollback; the
-    FDE's re-press re-enters on the same key)."""
+async def _build_state(client: Client, sub_skill_id: UUID) -> tuple[str | None, Any]:
+    """(newest build id, its status); status None = it cannot answer. Raises if Temporal is down."""
     from sbam_api.builds.service import build_status, latest_build_id
+
+    build_id = await latest_build_id(client, sub_skill_id)
+    return build_id, (await build_status(client, build_id) if build_id else None)
+
+
+async def resend_orphan_decisions(
+    client: Client, older_than: timedelta = timedelta(minutes=2)
+) -> int:
+    """COMMIT-FIRST IRREVERSIBLE-DECISION sweep. The DECISION (committed `ISATVON_PATCH_*` audit)
+    is the source of truth and is never rolled back; only delivery of its `retry` signal is retried.
+    The BUILD workflow decides: key in `retry_keys` => settled; build still waiting => re-send the
+    SAME key (idempotent), bounded by `MAX_START_ATTEMPTS`; exhausted, or the build no longer
+    waits => audit `SIGNAL_ABANDONED` (no rollback; a re-press re-enters on the same key)."""
     from sbam_contracts.build import RETRY_SIGNAL, SubSkillRetry
 
     cutoff = datetime.now(UTC) - older_than
     handled = 0
     for orphan in await asyncio.to_thread(_orphan_decisions, cutoff):
         try:
-            build_id = await latest_build_id(client, orphan.sub_skill_id)
-            status = await build_status(client, build_id) if build_id else None
-        except Exception:  # Temporal unreachable: unknown, next round
+            build_id, status = await _build_state(client, orphan.sub_skill_id)
+        except Exception:  # noqa: S112 - Temporal unreachable: unknown, next round
             continue
         if status is not None and orphan.key in status.retry_keys:
-            await asyncio.to_thread(_decision_note, orphan, "PATCH_DECISION_SETTLED", outcome="applied")
+            await asyncio.to_thread(
+                _decision_note, orphan, "PATCH_DECISION_SETTLED", outcome="applied"
+            )
             continue
         waiting = status is not None and status.waiting_for_retry
         if build_id and waiting and orphan.attempts < MAX_START_ATTEMPTS:
-            await asyncio.to_thread(_decision_note, orphan, "PATCH_DECISION_SWEPT", attempt=orphan.attempts + 1)
+            attempt = orphan.attempts + 1
+            await asyncio.to_thread(_decision_note, orphan, "PATCH_DECISION_SWEPT", attempt=attempt)
+            retry = SubSkillRetry(
+                reason=orphan.reason or "ISATVON patch decision",
+                idempotency_key=orphan.key,
+                actor_id=orphan.actor_id,
+            )
             try:
-                await client.get_workflow_handle(build_id).signal(
-                    RETRY_SIGNAL,
-                    SubSkillRetry(
-                        reason=orphan.reason or "ISATVON patch decision", idempotency_key=orphan.key,
-                        actor_id=orphan.actor_id,
-                    ),
-                )
+                await client.get_workflow_handle(build_id).signal(RETRY_SIGNAL, retry)
                 handled += 1
             except RPCError:
-                pass
+                pass  # counted as an attempt; the next round asks the workflow again
             continue
         if status is None and build_id:
             continue  # cannot tell yet
-        await asyncio.to_thread(
-            _decision_note, orphan, "SIGNAL_ABANDONED",
-            reason="attempts exhausted" if waiting else "build no longer waiting",
-        )  # fmt: skip
+        why = "attempts exhausted" if waiting else "build no longer waiting"
+        await asyncio.to_thread(_decision_note, orphan, "SIGNAL_ABANDONED", reason=why)
         handled += 1
     return handled

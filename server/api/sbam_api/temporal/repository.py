@@ -365,3 +365,74 @@ def orphan_signals(
         if len(out) >= limit:
             break
     return out
+
+
+@dataclass(frozen=True)
+class OrphanDecision:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    workflow_id: uuid.UUID
+    sub_skill_id: uuid.UUID
+    action: str  # the committed ISATVON_PATCH_* audit action
+    key: str  # the request's Idempotency-Key (decision AND retry signal)
+    actor_id: str
+    reason: str | None
+    attempts: int
+
+
+DECISION_ACTIONS = ("ISATVON_PATCH_ACCEPTED", "ISATVON_PATCH_REJECTED")
+
+
+def orphan_decisions(
+    session: Session, committed_before: datetime, window: timedelta, limit: int = 50
+) -> list[OrphanDecision]:
+    """System job only: committed held-patch decisions whose `retry` signal was never settled or abandoned."""
+    from sbam_api.audit.models import AuditLog
+
+    def count(row: AuditLog, action: str) -> int:
+        return int(
+            session.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(
+                    AuditLog.action == action,
+                    AuditLog.tenant_id == row.tenant_id,
+                    AuditLog.after["key"].as_string() == row.idempotency_key,
+                )
+            )
+            or 0
+        )
+
+    rows = session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action.in_(DECISION_ACTIONS),
+            AuditLog.at < committed_before,
+            AuditLog.at > committed_before - window,
+        )
+        .order_by(AuditLog.at)
+        .limit(limit * 4)
+    ).all()
+    out: list[OrphanDecision] = []
+    for row in rows:
+        after = row.after or {}
+        if not row.idempotency_key or row.tenant_id is None or "project_id" not in after:
+            continue  # a legacy (pre-joined) decision: nothing to sweep
+        if count(row, "PATCH_DECISION_SETTLED") or count(row, "SIGNAL_ABANDONED"):
+            continue
+        out.append(
+            OrphanDecision(
+                row.tenant_id,
+                uuid.UUID(after["project_id"]),
+                uuid.UUID(after["workflow_id"]),
+                uuid.UUID(row.entity_id),
+                row.action,
+                row.idempotency_key,
+                row.actor_id,
+                after.get("reason"),
+                count(row, "PATCH_DECISION_SWEPT"),
+            )
+        )
+        if len(out) >= limit:
+            break
+    return out
