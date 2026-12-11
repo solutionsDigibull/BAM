@@ -24,8 +24,6 @@ here changes a hash that was already frozen. Storage trouble raises and Temporal
 
 import asyncio
 import hashlib
-import io
-import tarfile
 import uuid
 from functools import lru_cache
 from typing import Final, Protocol
@@ -64,7 +62,7 @@ from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
 from sbam_workers.build.codegen.package import agent_mode
-from sbam_workers.build.repo_attach import BUNDLE_MISSING, read_tree
+from sbam_workers.build.repo_attach import BUNDLE_MISSING, read_tar, read_tree
 from sbam_workers.build.workflow_server import (
     SkillPart,
     WorkflowServerError,
@@ -124,16 +122,6 @@ def vendored_tree(
         raise WorkflowServerError("VENDOR_TREE_UNSAFE", str(exc)) from None
     prefix = f"{overlay.repo_dir}/"
     return {p: d for p, d in built.layout.items() if p.startswith(prefix)}
-
-
-def _read_tar(data: bytes) -> dict[str, bytes]:
-    files: dict[str, bytes] = {}
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
-        for member in tar.getmembers():
-            handle = tar.extractfile(member) if member.isfile() else None
-            if handle is not None:
-                files[member.name] = handle.read()
-    return files
 
 
 class ServerStore(Protocol):
@@ -214,7 +202,7 @@ class SqlServerStore:
             )
 
     def _tar(self, key: str) -> dict[str, bytes]:
-        return _read_tar(self.storage.get(key))
+        return read_tar(self.storage.get(key))
 
     def recorded(self, inp: WorkflowRef, bundle_sha256: str) -> uuid.UUID | None:
         with self.sessions() as session:
