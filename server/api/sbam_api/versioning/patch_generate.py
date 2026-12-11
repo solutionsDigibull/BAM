@@ -187,7 +187,19 @@ def _commit(
     build: list[uuid.UUID],
     key: str,
     correlation_id: str,
+    certified: list[uuid.UUID] | None = None,
+    *,
+    commit: bool = True,
 ) -> None:
+    extra: dict[str, object] = {}
+    if certified is not None:  # the joined command: what a sweep needs to re-drive the same replace
+        extra = {
+            "project_id": str(ctx.project_id),
+            "workflow_id": str(workflow_id),
+            "build": [str(i) for i in build],
+            "certified": [str(i) for i in certified],
+            "key": key,
+        }
     record(
         session,
         tenant_id=ctx.tenant_id,
@@ -200,10 +212,12 @@ def _commit(
             "run_id": str(run.id),
             "next_version": version,
             "sub_skill_ids": [str(s) for s in build],
+            **extra,
         },
         idempotency_key=KEY_PREFIX + key,
     )
-    session.commit()
+    if commit:
+        session.commit()
 
 
 async def start(

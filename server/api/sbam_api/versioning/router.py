@@ -118,6 +118,16 @@ async def patch_generate_route(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> RunAccepted:
     key = validate_idempotency_key(idempotency_key)
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.versioning import joined  # lazy: import cycle
+
+        return RunAccepted(
+            run=await joined.patch_generate_via_runtime(
+                runtime, app_sessions(request.app.state), lambda: temporal_client(request), user,
+                project_id, workflow_id, key,
+            )
+        )  # fmt: skip
     run = await patch_generate.start(
         app_sessions(request.app.state),
         lambda: temporal_client(request),

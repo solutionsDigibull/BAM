@@ -2897,8 +2897,8 @@
    ],
    "layer": "api",
    "line": 180,
-   "note": "",
-   "status": "unmigrated"
+   "note": "patch/generate via versioning/joined.py::patch_generate_via_runtime (FDE): COMMIT-FIRST IRREVERSIBLE-DECISION replace-start sub-case (one TERMINATE_EXISTING start, same sweep mirror.redrive_orphan_new_versions, bounded then abandon -> Sub-Skills VALID); a not-valid 409 no longer keeps the validation results; tests/api/test_patch_generate_joined_postgres.py pg01-pg04",
+   "status": "joined"
   },
   "server/api/sbam_api/versioning/patch_generate.py::_prepare": {
    "category": "customer_command",
@@ -2909,8 +2909,8 @@
    ],
    "layer": "api",
    "line": 108,
-   "note": "",
-   "status": "unmigrated"
+   "note": "patch/generate via versioning/joined.py::patch_generate_via_runtime (FDE): COMMIT-FIRST IRREVERSIBLE-DECISION replace-start sub-case (one TERMINATE_EXISTING start, same sweep mirror.redrive_orphan_new_versions, bounded then abandon -> Sub-Skills VALID); a not-valid 409 no longer keeps the validation results; tests/api/test_patch_generate_joined_postgres.py pg01-pg04",
+   "status": "joined"
   },
   "server/api/sbam_api/versioning/repository.py::record": {
    "category": "primitive",

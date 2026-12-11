@@ -573,6 +573,7 @@ def orphan_notes(
 
 @dataclass(frozen=True)
 class OrphanNewVersion:
+    action: str  # the committed audit action (REQUEST_CHANGE_NEW_VERSION or WORKFLOW_PATCH_GENERATED)
     tenant_id: uuid.UUID
     project_id: uuid.UUID
     workflow_id: uuid.UUID
@@ -584,15 +585,17 @@ class OrphanNewVersion:
     attempts: int
 
 
+NEW_VERSION_ACTIONS = ("REQUEST_CHANGE_NEW_VERSION", "WORKFLOW_PATCH_GENERATED")
+
+
 def orphan_new_versions(
     session: Session,
     committed_before: datetime,
     window: timedelta = timedelta(days=2),
     limit: int = 50,
 ) -> list[OrphanNewVersion]:
-    """System job only: PATCH versions opened from change notes (`REQUEST_CHANGE_NEW_VERSION`
-    audit written by the joined command, carrying the restart's inputs) whose pipeline run was
-    never recorded and that
+    """System job only: PATCH versions started by a joined command (`NEW_VERSION_ACTIONS` audit
+    carrying the restart's inputs) whose pipeline run was never recorded and that
     were not abandoned."""
     from sbam_api.audit.models import AuditLog
 
@@ -613,7 +616,7 @@ def orphan_new_versions(
     rows = session.scalars(
         select(AuditLog)
         .where(
-            AuditLog.action == "REQUEST_CHANGE_NEW_VERSION",
+            AuditLog.action.in_(NEW_VERSION_ACTIONS),
             AuditLog.at < committed_before,
             AuditLog.at > committed_before - window,
         )
@@ -628,10 +631,11 @@ def orphan_new_versions(
         run_id = str(after["run_id"])
         if session.get(TemporalRun, uuid.UUID(run_id)) is not None:
             continue
-        if count(row, "REQUEST_CHANGE_NEW_VERSION_ABANDONED", run_id):
+        if count(row, row.action + "_ABANDONED", run_id):
             continue
         out.append(
             OrphanNewVersion(
+                row.action,
                 row.tenant_id,
                 uuid.UUID(after["project_id"]),
                 uuid.UUID(after["workflow_id"]),
@@ -640,7 +644,7 @@ def orphan_new_versions(
                 str(after["key"]),
                 [uuid.UUID(i) for i in after["build"]],
                 [uuid.UUID(i) for i in after["certified"]],
-                count(row, "REQUEST_CHANGE_NEW_VERSION_SWEPT", run_id),
+                count(row, row.action + "_SWEPT", run_id),
             )
         )
         if len(out) >= limit:

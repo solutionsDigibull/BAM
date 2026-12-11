@@ -893,7 +893,7 @@ def _abandon_new_version(orphan: Any) -> None:
             session,
             tenant_id=orphan.tenant_id,
             actor_id="SYSTEM",
-            action="REQUEST_CHANGE_NEW_VERSION_ABANDONED",
+            action=orphan.action + "_ABANDONED",
             entity_type="workflow",
             entity_id=str(orphan.workflow_id),
             correlation_id="new-version-sweep",
@@ -946,7 +946,7 @@ async def redrive_orphan_new_versions(
             continue
         attempt = orphan.attempts + 1
         await asyncio.to_thread(
-            _new_version_note, orphan, "REQUEST_CHANGE_NEW_VERSION_SWEPT", attempt=attempt
+            _new_version_note, orphan, orphan.action + "_SWEPT", attempt=attempt
         )
         try:
             policy = WorkflowIDConflictPolicy.TERMINATE_EXISTING
