@@ -1,6 +1,6 @@
 # HostCap integration contract (for every runtime that starts memory or CPU on this host)
 
-Status: proposal for adoption by the CubeSandbox, BAM, Instant Shell / developer-VM and CI owners. Governor: `ops/capacity/hostcap.py` v3, [ADR 0056](adr/0056-host-capacity-governance.md).
+Status: proposal for adoption by the CubeSandbox, BAM, Instant Shell / developer-VM and CI owners. Governor: `ops/capacity/hostcap.py` v3, [ADR 0059](adr/0059-host-capacity-governance.md).
 Nothing in this contract requires a runtime to change until its owner adopts it; step 1 is read-only.
 
 ## Classes

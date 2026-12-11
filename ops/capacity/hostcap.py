@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host capacity governor: ONE dynamic resource pool shared by every runtime on this machine (ADR 0056). No permanent partitions.
+"""Host capacity governor: ONE dynamic resource pool shared by every runtime on this machine (ADR 0059). No permanent partitions.
 
   hostcap.py detect                         hardware + capabilities of THIS node (RAM, threads, cgroup v2, PSI, kvm, nested virt, io scheduler, zram)
   hostcap.py init [--out F] [--force]       starting config scaled to the detected hardware

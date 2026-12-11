@@ -71,5 +71,5 @@ memory peak of each job (`journalctl -u 'sbam-ci-vm-*' | grep 'memory peak'`) an
 ## What the numbers say about shared admission
 
 Observed resident memory at the same time (`hostcap-report-example.json`): BAM containers 8,744 MiB, CubeSandbox host VM 6,957 MiB, development VMs 11,791 MiB, CI idle, with
-29,039 MiB still available. A CI job added up to 7.5 GiB (host available memory fell by that much). Each runtime checks only instantaneous free memory today; see [ADR 0056](adr/0056-host-capacity-governance.md) for the
+29,039 MiB still available. A CI job added up to 7.5 GiB (host available memory fell by that much). Each runtime checks only instantaneous free memory today; see [ADR 0059](adr/0059-host-capacity-governance.md) for the
 shared reservation budget that stops independent runtimes from overcommitting together.

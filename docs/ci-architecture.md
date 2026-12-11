@@ -1,6 +1,6 @@
 # Shared CI: architecture, why not the CubeSandbox gateway, and the second server
 
-Companion to [ADR 0055](adr/0055-shared-ci-runners.md) (the decision), the [runbook](runbooks/ci-runbook.md) (operation), the
+Companion to [ADR 0058](adr/0058-shared-ci-runners.md) (the decision), the [runbook](runbooks/ci-runbook.md) (operation), the
 [acceptance report](ci-acceptance-report.md) (what was measured) and the [benchmark report](ci-benchmark-report.md).
 **Verified** = measured on this host, evidence file named. **Assumption** = reasoned, not measured; marked as such.
 
@@ -30,7 +30,7 @@ flowchart LR
 ```
 
 One job = one VM = one single-use runner registration. The GitHub token never enters a VM; a VM can reach the internet on 80/443 and
-nothing private. Three boundaries (ADR 0055 §2): untrusted (`sbam-ci`), trusted release (`sbam-ci-release`, prepared, disabled),
+nothing private. Three boundaries (ADR 0058 §2): untrusted (`sbam-ci`), trusted release (`sbam-ci-release`, prepared, disabled),
 privileged deployment (never self-hosted).
 
 ## 2. Job lifecycle
@@ -74,7 +74,7 @@ per job there? Measured facts first (evidence: `evidence/ci-2026-12-04/cubesandb
 | **Failure blast radius** | A CI bug or runaway job can exhaust the sandbox service that BAM certification depends on | A runaway job can exhaust only its own capped VM and slice |
 | **Two-server future** | Cube is a single-host service; a second Cube host is a separate project | Same release + env file on node 2; no shared state (section 5) |
 
-**Conclusion (unchanged from ADR 0055, now with the acceptance evidence):** CubeSandbox is the right tool for *sandbox runtime,
+**Conclusion (unchanged from ADR 0058, now with the acceptance evidence):** CubeSandbox is the right tool for *sandbox runtime,
 isolation and egress tests* and is used for exactly that, through the existing gateway with a `ci-runtime` principal. It is rejected as
 the *builder* because it cannot run Docker (a hard functional gap, measured), because CI would compete with BAM's reserved capacity, and
 because it would mix a high-value repository credential with BAM's certification path. No new gateway code was written, and the only
@@ -100,7 +100,7 @@ is one more entry in `CI_LABELS` on the node that has the hardware. Moving the w
 acceptance, `touch state/PAUSE` on node 1, remove node 1's token. Nothing in the design needs to change; the one thing that does not
 travel is the golden image's base file (`CI_GUEST_IMAGE`, checksum verified) and a few GiB of image bake time per node.
 
-## 6. Host capacity: one dynamic pool (ADR 0056)
+## 6. Host capacity: one dynamic pool (ADR 0059)
 
 ```mermaid
 flowchart TB

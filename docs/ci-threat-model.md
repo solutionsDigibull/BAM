@@ -1,6 +1,6 @@
 # Shared CI: threat model, privilege boundaries and cache design
 
-Scope: self-hosted CI for `solutionsDigibull/BAM` (PUBLIC repository) on DigiBullServer1. Companion: [ADR 0055](adr/0055-shared-ci-runners.md), [ADR 0056](adr/0056-host-capacity-governance.md), [contract](capacity-integration-contract.md).
+Scope: self-hosted CI for `solutionsDigibull/BAM` (PUBLIC repository) on DigiBullServer1. Companion: [ADR 0058](adr/0058-shared-ci-runners.md), [ADR 0059](adr/0059-host-capacity-governance.md), [contract](capacity-integration-contract.md).
 
 ## Assets and trust zones
 | Zone | Holds | Trusted with |

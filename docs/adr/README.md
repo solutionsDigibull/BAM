@@ -60,8 +60,11 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0052](0052-claude-code-cli-agent.md) | Claude Code CLI as an optional local coding agent, with a documented exception to Bifrost-only LLM calls (#748) | Proposed | refines 0015, 0028 |
 | [0053](0053-unified-customer-identity-and-session-policy.md) | Unified customer identity and durable session policy (#1411) | Proposed | refines 0005, 0025, 0050 |
 | [0054](0054-authentication-invalidation-horizon.md) | Authentication-invalidation horizon alongside principal/family epochs | Proposed | refines 0053 |
-| [0055](0055-shared-ci-runners.md) | Shared CI on self-hosted ephemeral VM runners with profile labels and a one-variable routing switch | Accepted | |
-| [0056](0056-host-capacity-governance.md) | Host capacity governance (HostCap): one dynamic pool, leases, floors, shadow-first adoption | Accepted | |
+| [0055](0055-shared-cubesandbox-host-and-gateway.md) | One shared CubeSandbox KVM host behind an access gateway: loopback-only upstream, hashed-token auth, ledger-based ownership (404), atomic quotas, template rollback, systemd recovery; certifying mode stays off until real egress evidence exists | Accepted | refines ADR 0023 |
+| [0056](0056-cubesandbox-testing-server-evaluation.md) | Measured evaluation for the shared testing server: egress evidence service, gateway hardening, capacity, nested KVM vs bare metal, tailnet vs WireGuard, template channels, shared-infra review | Accepted | refines ADR 0052 |
+| [0057](0057-portability-and-relocation.md) | Portability and relocation: reuse the E16 release system, install-from-commit with a release manifest, names not addresses, hardware preflight, backup gap, vault stays manual | Accepted | refines ADR 0052/0053 |
+| [0058](0058-shared-ci-runners.md) | Shared CI on self-hosted ephemeral VM runners with profile labels and a one-variable routing switch | Accepted | |
+| [0059](0059-host-capacity-governance.md) | Host capacity governance (HostCap): one dynamic pool, leases, floors, shadow-first adoption | Accepted | |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 

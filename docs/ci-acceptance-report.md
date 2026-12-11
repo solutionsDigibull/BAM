@@ -1,6 +1,6 @@
 # Shared CI: acceptance report (2026-12-04)
 
-Decision: [ADR 0055](adr/0055-shared-ci-runners.md). Architecture: [ci-architecture.md](ci-architecture.md). Benchmarks: [ci-benchmark-report.md](ci-benchmark-report.md).
+Decision: [ADR 0058](adr/0058-shared-ci-runners.md). Architecture: [ci-architecture.md](ci-architecture.md). Benchmarks: [ci-benchmark-report.md](ci-benchmark-report.md).
 Raw evidence: `docs/evidence/ci-2026-12-04/` (passing runs in `acceptance/`, `github-acceptance-run*.jsonl`, `benchmark/`; **failed and superseded
 runs are kept in `failed-runs/` with a README**; nothing was edited or deleted to make a run look better).
 

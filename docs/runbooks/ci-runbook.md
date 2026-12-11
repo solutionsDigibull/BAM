@@ -1,6 +1,6 @@
 # Shared CI runbook (ephemeral KVM job VMs)
 
-Decision and rationale: [ADR 0055](../adr/0055-shared-ci-runners.md), host capacity [ADR 0056](../adr/0056-host-capacity-governance.md). Architecture and diagrams: [ci-architecture.md](../ci-architecture.md). Evidence and gate status: [ci-acceptance-report.md](../ci-acceptance-report.md), [ci-benchmark-report.md](../ci-benchmark-report.md). Rollout: [ci-integration-plan.md](../ci-integration-plan.md).
+Decision and rationale: [ADR 0058](../adr/0058-shared-ci-runners.md), host capacity [ADR 0059](../adr/0059-host-capacity-governance.md). Architecture and diagrams: [ci-architecture.md](../ci-architecture.md). Evidence and gate status: [ci-acceptance-report.md](../ci-acceptance-report.md), [ci-benchmark-report.md](../ci-benchmark-report.md). Rollout: [ci-integration-plan.md](../ci-integration-plan.md).
 
 ## What it is
 
@@ -60,10 +60,10 @@ Running jobs keep the image and the release they started with. The controller re
 | Revoke access | delete the token (GitHub) → controller idles; `sudo systemctl stop sbam-ci-controller` |
 | Rebuild the golden image (new runner/Compose/pins) | edit `CI_RUNNER_VERSION`/`CI_COMPOSE_VERSION` in `ci.env`, `sudo ops/ci/golden.sh build` (about 10 minutes; check afterwards with `qemu-img check` and a boot via `acceptance.sh --only boot`; never leave an image current that has not booted a job) |
 | Memory used by past jobs | `journalctl -u 'sbam-ci-vm-*' | grep 'memory peak'`; slice now: `cat /sys/fs/cgroup/sbam.slice/sbam-ci.slice/memory.current` |
-| Reserved vs used across all runtimes | `python3 ops/capacity/hostcap.py report` (read-only; needs `/etc/digibull/capacity.json`, ADR 0056) |
+| Reserved vs used across all runtimes | `python3 ops/capacity/hostcap.py report` (read-only; needs `/etc/digibull/capacity.json`, ADR 0059) |
 | Housekeeping check (after incidents or concurrent sessions) | `pgrep -af ci_controller` (one or none), `sudo ci-vmctl active`, `ls /srv/data/ci/jobs` (empty when idle), `ls /srv/data/ci/images` (no `build-*` directory), `ls -l /opt/digibull/ci/current`, `systemctl is-enabled sbam-ci-controller` (disabled until activation) |
 
-## Resource governance (ADR 0056; read `docs/ci-profiling-findings.md` for the numbers)
+## Resource governance (ADR 0059; read `docs/ci-profiling-findings.md` for the numbers)
 
 - **Runner profiles** (`/etc/digibull/ci-profiles.json`, enabled by `CI_PROFILES_FILE` in `ci.env`; release default file `ci-profiles.example.json`): profile = guest RAM, vCPUs, estimated
   duration. **A job selects its profile with the runs-on label `sbam-ci-<profile>`** (xs, s, m, l); the controller mints the runner with exactly that label, so GitHub can only give it to a job that asked for that size
@@ -95,7 +95,7 @@ Running jobs keep the image and the release they started with. The controller re
 | controller exits at start: `CI_MAX_JOBS=... exceeds CI_SLICE_MEM_MAX_MB` | sizing rule above | fix `ci.env` |
 | log `tick failed ... HTTP 401 (retry in 300 s)` | token revoked, expired, wrong scope | owner action 1; polling is slowed to every 5 minutes, nothing else breaks |
 | log `HTTP 403/429 ... retry in N s` | GitHub rate limit | automatic: the controller waits for `Retry-After` / `x-ratelimit-reset` (max 1 h); check quota with `GET /rate_limit` |
-| `held: capacity: ...` in `status.json` | the optional capacity hook (ADR 0056) refused | `hostcap.py report`; free capacity or adjust the budget; remove `CI_CAPACITY_CMD` to bypass |
+| `held: capacity: ...` in `status.json` | the optional capacity hook (ADR 0059) refused | `hostcap.py report`; free capacity or adjust the budget; remove `CI_CAPACITY_CMD` to bypass |
 
 ## Recovery procedures
 

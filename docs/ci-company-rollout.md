@@ -7,7 +7,7 @@ Approval gates marked **[APPROVAL]** need the repository / server owner; nothing
 * `.github/workflows`: five workflows get per-job routing (`ci.yml`: lint, secret-scan, hadolint; `audit.yml`: dependency-audit; `sast.yml`: bandit; `contracts.yml`: contract-drift; `replay.yml`: temporal-replay). `runs-on` becomes `vars.CI_SELF_HOSTED == 'true' && <not a fork PR> && ["self-hosted","sbam-ci-<profile>"] || 'ubuntu-latest'`. Job names (= required-check names), triggers, permissions, timeouts and steps are unchanged. `ci-canary.yml` (push on `canary/**` only, `contents: read`) is the re-validation harness; D1 may drop it.
 * Profiles: **xs** secret-scan, hadolint, dependency-audit, bandit; **s** lint, contract-drift, temporal-replay.
 * Stays hosted, unchanged: `unit` (hang + vitest failure not explained), `api` (744 s of a 900 s budget, tests with non-deterministic ids), `compose-smoke` (exceeds 8 GiB), `rbac-idor` (single process 1,725-1,974 s), `types`, image-scan, release-manifest, smoke-gate, playwright-smoke, sandbox-runner, deploy, deploy-env, prereqs, close-issues. m/l profiles are not routed yet.
-* `ops/ci`, `ops/capacity` (controller, helper, installer, nft, units, HostCap, swapwatch), ADR 0055/0056, `docs/ci-*`, the runbook, unit tests for controller and governor. No production workload is touched.
+* `ops/ci`, `ops/capacity` (controller, helper, installer, nft, units, HostCap, swapwatch), ADR 0058/0056, `docs/ci-*`, the runbook, unit tests for controller and governor. No production workload is touched.
 
 ## Steps
 | # | Step | Owner | Check | Rollback |

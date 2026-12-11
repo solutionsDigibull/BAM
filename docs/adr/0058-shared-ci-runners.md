@@ -1,9 +1,9 @@
-# ADR 0055: Shared CI on this infrastructure: ephemeral KVM job VMs, CubeSandbox kept for sandbox tests
+# ADR 0058: Shared CI on this infrastructure: ephemeral KVM job VMs, CubeSandbox kept for sandbox tests
 
 - Status: Accepted
 - Date: 2026-12-04
 
-Detail: accepted; execution plane **verified on this host 2026-12-04** ([acceptance report](../ci-acceptance-report.md), [benchmark report](../ci-benchmark-report.md)); the first real GitHub workflow job is **blocked** on a push and owner settings. Evidence: `docs/evidence/ci-2026-12-04/` (failed runs kept in `failed-runs/`). Runbook: `docs/runbooks/ci-runbook.md`. Architecture and comparison with CubeSandbox: [ci-architecture.md](../ci-architecture.md). Host-wide capacity: [ADR 0056](0056-host-capacity-governance.md).
+Detail: accepted; execution plane **verified on this host 2026-12-04** ([acceptance report](../ci-acceptance-report.md), [benchmark report](../ci-benchmark-report.md)); the first real GitHub workflow job is **blocked** on a push and owner settings. Evidence: `docs/evidence/ci-2026-12-04/` (failed runs kept in `failed-runs/`). Runbook: `docs/runbooks/ci-runbook.md`. Architecture and comparison with CubeSandbox: [ci-architecture.md](../ci-architecture.md). Host-wide capacity: [ADR 0059](0059-host-capacity-governance.md).
 
 ## Context
 
@@ -52,7 +52,7 @@ Each item changes or sharpens the decision above; the evidence is in the accepta
 3. **The installer never starts the controller.** Taking jobs is an explicit operator step (`systemctl start sbam-ci-controller`); an upgrade or rollback restarts it only if it was running.
 4. **The controller backs off.** GitHub rate limits (`Retry-After`, `x-ratelimit-reset`), a rejected token (401: poll every 5 minutes) and outages (exponential, capped at 5 minutes) no longer produce a request storm.
 5. **Acceptance harness lives in the seed, not the image.** The self-test runner is delivered by `ci-vmctl selftest` and is absent from production starts; the image holds only what a real job needs.
-6. **Hardening still open:** disable `sshd` in the guest at the next image rebuild (it listens inside the VM; no inbound path exists, so this is defence in depth); run a real job end to end; apply ADR 0056.
+6. **Hardening still open:** disable `sshd` in the guest at the next image rebuild (it listens inside the VM; no inbound path exists, so this is defence in depth); run a real job end to end; apply ADR 0059.
 7. **Nothing in the decision was reversed.** The comparison with CubeSandbox is now backed by a side-by-side of measured capabilities in [ci-architecture.md](../ci-architecture.md) section 3.
 
 ## Amendment 2026-12-05: runner profiles travel in labels; node identity

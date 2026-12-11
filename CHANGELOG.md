@@ -5,7 +5,7 @@ Notable repo-level changes that are not tied to a release. Newest first.
 ## Unreleased
 
 ### CI
-- Shared self-hosted CI service (ADR 0055): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
+- Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
   filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
   read-only golden image. Seven stable jobs (`lint`, `secret-scan`, `hadolint`, `dependency-audit`, `bandit`,
   `contract-drift`, `temporal-replay`) now name a runner profile (`sbam-ci-xs`/`sbam-ci-s`) in `runs-on`, and run
@@ -13,11 +13,17 @@ Notable repo-level changes that are not tied to a release. Newest first.
   otherwise `ubuntu-latest` exactly as before. `CI_SELF_HOSTED` stays unset, so merging this changes no routing.
   Fork/untrusted boundary: `docs/ci-fork-security-review.md` (two layers the owner must still confirm from
   GitHub's org settings before activation: `L1` fork-workflow approval, `L7` an org-scoped runner group).
-  HostCap (ADR 0056) is the host-wide capacity governor (`ops/capacity/hostcap.py`): one dynamic pool, leases,
+  HostCap (ADR 0059) is the host-wide capacity governor (`ops/capacity/hostcap.py`): one dynamic pool, leases,
   floors, shadow-first adoption, so the CI VMs and other host workloads never oversubscribe memory together.
   Everything else (`unit`, `api`, `compose-smoke`, `rbac-idor`, `types`, image jobs, release, deploy, playwright,
   sandbox-runner) stays hosted, unchanged.
 
+### Ops
+- Shared CubeSandbox host, server-side work from the hosted BAM box, now in dev: access gateway with hashed-token auth,
+  per-run egress evidence service, template channels, release installer and manifest, reboot recovery and acceptance
+  scripts, restic backups and node_exporter metrics. ADRs for this work are 0055 (shared host), 0056 (testing-server
+  evaluation) and 0057 (portability); 0052-0054 belong to other decisions. The host script is allowlisted at the
+  `scripts/` root as the operator entry point.
 ### Developer experience
 - `make map` (`scripts/dev/map.py`): a one-screen map of every `server/api` and `server/workers`
   module, read straight from its `__init__.py`'s own docstring — one command instead of grepping or
@@ -27,7 +33,6 @@ Notable repo-level changes that are not tied to a release. Newest first.
   "stubs until they land" despite being fully built (2,100-14,100 lines each) — fixed alongside the
   tool, since leaving a known-false claim in place after writing the tool to find it would defeat the
   point.
-
 ### Performance
 - `scripts/perf/`: two reusable, offline benchmarks measuring patterns already fixed elsewhere rather
   than asserting their benefit. `bench_event_loop_blocking.py` (stdlib only) shows a blocking call made

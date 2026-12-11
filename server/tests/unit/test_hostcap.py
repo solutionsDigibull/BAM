@@ -1,4 +1,4 @@
-"""Host capacity governor (ops/capacity/hostcap.py, ADR 0056).
+"""Host capacity governor (ops/capacity/hostcap.py, ADR 0059).
 
 One dynamic pool: atomic leases, fair queue, backfill, nested guests, v2 compatibility.
 """

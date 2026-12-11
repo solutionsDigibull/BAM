@@ -112,7 +112,7 @@ class Config:
         self.grace = float(env("CI_RUNNER_GONE_GRACE_S", "30"))
         self.vm_mem_mb = int(env("CI_VM_MEM_MB", "8192"))
         self.slice_mem_mb = int(env("CI_SLICE_MEM_MAX_MB", "10240"))
-        # optional host-level capacity governance (ADR 0056): empty = off. `<cmd> acquire ci <MiB> --id ...` reserves atomically before a launch,
+        # optional host-level capacity governance (ADR 0059): empty = off. `<cmd> acquire ci <MiB> --id ...` reserves atomically before a launch,
         # `bind` attaches the VM unit afterwards, `release` undoes it when the start fails.
         self.capacity_cmd = shlex.split(env("CI_CAPACITY_CMD", ""))
         self.vm_cpus = int(env("CI_VM_CPUS", "4"))

@@ -1,4 +1,4 @@
-# HostCap ledger directory (ADR 0056). /run is a tmpfs, so this is recreated every boot and `hostcap.py init-ledger` stamps it with the boot id.
+# HostCap ledger directory (ADR 0059). /run is a tmpfs, so this is recreated every boot and `hostcap.py init-ledger` stamps it with the boot id.
 # Group digibull-capacity: the CI controller user is a member; each runtime owner adds the user of its own adapter when it adopts one (observe-only first).
 # setgid keeps every file in the group; 2775 = no access for others to write. Nobody but root and the group can touch the ledger.
 d /run/digibull          0755 root root              -

@@ -1,4 +1,4 @@
-# ADR 0056: One dynamic resource pool for BAM, developer VMs, CubeSandbox and CI
+# ADR 0059: One dynamic resource pool for BAM, developer VMs, CubeSandbox and CI
 
 - Status: Accepted
 - Date: 2026-12-04
@@ -70,6 +70,6 @@ Independent review of v3 found and fixed (tests in `server/tests/unit/test_hostc
 - **Promises were unbounded**: a lease's ttl is clipped to the runtime's `max_lease_s` (CI: 3,600 s, equal to its enforced `RuntimeMaxSec`), so the time others can wait for a loan is bounded by something the kernel enforces.
 - **No way for production to stop waiting**: `hostcap.py reclaim` (planner) and `emergency` (policy; dry run unless `--execute`, root only) may stop *preemptible* batch leases (lowest priority, newest first) when a non-preemptible request has waited longer than `reclaim_after_s` (120 s) or memory pressure exceeds `psi_critical` (40 %). Worst-case wait for production = `reclaim_after_s` + stop time (about 10 s for a job VM). Preemption fails the CI job; GitHub keeps the job and it is re-run. `cubesandbox`, `bam` and `devvm` are never preemptible. The policy ships as a command, not as an enabled timer: enabling it is part of the runtime owners' adoption.
 - **Shadow accounting** (`hostcap.py shadow [--strict]`): declared vs observed per runtime, read-only: the first adoption step for any live runtime.
-- Controller: a job's runner size now comes from the profile label the job requests (see ADR 0055 amendment), each launch takes a persistent fair-queue ticket (`gh<job id>`), withdrawn when GitHub drops the job.
+- Controller: a job's runner size now comes from the profile label the job requests (see ADR 0058 amendment), each launch takes a persistent fair-queue ticket (`gh<job id>`), withdrawn when GitHub drops the job.
 
 Ownership (confirmed from live sessions on 2026-12-05, not from commit authorship): CubeSandbox host and hosted BAM: the workstream on `~/BAM` branch `cubesandbox-local-host` (session `admin-a8`); the developer VM (Instant Shell) workstream (session `server`) owns neither and runs guest-level checks only; `admin-08` wrote only the early host ensure script. All three said accounting must be read-only/shadow, that the CubeSandbox guest is one nested 4 vCPU / 8 GB block whose 8 sandboxes are never counted again, that no session may throttle, pause or kill the guest, gateway, evidence service, sandboxes or dev-VM QEMU, and that a cutover needs the server owner's explicit approval, which none of them can give. See [the integration contract](../capacity-integration-contract.md).
