@@ -569,3 +569,80 @@ def orphan_notes(
         if len(out) >= limit:
             break
     return out
+
+
+@dataclass(frozen=True)
+class OrphanNewVersion:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    workflow_id: uuid.UUID
+    run_id: uuid.UUID
+    actor_id: str
+    key: str
+    build: list[uuid.UUID]
+    certified: list[uuid.UUID]
+    attempts: int
+
+
+def orphan_new_versions(
+    session: Session,
+    committed_before: datetime,
+    window: timedelta = timedelta(days=2),
+    limit: int = 50,
+) -> list[OrphanNewVersion]:
+    """System job only: PATCH versions opened from change notes (`REQUEST_CHANGE_NEW_VERSION`
+    audit written by the joined command, carrying the restart's inputs) whose pipeline run was
+    never recorded and that
+    were not abandoned."""
+    from sbam_api.audit.models import AuditLog
+
+    def count(row: AuditLog, action: str, run_id: str) -> int:
+        return int(
+            session.scalar(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(
+                    AuditLog.action == action,
+                    AuditLog.tenant_id == row.tenant_id,
+                    AuditLog.after["run_id"].as_string() == run_id,
+                )
+            )
+            or 0
+        )
+
+    rows = session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == "REQUEST_CHANGE_NEW_VERSION",
+            AuditLog.at < committed_before,
+            AuditLog.at > committed_before - window,
+        )
+        .order_by(AuditLog.at)
+        .limit(limit * 4)
+    ).all()
+    out: list[OrphanNewVersion] = []
+    for row in rows:
+        after = row.after or {}
+        if row.tenant_id is None or "build" not in after:
+            continue  # written by the legacy path (start first): never an orphan
+        run_id = str(after["run_id"])
+        if session.get(TemporalRun, uuid.UUID(run_id)) is not None:
+            continue
+        if count(row, "REQUEST_CHANGE_NEW_VERSION_ABANDONED", run_id):
+            continue
+        out.append(
+            OrphanNewVersion(
+                row.tenant_id,
+                uuid.UUID(after["project_id"]),
+                uuid.UUID(after["workflow_id"]),
+                uuid.UUID(run_id),
+                row.actor_id,
+                str(after["key"]),
+                [uuid.UUID(i) for i in after["build"]],
+                [uuid.UUID(i) for i in after["certified"]],
+                count(row, "REQUEST_CHANGE_NEW_VERSION_SWEPT", run_id),
+            )
+        )
+        if len(out) >= limit:
+            break
+    return out

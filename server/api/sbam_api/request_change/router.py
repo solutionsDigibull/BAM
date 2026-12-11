@@ -80,6 +80,16 @@ async def request_change_new_version(
     """#872: the next PATCH version of a frozen Workflow from its QUEUED change notes; builds,
     certifies and freezes it (Commit then replaces Staging)."""
     key = validate_idempotency_key(idempotency_key)
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.request_change import joined  # lazy: import cycle
+
+        return RunAccepted(
+            run=await joined.new_version_via_runtime(
+                runtime, app_sessions(request.app.state), lambda: temporal_client(request), user,
+                project_id, workflow_id, key,
+            )
+        )  # fmt: skip
     run = await new_version.open_new_version(
         app_sessions(request.app.state),
         lambda: temporal_client(request),

@@ -35,7 +35,7 @@ from sbam_api.core.logging import correlation_id_var, operation_correlation
 from sbam_api.core.offload import session_scope
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.session_policy import SessionRole
-from sbam_api.pipeline.service import TemporalUnavailable
+from sbam_api.pipeline.service import PendingRun, TemporalUnavailable
 from sbam_api.projects.joined import require_fde_active
 from sbam_api.request_change import notes, service
 from sbam_api.temporal.client import OrchestratorUnavailable
@@ -117,3 +117,67 @@ async def request_change_via_runtime(
         await settle(ChangeNoteStatus.PARKED, service.UNAVAILABLE)
         raise TemporalUnavailable() from None
     return RequestChangeAccepted(note=note, run=run)
+
+
+async def new_version_via_runtime(
+    runtime: JoinedCommandRuntime, sessions: Any, get_client: Any, user: CurrentUser,
+    project_id: uuid.UUID, workflow_id: uuid.UUID, key: str,
+) -> Run:  # fmt: skip
+    """COMMIT-FIRST IRREVERSIBLE-DECISION variant, replace-start sub-case. Opening the PATCH version moves the
+    Workflow, the named Sub-Skills and their macros out of FROZEN (no event reverses that), so it is never rolled
+    back. ONE joined command commits those moves, the note outcomes, `WORKFLOW_PATCH_STARTED`, the
+    `REQUEST_CHANGE_NEW_VERSION` audit (server run id + everything needed to rebuild the restart) + lease +
+    journal. The project pipeline is then REPLACED OUTSIDE the lock by ONE Temporal call: start under the
+    deterministic id with `TERMINATE_EXISTING` (terminate-old and start-new are a single server-side step, so a
+    crash can never leave the project without a pipeline). A refused start leaves the patch open (503; a re-press
+    is 409 NOT_FROZEN): `sbam_workers.mirror.redrive_orphan_new_versions` re-drives the SAME idempotent replace
+    (bounded), then audits `REQUEST_CHANGE_NEW_VERSION_ABANDONED` and returns the Sub-Skills to VALID so the
+    open-patch flow (`POST W/patch/generate`, #990) is the FDE's recovery terminal."""
+    from sbam_contracts.pipeline import PipelineStage
+
+    from sbam_api.pipeline.service import (
+        RESTARTABLE,
+        PipelineBusy,
+        pipeline_spec,
+        pipeline_status,
+    )
+    from sbam_api.request_change import new_version as nv
+
+    correlation_id = correlation_id_var.get() or str(uuid7())
+    async with session_scope(sessions) as look:
+        replay = await asyncio.to_thread(nv._prior, look, user, project_id, workflow_id, key)
+    if replay is not None:
+        return replay
+    try:  # pre-flight, nothing written: a pipeline that is working is never replaced
+        client = await get_client()
+        status = await pipeline_status(client, project_id)
+    except OrchestratorUnavailable:
+        raise TemporalUnavailable() from None
+    if status is not None and status.stage not in RESTARTABLE | {PipelineStage.DONE}:
+        raise PipelineBusy(status.stage)
+    run_id = uuid7()
+
+    def commit(session: Session) -> tuple[str, list[uuid.UUID], list[uuid.UUID]]:
+        require_fde_active(session, user, project_id)
+        with operation_correlation(key):
+            version, build, certified = nv._open(session, user, project_id, workflow_id, key, correlation_id)
+            pending = PendingRun(id=run_id, temporal_workflow_id=f"pipeline-{project_id}")
+            nv._commit(session, user, project_id, workflow_id, pending, version, key, correlation_id, (build, certified), commit=False)  # type: ignore[arg-type]
+            return version, build, certified
+
+    _version, build, certified = await asyncio.to_thread(
+        run_joined, runtime, user, commit,
+        command="request_change_new_version", payload=[str(project_id), str(workflow_id)],
+        key=key, role=SessionRole.FDE, commit_as_flush=True,
+    )  # fmt: skip
+    ctx = user.context(project_id)
+    spec = pipeline_spec(
+        nv.pipeline_input_for(ctx.tenant_id, project_id, workflow_id, run_id, correlation_id, str(user.user_id), key, build, certified)
+    )
+    try:
+        return await start_run(
+            client, sessions, spec, conflict=WorkflowIDConflictPolicy.TERMINATE_EXISTING
+        )  # fmt: skip
+    except (OrchestratorUnavailable, PipelineRunning):
+        # NEVER rolled back: the patch is open; the sweep re-drives the same replace
+        raise TemporalUnavailable() from None

@@ -2375,8 +2375,8 @@
    ],
    "layer": "api",
    "line": 178,
-   "note": "",
-   "status": "unmigrated"
+   "note": "request-change new-version via request_change/joined.py::new_version_via_runtime (FDE): COMMIT-FIRST IRREVERSIBLE-DECISION, replace-start sub-case. Atomic patch-open + audit(run_id, restart inputs) + lease + journal; pipeline replaced by ONE Temporal call (start, TERMINATE_EXISTING; no API-side terminate); refused start leaves the patch open; mirror.redrive_orphan_new_versions re-drives the same replace (bounded 5, links an unrecorded running run), then ABANDONED -> Sub-Skills BUILDING->VALID so patch/generate (#990) recovers; tests/api/test_request_change_new_version_joined_postgres.py nv01-nv05",
+   "status": "joined"
   },
   "server/api/sbam_api/request_change/new_version.py::_open": {
    "category": "customer_command",
@@ -2387,8 +2387,8 @@
    ],
    "layer": "api",
    "line": 82,
-   "note": "",
-   "status": "unmigrated"
+   "note": "request-change new-version via request_change/joined.py::new_version_via_runtime (FDE): COMMIT-FIRST IRREVERSIBLE-DECISION, replace-start sub-case. Atomic patch-open + audit(run_id, restart inputs) + lease + journal; pipeline replaced by ONE Temporal call (start, TERMINATE_EXISTING; no API-side terminate); refused start leaves the patch open; mirror.redrive_orphan_new_versions re-drives the same replace (bounded 5, links an unrecorded running run), then ABANDONED -> Sub-Skills BUILDING->VALID so patch/generate (#990) recovers; tests/api/test_request_change_new_version_joined_postgres.py nv01-nv05",
+   "status": "joined"
   },
   "server/api/sbam_api/request_change/service.py::_outcome": {
    "category": "customer_command",

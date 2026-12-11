@@ -111,6 +111,7 @@ async def _reconcile_loop(client: Client, every: float) -> None:
                 + await mirror.resend_orphan_decisions(client)
                 + await mirror.start_orphan_isatvon_regenerates(client)
                 + await mirror.park_orphan_notes(client)
+                + await mirror.redrive_orphan_new_versions(client)
             )
             if driven:
                 log.info("reconciler re-drove %d committed-but-unstarted pipeline start(s)", driven)

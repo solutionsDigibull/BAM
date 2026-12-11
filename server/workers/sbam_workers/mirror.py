@@ -820,3 +820,138 @@ async def park_orphan_notes(client: Client, older_than: timedelta = timedelta(mi
         await asyncio.to_thread(_park_note, orphan)
         parked += 1
     return parked
+
+
+# --- PATCH version opened from change notes: re-drive the idempotent pipeline REPLACE ---
+def _orphan_new_versions(cutoff: datetime) -> list[Any]:
+    from sbam_api.temporal.repository import orphan_new_versions
+
+    with sessions()() as session:
+        return orphan_new_versions(session, cutoff)
+
+
+def _new_version_note(orphan: Any, action: str, **extra: Any) -> None:
+    from sbam_api.audit.repository import record
+
+    with sessions()() as session:
+        record(
+            session,
+            tenant_id=orphan.tenant_id,
+            actor_id="SYSTEM",
+            action=action,
+            entity_type="workflow",
+            entity_id=str(orphan.workflow_id),
+            correlation_id="new-version-sweep",
+            after={"run_id": str(orphan.run_id), **extra},
+        )
+        session.commit()
+
+
+def _recorded(orphan: Any, temporal_run_id: str) -> bool:
+    """True when this execution already has a run row (it is an OLDER pipeline run, not ours)."""
+    from sbam_contracts.runs import pipeline_workflow_id
+
+    ctx = TenantContext(orphan.tenant_id, orphan.project_id)
+    with sessions()() as session:
+        found = TemporalRunRepository(session, ctx).find(
+            pipeline_workflow_id(orphan.project_id), temporal_run_id
+        )
+        return found is not None
+
+
+def _abandon_new_version(orphan: Any) -> None:
+    """Bounded re-drives are spent. The patch is NOT rolled back (no event reverses it): the
+    Sub-Skills the command moved to BUILDING return to VALID (`build_aborted`), so the open-patch
+    flow (`patch/generate`, #990) is the FDE's recovery; the Workflow stays BUILDING for the patch
+    and the notes stay REBUILDING."""
+    from sbam_api.audit.repository import record
+    from sbam_api.isatvon.models import SubSkill
+    from sbam_api.isatvon.repository import SubSkillRepository
+    from sbam_api.state_machine.service import TransitionCommand, apply_transition
+    from sbam_contracts.state_machines import Actor
+
+    ctx = TenantContext(orphan.tenant_id, orphan.project_id)
+    with sessions()() as session:
+        for sub_id in orphan.build:
+            row = SubSkillRepository(session, ctx).get(sub_id)
+            if row is None or row.state != "BUILDING":
+                continue
+            apply_transition(
+                session,
+                ctx,
+                TransitionCommand(
+                    model=SubSkill,
+                    entity_id=sub_id,
+                    event="build_aborted",
+                    actor=Actor.SYSTEM,
+                    actor_id="SYSTEM",
+                    correlation_id="new-version-sweep",
+                    idempotency_key=f"{orphan.run_id}:patch_abandoned:{sub_id}",
+                ),
+            )
+        record(
+            session,
+            tenant_id=orphan.tenant_id,
+            actor_id="SYSTEM",
+            action="REQUEST_CHANGE_NEW_VERSION_ABANDONED",
+            entity_type="workflow",
+            entity_id=str(orphan.workflow_id),
+            correlation_id="new-version-sweep",
+            after={"run_id": str(orphan.run_id), "attempts": orphan.attempts},
+            idempotency_key=f"{orphan.run_id}:patch_abandoned",
+        )
+        session.commit()
+
+
+async def redrive_orphan_new_versions(
+    client: Client, older_than: timedelta = timedelta(minutes=2)
+) -> int:
+    """Re-drives the SAME idempotent replace of a committed PATCH version whose pipeline was never
+    started: ONE start under the deterministic id with `TERMINATE_EXISTING` (never an API-side
+    terminate then a separate start). A running execution with no run row is OURS (link it); a
+    recorded one is the older run the replace is meant to end. Bounded by `MAX_START_ATTEMPTS`,
+    then abandoned (see above)."""
+    from sbam_api.pipeline.service import pipeline_spec
+    from sbam_api.request_change.new_version import pipeline_input_for
+    from sbam_api.temporal.service import _record, start_run
+    from sbam_contracts.runs import pipeline_workflow_id
+    from temporalio.common import WorkflowIDConflictPolicy
+
+    cutoff = datetime.now(UTC) - older_than
+    driven = 0
+    for orphan in await asyncio.to_thread(_orphan_new_versions, cutoff):
+        spec = pipeline_spec(
+            pipeline_input_for(
+                orphan.tenant_id, orphan.project_id, orphan.workflow_id, orphan.run_id,
+                "new-version-sweep", orphan.actor_id, orphan.key, orphan.build, orphan.certified,
+            )
+        )  # fmt: skip
+        handle = client.get_workflow_handle(pipeline_workflow_id(orphan.project_id))
+        try:
+            described = await handle.describe()
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                continue  # unknown: next round
+        else:
+            temporal_run_id = getattr(described, "run_id", None)
+            running = getattr(described, "status", None) == WorkflowExecutionStatus.RUNNING
+            if running and temporal_run_id and not await asyncio.to_thread(
+                _recorded, orphan, temporal_run_id
+            ):
+                await asyncio.to_thread(_record, sessions(), spec, temporal_run_id)
+                driven += 1
+                continue
+        if orphan.attempts >= MAX_START_ATTEMPTS:
+            await asyncio.to_thread(_abandon_new_version, orphan)
+            continue
+        attempt = orphan.attempts + 1
+        await asyncio.to_thread(
+            _new_version_note, orphan, "REQUEST_CHANGE_NEW_VERSION_SWEPT", attempt=attempt
+        )
+        try:
+            policy = WorkflowIDConflictPolicy.TERMINATE_EXISTING
+            await start_run(client, sessions(), spec, conflict=policy)
+            driven += 1
+        except Exception:  # noqa: S112 - rejected or unreachable: counted, the next round retries
+            continue
+    return driven
