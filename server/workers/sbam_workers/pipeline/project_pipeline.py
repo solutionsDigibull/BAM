@@ -206,6 +206,8 @@ class ProjectPipeline:
         self.rebuilds: list[RebuildSubSkills] = []
         self.cancel_request: Cancel | None = None
         self.seen_keys: set[str] = set()
+        self.applied_keys: set[str] = set()  # signals whose effect was taken (not merely seen)
+        self.withdrawn_keys: set[str] = set()  # signals withdrawn before they applied (see `withdraw_signal`)
         self.workflow_id: UUID | None = None
         self.sub_skill_ids: list[UUID] = []
         self.needs_review: list[UUID] = []
@@ -232,11 +234,31 @@ class ProjectPipeline:
     def on_generate(self, signal: Generate) -> None:
         if self._first(signal.idempotency_key) and self.generate is None:
             self.generate = signal
+            self.applied_keys.add(signal.idempotency_key)
 
     @workflow.signal(name="rebuild_subskills")
     def on_rebuild(self, signal: RebuildSubSkills) -> None:
         if self._first(signal.idempotency_key):
             self.rebuilds.append(signal)
+            self.applied_keys.add(signal.idempotency_key)
+
+    @workflow.signal(name="withdraw_signal")
+    def on_withdraw(self, key: str) -> None:
+        """The API gave up on a committed signal (its re-sends are exhausted). Signals are handled in order by
+        this single thread, so after this runs the key's fate is FIXED: if it was already taken it stays
+        applied; otherwise it is marked seen, so a late delivery of it is ignored by `_first`."""
+        if key not in self.seen_keys:
+            self.seen_keys.add(key)
+            self.withdrawn_keys.add(key)
+
+    @workflow.query(name="signal_outcome")
+    def signal_outcome(self, key: str) -> str:
+        """applied | withdrawn | ignored (seen, no effect: a different signal already filled the slot) | unseen."""
+        if key in self.applied_keys:
+            return "applied"
+        if key in self.withdrawn_keys:
+            return "withdrawn"
+        return "ignored" if key in self.seen_keys else "unseen"
 
     @workflow.signal(name="cancel")
     def on_cancel(self, signal: Cancel) -> None:
@@ -747,6 +769,8 @@ class ProjectPipeline:
             sub_skill_ids=self.sub_skill_ids,
             needs_review=self.needs_review,
             seen_keys=sorted(self.seen_keys),
+            applied_keys=sorted(self.applied_keys),
+            withdrawn_keys=sorted(self.withdrawn_keys),
             reminders_sent=self.reminders_sent,
             sow_approved=self.sow_approved,
             builds_started=self.builds_started,
@@ -763,6 +787,8 @@ class ProjectPipeline:
         self.sub_skill_ids = list(resume.sub_skill_ids)
         self.needs_review = list(resume.needs_review)
         self.seen_keys = set(resume.seen_keys)
+        self.applied_keys = set(resume.applied_keys)
+        self.withdrawn_keys = set(resume.withdrawn_keys)
         self.reminders_sent = list(resume.reminders_sent)
         self.sow_approved = self.sow_approved or resume.sow_approved
         self.builds_started = dict(resume.builds_started)

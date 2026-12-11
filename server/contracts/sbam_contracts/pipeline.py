@@ -82,6 +82,8 @@ class ResumeState(_Dto):
     sub_skill_ids: list[UUID] = Field(default_factory=list)
     needs_review: list[UUID] = Field(default_factory=list)  # Sub-Skills waiting for a rebuild
     seen_keys: list[str] = Field(default_factory=list)
+    applied_keys: list[str] = Field(default_factory=list)  # signals whose effect was taken
+    withdrawn_keys: list[str] = Field(default_factory=list)  # signals the API withdrew before they applied
     reminders_sent: list[PipelineStage] = Field(default_factory=list)
     sow_approved: SowApproved | None = None
     builds_started: dict[str, int] = Field(default_factory=dict)  # sub_skill_id -> last build_no
