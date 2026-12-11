@@ -34,7 +34,7 @@ _FAILED = "database credential receipt unavailable"
 _C0_ROUTINE = {
     PrincipalPurpose.COMMAND: "bam_auth.assert_credential_v1",
     PrincipalPurpose.PRIVATE: "bam_auth.assert_private_credential_v1",
-    PrincipalPurpose.JOB: "bam_auth.assert_job_credential_v1",  # db/auth_job_sql.py (the run-grant authority)
+    PrincipalPurpose.JOB: "bam_auth.assert_job_credential_v1",  # the run-grant authority
 }
 
 
