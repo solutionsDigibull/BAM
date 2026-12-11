@@ -4,6 +4,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Security
+- Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
+  `meteorjson` shim and removed the resolved `filelock` exception from the dependency audit allowlist.
+  Plan to migrate off the temporary fork before its maintenance window ends on 2027-05-31.
+
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
   overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
