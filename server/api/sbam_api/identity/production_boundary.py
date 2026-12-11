@@ -19,6 +19,7 @@ files refuse. Failover bumps `generation` there, after fencing/draining old copi
 from __future__ import annotations
 
 import json
+import logging
 import os
 import stat
 import weakref
@@ -40,6 +41,13 @@ _LEGACY_ROLE = (
 )
 
 _REFUSED = "customer execution boundary unavailable"
+_log = logging.getLogger(__name__)
+
+
+def _refuse(check: str) -> CustomerAdapterUnavailableError:
+    """The public message stays fixed; WHICH check failed goes to the operator log (no secrets)."""
+    _log.warning("execution boundary refused: %s", check)
+    return CustomerAdapterUnavailableError(_REFUSED)
 _NO_WRITE = (
     "customer_session_leases",
     "customer_session_operations",
@@ -65,26 +73,26 @@ class DatabaseExecutionBoundary:
     def __call__(self, session: Session, context: CustomerContext) -> None:
         root = session.get_transaction()
         if root is None or not session.in_transaction() or not session.is_active:
-            raise CustomerAdapterUnavailableError(_REFUSED)
+            raise _refuse("no transaction")
         binding = session.info.get("fixed_principal_binding")
         if (
             binding is None
             or binding.purpose not in (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE)
             or str(binding.tenant_id) != context.tenant_id
         ):
-            raise CustomerAdapterUnavailableError(_REFUSED)
+            raise _refuse("no fixed binding / wrong purpose or tenant")
         if _checked.get(root):
             return
         try:
             receipt = current_receipt(session, context)  # exact C0 for THIS root (local, no SQL)
         except Exception:
-            raise CustomerAdapterUnavailableError(_REFUSED) from None
+            raise _refuse("C0 receipt missing") from None
         if receipt.binding != binding:
-            raise CustomerAdapterUnavailableError(_REFUSED)
+            raise _refuse("C0 receipt binding mismatch")
         try:
             row = probe_command_boundary(session, _NO_WRITE, _ROUTINES)
         except Exception:
-            raise CustomerAdapterUnavailableError(_REFUSED) from None
+            raise _refuse("boundary probe query failed") from None
         privileged, owns, table_dml, col_update, col_insert, routines_ok, found = row
         if (
             privileged is not False
@@ -95,23 +103,29 @@ class DatabaseExecutionBoundary:
             or routines_ok is not True
             or found != len(_NO_WRITE)
         ):
-            raise CustomerAdapterUnavailableError(_REFUSED)
+            raise _refuse("principal privileged/owns/direct DML/column UPDATE or routine EXECUTE missing or authority table count wrong")
         try:  # R-F1-004: the legacy shared role must NOT be able to write the authority tables directly
             from sbam_api.db.boundary_probe import legacy_runtime_can_write
 
             legacy_open = legacy_runtime_can_write(session, _LEGACY_ROLE, _NO_WRITE)
         except Exception:
-            raise CustomerAdapterUnavailableError(_REFUSED) from None
+            raise _refuse("legacy sbam_app probe failed") from None
         if legacy_open:
-            raise CustomerAdapterUnavailableError(_REFUSED)
-        try:  # the running lease routine IS the reviewed source (R-F1-003); once per root, fail closed
-            from sbam_api.db.auth_lease_sql import lease_body_matches
+            raise _refuse("legacy sbam_app can still write authority tables (run activate_routing)")
+        try:  # EVERY authority routine IS the reviewed source (registry; one batched query, once per root)
+            from sbam_api.db.routine_registry import DRIFT_QUERY, drift_from_rows
 
-            matches = lease_body_matches(session)
+            from sqlalchemy import text
+
+            rows = [tuple(r) for r in session.execute(text(DRIFT_QUERY)).all()]
+            drift = drift_from_rows(rows)  # type: ignore[arg-type]
         except Exception:
-            raise CustomerAdapterUnavailableError(_REFUSED) from None
-        if not matches:
-            raise CustomerAdapterUnavailableError(_REFUSED)
+            raise _refuse("routine registry probe failed") from None
+        if drift.changed or drift.unexpected:
+            raise _refuse("authority routine drift: changed=%s unexpected=%s" % (drift.changed, drift.unexpected))
+        required = {"bam_auth.apply_lease_mutation_v1", "bam_auth.admission_capture_v1"}
+        if required & set(drift.missing):
+            raise _refuse("required authority routine missing: %s" % sorted(required & set(drift.missing)))
         _checked[root] = True
 
 
