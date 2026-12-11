@@ -69,8 +69,21 @@ def test_exposure_read_purpose_never_writes_and_jobs_never_write_authority() -> 
     for name, spec in all_exposures().items():
         allowed = {"SELECT", "INSERT"} if name in AUDIT_APPEND else {"SELECT"}
         assert set(spec.for_purpose(PrincipalPurpose.READ)) <= allowed, name
-    for name in ("project_members", "invitations"):
-        assert not exposure_for(name).for_purpose(PrincipalPurpose.JOB)
+    assert not exposure_for("project_members").for_purpose(PrincipalPurpose.JOB)
+    # Reviewed exception (ADR 0050): the provisioning executor reads accepted invitations (SELECT only) and owns
+    # its operation journal by NAMED columns; no table-level write on any authority table, and `users` changes
+    # only through the reviewed routine, never a column grant beyond the sync relay's.
+    from sbam_api.tenancy.exposure_specs import JOB_EXTRA_COLUMNS, TENANT_AUTHORITY
+
+    assert exposure_for("invitations").for_purpose(PrincipalPurpose.JOB) == ("SELECT",)
+    assert set(JOB_EXTRA_COLUMNS) == {"identity_provisioning_operations", "invitations"}
+    assert JOB_EXTRA_COLUMNS["invitations"] == ()
+    assert [p for p, _ in JOB_EXTRA_COLUMNS["identity_provisioning_operations"]] == [
+        "INSERT",
+        "UPDATE",
+    ]
+    for name in TENANT_AUTHORITY:
+        assert set(exposure_for(name).for_purpose(PrincipalPurpose.JOB)) <= {"SELECT"}, name
     # users: SELECT only at table level; the sync relay's UPDATE is two named columns (JOB_COLUMNS).
     assert exposure_for("users").for_purpose(PrincipalPurpose.JOB) == ("SELECT",)
     from sbam_api.tenancy.exposure_specs import JOB_COLUMNS
