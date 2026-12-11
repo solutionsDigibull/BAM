@@ -43,6 +43,7 @@ SWEEP_SCHEDULE_ID = "sweep-derived-files"
 SWEEP_HOUR_UTC = 4
 log = logging.getLogger("sbam_workers.derived_sweep")
 
+
 def _backend() -> ListableStorage:
     try:
         backend = make_backend(WorkerSettings())  # type: ignore[call-arg]
