@@ -15,6 +15,7 @@ from sbam_api.db import (
     auth_job_sql,
     auth_lease_sql,
     auth_principal_sql,
+    auth_provisioning_sql,
     auth_registration_sql,
     auth_revocation_sql,
     auth_write_sql,
@@ -23,6 +24,7 @@ from sbam_api.db import (
     platform_admin_sql,
     platform_authority_sql,
     platform_housekeeping_sql,
+    platform_membership_sql,
     platform_sql,
 )
 
@@ -42,6 +44,7 @@ _SOURCES = (
     auth_job_sql.ROUTINES_SQL,
     auth_lease_sql.LEASE_SQL,
     auth_principal_sql.PRINCIPAL_SQL,
+    auth_provisioning_sql.ROUTINES_SQL,
     auth_registration_sql.REGISTRATION_SQL,
     auth_revocation_sql.REVOCATION_SQL,
     platform_accept_sql.ROUTINES_SQL,
@@ -49,6 +52,7 @@ _SOURCES = (
     platform_admin_sql.ROUTINES_SQL,
     platform_authority_sql.ROUTINES_SQL,
     platform_housekeeping_sql.ROUTINES_SQL,
+    platform_membership_sql.ROUTINES_SQL,
     platform_sql.ROUTINES_SQL,
 )
 

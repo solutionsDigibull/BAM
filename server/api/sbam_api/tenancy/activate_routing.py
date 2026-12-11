@@ -46,6 +46,8 @@ def activation_problems(connection: Any) -> list[str]:
                 out.append(f"{group} lacks EXECUTE on {sig} (run grant_job_authority)")
     out += account_authority_problems(connection)
     out += platform_admin_authority_problems(connection)
+    out += membership_authority_problems(connection)
+    out += provisioning_authority_problems(connection)
     return out
 
 
@@ -98,6 +100,38 @@ def platform_admin_authority_problems(connection: Any) -> list[str]:
     if connection.exec_driver_sql("SELECT to_regclass('sbam.platform_operations')").scalar() is None:
         return ["sbam.platform_operations is missing (run migration 0108)"]
     return _grant_problems(connection, "platform admin", ADMIN_WRITE_SIGNATURES, INTERNAL)
+
+
+def membership_authority_problems(connection: Any) -> list[str]:
+    """The membership-accept routine (installed on demand, so absence is a drift matter, not a problem here): when
+    present it is callable by the account LOGIN only and its internal `account_authorize_v1` by nobody."""
+    from sbam_api.db.platform_membership_sql import INTERNAL, MEMBERSHIP_SIGNATURES
+
+    return _grant_problems(connection, "membership accept", MEMBERSHIP_SIGNATURES, INTERNAL)
+
+
+def provisioning_authority_problems(connection: Any) -> list[str]:
+    """The provisioning-mirror routine (installed on demand): callable by the JOB runtime group ONLY. Any other
+    runtime group holding EXECUTE would let a COMMAND/READ/PRIVATE login change `users` through it."""
+    from sbam_api.db.auth_provisioning_sql import MIRROR_SIGNATURES
+    from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+    from sbam_api.tenancy.runtime_groups import runtime_group
+
+    out = _grant_problems(connection, "provisioning mirror", MIRROR_SIGNATURES)
+    for sig in MIRROR_SIGNATURES:
+        if connection.exec_driver_sql("SELECT to_regprocedure(%s)", (sig,)).scalar() is None:
+            continue
+        for purpose in PrincipalPurpose:
+            if purpose is PrincipalPurpose.JOB:
+                continue
+            group = runtime_group(purpose)
+            if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first() is None:
+                continue
+            if connection.exec_driver_sql(
+                "SELECT has_function_privilege(%s, to_regprocedure(%s), 'EXECUTE')", (group, sig)
+            ).scalar():
+                out.append(f"{group} can execute {sig}: only the JOB group may")
+    return out
 
 
 def main() -> int:

@@ -636,3 +636,32 @@ def install_membership_accept(connection: Connection, *, login: str) -> None:
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in membership_grants(login):
         connection.exec_driver_sql(statement)
+
+
+def install_provisioning_mirror(connection: Connection) -> None:
+    """Maintenance install of `bam_auth.apply_provisioning_mirror_v1` (`db/auth_provisioning_sql.py`) ON TOP of an
+    installed central authority (it calls `caller_tenant_v1`) and migration 0106's operation table. EXECUTE goes to
+    the JOB runtime group ONLY (no COMMAND, READ or PRIVATE group, no tenant principal directly); the JOB
+    principals get no DML on `users` for this purpose, the routine is their only way to change the mirror.
+    """
+    from sbam_api.db.auth_provisioning_sql import provisioning_ddl, provisioning_grants
+
+    for statement in provisioning_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    group = runtime_group(PrincipalPurpose.JOB)
+    if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
+        for statement in provisioning_grants(sql.Identifier(group).as_string()):
+            connection.exec_driver_sql(statement)
+    else:  # NOT silent: a group created later is granted by `grant_provisioning_mirror`
+        logging.getLogger(__name__).warning(
+            "install_provisioning_mirror: runtime group %s does not exist yet", group
+        )
+
+
+def grant_provisioning_mirror(connection: Connection) -> None:
+    """EXECUTE on the mirror routine for the JOB runtime group (after the group is created)."""
+    from sbam_api.db.auth_provisioning_sql import provisioning_grants
+
+    group = sql.Identifier(runtime_group(PrincipalPurpose.JOB)).as_string()
+    for statement in provisioning_grants(group):
+        connection.exec_driver_sql(statement)

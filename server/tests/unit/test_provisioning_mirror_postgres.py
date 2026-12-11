@@ -17,7 +17,7 @@ from sbam_api.db.auth_provisioning_sql import (
     provisioning_grants,
 )
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
-from sbam_api.tenancy.provisioning import provision_principal
+from sbam_api.tenancy.provisioning import install_provisioning_mirror, provision_principal
 from sbam_api.tenancy.runtime_groups import runtime_group
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
@@ -45,10 +45,7 @@ def jw(w: World):  # type: ignore[no-untyped-def]
                 operation_id=uuid.uuid4(),
             )
             w.logins["a_job"] = binding.login
-            for statement in provisioning_ddl():
-                conn.exec_driver_sql(statement, execution_options={"no_parameters": True})
-            for statement in provisioning_grants(runtime_group(PrincipalPurpose.JOB)):
-                conn.exec_driver_sql(statement)
+            install_provisioning_mirror(conn)
         yield w
     finally:
         engine.dispose()
@@ -278,3 +275,42 @@ def test_mir07_concurrent_creates_of_one_operation_yield_one_row(jw: World) -> N
         t.join(timeout=30)
     assert not errors, errors
     assert sorted(out) == ["INVITED", "REPLAY", "REPLAY"] and len(op.users()) == 1
+
+
+def _engine(w: World) -> Any:
+    return create_engine(
+        w.db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+    )
+
+
+def test_mir08_the_routine_is_in_the_drift_registry_and_the_activation_gate_checks_its_grants(
+    jw: World,
+) -> None:
+    from sbam_api.db.routine_registry import routine_drift
+    from sbam_api.tenancy.activate_routing import provisioning_authority_problems
+
+    engine = _engine(jw)
+    try:
+        with engine.begin() as conn:
+            assert provisioning_authority_problems(conn) == []
+            drift = routine_drift(conn)
+            assert "bam_auth.apply_provisioning_mirror_v1" not in " ".join(
+                drift.missing + drift.changed + drift.unexpected
+            )
+        with engine.begin() as conn:  # a COMMAND group that can execute it is reported
+            conn.exec_driver_sql(
+                f"GRANT EXECUTE ON FUNCTION {MIRROR_SIGNATURE} TO {runtime_group(PrincipalPurpose.COMMAND)}"
+            )
+            problems = provisioning_authority_problems(conn)
+        assert any("only the JOB group may" in p for p in problems), problems
+        with engine.begin() as conn:  # PUBLIC is reported; a tampered body is drift
+            conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {MIRROR_SIGNATURE} TO PUBLIC")
+            assert any("PUBLIC" in p for p in provisioning_authority_problems(conn))
+            conn.exec_driver_sql(f"REVOKE EXECUTE ON FUNCTION {MIRROR_SIGNATURE} FROM PUBLIC")
+            conn.exec_driver_sql(
+                "CREATE OR REPLACE FUNCTION bam_auth.apply_provisioning_mirror_v1(p_operation uuid, p_action text, p_subject text, p_owner uuid, p_fence integer) "
+                "RETURNS text LANGUAGE sql AS $$ SELECT 'REPLAY'::text $$"
+            )
+            assert routine_drift(conn).changed
+    finally:
+        engine.dispose()
