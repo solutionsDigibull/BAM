@@ -229,6 +229,7 @@ def create_app(
         if checks is not None
         else default_checks(
             settings,
+            state=app.state,
             temporal_client=lambda: app_temporal(app.state),  # the app's client, not a second one
             engines=app.state.health_engines,
         )
