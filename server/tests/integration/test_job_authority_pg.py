@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Actual PG: 0106 JOB authority, denied paths (in-DB refusal, EXECUTE denial, missing grant).
 
 The 0106 grant/journal tables come from the ORM models (temporal/models.py) on the owned fixture, with a
@@ -21,9 +22,15 @@ from sbam_api.temporal.models import JobOperation, JobRunGrant
 from sqlalchemy import Column, Engine, Table, Text, Uuid, text
 from sqlalchemy.exc import DBAPIError
 
-from .test_central_identity_security_pg import _stack_up as _stack_up  # owned PG, not the compose stack
-from .test_guarded_session_mutations_pg import _base_database as _base_database  # noqa: F401
-from .test_guarded_session_mutations_pg import database as _guarded_database  # caller_tenant stub
+from .test_central_identity_security_pg import (
+    _stack_up as _stack_up,  # owned PG, not the compose stack
+)
+from .test_guarded_session_mutations_pg import (
+    _base_database as _base_database,
+)
+from .test_guarded_session_mutations_pg import (
+    database as database,  # caller_tenant stub
+)
 
 pytestmark = pytest.mark.integration
 
@@ -31,8 +38,8 @@ GOOD_FP = "a" * 64
 
 
 @pytest.fixture(scope="module")
-def job_fixture(_guarded_database: tuple[Engine, Engine, Any]) -> Iterator[tuple[Engine, Any]]:
-    owner, _probe, tables = _guarded_database
+def job_fixture(database: tuple[Engine, Engine, Any]) -> Iterator[tuple[Engine, Any]]:
+    owner, _probe, tables = database
     metadata = tables["customer_session_admissions"].metadata
     if "sbam.tenants" not in metadata.tables:
         Table(
@@ -101,7 +108,9 @@ def test_non_hex_fingerprint_is_refused_in_the_database(job_fixture: tuple[Engin
                 savepoint = connection.begin_nested()  # a refused call aborts only its savepoint
                 with pytest.raises(DBAPIError) as caught:
                     connection.execute(
-                        text("SELECT bam_auth.apply_job_operation_v1('wf','run','act',:fp,'allow','r')"),
+                        text(
+                            "SELECT bam_auth.apply_job_operation_v1('wf','run','act',:fp,'allow','r')"
+                        ),
                         {"fp": bad},
                     )
                 assert _sqlstate(caught.value) == "SBAUT", str(caught.value.orig)
@@ -119,7 +128,9 @@ def test_call_without_a_live_run_grant_is_refused(job_fixture: tuple[Engine, Any
             connection.execute(text("SET LOCAL ROLE job_probe"))
             with pytest.raises(DBAPIError) as caught:
                 connection.execute(
-                    text("SELECT bam_auth.apply_job_operation_v1('wf-missing','run-missing','act',:fp,'allow','r')"),
+                    text(
+                        "SELECT bam_auth.apply_job_operation_v1('wf-missing','run-missing','act',:fp,'allow','r')"
+                    ),
                     {"fp": GOOD_FP},
                 )
             assert _sqlstate(caught.value) == "SBAUT"
@@ -138,7 +149,9 @@ def test_unauthorized_role_cannot_execute_the_job_routine(job_fixture: tuple[Eng
             connection.execute(text("SET LOCAL ROLE job_outsider"))
             with pytest.raises(DBAPIError) as caught:
                 connection.execute(
-                    text("SELECT bam_auth.apply_job_operation_v1('wf','run','act',:fp,'allow','r')"),
+                    text(
+                        "SELECT bam_auth.apply_job_operation_v1('wf','run','act',:fp,'allow','r')"
+                    ),
                     {"fp": GOOD_FP},
                 )
             assert _sqlstate(caught.value) == "42501"  # insufficient_privilege: no EXECUTE granted
