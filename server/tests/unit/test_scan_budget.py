@@ -1,5 +1,5 @@
-"""The per-actor scan budget (Phase C): the routes that feed clamd share one budget per user, apart from the general
-write budget. Local sliding window here; the shared PostgreSQL bucket is proven in test_scan_budget_postgres.
+"""The per-actor scan budget (Phase C): routes that feed clamd share one budget per user,
+apart from the general write budget. Local window here; the shared bucket is in the PG test.
 """
 
 import pytest
