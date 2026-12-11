@@ -42,6 +42,7 @@ from sbam_contracts.masters_scan import (
 )
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
 from sbam_contracts.runs import RunState, SubjectType, TaskQueue
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio.client import Client
 
@@ -189,8 +190,11 @@ def _store(
     scan_id: uuid.UUID,
     upload: Upload,
     sha256: str,
+    attempt: int = 0,
 ) -> MastersScanInput:
-    """Write the bytes and the accepted row (committed)."""
+    """Write the bytes and the accepted row (committed). The row is unique per (scan, attempt): two
+    concurrent requests of one key cannot both accept it; a retry after an abandon is attempt n+1.
+    """
     tenant_id = user.context().tenant_id
     project_id = upload.project_id or TENANT_SCOPE_PROJECT
     scope = StorageScope(tenant_id, project_id, scan_id)
@@ -222,6 +226,7 @@ def _store(
         entity_id=str(scan_id),
         after=inp.model_dump(mode="json", exclude={"run_id", "tenant_id", "user_id"}),
         correlation_id=inp.correlation_id,
+        idempotency_key=f"accepted:{attempt}",
     )
     session.commit()
     return inp
@@ -274,9 +279,19 @@ async def accept(
             authorize_request(runtime, user, upload, sha256, scan_id, key)
         with request_scoped(sessions) as session:  # the request's; a private one elsewhere
             _precheck(session, user, upload)
-            live = _live(_history(session, tenant_id, scan_id))
+            history = _history(session, tenant_id, scan_id)
+            live = _live(history)
             if live is None:
-                return _store(session, user, storage, scan_id, upload, sha256)
+                attempt = sum(1 for r in history if r.action == ABANDONED)
+                try:
+                    return _store(session, user, storage, scan_id, upload, sha256, attempt)
+                except (
+                    IntegrityError
+                ):  # a concurrent request of the same key accepted it first: that one stands
+                    session.rollback()
+                    live = _live(_history(session, tenant_id, scan_id))
+                    if live is None:
+                        raise
             prior = _input_of(live, tenant_id, user)
             if (prior.kind, prior.sha256) != (upload.kind, sha256):
                 raise ApiError(

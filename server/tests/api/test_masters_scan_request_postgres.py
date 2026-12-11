@@ -201,3 +201,55 @@ def test_c1r04_an_unknown_or_foreign_project_is_the_same_404_and_leaves_nothing(
     res = _upload(world, token, uuid.uuid4(), "key-c1r04-0001")
     assert res.status_code == 404
     assert storage.puts == [] and started == [] and (_grants(world), _requested(world)) == before
+
+
+def test_c1r05_concurrent_identical_key_requests_make_one_grant_one_intent_one_store_one_workflow(
+    wired: Any,
+) -> None:
+    import threading
+
+    world, storage, started = wired
+    project = _project(world, "c1r05")
+    token = _token(world, "c1r05")
+    base = (_grants(world), _requested(world))
+    barrier, out, errors = threading.Barrier(4), [], []
+
+    def go() -> None:
+        try:
+            barrier.wait(timeout=10)
+            out.append(_upload(world, token, project, "key-c1r05-0001"))
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=go) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    assert not errors, errors
+    codes = sorted(r.status_code for r in out)
+    assert (
+        set(codes) <= {202, 409, 503} and 202 in codes
+    ), codes  # a losing duplicate may be told to retry
+    scan_ids = {r.json()["scan_id"] for r in out if r.status_code == 202}
+    assert len(scan_ids) == 1
+    retried = _upload(
+        world, token, project, "key-c1r05-0001"
+    )  # the retry of a duplicate is the same scan
+    assert retried.status_code == 202 and retried.json()["scan_id"] in scan_ids
+    assert (_grants(world), _requested(world)) == (
+        base[0] + 1,
+        base[1] + 1,
+    )  # one grant, one intent
+    assert (
+        len(set(storage.puts)) == 1
+    )  # one stored object (a content-addressed key: every put is the same bytes)
+    assert (
+        len({spec.workflow_id for spec in started}) == 1
+    )  # one deterministic workflow id: one run
+    accepted = _rows(
+        world,
+        "SELECT count(*) FROM sbam.audit_log WHERE action='MASTERS_SCAN_ACCEPTED' AND entity_id=%s",
+        next(iter(scan_ids)),
+    )
+    assert accepted[0][0] == 1

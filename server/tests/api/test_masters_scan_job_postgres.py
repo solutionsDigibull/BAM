@@ -214,3 +214,112 @@ def test_sw05_concurrent_activities_of_one_scan_write_once(rig: Any) -> None:
     assert not errors or all(type(e).__name__ == "ApplicationError" for e in errors), errors
     assert _count(world, "MASTERS_SCAN_DONE", scan_id) == 1
     assert _ops(world, scan_id).count("write") == 1
+
+
+def _token_b(world: World, sid: str) -> str:
+    from test_db_routing_on_postgres import ADMIN_B, TENANT_B
+
+    return world.realm.token(
+        ADMIN_B,
+        tenant_id=[str(TENANT_B)],
+        sid=sid,
+        auth_time=int(datetime.now(UTC).timestamp()),
+        azp="sbam-admin",
+        acr="2",
+        email="b@example.test",
+        email_verified=True,
+        realm_access={"roles": ["sbam-admin"]},
+    )
+
+
+def _problem(res: Any) -> dict[str, Any]:
+    return {k: v for k, v in res.json().items() if k != "correlation_id"}
+
+
+def test_sw06_another_tenant_cannot_read_a_scan_its_bytes_or_its_artifacts(rig: Any) -> None:
+    """Cross-tenant by scan id, storage key and signed link: the same refusal as an unknown id, nothing readable, and
+    the scan's artifacts are exactly as they were."""
+    from sbam_api.core.conventions import ApiError
+    from sbam_api.db.repository import TenantContext
+    from sbam_api.storage import signing
+    from test_db_routing_on_postgres import ADMIN_B, TENANT_B
+
+    world, state, started, _clamd = rig
+    up, _ = _request(world, "sw06", workbook(), "key-sw06-0001")
+    scan_id = up.json()["scan_id"]
+    inp = started[-1].input
+    key = inp.pending_key
+    before = (
+        _ops(world, scan_id),
+        _rows(world, "SELECT count(*) FROM sbam.audit_log WHERE entity_id=%s", str(scan_id)),
+    )
+    stored = state.storage.get(key)
+    other = _token_b(world, "sw06b")
+    assert (
+        _gated(world, "GET", "/admin/projects", other).status_code == 200
+    )  # tenant B's session is enrolled
+    # 1. by scan id: the very answer for an id that never existed
+    unknown = _gated(world, "GET", f"/admin/masters/scans/{uuid.uuid4()}", other)
+    foreign = _gated(world, "GET", f"/admin/masters/scans/{scan_id}", other)
+    assert foreign.status_code == unknown.status_code == 404 and _problem(foreign) == _problem(
+        unknown
+    )
+    # 2. by storage key: a link tenant B's holder signs for tenant A's key is refused, and no link is ever issued to B
+    from pydantic import SecretStr
+
+    secret = "sw06-signing-key-" + "k" * 32
+    state.settings = state.settings.model_copy(update={"storage_signing_key": SecretStr(secret)})
+    holder = signing.link_holder(ADMIN_B, "sw06b")
+    exp = int(time.time()) + 300
+    forged = (
+        f"/files/{key}?exp={exp}&sig={signing._signature(secret, key, exp, None, None, holder)}"
+    )
+    res = _gated(world, "GET", forged, other)
+    assert res.status_code in (403, 404) and stored not in res.content
+    with pytest.raises(ApiError) as issued:
+        signing.signed_url(secret, key, TenantContext(TENANT_B), 300, holder=holder)
+    assert issued.value.status == 404
+    # 3. by tenant A's own link presented by tenant B: another holder fails the signature
+    own = signing.signed_url(
+        secret, key, TenantContext(TENANT_A), 300, holder=signing.link_holder(ADMIN_A, "sw06")
+    )
+    copied = _gated(world, "GET", own.removeprefix("/api/v1"), other)
+    assert copied.status_code in (403, 404) and stored not in copied.content
+    # the scan's artifacts are untouched, and the owner can still read the status
+    assert state.storage.get(key) == stored
+    after = (
+        _ops(world, scan_id),
+        _rows(world, "SELECT count(*) FROM sbam.audit_log WHERE entity_id=%s", str(scan_id)),
+    )
+    assert after == before
+    mine = _gated(world, "GET", f"/admin/masters/scans/{scan_id}", _token(world, "sw06"))
+    assert mine.status_code == 200
+
+
+def test_sw07_the_evidence_rows_carry_ids_and_counts_never_file_bytes_names_or_content(
+    rig: Any,
+) -> None:
+    world, state, started, clamd = rig
+    secret_name = "payroll-secret-name.xlsx"  # noqa: S105 - a file name, not a credential
+    _request(world, "sw07a", workbook(), "key-sw07a-0001")
+    _work(world, state, clamd, started[-1].input)
+    _request(world, "sw07b", eicar_bytes(), "key-sw07b-0001")
+    _work(world, state, clamd, started[-1].input)
+    allowed = {
+        "MASTERS_SCAN_REQUESTED": {"kind", "sha256", "project_id", "mode"},
+        "MASTERS_SCAN_VERDICT": {"clean", "status", "code", "title", "detail", "errors"},
+        "MASTERS_IMPORT_REJECTED": {"sha256", "signature", "reason", "quarantine_key"},
+        "JOB_ACTIVITY_COMMITTED": {"activity"},
+    }
+    rows = _rows(
+        world,
+        "SELECT action, after::text, after FROM sbam.audit_log WHERE action = ANY(%s)",
+        list(allowed),
+    )
+    assert {r[0] for r in rows} == set(allowed)
+    for action, text, payload in rows:
+        assert set(payload) <= allowed[action], (action, set(payload) - allowed[action])
+        assert "masters.xlsx" not in text and secret_name not in text
+        assert eicar_bytes().decode("latin-1") not in text and "PK\x03\x04" not in text
+    verdicts = [p for a, _, p in rows if a == "MASTERS_SCAN_VERDICT"]
+    assert {"clean": True} in verdicts and any(v.get("code") == "MALWARE" for v in verdicts)
