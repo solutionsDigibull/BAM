@@ -24,8 +24,8 @@ from sbam_api.storage.local import LocalDiskBackend
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import ParsedDocument
 from sbam_contracts.pipeline import StageRef
+from sbam_workers.ingest.stage_support import NOT_FOUND
 from sbam_workers.ingest.parsing import (
-    NOT_FOUND,
     NOT_PARSEABLE,
     ParseDeps,
     ParseFailure,
