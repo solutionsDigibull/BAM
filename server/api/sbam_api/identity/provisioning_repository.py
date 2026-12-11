@@ -27,6 +27,32 @@ class ProvisioningRepository(IdentityRepository[ProvisioningOperation]):
             )
         )
 
+    def due_ids(self, now: datetime, limit: int = 20) -> list[UUID]:
+        """Operations a worker may claim now (bounded, oldest first): unleased, not backed off, not spent."""
+        if now.utcoffset() is None or not 1 <= limit <= 100:
+            raise ValueError("aware clock and bounded batch required")
+        return list(
+            self.session.scalars(
+                self._scoped()
+                .where(
+                    ProvisioningOperation.source_kind == "INVITATION",
+                    ProvisioningOperation.state.in_(tuple(NEXT)),
+                    ProvisioningOperation.attempts < 10,
+                    or_(
+                        ProvisioningOperation.next_attempt_at.is_(None),
+                        ProvisioningOperation.next_attempt_at <= now,
+                    ),
+                    or_(
+                        ProvisioningOperation.lease_until.is_(None),
+                        ProvisioningOperation.lease_until <= now,
+                    ),
+                )
+                .with_only_columns(ProvisioningOperation.id)
+                .order_by(ProvisioningOperation.created_at, ProvisioningOperation.id)
+                .limit(limit)
+            )
+        )
+
     def claim(
         self, now: datetime, owner: UUID, lease: timedelta, *, operation_id: UUID | None = None
     ) -> ProvisioningOperation | None:

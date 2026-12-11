@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from pydantic import ValidationError
 from sbam_contracts.invitations import InvitationCreate
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
@@ -19,6 +19,7 @@ from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_mirror_repository import (
     LeaseFaultError,
     RoutineMirror,
+    SessionFactory,
     advisory_tenant_lock,
 )
 from sbam_api.identity.provisioning_models import ProvisioningOperation
@@ -281,7 +282,7 @@ def _reject_routine(
 
 
 def step(
-    sessions: sessionmaker[Session],
+    sessions: SessionFactory,
     ctx: TenantContext,
     operation_id: UUID,
     provider: ProvisioningProvider,
