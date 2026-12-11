@@ -4,6 +4,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Tests
+- The shared-budget burst test (A-08) pins its clock. A burst across a wall-clock minute boundary can admit twice the limit by design, which made the exact-limit assertion flaky on CI.
+
 ### CI
 - Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
   filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
