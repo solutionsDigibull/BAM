@@ -85,6 +85,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `WorkflowRepository.set_error_reason`, a plain `UPDATE` with no row-version check. `macros.py` now
   does the same. No behavior change in the single-writer case; existing tests already assert both
   the clear-on-success and set-on-failure paths (25 tests pass).
+- `certify/workflow.py` and `certify/reuse_step.py` built a new storage backend (an S3-mode boto3
+  client, per call) on every `certify_macros`/`validate_workflow`/`certify_workflow`/
+  `reuse_certifications` activity invocation. Both now cache it with `@lru_cache(maxsize=1)`, the
+  same established pattern `ingest/parsing.py`'s `_deps()` and `repo_fetch/activity.py`'s `_storage()`
+  already use. No behavior change; 114 relevant tests pass.
 - Deduplicated the run-mirror-then-notify sequence repeated at the end of 4 standalone workflows
   (`build/change_note_workflow.py`, `commit/workflow.py`, `ingest/masters_scan_workflow.py`,
   `knowledge/rebuild.py`): each ran near-identical inline code to mirror its run state into the
