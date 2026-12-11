@@ -351,6 +351,11 @@ def install_joined_command_interface(
         sql.SQL("GRANT EXECUTE ON FUNCTION " + LEASE_SIGNATURE + " TO {}").format(grp).as_string()
     )
     # NO direct DML: the lease and the journal change only through the reviewed routine above.
+    if purpose is PrincipalPurpose.COMMAND:
+        # The JOB authority routines are part of the same install (migration 0106 supplies their tables):
+        # created once here, EXECUTE-granted to the JOB/COMMAND groups that already exist; a group created
+        # later is granted by `grant_job_authority` and proven by `activate_routing`.
+        install_job_authority(connection)
 
 
 JOINED_PURPOSES = (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE)
