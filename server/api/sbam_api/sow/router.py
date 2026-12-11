@@ -181,6 +181,21 @@ async def regenerate_sow(
     if idempotency_key is not None:
         validate_idempotency_key(idempotency_key)
     settings: Settings = request.app.state.settings
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        run = await joined.regenerate_via_runtime(
+            runtime,
+            app_sessions(request.app.state),
+            lambda: temporal_client(request),
+            user,
+            project_id,
+            body.hint if body else None,
+            idempotency_key,
+            with_search_attributes=settings.temporal_search_attributes,
+        )
+        return RunAccepted(run=run)
     run = await start_regenerate(
         app_sessions(request.app.state),
         lambda: temporal_client(request),

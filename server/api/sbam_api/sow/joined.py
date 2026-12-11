@@ -140,3 +140,90 @@ async def approve_via_runtime(
             with_search_attributes=with_search_attributes,
         )
     return prepared.approval
+
+
+async def regenerate_via_runtime(
+    runtime: JoinedCommandRuntime,
+    sessions: Any,
+    get_client: Any,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    hint: str | None,
+    key: str | None,
+    *,
+    with_search_attributes: bool = True,
+) -> Any:
+    """Commit-first template for SOW regeneration. The spec's run id is generated BEFORE the commit (the
+    transition `regenerate` is already keyed `{run_id}:regenerate`); ONE joined command commits transition +
+    SOW_REGENERATE_STARTED audit + lease + journal; the workflow starts OUTSIDE the lock under its deterministic
+    id with `conflict=FAIL`. From SOW_REVIEW nothing but the audit commits (the SowRegenerate workflow does the
+    work), so a lost start there leaves nothing stuck. From SOW_GENERATION_FAILED the project moves to
+    SOW_GENERATING: a rejected start is compensated back to SOW_GENERATION_FAILED, a crash in the gap is
+    re-driven by `sbam_workers.mirror.start_orphan_regenerates` (bounded)."""
+    import asyncio
+
+    from sbam_contracts.state_machines import Actor
+    from sbam_contracts.state_machines import ProjectPipelineState as P
+    from temporalio.common import WorkflowIDConflictPolicy
+
+    from sbam_api.core.ids import uuid7
+    from sbam_api.core.logging import correlation_id_var
+    from sbam_api.core.offload import session_scope
+    from sbam_api.pipeline.service import PendingRun, TemporalUnavailable
+    from sbam_api.projects.models import Project
+    from sbam_api.sow import regenerate as rg
+    from sbam_api.state_machine import TransitionCommand, apply_transition
+    from sbam_api.temporal.client import OrchestratorUnavailable
+    from sbam_api.temporal.service import PipelineRunning, start_run
+
+    correlation_id = correlation_id_var.get() or str(uuid7())
+    hint = rg.clean_hint(hint)
+    if key:
+        async with session_scope(sessions) as look:
+            replay = await asyncio.to_thread(rg._prior, look, user, project_id, key)
+        if replay is not None:
+            return replay
+    operation = key or "op-" + uuid.uuid4().hex
+
+    def commit(session: Session) -> tuple[Any, bool]:
+        require_assigned_fde(session, user, project_id)
+        with operation_correlation(operation):
+            project, kv = rg._check(session, user, project_id)
+            resumed = P(project.state) is P.SOW_GENERATION_FAILED
+            spec = rg._spec(user, project, kv, hint, correlation_id, with_search_attributes)
+            rg._commit(session, user, project, PendingRun(id=spec.input.run_id, temporal_workflow_id=spec.workflow_id), resumed, hint, key, correlation_id)  # type: ignore[arg-type]
+            return spec, resumed
+
+    spec, resumed = await asyncio.to_thread(
+        run_joined, runtime, user, commit,
+        command="sow_regenerate", payload=[str(project_id), hint], key=operation,
+        role=SessionRole.FDE, commit_as_flush=True,
+    )  # fmt: skip
+    try:
+        client = await get_client()
+        return await start_run(
+            client, sessions, spec, with_search_attributes=with_search_attributes,
+            conflict=WorkflowIDConflictPolicy.FAIL,
+        )  # fmt: skip
+    except PipelineRunning:
+        raise rg.generating() from None
+    except OrchestratorUnavailable:
+        if resumed:
+
+            def compensate(session: Session) -> None:
+                with operation_correlation(operation):
+                    apply_transition(
+                        session, user.context(project_id),
+                        TransitionCommand(
+                            model=Project, entity_id=project_id, event="sow_generation_failed",
+                            actor=Actor.SYSTEM, actor_id="SYSTEM", correlation_id=operation,
+                            idempotency_key=f"{spec.input.run_id}:start_rejected",
+                        ),
+                    )  # fmt: skip
+
+            await asyncio.to_thread(
+                run_joined, runtime, user, compensate,
+                command="sow_regenerate_compensate", payload=[str(project_id), str(spec.input.run_id)],
+                key="op-" + uuid.uuid4().hex, role=SessionRole.FDE, commit_as_flush=True,
+            )  # fmt: skip
+        raise TemporalUnavailable() from None

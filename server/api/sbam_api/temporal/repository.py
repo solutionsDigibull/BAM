@@ -255,3 +255,47 @@ def orphan_rebuilds(session: Session, committed_before: datetime, limit: int = 5
         if len(out) >= limit:
             break
     return out
+
+
+def orphan_regenerates(session: Session, committed_before: datetime, limit: int = 50) -> list[OrphanStart]:
+    """System job only: SOW regenerations RESUMED from SOW_GENERATION_FAILED that committed (project now
+    SOW_GENERATING, `SOW_REGENERATE_STARTED` audit with resumed=true) but have no run row."""
+    from sbam_api.audit.models import AuditLog
+    from sbam_api.projects.models import Project
+
+    rows = session.scalars(
+        select(AuditLog)
+        .join(Project, (Project.id == cast(AuditLog.entity_id, Project.id.type)) & (Project.tenant_id == AuditLog.tenant_id))
+        .where(
+            AuditLog.action == "SOW_REGENERATE_STARTED",
+            AuditLog.entity_type == "project",
+            AuditLog.at < committed_before,
+            Project.state == "SOW_GENERATING",
+        )
+        .order_by(AuditLog.at.desc())
+        .limit(limit * 4)
+    ).all()
+    out: list[OrphanStart] = []
+    seen: set[str] = set()
+    for row in rows:
+        if row.entity_id is None or row.entity_id in seen:
+            continue
+        seen.add(row.entity_id)
+        after = row.after or {}
+        if not after.get("resumed"):
+            continue
+        run_id = uuid.UUID(after["run_id"])
+        if session.get(TemporalRun, run_id) is not None:
+            continue
+        attempts = session.scalar(
+            select(func.count()).select_from(AuditLog).where(
+                AuditLog.action == "SOW_REGENERATE_SWEPT",
+                AuditLog.entity_id == row.entity_id,
+                AuditLog.tenant_id == row.tenant_id,
+                AuditLog.after["run_id"].as_string() == str(run_id),
+            )
+        )
+        out.append(OrphanStart(row.tenant_id, uuid.UUID(row.entity_id), run_id, row.actor_id, "", int(attempts or 0)))  # type: ignore[arg-type]
+        if len(out) >= limit:
+            break
+    return out

@@ -44,7 +44,7 @@ from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
 from sbam_api.knowledge.repository import KnowledgeVersionRepository
-from sbam_api.pipeline.service import PIPELINE_QUEUE, TemporalUnavailable
+from sbam_api.pipeline.service import PIPELINE_QUEUE, PendingRun, TemporalUnavailable
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.projects.service import project_archived
@@ -158,7 +158,7 @@ def _commit(
     session: Session,
     user: CurrentUser,
     project: Project,
-    run: Run,
+    run: Run | PendingRun,
     resumed: bool,
     hint: str | None,
     key: str | None,

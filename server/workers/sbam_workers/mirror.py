@@ -393,3 +393,112 @@ def _abandon_rebuild(orphan: Any) -> None:
             idempotency_key=f"{orphan.run_id}:start_abandoned",
         )  # fmt: skip
         session.commit()
+
+
+async def start_orphan_regenerates(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
+    """`start_orphans` for a resumed SOW regeneration (the pipeline resumes at the SOW stage)."""
+    from sbam_api.knowledge.repository import KnowledgeVersionRepository
+    from sbam_api.projects.repository import ProjectRepository
+    from sbam_api.sow import regenerate as rg
+    from sbam_api.temporal.service import PipelineRunning, _record, start_run
+    from sbam_contracts.runs import pipeline_workflow_id
+    from sbam_contracts.state_machines import KnowledgeVersionState
+    from temporalio.common import WorkflowIDConflictPolicy
+
+    cutoff = datetime.now(UTC) - older_than
+    candidates = await asyncio.to_thread(_orphan_regenerates, cutoff)
+    driven = 0
+    for orphan in candidates:
+        def build_spec() -> Any:
+            ctx = TenantContext(orphan.tenant_id, orphan.project_id)
+            with sessions()() as session:
+                project = ProjectRepository(session, TenantContext(orphan.tenant_id)).get(orphan.project_id)
+                ready = KnowledgeVersionRepository(session, ctx).in_state(KnowledgeVersionState.READY)
+                if project is None or not ready:
+                    return None
+                spec = rg._spec(_Actor(orphan.actor_id), project, ready[-1].id, None, "regenerate-sweep", True)
+                # the committed id, not a fresh one (inputs are frozen)
+                import dataclasses
+
+                return dataclasses.replace(
+                    spec, input=spec.input.model_copy(update={"run_id": orphan.run_id})
+                )
+
+        spec = await asyncio.to_thread(build_spec)
+        if spec is None:
+            continue
+        try:
+            described = await client.get_workflow_handle(pipeline_workflow_id(orphan.project_id)).describe()
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                continue
+        else:
+            temporal_run_id = getattr(described, "run_id", None)
+            if temporal_run_id:
+                try:
+                    await asyncio.to_thread(_record, sessions(), spec, temporal_run_id)
+                    driven += 1
+                except Exception:
+                    pass
+            continue
+        if orphan.attempts >= MAX_START_ATTEMPTS:
+            await asyncio.to_thread(_abandon_regenerate, orphan)
+            continue
+        await asyncio.to_thread(_note_regenerate_attempt, orphan)
+        try:
+            await start_run(client, sessions(), spec, with_search_attributes=True, conflict=WorkflowIDConflictPolicy.FAIL)
+            driven += 1
+        except PipelineRunning:
+            continue
+        except Exception:
+            continue
+    return driven
+
+
+class _Actor:
+    def __init__(self, actor_id: str) -> None:
+        self.user_id = actor_id
+
+
+def _orphan_regenerates(cutoff: datetime) -> list[Any]:
+    from sbam_api.temporal.repository import orphan_regenerates
+
+    with sessions()() as session:
+        return orphan_regenerates(session, cutoff)
+
+
+def _note_regenerate_attempt(orphan: Any) -> None:
+    from sbam_api.audit.repository import record
+
+    with sessions()() as session:
+        record(
+            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="SOW_REGENERATE_SWEPT",
+            entity_type="project", entity_id=str(orphan.project_id), correlation_id="regenerate-sweep",
+            after={"run_id": str(orphan.run_id), "attempt": orphan.attempts + 1},
+        )  # fmt: skip
+        session.commit()
+
+
+def _abandon_regenerate(orphan: Any) -> None:
+    from sbam_api.audit.repository import record
+    from sbam_api.projects.models import Project
+    from sbam_api.state_machine.service import TransitionCommand, apply_transition
+    from sbam_contracts.state_machines import Actor
+
+    ctx = TenantContext(orphan.tenant_id, orphan.project_id)
+    with sessions()() as session:
+        apply_transition(
+            session, ctx,
+            TransitionCommand(
+                model=Project, entity_id=orphan.project_id, event="sow_generation_failed", actor=Actor.SYSTEM,
+                actor_id="SYSTEM", correlation_id="regenerate-sweep",
+                idempotency_key=f"{orphan.run_id}:start_abandoned",
+            ),
+        )  # fmt: skip
+        record(
+            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="SOW_REGENERATE_ABANDONED",
+            entity_type="project", entity_id=str(orphan.project_id), correlation_id="regenerate-sweep",
+            after={"run_id": str(orphan.run_id), "attempts": orphan.attempts},
+            idempotency_key=f"{orphan.run_id}:start_abandoned",
+        )  # fmt: skip
+        session.commit()
