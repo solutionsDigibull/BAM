@@ -402,3 +402,51 @@ def test_mem10_client_refuses_unverified_or_missing_email_before_any_database_ca
             )
             is None
         )
+
+
+def test_mem11_route_passes_only_the_verified_token_email_issuer_and_sid() -> None:
+    """The route connects the guard: the email argument is the account's verified email, whatever the body says."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sbam_api.core.auth import CurrentUser, verified_identity
+    from sbam_api.core.errors import install_error_handlers
+    from sbam_api.invitations.config import InvitationConfig
+    from sbam_api.invitations.router import db, router
+
+    seen: list[dict[str, Any]] = []
+
+    class Accounts:
+        def _call(self, sql: str, params: dict[str, Any]) -> list[Any]:
+            seen.append(params)
+            return []
+
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(router)
+    app.state.platform_accounts = Accounts()
+    app.state.invitation_config = InvitationConfig(accept_per_minute=10_000)
+    app.state.auth = type("A", (), {"sessions": type("S", (), {"issuer": ISSUER})()})()
+    account = CurrentUser(
+        user_id=uuid.uuid4(),
+        keycloak_sub=SUB_B,
+        tenant_id=None,
+        roles=frozenset(),
+        email="verified@sbam.test",
+        email_verified=True,
+        session_id="sid-1",
+    )  # type: ignore[call-arg]
+    app.dependency_overrides[verified_identity] = lambda: account
+    app.dependency_overrides[db] = lambda: None
+    res = TestClient(app).post(
+        "/memberships/accept", json={"token": "t" * 30, "email": "attacker@sbam.test"}
+    )
+    assert res.status_code == 422 or res.status_code == 404  # extra field forbidden / refused
+    res = TestClient(app).post("/memberships/accept", json={"token": "t" * 30})
+    assert res.status_code == 404
+    assert (
+        seen
+        and seen[0]["e"] == "verified@sbam.test"
+        and seen[0]["i"] == ISSUER
+        and seen[0]["sid"] == "sid-1"
+    )
+    assert all("attacker" not in str(p) for p in seen)

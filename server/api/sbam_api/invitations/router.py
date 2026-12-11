@@ -8,8 +8,8 @@ the `internal` policy (the route authenticates the caller itself) and its own pe
 import threading
 import time
 import uuid
-from datetime import UTC, datetime
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Annotated
 
 import anyio.to_thread
@@ -184,7 +184,9 @@ async def accept_invitation(request: Request, session: AcceptDb) -> InvitationAc
     except ValidationError:
         raise not_found() from None
     platform = getattr(request.app.state, "platform_invitations", None)
-    if platform is not None:  # fixed-LOGIN routing: the token, not a tenant principal, finds the tenant
+    if (
+        platform is not None
+    ):  # fixed-LOGIN routing: the token, not a tenant principal, finds the tenant
         hit = await anyio.to_thread.run_sync(
             platform.accept, tokens.hash_token(body.token), datetime.now(UTC)
         )
@@ -245,5 +247,29 @@ def accept_membership(
     """Single use. The caller is the signed-in account; unknown, expired, consumed, revoked, wrong
     address and unverified email are all the same 404."""
     _accept_budget(request, _config(request))
+    accounts = getattr(request.app.state, "platform_accounts", None)
+    if accounts is not None:  # routed: the ACCOUNT authority, tenant from the token only
+        from sbam_api.db.platform_access import accept_membership
+
+        hit = (
+            None
+            if not account.session_id
+            else accept_membership(
+                accounts,
+                issuer=request.app.state.auth.sessions.issuer,
+                subject=account.keycloak_sub,
+                sid=account.session_id,
+                token_hash=tokens.hash_token(body.token),
+                verified_email=account.email,  # the VERIFIED token email, never the request body
+                email_verified=account.email_verified,
+                display_name=account.display_name,
+            )
+        )
+        if hit is None:
+            tokens.matches(body.token, tokens.DUMMY_HASH)  # no timing oracle
+            raise not_found()
+        return MembershipJoined(
+            tenant_id=hit["tenant_id"], name=hit["tenant_name"], roles=hit["roles"]
+        )
     tenant, roles = service.accept_membership(session, account, body.token)
     return MembershipJoined(tenant_id=tenant.id, name=tenant.name, roles=roles)
