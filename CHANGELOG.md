@@ -82,6 +82,12 @@ Notable repo-level changes that are not tied to a release. Newest first.
   (checked after every certifying sandbox test). New `sandbox/http.py` keyed by event loop, same pattern as `llm/http.py`'s
   shared Bifrost client, kept separate since it talks to an unrelated endpoint and its own timeout/limits should never drift
   with the LLM path's. No behavior change; 225 relevant tests pass.
+- Deduplicated the run-mirror-then-notify sequence repeated at the end of 4 standalone workflows
+  (`build/change_note_workflow.py`, `commit/workflow.py`, `ingest/masters_scan_workflow.py`,
+  `knowledge/rebuild.py`): each ran near-identical inline code to mirror its run state into the
+  run-status table and dispatch the completion notification. Extracted into `run_status.py`; all 4
+  workflows call it instead of repeating it. No behavior change; full `tests/unit tests/contract
+  tests/temporal` suite passes (10247 passed), including Temporal replay for all 4 workflows.
 - Deduplicated the `_gone`/`_load`/`_transition`/`_dispatch` helpers shared by the three
   `DocumentVersion` ingest stages (`scan.py`, `parsing.py`, `type_detection.py`): byte-for-byte
   identical (or, for `type_detection.py`'s inline transition, functionally identical) logic for
@@ -169,6 +175,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
   The staging proxy keeps one HTTP client per app (closed at shutdown, no cookie jar) instead of one per request.
   `tests/api/test_p1_4_*.py` stub the blocking step with a 0.3 s sleep and require `/health/live` to answer within 0.15 s.
   Verified on SQLite fakes only; not yet run against PostgreSQL or the pg security gate.
+- `core/health.py`'s `keycloak_jwks` readiness check and `preflight/checks.py`'s two provider probes
+  each built a new `httpx.AsyncClient` on every call (the readiness check runs every few seconds; the
+  preflight probes run on every cache miss). New `core/shared_http.py` generalizes the staging
+  proxy's per-app shared client above into a small reusable helper (one client per `app.state`
+  attribute and event loop), and both call sites now use it, closed at shutdown by
+  `core.lifecycle.close_app_resources` the same way. `identity/keycloak_admin.py`'s per-call admin
+  client was left alone: it already carries a deliberate "ponytail" comment deferring that fix until
+  the (rare) admin path is actually hot, and its headers carry a per-call bearer token, a different
+  shape than a plain shared client. No behavior change; 84 relevant tests pass (new
+  `tests/unit/test_core_shared_http.py` covers the helper directly).
 
 ### Workspace
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
