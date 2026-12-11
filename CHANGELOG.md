@@ -13,6 +13,15 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `read_bundle` (byte/entry/name limits and a hash check, over an attacker-reachable bundle) stays
   separate — it is not the same thing with extra steps, it is a different, hardened reader. No
   behavior change; 61 relevant tests pass.
+- `commit_register` reuses one Bifrost registry `httpx.Client` per worker process (`shared_registry`) instead of building one per
+  register that was never closed. A missing `BIFROST_SETUP_TOKEN` still raises the retryable `RegistryUnavailable` and caches nothing.
+- Event-loop and shutdown hygiene in worker activities: `ast_gate.run` and `start_waiting_ingestions` ran a blocking SQLAlchemy
+  read directly in an `async def` activity; both now do it in `asyncio.to_thread`. `knowledge/build._heartbeating` cancelled its
+  heartbeat task but never awaited it; it now awaits (suppressed) after cancel. `cognee_backend` wrote file bytes synchronously
+  inside an async method; moved to a thread. `staging/egress_proxy._pipe` caught `asyncio.CancelledError` alongside
+  `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
+  swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
+  in flight at process exit; it now gathers them first.
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
