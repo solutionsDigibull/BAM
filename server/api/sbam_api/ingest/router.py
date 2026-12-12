@@ -50,7 +50,7 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.repository import TenantContext
-from sbam_api.db.routing import RoutedSessions
+from sbam_api.db.routing import RoutedSessions, worker_tenant_scope
 from sbam_api.db.session import app_sessions
 from sbam_api.ingest import access, relevance, retention, service, tusd
 from sbam_api.ingest.ingestion import start_ingestion_run, start_waiting
@@ -546,11 +546,14 @@ async def _post_finish(
         client = await temporal_client(request)
     except ApiError:
         return
-    # This also starts the version that was just registered (it is waiting too).
-    await start_waiting(
-        client,
-        sessions,
-        ctx,
-        correlation,
-        with_search_attributes=settings.temporal_search_attributes,
-    )
+    # This also starts the version that was just registered (it is waiting too). Under routing the
+    # tail runs on the DERIVED tenant's JOB login (the hook has no tenant of its own, so a plain
+    # request session refuses): `worker_tenant_scope` is the one way to say so.
+    with worker_tenant_scope(registered.tenant_id):
+        await start_waiting(
+            client,
+            sessions,
+            ctx,
+            correlation,
+            with_search_attributes=settings.temporal_search_attributes,
+        )

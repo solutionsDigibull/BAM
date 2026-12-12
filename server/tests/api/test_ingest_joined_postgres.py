@@ -617,3 +617,97 @@ def test_ing13_a_legacy_tenantless_proof_cannot_finish_on_a_routed_session(world
         _finish(world, slot, change["MetaData"]).status_code == 200
     )  # the tenant-bound proof still works
     assert _versions(world, pid) == 1
+
+
+def test_ing14_post_finish_starts_ingestion_through_the_derived_tenant_job_login(
+    world: World,
+) -> None:
+    """The route tail after registration (start the version's ingestion, mirror the run, mark it started)
+    must run on the derived tenant's JOB login too, never on a tenantless request session."""
+    from test_pipeline_start_joined_postgres import FakeTemporal
+
+    _hooks_world(world)
+    fake = FakeTemporal()
+    world.gated_app.state.temporal = fake
+    fde, pid = seed_fde_project(world, "Ing14")
+    token = fde_token(world, fde, "ing14")
+    enroll(world, token)
+    up = _announce(world, pid, token)
+    change = _pre(world, pid, up).json()["ChangeFileInfo"]
+    slot, meta = change["ID"], change["MetaData"]
+    _stage(world, slot)
+    try:
+        res = _finish(world, slot, meta)
+        assert res.status_code == 200, res.text
+        assert _versions(world, pid) == 1
+        assert len(fake.started) == 1  # the ingestion workflow was started for the new version
+        assert (
+            scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE project_id=%s", (pid,))
+            == 1
+        )
+        assert (
+            scalar(
+                world,
+                "SELECT ingestion_started_at IS NOT NULL FROM sbam.document_versions WHERE id=%s",
+                (slot,),
+            )
+            is True
+        )
+    finally:
+        world.gated_app.state.temporal = None
+
+
+def test_ing15_the_stale_waiting_sweep_visits_each_tenant_on_its_own_job_login(
+    world: World,
+) -> None:
+    """Routed, there is no cross-tenant identity: the sweep iterates the bound tenants, so a stale UPLOADED
+    version is started and marked on ITS tenant's JOB login, and a failing start is deferred (touched)."""
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+
+    from sbam_api.db.session import app_sessions
+    from sbam_api.ingest.ingestion import start_stale_waiting
+    from test_pipeline_start_joined_postgres import FakeTemporal
+
+    fde, pid = seed_fde_project(world, "Ing15")
+    doc, ver = _seed_document(world, pid, "UPLOADED")
+    with world.root() as root:
+        root.execute(
+            "UPDATE sbam.document_versions SET updated_at=now()-interval '2 hours' WHERE id=%s",
+            (ver,),
+        )
+    fake = FakeTemporal()
+    sessions = app_sessions(world.gated_app.state)
+    started, failed = asyncio.run(
+        start_stale_waiting(fake, sessions, datetime.now(UTC) - timedelta(minutes=30))  # type: ignore[arg-type]
+    )
+    assert (started, failed) >= (1, 0) and len(fake.started) >= 1
+    assert (
+        scalar(
+            world,
+            "SELECT ingestion_started_at IS NOT NULL FROM sbam.document_versions WHERE id=%s",
+            (ver,),
+        )
+        is True
+    )
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE project_id=%s", (pid,)) == 1
+    # a rejected start is deferred, never started twice
+    doc2, ver2 = _seed_document(world, pid, "UPLOADED")
+    with world.root() as root:
+        root.execute(
+            "UPDATE sbam.document_versions SET updated_at=now()-interval '2 hours' WHERE id=%s",
+            (ver2,),
+        )
+    rejecting = FakeTemporal(reject=True)
+    _, failed2 = asyncio.run(
+        start_stale_waiting(rejecting, sessions, datetime.now(UTC) - timedelta(minutes=30))
+    )  # type: ignore[arg-type]
+    assert failed2 >= 1
+    assert (
+        scalar(
+            world,
+            "SELECT ingestion_started_at IS NULL AND updated_at > now()-interval '10 minutes' FROM sbam.document_versions WHERE id=%s",
+            (ver2,),
+        )
+        is True
+    )

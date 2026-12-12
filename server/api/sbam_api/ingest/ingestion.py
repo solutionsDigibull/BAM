@@ -9,6 +9,7 @@ empty and the upload still succeeds. The next upload of that project, and the st
 import asyncio
 import logging
 import uuid
+from contextlib import nullcontext
 from datetime import datetime
 
 from sbam_contracts.documents import DOCUMENT_INGESTION
@@ -21,6 +22,7 @@ from sbam_api.core.conventions import ApiError
 from sbam_api.core.ids import uuid7
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions, worker_tenant_scope
 from sbam_api.ingest.repository import DocumentVersionRepository, waiting_for_ingestion
 from sbam_api.temporal.service import StartSpec, start_run
 
@@ -129,6 +131,26 @@ async def start_stale_waiting(
     """(started, failed) for versions of any project that waited since before `before`: the sweep
     behind `StartWaitingIngestions`, so a restored or Temporal-outage document never depends on
     the next upload to get going. Starting is idempotent (the workflow id names the version)."""
+    started = failed = 0
+    # Routed: no cross-tenant identity exists, so the sweep visits each bound tenant on that tenant's own
+    # JOB login (RLS confines the read and the writes); not routed: one pass as before.
+    scopes: list[uuid.UUID | None] = (
+        list(sessions.job_tenants()) if isinstance(sessions, RoutedSessions) else [None]
+    )
+    for scope in scopes:
+        with worker_tenant_scope(scope) if scope is not None else nullcontext():
+            one = await _sweep_scope(client, sessions, before, limit, with_search_attributes)
+        started, failed = started + one[0], failed + one[1]
+    return started, failed
+
+
+async def _sweep_scope(
+    client: Client,
+    sessions: sessionmaker[Session],
+    before: datetime,
+    limit: int,
+    with_search_attributes: bool,
+) -> tuple[int, int]:
     waiting = await asyncio.to_thread(_stale_waiting, sessions, before, limit)
     started = failed = 0
     for tenant_id, project_id, version_id in waiting:
