@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""JOB run lineage (PROVISIONAL migration number, RED candidate; docs/security/job-lineage-candidate.md).
+"""JOB run lineage (RED-approved; docs/security/job-lineage-candidate.md).
 
 A durable run tree (a pipeline and its ingest/build children) acts under ONE run grant. `job_run_lineage` records
 which (workflow, run) identities belong to that grant's tree: a ROOT row (written with the grant), an INTENT row

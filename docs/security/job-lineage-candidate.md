@@ -1,4 +1,4 @@
-# RED CANDIDATE — JOB run lineage (A6/A7), branch `candidate/a6-lineage` (NOT landed)
+# JOB run lineage (A6/A7) — RED-approved by a37f03; migration number 0114 final
 
 Builder 10e850. Owner direction approved 2026-12-13; **independent security review still mandatory**. Provisional
 migration number 0114 (the central owner assigns the real one). No live DB, nothing pushed.
