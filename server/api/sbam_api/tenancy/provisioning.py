@@ -352,6 +352,7 @@ def install_joined_command_interface(
     )
     # NO direct DML: the lease and the journal change only through the reviewed routine above.
     if purpose is PrincipalPurpose.COMMAND:
+        install_mirror_login(connection)  # the first-request users-mirror routine (item B)
         # The JOB authority routines are part of the same install (migration 0106 supplies their tables):
         # created once here, EXECUTE-granted to the JOB/COMMAND groups that already exist; a group created
         # later is granted by `grant_job_authority` and proven by `activate_routing`.
@@ -359,6 +360,20 @@ def install_joined_command_interface(
 
 
 JOINED_PURPOSES = (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE)
+
+
+def install_mirror_login(connection: Connection) -> None:
+    """Maintenance install of `bam_auth.mirror_login_v1` (db/auth_mirror_sql.py): the owner's column
+    privileges, the routine, and EXECUTE to the tenant COMMAND runtime group ONLY (not READ/PRIVATE/JOB).
+    Requires the central authority (`bam_auth_owner`, `caller_tenant_v1`)."""
+    from sbam_api.db.auth_mirror_sql import execute_grants, mirror_ddl
+
+    for statement in mirror_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    group = runtime_group(PrincipalPurpose.COMMAND)
+    if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
+        for statement in execute_grants(sql.Identifier(group).as_string()):
+            connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
 
 
 def upgrade_lease_routine(connection: Connection) -> None:

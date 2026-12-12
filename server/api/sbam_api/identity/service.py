@@ -22,6 +22,7 @@ from typing import Any
 
 from sbam_contracts.api import ErrorCode, FieldError
 from sbam_contracts.identity import TenantStatus, UserInvite, UserPatch, UserStatus
+from sqlalchemy import text  # noqa: TID251 - one reviewed routine call, fixed SQL
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -507,6 +508,8 @@ class SqlUserDirectory:
             ):
                 self._deny(user, "provisioning membership not active")
                 raise unauthenticated()
+            if self._routed():
+                return self._mirror_routed(session, user, tenant, row)
             created = False
             if row is None and user.via_context:  # a selected workspace never creates membership
                 self._deny(user, "membership missing")
@@ -524,6 +527,45 @@ class SqlUserDirectory:
             return frozenset(
                 row.portal_roles
             )  # what the database grants, after this request's refresh
+
+    def _routed(self) -> bool:
+        from sbam_api.db.routing import RoutedSessions
+
+        return isinstance(self.sessions(), RoutedSessions)
+
+    def _mirror_routed(
+        self, session: Session, user: CurrentUser, tenant: Tenant, row: User | None
+    ) -> frozenset[str]:
+        """Under routing the whole mirror is ONE reviewed routine (`bam_auth.mirror_login_v1`, RED item B):
+        tenant from the authenticated principal, activation gated on a verified mailbox AND an eligible
+        invitation/provisioning state in one conditional UPDATE, audit rows inside, roles returned only
+        for an ACTIVE row. Request-path row creation is REFUSED here (R4), whatever `via_context` says."""
+        if row is None:  # R4: membership rows are created by the provisioning/invitation commands
+            self._deny(user, "membership missing")
+            raise unauthenticated()
+        if row.tenant_id != tenant.id:  # never move a user between tenants
+            self._deny(user, "tenant mismatch")
+            raise tenant_mismatch()
+        if row.status == UserStatus.DEACTIVATED:
+            self._deny(user, "deactivated")
+            raise unauthenticated()
+        result = session.execute(  # reviewed routine call, fixed SQL, bound parameters
+            text("SELECT status, portal_roles FROM bam_auth.mirror_login_v1(:s,:e,:d,:sid,:v)"),
+            {
+                "s": user.keycloak_sub,
+                "e": user.email,
+                "d": user.display_name,
+                "sid": user.session_id,
+                "v": user.email_verified is True,
+            },
+        ).first()
+        session.commit()
+        if result is None:  # the row vanished between the read and the routine: nothing granted
+            self._deny(user, "membership missing")
+            raise unauthenticated()
+        if result.status != UserStatus.ACTIVE.value:  # R2: an INVITED row that stayed INVITED has no roles
+            return frozenset()
+        return frozenset(result.portal_roles)
 
     def _insert(self, session: Session, user: CurrentUser) -> bool:
         """Create the row if the subject is new; True when this request created it."""
