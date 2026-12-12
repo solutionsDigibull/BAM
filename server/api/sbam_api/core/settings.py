@@ -107,6 +107,10 @@ class Settings(BaseSettings):
     # Joined customer command. `required`: every migrated writer route runs ONLY through it (fail
     # closed, no legacy fallback); needs fixed-LOGIN routing and the recovery lease file.
     joined_commands: Literal["off", "required"] = "off"
+    # SF-13: mandatory approval for the admin role. ON = no generic route may grant or elevate to
+    # `sbam-admin`; admins are created only through the approval flow (intent/OTP/executor). OFF
+    # (default) keeps the legacy additive behaviour for staged rollout (ADR 0050).
+    require_admin_approval: bool = False
     recovery_lease_path: Path | None = None
     invitation_accept_config: Path | None = None  # trusted JSON (0600): the invitation-accept LOGIN
     operator_config: Path | None = None  # trusted JSON (0600) for the operator-authority LOGIN (ADR 0049)

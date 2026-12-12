@@ -42,6 +42,7 @@ from sbam_api.core.conventions import (
     check_if_match,
     decode_cursor,
     encode_cursor,
+    guard_privileged_grant,
     not_found,
     parse_limit,
 )
@@ -148,7 +149,14 @@ def list_users(
     return rows, encode_cursor(position, tenant, secret)
 
 
-def invite_user(session: Session, users: UserAdmin, actor: CurrentUser, body: UserInvite) -> User:
+def invite_user(
+    session: Session,
+    users: UserAdmin,
+    actor: CurrentUser,
+    body: UserInvite,
+    *,
+    require_admin_approval: bool = False,
+) -> User:
     """Invite `body.email` into the caller's tenant.
 
     409 USER_EXISTS only when the caller's own tenant has the address (the admin can list those
@@ -161,6 +169,7 @@ def invite_user(session: Session, users: UserAdmin, actor: CurrentUser, body: Us
     if repository.email_in_tenant(session, tenant.id, body.email):
         raise user_exists()
     roles = sorted(map(str, body.roles))
+    guard_privileged_grant(roles, enabled=require_admin_approval)  # SF-13
     tenant_id, org_id = tenant.id, tenant.keycloak_org_id
     # Only reads so far: end that transaction, so no connection is held across Keycloak (N-02b).
     session.rollback()
@@ -282,13 +291,20 @@ def update_user(
     invalidate: Callable[[str], None] | None = None,
     revoke_sessions: Callable[..., int] | None = None,
     memberships: Callable[[str], Sequence[Workspace]] | None = None,
+    require_admin_approval: bool = False,
 ) -> User:
     """`invalidate(keycloak_sub)` is called after a real role or status change commits: the caller
     drops that user's auth-state cache entries (#670). `revoke_sessions` ends every server-side
     session lease of the user in the SAME transaction as the change (M6): a demotion,
     deactivation or role change never leaves an old session able to act."""
     row, changed = apply_update_user(
-        session, actor, user_id, body, if_match, revoke_sessions=revoke_sessions
+        session,
+        actor,
+        user_id,
+        body,
+        if_match,
+        revoke_sessions=revoke_sessions,
+        require_admin_approval=require_admin_approval,
     )
     if not changed:
         return row
@@ -308,6 +324,7 @@ def apply_update_user(
     if_match: str | None,
     *,
     revoke_sessions: Callable[..., int] | None = None,
+    require_admin_approval: bool = False,
 ) -> tuple[User, bool]:
     """The user change, its audit rows and the same-transaction session revocation, NO commit."""
     repo = UserRepository(session, actor.context())
@@ -321,6 +338,7 @@ def apply_update_user(
         raise not_found()
     check_if_match(if_match, row.row_version)
     roles = sorted(map(str, body.roles)) if body.roles is not None else list(row.portal_roles)
+    guard_privileged_grant(roles, row.portal_roles, enabled=require_admin_approval)  # SF-13: no elevation
     status = row.status
     if body.active is False:
         status = UserStatus.DEACTIVATED.value

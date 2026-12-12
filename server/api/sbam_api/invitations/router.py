@@ -81,9 +81,25 @@ def create_invitation(
     if runtime is not None:
         from sbam_api.invitations import joined  # lazy: import cycle
 
-        made = joined.create_via_runtime(runtime, user, body, _config(request), idempotency_key)
+        made = joined.create_via_runtime(
+            runtime,
+            user,
+            body,
+            _config(request),
+            idempotency_key,
+            require_admin_approval=request.app.state.settings.require_admin_approval,
+        )
         return _out(service.get(session, user, made), response)
-    return _out(service.create(session, user, body, _config(request)), response)
+    return _out(
+        service.create(
+            session,
+            user,
+            body,
+            _config(request),
+            require_admin_approval=request.app.state.settings.require_admin_approval,
+        ),
+        response,
+    )
 
 
 @router.get("/admin/invitations")
@@ -234,10 +250,26 @@ def invite_existing_account(
         from sbam_api.invitations import joined  # lazy: import cycle
 
         made = joined.create_via_runtime(
-            runtime, user, body, _config(request), idempotency_key, membership=True
+            runtime,
+            user,
+            body,
+            _config(request),
+            idempotency_key,
+            membership=True,
+            require_admin_approval=request.app.state.settings.require_admin_approval,
         )
         return _out(service.get(session, user, made), response)
-    return _out(service.create(session, user, body, _config(request), membership=True), response)
+    return _out(
+        service.create(
+            session,
+            user,
+            body,
+            _config(request),
+            membership=True,
+            require_admin_approval=request.app.state.settings.require_admin_approval,
+        ),
+        response,
+    )
 
 
 @router.post("/memberships/accept")

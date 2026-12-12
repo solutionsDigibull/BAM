@@ -12,7 +12,7 @@ import json
 import re
 import time
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import quote
@@ -63,6 +63,30 @@ class ApiError(Exception):
 def not_found() -> ApiError:
     """The one 404 for missing, other-tenant and unassigned resources, so existence never leaks."""
     return ApiError(404, ErrorCode.NOT_FOUND, "Not found")
+
+
+# SF-13: the admin role is granted only through the approval flow; no generic route grants/elevates it.
+_ADMIN_ROLE = "sbam-admin"
+
+
+def admin_requires_approval() -> ApiError:
+    return ApiError(
+        403,
+        ErrorCode.FORBIDDEN,
+        "Admin role requires an approval",
+        "The admin role is granted only through an approval (POST /admin/privileged-accounts/intent).",
+    )
+
+
+def guard_privileged_grant(
+    new_roles: Iterable[str], current_roles: Iterable[str] = (), *, enabled: bool
+) -> None:
+    """SF-13 enforcement. When `enabled`, refuse any grant that ADDS `sbam-admin` to a user that does
+    not already hold it (covers new invites, membership invitations and PATCH role elevation).
+    Demotion, no-op and non-privileged role changes pass. The approval executor's own writer is not a
+    generic route and never calls this."""
+    if enabled and _ADMIN_ROLE in set(new_roles) and _ADMIN_ROLE not in set(current_roles):
+        raise admin_requires_approval()
 
 
 def _invalid(path: str, message: str, code: ErrorCode = ErrorCode.VALIDATION_ERROR) -> ApiError:

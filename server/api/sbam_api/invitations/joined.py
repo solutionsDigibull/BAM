@@ -24,9 +24,17 @@ def create_via_runtime(
     key: str | None,
     *,
     membership: bool = False,
+    require_admin_approval: bool = False,
 ) -> uuid.UUID:
     def business(session: Session) -> uuid.UUID:
-        return service.apply_create(session, actor, body, config, membership=membership).id
+        return service.apply_create(
+            session,
+            actor,
+            body,
+            config,
+            membership=membership,
+            require_admin_approval=require_admin_approval,
+        ).id
 
     return run_joined(
         runtime,

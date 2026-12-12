@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import ROLE_ADMIN, ROLE_FDE, CurrentUser
 from sbam_api.core.clock import aware
-from sbam_api.core.conventions import ApiError, check_if_match, not_found
+from sbam_api.core.conventions import ApiError, check_if_match, guard_privileged_grant, not_found
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.identity import repository as identity_repository
 from sbam_api.identity.keycloak_admin import user_exists
@@ -137,8 +137,11 @@ def create(
     config: InvitationConfig,
     *,
     membership: bool = False,
+    require_admin_approval: bool = False,
 ) -> Invitation:
-    row = apply_create(session, actor, body, config, membership=membership)
+    row = apply_create(
+        session, actor, body, config, membership=membership, require_admin_approval=require_admin_approval
+    )
     session.commit()
     return row
 
@@ -150,8 +153,10 @@ def apply_create(
     config: InvitationConfig,
     *,
     membership: bool = False,
+    require_admin_approval: bool = False,
 ) -> Invitation:
     """Invitation + queued email + audit, flushed, NO commit (the caller's transaction owns it)."""
+    guard_privileged_grant(map(str, body.roles), enabled=require_admin_approval)  # SF-13
     tenant = session.get(Tenant, actor.tenant_id)
     if tenant is None:
         raise not_found()

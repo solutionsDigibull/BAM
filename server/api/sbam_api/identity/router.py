@@ -110,10 +110,22 @@ def invite_user(
         from sbam_api.identity import joined  # lazy: import cycle
 
         row = joined.invite_via_runtime(
-            runtime, session, _auth(request).users, user, body, idempotency_key
+            runtime,
+            session,
+            _auth(request).users,
+            user,
+            body,
+            idempotency_key,
+            require_admin_approval=request.app.state.settings.require_admin_approval,
         )
         return tenant_user(row, response)
-    row = service.invite_user(session, _auth(request).users, user, body)
+    row = service.invite_user(
+        session,
+        _auth(request).users,
+        user,
+        body,
+        require_admin_approval=request.app.state.settings.require_admin_approval,
+    )
     return tenant_user(row, response)
 
 
@@ -155,6 +167,7 @@ def patch_user(
             invalidate=auth.state_cache.invalidate,
             revoke_sessions=retire,
             memberships=auth.workspaces.memberships,
+            require_admin_approval=request.app.state.settings.require_admin_approval,
         )
         return tenant_user(row, response)
     row = service.update_user(
@@ -175,6 +188,7 @@ def patch_user(
             else None
         ),
         memberships=auth.workspaces.memberships,
+        require_admin_approval=request.app.state.settings.require_admin_approval,
     )
     return tenant_user(row, response)
 

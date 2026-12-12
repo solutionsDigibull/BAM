@@ -18,7 +18,7 @@ from sbam_contracts.identity import UserInvite, UserPatch
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.core.auth import CurrentUser, UserAdmin
-from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.core.conventions import ApiError, guard_privileged_grant, not_found
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.workspace import Workspace
 from sbam_api.identity import repository, service
@@ -54,6 +54,8 @@ def invite_via_runtime(
     actor: CurrentUser,
     body: UserInvite,
     key: str | None,
+    *,
+    require_admin_approval: bool = False,
 ) -> User:
     """AUTHORIZE + RECORD INTENT -> PROVIDER EFFECT -> RECORD RESULT (commit-first adapted to an
     external create: Keycloak ignores an explicit user id and `users.id` IS the Keycloak sub, so the
@@ -77,6 +79,7 @@ def invite_via_runtime(
     if repository.email_in_tenant(route_session, tenant.id, body.email):
         raise user_exists()
     roles = sorted(map(str, body.roles))
+    guard_privileged_grant(roles, enabled=require_admin_approval)  # SF-13
     tenant_id, org_id = tenant.id, tenant.keycloak_org_id
     route_session.rollback()  # no connection held across the provider call
     operation = key or "op-" + uuid.uuid4().hex
@@ -151,10 +154,17 @@ def update_via_runtime(
     invalidate: Callable[[str], None] | None,
     revoke_sessions: Callable[..., int] | None,
     memberships: Callable[[str], Sequence[Workspace]] | None,
+    require_admin_approval: bool = False,
 ) -> User:
     def business(session: Session) -> tuple[uuid.UUID, str, bool]:
         row, changed = service.apply_update_user(
-            session, actor, user_id, body, if_match, revoke_sessions=revoke_sessions
+            session,
+            actor,
+            user_id,
+            body,
+            if_match,
+            revoke_sessions=revoke_sessions,
+            require_admin_approval=require_admin_approval,
         )
         return row.id, row.keycloak_sub, changed
 
