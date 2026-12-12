@@ -6,6 +6,13 @@ owners; this file is only the "independently reviewed (RED)" column, so no one r
 given. A verdict here is NOT integration: install of grants/routines and migration sequencing stay with the
 central owner + 191744.
 
+## RED candidate reviews (2026-12-13, a37f03 resumed from quota block)
+All 4 builder candidate branches off `4da0b68a` reviewed (`git diff 4da0b68a..<branch>`). None merged; I own the FF after the builder rebases onto baseline + a full gate.
+- **A3 `candidate/a3-routing-required` (a9d992d1): APPROVED.** Deployed-env validator refuses `db_routing` off|shadow (no override, fail-closed boot) — SF-13 pattern. Owner-approved mandate.
+- **SF-F4 `candidate/sf4-filetype-platform-read` (e182d375): APPROVED.** 2 operator-authorized (in-SQL) read/audit SECURITY DEFINER routines, in ADMIN_WRITE_SIGNATURES (EXECUTE operator-login-only, PUBLIC revoked, no table grant); route drops tenant `session:Db`, keeps super_admin(); malware path → one platform audit row. Fixes SF-F4.
+- **item-B `candidate/itemb-eligibility` (c06f4d01): APPROVED.** Eligibility identical both paths (verified mailbox==invited address AND ACCEPTED|unexpired-PENDING invitation|ACTIVE/COMPLETE provisioning), one UPDATE no-TOCTOU; single-use spend inside IF did_act; narrow invitation grant (lifecycle cols only); _insert refused under routing; SF-13 preserved (guard before direct-invitation write); drift intact. **FOLLOW-UP:** end-to-end onboarding under routing must be demonstrated (owner's browser journey) — candidate adds no central-admission onboarding path; strict tightening, not a regression.
+- **A6 `candidate/a6-lineage` (ea8e0c47): APPROVED.** Run-tree lineage authority: descendants resolve to the root grant (job_root_v1, fail-closed SBAUT) so revoke/archive/expiry cascade; register_child_intent needs parent LIVE authority + explicit job_spawn_policy + no-id-hijack; bind accepts only parent-authorized expected_run_id; journal ids namespaced; tree bounded (500); spawn policy owner-SELECT-only seeded catalog; _NO_WRITE covers both new tables. Deviation (a) no grant_ref APPROVED; (b) **migration 0114 CONFIRMED** (chains 0113; item-B installer-only). **TRACKED CONDITION (RED gate before any production deploy):** recovery-generation binding for job grants (RF2 — restored DB resurrects grants within ≤24h lease; lease is interim mitigation). System-start routine + Temporal reconciler = incremental follow-ups (fail-closed meanwhile).
+
 ## Reviewed — APPROVED (with the conditions as stated; conforming impls pre-authorized)
 
 | Item | Commit | Verdict | Key conditions held |
