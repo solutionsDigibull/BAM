@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from sbam_api.core.ids import uuid7
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantContext, TenantScopedRepository
+from sbam_api.ingest.models import DocumentVersion
 from sbam_api.llm.models import (
     SOURCE_PROJECT_DOCUMENTS,
     EmbeddingCacheEntry,
@@ -592,19 +593,46 @@ def delete_unused_derivatives(session: Session, cutoff: datetime, limit: int) ->
 
 
 class EmbeddingCacheRepository(TenantScopedRepository[EmbeddingCacheEntry]):
-    """The tenant's cached embedding vectors (#1016, ADR 0046). Rows are added, read and purged,
-    never changed: the first vector stored for a key is the one kept."""
+    """The project's cached embedding vectors (#1016, ADR 0046; scoped by authority, C4b).
+
+    Built with a context that names the project: every read and write is for that project only, and
+    a PRIVATE vector is read by its owner only. Rows are added, read and retired, never changed: the
+    first vector stored for a key is the one kept."""
 
     model = EmbeddingCacheEntry
     LOOKUP_BATCH = 500  # keys per IN (...) list
 
-    def vectors(self, shas: Iterable[str], model: str, dims: int) -> dict[str, bytes]:
-        """The stored vectors among `shas` for this model and size, by text sha256."""
+    def _project(self) -> uuid.UUID:
+        if self.ctx.project_id is None:
+            raise ValueError("the embedding cache is project scoped")
+        return self.ctx.project_id
+
+    def vectors(
+        self,
+        shas: Iterable[str],
+        model: str,
+        dims: int,
+        owner_user_id: uuid.UUID | None = None,
+    ) -> dict[str, bytes]:
+        """The stored vectors among `shas` for this model and size, by text sha256: the project's
+        shared ones and, for a named owner, that owner's private ones."""
+        project = self._project()
         wanted = list(dict.fromkeys(shas))
         found: dict[str, bytes] = {}
+        visible = EmbeddingCacheEntry.visibility == "PROJECT"
+        if owner_user_id is not None:
+            visible = or_(
+                visible,
+                and_(
+                    EmbeddingCacheEntry.visibility == "PRIVATE",
+                    EmbeddingCacheEntry.owner_user_id == owner_user_id,
+                ),
+            )
         for start in range(0, len(wanted), self.LOOKUP_BATCH):
             query = select(EmbeddingCacheEntry.text_sha256, EmbeddingCacheEntry.vector).where(
                 EmbeddingCacheEntry.tenant_id == self.ctx.tenant_id,
+                EmbeddingCacheEntry.project_id == project,
+                visible,
                 EmbeddingCacheEntry.text_sha256.in_(wanted[start : start + self.LOOKUP_BATCH]),
                 EmbeddingCacheEntry.model == model,
                 EmbeddingCacheEntry.dims == dims,
@@ -619,10 +647,30 @@ class EmbeddingCacheRepository(TenantScopedRepository[EmbeddingCacheEntry]):
         model: str,
         dims: int,
         document_version_id: uuid.UUID | None,
+        owner_user_id: uuid.UUID | None = None,
     ) -> None:
-        """Store (text sha256, vector) pairs; a key already stored (a concurrent writer) is kept."""
+        """Store (text sha256, vector) pairs for this project; a key already stored (a concurrent
+        writer) is kept. A vector of a document version is stored only while that version is LIVE,
+        read under a shared row lock in this transaction: the delete flips the version's state (and
+        retires its vectors) in its own transaction, so a writer either commits first and is retired
+        by the delete, or sees the deleted version and stores nothing. A late writer can never
+        publish a vector of a document that has been deleted or purged."""
         if not rows:
             return
+        project = self._project()
+        if document_version_id is not None:
+            live = self.session.execute(
+                select(DocumentVersion.id)
+                .where(
+                    DocumentVersion.tenant_id == self.ctx.tenant_id,
+                    DocumentVersion.project_id == project,
+                    DocumentVersion.id == document_version_id,
+                    DocumentVersion.state.notin_(["DELETED", "PURGED"]),
+                )
+                .with_for_update(read=True)
+            ).first()
+            if live is None:
+                return
         postgres = self.session.get_bind().dialect.name == "postgresql"
         insert = postgresql.insert if postgres else sqlite.insert
         statement = insert(EmbeddingCacheEntry).values(
@@ -630,6 +678,9 @@ class EmbeddingCacheRepository(TenantScopedRepository[EmbeddingCacheEntry]):
                 {
                     "id": uuid7(),
                     "tenant_id": self.ctx.tenant_id,
+                    "project_id": project,
+                    "visibility": "PROJECT" if owner_user_id is None else "PRIVATE",
+                    "owner_user_id": owner_user_id,
                     "text_sha256": sha,
                     "model": model,
                     "dims": dims,
@@ -641,16 +692,7 @@ class EmbeddingCacheRepository(TenantScopedRepository[EmbeddingCacheEntry]):
                 for sha, vector in dict(rows).items()
             ]
         )
-        self.session.execute(
-            statement.on_conflict_do_nothing(
-                index_elements=[
-                    EmbeddingCacheEntry.tenant_id,
-                    EmbeddingCacheEntry.text_sha256,
-                    EmbeddingCacheEntry.model,
-                    EmbeddingCacheEntry.dims,
-                ]
-            )
-        )
+        self.session.execute(statement.on_conflict_do_nothing())  # either scope's unique index
 
     def purge_versions(self, version_ids: Sequence[uuid.UUID]) -> int:
         """Delete the vectors of these document versions; how many went."""
@@ -661,6 +703,31 @@ class EmbeddingCacheRepository(TenantScopedRepository[EmbeddingCacheEntry]):
             .where(
                 EmbeddingCacheEntry.tenant_id == self.ctx.tenant_id,
                 EmbeddingCacheEntry.document_version_id.in_(list(version_ids)),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    def purge_project(self) -> int:
+        """Delete every vector of this project (a project-wide source change or its removal)."""
+        result = self.session.execute(
+            delete(EmbeddingCacheEntry)
+            .where(
+                EmbeddingCacheEntry.tenant_id == self.ctx.tenant_id,
+                EmbeddingCacheEntry.project_id == self._project(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    def purge_owner(self, owner_user_id: uuid.UUID) -> int:
+        """Delete a user's PRIVATE vectors (their erasure request or leaving)."""
+        result = self.session.execute(
+            delete(EmbeddingCacheEntry)
+            .where(
+                EmbeddingCacheEntry.tenant_id == self.ctx.tenant_id,
+                EmbeddingCacheEntry.visibility == "PRIVATE",
+                EmbeddingCacheEntry.owner_user_id == owner_user_id,
             )
             .execution_options(synchronize_session=False)
         )

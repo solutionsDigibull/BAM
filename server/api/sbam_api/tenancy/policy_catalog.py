@@ -213,7 +213,7 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     # Immutable audit: nullable tenant_id is an explicit platform branch, not a wildcard.
     _p("audit_log", _A, redacted=True),
     # Rebuildable derivatives and caches; generation/model/source scoped service only.
-    _p("embedding_cache", _DV, redacted=True),
+    _p("embedding_cache", _DV, project=_PRJ, redacted=True),
     _p("llm_derivatives", _DV, project=_PRJ, redacted=True),
     _p("llm_inflight", _DV, redacted=True),
     _p("llm_derivative_sources", _DV, project=_PRJ, redacted=True),

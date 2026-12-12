@@ -120,7 +120,9 @@ class RelevanceDeps:
     scorer: Scorer
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     method: str = "llm"  # WorkerSettings.relevance_method (#1016)
-    embedder_for: Callable[[uuid.UUID], Embedder] | None = None  # by tenant: its vector cache
+    embedder_for: Callable[[uuid.UUID, uuid.UUID], Embedder] | None = (
+        None  # by tenant, project: its vector cache
+    )
 
 
 @dataclass(frozen=True)
@@ -327,7 +329,7 @@ async def score_by_embedding(deps: RelevanceDeps, inp: StageRef) -> bool:
     chunks = [c for c in built if c.text.strip()]
     if not chunks:
         return False
-    embed = deps.embedder_for(inp.tenant_id)
+    embed = deps.embedder_for(inp.tenant_id, inp.project_id)
     [goal] = await embed([target.goal], None)  # a goal is no document's text: never purged
     vectors = await embed([c.text for c in chunks], inp.ref_id)
     answer, evidence = judge(chunks, vectors, goal)
@@ -358,8 +360,8 @@ def _deps() -> RelevanceDeps:
     sessions = mirror.sessions()
     scorer = LlmClient(settings, PromptRegistry(), SqlCallStore(sessions), LangfuseTracer(settings))
 
-    def embedder_for(tenant_id: uuid.UUID) -> Embedder:
-        cache = SqlVectorCache(sessions, tenant_id)
+    def embedder_for(tenant_id: uuid.UUID, project_id: uuid.UUID) -> Embedder:
+        cache = SqlVectorCache(sessions, tenant_id, project_id)
 
         async def embed(texts: Sequence[str], version_id: uuid.UUID | None) -> list[list[float]]:
             return await embed_cached(settings, texts, cache, document_version_id=version_id)

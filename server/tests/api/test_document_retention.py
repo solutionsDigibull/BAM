@@ -551,11 +551,12 @@ def _seed_answers(h: Harness, version_a: uuid.UUID, version_b: uuid.UUID) -> Non
         LlmDerivative,
         LlmDerivativeSource,
         LlmSourceEpoch,
+        EmbeddingCacheEntry,
     )
     from sbam_api.llm.repository import LlmDerivativeRepository
 
     bind = h.sessions.kw["bind"]
-    for table in (LlmDerivative, LlmDerivativeSource, LlmSourceEpoch):
+    for table in (LlmDerivative, LlmDerivativeSource, LlmSourceEpoch, EmbeddingCacheEntry):
         table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
     project = uuid.UUID(h.project)
     with h.sessions() as s:
