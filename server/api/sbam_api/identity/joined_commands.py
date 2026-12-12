@@ -342,7 +342,9 @@ class JoinedCustomerCommand:
                     (
                         Commit.YES
                         if acknowledged
-                        else Commit.UNKNOWN if committing or self._ownership_lost else Commit.NO
+                        else Commit.UNKNOWN
+                        if committing or self._ownership_lost
+                        else Commit.NO
                     ),
                 ),
                 cleanup_complete=cleanup_complete,

@@ -119,7 +119,9 @@ class GuardedSessionMutations:
                 and (not lease.revoked or changed.terminal_reason != result.reason)
             )
         ):
-            logging.getLogger(__name__).warning(  # operator-only: the decision the caller sees as a 503
+            logging.getLogger(
+                __name__
+            ).warning(  # operator-only: the decision the caller sees as a 503
                 "session mutation refused: decision outcome=%s reason=%s",
                 result.outcome,
                 result.reason,

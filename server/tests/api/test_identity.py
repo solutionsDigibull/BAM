@@ -95,6 +95,7 @@ def sqlite_engine() -> Engine:
             tables["sbam.tenants"],
             tables["sbam.users"],
             tables["sbam.identity_provisioning_operations"],
+            tables["sbam.invitations"],
         ],
     )
     return engine

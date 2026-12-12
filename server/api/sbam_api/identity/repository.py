@@ -22,6 +22,8 @@ from sqlalchemy.orm import Session
 from sbam_api.core.auth import ROLE_ADMIN
 from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.identity.models import RevokedSession, Tenant, User
+from sbam_api.identity.provisioning_models import ProvisioningOperation
+from sbam_api.invitations.models import Invitation
 
 
 def list_tenants(session: Session, after: uuid.UUID | None, limit: int) -> list[Tenant]:
@@ -72,6 +74,61 @@ def update_user_if(
         update(User)
         .where(User.id == row.id, User.tenant_id == row.tenant_id, when)
         .values(row_version=User.row_version + 1, **values)
+        .execution_options(synchronize_session=False)
+    )
+    return bool(session.execute(stmt).rowcount)  # type: ignore[attr-defined]
+
+
+def activation_eligible(
+    tenant_id: uuid.UUID, email: str, subject: str, now: datetime
+) -> ColumnElement[bool]:
+    """The `WHEN` of the legacy `INVITED -> ACTIVE` UPDATE (twin of `bam_auth.mirror_login_v1`): the verified
+    mailbox equals the row's invited address AND a durable onboarding record exists: an ACCEPTED invitation, an
+    unexpired PENDING one, or an ACTIVE/COMPLETE provisioning operation of this subject. One statement: the check
+    and the flip cannot be separated (no TOCTOU)."""
+    invited = (
+        select(Invitation.id)
+        .where(
+            Invitation.tenant_id == tenant_id,
+            func.lower(Invitation.email) == func.lower(User.email),
+            Invitation.deleted_at.is_(None),
+            or_(
+                Invitation.state == "ACCEPTED",
+                and_(Invitation.state == "PENDING", Invitation.expires_at > now),
+            ),
+        )
+        .exists()
+    )
+    provisioned = (
+        select(ProvisioningOperation.id)
+        .where(
+            ProvisioningOperation.tenant_id == tenant_id,
+            ProvisioningOperation.source_kind == "INVITATION",
+            ProvisioningOperation.idp_subject == subject,
+            ProvisioningOperation.checkpoint.in_(("ACTIVE", "COMPLETE")),
+            ProvisioningOperation.deleted_at.is_(None),
+        )
+        .exists()
+    )
+    return and_(
+        User.status == "INVITED", func.lower(User.email) == email.lower(), or_(invited, provisioned)
+    )
+
+
+def consume_direct_invitation(
+    session: Session, tenant_id: uuid.UUID, email: str, now: datetime
+) -> bool:
+    """Single use: the activation that used a PENDING invitation spends it (PENDING -> ACCEPTED) in the SAME
+    transaction. A provisioning-backed activation has no PENDING row to spend (0 rows, fine)."""
+    stmt = (
+        update(Invitation)
+        .where(
+            Invitation.tenant_id == tenant_id,
+            func.lower(Invitation.email) == email.lower(),
+            Invitation.state == "PENDING",
+            Invitation.deleted_at.is_(None),
+        )
+        .values(state="ACCEPTED", accepted_at=now, row_version=Invitation.row_version + 1)
         .execution_options(synchronize_session=False)
     )
     return bool(session.execute(stmt).rowcount)  # type: ignore[attr-defined]

@@ -74,6 +74,9 @@ BEGIN
                       AND o.checkpoint IN ('ACTIVE','COMPLETE') AND o.deleted_at IS NULL));
   did_act := FOUND;
   IF did_act THEN
+   -- single use: the activation spends a PENDING invitation of this address in the SAME statement batch/transaction
+   UPDATE sbam.invitations i SET state='ACCEPTED', accepted_at=nowts, updated_at=nowts, row_version=i.row_version+1
+    WHERE i.tenant_id=t AND lower(i.email)=lower(p_email) AND i.state='PENDING' AND i.deleted_at IS NULL;
    INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,correlation_id,at)
     VALUES(gen_random_uuid(),t,p_subject,'USER_ACTIVATED','user',u.id::text,
      jsonb_build_object('via','first_login','email_verified',true),'mirror-login',nowts);
@@ -111,7 +114,8 @@ def mirror_ddl() -> tuple[str, ...]:
         f"ON sbam.users TO {OWNER}",
         f"GRANT UPDATE (email, display_name, status, last_session_id, last_login_at, updated_at, row_version) "
         f"ON sbam.users TO {OWNER}",
-        f"GRANT SELECT (tenant_id, email, state, expires_at, deleted_at) ON sbam.invitations TO {OWNER}",
+        f"GRANT SELECT (tenant_id, email, state, expires_at, deleted_at, row_version) ON sbam.invitations TO {OWNER}",
+        f"GRANT UPDATE (state, accepted_at, updated_at, row_version) ON sbam.invitations TO {OWNER}",
         f"GRANT SELECT (tenant_id, source_kind, idp_subject, checkpoint, deleted_at) "
         f"ON sbam.identity_provisioning_operations TO {OWNER}",
         MIRROR_SQL,

@@ -63,6 +63,7 @@ def sqlite_engine() -> Engine:
             t["sbam.tenants"],
             t["sbam.users"],
             t["sbam.identity_provisioning_operations"],
+            t["sbam.invitations"],
             t["sbam.projects"],
             AuditLog.__table__,  # type: ignore[list-item]
             NotificationOutbox.__table__,  # type: ignore[list-item]

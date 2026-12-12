@@ -192,6 +192,7 @@ def invite_user(
             )
         )
         _audit(session, actor, "USER_INVITED", row, None, {"email": body.email, "roles": roles})
+        _record_direct_invitation(session, actor, tenant_id, body.email, roles)
         session.commit()
     except Exception as exc:
         session.rollback()
@@ -200,6 +201,38 @@ def invite_user(
             raise user_exists() from None
         raise
     return row
+
+
+DIRECT_INVITE_TTL = timedelta(days=7)
+DIRECT_TOKEN_PREFIX = (
+    "kc-direct:"  # never 64 hex: no presented token hash can ever equal it (not redeemable)
+)
+
+
+def _record_direct_invitation(
+    session: Session, actor: CurrentUser, tenant_id: uuid.UUID, email: str, roles: list[str]
+) -> None:
+    """The durable onboarding record of a direct admin invite (Keycloak runs the account-setup actions, so
+    there is no SBAM accept link). It is an ordinary PENDING invitation with an EXPLICIT non-redeemable
+    marker instead of a token hash, an expiry, and the invitee's address; first sign-in with that verified
+    mailbox spends it (`repository.consume_direct_invitation`). Written in the same transaction as the user."""
+    from sbam_api.invitations.models import Invitation
+
+    session.add(
+        Invitation(
+            tenant_id=tenant_id,
+            email=email.lower(),
+            roles=roles,
+            membership=False,
+            state="PENDING",
+            token_hash=DIRECT_TOKEN_PREFIX + uuid.uuid4().hex,
+            expires_at=datetime.now(UTC) + DIRECT_INVITE_TTL,
+            resend_count=0,
+            created_by=actor.keycloak_sub,
+            row_version=1,
+        )
+    )
+    session.flush()
 
 
 def add_invited_user(
@@ -576,7 +609,13 @@ class SqlUserDirectory:
         return frozenset(result.portal_roles)
 
     def _insert(self, session: Session, user: CurrentUser) -> bool:
-        """Create the row if the subject is new; True when this request created it."""
+        """Create the row if the subject is new; True when this request created it.
+
+        Self-registration from a token alone is a development/test-harness compatibility path ONLY: under
+        routing it is refused outright (fail-closed), whatever `via_context` says (RED item B, R4)."""
+        if self._routed():
+            self._deny(user, "membership missing")
+            raise unauthenticated()
         created = repository.insert_user_if_new(
             session,
             {
@@ -603,8 +642,9 @@ class SqlUserDirectory:
 
         Legacy (non-routed) twin of `bam_auth.mirror_login_v1` (RED item B): the email mirrors only
         from a VERIFIED mailbox, and `INVITED -> ACTIVE` needs a verified mailbox equal to the row's
-        invited address, in one conditional UPDATE (the routine's invitation/provisioning leg is an
-        open RED question for direct admin invites). Returns the row's status AFTER this request:
+        invited address AND a durable onboarding record (an unexpired PENDING or ACCEPTED invitation,
+        or an ACTIVE/COMPLETE provisioning operation), in one conditional UPDATE; a PENDING invitation
+        is spent (ACCEPTED) in the same transaction. Returns the row's status AFTER this request:
         only an ACTIVE row is granted roles."""
         old_email = row.email
         verified = user.email_verified is True
@@ -638,13 +678,14 @@ class SqlUserDirectory:
                 session,
                 row,
                 {"status": UserStatus.ACTIVE.value},
-                # verified mailbox == the invited address, in the same conditional UPDATE. The
-                # routine's invitation/provisioning leg is NOT applied here: `/admin/users/invite`
-                # rows carry no invitation or provisioning record (open question to RED).
-                and_(
-                    User.status == UserStatus.INVITED, func.lower(User.email) == user.email.lower()
+                repository.activation_eligible(
+                    row.tenant_id, user.email, user.keycloak_sub, datetime.now(UTC)
                 ),
             )
+            if activated:  # single use: spend the invitation in the SAME transaction
+                repository.consume_direct_invitation(
+                    session, row.tenant_id, user.email, datetime.now(UTC)
+                )
         session.commit()
         if logged_in:
             self._login(user, first=False)

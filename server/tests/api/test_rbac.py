@@ -559,3 +559,39 @@ def test_e2_6_list_filters_by_role_and_active(h: Harness) -> None:
     problem(_list(h, active="maybe"), 400, "VALIDATION_ERROR")
     # Tenant B never sees tenant A's users, filters or not.
     assert str(FDE_A1) not in {u["id"] for u in _list(h, h.admin_b()).json()["items"]}
+
+
+def test_itemb_direct_invite_writes_a_durable_pending_record_and_expiry_blocks_activation(
+    h: Harness,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sbam_api.invitations.models import Invitation
+
+    res = h.call(
+        "POST",
+        "/admin/users/invite",
+        h.admin_a(),
+        json={"email": "dur@acme.com", "roles": ["sbam-fde"]},
+    )
+    new_id = uuid.UUID(res.json()["id"])
+    with h.sessions() as s:
+        [inv] = s.query(Invitation).filter(Invitation.email == "dur@acme.com").all()
+        assert inv.state == "PENDING" and inv.membership is False
+        assert (
+            inv.token_hash.startswith("kc-direct:") and len(inv.token_hash) != 64
+        )  # never redeemable as a token
+        inv.expires_at = datetime.now(UTC) - timedelta(seconds=1)  # expired
+        s.commit()
+    token = h.realm.token(new_id, email="dur@acme.com", email_verified=True, **FDE)
+    h.call("GET", "/me", token)
+    assert (
+        h.user(new_id)["status"] == "INVITED"
+    )  # expiry: re-invite required, no backfill, no grace
+    with h.sessions() as s:
+        inv = s.query(Invitation).filter(Invitation.email == "dur@acme.com").one()
+        inv.state = "REVOKED"
+        inv.expires_at = datetime.now(UTC) + timedelta(days=1)
+        s.commit()
+    h.call("GET", "/me", token)
+    assert h.user(new_id)["status"] == "INVITED"  # revoked: never eligible

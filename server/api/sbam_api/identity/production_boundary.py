@@ -48,6 +48,8 @@ def _refuse(check: str) -> CustomerAdapterUnavailableError:
     """The public message stays fixed; WHICH check failed goes to the operator log (no secrets)."""
     _log.warning("execution boundary refused: %s", check)
     return CustomerAdapterUnavailableError(_REFUSED)
+
+
 _NO_WRITE = (
     "customer_session_leases",
     "customer_session_operations",
@@ -103,7 +105,9 @@ class DatabaseExecutionBoundary:
             or routines_ok is not True
             or found != len(_NO_WRITE)
         ):
-            raise _refuse("principal privileged/owns/direct DML/column UPDATE or routine EXECUTE missing or authority table count wrong")
+            raise _refuse(
+                "principal privileged/owns/direct DML/column UPDATE or routine EXECUTE missing or authority table count wrong"
+            )
         try:  # R-F1-004: the legacy shared role must NOT be able to write the authority tables directly
             from sbam_api.db.boundary_probe import legacy_runtime_can_write
 
@@ -122,10 +126,15 @@ class DatabaseExecutionBoundary:
         except Exception:
             raise _refuse("routine registry probe failed") from None
         if drift.changed or drift.unexpected:
-            raise _refuse("authority routine drift: changed=%s unexpected=%s" % (drift.changed, drift.unexpected))
+            raise _refuse(
+                "authority routine drift: changed=%s unexpected=%s"
+                % (drift.changed, drift.unexpected)
+            )
         required = {"bam_auth.apply_lease_mutation_v1", "bam_auth.admission_capture_v1"}
         if required & set(drift.missing):
-            raise _refuse("required authority routine missing: %s" % sorted(required & set(drift.missing)))
+            raise _refuse(
+                "required authority routine missing: %s" % sorted(required & set(drift.missing))
+            )
         try:  # R-F1-003: the running lease routine BODY also matches the reviewed source (in addition to the
             # registry drift above; keeps both drift checks from the two merged lines)
             from sbam_api.db.auth_lease_sql import lease_body_matches

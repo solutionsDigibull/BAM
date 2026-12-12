@@ -27,10 +27,17 @@ from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.keycloak_admin import MAIL_FAILED_TITLE, user_exists
 from sbam_api.identity.models import Tenant, User
 
-INVITE_OUTCOMES = ("USER_INVITED", "USER_INVITE_SKIPPED", "USER_INVITE_FAILED", "USER_INVITE_RECONCILED")
+INVITE_OUTCOMES = (
+    "USER_INVITED",
+    "USER_INVITE_SKIPPED",
+    "USER_INVITE_FAILED",
+    "USER_INVITE_RECONCILED",
+)
 
 
-def _invite_audit(session: Session, actor: CurrentUser, action: str, operation_id: str, after: dict[str, object]) -> None:
+def _invite_audit(
+    session: Session, actor: CurrentUser, action: str, operation_id: str, after: dict[str, object]
+) -> None:
     from sbam_api.audit.repository import record
     from sbam_api.core.logging import correlation_id_var
 
@@ -88,7 +95,13 @@ def invite_via_runtime(
     def request(session: Session) -> None:
         if repository.email_in_tenant(session, tenant_id, body.email):
             raise user_exists()
-        _invite_audit(session, actor, "USER_INVITE_REQUESTED", operation_id, {"email": body.email, "roles": roles})
+        _invite_audit(
+            session,
+            actor,
+            "USER_INVITE_REQUESTED",
+            operation_id,
+            {"email": body.email, "roles": roles},
+        )
 
     run_joined(
         runtime, actor, request,
@@ -99,7 +112,9 @@ def invite_via_runtime(
         """Best-effort outcome for a definite failure: the intent is closed so the sweep leaves it alone."""
 
         def business(session: Session) -> None:
-            _invite_audit(session, actor, action, operation_id, {"email": body.email, "reason": reason})
+            _invite_audit(
+                session, actor, action, operation_id, {"email": body.email, "reason": reason}
+            )
 
         try:
             run_joined(
@@ -116,9 +131,13 @@ def invite_via_runtime(
         else:
             kc_id = users.invite(tenant_id, org_id, body.email, roles)
     except ApiError as exc:
-        if exc.code == ErrorCode.USER_EXISTS:  # `_skipped_invite` audits USER_INVITE_SKIPPED with the operation id
+        if (
+            exc.code == ErrorCode.USER_EXISTS
+        ):  # `_skipped_invite` audits USER_INVITE_SKIPPED with the operation id
             return service._skipped_invite(route_session, actor, body, roles, operation_id)
-        if getattr(exc, "title", None) == MAIL_FAILED_TITLE:  # the provider deleted its own half-made account
+        if (
+            getattr(exc, "title", None) == MAIL_FAILED_TITLE
+        ):  # the provider deleted its own half-made account
             close("USER_INVITE_FAILED", "invite email not sent")
         raise
 

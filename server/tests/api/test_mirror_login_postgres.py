@@ -328,3 +328,44 @@ def test_mirror07_the_provisioning_leg_is_its_own_activation_authority(world: Wo
         assert _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0, (
             label
         )
+
+
+def _inv_state(w: World, email: str) -> str:
+    return str(
+        scalar(
+            w,
+            "SELECT state FROM sbam.invitations WHERE tenant_id=%s AND lower(email)=lower(%s)",
+            (TENANT_A, email),
+        )
+    )
+
+
+def test_mirror08_activation_spends_the_pending_invitation_once_and_is_not_redeemable_again(
+    world: World,
+) -> None:
+    email = f"m08-{uuid.uuid4().hex[:6]}@example.test"
+    sub = _seed_invited(world, email)
+    assert _inv_state(world, email) == "PENDING"
+    assert _mirror(world, sub, email, verified=True).activated is True
+    assert _inv_state(world, email) == "ACCEPTED"  # single use: spent in the same transaction
+    # the owner may update the invitation's lifecycle columns only
+    for column, expected in (
+        ("state", True),
+        ("accepted_at", True),
+        ("email", False),
+        ("token_hash", False),
+        ("roles", False),
+        ("expires_at", False),
+    ):
+        assert (
+            scalar(
+                world,
+                "SELECT has_column_privilege('bam_auth_owner','sbam.invitations',%s,'UPDATE')",
+                (column,),
+            )
+            is expected
+        ), column
+    # a direct-invite marker token is not 64 hex: no presented token hash can ever redeem it
+    from sbam_api.identity.service import DIRECT_TOKEN_PREFIX
+
+    assert not __import__("re").fullmatch(r"[0-9a-f]{64}", DIRECT_TOKEN_PREFIX + uuid.uuid4().hex)

@@ -135,7 +135,9 @@ class CentralSessionGate:
             background=request.headers.get(BACKGROUND_HEADER) == "1",
         )
         limits = strictest(limits_for(user.roles))
-        with self.operator_sessions()() as session:  # platform channel; operators are not tenant-routed
+        with (
+            self.operator_sessions()() as session
+        ):  # platform channel; operators are not tenant-routed
             result = authority.operator_admit(
                 session,
                 issuer=self.issuer,
@@ -163,7 +165,9 @@ class CentralSessionGate:
                     session.commit()
             elif self.account_sessions is not None:
                 with self.account_sessions()() as session:
-                    authority.account_revoke_session(session, issuer=self.issuer, sid=user.session_id)
+                    authority.account_revoke_session(
+                        session, issuer=self.issuer, sid=user.session_id
+                    )
                     session.commit()
             return
         with auth_scoped(self.sessions()) as session:
@@ -173,7 +177,9 @@ class CentralSessionGate:
     def revoke_all(self, user: CurrentUser) -> int:
         if not user.session_id:
             return 0
-        if user.tenant_id is None:  # an account that never selected a workspace: the account authority
+        if (
+            user.tenant_id is None
+        ):  # an account that never selected a workspace: the account authority
             if ROLE_SUPER_ADMIN in user.roles or self.account_sessions is None:
                 return 0
             with self.account_sessions()() as session:

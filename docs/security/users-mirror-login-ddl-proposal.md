@@ -129,3 +129,11 @@ Q3. Provisioning leg: `identity_provisioning_operations` `checkpoint IN ('ACTIVE
     the existing Python guard; confirm.
 Q4. Audit action name `USER_ACTIVATED` is new (today activation emits no audit; only `LOGIN`). Any required name?
 Q5. Migration number: request the next from the central owner (head 0113) once approved.
+
+## Addendum 2026-12-13 (owner A1/A2/A4 decisions; candidate `candidate/itemb-eligibility`, NOT landed)
+* Eligibility on BOTH paths: verified mailbox == invited address AND (ACCEPTED invitation | unexpired PENDING invitation | ACTIVE/COMPLETE provisioning op), one conditional UPDATE.
+* Legacy `invite_user` now writes a durable PENDING invitation in the same transaction as the INVITED user (explicit Keycloak-direct mechanism: `token_hash='kc-direct:<uuid>'`,
+  never 64-hex so no presented hash can redeem it; 7-day expiry; membership=false). Routed invites already create the provisioning operation.
+* Single use: activation spends a PENDING invitation (-> ACCEPTED) in the same transaction (legacy Python path and inside `mirror_login_v1`). NEW GRANT (RED): owner UPDATE on invitations(state, accepted_at, updated_at, row_version) only.
+* `_insert` refuses under routing explicitly. SF-13 (`guard_privileged_grant`) untouched.
+* No backfill (A2): re-invite. Read-only diagnostic: `scripts/ops/orphan_invited_users.sql` (never run by this repo).

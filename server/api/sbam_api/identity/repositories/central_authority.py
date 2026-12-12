@@ -134,8 +134,15 @@ def filetype_import(
                 "CAST(:before AS jsonb),CAST(:warn AS jsonb))"
             ),
             {
-                "i": issuer, "s": subject, "sid": sid, "k": key, "sha": sha256, "lbl": label,
-                "rows": json.dumps(rows), "before": json.dumps(before), "warn": json.dumps(warnings),
+                "i": issuer,
+                "s": subject,
+                "sid": sid,
+                "k": key,
+                "sha": sha256,
+                "lbl": label,
+                "rows": json.dumps(rows),
+                "before": json.dumps(before),
+                "warn": json.dumps(warnings),
             },
         ).scalar_one()
     )
