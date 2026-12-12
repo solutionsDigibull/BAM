@@ -164,6 +164,17 @@ Notable repo-level changes that are not tied to a release. Newest first.
   old code and passes on the fix. Also removed `sow/approve.py`'s `_tenant`, a dead function with no
   caller anywhere in the repo. Found via the same `sow/` module survey as the `SowRegenerate` entry
   above.
+- Removed `certify/reuse_step.py`'s `BUNDLE_KEY_MISSING`, a reason-code constant never assigned
+  anywhere (its siblings `NO_SOURCE`/`NOT_CERTIFYING`/`MANIFEST_INVALID` are all live; this one
+  wasn't, with no comment marking it as planned-but-unwired). Fixed `build/ui_compile.py`'s output
+  path guard: `(root / name).resolve()` already follows any symlink to its real target, so the
+  `or path.is_symlink()` check right after it was always `False` and never caught anything;
+  `root not in path.parents` is what actually keeps a file from escaping the job's own output
+  (unchanged, still covered by `test_ui_build_t05_an_output_that_is_unsafe_or_incomplete_is_refused`).
+  Found via a `build/`+`certify/` module survey (mandate 6: a Haiku subagent's read, personally
+  re-verified before acting — e.g. its flagged `review_code_stage_activity` in `wiring.py` was left
+  alone: its own docstring says "Not called by `SubSkillBuild` yet", a documented half-built
+  foundation, not dead code). No behavior change; 63 relevant tests pass.
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
