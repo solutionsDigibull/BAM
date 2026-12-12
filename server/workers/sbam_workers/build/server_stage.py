@@ -61,6 +61,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.build.audit_failure import record_build_failure
 from sbam_workers.build.codegen.package import agent_mode
 from sbam_workers.build.repo_attach import BUNDLE_MISSING, read_tar, read_tree
 from sbam_workers.build.workflow_server import (
@@ -237,29 +238,9 @@ class SqlServerStore:
             return row.id
 
     def failed(self, inp: WorkflowRef, error: WorkflowServerError) -> uuid.UUID:
-        digest = hashlib.sha256(f"{error.code}:{error}".encode()).hexdigest()[:16]
-        with self.sessions() as session:
-            row = audit.find_by_key(
-                session,
-                inp.tenant_id,
-                ENTITY,
-                str(inp.workflow_id),
-                f"workflow_server_failed:{digest}",
-            )
-            if row is None:
-                row = audit.record(
-                    session,
-                    tenant_id=inp.tenant_id,
-                    actor_id=SYSTEM_ACTOR_ID,
-                    action=FAILED_ACTION,
-                    entity_type=ENTITY,
-                    entity_id=str(inp.workflow_id),
-                    correlation_id=inp.correlation_id,
-                    after={"code": error.code, "message": str(error)[:300]},
-                    idempotency_key=f"workflow_server_failed:{digest}",
-                )
-                session.commit()
-            return row.id
+        return record_build_failure(
+            self.sessions, entity=ENTITY, failed_action=FAILED_ACTION, inp=inp, error=error
+        )
 
 
 def build_for(store: ServerStore, inp: WorkflowRef) -> IdResult:

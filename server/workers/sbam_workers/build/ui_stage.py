@@ -55,6 +55,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.build.audit_failure import record_build_failure
 from sbam_workers.build.gates.ui_gate import check_ui_bundle_files
 from sbam_workers.build.ui_bundle import (
     SubCopy,
@@ -316,24 +317,9 @@ class SqlUiStore:
             return row.id
 
     def failed(self, inp: WorkflowRef, error: UiBundleError) -> uuid.UUID:
-        digest = hashlib.sha256(f"{error.code}:{error}".encode()).hexdigest()[:16]
-        key = f"workflow_ui_failed:{digest}"
-        with self.sessions() as session:
-            row = audit.find_by_key(session, inp.tenant_id, ENTITY, str(inp.workflow_id), key)
-            if row is None:
-                row = audit.record(
-                    session,
-                    tenant_id=inp.tenant_id,
-                    actor_id=SYSTEM_ACTOR_ID,
-                    action=FAILED_ACTION,
-                    entity_type=ENTITY,
-                    entity_id=str(inp.workflow_id),
-                    correlation_id=inp.correlation_id,
-                    after={"code": error.code, "message": str(error)[:300]},
-                    idempotency_key=key,
-                )
-                session.commit()
-            return row.id
+        return record_build_failure(
+            self.sessions, entity=ENTITY, failed_action=FAILED_ACTION, inp=inp, error=error
+        )
 
     def newest_record(self, inp: WorkflowRef, digest: str) -> WorkflowUiRecord | None:
         """The newest stored row of this bundle digest (it has the compiled files once built)."""
