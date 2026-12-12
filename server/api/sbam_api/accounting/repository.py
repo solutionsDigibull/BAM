@@ -13,7 +13,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from sbam_api.accounting.models import DispatchPriceRecord, FinancialAccount, UsagePriceVersion
-from sbam_api.metering.identity import Attribution, _uuid
+from sbam_api.metering.identity import Attribution, _uuid, attribution_scope
 from sbam_api.metering.pricing import DispatchPriceBinding, PriceRule, PriceVersion, _decimal
 
 
@@ -53,19 +53,6 @@ def _price(payload: dict[str, Any]) -> PriceVersion:
         return price
     except (KeyError, ValueError, TypeError, ArithmeticError) as exc:
         raise CatalogError("stored price document is malformed") from exc
-
-
-def _scope(attribution: Attribution) -> list[str | None]:
-    return [
-        str(value) if value is not None else None
-        for value in (
-            attribution.tenant_id,
-            attribution.project_id,
-            attribution.user_id,
-            attribution.run_id,
-            attribution.attempt_id,
-        )
-    ]
 
 
 class PriceCatalog:
@@ -196,7 +183,7 @@ class PriceCatalog:
                 "model": binding.model,
                 "price_fingerprint": binding.price_fingerprint,
                 "pricing_at": binding.pricing_at,
-                "attribution": _scope(attribution),
+                "attribution": attribution_scope(attribution),
             },
         )
         row = self.session.scalar(
@@ -206,7 +193,7 @@ class PriceCatalog:
         )
         if (
             row is None
-            or row.attribution != _scope(attribution)
+            or row.attribution != attribution_scope(attribution)
             or (row.price_version_id, row.financial_account_id, row.model, row.price_fingerprint)
             != (
                 binding.price_version_id,
