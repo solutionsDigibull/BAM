@@ -51,7 +51,13 @@ A per-tenant PRIVATE relay is **acceptable** (answering proposal Q3) under, and 
   their owner's live session, unchanged. State this as the invariant in the command and assert it in tests.
 - **Recipients decided at delivery time.** Recipients = CURRENT active `project_members` of
   `payload.project_id` (not frozen at intent time). A user who left the project between intent and dispatch
-  receives nothing; a user who joined is eligible. Membership is read FOR SHARE in the dispatch transaction.
+  receives nothing; a user who joined is eligible. Membership is read in the dispatch transaction's snapshot.
+  **Not FOR SHARE (corrected 2026-12-12):** a `FOR SHARE` row lock requires UPDATE privilege on the table in
+  PostgreSQL, and PRIVATE must stay SELECT-only on `project_members` (granting UPDATE there to obtain a lock
+  would let the relay alter membership — a strictly worse privilege). The snapshot read is the correct trade.
+  The only consequence is that a member removed between the snapshot and commit receives one stale,
+  ids-only notification; that is a dangling pointer, not data access — the holder-bound read (C4c) refuses the
+  removed member at click-time. PRIVATE keeps SELECT-only on `project_members`.
 - **Exactly-once, idempotent.** One notification per `(intent_id, recipient_user_id)` via `insert_if_new`.
   The intent is marked `dispatched_at` in the SAME transaction as the recipient inserts, so a relay crash
   re-runs the whole set and re-delivers exactly once (no double rows, no lost recipient).
@@ -66,6 +72,28 @@ A per-tenant PRIVATE relay is **acceptable** (answering proposal Q3) under, and 
   relay instances never contend on or double-dispatch the same intent. Correctness does not depend on this —
   `insert_if_new` per `(intent_id, recipient)` plus marking `dispatched_at` in the same transaction is the
   backstop — but it avoids wasted work and duplicate attempts.
+
+## Delivery-boundary re-check (added 2026-12-12; closes SF-12)
+The relay writes notification rows under the transaction snapshot and holds NO lock on `project_members`
+(and no lock across any external call — there is no external RPC in the path; `notifications` is an in-app
+store). Because membership can change between the snapshot and commit, and because a member can leave the
+project at any later time, authorization must be re-applied at the **read/delivery boundary**, not frozen at
+write time. The stale row is therefore *written but never delivered to a non-recipient*:
+- `NotificationRepository._mine` (and `get_for_user`, `list`, `unread_count`) must, for a notification that
+  carries a `project_id`, return it only if the reader is CURRENTLY in `recipients(project_id, type)` — i.e.
+  an active project member holding the role the notification was sent to, or (for `ADMIN_TYPES`) an active
+  tenant `sbam-admin`. A notification with no `project_id` is unaffected.
+- This is the holder-bound-read principle (C4c) applied to the in-app notification store, so it is AMBER
+  under C4c, not a new authority contract. No lock is held anywhere to achieve it.
+- Rationale: a `FOR SHARE` lock on `project_members` across the relay write would need UPDATE privilege PRIVATE
+  must not hold, and would still not cover a member who leaves *after* commit. Re-checking at read is both
+  lock-free and complete.
+
+**Concurrency acceptance (new, `rel07`):** a relay run selects recipients under its snapshot; concurrently a
+member is removed from the project (committed before the relay commits, and again a separate case after it).
+Assert: (a) the relay transaction took no row lock on `project_members` (it uses the snapshot, not
+`FOR UPDATE`/`FOR SHARE`); (b) the removed member's `list`/`get_for_user` returns the project notification
+NOT at all; (c) a still-current member does receive it; (d) exactly-once and the dispatched mark are unchanged.
 
 ## Build order (answering proposal Q1/Q2)
 - Q1: **reuse `notification_outbox`** — accepted. No dedicated intent table.
