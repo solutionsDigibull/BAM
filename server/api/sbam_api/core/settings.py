@@ -222,6 +222,18 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _admin_approval_not_disabled_when_deployed(self) -> "Settings":
+        """SF-13: a deployed environment may not silently disable mandatory admin approval. `off` is a
+        development-only compatibility exception; deployed environments use `auto` (enforced) or `on`,
+        so a config override cannot turn the control off in production."""
+        if self.require_admin_approval == "off" and deployed_env(self.sbam_env):
+            raise SettingsError(
+                "REQUIRE_ADMIN_APPROVAL=off is not allowed in a deployed environment "
+                "(admin creation must stay behind the approval flow); use `auto` or `on`."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _database_tls_when_deployed(self) -> "Settings":
         """Credentials and tenant rows must not cross the network in clear (audit R3)."""
         from sbam_api.db.transport_security import tls_problem, tls_required

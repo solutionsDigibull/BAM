@@ -184,6 +184,29 @@ def test_a14_t03_the_two_secrets_are_independent_when_deployed(env: pytest.Monke
     assert settings.upload_token_secret() != settings.tusd_hook_secret.get_secret_value()  # type: ignore[union-attr]
 
 
+# SF-13: a deployed environment cannot silently disable mandatory admin approval via config override.
+def test_sf13_deployed_refuses_require_admin_approval_off(env: pytest.MonkeyPatch) -> None:
+    _deployed(env, upload_token_key="token-" + "b" * 40, require_admin_approval="off")
+    with pytest.raises(SettingsError, match="REQUIRE_ADMIN_APPROVAL=off is not allowed"):
+        load_settings()
+
+
+def test_sf13_deployed_auto_enforces_and_dev_off_is_the_only_exception(
+    env: pytest.MonkeyPatch,
+) -> None:
+    from sbam_api.core.settings import admin_approval_required
+
+    _deployed(env, upload_token_key="token-" + "b" * 40)  # default `auto`
+    deployed = load_settings()
+    assert deployed.require_admin_approval == "auto"
+    assert admin_approval_required(deployed) is True  # deployed => enforced, not optional
+    # `off` is a development-only compatibility exception
+    env.setenv("SBAM_ENV", "development")
+    env.setenv("REQUIRE_ADMIN_APPROVAL", "off")
+    dev = load_settings()
+    assert admin_approval_required(dev) is False
+
+
 def test_a14_t04_dev_falls_back_to_the_hook_secret_and_prefers_its_own_key(
     env: pytest.MonkeyPatch,
 ) -> None:
