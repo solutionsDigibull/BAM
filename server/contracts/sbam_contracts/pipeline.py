@@ -258,6 +258,23 @@ class TransitionRequest(_Dto):
     run_id: UUID | None = None
 
 
+class RegisterChildRequest(_Dto):
+    """Persist the authorized intent to start a child workflow under the caller's run tree (`register_job_child`)."""
+
+    tenant_id: UUID
+    parent_run_id: UUID  # the calling (parent) workflow's server-minted run id; its workflow id comes from Temporal
+    child_workflow_id: str  # deterministic id of the child workflow
+    child_run_id: UUID  # the run id the parent mints for the child (its RunInput.run_id)
+    scope: str  # the child's operation scope; the database policy decides whether the parent may spawn it
+
+
+class BindChildRequest(_Dto):
+    """The child's first activity binds its run id to the intent its parent registered (`bind_job_child`)."""
+
+    tenant_id: UUID
+    run_id: UUID  # the child's own RunInput.run_id; its workflow id comes from Temporal
+
+
 class TransitionOutcome(_Dto):
     applied: bool  # False: no table registered for the machine yet, or a replayed key
     to_state: str | None = None

@@ -13,10 +13,13 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
+    Index,
     Integer,
     String,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -68,6 +71,7 @@ class JobRunGrant(ProjectOwned, Base):
     __table_args__ = (
         scope_key(),
         UniqueConstraint("tenant_id", "temporal_workflow_id", "temporal_run_id"),
+        UniqueConstraint("tenant_id", "id", name="uq_job_run_grants_tenant_id_id"),  # composite FK target (lineage)
         CheckConstraint(
             "authority_class IN ('TENANT_DURABLE','USER_ATTRIBUTED','SESSION_BOUND')",
             name="authority_class_valid",
@@ -166,6 +170,28 @@ class JobRunLineage(TenantOwned, Base):
         ),
         CheckConstraint("(parent_workflow_id IS NULL) = (parent_run_id IS NULL)", name="parent_pair"),
         CheckConstraint("operation_scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape"),
+        ForeignKeyConstraint(
+            ["tenant_id", "grant_id"],
+            [f"{SCHEMA}.job_run_grants.tenant_id", f"{SCHEMA}.job_run_grants.id"],
+            name="fk_job_run_lineage_tenant_grant",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_job_run_lineage_grant_id", "tenant_id", "grant_id"),
+        Index(
+            "uq_job_run_lineage_run",
+            "tenant_id",
+            "workflow_id",
+            "run_id",
+            unique=True,
+            postgresql_where=text("run_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_job_run_lineage_intent",
+            "tenant_id",
+            "workflow_id",
+            unique=True,
+            postgresql_where=text("state = 'INTENT'"),
+        ),
     )
 
     grant_id: Mapped[uuid.UUID] = mapped_column(Uuid)

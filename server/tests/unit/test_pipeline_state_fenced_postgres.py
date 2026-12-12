@@ -115,3 +115,39 @@ def test_ps04_parallel_identical_activities_apply_once(rig: Any, _info: Any) -> 
     assert outs.count(True) == 1, outs
     with w.root() as c:
         assert c.execute("SELECT count(*) FROM sbam.audit_log WHERE correlation_id='c-k-ps04' OR idempotency_key='k-ps04'").fetchone()[0] >= 1
+
+
+def test_ps05_child_registration_bind_and_the_child_acting_under_the_parents_grant(rig: Any, _info: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sbam_contracts.pipeline import BindChildRequest, RegisterChildRequest
+
+    w, checkout, project = rig
+    monkeypatch.setattr(pipeline_state, "RoutedSessions", type(checkout))  # the rig's pool stands in for RoutedSessions
+    monkeypatch.setattr(pipeline_state, "sessions", lambda: checkout)
+    model = pipeline_state.entity_model(MachineName.PROJECT_PIPELINE)
+    parent_wf, run = _tree_for(w, project, "ps05")
+    run_uuid = uuid.uuid5(uuid.NAMESPACE_OID, run)
+    child_wf = "build-ps05-1"
+    reg = RegisterChildRequest(tenant_id=A, parent_run_id=run_uuid, child_workflow_id=child_wf, child_run_id=run_uuid, scope="sub_skill_build")
+    # the child acts as nothing before it is registered and bound
+    _info["wf"] = child_wf
+    with pytest.raises(ApplicationError, match="no longer authorized"):
+        _fenced(checkout, _req(project, run, "k-ps05-pre"), model)
+    # a NON-member (a different workflow id) cannot register a child under this tree
+    _info["wf"] = "impostor-wf"
+    with pytest.raises(ApplicationError, match="not authorized"):
+        pipeline_state.register_job_child(reg)
+    # the parent registers; bind before registration is refused, after it binds once
+    _info["wf"] = parent_wf
+    pipeline_state.register_job_child(reg)
+    pipeline_state.register_job_child(reg)  # idempotent (journal replay)
+    _info["wf"] = child_wf
+    with pytest.raises(ApplicationError, match="not authorized"):
+        pipeline_state.bind_job_child(BindChildRequest(tenant_id=A, run_id=uuid.uuid4()))  # not the authorized run id
+    pipeline_state.bind_job_child(BindChildRequest(tenant_id=A, run_id=run_uuid))
+    out = _fenced(checkout, _req(project, run, "k-ps05"), model)  # now the child writes under the parent's grant
+    assert out.applied is True
+    # parent revoked: the child (and a new registration) is stopped
+    with w.as_("a_cmd", autocommit=True) as c:
+        c.execute("SELECT bam_auth.revoke_job_run_v1(%s,%s,%s,'cancelled')", (project, parent_wf, str(run_uuid)))
+    with pytest.raises(ApplicationError, match="no longer authorized"):
+        _fenced(checkout, _req(project, run, "k-ps05-after"), model)

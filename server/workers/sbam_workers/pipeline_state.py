@@ -19,6 +19,7 @@ from sbam_api.audit.outbox import dispatch_pending
 from sbam_api.audit.repository import enqueue, find_by_key, record
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
+from sbam_api.core.job_lineage import bind_child_run, register_child_intent
 from sbam_api.core.joined_command import JoinedBusinessSession
 from sbam_api.db.repository import TenantContext
 from sbam_api.db.routing import RoutedSessions
@@ -26,8 +27,17 @@ from sbam_api.notifications.sink import InAppSink
 from sbam_api.state_machine import TransitionCommand, apply_create, apply_transition
 from sbam_api.state_machine.registry import entity_model
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
-from sbam_contracts.pipeline import NotifyRequest, TransitionOutcome, TransitionRequest
+from sbam_api.tenancy.credential_receipt import acquire_credential_receipt
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+from sbam_contracts.pipeline import (
+    BindChildRequest,
+    NotifyRequest,
+    RegisterChildRequest,
+    TransitionOutcome,
+    TransitionRequest,
+)
 from sbam_contracts.runs import TaskQueue
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
@@ -74,6 +84,16 @@ def _apply(session: Session, req: TransitionRequest, model: Any) -> TransitionOu
     return TransitionOutcome(applied=not result.replayed, to_state=result.to_state)
 
 
+def _workflow_id() -> str:
+    """The calling workflow's id as Temporal reports it (never from the input)."""
+    workflow_id = activity.info().workflow_id
+    if not workflow_id:
+        raise ApplicationError(
+            "workflow identity missing", type="TransitionRefused", non_retryable=True
+        )
+    return workflow_id
+
+
 def _rejected(req: TransitionRequest, exc: ApiError) -> ApplicationError:
     return ApplicationError(
         f"{req.machine.value}.{req.event} rejected: {exc.code}",
@@ -110,7 +130,7 @@ def _fenced(pool: RoutedSessions, req: TransitionRequest, model: Any) -> Transit
     authority, tenant, project, lease and revocation NOW. A revoked / expired / unregistered run writes nothing."""
     if req.run_id is None:
         raise ApplicationError("run identity missing", type="TransitionRefused", non_retryable=True)
-    ref = JobRunRef(req.tenant_id, activity.info().workflow_id, str(req.run_id))
+    ref = JobRunRef(req.tenant_id, _workflow_id(), str(req.run_id))
 
     def business(session: Session) -> TransitionOutcome:
         return _apply(JoinedBusinessSession(session), req, model)  # type: ignore[arg-type]
@@ -130,6 +150,59 @@ def _fenced(pool: RoutedSessions, req: TransitionRequest, model: Any) -> Transit
     ):  # a committed activity retried: the retained outcome is "applied"
         return TransitionOutcome(applied=False)
     return done.value
+
+
+@activity_for(*TaskQueue)
+@activity.defn(name="register_job_child")
+def register_job_child(req: RegisterChildRequest) -> None:
+    """In the PARENT's activity, BEFORE it starts the child: persist the authorized intent (one job activity under the
+    parent's grant: C0, live capture, journal slot, commit). No Temporal call happens while the locks are held; the
+    workflow starts the child after this commit. Refused (parent revoked / no spawn authority) => non-retryable."""
+    pool = sessions()
+    if not isinstance(pool, RoutedSessions):
+        return  # development without routing has no grants (legacy path)
+    parent = JobRunRef(req.tenant_id, _workflow_id(), str(req.parent_run_id))
+    child = JobRunRef(req.tenant_id, req.child_workflow_id, str(req.child_run_id))
+
+    def business(session: Session) -> str:
+        return register_child_intent(session, parent, child, req.scope)
+
+    try:
+        run_job_activity(
+            pool, parent, f"spawn:{req.child_workflow_id}"[:200], business,
+            payload=[req.child_workflow_id, str(req.child_run_id), req.scope],
+        )  # fmt: skip
+    except (JobRefusedError, DBAPIError):
+        raise ApplicationError(
+            "child start is not authorized", type="SpawnRefused", non_retryable=True
+        ) from None
+
+
+@activity_for(*TaskQueue)
+@activity.defn(name="bind_job_child")
+def bind_job_child(req: BindChildRequest) -> None:
+    """The child's first activity: bind its run id to the parent-registered intent (only the run id the parent authorized
+    binds; the parent's CURRENT authority is re-checked inside). Until this commits every business mutation of the child is refused."""
+    pool = sessions()
+    if not isinstance(pool, RoutedSessions):
+        return
+    child = JobRunRef(req.tenant_id, _workflow_id(), str(req.run_id))
+    session = pool.for_tenant(req.tenant_id, PrincipalPurpose.JOB)
+    try:
+        fixed = session.info.get("fixed_principal_binding")
+        if fixed is None:
+            raise JobRefusedError
+        session.connection()
+        acquire_credential_receipt(session, fixed)
+        bind_child_run(session, child)
+        session.commit()
+    except (JobRefusedError, DBAPIError):
+        session.rollback()
+        raise ApplicationError(
+            "child run is not authorized", type="SpawnRefused", non_retryable=True
+        ) from None
+    finally:
+        session.close()
 
 
 @activity_for(*TaskQueue)

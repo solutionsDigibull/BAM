@@ -62,6 +62,7 @@ with workflow.unsafe.imports_passed_through():
         PipelineStage,
         PipelineStatus,
         RebuildSubSkills,
+        RegisterChildRequest,
         ResumeState,
         SowApproved,
         SowGenerateInput,
@@ -97,7 +98,7 @@ with workflow.unsafe.imports_passed_through():
     from sbam_workers.mirror import update_run_mirror
     from sbam_workers.pipeline.build_scheduler import BuildScheduler
     from sbam_workers.pipeline.sub_skill_build import SubSkillBuild
-    from sbam_workers.pipeline_state import apply_pipeline_transition, notify
+    from sbam_workers.pipeline_state import apply_pipeline_transition, notify, register_job_child
     from sbam_workers.registry import workflow_for
     from sbam_workers.sow.generate import generate_sow
     from sbam_workers.workflows.create import create_workflow
@@ -207,7 +208,9 @@ class ProjectPipeline:
         self.cancel_request: Cancel | None = None
         self.seen_keys: set[str] = set()
         self.applied_keys: set[str] = set()  # signals whose effect was taken (not merely seen)
-        self.withdrawn_keys: set[str] = set()  # signals withdrawn before they applied (see `withdraw_signal`)
+        self.withdrawn_keys: set[str] = (
+            set()
+        )  # signals withdrawn before they applied (see `withdraw_signal`)
         self.workflow_id: UUID | None = None
         self.sub_skill_ids: list[UUID] = []
         self.needs_review: list[UUID] = []
@@ -594,6 +597,22 @@ class ProjectPipeline:
         key = str(sub_skill_id)
         build_no = self.builds_started.get(key, 0) + 1
         self.builds_started[key] = build_no
+        child_id = build_workflow_id(sub_skill_id, build_no)
+        if workflow.patched(
+            "job-lineage-v1"
+        ):  # new runs only: in-flight (replayed) workflows keep their history
+            await workflow.execute_activity(
+                register_job_child,
+                RegisterChildRequest(
+                    tenant_id=self.inp.tenant_id,
+                    parent_run_id=self.inp.run_id,
+                    child_workflow_id=child_id,
+                    child_run_id=self.inp.run_id,  # `_base()` hands the child the pipeline's run id
+                    scope="sub_skill_build",
+                ),
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=QUICK_RETRY,
+            )
         child = await workflow.start_child_workflow(
             SubSkillBuild.run,
             SubSkillBuildInput(
@@ -602,7 +621,7 @@ class ProjectPipeline:
                 sub_skill_id=sub_skill_id,
                 build_no=build_no,
             ),
-            id=build_workflow_id(sub_skill_id, build_no),
+            id=child_id,
             task_queue=TaskQueue.BUILD.value,
             # Request the cancel and move on: a running activity only hears it on its next
             # (throttled) heartbeat, so waiting for it would stall the pipeline's cancel.

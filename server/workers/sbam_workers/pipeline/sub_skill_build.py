@@ -74,6 +74,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from sbam_contracts.pipeline import (
         SUB_SKILL_BUILD,
+        BindChildRequest,
         Cancel,
         NotifyRequest,
         SubSkillBuildInput,
@@ -116,7 +117,7 @@ with workflow.unsafe.imports_passed_through():
         static_gate,
     )
     from sbam_workers.certify.stubs import certify_sub_skill
-    from sbam_workers.pipeline_state import apply_pipeline_transition, notify
+    from sbam_workers.pipeline_state import apply_pipeline_transition, bind_job_child, notify
     from sbam_workers.registry import workflow_for
     from sbam_workers.test.stubs import build_promptfoo_suite, generate_tests, run_sandbox_tests
 
@@ -384,6 +385,15 @@ class SubSkillBuild:
     @workflow.run
     async def run(self, inp: SubSkillBuildInput) -> SubSkillBuildResult:
         self.inp = inp
+        if workflow.patched(
+            "job-lineage-v1"
+        ):  # bind first: until it commits every business mutation is refused
+            await workflow.execute_activity(
+                bind_job_child,
+                BindChildRequest(tenant_id=inp.tenant_id, run_id=inp.run_id),
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=STATE_ACTIVITY,
+            )
         try:
             certified = await self._build()
         except _CancelRequested:
