@@ -37,11 +37,6 @@ class KnowledgeVersionRepository(StatefulRepository):
         ).first()
         return found
 
-    def latest(self) -> KnowledgeVersion | None:
-        query = self._scoped().order_by(KnowledgeVersion.version.desc()).limit(1)
-        found: KnowledgeVersion | None = self.session.scalars(query).first()
-        return found
-
 
 class KnowledgeSourceRepository(TenantScopedRepository[KnowledgeSource]):
     model = KnowledgeSource
