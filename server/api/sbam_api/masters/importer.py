@@ -27,6 +27,7 @@ import re
 import uuid
 import zipfile
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 import openpyxl
@@ -142,7 +143,7 @@ def import_workbook(
 
 
 def read_workbook(
-    session: Session,
+    session: Session | None,
     user: CurrentUser,
     settings: ClamdSettings,
     storage: StorageBackend,
@@ -151,6 +152,7 @@ def read_workbook(
     data: bytes,
     *,
     scanned: bool = False,
+    on_infected: Callable[[str, str, str], None] | None = None,
 ) -> tuple[str, WorkbookReport]:
     """Size, scan, container and structure checks shared by the masters and Filetype imports:
     (sha256 of the file, the parsed workbook). Raises 413/415/422/503 like the import; an
@@ -161,7 +163,7 @@ def read_workbook(
     if (
         not scanned
     ):  # a caller that already holds a CLEAN verdict for exactly these bytes (the job path)
-        _scan(session, user, settings, storage, scope, sha256, data)
+        _scan(session, user, settings, storage, scope, sha256, data, on_infected)
     parsed = parse_workbook(_read(filename, data))
     if parsed.code == ErrorCode.STRUCTURE_MISMATCH:
         raise _structure_mismatch(parsed.errors)
@@ -198,13 +200,14 @@ def _structure_mismatch(errors: list[FieldError]) -> ApiError:
 
 
 def _scan(
-    session: Session,
+    session: Session | None,
     user: CurrentUser,
     settings: ClamdSettings,
     storage: StorageBackend,
     scope: StorageScope,
     sha256: str,
     data: bytes,
+    on_infected: Callable[[str, str, str], None] | None = None,
 ) -> None:
     clamd = ClamdClient(settings.clamav_host, settings.clamav_port, settings.clamav_timeout)
     try:
@@ -214,6 +217,17 @@ def _scan(
         raise scan_unavailable() from None
     if verdict.infected:
         stored = storage.put(data, scope, Kind.QUARANTINE, XLSX, max_bytes=MAX_WORKBOOK_BYTES)
+        if (
+            on_infected is not None
+        ):  # platform scan: the evidence goes through the platform routine, not a tenant session
+            on_infected(sha256, verdict.signature, stored.storage_key)
+            raise ApiError(
+                422, ErrorCode.MALWARE, "The workbook contains malware and was quarantined"
+            )
+        if (
+            session is None
+        ):  # a scan with neither a session nor a platform hook cannot record evidence: refuse
+            raise scan_unavailable()
         record(
             session,
             tenant_id=user.tenant_id,

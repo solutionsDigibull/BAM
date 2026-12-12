@@ -141,6 +141,26 @@ def filetype_import(
     )
 
 
+def filetype_current(session: Any, *, issuer: str, subject: str, sid: str) -> dict[str, dict[str, Any]]:
+    """`bam_platform.filetype_current_v1`: the newest payload of every Filetype row that has a stored version
+    (operator authority re-verified inside SQL). Row label -> payload."""
+    rows = session.execute(
+        text("SELECT row_label, payload FROM bam_platform.filetype_current_v1(:i,:s,:sid)"),
+        {"i": issuer, "s": subject, "sid": sid},
+    ).all()
+    return {str(r.row_label): dict(r.payload) for r in rows}
+
+
+def filetype_quarantine(
+    session: Any, *, issuer: str, subject: str, sid: str, sha256: str, signature: str, quarantine_key: str
+) -> None:
+    """`bam_platform.filetype_quarantine_v1`: the platform audit row of an infected workbook."""
+    session.execute(
+        text("SELECT bam_platform.filetype_quarantine_v1(:i,:s,:sid,:sha,:sig,:k)"),
+        {"i": issuer, "s": subject, "sid": sid, "sha": sha256, "sig": signature, "k": quarantine_key},
+    )
+
+
 def account_admit(
     session: Any,
     *,

@@ -201,9 +201,13 @@ def test_e3_13_t_authz_first_an_unauthorized_import_is_refused_before_ANY_scan_o
 ) -> None:
     """Authorization precedes the ClamAV scan and the storage quarantine (the effect-before-authorization lesson)."""
     tenant_admin = h.realm.token(
-        uuid.uuid4(), tenant_id=[str(test_projects.TENANT_A)], realm_access={"roles": ["sbam-admin"]}
+        uuid.uuid4(),
+        tenant_id=[str(test_projects.TENANT_A)],
+        realm_access={"roles": ["sbam-admin"]},
     )
-    fde = h.realm.token(uuid.uuid4(), tenant_id=[str(test_projects.TENANT_A)], realm_access={"roles": ["sbam-fde"]})
+    fde = h.realm.token(
+        uuid.uuid4(), tenant_id=[str(test_projects.TENANT_A)], realm_access={"roles": ["sbam-fde"]}
+    )
     for token in (tenant_admin, fde, "not-a-token"):
         res = h.call(
             "POST", "/admin/filetypes/import", token,
@@ -211,3 +215,60 @@ def test_e3_13_t_authz_first_an_unauthorized_import_is_refused_before_ANY_scan_o
         )  # fmt: skip
         assert res.status_code in (401, 403), res.text
     assert clamd.scans == 0 and h.versions() == []  # nothing was scanned, quarantined or written
+
+
+def test_sff4_a_tenantless_super_admin_imports_through_the_platform_channel_with_no_tenant_session(
+    h: FiletypeHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SF-F4: with the operator channel configured the route never opens a tenant-scoped session (a tenant-less
+    super-admin has none): reads, the write and the quarantine evidence all go through the reviewed platform routines."""
+    from contextlib import contextmanager
+
+    import importlib
+
+    ft_router = importlib.import_module("sbam_api.filetypes.router")
+    from sbam_api.identity.repositories import central_authority
+
+    calls: list[str] = []
+
+    class FakeSession:
+        def __enter__(self) -> "FakeSession":
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+        def commit(self) -> None:
+            calls.append("commit")
+
+        def rollback(self) -> None:
+            calls.append("rollback")
+
+    def operator_sessions() -> Any:
+        return lambda: FakeSession()
+
+    def no_tenant_session(*_: Any, **__: Any) -> Any:
+        raise AssertionError("a tenant-scoped session was opened for a platform route")
+
+    def fake_current(session: Any, **kw: Any) -> dict[str, Any]:
+        calls.append("current")
+        return {}
+
+    def fake_import(session: Any, **kw: Any) -> int:
+        calls.append("import")
+        return len(kw["rows"])
+
+    monkeypatch.setattr(ft_router, "app_sessions", no_tenant_session)
+    monkeypatch.setattr(central_authority, "filetype_current", fake_current)
+    monkeypatch.setattr(central_authority, "filetype_import", fake_import)
+    h.client.app.state.operator_sessions = operator_sessions  # type: ignore[attr-defined]
+    token = h.realm.token(
+        uuid.uuid4(), tenant_id=None, sid="op-sid", realm_access={"roles": ["super-admin"]}
+    )
+    res = h.call(
+        "POST", "/admin/filetypes/import", token,
+        files={"file": ("filetypes.xlsx", workbook(retier), XLSX)}, data={"mode": "upsert"},
+    )  # fmt: skip
+    assert res.status_code == 200, res.text
+    assert res.json()["applied"] is True and "current" in calls and "import" in calls
+    assert h.versions() == []  # nothing went through the legacy tenant session write

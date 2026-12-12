@@ -1,6 +1,9 @@
 """Platform queries on `filetype_row_versions` (E3.13). Platform data like `tenants`: no tenant
 scope, reached only from the super-admin import and the platform view."""
 
+from collections.abc import Mapping
+from typing import Any
+
 from sbam_contracts.masters import FiletypePayload
 from sbam_contracts.masters_workbook import frozen_filetype
 from sqlalchemy import func, select
@@ -30,10 +33,14 @@ def latest_versions(session: Session) -> dict[str, FiletypeRowVersion]:
     return {row.row_label: row for row in rows}
 
 
-def current_payloads(session: Session) -> list[FiletypePayload]:
-    """The 43 rows as they stand: the shipped row, or its newest super-admin version."""
-    latest = latest_versions(session)
+def merge_payloads(latest: Mapping[str, Any]) -> list[FiletypePayload]:
+    """The shipped rows, each replaced by its newest super-admin version when `latest` (label -> payload dict) has one."""
     return [
-        FiletypePayload.model_validate(latest[label(i)].payload) if label(i) in latest else row
+        FiletypePayload.model_validate(latest[label(i)]) if label(i) in latest else row
         for i, row in enumerate(frozen_filetype())
     ]
+
+
+def current_payloads(session: Session) -> list[FiletypePayload]:
+    """The rows as they stand: the shipped row, or its newest super-admin version."""
+    return merge_payloads({k: v.payload for k, v in latest_versions(session).items()})

@@ -21,7 +21,9 @@ Adding a platform admin writer = one more routine that calls `operator_authorize
 from sbam_api.db.platform_sql import OWNER
 
 FILETYPE_IMPORT = "bam_platform.filetype_import_v1(text,text,text,text,text,text,jsonb,jsonb,jsonb)"
-ADMIN_WRITE_SIGNATURES = (FILETYPE_IMPORT,)
+FILETYPE_CURRENT = "bam_platform.filetype_current_v1(text,text,text)"
+FILETYPE_QUARANTINE = "bam_platform.filetype_quarantine_v1(text,text,text,text,text,text)"
+ADMIN_WRITE_SIGNATURES = (FILETYPE_IMPORT, FILETYPE_CURRENT, FILETYPE_QUARANTINE)
 INTERNAL = ("bam_platform.operator_authorize_v1(text,text,text)",)
 
 ROUTINES_SQL = r"""
@@ -92,6 +94,36 @@ BEGIN
  INSERT INTO sbam.platform_operations(operation_id,principal_id,operation_kind,request_key,intent_fingerprint,result,audit_id,created_at)
   VALUES(gen_random_uuid(),pid,'FILETYPE_IMPORT',p_key,fp,jsonb_build_object('rows',n),aud,nowts);
  RETURN n;
+END $$;
+
+CREATE FUNCTION bam_platform.filetype_current_v1(p_issuer text, p_subject text, p_sid text)
+RETURNS TABLE(row_label text, version integer, payload jsonb)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ -- read-only, but still operator-only: the caller's operator authority is verified NOW, inside SQL (SF-F4)
+ PERFORM bam_platform.operator_authorize_v1(p_issuer, p_subject, p_sid);
+ RETURN QUERY
+  SELECT v.row_label::text, v.version, v.payload FROM sbam.filetype_row_versions v
+   WHERE v.version = (SELECT max(x.version) FROM sbam.filetype_row_versions x WHERE x.row_label = v.row_label)
+   ORDER BY v.row_label;
+END $$;
+
+CREATE FUNCTION bam_platform.filetype_quarantine_v1(p_issuer text, p_subject text, p_sid text, p_sha256 text,
+ p_signature text, p_quarantine_key text)
+RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE aud uuid := gen_random_uuid();
+BEGIN
+ IF p_sha256 IS NULL OR length(p_sha256) NOT BETWEEN 1 AND 71 OR p_signature IS NULL OR length(p_signature) NOT BETWEEN 1 AND 200
+  OR p_quarantine_key IS NULL OR length(p_quarantine_key) NOT BETWEEN 1 AND 500 THEN
+  RAISE EXCEPTION 'platform operation refused' USING ERRCODE='22023';
+ END IF;
+ PERFORM bam_platform.operator_authorize_v1(p_issuer, p_subject, p_sid);  -- authorization first
+ -- The evidence of an infected PLATFORM workbook (the object itself sits under the platform storage scope): ONE platform-level
+ -- audit row, no tenant (the explicit platform branch of audit_log), ids and the signature name only, never content.
+ INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,entity_id,correlation_id,after,at)
+  VALUES(aud,'operator:'||p_subject,'FILETYPE_IMPORT_REJECTED','filetypes',p_sha256,'platform-admin',
+         jsonb_build_object('sha256',p_sha256,'signature',p_signature,'reason','MALWARE','quarantine_key',p_quarantine_key),clock_timestamp());
+ RETURN aud;
 END $$;
 """
 
