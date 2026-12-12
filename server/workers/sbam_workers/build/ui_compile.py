@@ -115,10 +115,11 @@ class JobDirCompiler:
         for name in names:
             if not isinstance(name, str):
                 raise UiCompileError("OUTPUT_INVALID", "a file name is not text")
+            # `.resolve()` already follows a symlink to its real target, so `path` here is never
+            # itself a symlink; `root not in path.parents` is what actually keeps a symlink (or
+            # `..`) from escaping the job's own output.
             path = (root / name).resolve()
-            if (
-                root not in path.parents or path.is_symlink()
-            ):  # nothing outside the job's own output
+            if root not in path.parents:
                 raise UiCompileError("OUTPUT_INVALID", "a file is outside the build output")
             data = path.read_bytes()
             total += len(data)
