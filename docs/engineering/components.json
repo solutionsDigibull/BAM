@@ -3,6 +3,18 @@
   "schema_version": 1,
   "components": [
     {
+      "path": "server/api/sbam_api/metering/identity.py",
+      "purpose": "attribution_scope(): the shared attribution-tuple stringifier accounting/expenses.py, accounting/repository.py, ledger/repository.py and financial_reservations/exposure.py all canonicalize with.",
+      "owner": "d2",
+      "decisions": [
+        {
+          "date": "2026-12-12",
+          "text": "Extracted attribution_scope() here (2026-12-12): all 4 duplicate inline copies operated on the Attribution type this module defines; the 3 others already imported from here.",
+          "session": "BAM reconciliation, 2026-12-12"
+        }
+      ]
+    },
+    {
       "path": "server/workers/sbam_workers/build/audit_failure.py",
       "purpose": "record_build_failure: the idempotent build-stage-failed audit writer image_stage/server_stage/ui_stage share.",
       "owner": "d3",

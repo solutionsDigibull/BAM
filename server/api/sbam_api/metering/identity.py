@@ -99,6 +99,20 @@ class Attribution:
                 _uuid(value)
 
 
+def attribution_scope(attribution: Attribution) -> list[str | None]:
+    """The 5-field attribution tuple, stringified for a canonical/fingerprint payload."""
+    return [
+        str(value) if value is not None else None
+        for value in (
+            attribution.tenant_id,
+            attribution.project_id,
+            attribution.user_id,
+            attribution.run_id,
+            attribution.attempt_id,
+        )
+    ]
+
+
 @dataclass(frozen=True, slots=True)
 class Measurement:
     meter_version: str
@@ -163,16 +177,7 @@ class Observation:
         return {
             "schema": "bam.physical-observation/v1",
             "key": self.key.digest(),
-            "attribution": [
-                str(value) if value is not None else None
-                for value in (
-                    scope.tenant_id,
-                    scope.project_id,
-                    scope.user_id,
-                    scope.run_id,
-                    scope.attempt_id,
-                )
-            ],
+            "attribution": attribution_scope(scope),
             "source_observed_at": (
                 instant.astimezone(UTC).isoformat(timespec="microseconds")
                 if instant is not None

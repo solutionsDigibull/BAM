@@ -226,6 +226,14 @@ Notable repo-level changes that are not tied to a release. Newest first.
   the (rare) admin path is actually hot, and its headers carry a per-call bearer token, a different
   shape than a plain shared client. No behavior change; 84 relevant tests pass (new
   `tests/unit/test_core_shared_http.py` covers the helper directly).
+- `accounting/expenses.py`, `accounting/repository.py` (plus `accounting/ledger/repository.py`, which
+  imported the latter's private `_scope`) and `financial_reservations/exposure.py` each stringified the
+  same 5-field `Attribution` tuple (tenant/project/user/run/attempt) into the same
+  `list[str | None]` shape for their own canonical/fingerprint payload, all operating on the one
+  `Attribution` type `metering/identity.py` defines. New `attribution_scope()` in that module is the
+  one implementation now; the other four call sites (and `metering/identity.py`'s own
+  `canonical_payload`) delegate to it. No behavior change; 260 relevant tests pass (the PostgreSQL-only
+  tests in these modules were skipped, no owned scratch database in this environment).
 
 ### Workspace
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
