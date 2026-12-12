@@ -43,6 +43,14 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `httpx.Client` per call costs ~3.6us/call in construction/teardown alone (before any request),
   vs. amortized-to-zero for a client shared per worker process — the pattern behind `shared_client()`/
   `shared_registry()`. Results and usage: `docs/runbooks/perf-benchmarks.md`.
+- A third: `bench_storage_backend_cache.py` (needs `boto3`, run from `server/`'s venv) shows building
+  a new boto3 S3 client per call costs ~2.5ms/call in construction alone, vs. amortized-to-zero for a
+  client cached per worker process (a ~220-280x difference in this measurement) — the pattern behind
+  the `@lru_cache(maxsize=1)` wrapper now on every activity-level storage-backend factory. Written
+  after a reconciliation-session audit of all ~28 `make_backend(` call sites found 24 already cache it
+  (mostly this pattern) and the 4 that don't are each a non-issue (app-lifespan cache, a one-shot CLI
+  script, a locked module singleton, or a once-a-day sweep where the cost is negligible).
+
 ### Engineering metadata
 - Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
   `verify-removable`: `inspect PATH` (one artifact's full row, whether it exists, its validator's
