@@ -8,8 +8,8 @@
    "exempt": 16,
    "external_effect_saga": 3,
    "joined": 55,
-   "restricted_identity": 3,
-   "unmigrated": 24
+   "restricted_identity": 5,
+   "unmigrated": 22
   },
   "derived_publication": {
    "exempt": 8,
@@ -37,11 +37,11 @@
    "exempt": 24,
    "joined": 35,
    "restricted_identity": 18,
-   "unmigrated": 3
+   "unmigrated": 4
   },
   "tenant_job": {
-   "exempt": 55,
-   "unmigrated": 82
+   "exempt": 58,
+   "unmigrated": 79
   }
  },
  "contracts": {
@@ -1073,7 +1073,18 @@
     "commit"
    ],
    "layer": "api",
-   "line": 528,
+   "line": 570,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/service.py::_mirror_routed": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 536,
    "note": "",
    "status": "unmigrated"
   },
@@ -1084,7 +1095,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 549,
+   "line": 591,
    "note": "",
    "status": "unmigrated"
   },
@@ -1095,7 +1106,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 243,
+   "line": 244,
    "note": "primitive under invite_via_runtime",
    "status": "exempt"
   },
@@ -1107,7 +1118,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 204,
+   "line": 205,
    "note": "invite via identity/joined.py::invite_via_runtime: AUTHORIZE+INTENT (user_invite_request, USER_INVITE_REQUESTED w/ server operation id) -> provider effect (invite_owned, provisioning markers) -> user_invite (USER_INVITED, same operation id); keys :request/:commit; definite failure -> USER_INVITE_FAILED; idp_sync.reconcile_invites closes/cleans only PROVEN-owned accounts, never re-drives; inline effect + sweep (no outbox: reviewed); tests/api/test_invite_ordering_joined_postgres.py iv01-iv05",
    "status": "joined"
   },
@@ -1120,7 +1131,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 152,
+   "line": 153,
    "note": "invite via identity/joined.py::invite_via_runtime: AUTHORIZE+INTENT (user_invite_request, USER_INVITE_REQUESTED w/ server operation id) -> provider effect (invite_owned, provisioning markers) -> user_invite (USER_INVITED, same operation id); keys :request/:commit; definite failure -> USER_INVITE_FAILED; idp_sync.reconcile_invites closes/cleans only PROVEN-owned accounts, never re-drives; inline effect + sweep (no outbox: reviewed); tests/api/test_invite_ordering_joined_postgres.py iv01-iv05",
    "status": "joined"
   },
@@ -1131,7 +1142,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 284,
+   "line": 285,
    "note": "PATCH /admin/users/{id} via apply_update_user + identity/joined.py::update_via_runtime; tests/api/test_joined_route_postgres.py j13",
    "status": "joined"
   },
@@ -1290,9 +1301,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 153,
-   "note": "",
-   "status": "unmigrated"
+   "line": 175,
+   "note": "post-start sweep bookkeeping on the iterated tenant's JOB login (worker_tenant_scope, per-tenant RLS); PG ing14-15",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/ingestion.py::_mark_started": {
    "category": "customer_command",
@@ -1301,9 +1312,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 84,
-   "note": "",
-   "status": "unmigrated"
+   "line": 86,
+   "note": "post-registration bookkeeping on the derived tenant's JOB login (worker_tenant_scope); idempotent; PG ing14-15",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/repository.py::delete_reservations": {
    "category": "primitive",
@@ -4868,8 +4879,8 @@
    ],
    "layer": "worker",
    "line": 234,
-   "note": "",
-   "status": "unmigrated"
+   "note": "workflow signal handler: set.add on in-memory state (applied_keys set[str]), not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::on_rebuild": {
    "category": "tenant_job",
@@ -4879,8 +4890,8 @@
    ],
    "layer": "worker",
    "line": 240,
-   "note": "",
-   "status": "unmigrated"
+   "note": "workflow signal handler: set.add on in-memory state, not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/pipeline/project_pipeline.py::on_withdraw": {
    "category": "tenant_job",
@@ -4890,8 +4901,8 @@
    ],
    "layer": "worker",
    "line": 246,
-   "note": "",
-   "status": "unmigrated"
+   "note": "workflow signal handler: set.add on in-memory seen/withdrawn sets, not a DB writer",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/pipeline_state.py::apply_pipeline_transition": {
    "category": "tenant_job",
