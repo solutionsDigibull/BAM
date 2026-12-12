@@ -7,9 +7,9 @@
   "customer_command": {
    "exempt": 16,
    "external_effect_saga": 3,
-   "joined": 52,
+   "joined": 55,
    "restricted_identity": 3,
-   "unmigrated": 27
+   "unmigrated": 24
   },
   "derived_publication": {
    "exempt": 8,
@@ -2400,8 +2400,8 @@
    ],
    "layer": "api",
    "line": 350,
-   "note": "",
-   "status": "unmigrated"
+   "note": "business step of the joined pipeline_start command via pipeline/joined.py::commit_start; legacy path default when no runtime mounted; PG pip01-07",
+   "status": "joined"
   },
   "server/api/sbam_api/projects/joined.py::business": {
    "category": "customer_command",
@@ -2745,8 +2745,8 @@
    ],
    "layer": "api",
    "line": 143,
-   "note": "covered-by-approve: only caller is approve._prepare (approve.py:207) inside the joined sow_approve command; not independently joined.",
-   "status": "unmigrated"
+   "note": "only caller is approve._prepare inside the joined sow_approve command; PG ap01-04",
+   "status": "joined"
   },
   "server/api/sbam_api/sow/new_version.py::start_new_version": {
    "category": "customer_command",
@@ -2800,8 +2800,8 @@
    ],
    "layer": "api",
    "line": 66,
-   "note": "",
-   "status": "unmigrated"
+   "note": "via sow/joined.py::revert_via_runtime (joined sow_revert command, FDE, sows row lock); PG rv01-04",
+   "status": "joined"
   },
   "server/api/sbam_api/sow/service.py::record_generation": {
    "category": "customer_command",
