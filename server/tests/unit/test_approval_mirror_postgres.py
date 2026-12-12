@@ -306,3 +306,61 @@ def test_apr09_a_stale_lease_or_foreign_caller_changes_nothing(jw: World) -> Non
     )
     refuses(ap, "PROMOTE")
     assert "sbam-admin" not in ap.roles(ap.target)
+
+
+def test_apr10_the_routine_owners_exposure_is_exactly_the_reviewed_column_grants(jw: World) -> None:
+    """Reviewer condition 5: the only new exposure is column-scoped SELECT on five `account_approvals` columns and a
+    column-scoped UPDATE of `users.portal_roles` (with the columns the FDE branch already used)."""
+    from sbam_api.db.auth_provisioning_sql import OWNER
+
+    def priv(kind: str, table: str, column: str | None, privilege: str) -> bool:
+        with jw.root() as c:
+            if column is None:
+                return bool(
+                    c.execute(
+                        "SELECT has_table_privilege(%s,%s,%s)", (OWNER, table, privilege)
+                    ).fetchone()[0]
+                )
+            return bool(
+                c.execute(
+                    "SELECT has_column_privilege(%s,%s,%s,%s)", (OWNER, table, column, privilege)
+                ).fetchone()[0]
+            )
+
+    granted = {"id", "tenant_id", "state", "actor_id", "request_snapshot"}
+    with jw.root() as c:
+        columns = [
+            r[0]
+            for r in c.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema='sbam' AND table_name='account_approvals'"
+            ).fetchall()
+        ]
+    assert (
+        granted <= set(columns) and set(columns) - granted
+    )  # there are columns that must stay unreadable
+    for column in columns:
+        assert priv("c", "sbam.account_approvals", column, "SELECT") == (column in granted), column
+        for write in ("INSERT", "UPDATE", "REFERENCES"):
+            assert not priv("c", "sbam.account_approvals", column, write), (column, write)
+    for write in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+        assert not priv("t", "sbam.account_approvals", None, write), write
+    assert not priv("t", "sbam.account_approvals", None, "SELECT")  # no whole-table read
+    # users: UPDATE is exactly this column list, portal_roles included; nothing else
+    allowed = {
+        "status",
+        "portal_roles",
+        "idp_sync_pending_at",
+        "idp_synced_roles",
+        "updated_at",
+        "row_version",
+    }
+    with jw.root() as c:
+        user_columns = [
+            r[0]
+            for r in c.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema='sbam' AND table_name='users'"
+            ).fetchall()
+        ]
+    for column in user_columns:
+        assert priv("c", "sbam.users", column, "UPDATE") == (column in allowed), column
+    assert not priv("t", "sbam.users", None, "DELETE")
