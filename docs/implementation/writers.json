@@ -36,13 +36,13 @@
   "privileged_admin": {
    "exempt": 24,
    "joined": 35,
-   "restricted_identity": 18,
-   "unmigrated": 4
+   "restricted_identity": 19,
+   "unmigrated": 5
   },
   "tenant_job": {
    "exempt": 58,
-   "restricted_identity": 3,
-   "unmigrated": 76
+   "restricted_identity": 5,
+   "unmigrated": 75
   }
  },
  "contracts": {
@@ -570,7 +570,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 110,
+   "line": 135,
    "note": "super-admin PLATFORM write via the reviewed routine bam_platform.filetype_import_v1 (db/platform_admin_sql.py, migration 0108 platform_operations): operator authority re-verified inside (operator_authorize_v1, internal), rows + ONE platform audit + ONE journal row in one tx, idempotent on the request key; EXECUTE only to the operator-session LOGIN; authorization (SuperAdmin + operator admit) precedes the ClamAV scan/quarantine; legacy session write kept only when the platform channel is not configured (development); tests/unit/test_platform_admin_authority_postgres.py fa01-fa05 + tests/api/test_filetypes_import.py authz-first",
    "status": "restricted_identity"
   },
@@ -581,31 +581,31 @@
     "commit"
    ],
    "layer": "api",
-   "line": 51,
+   "line": 59,
    "note": "super-admin PLATFORM write via the reviewed routine bam_platform.filetype_import_v1 (db/platform_admin_sql.py, migration 0108 platform_operations): operator authority re-verified inside (operator_authorize_v1, internal), rows + ONE platform audit + ONE journal row in one tx, idempotent on the request key; EXECUTE only to the operator-session LOGIN; authorization (SuperAdmin + operator admit) precedes the ClamAV scan/quarantine; legacy session write kept only when the platform channel is not configured (development); tests/unit/test_platform_admin_authority_postgres.py fa01-fa05 + tests/api/test_filetypes_import.py authz-first",
    "status": "restricted_identity"
   },
-  "server/api/sbam_api/filetypes/router.py::_platform_write": {
+  "server/api/sbam_api/filetypes/router.py::__call__": {
    "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 64,
-   "note": "0108 filetype_import_v1; test_platform_admin_authority_postgres",
-   "status": "restricted_identity"
+   "line": 94,
+   "note": "",
+   "status": "unmigrated"
   },
-  "server/api/sbam_api/filetypes/router.py::write": {
+  "server/api/sbam_api/filetypes/router.py::quarantine": {
    "category": "privileged_admin",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
-   "line": 73,
-   "note": "0108 filetype_import_v1",
-   "status": "restricted_identity"
+   "line": 86,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/repository.py::_append": {
    "category": "financial",
@@ -817,7 +817,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 50,
+   "line": 57,
    "note": "tests/api/test_joined_route_postgres.py j02-j14",
    "status": "joined"
   },
@@ -996,7 +996,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 226,
+   "line": 283,
    "note": "legacy denylist primitive under revocation.revoke (D exemption)",
    "status": "exempt"
   },
@@ -1007,9 +1007,20 @@
     "update"
    ],
    "layer": "api",
-   "line": 108,
+   "line": 165,
    "note": "tenant JOB; only caller idp_sync.converge_user",
    "status": "restricted_identity"
+  },
+  "server/api/sbam_api/identity/repository.py::consume_direct_invitation": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "update"
+   ],
+   "layer": "api",
+   "line": 118,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/api/sbam_api/identity/repository.py::sweep_revoked_sessions": {
    "category": "privileged_admin",
@@ -1018,7 +1029,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 222,
+   "line": 279,
    "note": "legacy denylist primitive under revocation.revoke (D exemption)",
    "status": "exempt"
   },
@@ -1029,7 +1040,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 197,
+   "line": 254,
    "note": "not a DB writer: 'add' is set.add into a local dict of sets; the only SQL is a SELECT",
    "status": "exempt"
   },
@@ -1040,9 +1051,9 @@
     "update"
    ],
    "layer": "api",
-   "line": 58,
-   "note": "",
-   "status": "unmigrated"
+   "line": 60,
+   "note": "conditional-UPDATE primitive of the gated mirror; twin of mirror_login_v1; PG mirror01-08",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/revocation.py::revoke": {
    "category": "authority",
@@ -1074,9 +1085,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 578,
-   "note": "",
-   "status": "unmigrated"
+   "line": 611,
+   "note": "gated mirror; _insert refused under routing (row creation belongs to provisioning/invitation joined commands); routed path = bam_auth.mirror_login_v1; PG mirror01-08",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/service.py::_mirror_routed": {
    "category": "privileged_admin",
@@ -1085,7 +1096,19 @@
     "commit"
    ],
    "layer": "api",
-   "line": 542,
+   "line": 575,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/identity/service.py::_record_direct_invitation": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add",
+    "flush"
+   ],
+   "layer": "api",
+   "line": 212,
    "note": "",
    "status": "unmigrated"
   },
@@ -1096,9 +1119,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 599,
-   "note": "",
-   "status": "unmigrated"
+   "line": 638,
+   "note": "gated legacy mirror (verified mailbox==invited address + durable invitation/provisioning record, single-use spend); routed path = bam_auth.mirror_login_v1; PG mirror01-08",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/service.py::_skipped_invite": {
    "category": "privileged_admin",
@@ -1107,7 +1130,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 244,
+   "line": 277,
    "note": "primitive under invite_via_runtime",
    "status": "exempt"
   },
@@ -1119,7 +1142,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 205,
+   "line": 238,
    "note": "invite via identity/joined.py::invite_via_runtime: AUTHORIZE+INTENT (user_invite_request, USER_INVITE_REQUESTED w/ server operation id) -> provider effect (invite_owned, provisioning markers) -> user_invite (USER_INVITED, same operation id); keys :request/:commit; definite failure -> USER_INVITE_FAILED; idp_sync.reconcile_invites closes/cleans only PROVEN-owned accounts, never re-drives; inline effect + sweep (no outbox: reviewed); tests/api/test_invite_ordering_joined_postgres.py iv01-iv05",
    "status": "joined"
   },
@@ -1143,7 +1166,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 285,
+   "line": 318,
    "note": "PATCH /admin/users/{id} via apply_update_user + identity/joined.py::update_via_runtime; tests/api/test_joined_route_postgres.py j13",
    "status": "joined"
   },
@@ -1187,7 +1210,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 173,
+   "line": 177,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -1198,7 +1221,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 154,
+   "line": 156,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -2052,7 +2075,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 358,
+   "line": 372,
    "note": "not a DB writer itself: 'add' is set.add on a local seen-set; the import's writes are in _create / repository.add_version (inventoried)",
    "status": "exempt"
   },
@@ -2063,7 +2086,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 425,
+   "line": 439,
    "note": "job-fenced write phase; Phase C upload contract",
    "status": "restricted_identity"
   },
@@ -2074,7 +2097,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 200,
+   "line": 202,
    "note": "job-fenced scan phase; Phase C upload contract",
    "status": "restricted_identity"
   },
@@ -2086,7 +2109,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 88,
+   "line": 89,
    "note": "job-fenced scan/write via run_job_activity; Phase C upload contract; test_masters_scan_job_postgres",
    "status": "restricted_identity"
   },
@@ -4835,7 +4858,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 524,
+   "line": 527,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -4846,7 +4869,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 271,
+   "line": 274,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -4857,7 +4880,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 545,
+   "line": 548,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -4868,7 +4891,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 570,
+   "line": 573,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -4879,7 +4902,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 234,
+   "line": 237,
    "note": "workflow signal handler: set.add on in-memory state (applied_keys set[str]), not a DB writer",
    "status": "exempt"
   },
@@ -4890,7 +4913,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 240,
+   "line": 243,
    "note": "workflow signal handler: set.add on in-memory state, not a DB writer",
    "status": "exempt"
   },
@@ -4901,20 +4924,31 @@
     "add"
    ],
    "layer": "worker",
-   "line": 246,
+   "line": 249,
    "note": "workflow signal handler: set.add on in-memory seen/withdrawn sets, not a DB writer",
    "status": "exempt"
   },
-  "server/workers/sbam_workers/pipeline_state.py::apply_pipeline_transition": {
+  "server/workers/sbam_workers/pipeline_state.py::_apply": {
    "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "commit"
    ],
    "layer": "worker",
-   "line": 38,
-   "note": "",
-   "status": "unmigrated"
+   "line": 51,
+   "note": "Bar 2: business step of the apply_pipeline_transition activity under run_job_activity + the run grant; descendants resolve to the root grant via job_run_lineage; PG ps01-05",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/pipeline_state.py::bind_job_child": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 183,
+   "note": "runs the reviewed bam_auth.bind_job_child_run_v1 under the JOB login (binds the parent-authorized child run id); committed intent + parent live-authority is the authority; PG ps05",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/pipeline_state.py::notify": {
    "category": "tenant_job",
@@ -4923,7 +4957,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 87,
+   "line": 210,
    "note": "",
    "status": "unmigrated"
   },
