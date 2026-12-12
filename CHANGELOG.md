@@ -137,6 +137,12 @@ Notable repo-level changes that are not tied to a release. Newest first.
   run-status table and dispatch the completion notification. Extracted into `run_status.py`; all 4
   workflows call it instead of repeating it. No behavior change; full `tests/unit tests/contract
   tests/temporal` suite passes (10247 passed), including Temporal replay for all 4 workflows.
+- `sow/regenerate.py`'s `SowRegenerate` workflow was a 5th instance of the same run-mirror-then-
+  notify duplication the entry above fixed, missed in that pass. It now calls `run_status.py`'s
+  `mirror_run`/`notify_run` too (its docstring's workflow list updated to match). Found via a
+  reconciliation-session code-quality survey of `sow/`. No behavior change — same activity, same
+  fields, same retry policy and idempotency key as before; its own replay test
+  (`tests/temporal/test_sow_regenerate.py`) still passes (3 tests).
 - Deduplicated the `_gone`/`_load`/`_transition`/`_dispatch` helpers shared by the three
   `DocumentVersion` ingest stages (`scan.py`, `parsing.py`, `type_detection.py`): byte-for-byte
   identical (or, for `type_detection.py`'s inline transition, functionally identical) logic for
