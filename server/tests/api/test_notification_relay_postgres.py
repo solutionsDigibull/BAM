@@ -244,3 +244,79 @@ def test_rel06_a_job_cannot_write_notifications_or_list_members_and_tenants_stay
     finally:
         job.rollback()
         job.close()
+
+
+def _read(world: World, user: uuid.UUID) -> tuple[list[Any], int, Any]:
+    """What the user's own read path returns now (list, unread count, get of the first id seen by root)."""
+    from sbam_api.db.repository import TenantContext
+    from sbam_api.notifications.repository import NotificationRepository
+
+    ids = [r[0] for r in _rows(world, "SELECT id FROM sbam.notifications WHERE user_id=%s", user)]
+    session = _sessions(world).for_tenant(TENANT_A, PrincipalPurpose.PRIVATE)
+    try:
+        repo = NotificationRepository(session, TenantContext(TENANT_A))
+        listed = repo.page(user, unread_only=False, limit=50)
+        got = [repo.get_for_user(user, i) for i in ids]
+        return listed, repo.unread_count(user), got
+    finally:
+        session.rollback()
+        session.close()
+
+
+def test_rel07_authorization_is_reapplied_at_the_read_boundary_not_frozen_at_write(
+    world: World,
+) -> None:
+    project = _project(world)
+    removed_during, removed_after, stays = (_member(world, project) for _ in range(3))
+    _intent_id, run = _intent(world, project)
+    seen: list[str] = []
+
+    def concurrent(session: Any) -> Any:
+        engine = session.get_bind()
+
+        def record(conn: Any, cursor: Any, statement: str, *rest: Any) -> None:
+            seen.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            result = dispatch(session, TENANT_A)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        with world.root() as root:  # removed AFTER the snapshot, BEFORE the relay commits
+            root.execute("DELETE FROM sbam.project_members WHERE user_id=%s", (removed_during,))
+        return result
+
+    run_private_relay(_sessions(world), TENANT_A, concurrent)
+    # (a) the relay took no row lock on project_members (PRIVATE is SELECT-only there)
+    assert not [
+        s for s in seen if "project_members" in s and ("FOR SHARE" in s or "FOR UPDATE" in s)
+    ]
+    # (d) exactly-once, delivered to the snapshot's members
+    assert _recipients(world, run) == {removed_during, removed_after, stays}
+    # (b) the member removed concurrently sees nothing; (c) a current member still receives it
+    assert (
+        _read(world, removed_during)[0] == []
+        and _read(world, removed_during)[1] == 0
+        and all(g is None for g in _read(world, removed_during)[2])
+    )
+    listed, unread, got = _read(world, stays)
+    assert len(listed) == 1 and unread == 1 and all(g is not None for g in got)
+    # removed after commit (any former member): equally gone
+    with world.root() as root:
+        root.execute("DELETE FROM sbam.project_members WHERE user_id=%s", (removed_after,))
+    assert _read(world, removed_after)[0] == [] and _read(world, removed_after)[1] == 0
+    assert (
+        len(
+            _rows(
+                world,
+                "SELECT 1 FROM sbam.notifications WHERE temporal_workflow_id=%s",
+                export_workflow_id(run),
+            )
+        )
+        == 3
+    )
+    assert _dispatched(world, _intent_id) == (True, 1, None)
+    # a deactivated reader loses it too
+    with world.root() as root:
+        root.execute("UPDATE sbam.users SET status='DEACTIVATED' WHERE id=%s", (stays,))
+    assert _read(world, stays)[0] == []

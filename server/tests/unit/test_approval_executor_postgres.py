@@ -146,3 +146,60 @@ def test_ax06_accepting_the_invitation_alone_provisions_nothing(create: ARig) ->
     create.ap.accept_invitation()
     assert create.holder() is None  # acceptance proves the mailbox and grants nothing
     assert create.state() == "AWAITING_ACCEPTANCE"
+
+
+def test_ax07_end_to_end_create_confirm_invitation_accept_discovery_executor(
+    create: ARig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole CREATE path with the real invitation code: the target's own invitation is issued, its token is accepted
+    through the real `accept`, discovery releases the operation, the executor drives it to COMPLETE as the JOB login.
+    """
+    from sbam_api.identity.approval_invitation import create_target_invitation
+    from sbam_api.invitations import tokens
+    from sbam_api.invitations.config import InvitationConfig
+    from sbam_api.invitations.service import accept
+    from sbam_contracts.invitations import InvitationAccept
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import NullPool
+
+    ap = create.ap
+    issued: list[str] = []
+    real = tokens.new_token
+
+    def capture() -> str:
+        token = real()
+        issued.append(token)
+        return token
+
+    monkeypatch.setattr(tokens, "new_token", capture)
+    owner = sessionmaker(
+        create_engine(
+            ap.w.db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+        ),
+        expire_on_commit=False,
+    )
+    with owner() as s:
+        assert create_target_invitation(
+            s,
+            create.ctx,
+            approval_id=ap.approval,
+            initiator_id=ap.admin,
+            initiator_sub=str(ap.admin),
+            target_email=ap.email,
+            config=InvitationConfig(),
+        )
+        s.commit()
+    assert len(issued) == 1 and create.release() == 0 and create.state() == "AWAITING_ACCEPTANCE"
+    with owner() as s:
+        accept(s, InvitationAccept(token=issued[0]))
+    assert create.holder() is None  # accepted: the mailbox is proven, nothing is provisioned
+    assert create.release() == 1
+    assert [create.run() for _ in range(3)] == ["PREPARED", "ACTIVE", "COMPLETE"]
+    assert create.holder() == ("ACTIVE", ["sbam-admin"], False)
+    with owner() as s:  # a second use of the token is the one 404, and nothing changes
+        from sbam_api.core.conventions import ApiError
+
+        with pytest.raises(ApiError):
+            accept(s, InvitationAccept(token=issued[0]))
+    assert create.holder() == ("ACTIVE", ["sbam-admin"], False)
