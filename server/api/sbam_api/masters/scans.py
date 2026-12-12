@@ -55,6 +55,7 @@ from sbam_api.core.job_grants import create_user_attributed_grant
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.repository import TenantContext
 from sbam_api.masters import documents
+from sbam_api.masters.names import extension_of
 from sbam_api.masters.service import _active_project, _correlation
 from sbam_api.storage import Kind, StorageBackend, StorageScope
 from sbam_api.temporal.client import OrchestratorUnavailable
@@ -224,7 +225,12 @@ def _store(
         action=ACCEPTED,
         entity_type=ENTITY,
         entity_id=str(scan_id),
-        after=inp.model_dump(mode="json", exclude={"run_id", "tenant_id", "user_id"}),
+        after={
+            **inp.model_dump(mode="json", exclude={"run_id", "tenant_id", "user_id", "filename"}),
+            "extension": extension_of(
+                upload.filename
+            ),  # never the free-text name (audit rows are durable)
+        },
         correlation_id=inp.correlation_id,
         idempotency_key=f"accepted:{attempt}",
     )
@@ -232,11 +238,20 @@ def _store(
     return inp
 
 
-def _input_of(row: AuditLog, tenant_id: uuid.UUID, user: CurrentUser) -> MastersScanInput:
-    """The input of an accepted scan, read back from its audit row (a repeat of the key)."""
-    after = dict(row.after or {})
+def _input_of(
+    row: AuditLog, tenant_id: uuid.UUID, user: CurrentUser, filename: str
+) -> MastersScanInput:
+    """The input of an accepted scan, read back from its audit row (a repeat of the key). The audit row holds
+    no file name: the repeat request carries the same file, so its name completes the input."""
+    after = {k: v for k, v in (row.after or {}).items() if k != "extension"}
     return MastersScanInput.model_validate(
-        {**after, "tenant_id": tenant_id, "run_id": uuid7(), "user_id": user.user_id}
+        {
+            **after,
+            "filename": filename[:255],
+            "tenant_id": tenant_id,
+            "run_id": uuid7(),
+            "user_id": user.user_id,
+        }
     )
 
 
@@ -292,7 +307,7 @@ async def accept(
                     live = _live(_history(session, tenant_id, scan_id))
                     if live is None:
                         raise
-            prior = _input_of(live, tenant_id, user)
+            prior = _input_of(live, tenant_id, user, upload.filename)
             if (prior.kind, prior.sha256) != (upload.kind, sha256):
                 raise ApiError(
                     422,

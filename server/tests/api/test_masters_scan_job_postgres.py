@@ -306,6 +306,7 @@ def test_sw07_the_evidence_rows_carry_ids_and_counts_never_file_bytes_names_or_c
     _request(world, "sw07b", eicar_bytes(), "key-sw07b-0001")
     _work(world, state, clamd, started[-1].input)
     allowed = {
+        "MASTERS_SCAN_ACCEPTED": None,  # checked below: everything but the raw file name
         "MASTERS_SCAN_REQUESTED": {"kind", "sha256", "project_id", "mode"},
         "MASTERS_SCAN_VERDICT": {"clean", "status", "code", "title", "detail", "errors"},
         "MASTERS_IMPORT_REJECTED": {"sha256", "signature", "reason", "quarantine_key"},
@@ -318,6 +319,10 @@ def test_sw07_the_evidence_rows_carry_ids_and_counts_never_file_bytes_names_or_c
     )
     assert {r[0] for r in rows} == set(allowed)
     for action, text, payload in rows:
+        if allowed[action] is None:
+            assert "filename" not in payload and payload["extension"] in {".xlsx", ".pdf", ".yaml"}
+            assert "masters.xlsx" not in text
+            continue
         assert set(payload) <= allowed[action], (action, set(payload) - allowed[action])
         assert "masters.xlsx" not in text and secret_name not in text
         assert eicar_bytes().decode("latin-1") not in text and "PK\x03\x04" not in text

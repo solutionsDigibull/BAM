@@ -64,6 +64,7 @@ from sbam_api.db.repository import StaleRowVersion
 from sbam_api.filetypes.repository import current_payloads
 from sbam_api.masters.documents import TENANT_SCOPE_PROJECT, scan_unavailable
 from sbam_api.masters.models import MasterEntry, MasterEntryVersion
+from sbam_api.masters.names import extension_of
 from sbam_api.masters.repository import MasterEntryRepository
 from sbam_api.masters.service import _active_project, _audit, _correlation, _repo, version_conflict
 from sbam_api.scan.clamd import ClamdClient, ClamdError, ClamdSettings
@@ -157,7 +158,9 @@ def read_workbook(
     if len(data) > MAX_WORKBOOK_BYTES:
         raise ApiError(413, ErrorCode.FILE_TOO_LARGE, "The workbook is larger than 15 MB")
     sha256 = f"sha256:{hashlib.sha256(data).hexdigest()}"
-    if not scanned:  # a caller that already holds a CLEAN verdict for exactly these bytes (the job path)
+    if (
+        not scanned
+    ):  # a caller that already holds a CLEAN verdict for exactly these bytes (the job path)
         _scan(session, user, settings, storage, scope, sha256, data)
     parsed = parse_workbook(_read(filename, data))
     if parsed.code == ErrorCode.STRUCTURE_MISMATCH:
@@ -484,7 +487,9 @@ def _audit_import(
         entity_id=report.sha256,
         after={
             "sha256": report.sha256,
-            "filename": filename[:255],
+            "extension": extension_of(
+                filename
+            ),  # the name is free text: not in a durable audit row
             "mode": report.mode.value,
             "applied": report.applied,
             "project_id": str(project_id) if project_id else None,
