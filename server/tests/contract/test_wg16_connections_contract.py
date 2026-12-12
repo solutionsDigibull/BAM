@@ -153,6 +153,8 @@ def test_wg16_the_update_request_has_no_value_field_and_refuses_a_pasted_key_in_
         "https://api.example.com:notaport/",
         "https:///nohost",
         "//api.example.com/",
+        "https://api.example.com/v1?api_key=sk-live-0123456789abcdef",
+        "https://api.example.com/v1?token=AKIAIOSFODNN7EXAMPLE",
     ],
 )
 def test_wg16_a_test_url_is_https_without_credentials(url: str) -> None:

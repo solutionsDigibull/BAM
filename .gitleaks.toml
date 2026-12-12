@@ -49,6 +49,14 @@ targetRules = ["generic-api-key"]
 paths = ['''^SBAM_Sample_Projects/.*/masters\.jsonl$''']
 
 [[allowlists]]
+description = "connections contract test fixture: a deliberately fake pasted-secret value proving ConnectionTestConfig.url refuses one, not a real key. Both conditions required: the one test file, and the exact fake value (so a real secret added anywhere else in the file is still a finding)."
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^server/tests/contract/test_wg16_connections_contract\.py$''']
+regexTarget = "line"
+regexes = ['''sk-live-0123456789abcdef''']
+
+[[allowlists]]
 description = "Local-only workspace (gitignored, mode 700): protected state, evidence and recovery material. Never committed; excluded so a local `gitleaks dir .` does not report it."
 paths = ['''^\.workspace/''']
 
