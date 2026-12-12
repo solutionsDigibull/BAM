@@ -34,3 +34,13 @@ map**; each needs a qualified (import-resolved) call-graph proof first (contract
 1. Qualified call-graph script (import-resolved) -> prove/refute each primitive; send the exempt delta.
 2. After the lineage candidate is reviewed: Bar 2 slices in this order: pipeline_state -> ingest workers -> knowledge -> isatvon/build.
 3. Finance-adjacent llm reservation writers: leave held, with the explicit reason (finance contract), not "no caller".
+
+## UPDATE 2026-12-13: typed (mypy-resolved) caller map — `writer-callgraph-typed-2026-12-13.json`
+Method (replaces the simple-name pass above): in a scratch worktree every candidate METHOD definition (115 unmigrated writers that are class methods) was renamed `name__probe`
+and `mypy` was run over `api/sbam_api` + `workers/sbam_workers`; each `"<Class>" has no attribute "<name>"` error is a call site resolved by receiver TYPE, mapped to its enclosing function and joined to `writers.json`.
+Caveats: only typed receivers resolve (untyped/duck-typed calls and tests are invisible; 12 targets showed no typed callers), module-level functions are not covered.
+Result for the 14 primitive-category + 4 platform + 41 derived entries with typed callers:
+* **Exempt-ready now (every typed caller is a migrated writer): `projects/repository.py::remove`** (sole caller is a `joined` writer). Delta proposed: exempt, "repository primitive, protected by its joined-command caller; typed call map".
+* **Not yet** — every other primitive still has an UNMIGRATED caller (`builds/certifications/sandbox/workflows` repositories <- worker Bar 2 writers) or a non-writer wrapper whose own callers must be chased (`consumer_inbox.consume`, `schema_sql.add_version`, `testruns.record`, `versioning.record`). This confirms the ordering: primitives go exempt AFTER their Bar 2 callers migrate.
+* `db/repository.py::{add,_flush}`, `audit/security.py::*`, `notifications/sink.py::send`, `llm/repository.py::{purge_owner,purge_project}`, `knowledge/cognee_backend.py::add`: no typed callers -> need a manual read (dead code, untyped callers, or not DB writers) before any exemption.
+* `llm/repository.py` + `workers/llm/store.py` (reserve/release/claim/extend/hit/put): called ONLY from the llm client/budget path = the admission/finance gateway; still finance-adjacent (see finance gap analysis).
