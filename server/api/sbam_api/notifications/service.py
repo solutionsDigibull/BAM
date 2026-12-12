@@ -23,7 +23,7 @@ from sbam_api.db.repository import TenantContext
 from sbam_api.identity.models import User
 from sbam_api.identity.repository import UserRepository
 from sbam_api.notifications.models import LINK_MAX
-from sbam_api.notifications.repository import NotificationRepository
+from sbam_api.notifications.repository import ADMIN_TYPES, NotificationRepository
 from sbam_api.projects.repository import MemberRepository, ProjectRepository
 
 log = logging.getLogger("sbam_api.notifications")
@@ -90,7 +90,6 @@ TEMPLATES: dict[NotificationType, tuple[str, str]] = {
 }
 # Types an Admin also receives: failures they may have to act on. Admins have no FDE-portal
 # access, so their copy carries no link.
-ADMIN_TYPES = frozenset({NotificationType.GENERATION_FAILED, NotificationType.TOKEN_BUDGET_LIMIT})
 
 
 def clean_param(value: object) -> str:

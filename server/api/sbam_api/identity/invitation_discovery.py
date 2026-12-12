@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Create the operation-owned provisioning operation for each ACCEPTED FDE invitation (ADR 0050).
 
 Anonymous accept is database-only and stays frozen (`bam_platform.accept_invitation_v1`). A worker
@@ -25,6 +26,7 @@ from sqlalchemy.exc import IntegrityError
 
 from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
+from sbam_api.identity.approval_invitation import invitation_id_for as approval_invitation_id
 from sbam_api.identity.models import User
 from sbam_api.identity.provisioning_mirror_repository import SessionFactory
 from sbam_api.identity.provisioning_models import ProvisioningOperation
@@ -116,3 +118,45 @@ def discover(
             made += 1
         session.commit()
     return made
+
+
+def discover_approvals(sessions: SessionFactory, ctx: TenantContext, *, limit: int = BATCH) -> int:
+    """Release confirmed-approval operations to the executor: AWAITING_ACCEPTANCE -> PENDING.
+
+    A PROMOTE has nothing to wait for. A CREATE waits for the target's OWN mailbox-proof invitation (the one whose id is
+    a function of the approval) to be ACCEPTED. This decides nothing about authority: the provisioning routines
+    re-check the consumed approval, the initiating admin and the tenant on every call, so a wrong release here can only
+    be refused there."""
+    if not 0 < limit <= BATCH:
+        raise ValueError("bounded batch required")
+    released = 0
+    with sessions() as session:
+        rows = session.scalars(
+            select(ProvisioningOperation)
+            .where(
+                ProvisioningOperation.tenant_id == ctx.tenant_id,
+                ProvisioningOperation.source_kind == "APPROVAL",
+                ProvisioningOperation.state == "AWAITING_ACCEPTANCE",
+                ProvisioningOperation.deleted_at.is_(None),
+            )
+            .order_by(ProvisioningOperation.created_at, ProvisioningOperation.id)
+            .limit(limit)
+        ).all()
+        for row in rows:
+            purpose = (row.request_snapshot or {}).get("purpose")
+            if purpose == "CREATE":
+                invitation = session.get(Invitation, approval_invitation_id(row.source_id))
+                if (
+                    invitation is None
+                    or invitation.tenant_id != ctx.tenant_id
+                    or invitation.state != "ACCEPTED"
+                    or invitation.accepted_at is None
+                    or invitation.membership
+                ):
+                    continue
+            elif purpose != "PROMOTE":
+                continue
+            row.state = row.checkpoint = "PENDING"
+            released += 1
+        session.commit()
+    return released

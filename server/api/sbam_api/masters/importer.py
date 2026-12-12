@@ -64,6 +64,7 @@ from sbam_api.db.repository import StaleRowVersion
 from sbam_api.filetypes.repository import current_payloads
 from sbam_api.masters.documents import TENANT_SCOPE_PROJECT, scan_unavailable
 from sbam_api.masters.models import MasterEntry, MasterEntryVersion
+from sbam_api.masters.names import extension_of
 from sbam_api.masters.repository import MasterEntryRepository
 from sbam_api.masters.service import _active_project, _audit, _correlation, _repo, version_conflict
 from sbam_api.scan.clamd import ClamdClient, ClamdError, ClamdSettings
@@ -94,6 +95,7 @@ def import_workbook(
     mode: ImportMode,
     project_id: uuid.UUID | None,
     commit: bool = True,
+    scanned: bool = False,
 ) -> ImportReport:
     """Validate (and with UPSERT apply) a workbook. `commit=False` leaves the transaction open for
     the caller: the masters scan worker commits the import together with its outcome, so a retry
@@ -101,7 +103,9 @@ def import_workbook(
     if project_id is not None:
         _active_project(session, user, project_id)
     scope = StorageScope(user.context().tenant_id, project_id or TENANT_SCOPE_PROJECT)
-    sha256, parsed = read_workbook(session, user, settings, storage, scope, filename, data)
+    sha256, parsed = read_workbook(
+        session, user, settings, storage, scope, filename, data, scanned=scanned
+    )
     _require_frozen_filetype(parsed.rows, parsed.errors, current_payloads(session))
 
     errors = [_row_error(e) for e in parsed.errors]
@@ -145,6 +149,8 @@ def read_workbook(
     scope: StorageScope,
     filename: str,
     data: bytes,
+    *,
+    scanned: bool = False,
 ) -> tuple[str, WorkbookReport]:
     """Size, scan, container and structure checks shared by the masters and Filetype imports:
     (sha256 of the file, the parsed workbook). Raises 413/415/422/503 like the import; an
@@ -152,11 +158,31 @@ def read_workbook(
     if len(data) > MAX_WORKBOOK_BYTES:
         raise ApiError(413, ErrorCode.FILE_TOO_LARGE, "The workbook is larger than 15 MB")
     sha256 = f"sha256:{hashlib.sha256(data).hexdigest()}"
-    _scan(session, user, settings, storage, scope, sha256, data)
+    if (
+        not scanned
+    ):  # a caller that already holds a CLEAN verdict for exactly these bytes (the job path)
+        _scan(session, user, settings, storage, scope, sha256, data)
     parsed = parse_workbook(_read(filename, data))
     if parsed.code == ErrorCode.STRUCTURE_MISMATCH:
         raise _structure_mismatch(parsed.errors)
     return sha256, parsed
+
+
+def scan_workbook(
+    session: Session,
+    user: CurrentUser,
+    settings: ClamdSettings,
+    storage: StorageBackend,
+    scope: StorageScope,
+    data: bytes,
+) -> str:
+    """The scan phase alone (size check, clamd, quarantine of an infected file): the sha256 of the bytes.
+    Raises exactly what `read_workbook` raises for the same file."""
+    if len(data) > MAX_WORKBOOK_BYTES:
+        raise ApiError(413, ErrorCode.FILE_TOO_LARGE, "The workbook is larger than 15 MB")
+    sha256 = f"sha256:{hashlib.sha256(data).hexdigest()}"
+    _scan(session, user, settings, storage, scope, sha256, data)
+    return sha256
 
 
 def _structure_mismatch(errors: list[FieldError]) -> ApiError:
@@ -461,7 +487,9 @@ def _audit_import(
         entity_id=report.sha256,
         after={
             "sha256": report.sha256,
-            "filename": filename[:255],
+            "extension": extension_of(
+                filename
+            ),  # the name is free text: not in a durable audit row
             "mode": report.mode.value,
             "applied": report.applied,
             "project_id": str(project_id) if project_id else None,

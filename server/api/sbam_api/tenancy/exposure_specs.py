@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Reviewed, table-specific runtime exposure for fixed tenant LOGINs (M4).
 
 Each live relation gets exactly one `TableExposure`: which privileges each purpose
@@ -77,23 +78,57 @@ JOB_EXTRA_COLUMNS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
         (
             "INSERT",
             (
-                "id", "tenant_id", "created_at", "updated_at", "deleted_at", "created_by", "row_version",
-                "source_kind", "source_id", "request_snapshot", "ownership_marker", "state", "checkpoint",
-                "attempts", "lease_fence",
+                "id",
+                "tenant_id",
+                "created_at",
+                "updated_at",
+                "deleted_at",
+                "created_by",
+                "row_version",
+                "source_kind",
+                "source_id",
+                "request_snapshot",
+                "ownership_marker",
+                "state",
+                "checkpoint",
+                "attempts",
+                "lease_fence",
                 # NULL at insert; the ORM names every mapped column, and the CHECK constraints (lease pair,
                 # checkpoint/subject) keep an inserted row consistent.
-                "idp_subject", "lease_owner", "lease_until", "next_attempt_at", "last_error_code",
+                "idp_subject",
+                "lease_owner",
+                "lease_until",
+                "next_attempt_at",
+                "last_error_code",
             ),
-        ),  # fmt: skip
+        ),
         (
             "UPDATE",
             (
-                "idp_subject", "state", "checkpoint", "attempts", "lease_fence", "lease_owner",
-                "lease_until", "next_attempt_at", "last_error_code", "updated_at", "row_version",
+                "idp_subject",
+                "state",
+                "checkpoint",
+                "attempts",
+                "lease_fence",
+                "lease_owner",
+                "lease_until",
+                "next_attempt_at",
+                "last_error_code",
+                "updated_at",
+                "row_version",
             ),
-        ),  # fmt: skip
+        ),
     ),
     "invitations": (),
+}
+
+
+# The PRIVATE notification relay (C4a, docs/security/phase-c4-private-notification-authority-contract.md) marks an
+# intent dispatched and nothing else: PRIVATE may update ONLY these delivery-state columns of `notification_outbox`,
+# never `type`, `payload`, `audit_id`, `tenant_id` or `created_at`, so it can mark delivery but never rewrite an
+# intent. (PRIVATE already reads that table and writes `notifications`, a PRIVATE-actor store.)
+PRIVATE_EXTRA_COLUMNS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "notification_outbox": (("UPDATE", ("dispatched_at", "attempts", "last_error")),),
 }
 
 

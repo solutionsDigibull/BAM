@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 
 from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
-from sbam_api.identity.invitation_discovery import discover
+from sbam_api.identity.invitation_discovery import discover, discover_approvals
 from sbam_api.identity.invitation_provisioning import step
 from sbam_api.identity.provisioning_mirror_repository import RoutineMirror, SessionFactory
 from sbam_api.identity.provisioning_provider import ProvisioningProvider
@@ -49,7 +49,7 @@ def drive_tenant(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     limit: int = 20,
 ) -> DriveResult:
-    discovered = discover(factory, ctx)
+    discovered = discover(factory, ctx) + discover_approvals(factory, ctx)
     with factory() as session:
         due = ProvisioningRepository(session, ctx).due_ids(clock(), limit)
         session.rollback()  # no connection or lock is held while the provider answers

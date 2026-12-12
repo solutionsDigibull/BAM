@@ -38,6 +38,7 @@ from sbam_api.identity.approval_service import (
 from sbam_api.identity.assurance import require_assurance
 from sbam_api.identity.models import Tenant
 from sbam_api.invitations.repository import EmailOutboxRepository
+from sbam_api.invitations.router import _config as invitation_config
 
 router = APIRouter(tags=["account-approvals"])
 
@@ -191,7 +192,15 @@ def confirm_approval(
     code = SecretStr(body.code)
 
     def business(session: Session) -> Result:
-        return confirm(session, actor, approval_id, code, keyring, datetime.now(UTC))
+        return confirm(
+            session,
+            actor,
+            approval_id,
+            code,
+            keyring,
+            datetime.now(UTC),
+            invitation_config(request),
+        )
 
     result: Result = run_joined(
         runtime,

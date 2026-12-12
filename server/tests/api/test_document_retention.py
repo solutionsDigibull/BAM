@@ -551,11 +551,12 @@ def _seed_answers(h: Harness, version_a: uuid.UUID, version_b: uuid.UUID) -> Non
         LlmDerivative,
         LlmDerivativeSource,
         LlmSourceEpoch,
+        EmbeddingCacheEntry,
     )
     from sbam_api.llm.repository import LlmDerivativeRepository
 
     bind = h.sessions.kw["bind"]
-    for table in (LlmDerivative, LlmDerivativeSource, LlmSourceEpoch):
+    for table in (LlmDerivative, LlmDerivativeSource, LlmSourceEpoch, EmbeddingCacheEntry):
         table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
     project = uuid.UUID(h.project)
     with h.sessions() as s:
@@ -634,6 +635,55 @@ def test_lineage_a_cross_tenant_or_other_project_document_delete_leaves_answers_
     _seed_answers(h, version_a, version_b)
     assert h.delete(uuid.uuid4()).status_code == 404  # nothing was deleted: nothing retired
     assert _answers(h) == {"a", "b", "c"}
+
+
+def _vectors(h: Harness) -> set[uuid.UUID | None]:
+    from sbam_api.llm.models import EmbeddingCacheEntry
+
+    with h.sessions() as s:
+        return set(s.scalars(select(EmbeddingCacheEntry.document_version_id)))
+
+
+def _store_vector(h: Harness, sha: str, version: uuid.UUID) -> None:
+    from sbam_api.db.repository import TenantContext
+    from sbam_api.llm.repository import EmbeddingCacheRepository
+
+    with h.sessions() as s:
+        EmbeddingCacheRepository(s, TenantContext(TENANT_A, uuid.UUID(h.project))).put_many(
+            [(sha, b"\x00\x00\x80\x3f" * 4)], "m", 4, version
+        )
+        s.commit()
+
+
+def test_c4b_delete_restore_and_purge_retire_exactly_that_versions_cached_vectors(
+    h: Harness,
+) -> None:
+    """C4b end to end through the real entry points: a deleted version keeps no cached vector, a restore does not bring
+    them back (the next embedding writes fresh ones), an untouched document's vectors stay, and a purge leaves none.
+    """
+    first = h.uploaded("one.pdf", PDF)
+    second = h.uploaded("two.pdf", OTHER_PDF)
+    version_a, version_b = _versions(h, first, second)
+    _store_vector(h, "a" * 64, version_a)
+    _store_vector(h, "b" * 64, version_b)
+    assert _vectors(h) == {version_a, version_b}
+    assert h.delete(first).status_code == 204
+    assert _vectors(h) == {
+        version_b
+    }  # deleted: its vectors went with it, the other document's stayed
+    _store_vector(h, "c" * 64, version_a)  # a late writer for the deleted version stores nothing
+    assert _vectors(h) == {version_b}
+    assert h.restore(first).status_code == 200
+    assert _vectors(h) == {version_b}  # restore does not bring them back
+    _store_vector(h, "d" * 64, version_a)  # live again: the next embedding writes fresh ones
+    assert _vectors(h) == {version_a, version_b}
+    assert h.delete(first).status_code == 204
+    assert _vectors(h) == {version_b}
+    h.age(first, PURGE_RETENTION_DAYS + 1)
+    assert h.purge(first) is PurgeOutcome.PURGED
+    assert _vectors(h) == {version_b}  # purged: none for that version, the other still intact
+    _store_vector(h, "e" * 64, version_a)  # and nothing publishes after the purge
+    assert _vectors(h) == {version_b}
 
 
 # --- DF-18: a document that feeds a frozen Workflow version is never purged -----------------------

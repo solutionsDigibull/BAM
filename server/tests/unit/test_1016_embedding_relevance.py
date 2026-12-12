@@ -85,9 +85,9 @@ class FakeBifrost:
         return sum(len(r) for r in self.requests)
 
 
-def embedder_for(w: World, fake: FakeBifrost) -> Callable[[uuid.UUID], Embedder]:
-    def make(tenant_id: uuid.UUID) -> Embedder:
-        cache = SqlVectorCache(w.sessions, tenant_id)
+def embedder_for(w: World, fake: FakeBifrost) -> Callable[[uuid.UUID, uuid.UUID], Embedder]:
+    def make(tenant_id: uuid.UUID, project_id: uuid.UUID) -> Embedder:
+        cache = SqlVectorCache(w.sessions, tenant_id, project_id)
 
         async def embed(texts: Sequence[str], version_id: uuid.UUID | None) -> list[list[float]]:
             async with httpx.AsyncClient(transport=httpx.MockTransport(fake.handle)) as http:
@@ -255,14 +255,16 @@ def test_1016_t05_tenants_never_share_a_cached_vector(w: World) -> None:
     async def run(tenant: uuid.UUID) -> None:
         async with httpx.AsyncClient(transport=httpx.MockTransport(fake.handle)) as http:
             await embed_cached(
-                SETTINGS, ["PFMEA sheet"], SqlVectorCache(w.sessions, tenant), http=http
+                SETTINGS, ["PFMEA sheet"], SqlVectorCache(w.sessions, tenant, w.project), http=http
             )
 
     asyncio.run(run(TENANT))
     asyncio.run(run(other))
     assert len(fake.requests) == 2  # the second tenant did not hit the first one's row
     assert cache_rows(w, TENANT) == 1 and cache_rows(w, other) == 1
-    assert SqlVectorCache(w.sessions, uuid.uuid4()).get([text_sha256("PFMEA sheet")]) == {}
+    assert (
+        SqlVectorCache(w.sessions, uuid.uuid4(), w.project).get([text_sha256("PFMEA sheet")]) == {}
+    )
 
 
 def test_1016_t06_the_purge_removes_the_versions_vectors(w: World) -> None:
@@ -297,7 +299,7 @@ def test_1016_t08_another_model_is_a_miss_and_never_stored(w: World) -> None:
     set_goal(w, GOAL)
     version_id = parsed(w, *lines("PFMEA sheet"))
     with w.sessions() as s:  # a vector of another model for the same text
-        repo = EmbeddingCacheRepository(s, TenantContext(TENANT))
+        repo = EmbeddingCacheRepository(s, TenantContext(TENANT, w.project))
         repo.put_many([(text_sha256("PFMEA sheet"), b"\x00" * 16)], "other-model", 4, None)
         s.commit()
     other = FakeBifrost(model="other-embedder")
@@ -340,7 +342,7 @@ def test_1016_an_llm_score_is_rescored_in_embedding_mode(w: World) -> None:
 def test_1016_read_only_cache_serves_hits_and_stores_nothing(w: World) -> None:
     """SOW ranking's path (`store=False`): a section question is no document's text."""
     fake = FakeBifrost()
-    cache = SqlVectorCache(w.sessions, TENANT)
+    cache = SqlVectorCache(w.sessions, TENANT, w.project)
 
     async def run(texts: list[str], store: bool) -> list[list[float]]:
         async with httpx.AsyncClient(transport=httpx.MockTransport(fake.handle)) as http:
@@ -375,7 +377,10 @@ def test_1016_the_score_orders_documents_as_the_cosine_does() -> None:
     assert scores == sorted(scores) and scores[0] == 0 and scores[-1] == 100
 
 
-def test_1016_a_second_project_of_the_tenant_reuses_the_vectors(w: World) -> None:
+def test_1016_a_second_project_of_the_tenant_never_reuses_the_vectors(w: World) -> None:
+    """C4b: a vector is scoped to the project that produced it. Identical text in another project of the same tenant is
+    embedded again and stored under that project, so one project's derived data is never served under another's authority.
+    """
     second = add_project(w.sessions)
     set_goal(w, GOAL)
     set_goal(w, GOAL, second)
@@ -384,4 +389,7 @@ def test_1016_a_second_project_of_the_tenant_reuses_the_vectors(w: World) -> Non
     assert score(w, fake, parsed(w, text, blocks))
     calls = len(fake.requests)
     assert score(w, fake, parsed(w, text, blocks, project=second), project=second)
-    assert len(fake.requests) == calls
+    assert len(fake.requests) > calls  # the second project asked again
+    with w.sessions() as s:
+        projects = set(s.scalars(select(EmbeddingCacheEntry.project_id)))
+    assert projects == {w.project, second}

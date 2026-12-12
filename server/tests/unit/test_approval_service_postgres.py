@@ -325,3 +325,34 @@ def test_appr12_the_hourly_intent_cap_bounds_guess_spreading(world: World) -> No
         if res.approval_id is not None and res.outcome is Outcome.ISSUED:
             do_confirm(world, res.approval_id, box.sent[0][1])  # consume it so it is not 'live'
     assert outcomes[:6] == [Outcome.ISSUED] * 6 and outcomes[6:] == [Outcome.THROTTLED] * 2
+
+
+def test_appr13_confirm_issues_the_targets_own_mailbox_proof_invitation_exactly_once(
+    world: World,
+) -> None:
+    from sbam_api.identity.approval_invitation import invitation_id_for
+    from sbam_api.invitations.models import Invitation
+
+    box = Mailbox()
+    res = issue(world, box)
+    with world.sessions() as s:
+        before = s.scalar(select(func.count()).select_from(Invitation))
+    done = do_confirm(world, res.approval_id, box.sent[0][1])
+    assert done.outcome is Outcome.CONSUMED
+    with world.sessions() as s:
+        inv = s.get(Invitation, invitation_id_for(res.approval_id))
+        assert inv is not None
+        assert (inv.email, inv.roles, inv.membership, inv.state, inv.created_by) == (
+            "new.admin@example.test",
+            ["sbam-admin"],
+            False,
+            "PENDING",
+            str(world.actor),
+        )
+        assert s.scalar(select(func.count()).select_from(Invitation)) == before + 1
+    replay = do_confirm(world, res.approval_id, box.sent[0][1])
+    assert replay.outcome is Outcome.CONSUMED and replay.operation_id is None
+    with world.sessions() as s:
+        assert (
+            s.scalar(select(func.count()).select_from(Invitation)) == before + 1
+        )  # a replay sends nothing new

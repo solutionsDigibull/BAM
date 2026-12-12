@@ -90,8 +90,14 @@ class JobRunGrant(ProjectOwned, Base):
             name="revoke_reason_valid",
         ),
         CheckConstraint("revision >= 1", name="revision_positive"),
+        CheckConstraint(
+            "authority_class <> 'SESSION_BOUND' OR project_id IS NOT NULL",
+            name="session_bound_has_project",
+        ),
     )
 
+    # NULL = a tenant-scope run (TENANT_DURABLE / USER_ATTRIBUTED only; migration 0110).
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True, nullable=True)  # type: ignore[assignment]
     temporal_workflow_id: Mapped[str] = mapped_column(String(200))
     temporal_run_id: Mapped[str] = mapped_column(String(64))
     authority_class: Mapped[str] = mapped_column(String(16))

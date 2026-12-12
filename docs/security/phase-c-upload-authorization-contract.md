@@ -1,7 +1,7 @@
 # Phase C contract (DRAFT for review): authorization before scan, quarantine and write
 
 Scope: masters workbook import, master-document attach, `POST /admin/masters/parse`, and version exports.
-Reuses the established patterns; adds no new authority mechanism. Status: design only, no code.
+Reuses the established patterns; adds no new authority mechanism. Status: APPROVED (reviewer 8cfc33 category approval; substitute reviewer 518a07 approved the tenant-scope delta below). Implemented for project-scoped AND tenant-wide masters import/attach and project-scoped exports.
 
 ## What exists today (verified in the tree)
 
@@ -59,3 +59,11 @@ and `GET` re-checks current authority at redirect time (not only link validity) 
 3. Confirm the existing JOB run-grant authority (migration 0106) is the right activity authority, rather than a
    new routine, for masters and exports.
 4. Phase C lineage (private-owner / holder-bound access) is a separate batch after this contract; agree?
+
+## Approved delta: tenant-scope run grants (migration 0110)
+`job_run_grants.project_id` may be NULL for TENANT_DURABLE and USER_ATTRIBUTED runs only; SESSION_BOUND always needs a
+project (routine guard, ORM and DB CHECK). A tenant-scope USER_ATTRIBUTED run needs an ACTIVE `sbam-admin` origin at create
+AND at every capture; a project membership never substitutes. `create_job_run_grant_v1`, `job_run_capture_v1`,
+`renew_job_run_v1` and `revoke_job_run_v1` skip only the project lock when the project is NULL (tenant stays locked and
+ACTIVE-checked, lock order unchanged). Tenant-wide masters import/attach use this. Audit rows carry the validated
+extension, never the file name (decision of 2026-12-12).

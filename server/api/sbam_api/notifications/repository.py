@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Tenant- and user-scoped notification queries (E10.4).
 
 A notification belongs to one user. Every query here filters by the caller's tenant (base
@@ -9,12 +10,20 @@ import uuid
 from typing import Any
 
 from sbam_contracts.api import PAGE_LIMIT_MAX
-from sqlalchemy import func, select, update
+from sbam_contracts.identity import UserStatus
+from sbam_contracts.notifications import NotificationType
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
+from sbam_api.core.auth import ROLE_ADMIN, ROLE_FDE
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantScopedRepository
+from sbam_api.identity.models import User
 from sbam_api.notifications.models import Notification
+from sbam_api.projects.models import ProjectMember
+
+# Types an Admin also receives (failures they may have to act on); the service re-exports this.
+ADMIN_TYPES = frozenset({NotificationType.GENERATION_FAILED, NotificationType.TOKEN_BUDGET_LIMIT})
 
 
 class NotificationRepository(TenantScopedRepository[Notification]):
@@ -37,8 +46,33 @@ class NotificationRepository(TenantScopedRepository[Notification]):
         )
         return self.session.execute(stmt).first() is not None
 
+    def _entitled(self, user_id: uuid.UUID) -> Any:
+        """The delivery-boundary re-check (SF-12): a notification of a project is readable only while its reader would
+        CURRENTLY be a recipient (`service.recipients`): an ACTIVE `sbam-fde` assigned to the project, or an ACTIVE
+        `sbam-admin` for the admin types. Authorization is applied here, at read time, not frozen at write time, so a
+        member removed after the relay's snapshot (or any former member) sees nothing. Rows with no project are unaffected.
+        """
+        user = self.session.scalars(
+            select(User).where(User.tenant_id == self.ctx.tenant_id, User.id == user_id)
+        ).one_or_none()
+        active = (
+            user is not None and user.status == UserStatus.ACTIVE.value and user.deleted_at is None
+        )
+        clauses: list[Any] = [Notification.project_id.is_(None)]
+        if active and user is not None:
+            if ROLE_FDE in user.portal_roles:
+                assigned = select(ProjectMember.project_id).where(
+                    ProjectMember.tenant_id == self.ctx.tenant_id,
+                    ProjectMember.user_id == user_id,
+                    ProjectMember.deleted_at.is_(None),
+                )
+                clauses.append(Notification.project_id.in_(assigned))
+            if ROLE_ADMIN in user.portal_roles:
+                clauses.append(Notification.type.in_([t.value for t in ADMIN_TYPES]))
+        return or_(*clauses)
+
     def _mine(self, user_id: uuid.UUID) -> Any:
-        return self._scoped().where(Notification.user_id == user_id)
+        return self._scoped().where(Notification.user_id == user_id, self._entitled(user_id))
 
     def get_for_user(self, user_id: uuid.UUID, id: uuid.UUID) -> Notification | None:
         return self.session.scalars(self._mine(user_id).where(Notification.id == id)).one_or_none()

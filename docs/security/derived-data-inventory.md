@@ -8,11 +8,12 @@ revoking one source removes exactly its derivatives and an in-flight writer cann
 |---|---|---|---|---|
 | `llm_derivatives` (LLM answers) | tenant+project+visibility+owner bound INTO the cache key; project-owned row; PRIVATE needs owner (DB CHECK + FK) | `llm_derivative_sources`; document delete/restore/purge retires exact sources (undeclared answers depend on `project_documents`) | per-source epoch + advisory locks; real two-connection PG race (25 rounds) | **enforced (0099)** |
 | `llm_inflight` (holds) | key inherits the scope-bound cache key | transient lease | n/a | enforced (inherits) |
-| `embedding_cache` (vectors) | tenant + text hash only | none | none | **OPEN** D-EMBED-CACHE-TENANT-WIDE |
+| `embedding_cache` (vectors) | tenant + project + visibility (+ owner for PRIVATE) + text hash + model + dims (two partial unique indexes; project-owned FK) | `document_version_id` is the source: delete, restore and purge of a version delete its vectors (`_retire_derived`); `purge_project` and `purge_owner` exist for project removal and erasure | the writer stores a version's vector only while the version is live, under a shared row lock (`put_many`): a late writer after delete/purge stores nothing | **enforced (0112, provisional number)**; existing rows were cleared (regenerable cache) |
 | Cognee graph / vector stores | per project dataset (not verified) | `purge.cleanup.remove_references` removes references on purge; not verified per-source | none | **OPEN / unverified** |
 | Retrieval caches / chunk rankings | in-activity only (`embed` "never stored") | n/a | n/a | not persisted (verified by docstring, not by test) |
 | Parsed derived files (md/json) | project-keyed storage keys | purge deletes `derived_keys` | state machine | existing (E4.9) |
-| Assistant threads/drafts | project | no source lineage; no private owner | none | **OPEN** |
+| Assistant threads | project + user; `visibility='PRIVATE'` and `owner_user_id = user_id` (DB CHECKs) | bound to the assignment it was written under (`membership_id`, FK `ON DELETE SET NULL`): unassigning retires it, re-assignment never resurrects it; reads treat a stale thread as empty, the next save replaces it. Content has no document source (client-authored chat): no source lineage applies | n/a (owner-only writer, row lock) | **enforced (0111, provisional number)**; stale rows are swept by the erasure/retention batch |
+| Assistant drafts | n/a | no such store exists in the schema (threads only) | n/a | not applicable |
 | SOW versions / exports / artifacts | project | frozen-version rules exist; no source lineage | n/a | **OPEN** |
 | Worker outputs (`llm_calls.output`, manifests) | project | replay cache keyed by workflow/activity | n/a | existing |
 

@@ -101,7 +101,7 @@ def _cached(original: Any, deps: _Deps) -> Any:
             return await original(text)
         tokens: list[int] = []
         meter_ = EmbedMeter(deps.store, deps.budget, scope, deps.tracer, tokens.append)
-        cache = SqlVectorCache(deps.sessions, scope.tenant_id)
+        cache = SqlVectorCache(deps.sessions, scope.tenant_id, scope.project_id)
         try:
             vectors = await embed_cached(deps.settings, text, cache, meter=meter_)
         except BudgetExceeded as exc:

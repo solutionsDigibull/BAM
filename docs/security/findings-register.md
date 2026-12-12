@@ -14,7 +14,7 @@ Change `status` to `fixed` with the PR, to `accepted` with the exception and its
 (tenant data exposed or code execution), High (a control bypassed), Medium (defence in depth
 missing), Low (hygiene).
 
-Last reviewed: 2026-11-20.
+Last reviewed: 2026-12-12.
 
 ## Open and accepted
 
@@ -29,6 +29,7 @@ Last reviewed: 2026-11-20.
 | SF-07 | Bandit Medium: B108 `/tmp` paths in `build/gates/import_gate.py`, `sandbox/cube_backend.py` (2), `settings.py`; B104 bind-all in `staging/egress_proxy.py`. No High. | Bandit 1.9.4 | Medium | file owners | open | Not gating (`sast.yml` gates High) |
 | SF-08 | ZAP baseline warnings: Cross-Origin-Resource-Policy header missing (90004) x3 and X-Content-Type-Options missing (10021) x3 are **fixed by #995** (`SecurityHeadersMiddleware`, every answer); Non-Storable Content (10049) x8 stays: the API's `no-store` on authenticated JSON is intended (A-15) | ZAP baseline (run 44630792047) | Low | D1 | open (10049 accepted: intended) | #995 |
 | SF-09 | A sandbox run with a blocked egress attempt still passes if its cases pass (the attempt is recorded) | `test_e13_2_blocked_egress_in_a_passing_run_does_not_fail_it_but_is_kept` | Medium | D3 | open, decision | #917 |
+| SF-13 | Mandatory privileged-account approval for admin creation is implemented (`fe500add`) but OFF: the generic invite and `POST /admin/users/invite` still accept `sbam-admin` with acr 2 and no OTP approval (ADR 0050 rollout). A built security control left disabled. | Review of approval executor | Medium | B1 | accepted until activation dependency met | Activation dependency: approval executor integrated + green in the authoritative workspace, then the generic paths must REFUSE `sbam-admin` without an approval, with its own tests; sequenced by 191744 as a follow-on RED step. Do not release the "required" policy as satisfied until this row is `fixed`. |
 
 ## Fixed
 
@@ -36,5 +37,6 @@ Last reviewed: 2026-11-20.
 |---|---|---|---|---|---|
 | SF-F1 | A token from the admin portal client (`azp=sbam-admin`) was accepted on the FDE API: `aud` was checked, `azp` was not | E15.3 token suite (strict xfail in #889) | High | D1 | #917 (`core/auth.py`) |
 | SF-F2 | High-entropy test literals tripped gitleaks | gitleaks | Low | D3 | #905 (literals removed from history) |
+| SF-12 | Project-scoped in-app notifications were not re-authorized on read: `NotificationRepository._mine` scoped by tenant + `user_id` only, so any former project member could still read that project's notifications. Link/data stayed holder-bound (C4c); project-membership authorization was bypassed on the read. | Review of C4 relay (substitute reviewer) | High | B1 | `b0b4c259`: `_entitled` filter (project rows gated on CURRENT recipients() authority; relay lock-free). Tests `rel07`, `test_notifications_read_boundary.py`. Awaits independent tester verification (c43bb1). |
 | SF-11 | The export package was not in the secrets-never-leak check (skipped until #905 merged) | `test_e15_3_secrets_never_leak.py` | Medium | D3 | #917 (zip bytes and every entry checked) |
 | SF-10 | A PostgreSQL reserved word (`user`, `select`) had the shape of a table name and passed the ISATVON 1.4 rules; only the schema step refused it | `test_e15_3_sql_identifier_injection.py` | Low | D3 | #992 (one reserved-word list in `sbam_contracts.schema_sql`, used by both) |

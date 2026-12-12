@@ -76,8 +76,10 @@ BEGIN
  END IF;
  SELECT x.status INTO ten FROM sbam.tenants x WHERE x.id=t FOR SHARE;
  IF NOT FOUND OR ten.status IS DISTINCT FROM 'ACTIVE' THEN {_REFUSE}; END IF;
- SELECT p.status,p.deleted_at INTO prj FROM sbam.projects p WHERE p.tenant_id=t AND p.id=pid FOR SHARE;
- IF NOT FOUND OR prj.status IS DISTINCT FROM 'ACTIVE' OR prj.deleted_at IS NOT NULL THEN {_REFUSE}; END IF;
+ IF pid IS NOT NULL THEN  -- a tenant-scope run (NULL project) has no project to lock
+  SELECT p.status,p.deleted_at INTO prj FROM sbam.projects p WHERE p.tenant_id=t AND p.id=pid FOR SHARE;
+  IF NOT FOUND OR prj.status IS DISTINCT FROM 'ACTIVE' OR prj.deleted_at IS NOT NULL THEN {_REFUSE}; END IF;
+ END IF;
  SELECT j.* INTO g FROM sbam.job_run_grants j WHERE j.tenant_id=t AND j.temporal_workflow_id=p_workflow
    AND j.temporal_run_id=p_run AND j.deleted_at IS NULL FOR SHARE;
  IF NOT FOUND OR g.revoked_at IS NOT NULL OR clock_timestamp()>=g.lease_until THEN {_REFUSE}; END IF;
@@ -91,6 +93,7 @@ BEGIN
    AND b.binding_state='ACTIVE' FOR SHARE;
   IF NOT FOUND THEN {_REFUSE}; END IF;
   IF NOT ('sbam-admin'=ANY(usr.portal_roles)) THEN
+   IF pid IS NULL THEN {_REFUSE}; END IF;  -- tenant scope needs a tenant admin, never a project member
    PERFORM 1 FROM sbam.project_members m WHERE m.tenant_id=t AND m.project_id=pid AND m.user_id=ouser
     AND m.deleted_at IS NULL FOR SHARE;
    IF NOT FOUND THEN {_REFUSE}; END IF;
@@ -139,8 +142,10 @@ BEGIN
  IF NOT FOUND THEN {_REFUSE}; END IF;
  SELECT x.status INTO ten FROM sbam.tenants x WHERE x.id=t FOR SHARE;
  IF NOT FOUND OR ten.status IS DISTINCT FROM 'ACTIVE' THEN {_REFUSE}; END IF;
- SELECT p.status,p.deleted_at INTO prj FROM sbam.projects p WHERE p.tenant_id=t AND p.id=pid FOR SHARE;
- IF NOT FOUND OR prj.status IS DISTINCT FROM 'ACTIVE' OR prj.deleted_at IS NOT NULL THEN {_REFUSE}; END IF;
+ IF pid IS NOT NULL THEN
+  SELECT p.status,p.deleted_at INTO prj FROM sbam.projects p WHERE p.tenant_id=t AND p.id=pid FOR SHARE;
+  IF NOT FOUND OR prj.status IS DISTINCT FROM 'ACTIVE' OR prj.deleted_at IS NOT NULL THEN {_REFUSE}; END IF;
+ END IF;
  SELECT j.* INTO g FROM sbam.job_run_grants j WHERE j.tenant_id=t AND j.temporal_workflow_id=p_workflow
    AND j.temporal_run_id=p_run AND j.deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND OR g.revoked_at IS NOT NULL OR clock_timestamp()>=g.lease_until THEN {_REFUSE}; END IF;
@@ -160,20 +165,24 @@ DECLARE t uuid; ten record; prj record; usr record; adm sbam.customer_session_ad
  gid uuid; existing sbam.job_run_grants%ROWTYPE; first_lease integer;
 BEGIN
  t := bam_auth.caller_tenant_v1();
- IF p_project IS NULL OR p_workflow IS NULL OR length(p_workflow) NOT BETWEEN 1 AND 200
+ IF p_workflow IS NULL OR length(p_workflow) NOT BETWEEN 1 AND 200
   OR p_run IS NULL OR length(p_run) NOT BETWEEN 1 AND 64
   OR p_class NOT IN ('TENANT_DURABLE','USER_ATTRIBUTED','SESSION_BOUND')
+  OR (p_project IS NULL AND p_class NOT IN ('TENANT_DURABLE','USER_ATTRIBUTED'))  -- tenant scope: never SESSION_BOUND
   OR p_max_seconds IS NULL OR p_max_seconds NOT BETWEEN 60 AND 604800
   OR (p_class='TENANT_DURABLE' AND (p_origin_user IS NOT NULL OR p_origin_admission IS NOT NULL))
   OR (p_class='USER_ATTRIBUTED' AND (p_origin_user IS NULL OR p_origin_admission IS NOT NULL))
   OR (p_class='SESSION_BOUND' AND (p_origin_user IS NULL OR p_origin_admission IS NULL)) THEN {_REFUSE}; END IF;
  SELECT x.status INTO ten FROM sbam.tenants x WHERE x.id=t FOR SHARE;
  IF NOT FOUND OR ten.status IS DISTINCT FROM 'ACTIVE' THEN {_REFUSE}; END IF;
- SELECT p.status,p.deleted_at INTO prj FROM sbam.projects p WHERE p.tenant_id=t AND p.id=p_project FOR SHARE;
- IF NOT FOUND OR prj.status IS DISTINCT FROM 'ACTIVE' OR prj.deleted_at IS NOT NULL THEN {_REFUSE}; END IF;
+ IF p_project IS NOT NULL THEN
+  SELECT p.status,p.deleted_at INTO prj FROM sbam.projects p WHERE p.tenant_id=t AND p.id=p_project FOR SHARE;
+  IF NOT FOUND OR prj.status IS DISTINCT FROM 'ACTIVE' OR prj.deleted_at IS NOT NULL THEN {_REFUSE}; END IF;
+ END IF;
  IF p_class<>'TENANT_DURABLE' THEN
-  SELECT u.status,u.deleted_at INTO usr FROM sbam.users u WHERE u.tenant_id=t AND u.id=p_origin_user FOR SHARE;
+  SELECT u.status,u.deleted_at,u.portal_roles INTO usr FROM sbam.users u WHERE u.tenant_id=t AND u.id=p_origin_user FOR SHARE;
   IF NOT FOUND OR usr.status IS DISTINCT FROM 'ACTIVE' OR usr.deleted_at IS NOT NULL THEN {_REFUSE}; END IF;
+  IF p_project IS NULL AND NOT ('sbam-admin'=ANY(usr.portal_roles)) THEN {_REFUSE}; END IF;  -- tenant scope: a tenant admin
  END IF;
  IF p_class='SESSION_BOUND' THEN
   SELECT a.* INTO adm FROM sbam.customer_session_admissions a
@@ -200,13 +209,15 @@ RETURNS integer LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_ca
 DECLARE t uuid; ten record; prj record; g sbam.job_run_grants%ROWTYPE;
 BEGIN
  t := bam_auth.caller_tenant_v1();
- IF p_project IS NULL OR p_workflow IS NULL OR p_run IS NULL
+ IF p_workflow IS NULL OR p_run IS NULL
   OR p_reason NOT IN ('cancelled','tenant_suspended','project_archived','origin_user_disabled','session_revoked','lease_expired','erased') THEN {_REFUSE}; END IF;
  SELECT x.status INTO ten FROM sbam.tenants x WHERE x.id=t FOR SHARE;
  IF NOT FOUND THEN {_REFUSE}; END IF;
- SELECT p.status INTO prj FROM sbam.projects p WHERE p.tenant_id=t AND p.id=p_project FOR SHARE;
- IF NOT FOUND THEN {_REFUSE}; END IF;
- SELECT j.* INTO g FROM sbam.job_run_grants j WHERE j.tenant_id=t AND j.project_id=p_project
+ IF p_project IS NOT NULL THEN
+  SELECT p.status INTO prj FROM sbam.projects p WHERE p.tenant_id=t AND p.id=p_project FOR SHARE;
+  IF NOT FOUND THEN {_REFUSE}; END IF;
+ END IF;
+ SELECT j.* INTO g FROM sbam.job_run_grants j WHERE j.tenant_id=t AND j.project_id IS NOT DISTINCT FROM p_project
    AND j.temporal_workflow_id=p_workflow AND j.temporal_run_id=p_run AND j.deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND OR g.revoked_at IS NOT NULL THEN RETURN 0; END IF;
  UPDATE sbam.job_run_grants SET revoked_at=clock_timestamp(),revoke_reason=p_reason,revision=revision+1,

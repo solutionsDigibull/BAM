@@ -111,7 +111,7 @@ class SowDeps:
     attempts: int = GENERATE_SOW_ATTEMPTS
     # #1016: with embedding relevance on, ranking reads the tenant's vector cache, so chunk text
     # embedded at ingestion is not embedded again. None: `embed` (no cache), as before.
-    embed_for: Callable[[uuid.UUID], Embed] | None = None
+    embed_for: Callable[[uuid.UUID, uuid.UUID], Embed] | None = None
     # #884: `single` (today's one call) | `map_reduce` (a digest per document, then one reduce call)
     # | `staged` (#1300 follow-up: one SOW call, then one call per module for its features)
     mode: str = "single"
@@ -297,7 +297,7 @@ async def generate_version(
         return version_id
 
     bundle = await asyncio.to_thread(_bundle, deps, inp)
-    embed = deps.embed if deps.embed_for is None else deps.embed_for(inp.tenant_id)
+    embed = deps.embed if deps.embed_for is None else deps.embed_for(inp.tenant_id, inp.project_id)
     map_reduce = deps.mode == "map_reduce"
     staged = deps.mode == "staged"
     verification: SowVerification | None = None  # DF-30: only staged mode can leave gaps
@@ -386,8 +386,8 @@ def _deps() -> SowDeps:
     async def embed_texts(texts: list[str]) -> list[list[float]]:
         return await embed(settings, texts)
 
-    def embed_for(tenant_id: uuid.UUID) -> Embed:
-        cache = SqlVectorCache(sessions, tenant_id)
+    def embed_for(tenant_id: uuid.UUID, project_id: uuid.UUID) -> Embed:
+        cache = SqlVectorCache(sessions, tenant_id, project_id)
 
         async def cached(texts: list[str]) -> list[list[float]]:
             # read only: a ranking text may be a section question, not a document's text

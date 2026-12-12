@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
+from sbam_contracts.account_approval import PrivilegedAccountIntent
 from sbam_contracts.invitations import InvitationCreate
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -218,29 +219,64 @@ def _routine_target(
     session: Session, ctx: TenantContext, row: ProvisioningOperation
 ) -> ProvisioningTarget:
     """The provider target from the operation's immutable snapshot and the tenant's organization. No
-    invitation or user row is read: the routines are the authority and re-check them on every call.
-    """
+    invitation, approval or user row is read here: the routines are the authority and re-check them
+    on every call. An APPROVAL operation can only ever name the literal `sbam-admin`."""
     tenant = session.get(Tenant, ctx.tenant_id)
     try:
-        body = InvitationCreate.model_validate(row.request_snapshot)
         if (
-            row.source_kind != "INVITATION"
-            or row.tenant_id != ctx.tenant_id
-            or body.roles != ["sbam-fde"]
+            row.tenant_id != ctx.tenant_id
             or tenant is None
             or tenant.status != "ACTIVE"
             or tenant.keycloak_org_id is None
         ):
             raise ExecutionRefusedError()
+        if row.source_kind == "APPROVAL":
+            intent = PrivilegedAccountIntent.model_validate(row.request_snapshot)
+            if intent.target_role != "sbam-admin" or intent.tenant_id != ctx.tenant_id:
+                raise ExecutionRefusedError()
+            email, roles = intent.target_email.lower(), ("sbam-admin",)
+        else:
+            body = InvitationCreate.model_validate(row.request_snapshot)
+            if row.source_kind != "INVITATION" or body.roles != ["sbam-fde"]:
+                raise ExecutionRefusedError()
+            email, roles = body.email.lower(), ("sbam-fde",)
         return ProvisioningTarget(
-            row.ownership_marker,
-            body.email.lower(),
-            ("sbam-fde",),
-            ctx.tenant_id,
-            UUID(tenant.keycloak_org_id),
+            row.ownership_marker, email, roles, ctx.tenant_id, UUID(tenant.keycloak_org_id)
         )
     except (ValidationError, ValueError):
         raise ExecutionRefusedError() from None
+
+
+class _ExistingAccount:
+    """A promotion has no account to create or enable: the person already signs in. The provider
+    steps are no-ops; the role reaches Keycloak through the IdP-sync outbox the routine marks."""
+
+    def __init__(self, subject: str) -> None:
+        self.subject = subject
+
+    def prepare(self, target: ProvisioningTarget) -> str:
+        return self.subject
+
+    def activate(self, target: ProvisioningTarget, subject: str) -> None:
+        return None
+
+    def deliver_setup(self, target: ProvisioningTarget, subject: str) -> None:
+        return None
+
+
+def _promotion_subject(
+    session: Session, ctx: TenantContext, row: ProvisioningOperation
+) -> str | None:
+    """The existing account's Keycloak subject for a PROMOTE operation, else None."""
+    if row.source_kind != "APPROVAL":
+        return None
+    intent = PrivilegedAccountIntent.model_validate(row.request_snapshot)
+    if intent.purpose != "PROMOTE" or intent.target_user_id is None:
+        return None
+    user = UserRepository(session, ctx).get(intent.target_user_id)
+    if user is None or str(UUID(user.keycloak_sub)) != user.keycloak_sub:
+        raise ExecutionRefusedError()
+    return user.keycloak_sub
 
 
 def _routine_write(
@@ -251,14 +287,18 @@ def _routine_write(
     subject: str,
     owner: UUID,
     fence: int,
+    *,
+    promote: bool = False,
 ) -> None:
     """Re-authorize on the server, then make this stage's mirror write (none at ACTIVE)."""
     if not mirror.authorize(session, operation_id, owner, fence):
         raise ExecutionRefusedError()
     if stage == "PENDING":
-        mirror.apply(session, operation_id, "CREATE_INVITED", subject, owner, fence)
+        action = "VERIFY_PROMOTE" if promote else "CREATE_INVITED"
+        mirror.apply(session, operation_id, action, subject, owner, fence)
     elif stage == "PREPARED":
-        mirror.apply(session, operation_id, "ACTIVATE", subject, owner, fence)
+        action = "PROMOTE" if promote else "ACTIVATE"
+        mirror.apply(session, operation_id, action, subject, owner, fence)
 
 
 def _reject_routine(
@@ -292,10 +332,13 @@ def step(
 ) -> str:
     """Advance at most one stage, retaining durable state on uncertain remote outcomes."""
     owner = uuid4()
+    promote = False
     with sessions() as session:
         repo = ProvisioningRepository(session, ctx)
         row = repo.get(operation_id)
-        if row is None or row.source_kind != "INVITATION":
+        if row is None or row.source_kind not in (
+            ("INVITATION", "APPROVAL") if mirror is not None else ("INVITATION",)
+        ):
             return "NO_WORK"
         if row.state == "COMPLETE":
             return "COMPLETE"
@@ -310,6 +353,10 @@ def step(
                     _mirror(session, ctx, row, target, row.idp_subject, create=False)
             else:
                 target = _routine_target(session, ctx, row)
+                existing = _promotion_subject(session, ctx, row)
+                if existing is not None:
+                    provider = _ExistingAccount(existing)
+                    promote = True
         except ExecutionRefusedError:
             return "REFUSED"
         claimed_at = clock()
@@ -373,7 +420,9 @@ def step(
                     if stage == "PREPARED":
                         user.status = "ACTIVE"
                 else:
-                    _routine_write(session, mirror, operation_id, stage, subject, owner, fence)
+                    _routine_write(
+                        session, mirror, operation_id, stage, subject, owner, fence, promote=promote
+                    )
                 session.flush()
                 if not repo.checkpoint(
                     operation_id,

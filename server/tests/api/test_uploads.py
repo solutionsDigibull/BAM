@@ -30,7 +30,12 @@ from sbam_api.ingest.models import (
 )
 from sbam_api.ingest.rules import ALLOWED_EXTENSIONS
 from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
-from sbam_api.llm.models import LlmDerivative, LlmDerivativeSource, LlmSourceEpoch
+from sbam_api.llm.models import (
+    EmbeddingCacheEntry,
+    LlmDerivative,
+    LlmDerivativeSource,
+    LlmSourceEpoch,
+)
 from sbam_api.schema_sql.models import WorkflowSchema
 from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.temporal.models import TemporalRun
@@ -66,6 +71,7 @@ class Harness(ProjectsHarness):
             LlmDerivative,
             LlmDerivativeSource,
             LlmSourceEpoch,
+            EmbeddingCacheEntry,
         ):
             table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
         self.project = self.create("Quote Bot")["id"]
