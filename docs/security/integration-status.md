@@ -4,6 +4,13 @@ Owner: substitute integration owner. Baseline tip: `142fa220` (single Alembic he
 gate 866 passed). Method for every consolidation: scratch branch off the baseline → resolve → reconcile
 migrations to one head → targeted tests + full PG security gate → fast-forward. Local only; no remote push.
 
+## Core DB/auth acceptance reconciliation (2026-12-12, baseline 5a28d442)
+- **SF-06 (dual-role portal switch): already FIXED in baseline** (`f51b49d9` #950 "Closes #927" + `#1471` silent switch, client-side tests). Not reimplemented. Register moved to Fixed. Open piece: browser/Auth.js runtime acceptance on the running stack (tester `c43bb1`).
+- **origin/dev snapshot pinned `5b3616ae`, fully consolidated** (5 worker/sow fixes: zero-chunk guard, Macro-Skill zero-subskill crash, SowRegenerate dedup, dead-code/symlink; 42 targeted tests). origin/dev now 0-unique.
+- **Writer reconciliation (item 4, `scripts/writer_inventory.py`): inventory CLEAN — 459 discovered == 459 in `writers.json`, no undeclared/unknown unguarded writes.** The `--check` exit=1 is the KNOWN **267 unmigrated** writers (the write-authority migration backlog), not hidden gaps. Security-critical unmigrated subset to prioritize: authority 9, privileged_admin 44, financial 7, customer_command 38 (plus tenant_job 82, derived_publication 56). Migrating these is the bulk of the remaining write-enforcement architecture (in-progress across the builder tracks; b1-account already migrated the account-lifecycle writers to `joined`).
+- **RLS / restricted LOGIN / grants / tenant-project isolation / transaction boundaries / pooling (item 5):** covered by the PG security gate (877 at the auth/DB checkpoint) — fixed-login principals, RLS barrier, authority-routine drift, legacy-runtime refusal (R-F1-004), connection-budget checker (`pg-budget`).
+- **Local stack (item 1):** NOT running (0 containers); buildable (`make up`, 171 local images) but a full bring-up + browser automation is a tester/running-stack task — not done here under the spend constraint.
+
 ## Consolidated
 - **origin/dev** (23 commits incl. security #1503 R-F1-003/004 and CVE #1504 orjson→meteorjson) → `d242ca62`.
   3 auth conflicts resolved: `production_boundary.py` = baseline superset + appended lease-body drift check
