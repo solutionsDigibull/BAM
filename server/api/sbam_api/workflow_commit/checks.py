@@ -61,7 +61,6 @@ class Evaluation:
         None  # `manifest` with the UI bundle entry merged in (#768)
     )
     lineage: frozenset[str] = frozenset()  # the hashes that count as "the one the FDE approved"
-    ui_record: workflow_ui.WorkflowUiRecord | None = None
 
     def approved(self, manifest_hash: str) -> bool:
         return manifest_hash in self.lineage
@@ -210,5 +209,4 @@ def evaluate(
         list(readiness.blockers),
         effective,
         frozenset(lineage),
-        record,
     )

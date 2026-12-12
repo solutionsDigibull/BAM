@@ -378,6 +378,23 @@ Notable repo-level changes that are not tied to a release. Newest first.
   files, personally re-verified before acting — traced every caller of `_targets`, confirmed
   `WorkflowRepository` already has `get_for_update` via `StatefulRepository`, and confirmed the lock
   is scoped to the write path only, not the list endpoint).
+- `workflow_commit/checks.py`'s `Evaluation.ui_record` field was always written (every `evaluate()`
+  call passes the computed `WorkflowUiRecord` into it) but never read anywhere in the repo — the
+  local `record` variable it carried is already used directly inside `evaluate()` itself for the
+  manifest merge and digest checks, so propagating it out to callers was dead from the start.
+  Removed the field and its positional argument. No behavior change: 47 relevant tests pass
+  (`test_wg18_commit_api.py`/`test_wg18_commit_workflow.py`/`test_authentication_commit.py`), 362
+  pass across the broader commit/registry/workflows suites. Found via a `workflows`/
+  `workflow_commit`/`workflow_registry` module survey (mandate 6: a Haiku subagent's read over 18
+  files, personally re-verified before acting — confirmed both that `record` is a real, actively-used
+  value inside `evaluate()` (not itself dead) and that `ui_record` specifically has zero readers
+  anywhere via a repo-wide grep, before removing only the unread field).
+  Two other findings from the same survey, real but needing more care than a code-quality pass
+  alone, left undone and documented here for a future round: a registry entry that fails to disable
+  on a Bifrost 503 stays enabled indefinitely, since its only recapture path (`reconcile`) has no
+  production caller (unconfirmed whether anything currently depends on that entry being disabled);
+  and a Commit's status can read `COMMITTING` indefinitely after the Temporal orchestrator call that
+  should follow a `REQUESTED` row actually fails, with no automatic re-check.
 
 ### Workspace
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
