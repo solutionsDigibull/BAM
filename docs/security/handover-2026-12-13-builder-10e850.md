@@ -49,4 +49,6 @@ RED candidates live on isolated branches off `integration/local-20261211` (base 
 
 ## 4. Pending evidence
 * A6 branch (`candidate/a6-lineage`), full PG security-gate file set run against the branch: **913 passed, 0 failed, 1 skipped** (the allow-listed bare-cluster skip), 109 files, 12m51s.
-* A3/itemB/SF-F4 branches: targeted suites green (listed per branch above); each is based on `4da0b68a`, so run them through the gate individually before merging.
+* `candidate/itemb-eligibility`: PG gate file set **902 passed, 0 failed, 1 skipped** (allow-listed). `candidate/sf4-filetype-platform-read`: **904 passed, 0 failed, 1 skipped**. `candidate/a3-routing-required`: settings/boot suites green (77 + 5 + the deployed-env suites); no PG surface.
+* Non-PG full run on A6 (9 parallel groups): same 6 pre-existing failures + the 9 no-DSN errors as the baseline; **no regressions**.
+* **Fixture hygiene (important for whoever runs the gate next):** the PG fixture's shared database `labcontrol` is migrated by some suites; running a candidate that adds migration 0114 and then another branch on the SAME fixture makes the second fail with "Can't locate revision '0114_job_run_lineage'". Recreate the fixture (`pg_security_fixture.sh down; up`) between branches. The fixture is currently freshly recreated.
