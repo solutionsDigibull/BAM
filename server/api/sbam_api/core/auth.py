@@ -51,6 +51,9 @@ PORTAL_ROLE_SET = frozenset({ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_FDE})
 # The admin portal's Keycloak client (compose/keycloak/realm-bullm.json). Both portal clients put
 # `sbam-api` in `aud`; `azp` names the client, and its tokens are refused on the FDE API (E15.3).
 ADMIN_PORTAL_CLIENT = "sbam-admin"
+# The FDE portal's Keycloak client: symmetric to the admin one (SF-F2). Each portal's APIs accept only
+# its own client's tokens, even for a principal holding both roles.
+FDE_PORTAL_CLIENT = "sbam-fde"
 # The dev-only API docs client (compose/keycloak/seed.sh): allowed outside deployed envs (#795).
 DOCS_CLIENT = "sbam-swagger"
 log = logging.getLogger("sbam_api.security")
@@ -577,37 +580,55 @@ def effective_roles(token_roles: frozenset[str], granted: frozenset[str]) -> fro
 CurrentUserDep = Annotated[CurrentUser, Depends(current_user)]
 
 
+def require_portal_client(user: CurrentUser, allowed: frozenset[str]) -> None:
+    """The ONE place the per-surface client binding (`azp`) is defined: a positive allowlist, no
+    role or client exception. A token for another client (or none) is the wrong portal."""
+    if user.client_id not in allowed:
+        raise wrong_portal()
+
+
+_ADMIN_SURFACE = frozenset({ADMIN_PORTAL_CLIENT})
+_FDE_SURFACE = frozenset({FDE_PORTAL_CLIENT})
+_BOTH_PORTALS = frozenset({ADMIN_PORTAL_CLIENT, FDE_PORTAL_CLIENT})
+
+
 def admin(user: CurrentUserDep) -> CurrentUser:
-    """Admin portal APIs (`/admin/...`, tenant-scoped): sbam-admin, or super-admin."""
+    """Admin portal APIs (`/admin/...`, tenant-scoped): sbam-admin, or super-admin, on the admin
+    portal's client (a dual-role FDE-portal token is the wrong portal)."""
     if not user.roles & {ROLE_ADMIN, ROLE_SUPER_ADMIN}:
         raise wrong_portal()
+    require_portal_client(user, _ADMIN_SURFACE)
     if user.tenant_id is None:
         raise not_found()
     return user
 
 
 def fde(user: CurrentUserDep) -> CurrentUser:
-    """FDE portal APIs (`/projects/{project_id}/...`): sbam-fde in a tenant, with a token that was
-    not issued to the admin portal's client."""
-    if ROLE_FDE not in user.roles or user.client_id == ADMIN_PORTAL_CLIENT:
+    """FDE portal APIs (`/projects/{project_id}/...`): sbam-fde in a tenant, on the FDE portal's
+    client (positive match: no other client is admitted)."""
+    if ROLE_FDE not in user.roles:
         raise wrong_portal()
+    require_portal_client(user, _FDE_SURFACE)
     if user.tenant_id is None:
         raise not_found()
     return user
 
 
 def super_admin(user: CurrentUserDep) -> CurrentUser:
-    """Platform APIs (`/admin/tenants`): super-admin, no tenant needed."""
+    """Platform APIs (`/admin/tenants`): super-admin, no tenant needed. Super-admin signs in through
+    the admin portal's client and is admitted by that real `azp`, not by a role exception."""
     if ROLE_SUPER_ADMIN not in user.roles:
         raise wrong_portal()
+    require_portal_client(user, _ADMIN_SURFACE)
     return user
 
 
 def admin_or_fde(user: CurrentUserDep) -> CurrentUser:
-    """Platform data both portals read (`/admin/filetypes`): sbam-admin, super-admin or sbam-fde.
-    A signed-in account with none of those roles (and no tenant needed) is the wrong portal."""
+    """Platform data both portals read (`/admin/filetypes`): sbam-admin, super-admin or sbam-fde,
+    on either portal's client. Any other client or account is the wrong portal."""
     if not user.roles & {ROLE_ADMIN, ROLE_SUPER_ADMIN, ROLE_FDE}:
         raise wrong_portal()
+    require_portal_client(user, _BOTH_PORTALS)
     return user
 
 

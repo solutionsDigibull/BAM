@@ -26,6 +26,7 @@ from sbam_api.core.auth import (
     Jwks,
     TokenVerifier,
     admin,
+    admin_or_fde,
     current_user,
     fde,
     project_access,
@@ -76,6 +77,10 @@ class Realm:
             "tenant_id": [str(TENANT_A)],
             **overrides,
         }
+        if "azp" not in overrides:  # a real token always names its portal client (SF-F2)
+            roles = set(claims.get("realm_access", {}).get("roles", []))
+            admin = bool(roles & {"sbam-admin", "super-admin"})
+            claims["azp"] = "sbam-admin" if admin else "sbam-fde"
         claims = {k: v for k, v in claims.items() if v is not None}
         return jwt.encode(claims, self.keys[self.kid], "RS256", headers={"kid": self.kid})
 
@@ -160,6 +165,10 @@ class Harness:
         @router.get("/admin/admin-check")
         def admin_projects(user: Annotated[CurrentUser, Depends(admin)]) -> dict[str, str]:
             return {"tenant_id": str(user.tenant_id)}
+
+        @router.get("/admin/shared-check", dependencies=[Depends(admin_or_fde)])
+        def shared() -> dict[str, str]:
+            return {}
 
         @router.get("/admin/platform-check")
         def tenants(user: Annotated[CurrentUser, Depends(super_admin)]) -> list[str]:
@@ -298,10 +307,51 @@ def test_e2_2_no_single_tenant_uuid_means_404_on_tenant_routes(
     problem(h.get("/admin/admin-check", admin_token), 404, "NOT_FOUND")
 
 
-def test_e2_2_user_with_both_roles_uses_both_portals(h: Harness) -> None:
-    token = h.realm.token(realm_access={"roles": ["sbam-admin", "sbam-fde"]})
-    assert h.get("/admin/admin-check", token).status_code == 200
-    assert h.get(f"/projects/{PROJECT_A1}/auth-probe", token).status_code == 200
+def test_e2_2_user_with_both_roles_uses_each_portal_through_its_own_client(h: Harness) -> None:
+    """SF-F2: a dual-role user reaches each portal only with the token of THAT portal's client."""
+    both = {"roles": ["sbam-admin", "sbam-fde"]}
+    admin_token = h.realm.token(realm_access=both, azp="sbam-admin")
+    fde_token = h.realm.token(realm_access=both, azp="sbam-fde")
+    assert h.get("/admin/admin-check", admin_token).status_code == 200
+    assert h.get(f"/projects/{PROJECT_A1}/auth-probe", fde_token).status_code == 200
+    # the other direction, both ways: a copied FDE-portal token cannot reach admin APIs (NEW)
+    problem(h.get("/admin/admin-check", fde_token), 403, "WRONG_PORTAL")
+    problem(h.get(f"/projects/{PROJECT_A1}/auth-probe", admin_token), 403, "WRONG_PORTAL")
+
+
+def test_sff2_a_token_for_neither_portal_client_reaches_no_portal_surface(h: Harness) -> None:
+    roles = {"roles": ["sbam-admin", "sbam-fde", "super-admin"]}
+    for azp in (None, "sbam-swagger", "evil-client"):
+        token = h.realm.token(realm_access=roles, azp=azp, tenant_id=[str(TENANT_A)])
+        for path in (
+            "/admin/admin-check",
+            "/admin/platform-check",
+            "/admin/shared-check",
+            f"/projects/{PROJECT_A1}/auth-probe",
+        ):
+            problem(h.get(path, token), 403, "WRONG_PORTAL")
+
+
+def test_sff2_super_admin_is_admitted_by_its_admin_client_not_by_a_role_exception(
+    h: Harness,
+) -> None:
+    root = h.realm.token(tenant_id=None, realm_access={"roles": ["super-admin"]}, azp="sbam-admin")
+    assert h.get("/admin/platform-check", root).status_code == 200
+    on_fde_client = h.realm.token(
+        tenant_id=None, realm_access={"roles": ["super-admin"]}, azp="sbam-fde"
+    )
+    problem(h.get("/admin/platform-check", on_fde_client), 403, "WRONG_PORTAL")
+
+
+def test_sff2_shared_read_is_reachable_by_both_portal_clients_only(h: Harness) -> None:
+    for azp, roles in (("sbam-admin", ["sbam-admin"]), ("sbam-fde", ["sbam-fde"])):
+        assert (
+            h.get(
+                "/admin/shared-check", h.realm.token(realm_access={"roles": roles}, azp=azp)
+            ).status_code
+            == 200
+        )
+    problem(h.get("/admin/shared-check", h.realm.token(azp="evil-client")), 403, "WRONG_PORTAL")
 
 
 def test_e2_2_super_admin_routes(h: Harness) -> None:

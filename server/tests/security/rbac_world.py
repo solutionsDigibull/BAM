@@ -130,6 +130,9 @@ class Realm:
             "sid": uuid.uuid4().hex,
             **claims,
         }
+        if "azp" not in claims:  # a real token always names its portal client (SF-F2)
+            admin = bool(set(roles) & {"sbam-admin", "super-admin"})
+            body["azp"] = "sbam-admin" if admin else "sbam-fde"
         body = {k: v for k, v in body.items() if v is not None}
         return jwt.encode(body, self.key, "RS256", headers={"kid": self.kid})
 
