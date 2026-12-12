@@ -116,6 +116,26 @@ def request_upload(
     tus_endpoint: str,
     now: datetime | None = None,
 ) -> UploadToken:
+    """Legacy (non-joined) path: the apply-path, then its own commit (the rejection row stays)."""
+    outcome = apply_request_upload(session, user, project_id, body, secret, tus_endpoint, now)
+    session.commit()
+    if isinstance(outcome, ApiError):
+        raise outcome
+    return outcome
+
+
+def apply_request_upload(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: UploadRequest,
+    secret: str,
+    tus_endpoint: str,
+    now: datetime | None = None,
+) -> UploadToken | ApiError:
+    """No-commit apply-path (runs inside `run_joined`). A request that accepts nothing RETURNS its
+    refusal instead of raising it, so the `UPLOAD_REJECTED` audit row commits with the command (a
+    raise inside the business savepoint would roll it back); the caller raises it after commit."""
     now = now or utcnow()
     ctx = user.context(project_id)
     project = ProjectRepository(session, user.context()).get(project_id)
@@ -158,8 +178,7 @@ def request_upload(
             },
         )
     if not accepted:  # nothing is stored; the first reason answers the request
-        session.commit()  # the rejection audit row stays
-        raise _limit_error(rejected[0].code)
+        return _limit_error(rejected[0].code)  # the rejection audit row commits with the caller
 
     expires_at = now + timedelta(seconds=UPLOAD_TOKEN_TTL_SECONDS)
     for slot, path in zip(accepted, paths, strict=True):
@@ -183,7 +202,7 @@ def request_upload(
             row.id,
             {"name": slot.name, "size": slot.size},
         )
-    session.commit()
+    session.flush()
     token = tokens.issue(
         secret,
         tokens.UploadClaims(

@@ -105,6 +105,7 @@ def create_upload_token(
     request: Request,
     user: User,
     session: Db,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> UploadToken:
     settings: Settings = request.app.state.settings
     key = _token_key(settings)
@@ -114,7 +115,14 @@ def create_upload_token(
         request.headers.get("x-forwarded-host"),
         request.headers.get("x-forwarded-proto"),
     )
-    return service.request_upload(session, user, project_id, body, key, endpoint)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return service.request_upload(session, user, project_id, body, key, endpoint)
+    from sbam_api.ingest import joined  # lazy: import cycle
+
+    return joined.request_upload_via_runtime(
+        runtime, user, project_id, body, key, endpoint, idempotency_key
+    )
 
 
 def _usage(request: Request) -> retention.DocumentUsage:
