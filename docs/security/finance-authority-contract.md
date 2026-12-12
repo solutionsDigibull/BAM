@@ -1,0 +1,105 @@
+# Finance authority CONTRACT (RED, reviewed once — conforming finance writers pre-authorized)
+
+Status: **POSTED (RED reviewer a37f03, 2026-12-12).** Baseline `integration/local-20261211` @ `b5106980`,
+head `0113`. Foundation migrations (frozen DDL, no runtime grants yet): `0094_financial_reservations`
+(financial_budgets / financial_reservations / financial_budget_events + guard fns),
+`0095_llm_admission_foundation` (single-admission identity/quota), `0096_terminal_finance_resolution`
+(financial_verifier_enrollments / financial_resolution_conflicts / terminal receipts).
+
+Purpose: define the authority boundary + required routine shape for the **R-finance write path** so that,
+when a finance writer gains its first production caller, it conforms to this contract and lands as **AMBER**
+— WITHOUT a per-writer RED round. Mirrors the `authority(9)` flow and the implementation-pattern spec
+(`writer-migration-patterns.md`). The canonical routine template is `db/auth_admission_sql.py::admit_session_v1`.
+
+## The 7 financial writers (builder 10e850 classification, RED-ACCEPTED)
+`accounting/ledger/repository.py::submit` + `::_conflict`; `financial_reservations` (LlmBudgetReservation)
+`::reserve` + `::transition` + `::_append`; `metering/repository.py::ingest` + `::_quarantine`.
+They are **authority-bearing finance primitives with ZERO production callers today** (only unit tests
+reference them). They are NOT `exempt` (they ARE the R-finance write path) and MUST NOT be migrated by
+reclassification. **HOLD POLICY:** each stays `unmigrated`/RED until BOTH (a) this contract is posted
+(now) AND (b) its first production caller lands; at that point it is migrated to conform to §3 below, and
+**any new SECURITY DEFINER finance routine / grant / RLS is RED** — the builder sends the DDL (like item B).
+
+## 1. Where finance sits in the lock protocol (R-finance, beyond R0–R5)
+R0/R1 (central identity: issuer/principal/family) are taken FIRST by the reviewed `hold_central_v1` +
+`admission_capture_v1` routines (the restricted COMMAND login has no privilege on the global central
+tables). R2–R5 (tenant→project→user/grants→session lease) are the `TARGET-LOCK-PROTOCOL`. **Finance adds a
+further ring, taken AFTER R0–R5 and in a fixed order:**
+`R6 financial_account/budget → R7 reservation/admission → R8 ledger/metering event → R9 terminal
+settlement/resolution`. Every finance lock is taken in this order; a reservation never locks the ledger
+before the budget. No lock upgrade (declare `FOR NO KEY UPDATE` on the budget/account rows a writer changes).
+
+## 2. Finance-specific security invariants (non-negotiable)
+F1. **Dedicated finance session, never the browser request session.** Finance writers run on a clean,
+    dedicated finance principal/transaction (`ingest` refuses a dirty session; `submit` refuses an open
+    transaction). The browser COMMAND principal never writes finance rows directly.
+F2. **Economic truth is resolved BEFORE any finance lock, and no network under the locks.** `ingest`/`submit`
+    resolve immutable dispatch/source lineage + actual economic truth first; "no RPC/tenant-database scan is
+    allowed under producer locks." Locks are held only for the short, SQL-only transaction (as in the write
+    guard). External provider/billing calls happen OUTSIDE the lock (§4).
+F3. **Source/producer identity, not browser claims.** Metering `ingest` is authenticated by the immutable
+    `producer_id` (the source), re-checked under the lock; a mismatch refuses. The authority binds to the
+    dispatch/source lineage, never to a current browser token's claims.
+F4. **Overspend is impossible under concurrency.** `reserve` re-reads `recorded spend + live (unexpired)
+    reservations + amount` vs the build/project/tenant caps **under the budget lock** (today a tenant
+    advisory xact lock; the migrated routine serializes on the budget row `FOR UPDATE`). A cap check against a
+    stale read can NEVER authorize a reservation. Two concurrent reserves against the same budget serialize.
+F5. **Tenant fence.** Every finance row is tenant-bound; no cross-tenant budget read, reservation, charge,
+    metering, or settlement. Enforced by RLS + the finance principal, re-read under the R6 lock.
+
+## 3. Required finance routine shape (SECURITY DEFINER; copy `admit_session_v1`)
+A production-wired finance write is a `bam_finance.<op>_v1` SECURITY DEFINER routine:
+`LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp`, `OWNER TO` the finance
+owner role, `REVOKE ALL … FROM PUBLIC`, **exact column-level grants only** (`SELECT`, `INSERT`,
+`UPDATE(<named cols>)`) to the finance owner — no caller roles, no install side effects. It must:
+- validate ALL inputs exhaustively and fail with ONE **opaque** error (`ERRCODE 28000`, "finance authority
+  unavailable") — never leak which check failed; the `EXCEPTION` handler maps
+  unique/check/fk/range/no_data/too_many_rows to the same opaque refuse;
+- take R0–R5 (already held / re-verified) then R6→R9 in order, re-reading every guarded fact UNDER its lock;
+- apply clock discipline (reject if `now` is past the identity receipt / source validity; re-check after the
+  mutation so nothing commits past expiry);
+- write the business row **+** the `audit_log` row **+** the finance `*_operations` receipt in the SAME
+  transaction (the DB claim, §4), keyed by the economic idempotency key (§4).
+
+## 4. Database CLAIM vs external-effect idempotency (keep them distinct — do NOT conflate)
+- The finance **DB claim** (the reservation / ledger entry / metering observation / settlement receipt) is
+  committed exactly once, keyed by its **economic key**: `financial_reservations.dispatch_id` (UNIQUE),
+  `accounting` `economic_key` (+ `source_generation`), the metering observation key. This claim is the
+  authority fact; it is idempotent on its own key within the one transaction.
+- The **external effect** (the LLM provider dispatch, the billing/export, the Temporal signal) is a SEPARATE,
+  commit-first side effect (A-03): the DB claim commits FIRST, the external effect is sent after, outside the
+  lock, exactly-once via its own claim (`sow/approve.py::_claim` shape); terminal settlement
+  (`0096`) reconciles the ACTUAL provider cost against the reservation. **Never** use external-effect
+  idempotency to stand in for the DB claim, or vice-versa: a replayed request must not re-dispatch the
+  provider, and a retried provider delivery must not create a second DB charge.
+
+## 5. Identical-request REPLAY vs conflicting KEY REUSE (never double-charge, never silently accept)
+Mirror `admit_session_v1`'s operation arbitration exactly, on the economic key:
+- **Replay** = same economic key **and** same request fingerprint (hash of the economic inputs) ⇒ return the
+  **prior receipt** unchanged; no new charge, no budget touched, no new audit ALLOW. A historical receipt is
+  never a fresh authorization.
+- **Conflict** = same economic key **with a different fingerprint** (the amount / source / account changed) ⇒
+  **refuse** opaquely (reservation → deny; ledger → `_conflict` row; metering → `_quarantine` with reason).
+  A reused key must never silently accept a mutated charge.
+
+## 6. Mandatory acceptance tests (positive + negative + concurrency) before any finance delta
+- **positive:** authorized finance op within budget ⇒ exactly one claim row + one `audit_log` + one receipt.
+- **negative:** over-cap reserve ⇒ 0 rows, refuse; wrong `producer_id` ⇒ refuse; cross-tenant budget/charge ⇒
+  refuse, 0 rows; dirty/open session ⇒ refuse; stale-read cap ⇒ refuse.
+- **concurrency / claim integrity:** two concurrent reserves against one budget ⇒ at most the cap is held,
+  never overspend (serialize on the budget row); replay of the same economic key ⇒ one charge only; same key
+  + changed fingerprint ⇒ refuse (no double-charge, no silent mutation); provider-redelivery ⇒ no second
+  DB charge.
+- Run on the routed PG gate; evidence under `.workspace/evidence/`.
+
+## 7. What stays RED (route to a37f03)
+Every NEW `bam_finance.*` SECURITY DEFINER routine, grant/EXECUTE/exposure change, or RLS policy (each
+finance writer's first wiring brings its routine DDL to RED, same as item B). A change to any invariant
+F1–F5 or §4/§5. A new finance authority boundary (admission gateway, quota authority, provider
+verification, reconciliation, terminal settlement) beyond what `0094/0095/0096` froze. A finance write that
+only CALLS an already-reviewed finance routine and adds no grant is AMBER.
+
+## 8. Boundaries
+Existing architecture + engineering standards preserved; local-only — no remote push, no live DB, no
+destructive cleanup. A finance migration that weakens the tenant fence, the overspend guard, the
+claim/external-effect separation, or the replay/conflict distinction is rejected on sight.
