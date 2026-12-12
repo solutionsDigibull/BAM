@@ -1,6 +1,12 @@
 # Writer-migration contract (RED, reviewed once — conforming batches are pre-authorized)
 
 Status: ACCEPTED (substitute RED reviewer 518a07, 2026-12-12). Baseline `e041785e`, head `0113`.
+**Implementation-pattern spec APPROVED ONCE (RED a37f03, 2026-12-12): `writer-migration-patterns.md`** —
+the binding security shape each status must have (DB identity, in-transaction authority recheck, isolation/
+RLS, the TARGET-LOCK-PROTOCOL + revocation serialization, atomic business/audit/journal/outbox, idempotency
+/unknown-commit, commit-first saga + publication fencing, the required positive/negative/concurrency tests,
+and the evidence bar). A writer conforming to its status pattern there is AMBER; deviations and new authority
+boundaries are RED (that doc §10).
 Purpose: bring the 260 unmigrated writers (`scripts/writer_inventory.py`) under the write authority WITHOUT a
 per-writer RED review. A migration that CONFORMS to the pattern for its category below is AMBER — build it,
 run `writer_inventory.py --check` + a PG acceptance test, send me the `writers.json` delta (I apply it; builders
