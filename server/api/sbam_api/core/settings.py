@@ -234,6 +234,18 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _routing_required_when_deployed(self) -> "Settings":
+        """Per-tenant fixed-LOGIN routing (RLS barrier) is mandatory in a deployed environment (owner decision
+        2026-12-13, A3). `off` is the legacy shared-engine path and `shadow` still serves requests from it, so
+        neither may run deployed; there is no override. Development and CI keep `off` (dev-only compatibility)."""
+        if self.db_routing != "on" and deployed_env(self.sbam_env):
+            raise SettingsError(
+                f"DB_ROUTING={self.db_routing} is not allowed in a deployed environment "
+                "(SBAM_ENV is deployed): per-tenant database routing must be `on`."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _database_tls_when_deployed(self) -> "Settings":
         """Credentials and tenant rows must not cross the network in clear (audit R3)."""
         from sbam_api.db.transport_security import tls_problem, tls_required
