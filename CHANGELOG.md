@@ -336,6 +336,28 @@ Notable repo-level changes that are not tied to a release. Newest first.
   dialect. New `db/dialect_insert.py`'s `dialect_insert()` is the one lookup now; each call site keeps
   its own exception type/message. No behavior change; 226 relevant tests pass (PostgreSQL-only tests
   skipped, no owned scratch database in this environment).
+- `llm/repository.py`'s `LlmCallRepository` wrote the same `tenant_id`/`project_id`/`deleted_at`
+  predicate out in 7 methods (`of_build`, `spent_for_workflow`, `tokens`, `tokens_for_workflow`,
+  `has_workflow`, `last_workflow`, `heaviest_build`) — unlike `spent`/`usage_by_alias`, which
+  deliberately treat `project_id` as optional (a tenant-wide fallback when the context names no
+  project) and were left exactly as they are. New `_in_scope()` is the one implementation of the
+  7 methods' always-a-project predicate now; it is a distinct helper from the optional-project ones
+  specifically so the two scoping rules can never be accidentally merged. No behavior change: 474
+  relevant tests pass (budget-hardening, token-budget, build-timeline and the broader `llm`/
+  `token_budget` suites; PostgreSQL-only tests skipped, no owned scratch database in this
+  environment). Found via a `llm`/`llm_admission`/`llm_slots`/`token_budget` module survey (mandate
+  6: a Haiku subagent's read over 18 files, personally re-verified before acting — traced every one
+  of the 9 candidate occurrences field-by-field to confirm which genuinely shared the same predicate
+  before merging any of them, since `LlmCallRepository`'s own base `_scoped()` helper has different
+  optional-project semantics that would have been wrong to reuse here).
+  Two further findings from the same survey, both outside the 18 surveyed files (in
+  `server/workers/sbam_workers/llm/`, the worker-side Bifrost client — not touched this round,
+  central/high-blast-radius code deserving its own dedicated review): a documented, deliberate gap
+  (`budget.py`'s own "ponytail" comment: a call that outlives `llm_inflight_lease_seconds` stops
+  being counted as reserved, lease renewal deferred) and an unconfirmed one worth checking next (in
+  `client.py`'s `finally` block, a `store.add` failure after a real billed provider call would still
+  release that call's budget reservation without ever having recorded its cost, undercounting spend
+  — narrow, needs the actual config values and a careful read of the retry path before any fix).
 
 - `request_change/service.py`'s `_store` (the POST that adds a change note) read the Workflow with a
   plain `get` before checking `notes.count(...) >= MAX_NOTES_PER_VERSION`, then inserted the note in
