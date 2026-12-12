@@ -115,8 +115,34 @@ def test_esmtp4_the_sandbox_blocks_template_code_from_reaching_python() -> None:
 def test_esmtp4_the_shipped_templates_never_turn_escaping_off() -> None:
     root = default_templates_dir() / "email"
     files = sorted(root.glob("*.j2"))
-    assert {f.name for f in files} == {"invitation.txt.j2", "invitation.html.j2"}
+    # every shipped file belongs to an allow-listed template and every allow-listed one ships both parts
+    expected = {f"{n}.{part}.j2" for n in EMAIL_TEMPLATES for part in ("txt", "html")}
+    assert {f.name for f in files} == expected
     for file in files:
         body = file.read_text()
         assert "|safe" not in body.replace(" ", "") and "autoescape" not in body
         assert "{% raw" not in body and "{% include" not in body and "{% import" not in body
+
+
+APPROVAL = {
+    "code": "482913",
+    "target_email": "new.admin@example.test",
+    "tenant_name": "Acme EMS",
+    "expires_at": "2026-12-12 12:00 UTC",  # queued by the API; the templates do not print it
+    "raw_token": "must-never-render",
+}
+
+
+def test_esmtp4_t20_the_approval_code_mail_renders_text_and_html_with_only_declared_vars() -> None:
+    assert EMAIL_TEMPLATES["account_approval"] == {"code", "target_email", "tenant_name"}
+    mail = render_email("account_approval", APPROVAL)
+    for part in (mail.text, mail.html):
+        assert "482913" in part and "new.admin@example.test" in part and "Acme EMS" in part
+        assert "must-never-render" not in part and "2026-12-12 12:00" not in part
+    assert mail.html.lstrip().startswith("<!doctype html>")
+
+
+def test_esmtp4_t21_the_approval_mail_without_its_code_is_refused() -> None:
+    without = {k: v for k, v in APPROVAL.items() if k != "code"}
+    with pytest.raises(EmailTemplateError, match="needs: code"):
+        render_email("account_approval", without)
