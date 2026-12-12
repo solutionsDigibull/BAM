@@ -10,16 +10,7 @@ import logging
 from datetime import datetime, timedelta
 
 from temporalio import activity, workflow
-from temporalio.client import (
-    Client,
-    Schedule,
-    ScheduleActionStartWorkflow,
-    ScheduleCalendarSpec,
-    ScheduleOverlapPolicy,
-    SchedulePolicy,
-    ScheduleRange,
-    ScheduleSpec,
-)
+from temporalio.client import Client, Schedule
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
@@ -32,7 +23,7 @@ with workflow.unsafe.imports_passed_through():
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
-    from sbam_workers.schedules import ensure_schedule
+    from sbam_workers.schedules import daily_schedule, ensure_schedule
     from sbam_workers.settings import WorkerSettings
 
 SWEEP_WORKFLOW = "SweepLlmDerivatives"
@@ -81,16 +72,7 @@ class SweepLlmDerivatives:
 
 
 def sweep_schedule() -> Schedule:
-    return Schedule(
-        action=ScheduleActionStartWorkflow(
-            SWEEP_WORKFLOW, id=SWEEP_SCHEDULE_ID, task_queue=TaskQueue.LLM.value
-        ),
-        spec=ScheduleSpec(calendars=[ScheduleCalendarSpec(hour=[ScheduleRange(SWEEP_HOUR_UTC)])]),
-        policy=SchedulePolicy(
-            overlap=ScheduleOverlapPolicy.SKIP,  # a slow run is never doubled
-            catchup_window=timedelta(days=1),
-        ),
-    )
+    return daily_schedule(SWEEP_WORKFLOW, SWEEP_SCHEDULE_ID, TaskQueue.LLM.value, SWEEP_HOUR_UTC)
 
 
 @startup_for(TaskQueue.LLM)

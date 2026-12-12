@@ -64,6 +64,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
   universal coverage. 17 new tests (`tests/unit/test_component_metadata.py`); the existing engineering
   metadata layer is unaffected (82 relevant tests pass across both).
 ### Workers
+- Deduplicated the `Schedule(...)` builder repeated, byte-for-byte except for the workflow/id/queue/
+  interval constants, across 6 recurring worker jobs: the "every N" relay shape in
+  `email_relay/relay.py`, `identity/idp_sync_relay.py`, `sow/approval_relay.py`, and the "once a day
+  at HH:MM UTC" sweep shape in `llm/derivative_sweep.py`, `ingest/derived_sweep.py`,
+  `identity/housekeeping.py`. New `schedules.interval_schedule`/`schedules.daily_schedule` (next to
+  the module's existing `ensure_schedule`); each module's own `relay_schedule`/`sweep_schedule`
+  (kept — tests import and call them directly) now delegates to the shared builder instead of
+  repeating it. No behavior change (verified `ScheduleCalendarSpec`'s own default for an omitted
+  `minute` is `[ScheduleRange(0)]`, matching what the two hour-only sweeps relied on implicitly); 49
+  relevant tests pass, full `tests/unit tests/contract tests/temporal` suite unaffected.
 - Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
   `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
   non-files, read the rest into a `path -> bytes` map). `repo_attach.py` now exposes it as `read_tar`
