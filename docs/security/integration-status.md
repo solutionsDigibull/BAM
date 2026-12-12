@@ -26,7 +26,13 @@ migrations to one head → targeted tests + full PG security gate → fast-forwa
 | chore/dedupe-run-mirror-notify | 2 | individual top only |
 | chore/sandbox-egress-http-reuse | 2 | individual top only |
 | chore/dedupe-ingest-stage-helpers | 3 | individual top only |
-| feat/f1-central-authority | 70 | `0106` collision; massive. Needs per-commit triage (much may be workspace/infra/docs). Split into small batches; last. |
+| chore/certify-storage-cache, fix/macros-error-reason-race, chore/dedupe-run-mirror-notify, chore/dedupe-ingest-stage-helpers | 1-3 (patch-id) | **Content subsumed** (0 net .py diff via origin/dev); only patch-id-unique. Retireable; kept for now (exact SHAs not in baseline). |
+| chore/sandbox-egress-http-reuse | 0 | **Consolidated** (`6969b649`): the shared httpx client, the one net-new chore. 19 targeted tests pass. |
+| feat/f1-central-authority | 70 (17 app, 53 infra) | **DO NOT MERGE — superseded ancestral branch.** Verified: its app-code foundation (JOB authority 0106, platform operations 0108/PlatformOperator, workspace_context tenant-claim, production_boundary `_refuse`) is ALREADY in the baseline via b1 (which was built on f1) in EVOLVED form; re-integrating would regress. The `0106` "collision" is f1's superseded original. Its 53 unique commits are low-value infra/docs/CI (concurrency-safe PG gate, standards checker, engineering-metadata, hosting/OpenBao, ADR/SECURITY docs), much also already present. Recommendation: do not merge; cherry-pick an individual doc only if specifically wanted. Retire after a final per-commit sweep confirms no unique valuable commit is lost. |
+
+## Retired (fully subsumed, 0 unique commits, reflog-recoverable)
+feat/component-metadata, chore/shared-httpx-clients, chore/dedupe-relay-sweep-schedule.
+Still present but subsumed/retireable: ga-publish-wip (0 unique, has a worktree).
 
 ## origin/dev consolidation — assessed, NOT yet done (needs careful resolution)
 Trial merge: only **3 conflicts** + the 0107 renumber. But the conflicts are in the **production authority
