@@ -228,8 +228,16 @@ def master_types(user: Admin) -> MasterTypes:
     response_class=Response,
     responses={200: {"content": {exporter.XLSX: {}}, "description": "The masters workbook"}},
 )
-def export_workbook(user: Admin, session: Db, project_id: uuid.UUID | None = None) -> Response:
+def export_workbook(
+    request: Request, user: Admin, session: Db, project_id: uuid.UUID | None = None
+) -> Response:
     """The caller's masters in the BAM 0.2 layout (E3.4); see `exporter`."""
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.masters import joined  # lazy: import cycle
+
+        name, data = joined.export_via_runtime(runtime, user, project_id, None)
+        return _xlsx(name, data)
     name, data = exporter.export(session, user, project_id)
     return _xlsx(name, data)
 

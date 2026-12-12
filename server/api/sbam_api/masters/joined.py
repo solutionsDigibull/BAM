@@ -21,7 +21,17 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.logging import operation_correlation
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
-from sbam_api.masters import bulk, documents, lists, rule_settings, rules_hygiene, rules_service, samples, service
+from sbam_api.masters import (
+    bulk,
+    documents,
+    exporter,
+    lists,
+    rule_settings,
+    rules_hygiene,
+    rules_service,
+    samples,
+    service,
+)
 
 
 def _run[T](
@@ -57,6 +67,17 @@ def bulk_rows_via_runtime(
         key,
         lambda s: bulk.bulk_rows(s, user, master_type, body, project_id, in_command=True),
     )
+
+
+def export_via_runtime(
+    runtime: JoinedCommandRuntime, user: CurrentUser, project_id: uuid.UUID | None, key: str | None
+) -> Any:
+    """The masters export (egress) as a joined ADMIN command: authorization (acr 2, session, binding, lease) is
+    decided BEFORE any workbook is built, and the `MASTERS_EXPORTED` audit commits with the lease and journal."""
+    return _run(
+        runtime, user, "master_export", [str(project_id) if project_id else None], key,
+        lambda s: exporter.export(s, user, project_id, in_command=True),
+    )  # fmt: skip
 
 
 def load_samples_via_runtime(runtime: JoinedCommandRuntime, user: CurrentUser, key: str | None) -> Any:
