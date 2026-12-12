@@ -8,11 +8,10 @@ from typing import Any
 
 from sbam_contracts.canonical import sha256_of
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from sbam_api.accounting.models import DispatchPriceRecord, FinancialAccount, UsagePriceVersion
+from sbam_api.db.dialect_insert import dialect_insert
 from sbam_api.metering.identity import Attribution, _uuid, attribution_scope
 from sbam_api.metering.pricing import DispatchPriceBinding, PriceRule, PriceVersion, _decimal
 
@@ -68,10 +67,7 @@ class PriceCatalog:
     def _insert(
         self, model: type[UsagePriceVersion] | type[DispatchPriceRecord], values: dict[str, Any]
     ) -> None:
-        dialect = self.session.get_bind().dialect.name
-        factory = (
-            pg_insert if dialect == "postgresql" else sqlite_insert if dialect == "sqlite" else None
-        )
+        factory = dialect_insert(self.session)
         if factory is None:
             raise CatalogError("unsupported catalog database")
         self.session.execute(factory(model).values(**values).on_conflict_do_nothing())

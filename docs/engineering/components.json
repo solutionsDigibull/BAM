@@ -3,6 +3,18 @@
   "schema_version": 1,
   "components": [
     {
+      "path": "server/api/sbam_api/db/dialect_insert.py",
+      "purpose": "dialect_insert(): picks pg_insert vs sqlite_insert for a session's bound engine; the 4 private ledger repos share it instead of each sniffing the dialect.",
+      "owner": "d3",
+      "decisions": [
+        {
+          "date": "2026-12-12",
+          "text": "Extracted (2026-12-12): accounting/repository.py, accounting/ledger/repository.py, metering/repository.py and consumer_inbox/repository.py each repeated the identical dialect-sniff + factory-select; each keeps its own exception type/message at the call site.",
+          "session": "BAM reconciliation, 2026-12-12"
+        }
+      ]
+    },
+    {
       "path": "server/api/sbam_api/metering/identity.py",
       "purpose": "attribution_scope(): the shared attribution-tuple stringifier accounting/expenses.py, accounting/repository.py, ledger/repository.py and financial_reservations/exposure.py all canonicalize with.",
       "owner": "d2",

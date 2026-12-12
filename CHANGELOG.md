@@ -234,6 +234,12 @@ Notable repo-level changes that are not tied to a release. Newest first.
   one implementation now; the other four call sites (and `metering/identity.py`'s own
   `canonical_payload`) delegate to it. No behavior change; 260 relevant tests pass (the PostgreSQL-only
   tests in these modules were skipped, no owned scratch database in this environment).
+- `accounting/repository.py`, `accounting/ledger/repository.py`, `metering/repository.py` and
+  `consumer_inbox/repository.py` each sniffed `session.get_bind().dialect.name` and picked between
+  `pg_insert`/`sqlite_insert` the same way, each raising its own module's error on an unsupported
+  dialect. New `db/dialect_insert.py`'s `dialect_insert()` is the one lookup now; each call site keeps
+  its own exception type/message. No behavior change; 226 relevant tests pass (PostgreSQL-only tests
+  skipped, no owned scratch database in this environment).
 
 ### Workspace
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700

@@ -11,12 +11,11 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from sqlalchemy import event, select, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from sbam_api.consumer_inbox.models import ConsumerConflict, ConsumerReceipt
 from sbam_api.core.ids import uuid7
+from sbam_api.db.dialect_insert import dialect_insert
 from sbam_api.metering.identity import PhysicalEventKey
 
 
@@ -78,10 +77,7 @@ class ConsumerInbox:
         self.session = session
 
     def _insert(self, model: type[Any], values: dict[str, Any]) -> bool:
-        dialect = self.session.get_bind().dialect.name
-        factory = (
-            pg_insert if dialect == "postgresql" else sqlite_insert if dialect == "sqlite" else None
-        )
+        factory = dialect_insert(self.session)
         if factory is None:
             raise InboxError("unsupported inbox database")
         return (

@@ -7,8 +7,6 @@ from typing import Any, Literal
 
 from sbam_contracts.canonical import sha256_of
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from sbam_api.accounting.expenses import (
@@ -27,6 +25,7 @@ from sbam_api.accounting.ledger.models import (
 )
 from sbam_api.accounting.models import FinancialAccount
 from sbam_api.core.ids import uuid7
+from sbam_api.db.dialect_insert import dialect_insert
 from sbam_api.metering.identity import attribution_scope
 from sbam_api.metering.models import UsageObservation
 
@@ -54,10 +53,7 @@ class ExpenseRepository:
             raise ExpenseError("expense ingestion requires a clean dedicated finance session")
 
     def _insert(self, model: type[Any], values: dict[str, Any]) -> bool:
-        dialect = self.session.get_bind().dialect.name
-        factory = (
-            pg_insert if dialect == "postgresql" else sqlite_insert if dialect == "sqlite" else None
-        )
+        factory = dialect_insert(self.session)
         if factory is None:
             raise ExpenseError("unsupported expense ledger database")
         # All callers have a primary key, including the composite receipt key.
