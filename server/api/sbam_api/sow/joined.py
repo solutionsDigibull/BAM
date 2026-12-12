@@ -7,7 +7,7 @@ with the audit row, lease and journal. Not mounted by default (`app.state.joined
 import uuid
 from typing import Any
 
-from sbam_contracts.sow_api import SowNewVersionRequest, SowSaveRequest
+from sbam_contracts.sow_api import SowNewVersionRequest, SowRevertRequest, SowSaveRequest
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
@@ -18,6 +18,7 @@ from sbam_api.identity.session_policy import SessionRole
 from sbam_api.projects.joined import require_assigned_fde
 from sbam_api.sow import versions
 from sbam_api.sow.new_version import start_new_version
+from sbam_api.sow.revert import revert_to_approved
 from sbam_api.storage.base import StorageBackend
 
 
@@ -79,6 +80,23 @@ def new_version_via_runtime(
     )  # fmt: skip
 
 
+def revert_via_runtime(
+    runtime: JoinedCommandRuntime,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    body: SowRevertRequest,
+    key: str | None,
+) -> versions.Saved:
+    """Drop the open draft(s) and go back to the approved SOW: the SUPERSEDED transitions, the project's
+    return to WORKFLOW_CREATED, the pointer move and the SOW_REVERTED audit commit with the lease and the
+    journal, under the `sows` row lock (the existing service function, its commit adapted to a flush)."""
+    return _run(  # type: ignore[no-any-return]
+        runtime, user, project_id, "sow_revert",
+        [str(project_id), body.model_dump(mode="json")], key,
+        lambda s, op: revert_to_approved(s, user, project_id, body, op),
+    )  # fmt: skip
+
+
 async def approve_via_runtime(
     runtime: JoinedCommandRuntime,
     sessions: Any,
@@ -109,7 +127,9 @@ async def approve_via_runtime(
                                "A SOW is approved by an FDE signed in interactively, never by a service account.")  # fmt: skip
     correlation_id = correlation_id_var.get() or str(uuid7())
     async with session_scope(sessions) as look:  # read-only, no lock: can the pipeline take it?
-        replaces = await asyncio.to_thread(approve._would_be_scope_change, look, user, project_id, number)
+        replaces = await asyncio.to_thread(
+            approve._would_be_scope_change, look, user, project_id, number
+        )
     if replaces is not None:
         async with session_scope(sessions) as look:
             waiting = await asyncio.to_thread(approve._waiting_build, look, user, project_id)
@@ -191,7 +211,16 @@ async def regenerate_via_runtime(
             project, kv = rg._check(session, user, project_id)
             resumed = P(project.state) is P.SOW_GENERATION_FAILED
             spec = rg._spec(user, project, kv, hint, correlation_id, with_search_attributes)
-            rg._commit(session, user, project, PendingRun(id=spec.input.run_id, temporal_workflow_id=spec.workflow_id), resumed, hint, key, correlation_id)  # type: ignore[arg-type]
+            rg._commit(
+                session,
+                user,
+                project,
+                PendingRun(id=spec.input.run_id, temporal_workflow_id=spec.workflow_id),
+                resumed,
+                hint,
+                key,
+                correlation_id,
+            )  # type: ignore[arg-type]
             return spec, resumed
 
     spec, resumed = await asyncio.to_thread(

@@ -162,18 +162,28 @@ def sow_new_version(
 @router.post("/projects/{project_id}/sow/revert")
 def sow_revert(
     project_id: Project,
+    request: Request,
     response: Response,
     user: User,
     session: Db,
     body: SowRevertRequest | None = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SowVersionSummary:
-    saved = revert_to_approved(
-        session,
-        user,
-        project_id,
-        body or SowRevertRequest(),
-        correlation_id_var.get() or "sow-revert",
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        saved = revert_to_approved(
+            session,
+            user,
+            project_id,
+            body or SowRevertRequest(),
+            correlation_id_var.get() or "sow-revert",
+        )
+    else:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        saved = joined.revert_via_runtime(
+            runtime, user, project_id, body or SowRevertRequest(), idempotency_key
+        )
     response.headers["ETag"] = saved.etag
     return saved.version
 
