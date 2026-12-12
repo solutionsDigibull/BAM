@@ -4,10 +4,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy import func, select
+from sqlalchemy.orm import aliased
+
 from sbam_api.db.repository import TenantScopedRepository
 from sbam_api.testruns.models import TestRunRow
-
-RECENT = 5000  # runs read per request: the latest run per Sub-Skill is among them
 
 
 @dataclass(frozen=True)
@@ -24,22 +25,19 @@ class EvalRunRepository(TenantScopedRepository[TestRunRow]):
     model = TestRunRow
 
     def latest_per_sub_skill(self) -> list[RunFact]:
-        """Each Sub-Skill's newest run in the caller's tenant (every project)."""
-        query = self._scoped().order_by(TestRunRow.created_at.desc()).limit(RECENT)
-        seen: set[uuid.UUID] = set()
-        out: list[RunFact] = []
-        for run in self.session.scalars(query):
-            if run.sub_skill_id in seen:
-                continue
-            seen.add(run.sub_skill_id)
-            out.append(
-                RunFact(
-                    run.project_id,
-                    run.sub_skill_id,
-                    run.state,
-                    run.total,
-                    run.passed,
-                    run.created_at,
-                )
-            )
-        return out
+        """Each Sub-Skill's newest run in the caller's tenant (every project). A single
+        most-recent-first row LIMIT would silently drop a Sub-Skill whose newest run falls outside
+        that window once the tenant has enough other, more recent runs elsewhere; a per-Sub-Skill
+        `row_number()` window (as `TestRunRepository.latest_of_sub_skills` already uses for a known
+        id list) ranks within each Sub-Skill instead, so every one is represented regardless of how
+        much history the rest of the tenant has."""
+        newest_first = func.row_number().over(
+            partition_by=TestRunRow.sub_skill_id, order_by=TestRunRow.id.desc()
+        )
+        ranked = self._scoped().add_columns(newest_first.label("newest")).subquery()
+        run = aliased(TestRunRow, ranked)
+        rows = self.session.scalars(select(run).where(ranked.c.newest == 1))
+        return [
+            RunFact(r.project_id, r.sub_skill_id, r.state, r.total, r.passed, r.created_at)
+            for r in rows
+        ]
