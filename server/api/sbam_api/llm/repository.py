@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -31,6 +31,16 @@ from sbam_api.llm.models import (
 
 class LlmCallRepository(TenantScopedRepository[LlmCall]):
     model = LlmCall
+
+    def _in_scope(self) -> tuple[ColumnElement[bool], ...]:
+        """The context's project, always (unlike `spent`/`usage_by_alias`, whose scope is the
+        tenant's when the context names no project): a build or workflow id is only ever that
+        project's, so there is no tenant-wide fallback to support here."""
+        return (
+            LlmCall.tenant_id == self.ctx.tenant_id,
+            LlmCall.project_id == self.ctx.project_id,
+            LlmCall.deleted_at.is_(None),
+        )
 
     def insert(self, values: dict[str, Any]) -> LlmCall:
         """The tenant and project always come from the context, never from `values`."""
@@ -84,12 +94,7 @@ class LlmCallRepository(TenantScopedRepository[LlmCall]):
                 LlmCall.cost_usd,
                 LlmCall.created_at,
             )
-            .where(
-                LlmCall.tenant_id == self.ctx.tenant_id,
-                LlmCall.project_id == self.ctx.project_id,
-                LlmCall.temporal_workflow_id == build_id,
-                LlmCall.deleted_at.is_(None),
-            )
+            .where(*self._in_scope(), LlmCall.temporal_workflow_id == build_id)
             .order_by(LlmCall.id)
         )
         return list(self.session.execute(query))
@@ -132,10 +137,7 @@ class LlmCallRepository(TenantScopedRepository[LlmCall]):
         """Total `cost_usd` of every attempt recorded under one Temporal workflow id in the
         project (#926: a build's own spend). Failed attempts count: they were billed."""
         query = select(func.coalesce(func.sum(LlmCall.cost_usd), 0)).where(
-            LlmCall.tenant_id == self.ctx.tenant_id,
-            LlmCall.project_id == self.ctx.project_id,
-            LlmCall.temporal_workflow_id == temporal_workflow_id,
-            LlmCall.deleted_at.is_(None),
+            *self._in_scope(), LlmCall.temporal_workflow_id == temporal_workflow_id
         )
         return Decimal(str(self.session.scalar(query) or 0))
 
@@ -143,9 +145,7 @@ class LlmCallRepository(TenantScopedRepository[LlmCall]):
         """Tokens (in + out) of every attempt of the project whose alias is in `aliases` (`inside`)
         or not. Failed attempts count: the provider billed them. The project is the context's."""
         query = select(func.coalesce(func.sum(LlmCall.tokens_in + LlmCall.tokens_out), 0)).where(
-            LlmCall.tenant_id == self.ctx.tenant_id,
-            LlmCall.project_id == self.ctx.project_id,
-            LlmCall.deleted_at.is_(None),
+            *self._in_scope(),
             LlmCall.alias.in_(aliases) if inside else LlmCall.alias.not_in(aliases),
         )
         return int(self.session.scalar(query) or 0)
@@ -154,10 +154,7 @@ class LlmCallRepository(TenantScopedRepository[LlmCall]):
         """Tokens (in + out) of every attempt recorded under one Temporal workflow id of the
         project: one Sub-Skill build's own count (#776)."""
         query = select(func.coalesce(func.sum(LlmCall.tokens_in + LlmCall.tokens_out), 0)).where(
-            LlmCall.tenant_id == self.ctx.tenant_id,
-            LlmCall.project_id == self.ctx.project_id,
-            LlmCall.temporal_workflow_id == temporal_workflow_id,
-            LlmCall.deleted_at.is_(None),
+            *self._in_scope(), LlmCall.temporal_workflow_id == temporal_workflow_id
         )
         return int(self.session.scalar(query) or 0)
 
@@ -165,12 +162,7 @@ class LlmCallRepository(TenantScopedRepository[LlmCall]):
         """Whether the project has any call under this Temporal workflow id (a raise names one)."""
         query = (
             select(LlmCall.id)
-            .where(
-                LlmCall.tenant_id == self.ctx.tenant_id,
-                LlmCall.project_id == self.ctx.project_id,
-                LlmCall.temporal_workflow_id == temporal_workflow_id,
-                LlmCall.deleted_at.is_(None),
-            )
+            .where(*self._in_scope(), LlmCall.temporal_workflow_id == temporal_workflow_id)
             .limit(1)
         )
         return self.session.scalar(query) is not None
@@ -181,9 +173,7 @@ class LlmCallRepository(TenantScopedRepository[LlmCall]):
         query = (
             select(LlmCall.temporal_workflow_id)
             .where(
-                LlmCall.tenant_id == self.ctx.tenant_id,
-                LlmCall.project_id == self.ctx.project_id,
-                LlmCall.deleted_at.is_(None),
+                *self._in_scope(),
                 LlmCall.alias.in_(aliases) if inside else LlmCall.alias.not_in(aliases),
             )
             .order_by(LlmCall.id.desc())
@@ -196,12 +186,7 @@ class LlmCallRepository(TenantScopedRepository[LlmCall]):
         total = func.sum(LlmCall.tokens_in + LlmCall.tokens_out)
         query = (
             select(LlmCall.temporal_workflow_id, total)
-            .where(
-                LlmCall.tenant_id == self.ctx.tenant_id,
-                LlmCall.project_id == self.ctx.project_id,
-                LlmCall.deleted_at.is_(None),
-                LlmCall.temporal_workflow_id.like(f"{build_prefix}%"),
-            )
+            .where(*self._in_scope(), LlmCall.temporal_workflow_id.like(f"{build_prefix}%"))
             .group_by(LlmCall.temporal_workflow_id)
             .order_by(total.desc())
             .limit(1)
