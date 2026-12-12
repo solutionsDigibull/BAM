@@ -406,3 +406,89 @@ def test_sw10_a_revoked_admin_cannot_get_a_document_scanned(rig: Any) -> None:
             )
     assert result.state.value == "FAILED" and result.code.value == "FORBIDDEN"
     assert clamd.scans == 0 and _ops(world, scan_id) == [] and _documents(world) == base
+
+
+def _request_tenant_wide(
+    world: World,
+    sid: str,
+    data: bytes,
+    key: str,
+    path: str = "/admin/masters/import",
+    name: str = "masters.xlsx",
+) -> Any:
+    """The default admin flow: no project. Needs the tenant-scope grant (migration 0110)."""
+    _enroll(world, sid)
+    token = _token(world, sid)
+    form = {"mode": "upsert"} if path.endswith("import") else {}
+    up = _gated(
+        world,
+        "POST",
+        path,
+        token,
+        files={"file": (name, data, "application/octet-stream")},
+        data=form,
+        headers={"idempotency-key": key, "prefer": "respond-async"},
+    )
+    assert up.status_code == 202, up.text
+    return up
+
+
+def test_tw01_a_tenant_wide_import_runs_under_a_tenant_scope_grant(rig: Any) -> None:
+    world, state, started, clamd = rig
+    up = _request_tenant_wide(world, "tw01", workbook(), "key-tw01-0001")
+    scan_id = up.json()["scan_id"]
+    [(cls, project, origin)] = _rows(
+        world,
+        "SELECT authority_class, project_id, origin_user_id FROM sbam.job_run_grants WHERE temporal_run_id=%s",
+        scan_id,
+    )
+    assert (cls, project, origin) == ("USER_ATTRIBUTED", None, ADMIN_A)
+    result = _work(world, state, clamd, started[-1].input)
+    assert result.state.value == "DONE", result
+    assert _ops(world, scan_id) == ["authorize", "scan", "write"] and clamd.scans == 1
+    assert _count(world, "MASTERS_SCAN_DONE", scan_id) == 1
+
+
+def test_tw02_a_demoted_admin_cannot_get_a_tenant_wide_upload_scanned(rig: Any) -> None:
+    world, state, started, clamd = rig
+    up = _request_tenant_wide(world, "tw02", workbook(), "key-tw02-0001")
+    scan_id = up.json()["scan_id"]
+    with world.root() as root:  # a project membership is NEVER enough for tenant-wide authority
+        root.execute("UPDATE sbam.users SET portal_roles=ARRAY['sbam-fde'] WHERE id=%s", (ADMIN_A,))
+    try:
+        result = _work(world, state, clamd, started[-1].input)
+    finally:
+        with world.root() as root:
+            root.execute(
+                "UPDATE sbam.users SET portal_roles=ARRAY['sbam-admin'] WHERE id=%s", (ADMIN_A,)
+            )
+    assert result.state.value == "FAILED" and result.code.value == "FORBIDDEN"
+    assert (
+        clamd.scans == 0
+        and _ops(world, scan_id) == []
+        and _count(world, "MASTERS_SCAN_DONE", scan_id) == 0
+    )
+
+
+def test_tw03_a_tenant_wide_attach_and_an_infected_upload_behave_like_the_project_scoped_ones(
+    rig: Any,
+) -> None:
+    world, state, started, clamd = rig
+    ok = _request_tenant_wide(
+        world,
+        "tw03a",
+        b"%PDF-1.7 tenant wide",
+        "key-tw03a-0001",
+        "/admin/master-documents",
+        "rfq.pdf",
+    )
+    base = _documents(world)
+    done = _work(world, state, clamd, started[-1].input)
+    assert done.state.value == "DONE" and _documents(world) == base + 1
+    assert _ops(world, ok.json()["scan_id"]) == ["authorize", "attach"]
+    bad = _request_tenant_wide(
+        world, "tw03b", eicar_bytes(), "key-tw03b-0001", "/admin/masters/import"
+    )
+    failed = _work(world, state, clamd, started[-1].input)
+    assert failed.state.value == "FAILED" and failed.code.value == "MALWARE"
+    assert _ops(world, bad.json()["scan_id"]) == ["authorize", "scan"]

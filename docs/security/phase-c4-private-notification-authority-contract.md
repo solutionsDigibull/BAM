@@ -24,11 +24,21 @@ only privilege-granting novelty here, so it is pinned below; everything else reu
    - `audit_id` = the fenced audit row the activity already writes (satisfies the existing
      `fk_notification_outbox_audit_id_audit_log`; no schema change, no dedicated intent table).
    The job NEVER reads the member list and NEVER writes a `notifications` row.
-2. **PRIVATE relay (dispatch — RED, this contract).** A per-tenant worker that checks out the PRIVATE
-   principal and runs as a joined PRIVATE command (C0 `'private'` via `assert_private_credential_v1`,
-   capture, lease mutation — same credential path as `assistant/joined.py` and `connections/joined.py`). It
-   reads undispatched intents for its own tenant, resolves recipients at dispatch time, inserts the per-user
-   `notifications` rows, and marks the intent dispatched — all in one transaction.
+2. **PRIVATE relay (dispatch — RED, this contract).** A per-tenant worker running under a new
+   `run_private_relay` runner — the PRIVATE twin of `run_job_activity`. It takes a C0 receipt bound to
+   `'private'` (`assert_private_credential_v1`, already installed), crosses the execution boundary, then runs
+   one transaction: read undispatched intents for its own tenant, resolve recipients at dispatch time, insert
+   the per-user `notifications` rows, and mark the intent dispatched.
+
+   **Correction (2026-12-12, builder 01 found it): there is NO capture and NO lease mutation for the relay,
+   because there is no human actor.** The human-joined PRIVATE commands (`assistant/joined.py`,
+   `connections/joined.py`) authorize a `CurrentUser` through that user's live admission and lease; a standing
+   worker has no session to capture. This is the same shape as the JOB authority, which also has no human
+   actor. The authority for the fan-out is the **committed intent itself**: it belongs to the relay's tenant
+   (enforced by the fixed-LOGIN barrier + RLS on the PRIVATE credential, exactly like `run_job_activity`'s
+   tenant fence), and its `audit_id` ties it to an already-authorized fenced activity. No lease is needed
+   because there is no long-running delegated authority — each dispatch is one short transaction over an
+   already-committed fact.
 
 A per-tenant PRIVATE relay is **acceptable** (answering proposal Q3) under, and only under, these bounds.
 
@@ -48,6 +58,14 @@ A per-tenant PRIVATE relay is **acceptable** (answering proposal Q3) under, and 
 - **Evidence ids/counts only.** Any audit/evidence the relay writes carries ids and counts only.
 - **No project_id leak across scope.** A tenant-scope intent (no project) is not valid for member fan-out;
   `payload.project_id` is required for a member-fan-out kind and validated non-null before resolving members.
+- **Type allowlist.** The relay dispatches only intents whose `type` is on an explicit member-fan-out
+  allowlist (initially `notification_intent.export_ready`). An intent of an unknown/future type is left
+  undispatched, not errored and not swept — so a later intent type that must NOT fan out to members can never
+  be dispatched by this relay by default.
+- **Concurrency-safe selection.** Undispatched intents are selected `FOR UPDATE SKIP LOCKED` so parallel
+  relay instances never contend on or double-dispatch the same intent. Correctness does not depend on this —
+  `insert_if_new` per `(intent_id, recipient)` plus marking `dispatched_at` in the same transaction is the
+  backstop — but it avoids wasted work and duplicate attempts.
 
 ## Build order (answering proposal Q1/Q2)
 - Q1: **reuse `notification_outbox`** — accepted. No dedicated intent table.
@@ -64,10 +82,16 @@ A per-tenant PRIVATE relay is **acceptable** (answering proposal Q3) under, and 
   `(user, session, tenant)` and are refused for any non-owner even inside the project — the same binding
   already shipped for export download (`storage/router.py`). No new authority surface.
 
-## writers.json delta (Manish sends to the central owner; do not hand-edit)
-- New entry: the relay joined command (e.g. `notifications/relay.py::dispatch`), purpose `private`, joined,
-  reason: "PRIVATE relay — fans a dispatched notification_outbox intent out to the project's current members;
-  the only cross-user PRIVATE write, bounded to notification rows derived from a tenant's own intent."
+## writers.json / exposure delta (Manish sends to the central owner; do not hand-edit)
+- New entry: the relay runner/command (e.g. `notifications/relay.py::dispatch` via `run_private_relay`),
+  purpose `private`, reason: "PRIVATE relay — fans a dispatched notification_outbox intent out to the
+  project's current members; the only cross-user PRIVATE write, bounded to notification rows derived from a
+  tenant's own committed intent; no actor, no capture, no lease."
+- **PRIVATE exposure change (RED, approved):** grant PRIVATE `UPDATE(dispatched_at, attempts, last_error)` on
+  `sbam.notification_outbox` — column-scoped, delivery-progress only. PRIVATE must NOT gain UPDATE on
+  `type`, `payload`, `audit_id`, `tenant_id` or `created_at`, so it can never rewrite an intent, only mark
+  delivery. PRIVATE keeps its existing SELECT on `notification_outbox` and `project_members` and write on
+  `notifications`; it needs no other table.
 - The JOB-side intent append is covered by the existing `notification_outbox` append-only evidence authority
   (no new entry); confirm with the central owner whether the fenced activity's writer already lists it.
 
@@ -82,5 +106,6 @@ A per-tenant PRIVATE relay is **acceptable** (answering proposal Q3) under, and 
 - Every evidence/intent row carries ids and counts only (extend the sw07-style assertion).
 
 ## Still RED after this contract
-Only the relay command above and its writers.json entry. Once it conforms to these bounds, conforming
-implementation is AMBER (tester-verified) and does not need a further per-routine review.
+The `run_private_relay` runner, the relay command above, and the column-scoped PRIVATE `UPDATE` exposure on
+`notification_outbox`. Once they conform to these bounds, conforming implementation is AMBER
+(tester-verified) and does not need a further per-routine review.

@@ -20,7 +20,7 @@ def create_user_attributed_grant(
     origin_user: uuid.UUID,
     max_seconds: int,
 ) -> uuid.UUID:
-    """A tenant-scope run (`project_id=None`) needs the 0110 routine change; until it is cleared the routine refuses."""
+    """`project_id=None` is a tenant-scope run (migration 0110): only for an ACTIVE tenant admin origin."""
     grant: uuid.UUID = session.execute(
         text(
             "SELECT bam_auth.create_job_run_grant_v1(:p, :w, :r, 'USER_ATTRIBUTED', :u, NULL, :s)"

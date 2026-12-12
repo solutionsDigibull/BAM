@@ -130,10 +130,11 @@ def authorize_request(
 
     def business(session: Session) -> None:
         _precheck(session, user, upload)
-        if upload.project_id is not None:
-            create_user_attributed_grant(
-                session, upload.project_id, workflow, run, user.user_id, GRANT_SECONDS
-            )
+        # a project-scoped run is fenced on its project; a tenant-wide one (no project) is a tenant-scope
+        # grant (migration 0110), which the routine only gives to an ACTIVE tenant admin
+        create_user_attributed_grant(
+            session, upload.project_id, workflow, run, user.user_id, GRANT_SECONDS
+        )
         record(
             session,
             tenant_id=user.context().tenant_id,

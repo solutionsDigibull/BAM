@@ -227,10 +227,10 @@ def _fenced_import(
     """
     from sbam_api.core.joined_command import JoinedBusinessSession
 
-    if deps.job is None or inp.masters_project_id is None:  # guarded by the caller
+    if deps.job is None:  # guarded by the caller
         raise ApplicationError("job authority missing", type=UNAVAILABLE)
     job, ref = deps.job.sessions, _ref(inp)
-    scope = StorageScope(inp.tenant_id, inp.masters_project_id)
+    scope = StorageScope(inp.tenant_id, inp.masters_project_id or TENANT_SCOPE_PROJECT)
 
     def scan(session: Session) -> ApiError | None:
         problem: ApiError | None = None
@@ -319,7 +319,7 @@ def _fenced_attach(
     stored as SCAN_FAILED (never a pass), exactly as the synchronous attach."""
     from sbam_api.core.joined_command import JoinedBusinessSession
 
-    if deps.job is None or inp.masters_project_id is None:  # guarded by the caller
+    if deps.job is None:  # guarded by the caller
         raise ApplicationError("job authority missing", type=UNAVAILABLE)
 
     def attach(session: Session) -> ApiError | dict[str, Any]:
@@ -400,7 +400,9 @@ def scan_and_import(deps: ScanDeps, inp: MastersScanInput) -> MastersScanResult:
         _forget(deps, inp)
         return found
     correlation_id_var.set(inp.correlation_id)  # the audit rows the importer writes carry it
-    job_scoped = deps.job is not None and inp.masters_project_id is not None
+    job_scoped = (
+        deps.job is not None
+    )  # project-scoped AND tenant-wide runs (migration 0110 tenant-scope grants)
     if job_scoped and deps.job is not None:
         try:  # FIRST: the run's authority, journaled; a refusal reads, scans and writes nothing
             run_job_activity(
