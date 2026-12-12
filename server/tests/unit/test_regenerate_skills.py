@@ -202,6 +202,22 @@ def test_e8_4_t09_a_certified_sub_skill_is_refused_without_a_model_call(p: Pass2
     assert bifrost.requests == []
 
 
+def test_e8_4_t11_regenerating_a_macro_with_no_sub_skills_does_not_crash(tmp_path: Path) -> None:
+    """A macro whose pass 2 previously produced zero Sub-Skills (extraction failed) can still be
+    regenerated: `_store` must not assume there is a last existing row to order new ones after."""
+    pass2 = Pass2(World(tmp_path))
+    with pass2.w.sessions() as s:
+        row = pass2.workflow_row()
+        row.state = "ISATVON_REVIEW"
+        s.merge(row)
+        s.commit()
+    assert pass2.sub_skills() == []
+    ids = run(pass2, FakeBifrost([completion(answer(AUTH, KYC))]), regen_input(pass2))
+    assert len(ids) == 2
+    rows = pass2.sub_skills()
+    assert [r.order for r in rows] == [1, 2]
+
+
 # -- #930: a regenerate with a new hint asks the model; the same request is a cache hit -----------
 
 

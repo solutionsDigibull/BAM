@@ -182,6 +182,22 @@ Notable repo-level changes that are not tied to a release. Newest first.
   to list it. No behavior change (same activity names, same field construction, same retry policy,
   same idempotency key); both replay tests pass, full `tests/temporal/` suite unaffected (433 passed,
   21 expected skips).
+- Fixed a real crash in `isatvon/regenerate.py`'s `_store`: regenerating a whole Macro Skill (not one
+  Sub-Skill) that previously had its extraction fail with zero Sub-Skill rows raised `IndexError` on
+  `rows[-1]` the moment the model produced any Sub-Skill, because the "continue after the last
+  existing row's order" formula assumed there was a last existing row. The API guard
+  (the API's `regenerate.py`'s `_check`) does not refuse regenerating an empty macro — `any(... for s in
+  subs.of_macro(macro_id))` is vacuously `False` when there are no rows — and
+  `sub_skills.py`'s own docstring documents that a failed pass 2 "leaves the Macro Skill with no
+  Sub-Skill", so this was reachable from a real FDE action (retrying a macro whose extraction failed
+  outright), not a theoretical edge case. Fixed by defaulting the "last order" to `0` when there are
+  no existing rows, matching `lowest_order`'s own established "0 when there is none" convention in
+  the same function. New regression test
+  (`test_e8_4_t11_regenerating_a_macro_with_no_sub_skills_does_not_crash`) reproduces the crash on the
+  old code (confirmed by temporarily reverting the fix and re-running it) and passes on the fix; 17
+  relevant tests pass, no order-numbering change for the existing (non-empty) case. Found via the
+  same `isatvon/` module survey as the `IsatvonRegenerate` dedup (#1529) — kept as its own PR since it
+  changes behavior, unlike that pure refactor.
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
