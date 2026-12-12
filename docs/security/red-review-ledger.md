@@ -17,8 +17,18 @@ central owner + 191744.
 | SF-12 notification read-boundary re-check | `b0b4c259` | APPROVED (fix) | `_entitled` mirrors `recipients()`; project rows gated on live membership/role at read; relay unchanged/lock-free; mark_read safely unfiltered. Register: Fixed, awaiting c43bb1. |
 | CREATE admin e2e (`ax07`) | `b0b4c259` | ACCEPTED | Acceptance alone provisions nothing; discovery releases; executor → one ACTIVE sbam-admin; token replay = one 404. |
 
+## Writer-migration reviews (reusable contract: `writer-migration-contract.md`)
+| Batch | Verdict |
+|---|---|
+| **authority (9)** | APPROVED (2026-12-12, builder c51a8e classified, 518a07 reviewed). A (session_transactions::Coordinator.execute, session_mutations::apply, authentication_commit::execute/_before_commit) = EXEMPT (the joined-command mechanism itself). B (session_gate::admit/_admit_operator/_admit_account) = restricted_identity (run the reviewed admit routines on the fixed LOGIN; PG tests required). C (enrollment::_stage_lineage) = EXEMPT conditional on call-graph confirmation. D (revocation::SqlSessionRevocations.revoke) = EXEMPT-with-reason (verified `main.py:177` NoRevocations substitution + boot-enforced session_enforcement under routing/joined; pinning test MANDATORY). Zero new routines/grants; zero left "joined". |
+| privileged_admin / customer_command / tenant_job / derived_publication / platform_maintenance / primitive | AMBER per the writer-migration contract — pre-authorized; conforming batches land with tester-verified PG tests + writers.json deltas (518a07 applies). |
+
+### Tracked conditions (become RED again if triggered)
+- authentication_commit execute/_before_commit and enrollment _stage_lineage are exempt ONLY while authentication-staging has no HTTP route. When routed, they become joined steps — return to RED. (No such route is wired or imminently queued as of 2026-12-12.)
+
 ## Open RED gates (route to the reviewer when ready — do NOT build ahead without the contract)
 - **SF-13 policy switch.** Turning ON "admin creation requires an approval": the generic invite + `POST /admin/users/invite` must REFUSE `sbam-admin` without an approval, with their own tests. Privilege-boundary change; sequence AFTER the executor is integrated + green. Tracked in the findings register (SF-13).
+- **Finance authority contract (NEXT RED deliverable).** Financial (7) writers held until posted: financial_reservations (reserve/transition/_append), accounting/ledger (submit/_conflict), metering (ingest/_quarantine). Foundation exists (migrations 0094 financial_reservations, 0095 llm_admission, 0096 terminal_finance). To be written from the builder's financial(7) classification (same flow as authority(9)); conforming financial writers become AMBER once posted.
 - **Finance authority contracts.** Restricted financial writers, the actual admission gateway, reservations, quotas, provider verification, metering, accounting, reconciliation — any new authority contract or privilege-granting write here is RED, reviewed once then conforming impls pre-authorized.
 - **Audit PII separation / erasure / legal holds / recovery authority / publication fencing.** Each new authority routine or privilege-granting write (especially erasure and legal-hold overrides, and recovery-fence authority) is RED.
 - **New C4b authority routines.** C4b lineage mechanics are AMBER (migrations + writers conforming to the `llm_derivatives` retire-by-source machinery); only a NEW authority routine in that work returns to RED.
