@@ -1,46 +1,46 @@
 {
  "by_category": {
   "authority": {
-   "exempt": 2,
-   "unmigrated": 9
+   "exempt": 8,
+   "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 16,
-   "external_effect_saga": 3,
    "joined": 45,
-   "unmigrated": 36
+   "exempt": 16,
+   "unmigrated": 36,
+   "external_effect_saga": 3
   },
   "derived_publication": {
-   "exempt": 8,
-   "unmigrated": 56
+   "unmigrated": 56,
+   "exempt": 8
   },
   "financial": {
+   "unmigrated": 7,
    "exempt": 3,
-   "joined": 5,
-   "unmigrated": 7
+   "joined": 5
   },
   "operator_tool": {
    "exempt": 9
   },
   "platform_maintenance": {
    "exempt": 2,
-   "restricted_identity": 7,
-   "unmigrated": 17
+   "unmigrated": 17,
+   "restricted_identity": 7
   },
   "primitive": {
+   "unmigrated": 14,
    "exempt": 1,
-   "external_effect_saga": 2,
-   "unmigrated": 14
+   "external_effect_saga": 2
   },
   "privileged_admin": {
-   "exempt": 6,
    "joined": 31,
    "restricted_identity": 4,
-   "unmigrated": 39
+   "unmigrated": 39,
+   "exempt": 6
   },
   "tenant_job": {
-   "exempt": 55,
-   "unmigrated": 82
+   "unmigrated": 82,
+   "exempt": 55
   }
  },
  "contracts": {
@@ -692,8 +692,8 @@
    ],
    "layer": "api",
    "line": 100,
-   "note": "",
-   "status": "unmigrated"
+   "note": "same as authentication_commit.execute: authentication-staging commit owner, exempt only while unrouted; becomes joined + RED when routed",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/authentication_commit.py::execute": {
    "category": "authority",
@@ -704,8 +704,8 @@
    ],
    "layer": "api",
    "line": 115,
-   "note": "",
-   "status": "unmigrated"
+   "note": "authentication-staging commit owner. EXEMPT ONLY BECAUSE no HTTP route wires authentication staging (first_login/reauthenticate/step_up have no production caller). When routed this becomes a joined step and returns to RED",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/erasure.py::erase_user": {
    "category": "operator_tool",
@@ -906,8 +906,8 @@
    ],
    "layer": "api",
    "line": 126,
-   "note": "",
-   "status": "unmigrated"
+   "note": "stage under the authentication-staging commit owner; every caller is that owner (first_login/reauthenticate/step_up). EXEMPT ONLY BECAUSE no route wires authentication staging; becomes joined + RED when routed",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repositories/erasure.py::remove_project_assignments": {
    "category": "operator_tool",
@@ -961,8 +961,8 @@
    ],
    "layer": "api",
    "line": 40,
-   "note": "",
-   "status": "unmigrated"
+   "note": "lease and journal flush inside the joined command's own transaction; it does not commit",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repositories/step_up.py::stage": {
    "category": "privileged_admin",
@@ -1050,8 +1050,8 @@
    ],
    "layer": "api",
    "line": 37,
-   "note": "",
-   "status": "unmigrated"
+   "note": "legacy sid denylist, dead in the enforced configuration. main.py installs NoRevocations when the central gate is on and refuses session_enforcement=off under db_routing=on/joined_commands=required/deployed. Pinned by tests/api/test_legacy_revocation_dead_when_enforced.py. Not deleted",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/seed.py::seed": {
    "category": "privileged_admin",
@@ -1142,8 +1142,8 @@
    ],
    "layer": "api",
    "line": 93,
-   "note": "",
-   "status": "unmigrated"
+   "note": "bam_platform.account_admit_v1 (0107). Tests: test_account_authority_postgres + test_account_session_gate",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/session_gate.py::_admit_operator": {
    "category": "authority",
@@ -1153,8 +1153,8 @@
    ],
    "layer": "api",
    "line": 127,
-   "note": "",
-   "status": "unmigrated"
+   "note": "bam_platform.operator_admit_v1. Tests: op01-03",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/session_gate.py::admit": {
    "category": "authority",
@@ -1164,8 +1164,8 @@
    ],
    "layer": "api",
    "line": 57,
-   "note": "",
-   "status": "unmigrated"
+   "note": "runs bam_auth.admit_session_v1 on the caller's fixed LOGIN, commits ALLOW and DENY. Tests: test_central_authority_postgres pg01-14",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/session_gate.py::revoke_all": {
    "category": "authority",
@@ -1198,8 +1198,8 @@
    ],
    "layer": "api",
    "line": 273,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined-command coordinator: the commit that IS the command",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/tenant_admin.py::create_tenant": {
    "category": "operator_tool",
