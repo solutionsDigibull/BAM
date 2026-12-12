@@ -400,6 +400,23 @@ def test_n02b_t08_temporal_down_is_a_clean_503_with_no_half_state(h: ScanHarness
     assert h.pending(h.started()).exists() and h.status(str(inp.scan_id)).status_code == 200
 
 
+def test_n02b_t08_a_key_reused_after_abandon_is_not_reused_on_its_own_retry(h: ScanHarness) -> None:
+    """A key abandoned for one file and accepted afresh for a different one must still answer an
+    idempotent replay of *that* second file, not 422: `_live` has to find the newest accepted row
+    (entity_history is oldest first), not the first one it sees."""
+    h.temporal.down = True
+    problem(h.go(workbook()), 503, "ORCHESTRATOR_UNAVAILABLE")
+    h.temporal.down = False
+
+    def extra_row(book: Any) -> None:
+        book["Rules"].append(["x"])
+
+    first = h.go(workbook(extra_row)).json()
+    retry = h.go(workbook(extra_row)).json()
+    assert retry["scan_id"] == first["scan_id"] and retry["run"]["id"] == first["run"]["id"]
+    assert h.runs() == 1
+
+
 # --- T09: clamd down ----------------------------------------------------------------------------
 
 
