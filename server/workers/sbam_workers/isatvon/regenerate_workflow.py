@@ -15,19 +15,13 @@ from temporalio.exceptions import ActivityError
 
 with workflow.unsafe.imports_passed_through():
     from sbam_contracts.isatvon_workbench import ISATVON_REGENERATE, RegenerateInput
-    from sbam_contracts.pipeline import IdsResult, NotifyRequest
-    from sbam_contracts.runs import MirrorUpdate, RunState, TaskQueue
+    from sbam_contracts.pipeline import IdsResult
+    from sbam_contracts.runs import RunState, TaskQueue
 
     from sbam_workers.isatvon.sub_skills import EXTRACT_ATTEMPTS
-    from sbam_workers.mirror import update_run_mirror
-    from sbam_workers.pipeline_state import notify
     from sbam_workers.registry import workflow_for
+    from sbam_workers.run_status import mirror_run, notify_run
 
-QUICK_RETRY = RetryPolicy(
-    initial_interval=timedelta(seconds=1),
-    maximum_interval=timedelta(seconds=10),
-    maximum_attempts=6,
-)
 # TD §13.3: the LLM stages, 15 min start-to-close, 3 attempts (as ProjectPipeline's PLAN).
 REGENERATE_RETRY = RetryPolicy(maximum_attempts=EXTRACT_ATTEMPTS)
 
@@ -58,39 +52,17 @@ class IsatvonRegenerate:
         return result
 
     async def _notify(self, kind: str, payload: dict[str, str]) -> None:
-        await workflow.execute_activity(
-            notify,
-            NotifyRequest(
-                tenant_id=self.inp.tenant_id,
-                project_id=self.inp.project_id,
-                type=kind,
-                entity_type="macro_skill",
-                entity_id=self.inp.macro_skill_id,
-                payload=payload,
-                correlation_id=self.inp.correlation_id,
-                idempotency_key=f"{workflow.info().first_execution_run_id}:{kind}",
-            ),
-            start_to_close_timeout=timedelta(seconds=30),
-            retry_policy=QUICK_RETRY,
+        await notify_run(
+            self.inp.tenant_id,
+            self.inp.project_id,
+            self.inp.correlation_id,
+            kind,
+            payload,
+            entity_type="macro_skill",
+            entity_id=self.inp.macro_skill_id,
         )
 
     async def _mirror(self, state: RunState, stage: str, error: str | None) -> None:
-        info = workflow.info()
-        update = MirrorUpdate(
-            tenant_id=self.inp.tenant_id,
-            project_id=self.inp.project_id,
-            temporal_workflow_id=info.workflow_id,
-            temporal_run_id=info.first_execution_run_id,
-            state=state,
-            current_stage=stage,
-            last_error=error,
+        await mirror_run(
+            self.inp.tenant_id, self.inp.project_id, state, stage, error, catch=(ActivityError,)
         )
-        try:
-            await workflow.execute_activity(
-                update_run_mirror,
-                update,
-                start_to_close_timeout=timedelta(seconds=30),
-                retry_policy=QUICK_RETRY,
-            )
-        except ActivityError:
-            workflow.logger.warning("run mirror update failed; the reconciler will repair it")

@@ -175,6 +175,13 @@ Notable repo-level changes that are not tied to a release. Newest first.
   re-verified before acting — e.g. its flagged `review_code_stage_activity` in `wiring.py` was left
   alone: its own docstring says "Not called by `SubSkillBuild` yet", a documented half-built
   foundation, not dead code). No behavior change; 63 relevant tests pass.
+- `isatvon/regenerate_workflow.py`'s `IsatvonRegenerate` workflow was a 6th instance of the
+  run-mirror-then-notify duplication already deduplicated for 5 other workflows (most recently
+  `SowRegenerate`) — missed in that earlier pass, found via an `isatvon/` module survey. Now calls
+  `run_status.py`'s `mirror_run`/`notify_run` like the other 5; `run_status.py`'s docstring updated
+  to list it. No behavior change (same activity names, same field construction, same retry policy,
+  same idempotency key); both replay tests pass, full `tests/temporal/` suite unaffected (433 passed,
+  21 expected skips).
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
