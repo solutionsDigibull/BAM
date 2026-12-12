@@ -17,6 +17,18 @@
         }
       ],
       "unfinished_work": []
+    },
+    {
+      "path": "server/workers/sbam_workers/schedules.py",
+      "purpose": "ensure_schedule (create-or-converge) plus interval_schedule/daily_schedule, the Schedule-builder factories 6 recurring worker jobs share.",
+      "owner": "d3",
+      "decisions": [
+        {
+          "date": "2026-12-12",
+          "text": "Extracted interval_schedule/daily_schedule here after finding 6 worker modules (3 relays, 3 sweeps) built byte-for-byte identical Schedule objects, varying only in workflow/id/queue/interval-or-hour constants. Each module's own relay_schedule()/sweep_schedule() is kept (tests call them directly) but delegates to the shared factory.",
+          "session": "BAM reconciliation, 2026-12-12"
+        }
+      ]
     }
   ]
 }

@@ -15,15 +15,7 @@ import logging
 from datetime import datetime, timedelta
 
 from temporalio import activity, workflow
-from temporalio.client import (
-    Client,
-    Schedule,
-    ScheduleActionStartWorkflow,
-    ScheduleIntervalSpec,
-    ScheduleOverlapPolicy,
-    SchedulePolicy,
-    ScheduleSpec,
-)
+from temporalio.client import Client, Schedule
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
@@ -33,7 +25,7 @@ with workflow.unsafe.imports_passed_through():
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
-    from sbam_workers.schedules import ensure_schedule
+    from sbam_workers.schedules import ensure_schedule, interval_schedule
 
 RELAY_WORKFLOW = "RelaySowApprovals"
 RELAY_SCHEDULE_ID = "relay-sow-approvals"
@@ -73,16 +65,7 @@ class RelaySowApprovals:
 
 
 def relay_schedule() -> Schedule:
-    return Schedule(
-        action=ScheduleActionStartWorkflow(
-            RELAY_WORKFLOW, id=RELAY_SCHEDULE_ID, task_queue=TaskQueue.LLM.value
-        ),
-        spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=RELAY_EVERY)]),
-        policy=SchedulePolicy(
-            overlap=ScheduleOverlapPolicy.SKIP,  # a slow run is never doubled
-            catchup_window=timedelta(minutes=5),  # after an outage, one run, not a backlog
-        ),
-    )
+    return interval_schedule(RELAY_WORKFLOW, RELAY_SCHEDULE_ID, TaskQueue.LLM.value, RELAY_EVERY)
 
 
 @startup_for(TaskQueue.LLM)
