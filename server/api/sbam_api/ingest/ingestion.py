@@ -132,8 +132,8 @@ async def start_stale_waiting(
     behind `StartWaitingIngestions`, so a restored or Temporal-outage document never depends on
     the next upload to get going. Starting is idempotent (the workflow id names the version)."""
     started = failed = 0
-    # Routed: no cross-tenant identity exists, so the sweep visits each bound tenant on that tenant's own
-    # JOB login (RLS confines the read and the writes); not routed: one pass as before.
+    # Routed: no cross-tenant identity exists, so the sweep visits each bound tenant on that
+    # tenant's own JOB login (RLS confines read and writes); not routed: one pass as before.
     scopes: list[uuid.UUID | None] = (
         list(sessions.job_tenants()) if isinstance(sessions, RoutedSessions) else [None]
     )
