@@ -386,6 +386,17 @@ def test_e6_2_context_ranked_prefers_the_chunk_about_the_section(tmp_path: Path)
     assert again.blocks == ctx.blocks  # deterministic
 
 
+def test_e6_2_context_ranked_with_zero_usable_chunks_does_not_crash() -> None:
+    """A bundle with no usable chunks at all (every document unreadable or empty) still reaches
+    RANKED when masters alone exceed the budget; build_context must not divide by zero."""
+    masters = "Unrelated filler text about masters content. " * 50
+    bundle = Bundle(chunks=[], entities=[], relations=[], masters=masters)
+    ctx = asyncio.run(build_context(bundle, fake_embed, budget_tokens=10))
+    assert ctx.mode == "RANKED"
+    assert ctx.blocks["chunks"] == "(none)"
+    assert ctx.manifest["chunks_total"] == 0
+
+
 def test_e6_2_a_request_bifrost_refuses_fails_at_once(g: Gen) -> None:
     refused = FakeBifrost([httpx.Response(400, json={"error": "bad"})])
     with pytest.raises(ApplicationError) as caught:

@@ -147,6 +147,17 @@ Notable repo-level changes that are not tied to a release. Newest first.
   keeps its own `_gone`/`_load` (a different model, `MasterDocument`, with established cross-imports
   into `master_ocr.py` and its tests) — left untouched rather than forced into the same abstraction.
   No behavior change; 302 relevant tests (including a full Temporal replay) pass.
+- `sow/context.py`'s `build_context` divided by `len(chunks)` to get `mean_len` unconditionally; a
+  bundle with zero usable chunks (every document unreadable or empty) whose masters/entities/hint
+  alone still exceed `budget_tokens` reaches the `RANKED` branch with `chunks == []`, raising
+  `ZeroDivisionError` instead of producing a context with empty chunk blocks (which the rest of the
+  function already handles gracefully). Guarded with a `1.0` placeholder — `mean_len`'s value is
+  never actually read when `chunks` is empty, since `_pick`'s own per-chunk loop has nothing to
+  iterate. New regression test
+  (`test_e6_2_context_ranked_with_zero_usable_chunks_does_not_crash`) reproduces the crash on the
+  old code and passes on the fix. Also removed `sow/approve.py`'s `_tenant`, a dead function with no
+  caller anywhere in the repo. Found via the same `sow/` module survey as the `SowRegenerate` entry
+  above.
 
 ### Security
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
