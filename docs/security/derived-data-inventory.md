@@ -12,7 +12,8 @@ revoking one source removes exactly its derivatives and an in-flight writer cann
 | Cognee graph / vector stores | per project dataset (not verified) | `purge.cleanup.remove_references` removes references on purge; not verified per-source | none | **OPEN / unverified** |
 | Retrieval caches / chunk rankings | in-activity only (`embed` "never stored") | n/a | n/a | not persisted (verified by docstring, not by test) |
 | Parsed derived files (md/json) | project-keyed storage keys | purge deletes `derived_keys` | state machine | existing (E4.9) |
-| Assistant threads/drafts | project | no source lineage; no private owner | none | **OPEN** |
+| Assistant threads | project + user; `visibility='PRIVATE'` and `owner_user_id = user_id` (DB CHECKs) | bound to the assignment it was written under (`membership_id`, FK `ON DELETE SET NULL`): unassigning retires it, re-assignment never resurrects it; reads treat a stale thread as empty, the next save replaces it. Content has no document source (client-authored chat): no source lineage applies | n/a (owner-only writer, row lock) | **enforced (0111, provisional number)**; stale rows are swept by the erasure/retention batch |
+| Assistant drafts | n/a | no such store exists in the schema (threads only) | n/a | not applicable |
 | SOW versions / exports / artifacts | project | frozen-version rules exist; no source lineage | n/a | **OPEN** |
 | Worker outputs (`llm_calls.output`, manifests) | project | replay cache keyed by workflow/activity | n/a | existing |
 
