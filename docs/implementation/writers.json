@@ -29,9 +29,9 @@
    "unmigrated": 17
   },
   "primitive": {
-   "exempt": 1,
+   "exempt": 2,
    "external_effect_saga": 2,
-   "unmigrated": 14
+   "unmigrated": 13
   },
   "privileged_admin": {
    "exempt": 24,
@@ -1074,7 +1074,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 570,
+   "line": 578,
    "note": "",
    "status": "unmigrated"
   },
@@ -1085,7 +1085,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 536,
+   "line": 542,
    "note": "",
    "status": "unmigrated"
   },
@@ -1096,7 +1096,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 591,
+   "line": 599,
    "note": "",
    "status": "unmigrated"
   },
@@ -2445,8 +2445,8 @@
    ],
    "layer": "api",
    "line": 84,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its joined-command caller (projects/service.py::apply_set_members = joined); typed caller map 2026-12-13",
+   "status": "exempt"
   },
   "server/api/sbam_api/projects/service.py::apply_set_members": {
    "category": "customer_command",
