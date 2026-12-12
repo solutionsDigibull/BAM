@@ -123,6 +123,35 @@ def test_a_sole_membership_is_erased_and_the_account_deleted(session: Session) -
     assert audit.actor_id == "operator:manish"
 
 
+def test_a_legal_held_outbox_row_is_never_scrubbed_by_erasure(session: Session) -> None:
+    """The erasure contract: a legal hold overrides erasure (and retention). The held row keeps its content."""
+    t = tenant(session, "Acme")
+    u = member(session, t, "sub-1")
+    seed_traces(session, t)
+    held = EmailOutbox(
+        tenant_id=t, kind=EmailKind.INVITATION.value, to_email=EMAIL, subject="Held", template="invitation",
+        context={"x": "y"}, rendered_body="held body", state="SENT", legal_hold=True,
+        idempotency_key=f"k-{uuid.uuid4()}",
+    )  # fmt: skip
+    session.add(held)
+    session.commit()
+    erasure.erase_user(
+        session, Accounts(), tenant_id=t, user_id=u.id, operator=OP, reason="request"
+    )
+    kept = session.get(EmailOutbox, held.id)
+    assert (
+        kept is not None
+        and kept.to_email == EMAIL
+        and kept.subject == "Held"
+        and kept.rendered_body == "held body"
+    )
+    assert kept.deleted_at is None
+    others = [m for m in session.scalars(select(EmailOutbox)) if m.id != held.id]
+    assert others and all(
+        m.subject == "[erased]" for m in others
+    )  # every unheld row is still scrubbed
+
+
 def test_an_account_with_another_tenant_is_kept(session: Session) -> None:
     a, b = tenant(session, "A"), tenant(session, "B")
     u = member(session, a, "sub-2")
