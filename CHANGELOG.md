@@ -337,6 +337,22 @@ Notable repo-level changes that are not tied to a release. Newest first.
   its own exception type/message. No behavior change; 226 relevant tests pass (PostgreSQL-only tests
   skipped, no owned scratch database in this environment).
 
+- `request_change/service.py`'s `_store` (the POST that adds a change note) read the Workflow with a
+  plain `get` before checking `notes.count(...) >= MAX_NOTES_PER_VERSION`, then inserted the note in
+  the same transaction. Two concurrent POSTs (different `Idempotency-Key`s) could both read the same
+  pre-insert count and both pass the limit check, storing more than `MAX_NOTES_PER_VERSION` notes for
+  one Workflow version. `_targets` now takes a `for_update` flag, `False` for the read-only
+  `list_notes` path (unchanged: no lock held for the length of a list request) and `True` for `_store`
+  (the Workflow row is now locked with `get_for_update`, the same pattern `versioning/patch_generate.py`
+  already uses for its own check-then-transition sequence), so a second concurrent POST now waits for
+  the first to commit and sees its row count, instead of racing it. New regression test confirms the
+  pre-fix code actually raced (reproduced against the unfixed `get` call before applying the fix) and
+  that listing notes still takes no lock. No other behavior change: 29 relevant tests pass. Found via
+  a `projects`/`versioning`/`request_change` module survey (mandate 6: a Haiku subagent's read over 22
+  files, personally re-verified before acting — traced every caller of `_targets`, confirmed
+  `WorkflowRepository` already has `get_for_update` via `StatefulRepository`, and confirmed the lock
+  is scoped to the write path only, not the list endpoint).
+
 ### Workspace
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
   `.workspace/` inside the checkout (recovery store, evidence, protected state, lifecycle-managed scratch); no permanent
