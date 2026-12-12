@@ -268,3 +268,63 @@ def test_mirror06_an_active_users_first_request_mirrors_metadata_through_the_rou
     )  # fmt: skip
     _first(world, token2)
     assert scalar(world, "SELECT email FROM sbam.users WHERE id=%s", (fde,)) == email
+
+
+def _seed_provisioning(
+    w: World, sub: uuid.UUID, checkpoint: str, *, deleted: bool = False, subject: str | None = None
+) -> None:
+    """One INVITATION provisioning operation bound to `subject` (default: the user's own) at `checkpoint`."""
+    state = checkpoint
+    idp_subject = (
+        None if checkpoint in {"AWAITING_ACCEPTANCE", "PENDING"} else (subject or str(sub))
+    )
+    with w.root() as root:
+        root.execute(
+            "INSERT INTO sbam.identity_provisioning_operations(id,tenant_id,source_kind,source_id,request_snapshot,"
+            "ownership_marker,idp_subject,state,checkpoint,attempts,lease_fence,deleted_at,row_version) "
+            "VALUES(%s,%s,'INVITATION',%s,'{}'::jsonb,%s,%s,%s,%s,0,0,%s,1)",
+            (
+                uuid.uuid4(),
+                TENANT_A,
+                uuid.uuid4(),
+                uuid.uuid4(),
+                idp_subject,
+                state,
+                checkpoint,
+                datetime.now(UTC) if deleted else None,
+            ),
+        )
+
+
+def test_mirror07_the_provisioning_leg_is_its_own_activation_authority(world: World) -> None:
+    # no invitation record at all: only the provisioning operation can make the subject eligible
+    for checkpoint in ("ACTIVE", "COMPLETE"):
+        email = f"m07-{checkpoint.lower()}-{uuid.uuid4().hex[:6]}@example.test"
+        sub = _seed_invited(world, email, invitation=None)
+        _seed_provisioning(world, sub, checkpoint)
+        row = _mirror(world, sub, email, verified=True)
+        assert row.status == "ACTIVE" and row.activated is True, checkpoint
+        assert _audits(world, sub, "USER_ACTIVATED") == 1, checkpoint
+        # the same operation without a verified mailbox would not have activated
+    email = f"m07-unverified-{uuid.uuid4().hex[:6]}@example.test"
+    sub = _seed_invited(world, email, invitation=None)
+    _seed_provisioning(world, sub, "COMPLETE")
+    row = _mirror(world, sub, email, verified=False)
+    assert (
+        row.status == "INVITED"
+        and list(row.portal_roles) == []
+        and _audits(world, sub, "USER_ACTIVATED") == 0
+    )
+    # PREPARED / PENDING / AWAITING_ACCEPTANCE, a deleted operation, a missing one, or another subject's: no activation
+    cases = (("prepared", "PREPARED", False, None), ("pending", "PENDING", False, None), ("awaiting", "AWAITING_ACCEPTANCE", False, None),
+             ("deleted", "COMPLETE", True, None), ("othersub", "COMPLETE", False, "someone-else-subject"), ("missing", None, False, None))  # fmt: skip
+    for label, checkpoint, deleted, subject in cases:
+        email = f"m07{label}-{uuid.uuid4().hex[:6]}@example.test"
+        sub = _seed_invited(world, email, invitation=None)
+        if checkpoint is not None:
+            _seed_provisioning(world, sub, checkpoint, deleted=deleted, subject=subject)
+        row = _mirror(world, sub, email, verified=True)
+        assert row.status == "INVITED" and list(row.portal_roles) == [], label
+        assert _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0, (
+            label
+        )

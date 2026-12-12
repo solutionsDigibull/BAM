@@ -56,6 +56,15 @@ def test_1136_t03_the_reactivated_invite_becomes_active_at_first_sign_in(h: Harn
     h.patch(new_id, {"active": False})
     h.patch(new_id, {"active": True}, version=2)
 
-    assert h.call("GET", "/me", h.realm.token(new_id, **FDE)).status_code == 200
+    # an UNVERIFIED mailbox never activates (RED item B, legacy twin of mirror_login_v1): still INVITED
+    h.call(
+        "GET",
+        "/me",
+        h.realm.token(new_id, email="qa+invite1@sbam.test", email_verified=False, **FDE),
+    )
+    assert h.user(new_id)["status"] == "INVITED"
+    # the verified invited address activates it at first sign-in
+    token = h.realm.token(new_id, email="qa+invite1@sbam.test", email_verified=True, **FDE)
+    assert h.call("GET", "/me", token).status_code == 200
 
     assert h.user(new_id)["status"] == "ACTIVE"

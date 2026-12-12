@@ -435,7 +435,11 @@ def test_e2_4_invited_user_becomes_active_on_first_login(h: Harness) -> None:
         json={"email": "new@acme.com", "roles": ["sbam-fde"]},
     )
     new_id = uuid.UUID(res.json()["id"])
-    assert h.call("GET", "/me", h.realm.token(new_id, **FDE)).status_code == 200
+    unverified = h.realm.token(new_id, email="new@acme.com", email_verified=False, **FDE)
+    h.call("GET", "/me", unverified)
+    assert h.user(new_id)["status"] == "INVITED"  # an unverified mailbox never activates
+    verified = h.realm.token(new_id, email="new@acme.com", email_verified=True, **FDE)
+    assert h.call("GET", "/me", verified).status_code == 200
     assert h.user(new_id)["status"] == "ACTIVE"
 
 

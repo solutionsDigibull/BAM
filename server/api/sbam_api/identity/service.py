@@ -22,7 +22,7 @@ from typing import Any
 
 from sbam_contracts.api import ErrorCode, FieldError
 from sbam_contracts.identity import TenantStatus, UserInvite, UserPatch, UserStatus
-from sqlalchemy import text  # noqa: TID251 - one reviewed routine call, fixed SQL
+from sqlalchemy import and_, func, text  # noqa: TID251 - one reviewed routine call, fixed SQL
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -339,7 +339,9 @@ def apply_update_user(
         raise not_found()
     check_if_match(if_match, row.row_version)
     roles = sorted(map(str, body.roles)) if body.roles is not None else list(row.portal_roles)
-    guard_privileged_grant(roles, row.portal_roles, enabled=require_admin_approval)  # SF-13: no elevation
+    guard_privileged_grant(
+        roles, row.portal_roles, enabled=require_admin_approval
+    )  # SF-13: no elevation
     status = row.status
     if body.active is False:
         status = UserStatus.DEACTIVATED.value
@@ -523,7 +525,11 @@ class SqlUserDirectory:
             if row.status == UserStatus.DEACTIVATED:
                 self._deny(user, "deactivated")
                 raise unauthenticated()
-            self._refresh(session, row, user, created)
+            status = self._refresh(session, row, user, created)
+            if (
+                status != UserStatus.ACTIVE
+            ):  # R2: no authority for a subject the database has not activated
+                return frozenset()
             return frozenset(
                 row.portal_roles
             )  # what the database grants, after this request's refresh
@@ -563,7 +569,9 @@ class SqlUserDirectory:
         if result is None:  # the row vanished between the read and the routine: nothing granted
             self._deny(user, "membership missing")
             raise unauthenticated()
-        if result.status != UserStatus.ACTIVE.value:  # R2: an INVITED row that stayed INVITED has no roles
+        if (
+            result.status != UserStatus.ACTIVE.value
+        ):  # R2: an INVITED row that stayed INVITED has no roles
             return frozenset()
         return frozenset(result.portal_roles)
 
@@ -588,19 +596,32 @@ class SqlUserDirectory:
             self._login(user, first=True)
         return created
 
-    def _refresh(self, session: Session, row: User, user: CurrentUser, created: bool) -> None:
+    def _refresh(self, session: Session, row: User, user: CurrentUser, created: bool) -> UserStatus:
         """Mirror the token onto the row. Each change is one conditional UPDATE (#429), so parallel
         first requests of a new session all succeed and only the one whose UPDATE changed the row
-        writes its audit event: one LOGIN per new session, one USER_EMAIL_CHANGED per change."""
+        writes its audit event: one LOGIN per new session, one USER_EMAIL_CHANGED per change.
+
+        Legacy (non-routed) twin of `bam_auth.mirror_login_v1` (RED item B): the email mirrors only
+        from a VERIFIED mailbox, and `INVITED -> ACTIVE` needs a verified mailbox equal to the row's
+        invited address, in one conditional UPDATE (the routine's invitation/provisioning leg is an
+        open RED question for direct admin invites). Returns the row's status AFTER this request:
+        only an ACTIVE row is granted roles."""
         old_email = row.email
+        verified = user.email_verified is True
         mirrored = {"email": user.email, "display_name": user.display_name}
+        if (
+            not verified
+        ):  # an unverified claim never rewrites the address invitations are matched against
+            mirrored.pop("email")
         mirror = any(getattr(row, column) != value for column, value in mirrored.items())
         new_login = (
             not created and user.session_id is not None and user.session_id != row.last_session_id
         )
         invited = row.status == UserStatus.INVITED
         if not (mirror or new_login or invited):
-            return  # the usual request: nothing to write, no transaction spent
+            return UserStatus(
+                row.status
+            )  # the usual request: nothing to write, no transaction spent
         email_changed = mirror and repository.update_user_if(session, row, mirrored)
         logged_in = new_login and repository.update_user_if(
             session,
@@ -611,14 +632,34 @@ class SqlUserDirectory:
             },
             User.last_session_id.is_distinct_from(user.session_id),
         )
-        if invited:
-            repository.update_user_if(
-                session, row, {"status": UserStatus.ACTIVE.value}, User.status == UserStatus.INVITED
+        activated = False
+        if invited and verified and user.email:
+            activated = repository.update_user_if(
+                session,
+                row,
+                {"status": UserStatus.ACTIVE.value},
+                # verified mailbox == the invited address, in the same conditional UPDATE. The
+                # routine's invitation/provisioning leg is NOT applied here: `/admin/users/invite`
+                # rows carry no invitation or provisioning record (open question to RED).
+                and_(
+                    User.status == UserStatus.INVITED, func.lower(User.email) == user.email.lower()
+                ),
             )
         session.commit()
         if logged_in:
             self._login(user, first=False)
-        if email_changed and old_email != user.email:  # the old address stays in the audit trail
+        if activated:
+            self.audit.event(
+                actor=user.keycloak_sub,
+                tenant_id=row.tenant_id,
+                action="USER_ACTIVATED",
+                entity="user",
+                entity_id=str(row.id),
+                after={"via": "first_login", "email_verified": True},
+            )
+        if (
+            email_changed and "email" in mirrored and old_email != user.email
+        ):  # old address stays in the trail
             self.audit.event(
                 actor=user.keycloak_sub,
                 tenant_id=row.tenant_id,
@@ -628,6 +669,11 @@ class SqlUserDirectory:
                 before={"email": old_email},
                 after={"email": user.email},
             )
+        if (
+            invited and not activated
+        ):  # still INVITED (or someone else activated it): ask the database
+            session.refresh(row)
+        return UserStatus(UserStatus.ACTIVE if activated else row.status)
 
     def _login(self, user: CurrentUser, *, first: bool) -> None:
         self.audit.event(
