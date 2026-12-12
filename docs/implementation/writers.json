@@ -33,10 +33,10 @@
    "external_effect_saga": 2
   },
   "privileged_admin": {
-   "joined": 31,
-   "restricted_identity": 4,
-   "unmigrated": 39,
-   "exempt": 6
+   "joined": 35,
+   "restricted_identity": 18,
+   "exempt": 24,
+   "unmigrated": 3
   },
   "tenant_job": {
    "unmigrated": 82,
@@ -591,8 +591,8 @@
    ],
    "layer": "api",
    "line": 64,
-   "note": "",
-   "status": "unmigrated"
+   "note": "0108 filetype_import_v1; test_platform_admin_authority_postgres",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/filetypes/router.py::write": {
    "category": "privileged_admin",
@@ -602,8 +602,8 @@
    ],
    "layer": "api",
    "line": 73,
-   "note": "",
-   "status": "unmigrated"
+   "note": "0108 filetype_import_v1",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/financial_reservations/repository.py::_append": {
    "category": "financial",
@@ -659,8 +659,8 @@
    ],
    "layer": "api",
    "line": 72,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under the joined approval commands",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/approval_service.py::confirm": {
    "category": "privileged_admin",
@@ -783,8 +783,8 @@
    ],
    "layer": "api",
    "line": 181,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under drive_tenant executor",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/invitation_provisioning.py::_mirror": {
    "category": "privileged_admin",
@@ -794,8 +794,8 @@
    ],
    "layer": "api",
    "line": 105,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under drive_tenant executor",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/invitation_provisioning.py::step": {
    "category": "privileged_admin",
@@ -805,8 +805,8 @@
    ],
    "layer": "api",
    "line": 324,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under drive_tenant executor",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/joined.py::invite_via_runtime": {
    "category": "privileged_admin",
@@ -828,8 +828,8 @@
    ],
    "layer": "api",
    "line": 191,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined-command coordinator (the commit that IS the command)",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/keycloak_admin.py::_invite": {
    "category": "privileged_admin",
@@ -839,8 +839,8 @@
    ],
    "layer": "api",
    "line": 193,
-   "note": "",
-   "status": "unmigrated"
+   "note": "provider HTTP to Keycloak, no DB write",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/keycloak_admin.py::delete": {
    "category": "privileged_admin",
@@ -850,8 +850,8 @@
    ],
    "layer": "api",
    "line": 264,
-   "note": "",
-   "status": "unmigrated"
+   "note": "provider HTTP DELETE to Keycloak, no DB write",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/keycloak_erasure.py::delete_account": {
    "category": "operator_tool",
@@ -895,8 +895,8 @@
    ],
    "layer": "api",
    "line": 43,
-   "note": "",
-   "status": "unmigrated"
+   "note": "tenant JOB; only caller the provisioning relay",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/repositories/enrollment.py::_stage_lineage": {
    "category": "authority",
@@ -950,8 +950,8 @@
    ],
    "layer": "api",
    "line": 53,
-   "note": "",
-   "status": "unmigrated"
+   "note": "unrouted authentication staging; returns to RED if routed",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repositories/session_mutations.py::apply": {
    "category": "authority",
@@ -973,8 +973,8 @@
    ],
    "layer": "api",
    "line": 52,
-   "note": "",
-   "status": "unmigrated"
+   "note": "unrouted authentication staging; returns to RED if routed",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repositories/tenant_admin.py::mark_users_for_sync": {
    "category": "operator_tool",
@@ -995,8 +995,8 @@
    ],
    "layer": "api",
    "line": 226,
-   "note": "",
-   "status": "unmigrated"
+   "note": "legacy denylist primitive under revocation.revoke (D exemption)",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repository.py::clear_idp_sync": {
    "category": "privileged_admin",
@@ -1006,8 +1006,8 @@
    ],
    "layer": "api",
    "line": 108,
-   "note": "",
-   "status": "unmigrated"
+   "note": "tenant JOB; only caller idp_sync.converge_user",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/repository.py::sweep_revoked_sessions": {
    "category": "privileged_admin",
@@ -1017,8 +1017,8 @@
    ],
    "layer": "api",
    "line": 222,
-   "note": "",
-   "status": "unmigrated"
+   "note": "legacy denylist primitive under revocation.revoke (D exemption)",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/repository.py::tenants_of_subs": {
    "category": "privileged_admin",
@@ -1062,8 +1062,8 @@
    ],
    "layer": "api",
    "line": 22,
-   "note": "",
-   "status": "unmigrated"
+   "note": "operator/dev seed tool, not request-reachable",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/service.py::_insert": {
    "category": "privileged_admin",
@@ -1095,8 +1095,8 @@
    ],
    "layer": "api",
    "line": 243,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under invite_via_runtime",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/service.py::add_invited_user": {
    "category": "privileged_admin",
@@ -1458,8 +1458,8 @@
    ],
    "layer": "api",
    "line": 47,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under invitations.service.accept/accept_membership",
+   "status": "exempt"
   },
   "server/api/sbam_api/invitations/repository.py::activate_invited": {
    "category": "privileged_admin",
@@ -1469,8 +1469,8 @@
    ],
    "layer": "api",
    "line": 106,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under accept/accept_membership",
+   "status": "exempt"
   },
   "server/api/sbam_api/invitations/repository.py::expire_where": {
    "category": "privileged_admin",
@@ -1480,8 +1480,8 @@
    ],
    "layer": "api",
    "line": 85,
-   "note": "",
-   "status": "unmigrated"
+   "note": "under expire_due JOB and accept/accept_membership",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/invitations/service.py::accept": {
    "category": "privileged_admin",
@@ -1491,8 +1491,8 @@
    ],
    "layer": "api",
    "line": 326,
-   "note": "",
-   "status": "unmigrated"
+   "note": "routed via accept_invitation_v1; legacy session path routing-off only",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/invitations/service.py::accept_membership": {
    "category": "privileged_admin",
@@ -1502,8 +1502,8 @@
    ],
    "layer": "api",
    "line": 362,
-   "note": "",
-   "status": "unmigrated"
+   "note": "bam_platform.accept_membership_v1 (account authority)",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/invitations/service.py::apply_create": {
    "category": "privileged_admin",
@@ -1535,8 +1535,8 @@
    ],
    "layer": "api",
    "line": 427,
-   "note": "",
-   "status": "unmigrated"
+   "note": "routed housekeeping sweep under per-tenant JOB",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/invitations/service.py::resend": {
    "category": "privileged_admin",
@@ -1973,8 +1973,8 @@
    ],
    "layer": "api",
    "line": 52,
-   "note": "",
-   "status": "unmigrated"
+   "note": "masters/joined.py *_via_runtime in_command=True",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/context.py::build_master_context": {
    "category": "privileged_admin",
@@ -1996,8 +1996,8 @@
    ],
    "layer": "api",
    "line": 191,
-   "note": "",
-   "status": "unmigrated"
+   "note": "job-fenced scan then write; Phase C upload contract; test_masters_scan_job_postgres",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/masters/documents.py::reroute": {
    "category": "privileged_admin",
@@ -2007,8 +2007,8 @@
    ],
    "layer": "api",
    "line": 347,
-   "note": "",
-   "status": "unmigrated"
+   "note": "masters/joined.py *_via_runtime",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/exporter.py::export": {
    "category": "privileged_admin",
@@ -2018,8 +2018,8 @@
    ],
    "layer": "api",
    "line": 64,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined ADMIN command via export_via_runtime (fc026038); test_masters_joined_postgres mst03",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/importer.py::_apply": {
    "category": "privileged_admin",
@@ -2040,8 +2040,8 @@
    ],
    "layer": "api",
    "line": 425,
-   "note": "",
-   "status": "unmigrated"
+   "note": "job-fenced write phase; Phase C upload contract",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/masters/importer.py::_scan": {
    "category": "privileged_admin",
@@ -2051,8 +2051,8 @@
    ],
    "layer": "api",
    "line": 200,
-   "note": "",
-   "status": "unmigrated"
+   "note": "job-fenced scan phase; Phase C upload contract",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/masters/importer.py::import_workbook": {
    "category": "privileged_admin",
@@ -2063,8 +2063,8 @@
    ],
    "layer": "api",
    "line": 88,
-   "note": "",
-   "status": "unmigrated"
+   "note": "job-fenced scan/write via run_job_activity; Phase C upload contract; test_masters_scan_job_postgres",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/masters/lists.py::apply_put_list": {
    "category": "privileged_admin",
@@ -2097,8 +2097,8 @@
    ],
    "layer": "api",
    "line": 157,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under the joined master commands",
+   "status": "exempt"
   },
   "server/api/sbam_api/masters/repository.py::add_version": {
    "category": "privileged_admin",
@@ -2109,8 +2109,8 @@
    ],
    "layer": "api",
    "line": 144,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under the joined master commands",
+   "status": "exempt"
   },
   "server/api/sbam_api/masters/router.py::merge_rule": {
    "category": "privileged_admin",
@@ -2208,8 +2208,8 @@
    ],
    "layer": "api",
    "line": 42,
-   "note": "",
-   "status": "unmigrated"
+   "note": "masters/joined.py *_via_runtime",
+   "status": "joined"
   },
   "server/api/sbam_api/masters/scans.py::_abandon": {
    "category": "privileged_admin",
@@ -2220,8 +2220,8 @@
    ],
    "layer": "api",
    "line": 259,
-   "note": "",
-   "status": "unmigrated"
+   "note": "job-fenced; Phase C upload contract",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/masters/scans.py::_store": {
    "category": "privileged_admin",
@@ -2231,8 +2231,8 @@
    ],
    "layer": "api",
    "line": 188,
-   "note": "",
-   "status": "unmigrated"
+   "note": "job-fenced; Phase C upload contract",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/masters/service.py::apply_create_entry": {
    "category": "privileged_admin",
@@ -2264,8 +2264,8 @@
    ],
    "layer": "api",
    "line": 418,
-   "note": "",
-   "status": "unmigrated"
+   "note": "no route; only caller worker knowledge/build.py (primitive under that job)",
+   "status": "exempt"
   },
   "server/api/sbam_api/masters/service.py::new_version": {
    "category": "privileged_admin",
