@@ -3,6 +3,28 @@
 Status: proposal, no code. Basis: ADR 0050, the confirm service (`approval_service.confirm`, 13023174), the FDE executor
 (`invitation_provisioning.step`) and the reviewed routines `apply_provisioning_mirror_v1` / `apply_provisioning_authorize_v1`.
 
+## Reviewer conditions (accepted, 518a07, RED review of d391f8b0)
+
+Built as written. Q1 CREATE and Q2 routine extension approved; Q3 (policy switch) NOT in this batch.
+
+1. **Literal role.** The APPROVAL branch grants only the literal `ARRAY['sbam-admin']` and refuses unless the snapshot
+   names exactly `sbam-admin` (`target_role`). Nothing is read out of the snapshot and granted: super-admin is structurally impossible.
+2. **Every-call source authority** (mirror, authorize, source_ok via `bam_auth.provisioning_approval_ok_v1`): approval
+   CONSUMED, belongs to this operation, snapshot equal, initiating admin still an ACTIVE sbam-admin of the tenant,
+   tenant ACTIVE with an organization; for CREATE the operation-owned invitation is ACCEPTED, roles exactly
+   `['sbam-admin']`, same email, `membership=false`, same creator.
+3. **PROMOTE** keys on the immutable `target_user_id`, re-verifies email and tenant, ADDs exactly the one role, touches
+   no other column, never adopts a row it does not own. Idempotent by role set.
+4. **FDE branch unchanged**; JOB EXECUTE grants unchanged; no new caller.
+5. **Only new exposure**: column-scoped `SELECT (id,tenant_id,state,actor_id,request_snapshot)` on `account_approvals`
+   for the routine owner, plus `portal_roles` in the owner's column UPDATE list on `users`. No migration (the
+   invitation id is `md5('approval-invitation:'||approval_id)::uuid`).
+6. The target's invitation is mailbox-proof only: accepting it grants nothing; the grant happens solely through the routine.
+7. **Policy switch** ("admin creation requires an approval") is a separate RED rollout step after integration; the generic
+   invite and `POST /admin/users/invite` keep ADR 0050's acr-2 path until then (known gap).
+
+Tests: `test_approval_mirror_postgres.py` (apr01-09), `test_approval_executor_postgres.py` (ax01-06), appr13 in `test_approval_service_postgres.py`.
+
 ## Today
 `confirm` consumes the OTP and inserts ONE operation (source APPROVAL, state AWAITING_ACCEPTANCE, immutable snapshot =
 `PrivilegedAccountIntent`: purpose CREATE or PROMOTE, target email, role `sbam-admin`, tenant). Nothing advances it: the

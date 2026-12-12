@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
+from sbam_api.identity.approval_invitation import create_target_invitation
 from sbam_api.identity.approval_models import AccountApproval
 from sbam_api.identity.approval_otp import (
     ApprovalBinding,
@@ -50,6 +51,7 @@ from sbam_api.identity.approval_repository import ApprovalRepository
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
+from sbam_api.invitations.config import InvitationConfig
 
 MAX_LIVE_INTENTS = 3
 BUDGET_WINDOW = timedelta(hours=1)
@@ -234,6 +236,7 @@ def confirm(
     code: SecretStr,
     keyring: ApprovalKeyring,
     now: datetime,
+    invitation_config: InvitationConfig | None = None,
 ) -> Result:
     session.get(Tenant, actor.tenant_id, with_for_update=True)  # tenant, then the approval row
     row = ApprovalRepository(session, TenantContext(actor.tenant_id)).locked(
@@ -309,6 +312,17 @@ def confirm(
     ):  # cannot happen under the row lock; fail closed rather than double-create
         row.state = ApprovalState.PENDING.value
         return Result(Outcome.CONFLICT, row.id)
+    if intent.purpose == "CREATE" and intent.target_role == "sbam-admin":
+        # the target proves THEIR mailbox through their own invitation; it grants nothing (see approval_invitation)
+        create_target_invitation(
+            session,
+            TenantContext(actor.tenant_id),
+            approval_id=row.id,
+            initiator_id=actor.user_id,
+            initiator_sub=actor.keycloak_sub,
+            target_email=intent.target_email,
+            config=invitation_config or InvitationConfig(),
+        )
     record(
         session,
         tenant_id=actor.tenant_id,
