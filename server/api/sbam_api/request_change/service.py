@@ -81,9 +81,13 @@ def _targets(
     project_id: uuid.UUID,
     workflow_id: uuid.UUID,
     sub_skill_id: uuid.UUID | None,
+    *,
+    for_update: bool = False,
 ) -> tuple[Workflow, SubSkill | None]:
     ctx = user.context(project_id)
-    workflow: Workflow | None = WorkflowRepository(session, ctx).get(workflow_id)
+    repo = WorkflowRepository(session, ctx)
+    workflow: Workflow | None
+    workflow = repo.get_for_update(workflow_id) if for_update else repo.get(workflow_id)
     if workflow is None:
         raise not_found()
     sub: SubSkill | None = None
@@ -114,7 +118,11 @@ def _store(
 ) -> tuple[ChangeNote, bool, uuid.UUID]:
     """(the note, whether it is new, the tenant). Commits the note."""
     with request_scoped(sessions) as session:  # the request's session; a private one elsewhere
-        workflow, sub = _targets(session, user, project_id, workflow_id, body.sub_skill_id)
+        # Locked: two concurrent POSTs (different Idempotency-Keys) must not both pass the
+        # MAX_NOTES_PER_VERSION check below before either commits its insert.
+        workflow, sub = _targets(
+            session, user, project_id, workflow_id, body.sub_skill_id, for_update=True
+        )
         if sub is None:  # a Sub-Skill id was given, so `_targets` found it or raised
             raise not_found()
         tenant_id = user.context(project_id).tenant_id
