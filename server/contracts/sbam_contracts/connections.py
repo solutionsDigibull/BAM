@@ -136,6 +136,8 @@ class ConnectionTestConfig(_Strict):
             raise ValueError("a host and no credentials")
         if "@" in parts.netloc or parts.fragment or any(c.isspace() or ord(c) < 32 for c in url):
             raise ValueError("not a plain URL")
+        if SECRET_VALUE.search(url):
+            raise ValueError("looks like a secret value")
         return url
 
     @model_validator(mode="after")

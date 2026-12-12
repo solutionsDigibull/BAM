@@ -413,6 +413,29 @@ Notable repo-level changes that are not tied to a release. Newest first.
   lifecycle status (approved/retired) through the generic master-entry create/version/import paths
   without going through `rules_service`'s approve/reject checks — is a product decision on scope,
   not a code bug, and is left for the owners rather than acted on unilaterally.
+- `connections` (ADR 0030): `ConnectionTestConfig.url`, the test-connection probe target, was
+  screened for scheme/credentials/control-characters but not for a pasted secret value, unlike the
+  module's own `purpose`/`where_to_get` fields, which already refuse one via the same `SECRET_VALUE`
+  pattern. The module's whole design is that no response model holds a value
+  (`connections.py`'s own module docstring, enforced by a contract test that walks every response
+  schema for a `value`/`secret`/`ciphertext` property) — but an FDE pasting a live key into a test
+  URL's query string (`?api_key=sk-...`) would have it stored in plaintext and returned by every
+  `GET` on that connection, since `test_config.url` passes straight through `view()` with no such
+  property name to trip the schema walk. `_https_without_credentials` now also runs the existing
+  `SECRET_VALUE` check on the URL. New test cases added to the existing parametrized URL-rejection
+  test, confirmed to fail on the pre-fix code (via `git stash`) before the fix was applied. 380
+  tests pass across the connections/wg16 suite; `make contracts` regenerates with no schema change
+  (this is a runtime validation rule, not a shape change), so no client-side drift. Found via a
+  `connections` module survey (mandate 6: a Haiku subagent's read over 16 files, personally
+  re-verified before acting, with extra scrutiny given the module's secret-handling stakes).
+  Two further findings from the same survey, real but not fixed this round: a non-Latin-1
+  character in a stored key can raise an uncaught `UnicodeEncodeError` during a test-connection
+  probe instead of the intended 422 (needs tracing how far the resulting exception text travels
+  before a fix is safe); and the test-connection gate can mark a target `TESTED` using a stale
+  probe result if the FDE edits `test_config` mid-probe (`record_test` only version-checks the
+  stored value, not the test config itself) — both documented here for a future round. This touches
+  `server/contracts` (hot file, D3-owned per `.claude/rules/shared-files.md`): the diff is one
+  validator line plus its test case, flagged here for that owner's review.
 
 ### Workspace
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
