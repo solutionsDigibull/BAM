@@ -13,8 +13,16 @@ ahead) → `e3e2a40a`, single head 0114, structural integrity verified. Landed: 
 deployed), SF-F4 (filetype platform read/quarantine routines), item-B-eligibility (invitation reconciliation:
 eligibility+single-use on both paths), A6-lineage (job run-tree lineage authority, migration 0114). writers.json
 deltas applied (item-B mirror writers, pipeline_state _apply/bind_job_child). **Open before deploy:** A6
-recovery-generation binding (tracked RED gate); item-B onboarding-under-routing for direct admin invites
-(functional gap — routed direct-invite must activate server-side via provisioning).
+recovery-generation binding (tracked RED gate).
+
+**Onboarding gap CLOSED (643ccf8a, a37f03-approved):** under `db_routing=on`, `POST /admin/users/invite` now
+routes through the existing reviewed joined invitation lifecycle (`invitations.joined.create_via_runtime` — SF-13
+guard via `require_admin_approval`, audit, outbox accept link), then discovery→provisioning→server-side activation,
+exactly like `/admin/invitations` (one consistent lifecycle, the owner's requirement). 503 fail-closed if the
+joined runtime isn't mounted; the legacy non-joined `invite_user` is dev-only. No new routine/grant — pure
+re-routing. PG onb01 (invite→provisioning→sign-in-ACTIVE→/projects 200; pre-provisioning token refused) + onb02.
+Baseline now `643ccf8a`. Remaining for the owner's requirement: the FRONTEND invite UI + the full BROWSER journey
+(next phase).
 
 ## Core DB/auth acceptance reconciliation (2026-12-12, baseline 5a28d442)
 - **SF-06 (dual-role portal switch): already FIXED in baseline** (`f51b49d9` #950 "Closes #927" + `#1471` silent switch, client-side tests). Not reimplemented. Register moved to Fixed. Open piece: browser/Auth.js runtime acceptance on the running stack (tester `c43bb1`).
