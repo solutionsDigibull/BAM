@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, S608
+# ruff: noqa: F811, F401, E501
 """C4b assistant-thread lineage on the routing-ON world (real PRIVATE login): the owner/visibility CHECKs, and that
 unassigning a member retires the thread's authority inside the database (FK `ON DELETE SET NULL`) with no privilege
 beyond what the PRIVATE store already has. Migration 0111."""
