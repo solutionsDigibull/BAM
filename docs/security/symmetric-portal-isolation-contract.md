@@ -1,7 +1,18 @@
 # Symmetric portal isolation CONTRACT (RED, a37f03, 2026-12-12) — SF-F2
 
 Status: **APPROVED as the intended security contract (spec owner, 2026-12-12).** Supersedes the
-one-directional observation `SF-F1-OBS`. Targeted hardening of `core/auth.py` route guards — **NOT** an
+one-directional observation `SF-F1-OBS`. **Implementation RED-APPROVED (a37f03, 2026-12-12):** `core/auth.py`
+diff reviewed (+24/-6, guards only) — role → `require_portal_client` (positive azp allowlist) → tenant, each
+layer object-independent (403 wrong-portal / later 401 step-up / concealed 404 stay oracle-free); super-admin
+admitted by its real `azp=sbam-admin` (no role exception); `fde()` positive `{sbam-fde}` match closes the old
+generic bypass. Commit once the full PG gate + two-direction tests are green.
+
+**`require_azp=False` interaction (dev-only opt-out, #795):** with SF-F2, an `azp`-less token (which the
+dev-only `keycloak_require_azp=False` lets verify) is WRONG_PORTAL on EVERY portal surface — it can reach only
+non-portal surfaces (`authenticated`/`internal`/`verified_identity`). This is strictly MORE restrictive (the
+intended "non-portal azp refused everywhere"), not a bypass; KEEP it. In deployed envs `require_azp=True`, so
+no impact. A dev tool that relied on `azp`-less tokens reaching portal routes must present a real portal `azp`
+(dev ergonomics, not a security change). Targeted hardening of `core/auth.py` route guards — **NOT** an
 auth-architecture change: same OIDC clients, same azp allowlist, same session/membership machinery; only the
 per-surface client binding is made symmetric. Does not interrupt the writer-migration batches.
 
