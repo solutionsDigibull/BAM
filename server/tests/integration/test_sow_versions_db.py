@@ -9,21 +9,17 @@ from pathlib import Path
 
 import pytest
 from alembic import command
-from sbam_api.core.ids import uuid7
 from sbam_api.db.migrate import config
-from sbam_api.db.repository import TenantContext
 from sbam_api.db.session import make_engine, make_sessionmaker
-from sbam_api.knowledge.models import KnowledgeVersion
-from sbam_api.projects.models import Project
 from sbam_api.sow.models import SowVersion
-from sbam_api.sow.service import Generation, record_generation
 from sbam_api.sow.sql import IMMUTABLE_SQLSTATE
 from sbam_contracts.sow import SECTIONS, SowDocument
-from sqlalchemy import pool, text
+from sqlalchemy import pool, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .test_db import url
+from .test_sow_approve_db import a_sow
 
 pytestmark = pytest.mark.integration
 
@@ -57,28 +53,10 @@ def sessions(monkeypatch_module: pytest.MonkeyPatch) -> Iterator[sessionmaker[Se
 
 
 def a_version(sessions: sessionmaker[Session]) -> uuid.UUID:
+    """The first SOW version of a new project of `TENANT` (`a_sow` creates the tenant's row)."""
+    project_id, _ = a_sow(sessions, TENANT)
     with sessions() as s:
-        project = Project(tenant_id=TENANT, name=f"T08-{uuid.uuid4().hex[:6]}", status="ACTIVE")
-        project.state = "SOW_REVIEW"
-        s.add(project)
-        s.flush()
-        kv = KnowledgeVersion(
-            id=uuid7(),
-            tenant_id=TENANT,
-            project_id=project.id,
-            version=1,
-            run_id=uuid7(),
-            cognee_dataset="d",
-            coverage={},
-            state="READY",
-        )
-        s.add(kv)
-        s.flush()
-        ctx = TenantContext(TENANT, project.id)
-        gen = Generation(uuid7(), kv.id, DOC, None)
-        version = record_generation(s, ctx, gen, correlation_id="corr-e63-t08")
-        s.commit()
-        return version.id
+        return s.scalars(select(SowVersion.id).where(SowVersion.project_id == project_id)).one()
 
 
 def test_e6_3_t08_content_update_and_delete_are_refused_by_the_database(

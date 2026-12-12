@@ -168,6 +168,24 @@ const NEW_VERSION_MESSAGES: Record<string, string> = {
 export const newVersionErrorMessage = (error: unknown) =>
   messageOf(error, NEW_VERSION_MESSAGES, "Could not create a new version.");
 
+// --- the way back from a scope change: drop the open draft, keep the approved version -------------------
+
+export const revertPath = (p: string) => `projects/${p}/sow/revert`;
+
+export const REVERT_TITLE = "Revert to the approved version?";
+/** What the confirm says: the drafts stay in the history, nothing built is touched. */
+export const revertWarning = (approved: number, draft: number): string =>
+  `v${draft} and any edits after it are dropped (they stay in the version history as superseded). ` +
+  `The project returns to approved v${approved} and its Workflow and Sub-Skills, exactly as they were.`;
+
+const REVERT_MESSAGES: Record<string, string> = {
+  NO_APPROVED_SOW: "Nothing is approved yet, so there is nothing to go back to.",
+  SOW_GENERATING: "A SOW generation is still running. Wait for it to finish, then revert.",
+  NOT_IN_REVIEW: "There is no open draft to revert: the SOW is not open for review.",
+};
+export const revertErrorMessage = (error: unknown) =>
+  messageOf(error, REVERT_MESSAGES, "Could not revert.");
+
 export const saveErrorMessage = (error: unknown) =>
   messageOf(error, SAVE_MESSAGES, "Could not save.");
 export const regenerateErrorMessage = (error: unknown) =>

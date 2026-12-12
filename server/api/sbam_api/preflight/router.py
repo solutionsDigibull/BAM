@@ -53,6 +53,6 @@ async def preflight(request: Request, user: User) -> Preflight:
         report: Preflight = cached[1]
         return report
     settings: Settings = state.settings
-    report = await run_all(dict(state.health_checks), provider_probes(settings))
+    report = await run_all(dict(state.health_checks), provider_probes(settings, state))
     state.preflight_cache = (time.monotonic(), report)
     return report

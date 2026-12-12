@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly encrypted vault image backup (skipped, with an error, while the volume is locked)
+
+[Timer]
+OnCalendar=Sun *-*-* 03:20:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

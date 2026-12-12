@@ -18,24 +18,19 @@ Nothing here logs file names or content.
 
 import io
 import logging
-import uuid
 import zipfile
 from dataclasses import dataclass
 from functools import lru_cache
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
-from sbam_api.audit.outbox import LogSink, dispatch_pending
 from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
-from sbam_api.ingest.models import DocumentVersion
 from sbam_api.ingest.repository import DocumentRepository, DocumentVersionRepository
-from sbam_api.state_machine import TransitionCommand, apply_transition
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_api.storage.base import StorageBackend
 from sbam_api.storage.factory import make_backend
 from sbam_contracts.pipeline import IdsResult, StageRef
 from sbam_contracts.runs import TaskQueue
-from sbam_contracts.state_machines import Actor
 from sbam_contracts.state_machines import DocumentVersionState as S
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
@@ -44,12 +39,12 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers import mirror
 from sbam_workers.ingest.detect import HEAD_BYTES, Detected, detect
 from sbam_workers.ingest.guard import require_clean
+from sbam_workers.ingest.stage_support import dispatch, gone, load_version, transition
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 
 log = logging.getLogger("sbam_workers.ingest.type_detection")
 
-NOT_FOUND = "NotFound"  # the version, its document or its file is gone: retrying cannot help
 NOT_DETECTABLE = "NotDetectable"  # the version is in a state that cannot be type-checked
 
 
@@ -59,17 +54,10 @@ class DetectDeps:
     storage: StorageBackend
 
 
-def _gone(what: str) -> ApplicationError:
-    return ApplicationError(f"{what} not found", type=NOT_FOUND, non_retryable=True)
-
-
 def detect_version(deps: DetectDeps, inp: StageRef) -> IdsResult:
     ctx = TenantContext(inp.tenant_id, inp.project_id)
     with deps.sessions() as session:
-        session.expire_all()
-        version = DocumentVersionRepository(session, ctx).get(inp.ref_id)
-        if version is None:
-            raise _gone("document version")
+        version = load_version(session, ctx, inp.ref_id)
         require_clean(version)
         if version.state == S.REJECTED.value:  # an earlier attempt rejected it and committed
             return IdsResult(ids=[])
@@ -83,7 +71,7 @@ def detect_version(deps: DetectDeps, inp: StageRef) -> IdsResult:
             return IdsResult(ids=[version.id])
         document = DocumentRepository(session, ctx).get(version.document_id, include_deleted=True)
         if document is None:
-            raise _gone("document")
+            raise gone("document")
         key, name = version.storage_key, document.title
 
     try:
@@ -91,10 +79,10 @@ def detect_version(deps: DetectDeps, inp: StageRef) -> IdsResult:
             head = stream.read(HEAD_BYTES)
         result = detect(name, head, lambda: _zip_names(deps.storage, key))
     except FileNotFoundError:
-        raise _gone("stored file") from None
+        raise gone("stored file") from None
 
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         if isinstance(result, Detected):
             version.detected_type = result.detected_type
             version.filetype_row_label = result.row_label
@@ -111,46 +99,18 @@ def detect_version(deps: DetectDeps, inp: StageRef) -> IdsResult:
             )
             session.commit()
             return IdsResult(ids=[version.id])
-        apply_transition(
-            session,
-            ctx,
-            TransitionCommand(
-                model=DocumentVersion,
-                entity_id=version.id,
-                event="type_rejected",
-                actor=Actor.SYSTEM,
-                actor_id=SYSTEM_ACTOR_ID,
-                correlation_id=inp.correlation_id,
-                idempotency_key=f"{inp.run_id}:type_rejected",
-            ),
-        )
-        version = _load(session, ctx, inp.ref_id)
+        transition(session, ctx, inp, version.id, "type_rejected")
+        version = load_version(session, ctx, inp.ref_id)
         version.reject_code = result.code.value
         DocumentVersionRepository(session, ctx).update(version, version.row_version)
         session.commit()
-    _dispatch(deps.sessions)
+    dispatch(deps.sessions)
     return IdsResult(ids=[])
-
-
-def _load(session: Session, ctx: TenantContext, version_id: uuid.UUID) -> DocumentVersion:
-    session.expire_all()
-    version: DocumentVersion | None = DocumentVersionRepository(session, ctx).get(version_id)
-    if version is None:
-        raise _gone("document version")
-    return version
 
 
 def _zip_names(storage: StorageBackend, key: str) -> set[str]:
     """The archive's entry names. The whole file is read (at most 15 MB, the upload limit)."""
     return set(zipfile.ZipFile(io.BytesIO(storage.get(key))).namelist())
-
-
-def _dispatch(sessions: sessionmaker[Session]) -> None:
-    """After commit only; a failed dispatch leaves the notification pending."""
-    try:
-        dispatch_pending(sessions, LogSink())
-    except Exception as exc:
-        log.warning("notification dispatch failed", extra={"exc_type": type(exc).__name__})
 
 
 @lru_cache(maxsize=1)

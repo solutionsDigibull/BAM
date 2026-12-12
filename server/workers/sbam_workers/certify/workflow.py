@@ -39,6 +39,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any, Final
 
 from pydantic import ValidationError
@@ -54,6 +55,7 @@ from sbam_api.manifests.repository import WorkflowManifestRepository
 from sbam_api.notifications.sink import InAppSink
 from sbam_api.state_machine import SYSTEM_ACTOR_ID, TransitionCommand, apply_transition
 from sbam_api.storage.base import StorageBackend
+from sbam_api.storage.factory import make_backend
 from sbam_api.workflows.repository import WorkflowRepository
 from sbam_contracts.canonical import sha256_of
 from sbam_contracts.isatvon14 import SubSkill as SubSkillModel
@@ -80,6 +82,7 @@ from sbam_workers.certify.workflow_checks import (
     workflow_verdict,
 )
 from sbam_workers.registry import activity_for
+from sbam_workers.settings import WorkerSettings
 
 log = logging.getLogger("sbam_workers.certify.workflow")
 
@@ -606,13 +609,13 @@ class WorkflowCertification:
         return IdResult(id=await asyncio.to_thread(self.certify_workflow, inp))
 
 
+@lru_cache(maxsize=1)
+def _storage() -> StorageBackend:
+    return make_backend(WorkerSettings())  # type: ignore[call-arg]  # values from the env
+
+
 def _stage() -> WorkflowCertification:
-    from sbam_api.storage.factory import make_backend
-
-    from sbam_workers.settings import WorkerSettings
-
-    storage = make_backend(WorkerSettings())  # type: ignore[call-arg]  # values from the env
-    return WorkflowCertification(mirror.sessions(), SqlFacts(storage))
+    return WorkflowCertification(mirror.sessions(), SqlFacts(_storage()))
 
 
 @activity_for(TaskQueue.CERTIFY)

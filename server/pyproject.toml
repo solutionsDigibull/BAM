@@ -4,10 +4,17 @@ version = "0.1.0"
 description = "SBAM server workspace: api, workers, contracts"
 requires-python = "==3.12.*"
 # The dev/CI environment carries the knowledge extra (Cognee) so every test runs; images pick their own extras.
-dependencies = ["sbam-api", "sbam-workers[knowledge]", "sbam-contracts"]
+dependencies = [
+    "sbam-api",
+    "sbam-workers[knowledge]",
+    "sbam-contracts",
+]
 
 [tool.uv]
 package = false
+# Transitive orjson requirements are redirected by meteorjson's compatibility extra below.
+# Remove this exclusion with that bridge after dependents migrate; maintenance ends 2027-05-31.
+exclude-dependencies = ["orjson"]
 # ponytail: pillow 12.x has CRITICAL CVE-2026-112393/112403/112900 (fixed in 13.0.0), but
 # cognee -> fastembed caps it below 13. Nothing of ours uses fastembed's image paths (embeddings go
 # through Bifrost). Drop this once a fastembed that cognee accepts allows pillow 13 (#273).

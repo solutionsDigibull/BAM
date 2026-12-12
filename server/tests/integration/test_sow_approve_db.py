@@ -17,7 +17,6 @@ from sbam_api.db.base import utcnow
 from sbam_api.db.migrate import config
 from sbam_api.db.repository import TenantContext
 from sbam_api.db.session import make_engine, make_sessionmaker
-from sbam_api.identity.models import Tenant
 from sbam_api.knowledge.models import KnowledgeVersion
 from sbam_api.projects.models import Project
 from sbam_api.sow.approve import RELAY_MIN_AGE, approve_version, redeliver_pending
@@ -29,6 +28,7 @@ from sbam_contracts.sow_api import SowApproval, SowApproveRequest
 from sqlalchemy import pool, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from .tenant_seed import ensure_tenant
 from .test_db import url
 
 pytestmark = pytest.mark.integration
@@ -86,9 +86,7 @@ def a_sow(sessions: sessionmaker[Session], tenant: uuid.UUID = TENANT) -> tuple[
     """A project in SOW_REVIEW with its first SOW version; `tenant` gets its `tenants` row on the
     first call, because projects reference it (0084)."""
     with sessions() as s:
-        if s.get(Tenant, tenant) is None:
-            s.add(Tenant(id=tenant, name=f"a-sow-{tenant}"))
-            s.flush()
+        ensure_tenant(s, tenant)
         project = Project(tenant_id=tenant, name=f"T10-{uuid.uuid4().hex[:6]}", status="ACTIVE")
         project.state = "SOW_REVIEW"
         s.add(project)

@@ -6,8 +6,9 @@ retried activity finds its row instead of adding a second one. E11.2 writes the 
 `files`, `bundle_sha256` and the Black version + config hash that formatted it, the correction
 loop (E11.4) adds `correction_reason`.
 
-`sub_skill_id` and `manifest_id` carry no foreign key yet: `sub_skills` and `sub_skill_manifests`
-arrive with #91.
+`manifest_id` is the `sub_skill_manifests` row the code was generated from, tied to it by the
+tenant/project-scoped key `fk_code_attempts_manifest_scope`. Until 0107 (#1497) that key pointed at
+`workflow_manifests`, though every writer stores a `sub_skill_manifests` id.
 """
 
 import uuid
@@ -39,7 +40,7 @@ class CodeAttempt(ProjectOwned, Base):
         scope_key(),
         scoped_fk("code_attempts", "workflow_id", "workflows"),
         scoped_fk("code_attempts", "sub_skill_id", "sub_skills"),
-        scoped_fk("code_attempts", "manifest_id", "workflow_manifests"),
+        scoped_fk("code_attempts", "manifest_id", "sub_skill_manifests"),
     )
 
     workflow_id: Mapped[uuid.UUID] = mapped_column(Uuid)

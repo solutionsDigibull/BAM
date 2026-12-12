@@ -1,0 +1,169 @@
+# Self-hosted CI canary. Runs only on canary/** branches (push) or by manual dispatch; never on pull_request, never on dev/main, never touches the required checks.
+# It proves, on real GitHub jobs: profile matching (each job asserts the CPU/RAM of the runner it got), success, failure, cancellation, timeout, artifacts,
+# caching, runner destruction (checked from the API by the operator) and hosted fallback (use_self_hosted=false). Plan: docs/ci-canary-plan.md.
+name: ci-canary
+
+on:
+  # workflow_dispatch is only offered by GitHub for workflows on the DEFAULT branch, which this canary must never touch. The push trigger below is
+  # therefore the way to run it from the feature repo: ONLY branches named canary/*-selfhosted (self-hosted runners) or canary/*-hosted (fallback).
+  # No other workflow in the repository triggers on these branch names (all filter on dev/main).
+  push:
+    branches: ["canary/**"]
+    paths: [".github/workflows/ci-canary.yml", ".github/canary/**"]
+  workflow_dispatch:
+    inputs:
+      use_self_hosted:
+        description: "true = run on the self-hosted profile runners; false = hosted fallback (ubuntu-latest)"
+        type: boolean
+        default: false
+      scenario:
+        description: "all = every check except cancel; cancel = only the long job to be cancelled from the UI/API"
+        type: choice
+        options: [all, cancel]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-canary
+  cancel-in-progress: false
+
+env:
+  CANARY_SELF_HOSTED: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) }}
+
+jobs:
+  profile-xs:
+    if: inputs.scenario != 'cancel' && !contains(github.ref_name, '-install')
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-xs"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env: { WANT_CPUS: "1", WANT_MIN_MB: "800", WANT_MAX_MB: "1100" }
+    steps:
+      - name: The runner matches the requested profile
+        run: |
+          cpus="$(nproc)"; mem_mb="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"
+          echo "runner.name=${{ runner.name }} environment=${{ runner.environment }} cpus=$cpus mem_mb=$mem_mb"
+          if [ "${CANARY_SELF_HOSTED}" = "true" ]; then
+            [ "$cpus" = "$WANT_CPUS" ] && [ "$mem_mb" -ge "$WANT_MIN_MB" ] && [ "$mem_mb" -le "$WANT_MAX_MB" ] || { echo "::error::profile mismatch"; exit 1; }
+            [ "${{ runner.environment }}" = "self-hosted" ] || { echo "::error::not a self-hosted runner"; exit 1; }
+          fi
+  profile-s:
+    if: inputs.scenario != 'cancel' && !contains(github.ref_name, '-install')
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-s"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env: { WANT_CPUS: "2", WANT_MIN_MB: "1800", WANT_MAX_MB: "2150" }
+    steps:
+      - name: The runner matches the requested profile
+        run: |
+          cpus="$(nproc)"; mem_mb="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"
+          echo "runner.name=${{ runner.name }} environment=${{ runner.environment }} cpus=$cpus mem_mb=$mem_mb"
+          if [ "${CANARY_SELF_HOSTED}" = "true" ]; then
+            [ "$cpus" = "$WANT_CPUS" ] && [ "$mem_mb" -ge "$WANT_MIN_MB" ] && [ "$mem_mb" -le "$WANT_MAX_MB" ] || { echo "::error::profile mismatch"; exit 1; }
+            [ "${{ runner.environment }}" = "self-hosted" ] || { echo "::error::not a self-hosted runner"; exit 1; }
+          fi
+  profile-m:
+    if: inputs.scenario != 'cancel' && !contains(github.ref_name, '-install')
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-m"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env: { WANT_CPUS: "4", WANT_MIN_MB: "3700", WANT_MAX_MB: "4200" }
+    steps:
+      - name: The runner matches the requested profile
+        run: |
+          cpus="$(nproc)"; mem_mb="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"
+          echo "runner.name=${{ runner.name }} environment=${{ runner.environment }} cpus=$cpus mem_mb=$mem_mb"
+          if [ "${CANARY_SELF_HOSTED}" = "true" ]; then
+            [ "$cpus" = "$WANT_CPUS" ] && [ "$mem_mb" -ge "$WANT_MIN_MB" ] && [ "$mem_mb" -le "$WANT_MAX_MB" ] || { echo "::error::profile mismatch"; exit 1; }
+            [ "${{ runner.environment }}" = "self-hosted" ] || { echo "::error::not a self-hosted runner"; exit 1; }
+          fi
+  profile-l:
+    if: inputs.scenario != 'cancel' && !contains(github.ref_name, '-install')
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-l"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env: { WANT_CPUS: "4", WANT_MIN_MB: "7500", WANT_MAX_MB: "8300" }
+    steps:
+      - name: The runner matches the requested profile
+        run: |
+          cpus="$(nproc)"; mem_mb="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"
+          echo "runner.name=${{ runner.name }} environment=${{ runner.environment }} cpus=$cpus mem_mb=$mem_mb"
+          if [ "${CANARY_SELF_HOSTED}" = "true" ]; then
+            [ "$cpus" = "$WANT_CPUS" ] && [ "$mem_mb" -ge "$WANT_MIN_MB" ] && [ "$mem_mb" -le "$WANT_MAX_MB" ] || { echo "::error::profile mismatch"; exit 1; }
+            [ "${{ runner.environment }}" = "self-hosted" ] || { echo "::error::not a self-hosted runner"; exit 1; }
+          fi
+
+  artifact-and-cache:
+    if: inputs.scenario != 'cancel' && !contains(github.ref_name, '-install')
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-xs"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Artifact written here is read by the next job
+        run: echo "canary ${{ github.run_id }}-${{ github.run_attempt }}" > canary.txt && sha256sum canary.txt | tee canary.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: canary-artifact, path: "canary.txt\ncanary.sha256", if-no-files-found: error, retention-days: 1 }
+      # Cache: run the workflow twice; the second run must log cache-hit=true. Key is derived from a tracked file, never from secrets or PR content.
+      - name: Cache key probe
+        run: echo "cache key file hash ${{ hashFiles('.github/canary/cache-key.txt') }}"
+  artifact-read:
+    if: ${{ !contains(github.ref_name, '-install') }}
+    needs: artifact-and-cache
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-xs"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with: { name: canary-artifact }
+      - run: sha256sum -c canary.sha256
+
+  failing-job:
+    if: inputs.scenario != 'cancel' && !contains(github.ref_name, '-install')
+    continue-on-error: true   # the job must FAIL and its runner must still be destroyed; the workflow stays green
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-xs"]') || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - run: echo "intentional failure" && exit 1
+
+  timeout-job:
+    if: inputs.scenario != 'cancel' && !contains(github.ref_name, '-install')
+    continue-on-error: true   # must be killed by timeout-minutes, VM destroyed
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-xs"]') || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - run: sleep 600
+
+  cancel-me:
+    if: inputs.scenario == 'cancel'
+    runs-on: ${{ (inputs.use_self_hosted || (github.event_name == 'push' && contains(github.ref_name, '-selfhosted'))) && fromJSON('["self-hosted","sbam-ci-xs"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - run: echo "cancel this run from the UI or with 'gh run cancel'"; sleep 900
+
+  # Real dependency lifecycle with the SAME setup actions and Makefile target as ci.yml (unit/lint jobs): measures install time and whether the baked
+  # golden-image cache directories are used. Runs only on branches named canary/*-install[-selfhosted]; profile m (4 vCPU / 4 GiB).
+  real-install:
+    if: ${{ contains(github.ref_name, '-install') }}
+    runs-on: ${{ (github.event_name == 'push' && contains(github.ref_name, '-selfhosted')) && fromJSON('["self-hosted","sbam-ci-m"]') || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Cache directories before setup
+        run: |
+          echo "runner=${{ runner.name }} cpus=$(nproc)"; du -sm ~/.cache/uv ~/.local/share/pnpm ~/node 2>/dev/null || echo "no baked cache directories"; ls ~/.local/bin 2>/dev/null | head -3 || true
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with: { version: 10.33.2 }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: client/.nvmrc
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+      - name: make install (timed)
+        run: |
+          s=$(date +%s); make install; e=$(date +%s); echo "INSTALL_SECONDS $((e - s))"
+      - name: Cache directories after install
+        run: |
+          du -sm ~/.cache/uv ~/.local/share/pnpm 2>/dev/null || true; df -m --output=used / | tail -1 | sed 's/^/DISK_USED_MB /'

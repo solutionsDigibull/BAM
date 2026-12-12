@@ -28,6 +28,7 @@ Payloads carry ids only; content is read from storage here. Logs carry ids and c
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 import uuid
@@ -368,6 +369,8 @@ async def _heartbeating[R](
         return await stop.run(work)
     finally:
         beater.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await beater
 
 
 async def build_version(deps: BuildDeps, inp: RunInput, *, attempt: int = 1) -> uuid.UUID:

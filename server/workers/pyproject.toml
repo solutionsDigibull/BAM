@@ -13,6 +13,8 @@ dependencies = [
     "langchain-core>=1.8.5",
     "langchain-openai>=1.8.5",
     "langgraph>=1.2.24",
+    # Transitive orjson imports use this temporary patched compatibility implementation.
+    "meteorjson[orjson]>=3.12,<4",
     "mypy==2.4.0",
     "olefile>=0.47",
     "openpyxl>=3.1.5",

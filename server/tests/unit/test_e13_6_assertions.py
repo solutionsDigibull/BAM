@@ -142,6 +142,19 @@ def test_e13_6_a_terminal_case_needs_a_closing_message() -> None:
     assert not result.passed and "closing message" in result.message
 
 
+def test_e13_6_a_no_op_case_that_never_looped_needs_no_closing_message() -> None:
+    """The real harness returns NO_OP before pass 1: zero iterations, zero updates (found on the
+    CubeSandbox host, where the judge first met a real NO_OP trace)."""
+    never_looped = trace(count=0, terminal="NO_OP", handoff_rows=0).model_copy(
+        update={"ui_updates": []}
+    )
+    assert check("ui_updates", Evidence(never_looped, GOOD, [])).passed
+    stray = never_looped.model_copy(update={"ui_updates": ["Looping [Pass 1/3]"]})
+    assert not check(
+        "ui_updates", Evidence(stray, GOOD, [])
+    ).passed  # an update with no pass still fails
+
+
 def test_e13_6_the_terminal_state_must_be_the_expected_one() -> None:
     ev = Evidence(trace(terminal="ESCALATED"), GOOD, rows())
     result = check("terminal_state", ev)

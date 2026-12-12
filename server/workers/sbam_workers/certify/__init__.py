@@ -1,1 +1,1 @@
-"""Certification and freeze activities (E14.x). Stubs until they land."""
+"""Certification and freeze activities (E14.x)."""

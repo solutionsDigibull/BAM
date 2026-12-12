@@ -456,6 +456,162 @@ def test_verify_removable_detects_a_removable_core_flag_flip(tmp_path: Path) -> 
     assert run(build(tmp_path, manifest), "verify-removable") == 1
 
 
+# --- inspect --------------------------------------------------------------------------------
+
+
+def test_inspect_prints_row_and_validator_ok(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(build(tmp_path), "inspect", "AGENTS.md") == 0
+    out = capsys.readouterr().out
+    assert '"path": "AGENTS.md"' in out
+    assert "validator: ok" in out
+
+
+def test_inspect_unknown_path_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    build(tmp_path)
+    assert run(tmp_path, "inspect", "nope.md") == 1
+    assert "no manifest row for path" in capsys.readouterr().out
+
+
+def test_inspect_reports_validator_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build(tmp_path)
+    (tmp_path / KEPT_DOC).write_text("")  # nonempty validator should now fail
+    assert run(tmp_path, "inspect", KEPT_DOC) == 1
+    assert "validator: FAIL" in capsys.readouterr().out
+
+
+def test_inspect_missing_required_file_fails_without_a_validator_crash(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build(tmp_path)
+    (tmp_path / KEPT_DOC).unlink()
+    assert run(tmp_path, "inspect", KEPT_DOC) == 1
+    assert "validator: FAIL, missing" in capsys.readouterr().out
+
+
+def test_inspect_missing_removable_file_is_not_a_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build(tmp_path)
+    (tmp_path / REMOVABLE_DOC).unlink()
+    assert run(tmp_path, "inspect", REMOVABLE_DOC) == 0
+    assert "n/a, nothing to check" in capsys.readouterr().out
+
+
+# --- search ------------------------------------------------------------------------------------
+
+
+def test_search_matches_across_fields_case_insensitive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build(tmp_path)
+    assert run(tmp_path, "search", "DECISION") == 0
+    out = capsys.readouterr().out
+    assert "docs/adr" in out
+    assert "1 of 11 row(s)" in out  # good_manifest() has 11 rows
+
+
+def test_search_no_match_is_not_a_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build(tmp_path)
+    assert run(tmp_path, "search", "no-such-term") == 0
+    assert "no rows match" in capsys.readouterr().out
+
+
+# --- update ------------------------------------------------------------------------------------
+
+
+def test_update_changes_a_field_and_persists(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = build(tmp_path)
+    assert run(root, "update", KEPT_DOC, "--field", "owner", "--value", "product-owner") == 0
+    assert "owner 'engineering-lead' -> 'product-owner'" in capsys.readouterr().out
+    manifest = json.loads((root / em.MANIFEST).read_text())
+    row_ = next(r for r in manifest["artifacts"] if r["path"] == KEPT_DOC)
+    assert row_["owner"] == "product-owner"
+    assert run(root, "check") == 0  # still a valid manifest afterward
+
+
+def test_update_unknown_path_fails(tmp_path: Path) -> None:
+    assert run(build(tmp_path), "update", "nope.md", "--field", "owner", "--value", "x") == 1
+
+
+def test_update_rejects_bad_field_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = build(tmp_path)
+    assert run(root, "update", KEPT_DOC, "--field", "path", "--value", "x") == 2
+    assert "must be one of" in capsys.readouterr().out
+
+
+def test_update_rejects_bad_enum_value(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    assert run(root, "update", KEPT_DOC, "--field", "kind", "--value", "nope") == 2
+    assert run(root, "update", KEPT_DOC, "--field", "validate", "--value", "nope") == 2
+
+
+def test_update_rejects_bad_owner_slug(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    assert run(root, "update", KEPT_DOC, "--field", "owner", "--value", "Not-A-Slug") == 2
+
+
+def test_update_rejects_short_update_when(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    assert run(root, "update", KEPT_DOC, "--field", "update_when", "--value", "short") == 2
+
+
+def test_update_rejects_bad_boolean(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    assert run(root, "update", KEPT_DOC, "--field", "required", "--value", "yes") == 2
+
+
+def test_update_refuses_to_weaken_a_core_artifact(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = build(tmp_path)
+    assert run(root, "update", "AGENTS.md", "--field", "required", "--value", "false") == 1
+    assert "core artifact" in capsys.readouterr().out
+    manifest = json.loads((root / em.MANIFEST).read_text())
+    row_ = next(r for r in manifest["artifacts"] if r["path"] == "AGENTS.md")
+    assert row_["required"] is True  # untouched
+
+
+def test_update_refuses_to_make_a_core_artifact_removable(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    assert run(root, "update", "AGENTS.md", "--field", "removable", "--value", "true") == 1
+
+
+# --- regenerate ----------------------------------------------------------------------------------
+
+
+def test_regenerate_sorts_without_changing_values(tmp_path: Path) -> None:
+    manifest = good_manifest()
+    manifest["artifacts"].reverse()
+    root = build(tmp_path, manifest)
+    before = {r["path"]: r for r in manifest["artifacts"]}
+    assert run(root, "regenerate") == 0
+    after = json.loads((root / em.MANIFEST).read_text())["artifacts"]
+    assert [r["path"] for r in after] == sorted(before)
+    assert {r["path"]: r for r in after} == before  # same rows, only order changed
+    assert run(root, "check") == 0
+
+
+def test_regenerate_is_idempotent(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = build(tmp_path)
+    run(root, "regenerate")
+    capsys.readouterr()
+    assert run(root, "regenerate") == 0
+    assert "already canonical" in capsys.readouterr().out
+
+
+def test_regenerate_refuses_a_broken_manifest(tmp_path: Path) -> None:
+    root = build(tmp_path, "not json")
+    assert run(root, "regenerate") == 1
+
+
 # --- the real repository -------------------------------------------------------------------------
 
 

@@ -9,28 +9,6 @@
       "reviewed": "2026-10-30",
       "expires": "2027-01-28",
       "tracking": "#437"
-    },
-    {
-      "package": "filelock",
-      "ids": [
-        "CVE-2026-112940",
-        "CVE-2026-112913",
-        "CVE-2026-112907",
-        "CVE-2026-112938",
-        "CVE-2026-112936",
-        "CVE-2026-112910",
-        "CVE-2026-112909",
-        "CVE-2026-112911",
-        "CVE-2026-112939",
-        "CVE-2026-112915",
-        "CVE-2026-112935",
-        "CVE-2026-112912",
-        "CVE-2026-112908"
-      ],
-      "reason": "Fixed only in 4.x, which cognee forbids (filelock<4). Every advisory is in ReadWriteLock; no installed package outside filelock itself uses it (grep of site-packages, 2026-10-30). cognee and huggingface-hub use plain FileLock.",
-      "reviewed": "2026-10-30",
-      "expires": "2027-01-28",
-      "tracking": "#437"
     }
   ]
 }

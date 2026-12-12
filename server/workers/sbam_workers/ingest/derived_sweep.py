@@ -10,16 +10,7 @@ import logging
 from datetime import datetime, timedelta
 
 from temporalio import activity, workflow
-from temporalio.client import (
-    Client,
-    Schedule,
-    ScheduleActionStartWorkflow,
-    ScheduleCalendarSpec,
-    ScheduleOverlapPolicy,
-    SchedulePolicy,
-    ScheduleRange,
-    ScheduleSpec,
-)
+from temporalio.client import Client, Schedule
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
 
@@ -35,7 +26,7 @@ with workflow.unsafe.imports_passed_through():
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
-    from sbam_workers.schedules import ensure_schedule
+    from sbam_workers.schedules import daily_schedule, ensure_schedule
     from sbam_workers.settings import WorkerSettings
 
 SWEEP_WORKFLOW = "SweepDerivedFiles"
@@ -43,18 +34,8 @@ SWEEP_SCHEDULE_ID = "sweep-derived-files"
 SWEEP_HOUR_UTC = 4
 log = logging.getLogger("sbam_workers.derived_sweep")
 
-_storage: ListableStorage | None = None
-
-
-def configure(storage: ListableStorage | None) -> None:
-    """Use this storage (tests). Otherwise the one the worker settings name."""
-    global _storage
-    _storage = storage
-
 
 def _backend() -> ListableStorage:
-    if _storage is not None:
-        return _storage
     try:
         backend = make_backend(WorkerSettings())  # type: ignore[call-arg]
     except ValueError as exc:  # no STORAGE_ROOT / S3_BUCKET: retrying cannot fix it
@@ -120,16 +101,7 @@ class SweepDerivedFiles:
 
 
 def sweep_schedule() -> Schedule:
-    return Schedule(
-        action=ScheduleActionStartWorkflow(
-            SWEEP_WORKFLOW, id=SWEEP_SCHEDULE_ID, task_queue=TaskQueue.INGEST.value
-        ),
-        spec=ScheduleSpec(calendars=[ScheduleCalendarSpec(hour=[ScheduleRange(SWEEP_HOUR_UTC)])]),
-        policy=SchedulePolicy(
-            overlap=ScheduleOverlapPolicy.SKIP,  # a slow run is never doubled
-            catchup_window=timedelta(days=1),
-        ),
-    )
+    return daily_schedule(SWEEP_WORKFLOW, SWEEP_SCHEDULE_ID, TaskQueue.INGEST.value, SWEEP_HOUR_UTC)
 
 
 @startup_for(TaskQueue.INGEST)

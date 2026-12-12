@@ -47,7 +47,6 @@ ignore_missing_imports = True
 disallow_subclassing_any = False
 disallow_untyped_decorators = False
 """
-CONFIGS: Final = {"RUFF": RUFF_TOML, "MYPY": MYPY_INI}
 BANDIT_BLOCKING: Final = frozenset({"HIGH"})
 
 

@@ -22,6 +22,12 @@ x-worker: &worker
     TEMPORAL_HOST: temporal:7233
     TEMPORAL_NAMESPACE: sbam
     DATABASE_URL: postgresql://sbam_app:${SBAM_APP_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}@postgres:5432/sbam
+    # The run-mirror pool of one worker process (legacy DB_ROUTING=off). Own variable names: the API's
+    # DATABASE_POOL_SIZE in compose/.env must not size the workers. 5 + 10 is the SQLAlchemy default and
+    # stays: a worker runs up to ACTIVITY_THREADS=16 activities at once and the sessions they hold are not
+    # all short (docs/runbooks/postgres-connection-budget.md, "Worker pool sizing"). make pg-budget reads these.
+    DATABASE_POOL_SIZE: ${WORKER_DATABASE_POOL_SIZE:-5}
+    DATABASE_MAX_OVERFLOW: ${WORKER_DATABASE_MAX_OVERFLOW:-10}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     # Product analytics (E16.2): workers dispatch the outbox, so they send the PostHog events. Empty
     # host or key = no events (the default; the `analytics` profile is still a stub, #142).

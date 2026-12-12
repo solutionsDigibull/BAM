@@ -12,6 +12,9 @@ from typing import Any
 
 from sqlalchemy import Engine
 
+from sbam_api.core.health import KEYCLOAK_JWKS_CLIENT
+from sbam_api.core.shared_http import close_shared_client
+from sbam_api.preflight.checks import BIFROST_PROBE_CLIENT
 from sbam_api.staging.http import close_staging_client
 
 log = logging.getLogger("sbam_api.lifecycle")
@@ -64,5 +67,15 @@ async def close_app_resources(state: Any) -> None:
         log.warning(
             "shutdown step failed", extra={"step": "staging client", "exc_type": type(exc).__name__}
         )
+    for name, attribute in (
+        ("keycloak jwks client", KEYCLOAK_JWKS_CLIENT),
+        ("bifrost preflight client", BIFROST_PROBE_CLIENT),
+    ):
+        try:
+            await close_shared_client(state, attribute)
+        except Exception as exc:
+            log.warning(
+                "shutdown step failed", extra={"step": name, "exc_type": type(exc).__name__}
+            )
     if getattr(state, "temporal", None) is not None:
         state.temporal = None

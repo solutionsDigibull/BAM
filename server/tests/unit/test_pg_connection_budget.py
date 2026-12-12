@@ -76,7 +76,13 @@ def test_bigger_api_pool_fails(tmp_path: Path) -> None:
     assert "worst case" in result.stdout
 
 
-def test_worker_pool_setting_in_code_is_read(tmp_path: Path) -> None:
+def test_worker_pool_setting_in_code_is_now_ignored_because_compose_sets_a_default(
+    tmp_path: Path,
+) -> None:
+    """Since the `*worker-env` anchor carries its own `${WORKER_DATABASE_*:-N}` default,
+    `_env_default` always resolves for workers and the `workers/settings.py` fallback below it
+    (still reachable for a block that omits the key entirely) is never reached here. Editing only
+    `settings.py`, with compose untouched, must NOT move the total."""
     root = tree(tmp_path)
     settings = root / "server/workers/sbam_workers/settings.py"
     real = run(root)
@@ -94,7 +100,101 @@ def test_worker_pool_setting_in_code_is_read(tmp_path: Path) -> None:
     )
     result = run(root)
     assert result.returncode == 0, result.stdout
-    assert "workers 6 x 6" in result.stdout
+    assert "workers 6 x 15" in result.stdout
+
+
+def test_readiness_engine_pool_comes_from_the_probe_helper(tmp_path: Path) -> None:
+    """health.py spreads `**_probe_pool(...)` into make_engine; the old regex saw no `pool_size`
+    in the call text and modelled SQLAlchemy's 5 + 10 (15) instead of the real 1 + 0."""
+    root = tree(tmp_path)
+    real = run(root)
+    assert real.returncode == 0, real.stdout
+    assert "API 1 x (30 + health 1 + gauge 1)" in real.stdout
+    assert "health 15" not in real.stdout
+    edit(
+        root / "server/api/sbam_api/core/health.py",
+        '{"pool_size": 1, "max_overflow": 0,',
+        '{"pool_size": 3, "max_overflow": 2,',
+    )
+    result = run(root)
+    assert result.returncode == 0, result.stdout
+    assert "API 1 x (30 + health 5 + gauge 1)" in result.stdout
+
+
+def test_gauge_engine_pool_is_read_from_its_call(tmp_path: Path) -> None:
+    root = tree(tmp_path)
+    edit(
+        root / "server/api/sbam_api/core/build_metrics.py",
+        "pool_size=1, max_overflow=0",
+        "pool_size=2, max_overflow=1",
+    )
+    result = run(root)
+    assert result.returncode == 0, result.stdout
+    assert "API 1 x (30 + health 1 + gauge 3)" in result.stdout
+
+
+def test_engine_without_pool_arguments_is_modelled_as_the_sqlalchemy_default(
+    tmp_path: Path,
+) -> None:
+    root = tree(tmp_path)
+    edit(
+        root / "server/api/sbam_api/core/health.py",
+        "        **_probe_pool(settings.database_url),\n",
+        "",
+    )
+    result = run(root)
+    assert result.returncode == 0, result.stdout
+    assert "API 1 x (30 + health 15 + gauge 1)" in result.stdout
+
+
+def test_unresolvable_or_non_literal_pool_arguments_exit_2(tmp_path: Path) -> None:
+    """Guessing a pool the checker cannot read would hide the real worst case."""
+    health = "server/api/sbam_api/core/health.py"
+    missing = tree(tmp_path / "missing")
+    edit(missing / health, "def _probe_pool(", "def _renamed_probe_pool(")
+    result = run(missing)
+    assert result.returncode == 2
+    assert "cannot resolve **_probe_pool" in result.stderr
+    computed = tree(tmp_path / "computed")
+    edit(computed / health, '{"pool_size": 1,', '{"pool_size": CHECK_POOL,')
+    result = run(computed)
+    assert result.returncode == 2
+    assert "pool_size is not an integer literal" in result.stderr
+
+
+def test_worker_pool_is_read_from_compose_not_the_api_variable(tmp_path: Path) -> None:
+    """Workers take their pool from WORKER_DATABASE_*, never the API's DATABASE_POOL_SIZE; the
+    compose default wins over the settings default the checker falls back to."""
+    root = tree(tmp_path)
+    compose = root / "compose/compose.yaml"
+    assert "DATABASE_POOL_SIZE: ${WORKER_DATABASE_POOL_SIZE:-5}" in compose.read_text()
+    edit(
+        compose,
+        "DATABASE_POOL_SIZE: ${WORKER_DATABASE_POOL_SIZE:-5}",
+        "DATABASE_POOL_SIZE: ${WORKER_DATABASE_POOL_SIZE:-3}",
+    )
+    edit(
+        compose,
+        "DATABASE_MAX_OVERFLOW: ${WORKER_DATABASE_MAX_OVERFLOW:-10}",
+        "DATABASE_MAX_OVERFLOW: ${WORKER_DATABASE_MAX_OVERFLOW:-4}",
+    )
+    result = run(root)
+    assert result.returncode == 0, result.stdout
+    assert "workers 6 x 7" in result.stdout
+    assert "workers 6 x 15" not in result.stdout
+
+
+def test_a_worker_with_its_own_pool_setting_fails(tmp_path: Path) -> None:
+    """The budget models one worker pool; a per-service override would run unmodelled."""
+    root = tree(tmp_path)
+    edit(
+        root / "compose/compose.yaml",
+        "      SBAM_QUEUES: sbam-ingest\n",
+        "      SBAM_QUEUES: sbam-ingest\n      DATABASE_POOL_SIZE: 40\n",
+    )
+    result = run(root)
+    assert result.returncode == 1
+    assert "worker-ingest: sets its own DATABASE_POOL_SIZE" in result.stdout
 
 
 def test_role_limit_below_demand_fails(tmp_path: Path) -> None:

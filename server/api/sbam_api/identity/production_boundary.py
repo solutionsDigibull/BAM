@@ -126,6 +126,15 @@ class DatabaseExecutionBoundary:
         required = {"bam_auth.apply_lease_mutation_v1", "bam_auth.admission_capture_v1"}
         if required & set(drift.missing):
             raise _refuse("required authority routine missing: %s" % sorted(required & set(drift.missing)))
+        try:  # R-F1-003: the running lease routine BODY also matches the reviewed source (in addition to the
+            # registry drift above; keeps both drift checks from the two merged lines)
+            from sbam_api.db.auth_lease_sql import lease_body_matches
+
+            lease_ok = lease_body_matches(session)
+        except Exception:
+            raise _refuse("lease body probe failed") from None
+        if not lease_ok:
+            raise _refuse("lease routine body drift")
         _checked[root] = True
 
 

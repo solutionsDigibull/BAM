@@ -217,6 +217,33 @@
       "owner": "engineering-lead",
       "update_when": "When the metadata checks, freshness rule or removability proof change",
       "validate": "nonempty"
+    },
+    {
+      "path": "docs/engineering/components.json",
+      "kind": "state",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When a tracked first-party component's purpose, owner, dependencies, decisions or unfinished work changes, or a component is added or removed (scripts/ci/component_metadata.py update/remove)",
+      "validate": "nonempty"
+    },
+    {
+      "path": "docs/engineering/components.schema.json",
+      "kind": "state",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When a component field or its shape is added or changed",
+      "validate": "nonempty"
+    },
+    {
+      "path": "scripts/ci/component_metadata.py",
+      "kind": "state",
+      "required": true,
+      "removable": false,
+      "owner": "engineering-lead",
+      "update_when": "When the component checks, search fields or the CRUD commands change",
+      "validate": "nonempty"
     }
   ]
 }

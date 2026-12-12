@@ -27,7 +27,8 @@ from sbam_contracts.documents import ScanStatus
 from sbam_contracts.pipeline import StageRef
 from sbam_workers.ingest import scan as scan_module
 from sbam_workers.ingest.clamd import ClamdClient, ClamdError, SignatureStaleError
-from sbam_workers.ingest.scan import NOT_FOUND, NOT_SCANNABLE, ScanDeps, mark_failed, scan_version
+from sbam_workers.ingest.scan import NOT_SCANNABLE, ScanDeps, mark_failed, scan_version
+from sbam_workers.ingest.stage_support import NOT_FOUND
 from sqlalchemy import Engine, pool, select
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio.exceptions import ApplicationError

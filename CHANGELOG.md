@@ -4,6 +4,147 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### CI
+- Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
+  filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
+  read-only golden image. Seven stable jobs (`lint`, `secret-scan`, `hadolint`, `dependency-audit`, `bandit`,
+  `contract-drift`, `temporal-replay`) now name a runner profile (`sbam-ci-xs`/`sbam-ci-s`) in `runs-on`, and run
+  self-hosted only when the repository variable `CI_SELF_HOSTED` is `true` and the run is not from a fork;
+  otherwise `ubuntu-latest` exactly as before. `CI_SELF_HOSTED` stays unset, so merging this changes no routing.
+  Fork/untrusted boundary: `docs/ci-fork-security-review.md` (two layers the owner must still confirm from
+  GitHub's org settings before activation: `L1` fork-workflow approval, `L7` an org-scoped runner group).
+  HostCap (ADR 0059) is the host-wide capacity governor (`ops/capacity/hostcap.py`): one dynamic pool, leases,
+  floors, shadow-first adoption, so the CI VMs and other host workloads never oversubscribe memory together.
+  Everything else (`unit`, `api`, `compose-smoke`, `rbac-idor`, `types`, image jobs, release, deploy, playwright,
+  sandbox-runner) stays hosted, unchanged.
+
+### Ops
+- Shared CubeSandbox host, server-side work from the hosted BAM box, now in dev: access gateway with hashed-token auth,
+  per-run egress evidence service, template channels, release installer and manifest, reboot recovery and acceptance
+  scripts, restic backups and node_exporter metrics. ADRs for this work are 0055 (shared host), 0056 (testing-server
+  evaluation) and 0057 (portability); 0052-0054 belong to other decisions. The host script is allowlisted at the
+  `scripts/` root as the operator entry point.
+### Developer experience
+- `make map` (`scripts/dev/map.py`): a one-screen map of every `server/api` and `server/workers`
+  module, read straight from its `__init__.py`'s own docstring — one command instead of grepping or
+  re-exploring the tree each session. `--stale` flags a module whose docstring still says "stub(s)";
+  a name/text filter narrows to one area (`make map ARGS=ingest`). Running `--stale` found 6 worker
+  modules (`build`, `certify`, `ingest`, `isatvon`, `knowledge`, `sow`) whose docstrings still claimed
+  "stubs until they land" despite being fully built (2,100-14,100 lines each) — fixed alongside the
+  tool, since leaving a known-false claim in place after writing the tool to find it would defeat the
+  point.
+### Performance
+- `scripts/perf/`: two reusable, offline benchmarks measuring patterns already fixed elsewhere rather
+  than asserting their benefit. `bench_event_loop_blocking.py` (stdlib only) shows a blocking call made
+  directly inside an `async def` activity delivers 0 heartbeat ticks across the whole block (one gap
+  for the entire duration), vs. the expected ~10ms cadence via `asyncio.to_thread` — the pattern behind
+  the event-loop-hygiene fixes in `ast_gate.py`/`start_waiting.py`/`cognee_backend.py`.
+  `bench_http_client_reuse.py` (needs `httpx`, run from `server/`'s venv) shows building a new
+  `httpx.Client` per call costs ~3.6us/call in construction/teardown alone (before any request),
+  vs. amortized-to-zero for a client shared per worker process — the pattern behind `shared_client()`/
+  `shared_registry()`. Results and usage: `docs/runbooks/perf-benchmarks.md`.
+### Engineering metadata
+- Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
+  `verify-removable`: `inspect PATH` (one artifact's full row, whether it exists, its validator's
+  current result — one command instead of re-deriving this by hand each session), `search TERM` (rows
+  whose path/kind/owner/update_when/validate mention TERM), `update PATH --field F --value V` (changes
+  one field, refusing a value `check` would then reject and refusing to weaken a core artifact), and
+  `regenerate` (re-sorts/re-formats the manifest, changing no value; idempotent). `docs/engineering/
+  README.md` documents them. No schema or behavior change to `check`/`strip`/`verify-removable`.
+- New, finer-grained layer: first-party **component** metadata (purpose, planned architecture,
+  dependencies, last-verified commit/date, short decision notes, unfinished work) — a different shape
+  from the governance-artifact rows above (a whole file or directory like `AGENTS.md`), covering a
+  source component instead. `docs/engineering/components.json` (schema: `components.schema.json`),
+  `scripts/ci/component_metadata.py` (`check`/`search`/`show`/`update`/`regenerate`/`remove`,
+  importing the existing `validate_schema` from `engineering_metadata.py` rather than a second copy of
+  it), wired into `make components-check`, `make standards`, pre-commit and CI the same way the
+  manifest layer is. `docs/engineering/README.md` "Components" section documents it. Seeded with one
+  real entry (`ingest/stage_support.py`, this session's own dedup) rather than a one-time pass over
+  the whole tree — not every component needs tracking, and `check` validates what is tracked, not
+  universal coverage. 17 new tests (`tests/unit/test_component_metadata.py`); the existing engineering
+  metadata layer is unaffected (82 relevant tests pass across both).
+### Workers
+- Deduplicated the `Schedule(...)` builder repeated, byte-for-byte except for the workflow/id/queue/
+  interval constants, across 6 recurring worker jobs: the "every N" relay shape in
+  `email_relay/relay.py`, `identity/idp_sync_relay.py`, `sow/approval_relay.py`, and the "once a day
+  at HH:MM UTC" sweep shape in `llm/derivative_sweep.py`, `ingest/derived_sweep.py`,
+  `identity/housekeeping.py`. New `schedules.interval_schedule`/`schedules.daily_schedule` (next to
+  the module's existing `ensure_schedule`); each module's own `relay_schedule`/`sweep_schedule`
+  (kept — tests import and call them directly) now delegates to the shared builder instead of
+  repeating it. No behavior change (verified `ScheduleCalendarSpec`'s own default for an omitted
+  `minute` is `[ScheduleRange(0)]`, matching what the two hour-only sweeps relied on implicitly); 49
+  relevant tests pass, full `tests/unit tests/contract tests/temporal` suite unaffected.
+- Deduplicated the "record a build stage's failure" audit writer repeated, byte-for-byte except for
+  the entity/action constants, across `build/image_stage.py`, `build/server_stage.py` and
+  `build/ui_stage.py`'s `failed()` methods: hash `(error.code, str(error))` into a digest, key an
+  idempotent `<entity>_failed` audit row on it (so a Temporal retry after an already-recorded
+  failure never writes a second row), store `{"code", "message"[:300]}`. New
+  `build/audit_failure.py`'s `record_build_failure()`; each stage's `failed()` is now a one-line
+  delegation. `ui_stage.py`'s separate `compile_failed()` was left alone — it adds a `log` field and
+  uses a different key shape, so it is not the same method with extra steps. No behavior change; 79
+  relevant tests pass (`test_wg20_ui_stage.py`, `test_wg29_image_build.py`,
+  `test_wg28_attach_and_server.py`, `test_wg39_replay_scope.py`, `test_llm_mock_codegen.py`,
+  `test_project_pipeline.py`).
+- Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
+  `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
+  non-files, read the rest into a `path -> bytes` map). `repo_attach.py` now exposes it as `read_tar`
+  (alongside the `read_tree` it already shared with `server_stage.py`, which already imported from
+  it), and `server_stage.py` calls that instead of its own copy. `gates/ast_checks.py`'s
+  `read_bundle` (byte/entry/name limits and a hash check, over an attacker-reachable bundle) stays
+  separate — it is not the same thing with extra steps, it is a different, hardened reader. No
+  behavior change; 61 relevant tests pass.
+- Dead-code cleanup in `server/workers/sbam_workers/`: no behavior change. Removed `BundleInvalid`
+  (`knowledge/okf.py`), an exception class never raised or caught anywhere; `configure()`/`_storage`
+  in `ingest/derived_sweep.py`, a test-injection seam the one test exercising that module never calls
+  (it overrides the Temporal activity directly instead); and an unused `log = logging.getLogger(...)`
+  module logger (with its now-unused `import logging`) in `ingest/ocr.py`, `ingest/masters_scan.py`,
+  `ingest/master_documents.py` and `ingest/attachments.py`; and four unreferenced build-pipeline
+  helpers superseded by other code or never wired up: `codegen/allowlist.py`'s `codes()`, `codegen/
+  params.py`'s `_SCALARS`, `gates/static_tools.py`'s `CONFIGS`, and `gates/ast_rules.py`'s `CODES`
+  (the live registry is `gates/ast_checks.py`'s own `CODES`).
+- `commit_register` reuses one Bifrost registry `httpx.Client` per worker process (`shared_registry`) instead of building one per
+  register that was never closed. A missing `BIFROST_SETUP_TOKEN` still raises the retryable `RegistryUnavailable` and caches nothing.
+- Event-loop and shutdown hygiene in worker activities: `ast_gate.run` and `start_waiting_ingestions` ran a blocking SQLAlchemy
+  read directly in an `async def` activity; both now do it in `asyncio.to_thread`. `knowledge/build._heartbeating` cancelled its
+  heartbeat task but never awaited it; it now awaits (suppressed) after cancel. `cognee_backend` wrote file bytes synchronously
+  inside an async method; moved to a thread. `staging/egress_proxy._pipe` caught `asyncio.CancelledError` alongside
+  `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
+  swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
+  in flight at process exit; it now gathers them first.
+- `isatvon/macros.py`'s `_failed` and its success path loaded the `Workflow` row, mutated
+  `error_reason` on it, and committed — an ORM update tied to the row's optimistic-lock version.
+  `isatvon/sub_skills.py`'s own `_failed` already avoids this (its docstring: "Macro Skills fail in
+  parallel and must not trip over the Workflow's row version") by calling
+  `WorkflowRepository.set_error_reason`, a plain `UPDATE` with no row-version check. `macros.py` now
+  does the same. No behavior change in the single-writer case; existing tests already assert both
+  the clear-on-success and set-on-failure paths (25 tests pass).
+- `certify/workflow.py` and `certify/reuse_step.py` built a new storage backend (an S3-mode boto3
+  client, per call) on every `certify_macros`/`validate_workflow`/`certify_workflow`/
+  `reuse_certifications` activity invocation. Both now cache it with `@lru_cache(maxsize=1)`, the
+  same established pattern `ingest/parsing.py`'s `_deps()` and `repo_fetch/activity.py`'s `_storage()`
+  already use. No behavior change; 114 relevant tests pass.
+- Deduplicated the run-mirror-then-notify sequence repeated at the end of 4 standalone workflows
+  (`build/change_note_workflow.py`, `commit/workflow.py`, `ingest/masters_scan_workflow.py`,
+  `knowledge/rebuild.py`): each ran near-identical inline code to mirror its run state into the
+  run-status table and dispatch the completion notification. Extracted into `run_status.py`; all 4
+  workflows call it instead of repeating it. No behavior change; full `tests/unit tests/contract
+  tests/temporal` suite passes (10247 passed), including Temporal replay for all 4 workflows.
+- Deduplicated the `_gone`/`_load`/`_transition`/`_dispatch` helpers shared by the three
+  `DocumentVersion` ingest stages (`scan.py`, `parsing.py`, `type_detection.py`): byte-for-byte
+  identical (or, for `type_detection.py`'s inline transition, functionally identical) logic for
+  raising a non-retryable "not found" error, loading a version with `session.expire_all()`, applying
+  a state transition, and dispatching pending notifications after commit. Extracted into
+  `server/workers/sbam_workers/ingest/stage_support.py`; `ocr.py` and the `DocumentIngestion`
+  workflow's `non_retryable_error_types` list updated to the new location. `master_documents.py`
+  keeps its own `_gone`/`_load` (a different model, `MasterDocument`, with established cross-imports
+  into `master_ocr.py` and its tests) — left untouched rather than forced into the same abstraction.
+  No behavior change; 302 relevant tests (including a full Temporal replay) pass.
+
+### Security
+- Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
+  `meteorjson` shim and removed the resolved `filelock` exception from the dependency audit allowlist.
+  Plan to migrate off the temporary fork before its maintenance window ends on 2027-05-31.
+
 ### Deploy
 - Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
   overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
@@ -16,10 +157,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
 ### Tests
 - `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
   PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
-  tests failed in setup. Test-only change: `a_sow` creates its tenant, the sandbox-run fixtures build real lineage, and the claim race
-  runs four at a time because the `sbam` role is capped at 5 connections. One marked, temporary workaround remains in
-  `test_e13_2_activity_stack.py` for a likely schema defect tracked in #1497 (`code_attempts.manifest_id` points at
-  `workflow_manifests`, the code stores `sub_skill_manifests` ids); remove it when #1497 is fixed.
+  tests failed in setup. Test-only change: `a_sow` creates its tenant and the sandbox-run fixtures build real lineage. The temporary
+  `workflow_manifests` row that stood in for the schema defect in #1497 is removed again (see Database).
+- #1499's two follow-ups from #1494/#1498: the race in `test_e13_2_sandbox_runs_db.py` now connects as the runtime role
+  `sbam_app` (`CONNECTION LIMIT` 140) with all 16 claimers at once, instead of the owner role `sbam` (capped at 5, four at a
+  time) — a `runtime_sessions` fixture asserts the role and its table privilege before the race runs, so it fails loudly
+  instead of quietly passing as the wrong role. The remaining missing-tenant fixture defect (`fk_projects_tenant_id_tenants`)
+  is fixed in `test_code_attempts_db.py` and `test_code_bundles_db.py` (new `lineage_seed.py`/`tenant_seed.py` helpers, shared
+  with the sandbox-runs fixtures); `test_e14_1_certify_db.py` and `test_e13_6_e14_1_cubesandbox.py` needed no change, since
+  both already build their lineage through `certify_seed.py`'s `_approved_sow`/`seed_build`, already fixed. `compose-smoke`'s
+  `make test-int` step is the CI job that runs this whole `@pytest.mark.integration` suite (none of these files are excluded).
 
 ### Engineering metadata
 - Mandatory, removable engineering metadata layer. `docs/engineering/manifest.json` (schema `manifest.schema.json`) inventories the
@@ -37,12 +184,30 @@ Notable repo-level changes that are not tied to a release. Newest first.
   authority is not a security boundary until `revoke_legacy_runtime` has run. Routing-ready preconditions (all manual today): `docs/runbooks/deploy.md`.
 
 ### Database
+- `code_attempts.manifest_id` now references `sub_skill_manifests` (migration `0107_code_attempt_manifest_fk`, #1497). 0090 had pointed
+  `fk_code_attempts_manifest_scope` at `workflow_manifests`, but every writer (build wiring, compliance gate, reuse step) stores a
+  `sub_skill_manifests` id, so a real build's insert failed unless a `workflow_manifests` row shared the id. The migration adds
+  `uq_sub_skill_manifests_tenant_id_project_id_id` (`scope_key()` on `SubSkillManifest`) and re-creates the key validated: one small
+  table, and the orphan scan runs first. A `manifest_id` with no `sub_skill_manifests` row in its tenant and project refuses the
+  upgrade without repair (count only). Downgrade restores the old key NOT VALID, because rows written meanwhile hold ids the old
+  target cannot validate. Proven on Postgres 16 (`tests/integration/test_1497_manifest_scope_db.py`).
 - Regression test locking the financial exposure classification (private authority, zero generic exposure) in the policy catalog.
 - Postgres connection budget: explicit `max_connections=320` / `superuser_reserved_connections=5` (compose.yaml and the deploy overlay),
   per-role `CONNECTION LIMIT`s in `compose/postgres/roles.sh` (not for `temporal`: its pool use exceeded a cap of 45 in CI, so it stays uncapped until measured), explicit Keycloak (`KC_DB_POOL_MAX_SIZE`) and Temporal (`SQL_MAX_CONNS`)
   pool ceilings. `docs/runbooks/postgres-connection-budget.md` has the arithmetic; `make pg-budget`
   (`scripts/ci/pg_connection_budget.py`) re-derives it from compose and the code defaults; it runs in `make check` and CI.
   Needs a Postgres restart to apply; arithmetic only, not measured on a live server.
+- `make pg-budget` modelled the API readiness engine as SQLAlchemy's 5 + 10 although `core/health.py` builds it 1 + 0 through `_probe_pool`
+  (the checker only searched the `make_engine(...)` call text). It now follows the `**helper(...)` the call spreads and exits 2 instead of
+  guessing when a pool argument is unresolvable or not an integer literal. Scenario A 242 -> 228, B 268 -> 254, C 208 -> 194; the running
+  pools did not change. `max_connections` (320) and the role limits are left as they are (Temporal's peak is unmeasured). Runbook arithmetic updated.
+- Each of the 6 workers now has its own `WORKER_DATABASE_POOL_SIZE`/`WORKER_DATABASE_MAX_OVERFLOW` (compose `*worker-env`
+  anchor, default 5 + 10, unchanged for now), separate from the API's `DATABASE_POOL_SIZE`/`DATABASE_MAX_OVERFLOW`. Before
+  this the worker block set no pool keys at all, so `make pg-budget` fell back to `workers/settings.py`'s defaults, which
+  described the mirror engine (`workers/mirror.py`) but not the real one sized per the compose anchor; the checker now
+  reads the anchor and flags a service that sets its own override (the budget models one pool for all 6 workers). Sizing
+  the pool down (survey: ~4 + 2, workers run up to `ACTIVITY_THREADS=16` concurrent activities) is a follow-up once
+  measured; not done here. `docs/runbooks/postgres-connection-budget.md` updated.
 
 ### API
 - Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject
@@ -51,6 +216,30 @@ Notable repo-level changes that are not tied to a release. Newest first.
   The staging proxy keeps one HTTP client per app (closed at shutdown, no cookie jar) instead of one per request.
   `tests/api/test_p1_4_*.py` stub the blocking step with a 0.3 s sleep and require `/health/live` to answer within 0.15 s.
   Verified on SQLite fakes only; not yet run against PostgreSQL or the pg security gate.
+- `core/health.py`'s `keycloak_jwks` readiness check and `preflight/checks.py`'s two provider probes
+  each built a new `httpx.AsyncClient` on every call (the readiness check runs every few seconds; the
+  preflight probes run on every cache miss). New `core/shared_http.py` generalizes the staging
+  proxy's per-app shared client above into a small reusable helper (one client per `app.state`
+  attribute and event loop), and both call sites now use it, closed at shutdown by
+  `core.lifecycle.close_app_resources` the same way. `identity/keycloak_admin.py`'s per-call admin
+  client was left alone: it already carries a deliberate "ponytail" comment deferring that fix until
+  the (rare) admin path is actually hot, and its headers carry a per-call bearer token, a different
+  shape than a plain shared client. No behavior change; 84 relevant tests pass (new
+  `tests/unit/test_core_shared_http.py` covers the helper directly).
+- `accounting/expenses.py`, `accounting/repository.py` (plus `accounting/ledger/repository.py`, which
+  imported the latter's private `_scope`) and `financial_reservations/exposure.py` each stringified the
+  same 5-field `Attribution` tuple (tenant/project/user/run/attempt) into the same
+  `list[str | None]` shape for their own canonical/fingerprint payload, all operating on the one
+  `Attribution` type `metering/identity.py` defines. New `attribution_scope()` in that module is the
+  one implementation now; the other four call sites (and `metering/identity.py`'s own
+  `canonical_payload`) delegate to it. No behavior change; 260 relevant tests pass (the PostgreSQL-only
+  tests in these modules were skipped, no owned scratch database in this environment).
+- `accounting/repository.py`, `accounting/ledger/repository.py`, `metering/repository.py` and
+  `consumer_inbox/repository.py` each sniffed `session.get_bind().dialect.name` and picked between
+  `pg_insert`/`sqlite_insert` the same way, each raising its own module's error on an unsupported
+  dialect. New `db/dialect_insert.py`'s `dialect_insert()` is the one lookup now; each call site keeps
+  its own exception type/message. No behavior change; 226 relevant tests pass (PostgreSQL-only tests
+  skipped, no owned scratch database in this environment).
 
 ### Workspace
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
