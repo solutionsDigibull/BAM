@@ -37,6 +37,7 @@
   call; the older versions stay as evidence. Unchanged references write nothing.
 """
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -574,7 +575,7 @@ class GenerateTests:
         wanted = fingerprint(isatvon)
         schema = await self.schema_of(inp) if self.schema_of is not None else None
         tables = seed_fit.tables_of(schema) if schema else {}
-        newest = self.store.newest(inp)
+        newest = await asyncio.to_thread(self.store.newest, inp)
         input_format = ""
         if self.formats is not None and not (newest is not None and newest.edited_by_fde):
             names = list(input_schema(isatvon).get("properties", {}))
@@ -587,15 +588,18 @@ class GenerateTests:
         replaces: uuid.UUID | None = None
         if newest is not None and newest.generated_for == wanted:
             variables = SubSkillModel.model_validate(isatvon).isatvon_definition.v_variables
-            if newest.edited_by_fde or self.store.fits(
-                inp, newest.id, tables, variables.max_iterations
-            ):
+            fits = newest.edited_by_fde
+            if not fits:
+                fits = await asyncio.to_thread(
+                    self.store.fits, inp, newest.id, tables, variables.max_iterations
+                )
+            if fits:
                 # same bounds, same tables: the cases stay, the mocks follow the API references
-                return IdResult(id=self.store.refresh_mocks(inp, isatvon))
+                return IdResult(id=await asyncio.to_thread(self.store.refresh_mocks, inp, isatvon))
             replaces = newest.id  # generated cases the sandbox would refuse: ask again (#704, #772)
         elif newest is not None and newest.edited_by_fde:
             if newest.generated_for is None:  # written before the fingerprint: keep their cases
-                return IdResult(id=self.store.refresh_mocks(inp, isatvon))
+                return IdResult(id=await asyncio.to_thread(self.store.refresh_mocks, inp, isatvon))
             raise ApplicationError(
                 "the FDE's edited tests were written for other bounds",
                 type=TEST_DATA_STALE,
@@ -620,4 +624,7 @@ class GenerateTests:
         mocks = [
             definition.model_dump(mode="json") for definition in mock_definitions(isatvon, cases)
         ]
-        return IdResult(id=self.store.record(inp, cases, data_files(isatvon), wanted, mocks))
+        dataset_id = await asyncio.to_thread(
+            self.store.record, inp, cases, data_files(isatvon), wanted, mocks
+        )
+        return IdResult(id=dataset_id)

@@ -63,6 +63,30 @@ Notable repo-level changes that are not tied to a release. Newest first.
   in the repo. Found via a `knowledge/` module survey (mandate 6: a Haiku subagent's read over 19
   files, personally re-verified before acting — traced `build_bundle`'s existing `to_thread` calls to
   confirm this really was the one gap, not a deliberate split).
+- `test/testgen.py`'s `GenerateTests.run` activity called `SqlDatasetStore.newest`/`fits`/
+  `refresh_mocks`/`record` directly inline — each opens its own DB session, and `record`/
+  `refresh_mocks` also write files through `StorageBackend` (up to 5 MiB per FILE reference) — unlike
+  the sibling activities in the same module (`promptfoo_suite.py`, `input_format.py`), which already
+  wrap their blocking work in `asyncio.to_thread`. Wrapped each call individually (the branches
+  between them each need a prior `await`, so one combined call wasn't possible the way
+  `knowledge/bundle.py`'s was), preserving the original short-circuit `edited_by_fde or fits(...)`
+  check so `fits()` is still skipped whenever the dataset was FDE-edited. No behavior change: 971
+  tests pass across `testgen`/`testruns`/E13 (`test_e13_4_testgen.py` and the rest of the module's
+  suite). Also removed `DatasetRepository.of_sub_skill`, a dead method with no caller anywhere in the
+  repo (verified: every other `.of_sub_skill(` call site in the repo is a different repository class
+  — `CodeAttemptRepository`, `SubSkillEditRepository` or `TestRunRepository` — not this one). Found
+  via a `testgen`/`test`/`testruns` module survey (mandate 6: a Haiku subagent's read over 26 files).
+  Also investigated from the same survey, a real but larger gap left for a dedicated future PR: the
+  #704 seed-SQL re-ask loop (`check_output`, called from `generate`'s `validate=`) only checks for an
+  unknown table/column (`seed_check.problems`) — it never calls `seed_fit.statement_errors`, which
+  already implements the NOT-NULL-violation and missing-required-column checks the module's own
+  top-of-file docstring describes as part of #704. A first-time-generated case that writes NULL into
+  a NOT NULL column (or omits one) is not caught until the sandbox refuses the whole dataset
+  (`DATASET_INVALID`) or, on a later correction, `SqlDatasetStore.fits()` triggers a full
+  regenerate-and-store cycle — not an immediate in-loop re-ask with the column and its rule, the way
+  the docstring describes. Wiring `seed_fit.statement_errors` into `check_output` is a bigger, riskier
+  change (new re-ask message formatting, new tests mirroring the existing seed-table/column re-ask
+  tests) than this round's other fixes, so it was left for its own PR rather than folded in here.
 
 ### Engineering metadata
 - Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
