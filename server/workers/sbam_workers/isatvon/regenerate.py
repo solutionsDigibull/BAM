@@ -281,6 +281,10 @@ def _store(
             ids[k] = ids[k] or _unique(raw["skill_metadata"]["skill_id"], used)
         out: list[uuid.UUID] = []
         lowest = repo.lowest_order(src.macro_id)
+        # The last existing row's order, to append new ones after it; 0 when there is none (a
+        # macro whose extraction previously failed with no Sub-Skills at all), matching
+        # `lowest_order`'s own "0 when there is none".
+        last_order = rows[-1].order if rows else 0
         for k, raw in enumerate(finished):
             raw["skill_metadata"]["skill_id"] = ids[k]
             raw["isatvon_definition"]["n_notification"]["next"] = (
@@ -291,9 +295,7 @@ def _store(
                 out.append(rows[k].id)
             else:
                 out.append(
-                    _create(
-                        session, ctx, inp, src, raw, refs[k], rows[-1].order + k - len(rows) + 1
-                    ).id
+                    _create(session, ctx, inp, src, raw, refs[k], last_order + k - len(rows) + 1).id
                 )
         for gone in rows[len(finished) :]:
             lowest = min(0, lowest) - 1
