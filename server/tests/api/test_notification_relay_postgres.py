@@ -1,0 +1,246 @@
+# ruff: noqa: F811, F401, E501, S608
+"""C4a PRIVATE relay on the routing-ON world (real restricted PRIVATE/JOB logins): an intent appended by a job is fanned
+out to the project's CURRENT members exactly once; the relay writes nothing but notifications and the intent's delivery
+state; PRIVATE can mark delivery but never rewrite an intent; a JOB can neither write notifications nor list members.
+"""
+
+import uuid
+from typing import Any
+
+import pytest
+from sbam_api.core.private_relay import run_private_relay
+from sbam_api.db.routing import RoutedSessions, RoutingMode
+from sbam_api.notifications.relay import dispatch
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+from sbam_contracts.exports import export_workflow_id
+from sqlalchemy import event, text
+from test_account_approval_joined_postgres import _rows
+from test_db_routing_on_postgres import TENANT_A, TENANT_B, World, world
+
+
+def _sessions(world: World) -> RoutedSessions:
+    return RoutedSessions(world.manager, mode=RoutingMode.ON)
+
+
+def _project(world: World, tenant: uuid.UUID = TENANT_A) -> uuid.UUID:
+    pid = uuid.uuid4()
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.projects(id,tenant_id,name,status,state,row_version) VALUES(%s,%s,%s,'ACTIVE','IDLE',1)",
+            (pid, tenant, "N " + uuid.uuid4().hex[:8]),
+        )
+    return pid
+
+
+def _member(
+    world: World, project: uuid.UUID, tenant: uuid.UUID = TENANT_A, status: str = "ACTIVE"
+) -> uuid.UUID:
+    user = uuid.uuid4()
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version) VALUES(%s,%s,%s,'{sbam-fde}',%s,1)",
+            (user, tenant, str(user), status),
+        )
+        root.execute(
+            "INSERT INTO sbam.project_members(id,tenant_id,project_id,user_id,role,row_version) VALUES(gen_random_uuid(),%s,%s,%s,'FDE',1)",
+            (tenant, project, user),
+        )
+    return user
+
+
+def _intent(
+    world: World,
+    project: Any,
+    *,
+    tenant: uuid.UUID = TENANT_A,
+    kind: str = "notification_intent.export_ready",
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """(intent id, the run it refers to). No workflow row exists in this world, so the intent carries a null workflow id;
+    delivery is keyed by the run."""
+    run, audit, intent = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    shown = "null" if project is None else f'"{project}"'
+    payload = f'{{"project_id": {shown}, "workflow_id": null, "kind": "export_ready", "ref_ids": ["{run}"]}}'
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,correlation_id) VALUES(%s,%s,'job','EXPORTED','workflow',%s,'relay-test')",
+            (audit, tenant, str(run)),
+        )
+        root.execute(
+            "INSERT INTO sbam.notification_outbox(id,tenant_id,audit_id,type,payload,attempts) VALUES(%s,%s,%s,%s,%s::json,0)",
+            (intent, tenant, audit, kind, payload),
+        )
+    return intent, run
+
+
+def _relay(world: World, tenant: uuid.UUID = TENANT_A) -> Any:
+    return run_private_relay(_sessions(world), tenant, lambda s: dispatch(s, tenant))
+
+
+def _recipients(world: World, run: uuid.UUID) -> set[uuid.UUID]:
+    rows = _rows(
+        world,
+        "SELECT user_id FROM sbam.notifications WHERE temporal_workflow_id=%s",
+        export_workflow_id(run),
+    )
+    return {r[0] for r in rows}
+
+
+def _dispatched(world: World, intent: uuid.UUID) -> Any:
+    return _rows(
+        world,
+        "SELECT dispatched_at IS NOT NULL, attempts, last_error FROM sbam.notification_outbox WHERE id=%s",
+        intent,
+    )[0]
+
+
+def test_rel01_an_intent_reaches_every_current_active_member_once(world: World) -> None:
+    project = _project(world)
+    m1, m2 = _member(world, project), _member(world, project)
+    _member(world, project, status="DEACTIVATED")
+    intent, workflow = _intent(world, project)
+    first = _relay(world)
+    assert first.intents >= 1 and _recipients(world, workflow) == {m1, m2}
+    assert _dispatched(world, intent) == (True, 1, None)
+    again = _relay(world)
+    assert again.notifications == 0 and _recipients(world, workflow) == {
+        m1,
+        m2,
+    }  # nothing delivered twice
+
+
+def test_rel02_recipients_are_decided_at_delivery_time(world: World) -> None:
+    project = _project(world)
+    left, stays = _member(world, project), _member(world, project)
+    _intent_id, workflow = _intent(world, project)
+    with (
+        world.root() as root
+    ):  # one member leaves and another joins between the intent and the dispatch
+        root.execute("DELETE FROM sbam.project_members WHERE user_id=%s", (left,))
+    joined = _member(world, project)
+    _relay(world)
+    assert _recipients(world, workflow) == {stays, joined}
+
+
+def test_rel03_a_crash_mid_dispatch_replays_to_exactly_one_notification_per_recipient(
+    world: World,
+) -> None:
+    project = _project(world)
+    members = {_member(world, project), _member(world, project)}
+    intent, workflow = _intent(world, project)
+
+    def crash(session: Any) -> None:
+        dispatch(session, TENANT_A)
+        raise RuntimeError("the relay died after the writes, before the commit")
+
+    with pytest.raises(RuntimeError):
+        run_private_relay(_sessions(world), TENANT_A, crash)
+    assert _recipients(world, workflow) == set() and _dispatched(world, intent)[0] is False
+    _relay(world)
+    assert _recipients(world, workflow) == members and _dispatched(world, intent) == (True, 1, None)
+    assert len(
+        _rows(
+            world,
+            "SELECT 1 FROM sbam.notifications WHERE temporal_workflow_id=%s",
+            export_workflow_id(workflow),
+        )
+    ) == len(members)
+
+
+def test_rel04_unknown_types_are_left_alone_and_a_null_project_is_refused(world: World) -> None:
+    project = _project(world)
+    _member(world, project)
+    unknown, w_unknown = _intent(world, project, kind="notification_intent.something_else")
+    null_project, w_null = _intent(world, None)
+    _relay(world)
+    assert (
+        _dispatched(world, unknown) == (False, 0, None) and _recipients(world, w_unknown) == set()
+    )  # untouched
+    closed = _dispatched(world, null_project)
+    assert (
+        closed[0] is True
+        and closed[2].startswith("refused")
+        and _recipients(world, w_null) == set()
+    )
+
+
+def test_rel05_the_relay_writes_only_notifications_and_delivery_state_and_cannot_rewrite_an_intent(
+    world: World,
+) -> None:
+    project = _project(world)
+    _member(world, project)
+    intent, _run = _intent(world, project)
+    seen: list[str] = []
+
+    def spy(session: Any) -> Any:
+        engine = session.get_bind()
+
+        def record(
+            conn: Any, cursor: Any, statement: str, params: Any, context: Any, many: Any
+        ) -> None:
+            seen.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            return dispatch(session, TENANT_A)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+    run_private_relay(_sessions(world), TENANT_A, spy)
+    writes = [
+        s.split()[2 if s.upper().startswith("INSERT") else 1]
+        for s in seen
+        if s.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE"))
+    ]
+    assert writes and {w.replace("sbam.", "").strip('"') for w in writes} <= {
+        "notifications",
+        "notification_outbox",
+    }, writes
+
+    def rewrite(session: Any) -> None:
+        session.execute(
+            text("UPDATE sbam.notification_outbox SET payload='{}'::json WHERE id=:i"),
+            {"i": intent},
+        )
+
+    from sqlalchemy.exc import ProgrammingError
+
+    for column in ("payload='{}'::json", "type='x'", "audit_id=audit_id", "tenant_id=tenant_id"):
+        with pytest.raises(ProgrammingError):
+            run_private_relay(
+                _sessions(world),
+                TENANT_A,
+                lambda s, c=column: s.execute(
+                    text(f"UPDATE sbam.notification_outbox SET {c} WHERE id=:i"), {"i": intent}
+                ),
+            )
+
+
+def test_rel06_a_job_cannot_write_notifications_or_list_members_and_tenants_stay_apart(
+    world: World,
+) -> None:
+    project = _project(world)
+    _member(world, project)
+    other_project = _project(world, TENANT_B)
+    _member(world, other_project, TENANT_B)
+    foreign, w_foreign = _intent(world, other_project, tenant=TENANT_B)
+    _relay(world)  # tenant A's relay
+    assert (
+        _dispatched(world, foreign) == (False, 0, None) and _recipients(world, w_foreign) == set()
+    )
+    from sqlalchemy.exc import ProgrammingError
+
+    job = _sessions(world).for_tenant(TENANT_A, PrincipalPurpose.JOB)
+    try:
+        with pytest.raises(ProgrammingError):
+            job.execute(text("SELECT user_id FROM sbam.project_members"))
+        job.rollback()
+        with pytest.raises(ProgrammingError):
+            job.execute(
+                text(
+                    "INSERT INTO sbam.notifications(id,tenant_id,user_id,type,title,body) VALUES(gen_random_uuid(),:t,gen_random_uuid(),'EXPORT_READY','x','y')"
+                ),
+                {"t": TENANT_A},
+            )
+    finally:
+        job.rollback()
+        job.close()
