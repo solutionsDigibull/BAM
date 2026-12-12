@@ -240,6 +240,25 @@ def _deny(status: int, code: ErrorCode, detail: str) -> Decision:
     return Decision(code=code, status=status, detail=detail)
 
 
+def precheck(
+    secret: str,
+    meta: dict[str, str],
+    size: int | None,
+    size_deferred: bool,
+    now: datetime | None = None,
+) -> Decision | tokens.UploadClaims:
+    """The checks that need no database: size declared, token genuine and unexpired. The webhook
+    derives its database tenant from the claims returned here (never from the caller)."""
+    now = now or utcnow()
+    if size_deferred or size is None:
+        return _deny(400, ErrorCode.VALIDATION_ERROR, "Declare the file size when you upload.")
+    try:
+        return tokens.verify(secret, meta.get("token", ""), now.timestamp())
+    except tokens.TokenError as exc:
+        log.info("upload refused: token %s", exc)
+        return _deny(403, ErrorCode.FORBIDDEN, "This upload token is not valid.")
+
+
 def pre_create(
     session: Session,
     secret: str,
@@ -249,13 +268,12 @@ def pre_create(
     now: datetime | None = None,
 ) -> Decision:
     now = now or utcnow()
-    if size_deferred or size is None:
+    checked = precheck(secret, meta, size, size_deferred, now)
+    if isinstance(checked, Decision):
+        return checked
+    claims = checked
+    if size is None:  # precheck refused this already; narrows the type
         return _deny(400, ErrorCode.VALIDATION_ERROR, "Declare the file size when you upload.")
-    try:
-        claims = tokens.verify(secret, meta.get("token", ""), now.timestamp())
-    except tokens.TokenError as exc:
-        log.info("upload refused: token %s", exc)
-        return _deny(403, ErrorCode.FORBIDDEN, "This upload token is not valid.")
     ctx = TenantContext(claims.tenant_id, claims.project_id)
 
     def refuse(status: int, code: ErrorCode, detail: str) -> Decision:
@@ -300,7 +318,8 @@ def pre_create(
         metadata={
             "filename": name,
             "project_id": str(claims.project_id),
-            "proof": tokens.proof(secret, slot.id, claims.project_id),
+            "tenant_id": str(claims.tenant_id),
+            "proof": tokens.proof(secret, slot.id, claims.project_id, claims.tenant_id),
         },
     )
 
@@ -312,6 +331,22 @@ class Registered:
     project_id: uuid.UUID
     user_id: uuid.UUID
     duplicate: bool
+
+
+def finish_tenant(secret: str, upload_id: str, meta: dict[str, str]) -> uuid.UUID | None:
+    """The tenant a finished upload belongs to, from the unforgeable capability alone (no database):
+    the token of an older upload, or the proof that binds (slot, project, tenant). None = not a
+    genuine capability (or an upload that predates the tenant-bound proof)."""
+    try:
+        slot_id = uuid.UUID(upload_id)
+        if "token" in meta:
+            return tokens.verify(secret, meta["token"], check_expiry=False).tenant_id
+        project_id, tenant_id = uuid.UUID(meta["project_id"]), uuid.UUID(meta["tenant_id"])
+    except (tokens.TokenError, ValueError, KeyError):
+        return None
+    if not tokens.proof_valid(secret, slot_id, project_id, meta.get("proof", ""), tenant_id):
+        return None
+    return tenant_id
 
 
 def _finish_claims(
@@ -327,10 +362,17 @@ def _finish_claims(
         project_id = uuid.UUID(meta.get("project_id", ""))
     except (tokens.TokenError, ValueError):
         return None
-    if not tokens.proof_valid(secret, slot_id, project_id, meta.get("proof", "")):
-        return None
-    slot = reservation_by_id(session, slot_id)  # system lookup: the hook has no tenant yet
+    tenant_id = finish_tenant(secret, upload_id, meta)
+    if tenant_id is None:
+        # only the tenant-less proof of an upload created before the tenant binding may fall back
+        if "tenant_id" in meta or not tokens.proof_valid(
+            secret, slot_id, project_id, meta.get("proof", "")
+        ):
+            return None
+    slot = reservation_by_id(session, slot_id)  # under a routed session: RLS on the derived tenant
     if slot is None or slot.project_id != project_id:
+        return None
+    if tenant_id is not None and slot.tenant_id != tenant_id:  # the proof's tenant is the fence
         return None
     return tokens.UploadClaims(slot.tenant_id, slot.project_id, slot.user_id, slot.batch_id, 0)
 

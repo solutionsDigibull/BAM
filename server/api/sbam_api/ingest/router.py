@@ -28,6 +28,7 @@ same run and starts nothing.
 import asyncio
 import hmac
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -49,6 +50,7 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.db.session import app_sessions
 from sbam_api.ingest import access, relevance, retention, service, tusd
 from sbam_api.ingest.ingestion import start_ingestion_run, start_waiting
@@ -61,6 +63,7 @@ from sbam_api.storage.signing import link_holder
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.deps import temporal_client
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
 
 router = APIRouter(tags=["ingest"])
 
@@ -285,7 +288,12 @@ async def restore_document(
         from sbam_api.ingest import joined  # lazy: import cycle
 
         restored = await asyncio.to_thread(
-            joined.restore_document_via_runtime, runtime, user, project_id, document_id, idempotency_key
+            joined.restore_document_via_runtime,
+            runtime,
+            user,
+            project_id,
+            document_id,
+            idempotency_key,
         )
     # The file is scanned and parsed again. Handing it to Temporal is best effort, like an upload:
     # if Temporal is down the version waits and the restore stands.
@@ -464,10 +472,34 @@ async def tusd_hook(
     return tusd.accept()
 
 
+@contextmanager
+def _webhook_session(sessions: sessionmaker[Session], tenant_id: UUID | None) -> Iterator[Session]:
+    """The webhook's database session. Routed: the DERIVED tenant's own restricted JOB principal
+    (RLS confines every statement to it; there is no tenant from the caller, none means refuse).
+    Not routed: the request session as before."""
+    if not isinstance(sessions, RoutedSessions):
+        with request_scoped(sessions) as session:
+            yield session
+        return
+    if tenant_id is None:
+        raise PrincipalUnavailableError("the upload webhook needs a tenant derived from its proof")
+    session = sessions.for_tenant(tenant_id, PrincipalPurpose.JOB)
+    session.info["tenant_id"] = tenant_id
+    try:
+        yield session
+    finally:
+        session.close()
+
+
 def _pre_create(
     sessions: sessionmaker[Session], secret: str, upload: tusd.HookUpload, correlation: str
 ) -> dict[str, object]:
-    with request_scoped(sessions) as session:
+    checked = service.precheck(secret, upload.meta_data, upload.size, upload.size_is_deferred)
+    if isinstance(checked, service.Decision):  # refused before any database access
+        return tusd.reject(
+            checked.status, checked.code or ErrorCode.FORBIDDEN, checked.detail, correlation
+        )
+    with _webhook_session(sessions, checked.tenant_id) as session:
         decision = service.pre_create(
             session, secret, upload.meta_data, upload.size, upload.size_is_deferred
         )
@@ -480,7 +512,10 @@ def _register(
     sessions: sessionmaker[Session], request: Request, secret: str, upload: tusd.HookUpload
 ) -> service.Registered | None:
     settings: Settings = request.app.state.settings
-    with request_scoped(sessions) as session:
+    tenant_id = service.finish_tenant(secret, upload.id, upload.meta_data)
+    if tenant_id is None and isinstance(sessions, RoutedSessions):
+        return None  # not a genuine tenant-bound capability: nothing is read or written
+    with _webhook_session(sessions, tenant_id) as session:
         return service.post_finish(
             session,
             backend(request),

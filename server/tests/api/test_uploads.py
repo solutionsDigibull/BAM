@@ -684,7 +684,7 @@ def _created(h: Harness, name: str = "a.pdf", data: bytes = PDF) -> tuple[str, d
 
 def test_a33_t01_pre_create_replaces_the_stored_metadata_and_drops_the_token(h: Harness) -> None:
     upload_id, meta, token = _created(h)
-    assert set(meta) == {"filename", "project_id", "proof"}
+    assert set(meta) == {"filename", "project_id", "tenant_id", "proof"}
     assert meta["filename"] == "a.pdf" and meta["project_id"] == h.project
     assert token not in json.dumps(meta) and "token" not in meta  # what a HEAD would reveal
     assert uuid.UUID(upload_id)

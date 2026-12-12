@@ -359,3 +359,261 @@ def test_ing09_parallel_delete_of_one_document_deletes_once(world: World) -> Non
         )
         == 1
     )
+
+
+# --- tusd webhooks: restricted identity (signed capability + committed reservation, RLS on the derived tenant)
+
+HOOK_URL = "http://testserver:8001/api/v1/internal/tusd/hooks"
+HOOK_SECRET = "h" * 40
+UPLOAD_KEY = "u" * 40
+PDF = b"%PDF-1.4 webhook"
+
+
+def _hooks_world(w: World) -> None:
+    s = w.gated_app.state.settings
+    s.upload_token_key = SecretStr(UPLOAD_KEY)
+    s.tusd_hook_secret = SecretStr(HOOK_SECRET)
+
+
+def _hook(w: World, kind: str, upload: dict[str, object], secret: str | None = HOOK_SECRET):
+    headers = {"x-tusd-hook-secret": secret} if secret is not None else {}
+    return w.gated.post(HOOK_URL, json={"Type": kind, "Event": {"Upload": upload}}, headers=headers)
+
+
+def _announce(w: World, pid: str, token: str, name: str = "w.pdf") -> str:
+    with joined(w):
+        res = _gated(
+            w, "POST", f"/projects/{pid}/uploads", token,
+            json={"files": [{"name": name, "size": len(PDF), "mime": "application/pdf"}]},
+            headers={"Idempotency-Key": key("op-wh")},
+        )  # fmt: skip
+    assert res.status_code == 201, res.text
+    return res.json()["token"]
+
+
+def _pre(w: World, pid: str, upload_token: str, name: str = "w.pdf", size: int = len(PDF)):
+    return _hook(
+        w, "pre-create",
+        {"Size": size, "SizeIsDeferred": False, "MetaData": {"token": upload_token, "filename": name, "project_id": pid}},
+    )  # fmt: skip
+
+
+def _stage(w: World, slot: str, data: bytes = PDF) -> None:
+    from pathlib import Path
+
+    from sbam_api.ingest.rules import STAGING
+
+    d = Path(w.gated_app.state.settings.storage_root) / STAGING
+    d.mkdir(parents=True, exist_ok=True)
+    (d / slot).write_bytes(data)
+
+
+def _versions(w: World, pid: str) -> int:
+    return scalar(w, "SELECT count(*) FROM sbam.document_versions WHERE project_id=%s", (pid,))
+
+
+def _finish(w: World, slot: str, meta: dict[str, str], size: int = len(PDF)):
+    return _hook(w, "post-finish", {"ID": slot, "Size": size, "Offset": size, "MetaData": meta})
+
+
+def test_ing10_webhooks_register_one_version_on_the_derived_tenant_login(world: World) -> None:
+    _hooks_world(world)
+    fde, pid = seed_fde_project(world, "Ing10")
+    token = fde_token(world, fde, "ing10")
+    enroll(world, token)
+    up = _announce(world, pid, token)
+    res = _pre(world, pid, up)
+    assert res.status_code == 200, res.text
+    change = res.json()["ChangeFileInfo"]
+    slot, meta = change["ID"], change["MetaData"]
+    assert set(meta) == {"filename", "project_id", "tenant_id", "proof"}
+    assert (
+        scalar(world, "SELECT status FROM sbam.upload_reservations WHERE id=%s", (slot,))
+        == "CREATED"
+    )
+    _stage(world, slot)
+    assert _finish(world, slot, meta).status_code == 200
+    assert _versions(world, pid) == 1
+    assert (
+        scalar(world, "SELECT status FROM sbam.upload_reservations WHERE id=%s", (slot,))
+        == "FINISHED"
+    )
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_UPLOADED' AND entity_id=%s",
+            (slot,),
+        )
+        == 1
+    )
+    # a retried post-finish: still exactly one version, one audit
+    assert _finish(world, slot, meta).status_code == 200
+    assert _versions(world, pid) == 1
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_UPLOADED' AND entity_id=%s",
+            (slot,),
+        )
+        == 1
+    )
+
+
+def test_ing11_forged_expired_or_foreign_capabilities_touch_nothing(world: World) -> None:
+    import uuid as _uuid
+
+    from sbam_api.ingest import tokens
+    from sbam_api.ingest.service import utcnow  # noqa: F401
+    from test_db_routing_on_postgres import TENANT_A
+    from test_auth import TENANT_B
+
+    _hooks_world(world)
+    fde, pid = seed_fde_project(world, "Ing11")
+    token = fde_token(world, fde, "ing11")
+    enroll(world, token)
+    up = _announce(world, pid, token)
+    # forged token: refused, no reservation moves
+    forged = up[:-4] + ("AAAA" if not up.endswith("AAAA") else "BBBB")
+    res = _pre(world, pid, forged)
+    assert res.status_code == 200 and res.json().get("RejectUpload") is True
+    # token of another project (T08) is refused with its audit
+    other_pid = str(_uuid.uuid4())
+    res = _pre(world, other_pid, up)
+    assert res.json().get("RejectUpload") is True
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.upload_reservations WHERE project_id=%s AND status='CREATED'",
+            (pid,),
+        )
+        == 0
+    )
+    # a genuine pre-create, then forged finishes
+    res = _pre(world, pid, up)
+    change = res.json()["ChangeFileInfo"]
+    slot, meta = change["ID"], change["MetaData"]
+    _stage(world, slot)
+    assert _finish(world, slot, {**meta, "proof": "AAAA"}).status_code == 200
+    assert (
+        _finish(world, slot, {**meta, "tenant_id": str(TENANT_B)}).status_code == 200
+    )  # proof binds tenant A
+    # a VALID proof bound to tenant B for tenant A's slot: genuine HMAC, but B's login cannot see A's rows (RLS)
+    b_meta = {
+        **meta,
+        "tenant_id": str(TENANT_B),
+        "proof": tokens.proof(UPLOAD_KEY, _uuid.UUID(slot), _uuid.UUID(pid), TENANT_B),
+    }
+    assert _finish(world, slot, b_meta).status_code == 200
+    assert _versions(world, pid) == 0
+    assert (
+        scalar(world, "SELECT status FROM sbam.upload_reservations WHERE id=%s", (slot,))
+        == "CREATED"
+    )
+    # wrong hook secret never reaches the database
+    assert (
+        _hook(
+            world,
+            "post-finish",
+            {"ID": slot, "Size": 1, "Offset": 1, "MetaData": meta},
+            secret="nope",
+        ).status_code
+        == 401
+    )
+    # the genuine finish still works afterwards (nothing above consumed the slot)
+    assert _finish(world, slot, meta).status_code == 200
+    assert _versions(world, pid) == 1
+    assert TENANT_A  # tenant under test
+
+
+def test_ing12_parallel_post_finish_registers_once(world: World) -> None:
+    """Three racing finishes of one slot, each on the derived tenant's restricted login: the slot
+    row lock serializes them, so one registers and the rest see FINISHED (no second version).
+    Drives the registration step the hook route runs (the route's TestClient cannot be shared by
+    threads: its event loop is per call)."""
+    from pathlib import Path
+    from uuid import UUID
+
+    from sbam_api.db.session import app_sessions
+    import importlib
+
+    ingest_router = importlib.import_module("sbam_api.ingest.router")
+    from sbam_api.ingest import service
+    from sbam_api.ingest.rules import STAGING
+    from sbam_api.storage.factory import make_backend
+
+    _hooks_world(world)
+    fde, pid = seed_fde_project(world, "Ing12")
+    token = fde_token(world, fde, "ing12")
+    enroll(world, token)
+    up = _announce(world, pid, token)
+    change = _pre(world, pid, up).json()["ChangeFileInfo"]
+    slot, meta = change["ID"], change["MetaData"]
+    _stage(world, slot)
+    settings = world.gated_app.state.settings
+    sessions = app_sessions(world.gated_app.state)
+    storage = make_backend(settings)
+    tenant = service.finish_tenant(UPLOAD_KEY, slot, meta)
+    assert tenant is not None
+    results: list[object] = []
+
+    def one() -> None:
+        with ingest_router._webhook_session(sessions, tenant) as session:
+            results.append(
+                service.post_finish(
+                    session, storage, UPLOAD_KEY, Path(settings.storage_root) / STAGING,
+                    slot, meta, len(PDF), len(PDF),
+                )
+            )  # fmt: skip
+
+    threads = [threading.Thread(target=one) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(90)
+    assert len(results) == 3 and all(r is not None for r in results), results
+    assert len({getattr(r, "version_id", None) for r in results}) == 1
+    assert _versions(world, pid) == 1
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_UPLOADED' AND entity_id=%s",
+            (slot,),
+        )
+        == 1
+    )
+    assert UUID(slot)
+
+
+def test_ing13_a_legacy_tenantless_proof_cannot_finish_on_a_routed_session(world: World) -> None:
+    """Fail closed: an upload that predates the tenant-bound proof finishes only on non-routed sessions."""
+    import uuid as _uuid
+
+    from sbam_api.ingest import tokens
+
+    _hooks_world(world)
+    fde, pid = seed_fde_project(world, "Ing13")
+    token = fde_token(world, fde, "ing13")
+    enroll(world, token)
+    up = _announce(world, pid, token)
+    change = _pre(world, pid, up).json()["ChangeFileInfo"]
+    slot = change["ID"]
+    _stage(world, slot)
+    legacy = {
+        "filename": "w.pdf",
+        "project_id": pid,
+        "proof": tokens.proof(
+            UPLOAD_KEY, _uuid.UUID(slot), _uuid.UUID(pid)
+        ),  # genuine v1 HMAC, no tenant
+    }
+    assert (
+        _finish(world, slot, legacy).status_code == 200
+    )  # tusd is always answered, nothing registers
+    assert _versions(world, pid) == 0
+    assert (
+        scalar(world, "SELECT status FROM sbam.upload_reservations WHERE id=%s", (slot,))
+        == "CREATED"
+    )
+    assert (
+        _finish(world, slot, change["MetaData"]).status_code == 200
+    )  # the tenant-bound proof still works
+    assert _versions(world, pid) == 1
