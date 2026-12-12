@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from sbam_api.core.auth import CurrentUser, admin, internal, verified_identity
 from sbam_api.core.conventions import ApiError, etag, not_found
 from sbam_api.core.joined_mode import runtime_for
+from sbam_api.core.settings import admin_approval_required
 from sbam_api.core.ratelimit import SlidingWindow
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
@@ -87,7 +88,7 @@ def create_invitation(
             body,
             _config(request),
             idempotency_key,
-            require_admin_approval=request.app.state.settings.require_admin_approval,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         )
         return _out(service.get(session, user, made), response)
     return _out(
@@ -96,7 +97,7 @@ def create_invitation(
             user,
             body,
             _config(request),
-            require_admin_approval=request.app.state.settings.require_admin_approval,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         ),
         response,
     )
@@ -256,7 +257,7 @@ def invite_existing_account(
             _config(request),
             idempotency_key,
             membership=True,
-            require_admin_approval=request.app.state.settings.require_admin_approval,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         )
         return _out(service.get(session, user, made), response)
     return _out(
@@ -266,7 +267,7 @@ def invite_existing_account(
             body,
             _config(request),
             membership=True,
-            require_admin_approval=request.app.state.settings.require_admin_approval,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         ),
         response,
     )

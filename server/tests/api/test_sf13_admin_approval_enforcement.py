@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from invitations_harness import InvitationWorld
 from sbam_api.core.conventions import ApiError, admin_requires_approval, guard_privileged_grant
+from sbam_api.core.settings import admin_approval_required
 from sbam_contracts.api import ErrorCode
 
 
@@ -24,7 +25,12 @@ def w(tmp_path: Path) -> Iterator[InvitationWorld]:
 
 
 def _flag(w: InvitationWorld, on: bool) -> None:
-    w.client.app.state.settings.require_admin_approval = on  # type: ignore[attr-defined]
+    # tri-state: `on`/`off` explicit; the router resolves it via admin_approval_required.
+    w.client.app.state.settings.require_admin_approval = "on" if on else "off"  # type: ignore[attr-defined]
+
+
+def _invite_user(w: InvitationWorld, roles: list[str], email: str = "nu@example.com"):  # type: ignore[no-untyped-def]
+    return w.call("POST", "/admin/users/invite", w.admin_a(), json={"email": email, "roles": roles})
 
 
 def _create(w: InvitationWorld, roles: list[str], *, path: str = "/admin/invitations"):  # type: ignore[no-untyped-def]
@@ -96,7 +102,26 @@ def test_sf13f_super_admin_is_always_rejected_by_validation(w: InvitationWorld) 
     assert _create(w, ["super-admin"]).status_code == 422
 
 
-def test_sf13g_flag_defaults_off_so_the_baseline_is_additive(w: InvitationWorld) -> None:
-    # default from make_settings: the policy is OFF unless turned on
-    assert w.client.app.state.settings.require_admin_approval is False  # type: ignore[attr-defined]
-    assert _create(w, ["sbam-admin"]).status_code == 201
+def test_sf13a2_user_invite_with_admin_is_refused_before_any_provider_call_when_on(
+    w: InvitationWorld,
+) -> None:
+    # POST /admin/users/invite is refused with 403 BEFORE any Keycloak call (the guard precedes the
+    # provider). The fde/off success paths of this route need a real IdP and are covered for the
+    # invitation vector (sf13a); here the security-relevant assertion is the pre-provider refusal.
+    _flag(w, True)
+    res = _invite_user(w, ["sbam-admin"])
+    assert res.status_code == 403 and res.json()["code"] == ErrorCode.FORBIDDEN.value
+
+
+def test_sf13g_secure_default_is_auto_off_in_dev_enforced_when_deployed(w: InvitationWorld) -> None:
+    # `auto` default: resolves OFF in dev/test (SBAM_ENV=development) so the baseline stays additive,
+    # and ON automatically in a deployed environment (secure production default, not an optional switch).
+    from types import SimpleNamespace
+
+    s = w.client.app.state.settings  # type: ignore[attr-defined]
+    assert s.require_admin_approval == "auto" and s.sbam_env in ("development", "dev", "test", "local")
+    assert admin_approval_required(s) is False  # development => off, baseline additive
+    # the resolver (pure): `auto` is enforced in a deployed environment; `on` always; `off` never.
+    assert admin_approval_required(SimpleNamespace(require_admin_approval="auto", sbam_env="production")) is True
+    assert admin_approval_required(SimpleNamespace(require_admin_approval="on", sbam_env="development")) is True
+    assert admin_approval_required(SimpleNamespace(require_admin_approval="off", sbam_env="production")) is False

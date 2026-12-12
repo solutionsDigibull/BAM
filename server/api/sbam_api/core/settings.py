@@ -107,10 +107,11 @@ class Settings(BaseSettings):
     # Joined customer command. `required`: every migrated writer route runs ONLY through it (fail
     # closed, no legacy fallback); needs fixed-LOGIN routing and the recovery lease file.
     joined_commands: Literal["off", "required"] = "off"
-    # SF-13: mandatory approval for the admin role. ON = no generic route may grant or elevate to
-    # `sbam-admin`; admins are created only through the approval flow (intent/OTP/executor). OFF
-    # (default) keeps the legacy additive behaviour for staged rollout (ADR 0050).
-    require_admin_approval: bool = False
+    # SF-13: mandatory approval for the admin role. `on` = no generic route may grant or elevate to
+    # `sbam-admin`; admins are created only through the approval flow (intent/OTP/executor). `auto`
+    # (default) = secure-by-default: ENFORCED whenever SBAM_ENV is a deployed environment, off in
+    # local/dev and tests (legacy additive behaviour). `off` = explicitly disabled (legacy tests).
+    require_admin_approval: Literal["auto", "on", "off"] = "auto"
     recovery_lease_path: Path | None = None
     invitation_accept_config: Path | None = None  # trusted JSON (0600): the invitation-accept LOGIN
     operator_config: Path | None = None  # trusted JSON (0600) for the operator-authority LOGIN (ADR 0049)
@@ -317,6 +318,13 @@ def jwks_url(settings: Settings) -> str:
 
 def keycloak_realm_url(settings: Settings) -> str:
     return str(settings.keycloak_internal_url or settings.keycloak_issuer).rstrip("/")
+
+
+def admin_approval_required(settings: Settings) -> bool:
+    """SF-13: whether the admin role is granted only through the approval flow. `on` always, `auto`
+    whenever SBAM_ENV is a deployed environment (secure-by-default in production), `off` never."""
+    mode = settings.require_admin_approval
+    return mode == "on" or (mode == "auto" and deployed_env(settings.sbam_env))
 
 
 def load_settings(**overrides: Any) -> Settings:

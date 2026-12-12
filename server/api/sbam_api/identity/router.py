@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from sbam_api.core.auth import Auth, CurrentUser, admin, authenticated
 from sbam_api.core.conventions import ApiError, etag
 from sbam_api.core.joined_mode import runtime_for
+from sbam_api.core.settings import admin_approval_required
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.identity import repository, service
@@ -116,7 +117,7 @@ def invite_user(
             user,
             body,
             idempotency_key,
-            require_admin_approval=request.app.state.settings.require_admin_approval,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         )
         return tenant_user(row, response)
     row = service.invite_user(
@@ -124,7 +125,7 @@ def invite_user(
         _auth(request).users,
         user,
         body,
-        require_admin_approval=request.app.state.settings.require_admin_approval,
+        require_admin_approval=admin_approval_required(request.app.state.settings),
     )
     return tenant_user(row, response)
 
@@ -167,7 +168,7 @@ def patch_user(
             invalidate=auth.state_cache.invalidate,
             revoke_sessions=retire,
             memberships=auth.workspaces.memberships,
-            require_admin_approval=request.app.state.settings.require_admin_approval,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         )
         return tenant_user(row, response)
     row = service.update_user(
@@ -188,7 +189,7 @@ def patch_user(
             else None
         ),
         memberships=auth.workspaces.memberships,
-        require_admin_approval=request.app.state.settings.require_admin_approval,
+        require_admin_approval=admin_approval_required(request.app.state.settings),
     )
     return tenant_user(row, response)
 
