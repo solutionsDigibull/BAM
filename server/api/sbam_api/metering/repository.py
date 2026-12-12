@@ -7,11 +7,10 @@ from typing import Any, Literal
 
 from sbam_contracts.canonical import sha256_of
 from sqlalchemy import and_, or_, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from sbam_api.core.ids import uuid7
+from sbam_api.db.dialect_insert import dialect_insert
 from sbam_api.metering.identity import Attribution, Observation, PhysicalEventKey
 from sbam_api.metering.models import (
     MeteringOutbox,
@@ -68,15 +67,13 @@ class ObservationRepository:
     def _insert(
         self, model: type[UsageObservation] | type[UsageConflict], values: dict[str, Any]
     ) -> uuid.UUID | None:
-        dialect = self.session.get_bind().dialect.name
-        factory = (
-            pg_insert if dialect == "postgresql" else sqlite_insert if dialect == "sqlite" else None
-        )
+        factory = dialect_insert(self.session)
         if factory is None:
             raise MeteringSourceError("unsupported ingestion database")
-        return self.session.scalar(
+        inserted_id: uuid.UUID | None = self.session.scalar(
             factory(model).values(**values).on_conflict_do_nothing().returning(model.id)
         )
+        return inserted_id
 
     def _find(self, key: PhysicalEventKey) -> UsageObservation | None:
         rows = self.session.scalars(
