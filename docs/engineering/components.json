@@ -3,6 +3,18 @@
   "schema_version": 1,
   "components": [
     {
+      "path": "server/workers/sbam_workers/build/audit_failure.py",
+      "purpose": "record_build_failure: the idempotent build-stage-failed audit writer image_stage/server_stage/ui_stage share.",
+      "owner": "d3",
+      "decisions": [
+        {
+          "date": "2026-12-12",
+          "text": "Extracted after finding image_stage/server_stage/ui_stage's failed() methods were byte-for-byte identical except for entity/action constants; ui_stage's separate compile_failed() stayed inline (different key shape, extra log field).",
+          "session": "BAM reconciliation, 2026-12-12"
+        }
+      ]
+    },
+    {
       "path": "server/workers/sbam_workers/ingest/stage_support.py",
       "purpose": "The _gone/_load/_transition/_dispatch helpers shared by the DocumentVersion ingest stages: not-found handling, a loaded row, a state transition, dispatching notifications after commit.",
       "owner": "d2",

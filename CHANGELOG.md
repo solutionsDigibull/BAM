@@ -74,6 +74,17 @@ Notable repo-level changes that are not tied to a release. Newest first.
   repeating it. No behavior change (verified `ScheduleCalendarSpec`'s own default for an omitted
   `minute` is `[ScheduleRange(0)]`, matching what the two hour-only sweeps relied on implicitly); 49
   relevant tests pass, full `tests/unit tests/contract tests/temporal` suite unaffected.
+- Deduplicated the "record a build stage's failure" audit writer repeated, byte-for-byte except for
+  the entity/action constants, across `build/image_stage.py`, `build/server_stage.py` and
+  `build/ui_stage.py`'s `failed()` methods: hash `(error.code, str(error))` into a digest, key an
+  idempotent `<entity>_failed` audit row on it (so a Temporal retry after an already-recorded
+  failure never writes a second row), store `{"code", "message"[:300]}`. New
+  `build/audit_failure.py`'s `record_build_failure()`; each stage's `failed()` is now a one-line
+  delegation. `ui_stage.py`'s separate `compile_failed()` was left alone — it adds a `log` field and
+  uses a different key shape, so it is not the same method with extra steps. No behavior change; 79
+  relevant tests pass (`test_wg20_ui_stage.py`, `test_wg29_image_build.py`,
+  `test_wg28_attach_and_server.py`, `test_wg39_replay_scope.py`, `test_llm_mock_codegen.py`,
+  `test_project_pipeline.py`).
 - Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
   `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
   non-files, read the rest into a `path -> bytes` map). `repo_attach.py` now exposes it as `read_tar`
