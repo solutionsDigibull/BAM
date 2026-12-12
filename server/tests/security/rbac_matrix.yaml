@@ -205,6 +205,10 @@ routes:
       fde_a_unassigned: "403 WRONG_PORTAL"
       fde_b: "403 WRONG_PORTAL"
 
+  # STEP-UP EXEMPTION (approved 262a6c ruling): this route resolves fresh acr-2 assurance BEFORE the object.
+  # An acr-less cross-tenant probe therefore gets the uniform 401 (expect below), and can never reach the
+  # cross-tenant 404. The concealment 404 is proven by test_e15_3_t01 (b) with assured tokens, and the 401 by (a).
+  # Listed in test_e15_3_t01_idor_matrix.STEP_UP_EXEMPT.
   confirm_approval_api_v1_admin_account_approvals__approval_id__confirm_post:
     request:
       method: POST

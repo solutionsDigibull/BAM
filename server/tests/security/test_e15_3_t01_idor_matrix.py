@@ -65,10 +65,6 @@ UNSCOPED: dict[tuple[str, str], str] = {
     # route demands fresh acr-2 assurance BEFORE the lookup (RFC 9470 step-up 401), so the
     # cross-tenant 404 is proven with acr-2 tokens in tests/api/test_account_approval_routes.py
     # (route09), not with the matrix's acr-less cross-tenant token.
-    (
-        "POST",
-        f"{API}/admin/account-approvals/{{approval_id}}/confirm",
-    ): "actor/session-bound intent; step-up precedes the concealed 404",
     # Published JSON Schemas: static platform data, the same for every tenant.
     ("GET", f"{API}/schemas/isatvon/{{version}}"): "static platform schema",
     ("GET", f"{API}/schemas/manifest/{{name}}"): "static platform schema",
@@ -151,6 +147,12 @@ SCOPED = sorted(
 FDE_ROUTES = [(op, m, p) for op, m, p, s in SCOPED if s == "fde" and op in MATRIX]
 
 
+# Documented step-up exemption (approved 262a6c ruling). The confirm route resolves fresh acr-2 assurance BEFORE
+# the object, so an acr-less cross-tenant probe can only see the uniform 401; the concealment 404 is proven by the
+# explicit (b) cases (test_t01_confirm_assured_*). Keep this list to step-up-anchored routes only.
+STEP_UP_EXEMPT = {"confirm_approval_api_v1_admin_account_approvals__approval_id__confirm_post"}
+
+
 def matrix_problems(operation_id: str, kind: str) -> list[str]:
     """Why the matrix entry of a tenant-scoped route is not an IDOR probe ([] if it is)."""
     entry = MATRIX.get(operation_id)
@@ -158,8 +160,11 @@ def matrix_problems(operation_id: str, kind: str) -> list[str]:
         return [f"{operation_id}: tenant-scoped route has no entry in rbac_matrix.yaml"]
     problems = []
     role = CROSS_TENANT_ROLE[kind]
-    if entry.raw_expect.get(role) != "404 NOT_FOUND":
-        problems.append(f"{operation_id}: {role} expects {entry.raw_expect.get(role)!r}, not 404")
+    expected = entry.raw_expect.get(role)
+    if operation_id in STEP_UP_EXEMPT and expected == "401 UNAUTHENTICATED":
+        pass  # documented step-up exemption: the uniform 401 gate precedes the object (see STEP_UP_EXEMPT)
+    elif expected != "404 NOT_FOUND":
+        problems.append(f"{operation_id}: {role} expects {expected!r}, not 404")
     values = [str(v) for v in entry.request.params.values()]
     foreign = [v for v in values if v in NOT_TENANT_A]
     if foreign:
@@ -283,3 +288,96 @@ def test_e15_3_t01_cross_tenant_fde_denial_writes_an_audit_entry(
     assert res.status_code == 404, f"{method} {path}: {res.status_code} {res.text[:300]}"
     assert world.side_effects() == before_effects, "a denied request changed state"
     assert denied_rows(world) == before + 1, "no access_denied audit entry for tenant A's id"
+
+
+# --- confirm route: the two layers, explicit (reverted from UNSCOPED; reference: live probe 262a6c) -----
+# (a) insufficient assurance -> ONE uniform 401, object-independent; (b) assured but unauthorized -> ONE
+# concealed 404; plus a same-tenant control (a real object, wrong code) that is NOT 404.
+import time  # noqa: E402
+import uuid  # noqa: E402
+from test_account_approval_routes import fake_joined, fresh, post, w  # noqa: E402,F401  (fixtures + helpers)
+from test_auth import TENANT_B  # noqa: E402
+from test_projects import ADMIN, ADMIN_B  # noqa: E402
+
+CONFIRM_ROUTE = "/admin/account-approvals/{}/confirm"
+
+
+def _other_admin(world, *, acr):
+    return world.realm.token(
+        ADMIN_B, tenant_id=[str(TENANT_B)], acr=acr, auth_time=int(time.time()),
+        email="b@example.test", email_verified=True, sid="sid-b", **ADMIN,
+    )
+
+
+def _real_intent(world):
+    issued = post(world, fresh(world))
+    assert issued.status_code == 201, issued.text
+    return issued.json()["approval_id"]
+
+
+def _run_real(monkeypatch, world):
+    """The real service behind the route (as route09 does)."""
+    from sbam_api.identity import approval_router
+
+    def run(runtime, user, fn, **_):
+        with world.sessions() as session:
+            value = fn(session)
+            session.commit()
+            return value
+
+    monkeypatch.setattr(approval_router, "run_joined", run)
+    monkeypatch.setattr(approval_router, "code_sender", lambda *a, **k: lambda *x: None)
+
+
+def _body(res):
+    return {k: v for k, v in res.json().items() if k != "correlation_id"}
+
+
+@pytest.mark.parametrize("target", ["same_tenant_existing", "nonexistent", "cross_tenant_existing"])
+def test_t01_confirm_insufficient_assurance_is_one_uniform_401(w, fake_joined, target):
+    approval = str(uuid.uuid4()) if target == "nonexistent" else _real_intent(w)
+    caller = _other_admin(w, acr="1") if target == "cross_tenant_existing" else fresh(w, acr="1")
+    res = post(w, caller, {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+    assert res.status_code == 401, res.text
+    assert "insufficient_user_authentication" in res.headers["www-authenticate"]
+    assert not any(c["command"] == "account_approval_confirm" for c in fake_joined)  # no confirm command opened
+
+
+def test_t01_confirm_insufficient_assurance_body_does_not_depend_on_the_object(w, fake_joined):
+    cases = [
+        (_real_intent(w), fresh(w, acr="1")),
+        (str(uuid.uuid4()), fresh(w, acr="1")),
+        (_real_intent(w), _other_admin(w, acr="1")),
+    ]
+    bodies = []
+    for approval, caller in cases:
+        res = post(w, caller, {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+        assert res.status_code == 401, res.text
+        bodies.append(_body(res))
+    assert bodies[0] == bodies[1] == bodies[2], bodies
+
+
+@pytest.mark.parametrize("target", ["cross_tenant_existing", "nonexistent"])
+def test_t01_confirm_assured_unauthorized_is_one_uniform_concealed_404(w, monkeypatch, target):
+    _run_real(monkeypatch, w)
+    approval = str(uuid.uuid4()) if target == "nonexistent" else _real_intent(w)
+    res = post(w, _other_admin(w, acr="2"), {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+    assert res.status_code == 404, res.text
+    assert res.json()["code"] == "NOT_FOUND"
+
+
+def test_t01_confirm_assured_unauthorized_body_does_not_depend_on_the_object(w, monkeypatch):
+    _run_real(monkeypatch, w)
+    bodies = []
+    for approval in (_real_intent(w), str(uuid.uuid4())):
+        res = post(w, _other_admin(w, acr="2"), {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+        assert res.status_code == 404, res.text
+        bodies.append(_body(res))
+    assert bodies[0] == bodies[1], bodies
+
+
+def test_t01_confirm_same_tenant_wrong_code_is_a_real_object_not_404(w, monkeypatch):
+    _run_real(monkeypatch, w)
+    approval = _real_intent(w)
+    res = post(w, fresh(w), {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+    assert res.status_code != 404 and res.status_code < 500, res.text
