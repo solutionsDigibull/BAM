@@ -424,6 +424,7 @@ def test_a30_t11_any_other_database_error_is_still_a_generic_500(app_factory: Ap
 
 DEPLOYED = {
     "sbam_env": "staging",
+    "db_routing": "on",  # a deployed environment requires per-tenant routing (A3)
     "llm_provider": "bifrost",
     "upload_token_key": "u" * 32,
     "tusd_hook_secret": "t" * 32,
