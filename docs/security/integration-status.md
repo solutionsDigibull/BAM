@@ -5,19 +5,28 @@ gate 866 passed). Method for every consolidation: scratch branch off the baselin
 migrations to one head → targeted tests + full PG security gate → fast-forward. Local only; no remote push.
 
 ## Consolidated
+- **origin/dev** (23 commits incl. security #1503 R-F1-003/004 and CVE #1504 orjson→meteorjson) → `d242ca62`.
+  3 auth conflicts resolved: `production_boundary.py` = baseline superset + appended lease-body drift check
+  (`lease_body_matches`), so BOTH routine-registry drift AND lease-body drift + opaque fail-closed `_refuse`
+  are preserved; `activate_routing.py`/`test_legacy_runtime_revoke_pg.py` = baseline superset. Migration
+  `0107_code_attempt_manifest_fk` renumbered → `0113` (down_revision 0112). Single head 0113. **Gate 877 passed.**
+  Effect: origin/dev now 0-unique (subsumed); chore stack collapsed.
 - **b1-account** (account lifecycle, Phase C, tenant-scope grants 0110, C4 relay + SF-12, approval executor,
   C4b lineage 0111/0112) → `e2815ce3`. 10 conflicts resolved to the reviewed superset; gate 866.
 - **SF-13 enforcement + secure-default + fail-closed** → `0f6aa01c`/`9ed28989`.
 - **b2-sow-work** (`be78a119`, PG acceptance for set_source on the joined command) → `142fa220`. 1 unique
   commit, verified green against the baseline (5 passed), FF.
 
-## Reconciliation of remaining branches (vs baseline, read-only)
-| Branch | unique(+) | migration | note |
-|---|---|---|---|
-| ga-publish-wip | 0 | none | **Fully subsumed** (all 12 commits patch-equivalent). Nothing to merge; close. |
-| chore/* (8 branches) | 15-21 each | `0107_code_attempt_manifest_fk` | All built on `origin/dev`; their shared stack IS origin/dev's unmerged commits. Consolidate via origin/dev (below), then each branch's individual top. |
-| **origin/dev** | **23** | `0107_code_attempt_manifest_fk` (collision) | **HIGH PRIORITY: carries security fix #1503 (R-F1-003/004 legacy runtime role boundary, lease routine drift, column-level INSERT gap), CVE fix #1504 (orjson→meteorjson), worker fixes #1505/#1506, the code_attempts FK #1500 — all MISSING from the baseline.** |
-| feat/f1-central-authority | 70 | `0106_job_run_authority` (collision) | Massive, diverged; central-authority line. Needs per-commit triage; much may be workspace/infra/docs. Last, careful. |
+## Reconciliation of remaining branches (vs baseline @ d242ca62, read-only)
+| Branch | unique(+) | note |
+|---|---|---|
+| ga-publish-wip, feat/component-metadata, chore/shared-httpx-clients, chore/dedupe-relay-sweep-schedule | 0 | **Fully subsumed** after origin/dev. Safe to retire (all work preserved). |
+| chore/certify-storage-backend-cache | 1 | individual top only; small scratch→gate→FF |
+| fix/macros-error-reason-race | 1 | individual top only |
+| chore/dedupe-run-mirror-notify | 2 | individual top only |
+| chore/sandbox-egress-http-reuse | 2 | individual top only |
+| chore/dedupe-ingest-stage-helpers | 3 | individual top only |
+| feat/f1-central-authority | 70 | `0106` collision; massive. Needs per-commit triage (much may be workspace/infra/docs). Split into small batches; last. |
 
 ## origin/dev consolidation — assessed, NOT yet done (needs careful resolution)
 Trial merge: only **3 conflicts** + the 0107 renumber. But the conflicts are in the **production authority
