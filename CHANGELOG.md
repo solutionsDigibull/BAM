@@ -395,6 +395,24 @@ Notable repo-level changes that are not tied to a release. Newest first.
   production caller (unconfirmed whether anything currently depends on that entry being disabled);
   and a Commit's status can read `COMMITTING` indefinitely after the Temporal orchestrator call that
   should follow a `REQUESTED` row actually fails, with no automatic re-check.
+- `masters/scans.py`'s `_live` found a scan's accepted row by scanning its audit history
+  (oldest first, per `entity_history`) for the FIRST row with `action == ACCEPTED`, not the newest.
+  An `Idempotency-Key` abandoned for one upload (Temporal down) and then reused for a different
+  file left that older, abandoned file's row before the new one, so a retry of the current live
+  file was compared against the stale file's hash and wrongly rejected as
+  `IDEMPOTENCY_KEY_REUSED` (422) instead of being answered as the idempotent replay it actually
+  was. `status()` in the same file had already hit this and worked around it correctly, by
+  searching `reversed(rows)` for the newest outcome; `_live` now does the same for the newest
+  accepted row. New regression test reproduces the exact abandon-then-switch-then-retry sequence
+  and was confirmed to fail on the pre-fix code (a 422 where a 202 replay was expected) before the
+  fix was applied. No other behavior change: 28 tests pass in the scan suite, 229 across the
+  broader `masters`/`n02b` test set. Found via a `masters` module survey (mandate 6: a Haiku
+  subagent's read over 23 files, personally re-verified before acting — traced `entity_history`'s
+  own ordering guarantee and the exact abandon/reuse/retry sequence that triggers the mismatch).
+  A second, lower-confidence finding from the same survey — several routes can set a Rule's
+  lifecycle status (approved/retired) through the generic master-entry create/version/import paths
+  without going through `rules_service`'s approve/reject checks — is a product decision on scope,
+  not a code bug, and is left for the owners rather than acted on unilaterally.
 
 ### Workspace
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700

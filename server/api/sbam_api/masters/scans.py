@@ -179,10 +179,13 @@ def _history(session: Session, tenant_id: uuid.UUID, scan_id: uuid.UUID) -> list
 
 
 def _live(rows: list[AuditLog]) -> AuditLog | None:
-    """The accepted row of the scan, unless the last start was abandoned (then: a fresh scan)."""
+    """The newest accepted row of the scan, unless the last start was abandoned (then: a fresh
+    scan). `rows` is oldest first (`entity_history`): a key abandoned once and reused for a
+    different file leaves an older ACCEPTED row before the current one, so the search must start
+    from the end, the same way `status()` already finds the newest outcome."""
     if not rows or rows[-1].action == ABANDONED:
         return None
-    return next((r for r in rows if r.action == ACCEPTED), None)
+    return next((r for r in reversed(rows) if r.action == ACCEPTED), None)
 
 
 def _store(
