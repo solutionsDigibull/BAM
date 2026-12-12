@@ -23,6 +23,7 @@ from sbam_api.core.conventions import ApiError
 from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
 from sbam_api.db.repository import TenantContext
 from sbam_api.exports.service import ENTITY, EXPORT_FAILED, EXPORTED
+from sbam_api.notifications.intent import append_intent
 from sbam_api.notifications.service import Source, notify_project
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope
 from sbam_api.storage.factory import make_backend
@@ -163,7 +164,7 @@ class ExportSteps:
             size=info.size,
             entries=len(info.entries),
         )
-        record(
+        exported = record(
             session,
             tenant_id=ctx.tenant_id,
             actor_id=inp.actor_id,
@@ -182,12 +183,17 @@ class ExportSteps:
             idempotency_key=done_key,
         )
         if fenced:
-            # `notifications` is a PRIVATE-actor store (only the PRIVATE principal writes it) and a JOB has no
-            # access to the member list: under the job authority the 'Export ready' notification needs the
-            # private-actor contract (Phase C4). The export itself, its artifact row and the EXPORTED
-            # evidence are complete, and the download reads them, not the notification.
-            log.info(
-                "export %s: ready notification deferred to the private-actor contract", inp.run_id
+            # `notifications` is a PRIVATE-actor store and a JOB cannot list members: the job appends one INTENT
+            # (ids only, bound to the EXPORTED audit row) and a PRIVATE relay fans it out to the project's
+            # CURRENT members (docs/security/phase-c4-private-notification-authority-contract.md).
+            append_intent(
+                session,
+                tenant_id=ctx.tenant_id,
+                audit_id=exported.id,
+                kind="export_ready",
+                project_id=inp.project_id,
+                workflow_id=inp.workflow_id,
+                ref_ids=[inp.run_id],
             )
         else:
             notify_project(
