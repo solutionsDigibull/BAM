@@ -7,6 +7,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Any
 
+from job_permit import permit
 import pytest
 from sbam_contracts.pipeline import TransitionRequest
 from sbam_contracts.state_machines import Actor, MachineName
@@ -45,8 +46,8 @@ def _tree_for(w: World, project: uuid.UUID, tag: str) -> tuple[str, str]:
     run = str(uuid.uuid5(uuid.NAMESPACE_OID, "run-" + tag))
     with w.as_("a_cmd", autocommit=True) as c:
         c.execute(
-            "SELECT bam_auth.create_job_run_grant_v1(%s,%s,%s,'TENANT_DURABLE',NULL,NULL,3600)",
-            (project, f"{ROOT}-{tag}", run),
+            "SELECT bam_auth.create_job_run_grant_v1(%s,%s,%s,'TENANT_DURABLE',NULL,NULL,3600,%s,%s,%s)",
+            (project, f"{ROOT}-{tag}", run, *permit()),
         )
         c.execute("SELECT bam_auth.create_job_root_lineage_v1(%s,%s,'pipeline')", (f"{ROOT}-{tag}", run))
     return f"{ROOT}-{tag}", "run-" + tag

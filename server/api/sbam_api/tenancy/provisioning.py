@@ -456,7 +456,7 @@ def install_job_authority(connection: Connection) -> None:
     if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='sbam_app'").first():
         connection.exec_driver_sql(
             "REVOKE ALL ON sbam.job_run_grants, sbam.job_operations, "
-            "sbam.job_run_lineage, sbam.job_spawn_policy FROM sbam_app"
+            "sbam.job_run_lineage, sbam.job_spawn_policy, sbam.job_system_scopes FROM sbam_app"
         )
     for purpose in (PrincipalPurpose.JOB, PrincipalPurpose.COMMAND):
         group = runtime_group(purpose)

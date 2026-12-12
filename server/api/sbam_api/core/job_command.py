@@ -20,6 +20,7 @@ item."""
 import hashlib
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -34,6 +35,31 @@ from sbam_api.tenancy.credential_receipt import acquire_credential_receipt
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose, PrincipalUnavailableError
 
 SBAUT = "SBAUT"
+
+# The externally leased recovery fence (acquired OUTSIDE SQL, never from a request): the API sets it from its joined runtime,
+# each worker process from `RECOVERY_LEASE_PATH`. Missing or stale => every job call is refused (RF1, fail closed).
+_FENCE: Callable[[CustomerContext, Callable[[], datetime]], Any] | None = None
+
+
+def set_recovery_fence(
+    fence: Callable[[CustomerContext, Callable[[], datetime]], Any] | None,
+) -> None:
+    global _FENCE
+    _FENCE = fence
+
+
+def recovery_args(tenant_id: UUID | None, label: str) -> tuple[int, str, datetime]:
+    """(generation, deployment, permit_until) for ONE routine call: a fresh permit, capped at 30 s by the fence itself."""
+    fence = _FENCE
+    if fence is None:
+        raise JobRefusedError
+    try:
+        permit = fence(
+            CustomerContext(label[:100], str(tenant_id or "unbound")), lambda: datetime.now(UTC)
+        )
+        return int(permit.generation), str(permit.deployment_id), permit.valid_until
+    except Exception:
+        raise JobRefusedError from None
 
 
 class JobRefusedError(Exception):
@@ -88,9 +114,12 @@ def run_job_activity[T](
                 session,
                 CustomerContext(f"job:{ref.workflow_id}/{ref.run_id}"[:100], str(ref.tenant_id)),
             )
+        generation, deployment, until = recovery_args(
+            ref.tenant_id, f"job:{ref.workflow_id}/{ref.run_id}"
+        )
         session.execute(
-            text("SELECT * FROM bam_auth.job_run_capture_v1(:w, :r)"),
-            {"w": ref.workflow_id, "r": ref.run_id},
+            text("SELECT * FROM bam_auth.job_run_capture_v1(:w, :r, :g, :d, :u)"),
+            {"w": ref.workflow_id, "r": ref.run_id, "g": generation, "d": deployment, "u": until},
         ).one()
         slot = session.execute(
             text("SELECT bam_auth.apply_job_operation_v1(:w, :r, :a, :f, 'allow', 'activity')"),

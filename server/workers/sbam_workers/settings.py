@@ -36,6 +36,9 @@ class WorkerSettings(BaseSettings):
     # principal (no legacy engine, no fallback, tenantless access refused). `shadow` is API-only.
     db_routing: Literal["off", "on"] = "off"
     db_routing_config: Path | None = None
+    # The deployment controller's owner-only recovery lease (the API reads the same file): every job grant is stamped with it
+    # and every activity is judged against it (recovery-fence contract). Required when db_routing=on (fail closed).
+    recovery_lease_path: Path | None = None
     platform_jobs_config: Path | None = None  # trusted JSON for the platform-job LOGIN
     workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN
     db_routing_connection_budget: int = Field(default=8, ge=1, le=32)

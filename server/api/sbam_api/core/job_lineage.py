@@ -13,7 +13,7 @@ No Temporal call is made while these hold database locks; the caller commits fir
 from sqlalchemy import text  # noqa: TID251 - reviewed routine calls, fixed SQL
 from sqlalchemy.orm import Session
 
-from sbam_api.core.job_command import JobRunRef
+from sbam_api.core.job_command import JobRunRef, recovery_args
 
 
 def create_root_lineage(session: Session, workflow_id: str, run_id: str, scope: str) -> None:
@@ -27,9 +27,13 @@ def register_child_intent(
     session: Session, parent: JobRunRef, child: JobRunRef, child_scope: str
 ) -> str:
     """'registered' or 'replay'; raises the database refusal (SBAUT) when the parent lacks authority or policy."""
+    generation, deployment, until = recovery_args(parent.tenant_id, f"spawn:{child.workflow_id}")
     result: str = session.execute(
-        text("SELECT bam_auth.register_job_child_intent_v1(:pw, :pr, :cw, :cr, :cs)"),
+        text("SELECT bam_auth.register_job_child_intent_v1(:pw, :pr, :cw, :cr, :cs, :g, :d, :u)"),
         {
+            "g": generation,
+            "d": deployment,
+            "u": until,
             "pw": parent.workflow_id,
             "pr": parent.run_id,
             "cw": child.workflow_id,
@@ -42,8 +46,9 @@ def register_child_intent(
 
 def bind_child_run(session: Session, child: JobRunRef) -> str:
     """'bound' or 'replay'; refused when no authorized intent exists or the parent's authority is gone."""
+    generation, deployment, until = recovery_args(child.tenant_id, f"bind:{child.workflow_id}")
     result: str = session.execute(
-        text("SELECT bam_auth.bind_job_child_run_v1(:w, :r)"),
-        {"w": child.workflow_id, "r": child.run_id},
+        text("SELECT bam_auth.bind_job_child_run_v1(:w, :r, :g, :d, :u)"),
+        {"w": child.workflow_id, "r": child.run_id, "g": generation, "d": deployment, "u": until},
     ).scalar_one()
     return result

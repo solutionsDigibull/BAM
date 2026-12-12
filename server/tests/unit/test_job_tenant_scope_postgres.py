@@ -19,13 +19,14 @@ from sbam_api.tenancy.provisioning import (
 )
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
+from job_permit import permit
 from test_central_authority_postgres import SUB_A, UA, A, World, w
 from test_job_command_postgres import Checkout, _write, _written
 from test_project_tenant_root_postgres import migrate
 
 pytest_plugins = ("test_project_tenant_root_postgres",)
 WF = "masters-scan-tenant"
-CREATE = "SELECT bam_auth.create_job_run_grant_v1(%s,%s,%s,%s,%s,%s,3600)"
+CREATE = "SELECT bam_auth.create_job_run_grant_v1(%s,%s,%s,%s,%s,%s,3600,%s,%s,%s)"
 
 
 @pytest.fixture
@@ -59,7 +60,7 @@ def rig(w: World):  # type: ignore[no-untyped-def]
 
 def _create(w: World, run: str, cls: str, origin: Any = None, project: Any = None) -> Any:
     with w.as_("a_cmd", autocommit=True) as c:
-        return c.execute(CREATE, (project, WF, run, cls, origin, None)).fetchone()[0]
+        return c.execute(CREATE, (project, WF, run, cls, origin, None, *permit())).fetchone()[0]
 
 
 def _ref(run: str) -> JobRunRef:
@@ -91,8 +92,8 @@ def test_ts02_session_bound_without_a_project_is_refused_by_the_routine_and_by_t
     with pytest.raises(psycopg.errors.Error):
         with w.as_("a_cmd", autocommit=True) as c:
             c.execute(
-                "SELECT bam_auth.create_job_run_grant_v1(NULL,%s,%s,'SESSION_BOUND',%s,%s,3600)",
-                (WF, "run-sb", UA, uuid.uuid4()),
+                "SELECT bam_auth.create_job_run_grant_v1(NULL,%s,%s,'SESSION_BOUND',%s,%s,3600,%s,%s,%s)",
+                (WF, "run-sb", UA, uuid.uuid4(), *permit()),
             )
     with pytest.raises(psycopg.errors.CheckViolation):  # and the owner cannot plant one either
         with w.root() as c:
@@ -147,9 +148,7 @@ def test_ts04_a_suspended_tenant_refuses_a_tenant_scope_run_and_revocation_works
         ).fetchone() == (1,)
         assert c.execute(
             "SELECT bam_auth.revoke_job_run_v1(NULL,%s,%s,'cancelled')", (WF, other)
-        ).fetchone() == (
-            0,
-        )  # idempotent
+        ).fetchone() == (0,)  # idempotent
     with pytest.raises(JobRefusedError):
         run_job_activity(checkout, _ref(other), "scan", _write("r1"), payload=[])
     with w.root() as c:

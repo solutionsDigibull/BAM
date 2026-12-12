@@ -189,6 +189,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"sbam-worker: missing or invalid settings: {', '.join(names)}", file=sys.stderr)
         return 2
     configure_logging(settings.log_level)
+    if settings.recovery_lease_path is not None:
+        from sbam_api.core.job_command import set_recovery_fence
+        from sbam_api.identity.production_boundary import FileLeaseRecoveryFence
+
+        set_recovery_fence(FileLeaseRecoveryFence(settings.recovery_lease_path))
+    elif settings.db_routing == "on":
+        print("sbam-worker: RECOVERY_LEASE_PATH is required when DB_ROUTING=on", file=sys.stderr)
+        return 2
     registry.load_all()
     try:
         registry.run_preflight(queues)

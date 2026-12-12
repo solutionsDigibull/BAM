@@ -265,6 +265,11 @@ def create_app(
         from sbam_api.identity.joined_runtime import build_required_runtime
 
         app.state.joined_commands = build_required_runtime(app.state, settings)
+    if settings.recovery_lease_path is not None:  # job grants are stamped / fenced by the same externally leased permit
+        from sbam_api.core.job_command import set_recovery_fence
+        from sbam_api.identity.production_boundary import FileLeaseRecoveryFence
+
+        set_recovery_fence(FileLeaseRecoveryFence(settings.recovery_lease_path))
     install_docs_security(app, settings)  # the docs' Authorize button (#656)
     app.state.auth = auth or default_auth(app, settings)
     app.state.limiter = RateLimiter(

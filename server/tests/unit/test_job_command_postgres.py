@@ -11,6 +11,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from job_permit import permit
 from sbam_api.audit.repository import record
 from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
@@ -77,8 +78,8 @@ def rig(w: World):  # type: ignore[no-untyped-def]
 def _grant(w: World, project: uuid.UUID, run: str) -> None:
     with w.as_("a_cmd", autocommit=True) as c:
         c.execute(
-            "SELECT bam_auth.create_job_run_grant_v1(%s,%s,%s,'TENANT_DURABLE',NULL,NULL,3600)",
-            (project, WF, run),
+            "SELECT bam_auth.create_job_run_grant_v1(%s,%s,%s,'TENANT_DURABLE',NULL,NULL,3600,%s,%s,%s)",
+            (project, WF, run, *permit()),
         )
 
 

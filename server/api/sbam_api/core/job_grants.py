@@ -11,6 +11,8 @@ import uuid
 from sqlalchemy import text  # noqa: TID251 - one reviewed routine call, fixed SQL
 from sqlalchemy.orm import Session
 
+from sbam_api.core.job_command import recovery_args
+
 
 def create_user_attributed_grant(
     session: Session,
@@ -21,10 +23,49 @@ def create_user_attributed_grant(
     max_seconds: int,
 ) -> uuid.UUID:
     """`project_id=None` is a tenant-scope run (migration 0110): only for an ACTIVE tenant admin origin."""
+    tenant = session.info.get("tenant_id")
+    generation, deployment, until = recovery_args(tenant, f"grant:{workflow_id}")
     grant: uuid.UUID = session.execute(
         text(
-            "SELECT bam_auth.create_job_run_grant_v1(:p, :w, :r, 'USER_ATTRIBUTED', :u, NULL, :s)"
+            "SELECT bam_auth.create_job_run_grant_v1(:p, :w, :r, 'USER_ATTRIBUTED', :u, NULL, :s, :g, :d, :t)"
         ),
-        {"p": project_id, "w": workflow_id, "r": run_id, "u": origin_user, "s": max_seconds},
+        {
+            "p": project_id,
+            "w": workflow_id,
+            "r": run_id,
+            "u": origin_user,
+            "s": max_seconds,
+            "g": generation,
+            "d": deployment,
+            "t": until,
+        },
     ).scalar_one()
     return grant
+
+
+def mint_system_grant(
+    session: Session,
+    tenant_id: uuid.UUID,
+    scope: str,
+    project_id: uuid.UUID | None,
+    workflow_id: str,
+    run_id: str,
+    max_seconds: int,
+) -> uuid.UUID:
+    """A system-initiated run (`bam_auth.mint_system_job_grant_v1`, JOB login): TENANT_DURABLE, scope-catalog bounded,
+    stamped with the current recovery permit. The caller has already read the committed fact that justifies the start."""
+    generation, deployment, until = recovery_args(tenant_id, f"system:{scope}")
+    minted: uuid.UUID = session.execute(
+        text("SELECT bam_auth.mint_system_job_grant_v1(:s, :p, :w, :r, :m, :g, :d, :t)"),
+        {
+            "s": scope,
+            "p": project_id,
+            "w": workflow_id,
+            "r": run_id,
+            "m": max_seconds,
+            "g": generation,
+            "d": deployment,
+            "t": until,
+        },
+    ).scalar_one()
+    return minted

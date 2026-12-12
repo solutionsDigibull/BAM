@@ -10,6 +10,8 @@ from datetime import datetime
 
 from sbam_contracts.runs import RunState, SubjectType
 from sqlalchemy import (
+    BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -17,6 +19,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     text,
@@ -71,7 +74,9 @@ class JobRunGrant(ProjectOwned, Base):
     __table_args__ = (
         scope_key(),
         UniqueConstraint("tenant_id", "temporal_workflow_id", "temporal_run_id"),
-        UniqueConstraint("tenant_id", "id", name="uq_job_run_grants_tenant_id_id"),  # composite FK target (lineage)
+        UniqueConstraint(
+            "tenant_id", "id", name="uq_job_run_grants_tenant_id_id"
+        ),  # composite FK target (lineage)
         CheckConstraint(
             "authority_class IN ('TENANT_DURABLE','USER_ATTRIBUTED','SESSION_BOUND')",
             name="authority_class_valid",
@@ -95,6 +100,10 @@ class JobRunGrant(ProjectOwned, Base):
         ),
         CheckConstraint("revision >= 1", name="revision_positive"),
         CheckConstraint(
+            "(recovery_generation IS NULL) = (deployment_id IS NULL) AND (recovery_generation IS NULL OR recovery_generation >= 0)",
+            name="recovery_pair",
+        ),
+        CheckConstraint(
             "authority_class <> 'SESSION_BOUND' OR project_id IS NOT NULL",
             name="session_bound_has_project",
         ),
@@ -114,6 +123,9 @@ class JobRunGrant(ProjectOwned, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoke_reason: Mapped[str | None] = mapped_column(String(24))
     revision: Mapped[int] = mapped_column(Integer, default=1)
+    # The recovery permit stamped at mint (RF1/RF2); NULL = minted before the fence: capture refuses it.
+    recovery_generation: Mapped[int | None] = mapped_column(BigInteger)
+    deployment_id: Mapped[str | None] = mapped_column(Text)
 
 
 class JobOperation(TenantOwned, Base):
@@ -163,12 +175,16 @@ class JobRunLineage(TenantOwned, Base):
     __table_args__ = (
         CheckConstraint("state IN ('INTENT','BOUND')", name="state_valid"),
         CheckConstraint("(state = 'BOUND') = (run_id IS NOT NULL)", name="run_iff_bound"),
-        CheckConstraint("(state = 'INTENT') = (expected_run_id IS NOT NULL)", name="intent_expects_run"),
+        CheckConstraint(
+            "(state = 'INTENT') = (expected_run_id IS NOT NULL)", name="intent_expects_run"
+        ),
         CheckConstraint(
             "state <> 'INTENT' OR (parent_workflow_id IS NOT NULL AND parent_run_id IS NOT NULL)",
             name="intent_has_parent",
         ),
-        CheckConstraint("(parent_workflow_id IS NULL) = (parent_run_id IS NULL)", name="parent_pair"),
+        CheckConstraint(
+            "(parent_workflow_id IS NULL) = (parent_run_id IS NULL)", name="parent_pair"
+        ),
         CheckConstraint("operation_scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape"),
         ForeignKeyConstraint(
             ["tenant_id", "grant_id"],
@@ -202,3 +218,17 @@ class JobRunLineage(TenantOwned, Base):
     parent_run_id: Mapped[str | None] = mapped_column(String(64))
     operation_scope: Mapped[str] = mapped_column(String(48))
     state: Mapped[str] = mapped_column(String(8))
+
+
+class JobSystemScope(Base):
+    """`job_system_scopes`: the system workloads that may self-start a TENANT_DURABLE run (migration-seeded, routine-read only)."""
+
+    __tablename__ = "job_system_scopes"
+    __table_args__ = (
+        CheckConstraint("scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape"),
+        CheckConstraint("max_seconds BETWEEN 60 AND 86400", name="max_seconds"),
+    )
+
+    scope: Mapped[str] = mapped_column(String(48), primary_key=True)
+    max_seconds: Mapped[int] = mapped_column(Integer)
+    project_required: Mapped[bool] = mapped_column(Boolean)

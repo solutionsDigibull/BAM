@@ -222,6 +222,7 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     # Platform catalogs: published safe fields only, written by a reviewed publisher.
     _p("filetype_row_versions", _PC, tenant=None),
     _p("job_spawn_policy", _PC, tenant=None),
+    _p("job_system_scopes", _PC, tenant=None),
     _p("runtime_registries", _PC, tenant=None),
     _p("runtime_registry_packages", _PC, tenant=None),
 )

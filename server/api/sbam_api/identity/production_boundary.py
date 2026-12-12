@@ -60,6 +60,7 @@ _NO_WRITE = (
     "job_operations",
     "job_run_lineage",  # job lineage: routine-only
     "job_spawn_policy",
+    "job_system_scopes",
 )
 _ROUTINES = (
     "bam_auth.admission_capture_v1(text,text,text,uuid)",
