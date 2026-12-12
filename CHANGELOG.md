@@ -50,6 +50,19 @@ Notable repo-level changes that are not tied to a release. Newest first.
   after a reconciliation-session audit of all ~28 `make_backend(` call sites found 24 already cache it
   (mostly this pattern) and the 4 that don't are each a non-issue (app-lifespan cache, a one-shot CLI
   script, a locked module singleton, or a once-a-day sweep where the cost is negligible).
+- `knowledge/bundle.py`'s `build_bundle` activity called `okf.build_parts`/`manifest`/`validate`/
+  `anchor_check` directly inline, unlike the DB/storage calls in the same function which already go
+  through `asyncio.to_thread` — CPU-bound work (over every document, chunk and entity in the
+  project's knowledge graph; `anchor_check` alone runs a regex over up to 2,000,000 characters per
+  document) running straight on the event loop, blocking every other concurrent activity on the
+  worker process for the duration. Extracted into one `_assemble()` function and moved it behind a
+  single `to_thread` call (one thread hop instead of inline execution, not four separate hops for
+  what is fundamentally one synchronous computation pipeline). No behavior change: 27 relevant tests
+  pass (`test_okf_bundle.py`, `test_knowledge_stage.py`), 147 pass across the broader `knowledge`
+  test set. Also removed `KnowledgeVersionRepository.latest()`, a dead method with no caller anywhere
+  in the repo. Found via a `knowledge/` module survey (mandate 6: a Haiku subagent's read over 19
+  files, personally re-verified before acting — traced `build_bundle`'s existing `to_thread` calls to
+  confirm this really was the one gap, not a deliberate split).
 
 ### Engineering metadata
 - Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
