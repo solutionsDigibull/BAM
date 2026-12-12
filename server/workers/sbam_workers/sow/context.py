@@ -296,7 +296,10 @@ async def build_context(
             entities_of.setdefault(ref.chunk_id, set()).add(e.id)
             if ref.chunk_id in index:
                 chunks_of.setdefault(e.id, []).append(index[ref.chunk_id])
-    mean_len = sum(len(c.text) for c in chunks) / len(chunks)
+    # A bundle whose masters/entities/hint alone exceed budget_tokens, with zero usable chunks
+    # (every document unreadable or empty), still reaches here: `_pick` below does nothing with an
+    # empty chunks list regardless of mean_len's value, so 1.0 is a safe placeholder divisor.
+    mean_len = (sum(len(c.text) for c in chunks) / len(chunks)) if chunks else 1.0
     # Masters and the hint go whole; a quarter of the rest is for entities, the remainder is
     # shared equally between the sections.
     room = max(budget_tokens - tokens(full.blocks["masters"]) - tokens(hint or ""), len(names))
