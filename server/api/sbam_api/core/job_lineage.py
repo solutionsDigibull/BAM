@@ -3,9 +3,10 @@
 * `create_root_lineage` (COMMAND, in the start command's transaction, after `create_user_attributed_grant`): records the
   ROOT run of a grant with its operation scope.
 * `register_child_intent` (JOB, in the PARENT's activity, BEFORE the child workflow starts): persists the authorized
-  intent for a deterministic child workflow id. The run id is not known yet and nothing may act on it.
-* `bind_child_run` (JOB, the child's own first activity, with the identity Temporal gave it): binds the actual run id
-  under the parent's CURRENT authority. Until then every business mutation of the child is refused.
+  intent for a deterministic child workflow id AND the run id the parent minted for it (SBAM's `run_id`, deterministic in the workflow).
+  Nothing may act on it until bound.
+* `bind_child_run` (JOB, the child's own first activity, with the identity Temporal gave it): binds the intent's run id
+  under the parent's CURRENT authority; any other run id binds nothing. Until then every business mutation of the child is refused.
 No Temporal call is made while these hold database locks; the caller commits first and starts the child after.
 """
 
@@ -23,12 +24,18 @@ def create_root_lineage(session: Session, workflow_id: str, run_id: str, scope: 
 
 
 def register_child_intent(
-    session: Session, parent: JobRunRef, child_workflow_id: str, child_scope: str
+    session: Session, parent: JobRunRef, child: JobRunRef, child_scope: str
 ) -> str:
     """'registered' or 'replay'; raises the database refusal (SBAUT) when the parent lacks authority or policy."""
     result: str = session.execute(
-        text("SELECT bam_auth.register_job_child_intent_v1(:pw, :pr, :cw, :cs)"),
-        {"pw": parent.workflow_id, "pr": parent.run_id, "cw": child_workflow_id, "cs": child_scope},
+        text("SELECT bam_auth.register_job_child_intent_v1(:pw, :pr, :cw, :cr, :cs)"),
+        {
+            "pw": parent.workflow_id,
+            "pr": parent.run_id,
+            "cw": child.workflow_id,
+            "cr": child.run_id,
+            "cs": child_scope,
+        },
     ).scalar_one()
     return result
 

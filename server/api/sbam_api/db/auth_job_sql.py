@@ -28,7 +28,7 @@ JOB_CREDENTIAL_SIGNATURE = "bam_auth.assert_job_credential_v1(uuid,bigint,text,o
 CAPTURE_SIGNATURE = "bam_auth.job_run_capture_v1(text,text)"
 OPERATION_SIGNATURE = "bam_auth.apply_job_operation_v1(text,text,text,text,text,text)"
 RENEW_SIGNATURE = "bam_auth.renew_job_run_v1(text,text,integer)"
-REGISTER_CHILD_SIGNATURE = "bam_auth.register_job_child_intent_v1(text,text,text,text)"
+REGISTER_CHILD_SIGNATURE = "bam_auth.register_job_child_intent_v1(text,text,text,text,text)"
 BIND_CHILD_SIGNATURE = "bam_auth.bind_job_child_run_v1(text,text)"
 ROOT_LINEAGE_SIGNATURE = "bam_auth.create_job_root_lineage_v1(text,text,text)"
 _INTERNAL = ("bam_auth.job_root_v1(uuid,text,text)",)
@@ -299,13 +299,14 @@ BEGIN
 END $$;
 
 CREATE FUNCTION bam_auth.register_job_child_intent_v1(
- p_parent_workflow text, p_parent_run text, p_child_workflow text, p_child_scope text)
+ p_parent_workflow text, p_parent_run text, p_child_workflow text, p_child_run text, p_child_scope text)
 RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid; gid uuid; pscope text; ex sbam.job_run_lineage%ROWTYPE; n integer;
 BEGIN
  t := bam_auth.caller_tenant_v1();
  IF p_parent_workflow IS NULL OR p_parent_run IS NULL OR p_child_workflow IS NULL
-  OR length(p_child_workflow) NOT BETWEEN 1 AND 200 OR p_child_scope IS NULL
+  OR length(p_child_workflow) NOT BETWEEN 1 AND 200 OR p_child_run IS NULL OR length(p_child_run) NOT BETWEEN 1 AND 64
+  OR p_child_scope IS NULL
   OR p_child_scope !~ '^[a-z][a-z_]{{0,47}}$' THEN {_REFUSE}; END IF;
  -- the PARENT must act under a live grant RIGHT NOW (tenant, project, origin authority, lease, revocation)
  SELECT c.grant_id INTO gid FROM bam_auth.job_run_capture_v1(p_parent_workflow, p_parent_run) c;
@@ -322,19 +323,19 @@ BEGIN
  SELECT l.* INTO ex FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_child_workflow AND l.state='INTENT';
  IF FOUND THEN
   IF ex.grant_id<>gid OR ex.parent_workflow_id IS DISTINCT FROM p_parent_workflow OR ex.parent_run_id IS DISTINCT FROM p_parent_run
-   OR ex.operation_scope<>p_child_scope THEN {_REFUSE}; END IF;
+   OR ex.operation_scope<>p_child_scope OR ex.expected_run_id<>p_child_run THEN {_REFUSE}; END IF;
   RETURN 'replay';  -- the same authorized intent again: idempotent
  END IF;
  SELECT count(*) INTO n FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.grant_id=gid;
  IF n >= 500 THEN {_REFUSE}; END IF;  -- a bounded tree
- INSERT INTO sbam.job_run_lineage(id,tenant_id,grant_id,workflow_id,run_id,parent_workflow_id,parent_run_id,operation_scope,state,created_by,row_version)
-  VALUES(gen_random_uuid(),t,gid,p_child_workflow,NULL,p_parent_workflow,p_parent_run,p_child_scope,'INTENT','job-spawn',1);
+ INSERT INTO sbam.job_run_lineage(id,tenant_id,grant_id,workflow_id,run_id,expected_run_id,parent_workflow_id,parent_run_id,operation_scope,state,created_by,row_version)
+  VALUES(gen_random_uuid(),t,gid,p_child_workflow,NULL,p_child_run,p_parent_workflow,p_parent_run,p_child_scope,'INTENT','job-spawn',1);
  RETURN 'registered';
 END $$;
 
 CREATE FUNCTION bam_auth.bind_job_child_run_v1(p_child_workflow text, p_child_run text)
 RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid; it sbam.job_run_lineage%ROWTYPE; gid uuid; n integer;
+DECLARE t uuid; it sbam.job_run_lineage%ROWTYPE; gid uuid;
 BEGIN
  t := bam_auth.caller_tenant_v1();
  IF p_child_workflow IS NULL OR length(p_child_workflow) NOT BETWEEN 1 AND 200
@@ -344,11 +345,11 @@ BEGIN
  -- the PARENT's authority must still stand now (a revoked tree binds nothing)
  SELECT c.grant_id INTO gid FROM bam_auth.job_run_capture_v1(it.parent_workflow_id, it.parent_run_id) c;
  IF gid IS DISTINCT FROM it.grant_id THEN {_REFUSE}; END IF;
+ -- the run id is the one the PARENT authorized in the intent: a different (fabricated) run id binds nothing
+ IF it.expected_run_id IS DISTINCT FROM p_child_run THEN {_REFUSE}; END IF;
  IF EXISTS (SELECT 1 FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_child_workflow AND l.run_id=p_child_run AND l.state='BOUND') THEN
   RETURN 'replay';
  END IF;
- SELECT count(*) INTO n FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_child_workflow AND l.state='BOUND';
- IF n >= 20 THEN {_REFUSE}; END IF;  -- continue-as-new chains are bounded
  INSERT INTO sbam.job_run_lineage(id,tenant_id,grant_id,workflow_id,run_id,parent_workflow_id,parent_run_id,operation_scope,state,created_by,row_version)
   VALUES(gen_random_uuid(),t,it.grant_id,p_child_workflow,p_child_run,it.parent_workflow_id,it.parent_run_id,it.operation_scope,'BOUND','job-bind',1);
  RETURN 'bound';

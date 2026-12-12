@@ -159,6 +159,7 @@ class JobRunLineage(TenantOwned, Base):
     __table_args__ = (
         CheckConstraint("state IN ('INTENT','BOUND')", name="state_valid"),
         CheckConstraint("(state = 'BOUND') = (run_id IS NOT NULL)", name="run_iff_bound"),
+        CheckConstraint("(state = 'INTENT') = (expected_run_id IS NOT NULL)", name="intent_expects_run"),
         CheckConstraint(
             "state <> 'INTENT' OR (parent_workflow_id IS NOT NULL AND parent_run_id IS NOT NULL)",
             name="intent_has_parent",
@@ -170,6 +171,7 @@ class JobRunLineage(TenantOwned, Base):
     grant_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     workflow_id: Mapped[str] = mapped_column(String(200))
     run_id: Mapped[str | None] = mapped_column(String(64))
+    expected_run_id: Mapped[str | None] = mapped_column(String(64))
     parent_workflow_id: Mapped[str | None] = mapped_column(String(200))
     parent_run_id: Mapped[str | None] = mapped_column(String(64))
     operation_scope: Mapped[str] = mapped_column(String(48))
