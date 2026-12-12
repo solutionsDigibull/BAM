@@ -8,7 +8,8 @@
    "exempt": 16,
    "external_effect_saga": 3,
    "joined": 52,
-   "unmigrated": 30
+   "restricted_identity": 3,
+   "unmigrated": 27
   },
   "derived_publication": {
    "exempt": 8,
@@ -1378,7 +1379,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 252,
+   "line": 255,
    "note": "route dispatches to joined.delete_document_via_runtime when the runtime is mounted; the default path is unchanged",
    "status": "joined"
   },
@@ -1389,7 +1390,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 178,
+   "line": 181,
    "note": "",
    "status": "unmigrated"
   },
@@ -1413,9 +1414,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 338,
-   "note": "",
-   "status": "unmigrated"
+   "line": 380,
+   "note": "upload-webhook authority: signed token/proof + committed reservation; RLS on the derived tenant (per-tenant JOB login); legacy tenant-less proof refused under routing; PG ing10-13",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/service.py::pre_create": {
    "category": "customer_command",
@@ -1424,9 +1425,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 243,
-   "note": "",
-   "status": "unmigrated"
+   "line": 262,
+   "note": "upload-webhook authority: signed token/proof + committed reservation; RLS on the derived tenant (per-tenant JOB login); legacy tenant-less proof refused under routing; PG ing10-13",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/service.py::refuse": {
    "category": "customer_command",
@@ -1435,9 +1436,9 @@
     "commit"
    ],
    "layer": "api",
-   "line": 261,
-   "note": "",
-   "status": "unmigrated"
+   "line": 279,
+   "note": "upload-webhook authority: signed token/proof + committed reservation; RLS on the derived tenant (per-tenant JOB login); legacy tenant-less proof refused under routing; PG ing10-13",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/service.py::request_upload": {
    "category": "customer_command",
