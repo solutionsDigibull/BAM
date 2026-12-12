@@ -16,10 +16,12 @@ from joined_pg_harness import (
     World,
     _gated,
     assert_command_evidence,
+    assert_no_command_evidence,
     enroll,
     fde_token,
     joined,
     key,
+    revoke_all,
     scalar,
     seed_fde_project,
     world,
@@ -211,3 +213,28 @@ def test_pip06_started_but_unrecorded_execution_is_linked_not_restarted(world: W
     assert fake.started[f"pipeline-{pid}"] is committed.pipeline_input  # linked, never started a second time
     asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0)))  # idempotent
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (committed.pending.id,)) == 1
+
+
+def test_pip07_unassigned_or_revoked_callers_commit_nothing_and_start_nothing(world: World) -> None:
+    fake = FakeTemporal()
+    world.gated_app.state.temporal = fake
+    fde, pid = seed_fde_project(world, "Pip07a", assigned=False)
+    _seed_document(world, pid)
+    token = fde_token(world, fde, "pip07a")
+    enroll(world, token, "/projects")
+    with joined(world):
+        k = key("op-pip07a")
+        assert _start(world, token, pid, k).status_code == 404
+    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) != "INGESTING"
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE project_id=%s", (pid,)) == 0
+    assert_no_command_evidence(world, "pipeline_start", k)
+
+    fde, pid, token = _setup(world, "Pip07b")
+    revoke_all(world, token)
+    with joined(world):
+        k = key("op-pip07b")
+        assert _start(world, token, pid, k).status_code in {401, 404}
+    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) != "INGESTING"
+    assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE project_id=%s", (pid,)) == 0
+    assert_no_command_evidence(world, "pipeline_start", k)
+    assert fake.started == {}  # no workflow was started for either
