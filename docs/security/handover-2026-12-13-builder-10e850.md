@@ -48,4 +48,5 @@ RED candidates live on isolated branches off `integration/local-20261211` (base 
 6. Finance: no concrete `AdmissionGateway`, no finance principal — the 7 writers cannot be wired AMBER; see the plan doc (package A+B, then writer by writer is not viable).
 
 ## 4. Pending evidence
-A6 branch full PG gate result: appended below when finished (`/tmp/gate_a6.log` summary).
+* A6 branch (`candidate/a6-lineage`), full PG security-gate file set run against the branch: **913 passed, 0 failed, 1 skipped** (the allow-listed bare-cluster skip), 109 files, 12m51s.
+* A3/itemB/SF-F4 branches: targeted suites green (listed per branch above); each is based on `4da0b68a`, so run them through the gate individually before merging.
