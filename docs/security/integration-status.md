@@ -1,8 +1,20 @@
 # Integration status — authoritative baseline `integration/local-20261211`
 
-Owner: substitute integration owner. Baseline tip: `142fa220` (single Alembic head `0112`, full PG security
-gate 866 passed). Method for every consolidation: scratch branch off the baseline → resolve → reconcile
-migrations to one head → targeted tests + full PG security gate → fast-forward. Local only; no remote push.
+Owner: substitute integration owner (a37f03). Baseline tip: **`e3e2a40a`** (single Alembic head **`0114`**, full
+PG security gate **917 passed / 0 failed** on the equivalent consolidate branch). Method for every consolidation:
+scratch branch off the baseline → resolve → reconcile migrations to one head → targeted tests + full PG security
+gate → fast-forward. Local only; no remote push.
+
+## Consolidation 2026-12-13 (a37f03): 4 RED candidates landed
+All RED-reviewed + approved (red-review-ledger). Builder built on `4da0b68a`, rebased/consolidated onto
+`5980b2c9` as `consolidate/approved-4` (78904090, clean cherry-picks, no conflicts), full gate 917 passed/0
+failed/0 skipped on a fresh fixture. I cherry-picked the range onto the baseline (my verdicts-ledger commit was
+ahead) → `e3e2a40a`, single head 0114, structural integrity verified. Landed: A3 (db_routing-on mandate in
+deployed), SF-F4 (filetype platform read/quarantine routines), item-B-eligibility (invitation reconciliation:
+eligibility+single-use on both paths), A6-lineage (job run-tree lineage authority, migration 0114). writers.json
+deltas applied (item-B mirror writers, pipeline_state _apply/bind_job_child). **Open before deploy:** A6
+recovery-generation binding (tracked RED gate); item-B onboarding-under-routing for direct admin invites
+(functional gap — routed direct-invite must activate server-side via provisioning).
 
 ## Core DB/auth acceptance reconciliation (2026-12-12, baseline 5a28d442)
 - **SF-06 (dual-role portal switch): already FIXED in baseline** (`f51b49d9` #950 "Closes #927" + `#1471` silent switch, client-side tests). Not reimplemented. Register moved to Fixed. Open piece: browser/Auth.js runtime acceptance on the running stack (tester `c43bb1`).
