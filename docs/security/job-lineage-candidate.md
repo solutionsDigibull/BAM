@@ -46,3 +46,10 @@ authority; root scope decides); lin04 revoke / archive cascade, revoked tree bin
    and child first-activity bind (workflow edits are replay-incompatible: drain in-flight workflows first, new workflows only); crash/duplicate/unknown-outcome reconciler;
    TENANT_DURABLE system-start path for sweeps (A7) — grant creation for it needs a system caller that does not exist yet.
 3. Missing identity fails closed (refusal); no compatibility shim. Rollout: drain -> migrate -> deploy workers -> start new runs.
+
+## Slice E on top of the lineage (same candidate branch)
+* `pipeline/joined.py::commit_start` now mints, in the SAME joined commit as the state transition, a USER_ATTRIBUTED grant (`pipeline-<project>`, the server-minted `run_id`, 24h) and the ROOT lineage row (scope `pipeline`). pip08.
+* DTO diff (replaces `grant_ref`): `TransitionRequest.run_id: UUID | None = None` (the workflow's own server-minted run id; set by `ProjectPipeline` and `SubSkillBuild`). Not an authority: the activity takes its workflow id from Temporal (`activity.info()`),
+  the database resolves (workflow, run) through the lineage and re-judges everything on each call. Missing under routing => `TransitionRefused` (non-retryable, fail closed). Workflow edits are replay-sensitive: drain in-flight workflows first.
+* `workers/pipeline_state.py::apply_pipeline_transition`: routed => `run_job_activity` (C0, capture, journal slot `transition:<idempotency key>`, savepoint, one commit; the state-machine `commit()` becomes a flush); not routed => unchanged legacy path. ps01-04: positive + replay, revoked / unregistered / identity-missing / archived => 0 writes, 3-way race applies once (3 runs, no deadlock).
+* Still to do: `register_child_intent` activity before each `start_child_workflow` and the child's first-activity `bind_child_run` (workflow edits), then the other ~50 Bar-2 writers use the same `_fenced` shape.

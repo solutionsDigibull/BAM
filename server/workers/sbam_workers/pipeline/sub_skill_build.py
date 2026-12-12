@@ -744,6 +744,7 @@ class SubSkillBuild:
                 actor_id=actor_id,
                 correlation_id=inp.correlation_id,
                 idempotency_key=self._key(event),
+                run_id=inp.run_id,
             ),
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=STATE_ACTIVITY,

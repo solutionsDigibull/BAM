@@ -238,3 +238,22 @@ def test_pip07_unassigned_or_revoked_callers_commit_nothing_and_start_nothing(wo
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE project_id=%s", (pid,)) == 0
     assert_no_command_evidence(world, "pipeline_start", k)
     assert fake.started == {}  # no workflow was started for either
+
+
+def test_pip08_a_committed_start_mints_the_run_grant_and_root_lineage_atomically(world: World) -> None:
+    fde, pid, token = _setup(world, "Pip08")
+    world.gated_app.state.temporal = FakeTemporal()
+    with joined(world):
+        res = _start(world, token, pid, key("op-pip08"))
+        assert res.status_code == 202, res.text
+    run_id = res.json()["run"]["id"]
+    assert scalar(world, "SELECT authority_class FROM sbam.job_run_grants WHERE temporal_run_id=%s AND temporal_workflow_id=%s", (run_id, f"pipeline-{pid}")) == "USER_ATTRIBUTED"
+    assert scalar(world, "SELECT l.operation_scope FROM sbam.job_run_lineage l WHERE l.run_id=%s AND l.state='BOUND' AND l.parent_workflow_id IS NULL", (run_id,)) == "pipeline"
+    # a start that is refused commits no grant (unassigned caller)
+    fde2, pid2 = seed_fde_project(world, "Pip08b", assigned=False)
+    _seed_document(world, pid2)
+    t2 = fde_token(world, fde2, "pip08b")
+    enroll(world, t2, "/projects")
+    with joined(world):
+        assert _start(world, t2, pid2, key("op-pip08b")).status_code == 404
+    assert scalar(world, "SELECT count(*) FROM sbam.job_run_grants WHERE project_id=%s", (pid2,)) == 0

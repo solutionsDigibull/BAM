@@ -836,6 +836,7 @@ class ProjectPipeline:
             correlation_id=self.inp.correlation_id,
             idempotency_key=self._transition_key(machine, event, nth),
             create=create,
+            run_id=self.inp.run_id,
         )
         outcome: TransitionOutcome = await workflow.execute_activity(
             apply_pipeline_transition,

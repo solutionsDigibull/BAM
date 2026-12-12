@@ -24,6 +24,8 @@ from temporalio.client import Client
 
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.ids import uuid7
+from sbam_api.core.job_grants import create_user_attributed_grant
+from sbam_api.core.job_lineage import create_root_lineage
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.logging import correlation_id_var, operation_correlation
 from sbam_api.core.offload import session_scope
@@ -35,7 +37,10 @@ from sbam_api.projects.joined import require_fde_active
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.service import PipelineRunning
 
-MAX_START_ATTEMPTS = 5  # sweep re-drives per committed start before it is compensated to a terminal failure
+MAX_RUN_SECONDS = 24 * 3600  # the existing maximum lease of a user-attributed run
+MAX_START_ATTEMPTS = (
+    5  # sweep re-drives per committed start before it is compensated to a terminal failure
+)
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,13 @@ def commit_start(
                 resume = service._resume_generate(session, user, project_id, before)
             pending = PendingRun(id=run_id, temporal_workflow_id=pipeline_workflow_id(project_id))
             service._commit_start(session, user, project, pending, key, correlation_id)  # type: ignore[arg-type]
+            # The run's AUTHORITY (job-authority.md): a USER_ATTRIBUTED grant + the ROOT lineage row of its run tree, minted in
+            # this same commit. Every activity of the pipeline (and its registered children) is judged against it, live.
+            workflow_id = pipeline_workflow_id(project_id)
+            create_user_attributed_grant(
+                session, project_id, workflow_id, str(run_id), user.user_id, MAX_RUN_SECONDS
+            )
+            create_root_lineage(session, workflow_id, str(run_id), "pipeline")
             return Committed(
                 pending,
                 PipelineInput(
@@ -173,10 +185,16 @@ async def start_via_runtime(
             if status is None or status.failed_stage is not service.PipelineStage.BUILD_SCHEMA_SQL:
                 raise service.PipelineNotStartable(committed.before)
             return await service.restart_pipeline(
-                client, sessions, committed.pipeline_input, with_search_attributes=with_search_attributes
+                client,
+                sessions,
+                committed.pipeline_input,
+                with_search_attributes=with_search_attributes,
             )
         return await service.start_pipeline(
-            client, sessions, committed.pipeline_input, with_search_attributes=with_search_attributes
+            client,
+            sessions,
+            committed.pipeline_input,
+            with_search_attributes=with_search_attributes,
         )
     except PipelineRunning:
         raise  # a start already owns the deterministic id: harmless, the state it moved stands

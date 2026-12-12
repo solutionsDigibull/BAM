@@ -11,19 +11,24 @@ also through the append-only audit log + outbox, and also idempotent per key.
 """
 
 import logging
+from typing import Any
 
 import sbam_api.projects.models  # registers Project for entity_model (#54)
 import sbam_api.workflows.models  # noqa: F401 - registers Workflow for entity_model (#91)
 from sbam_api.audit.outbox import dispatch_pending
 from sbam_api.audit.repository import enqueue, find_by_key, record
 from sbam_api.core.conventions import ApiError
+from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
+from sbam_api.core.joined_command import JoinedBusinessSession
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.notifications.sink import InAppSink
 from sbam_api.state_machine import TransitionCommand, apply_create, apply_transition
 from sbam_api.state_machine.registry import entity_model
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_contracts.pipeline import NotifyRequest, TransitionOutcome, TransitionRequest
 from sbam_contracts.runs import TaskQueue
+from sqlalchemy.orm import Session
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
@@ -33,53 +38,98 @@ from sbam_workers.registry import activity_for
 log = logging.getLogger("sbam_workers.pipeline_state")
 
 
+def _apply(session: Session, req: TransitionRequest, model: Any) -> TransitionOutcome:
+    """The transition itself (state-machine service: row lock, can_transition, audit, outbox). ENDS with `commit()`:
+    on the fenced path the session is the job command's `JoinedBusinessSession`, where that is a flush."""
+    ctx = TenantContext(req.tenant_id, req.project_id)
+    existing = session.get(model, req.entity_id) if req.create else None
+    if existing is not None and existing.tenant_id == req.tenant_id:
+        return TransitionOutcome(applied=False, to_state=existing.state)
+    if req.create:
+        result = apply_create(
+            session,
+            ctx,
+            model(id=req.entity_id),
+            event=req.event,
+            actor=req.actor,
+            actor_id=req.actor_id,
+            correlation_id=req.correlation_id,
+            idempotency_key=req.idempotency_key,
+        )
+    else:
+        result = apply_transition(
+            session,
+            ctx,
+            TransitionCommand(
+                model=model,
+                entity_id=req.entity_id,
+                event=req.event,
+                actor=req.actor,
+                actor_id=req.actor_id,
+                correlation_id=req.correlation_id,
+                idempotency_key=req.idempotency_key,
+            ),
+        )
+    session.commit()
+    return TransitionOutcome(applied=not result.replayed, to_state=result.to_state)
+
+
+def _rejected(req: TransitionRequest, exc: ApiError) -> ApplicationError:
+    return ApplicationError(
+        f"{req.machine.value}.{req.event} rejected: {exc.code}",
+        type="TransitionRejected",
+        non_retryable=True,
+    )
+
+
 @activity_for(*TaskQueue)
 @activity.defn(name="apply_pipeline_transition")
 def apply_pipeline_transition(req: TransitionRequest) -> TransitionOutcome:
     model = entity_model(req.machine)
     if model is None:  # the machine's table doesn't exist yet
         return TransitionOutcome(applied=False)
-    ctx = TenantContext(req.tenant_id, req.project_id)
-    with sessions()() as session:
-        try:
-            existing = session.get(model, req.entity_id) if req.create else None
-            if existing is not None and existing.tenant_id == req.tenant_id:
-                return TransitionOutcome(applied=False, to_state=existing.state)
-            if req.create:
-                result = apply_create(
-                    session,
-                    ctx,
-                    model(id=req.entity_id),
-                    event=req.event,
-                    actor=req.actor,
-                    actor_id=req.actor_id,
-                    correlation_id=req.correlation_id,
-                    idempotency_key=req.idempotency_key,
-                )
-            else:
-                result = apply_transition(
-                    session,
-                    ctx,
-                    TransitionCommand(
-                        model=model,
-                        entity_id=req.entity_id,
-                        event=req.event,
-                        actor=req.actor,
-                        actor_id=req.actor_id,
-                        correlation_id=req.correlation_id,
-                        idempotency_key=req.idempotency_key,
-                    ),
-                )
-            session.commit()
-        except ApiError as exc:  # invalid transition / missing entity: retrying won't help
-            session.rollback()
-            raise ApplicationError(
-                f"{req.machine.value}.{req.event} rejected: {exc.code}",
-                type="TransitionRejected",
-                non_retryable=True,
-            ) from None
+    pool = sessions()
+    if isinstance(
+        pool, RoutedSessions
+    ):  # Bar 2: under routing the run's CURRENT authority gates the write
+        outcome = _fenced(pool, req, model)
+    else:
+        with pool() as session:
+            try:
+                outcome = _apply(session, req, model)
+            except ApiError as exc:  # invalid transition / missing entity: retrying won't help
+                session.rollback()
+                raise _rejected(req, exc) from None
     _dispatch()
-    return TransitionOutcome(applied=not result.replayed, to_state=result.to_state)
+    return outcome
+
+
+def _fenced(pool: RoutedSessions, req: TransitionRequest, model: Any) -> TransitionOutcome:
+    """ONE job activity under the run grant (`run_job_activity`): the identity is the activity's own Temporal workflow
+    id plus the run id its workflow minted; the database resolves it to the grant tree and re-judges the origin
+    authority, tenant, project, lease and revocation NOW. A revoked / expired / unregistered run writes nothing."""
+    if req.run_id is None:
+        raise ApplicationError("run identity missing", type="TransitionRefused", non_retryable=True)
+    ref = JobRunRef(req.tenant_id, activity.info().workflow_id, str(req.run_id))
+
+    def business(session: Session) -> TransitionOutcome:
+        return _apply(JoinedBusinessSession(session), req, model)  # type: ignore[arg-type]
+
+    activity_id = f"transition:{req.idempotency_key}"[:200]
+    payload = [req.machine.value, str(req.entity_id), req.event, req.create]
+    try:
+        done = run_job_activity(pool, ref, activity_id, business, payload=payload)
+    except JobRefusedError:
+        raise ApplicationError(
+            "the run is no longer authorized", type="TransitionRefused", non_retryable=True
+        ) from None
+    except ApiError as exc:
+        raise _rejected(req, exc) from None
+    if (
+        done.replayed or done.value is None
+    ):  # a committed activity retried: the retained outcome is "applied"
+        return TransitionOutcome(applied=False)
+    return done.value
 
 
 @activity_for(*TaskQueue)

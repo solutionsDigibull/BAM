@@ -83,7 +83,9 @@ class ResumeState(_Dto):
     needs_review: list[UUID] = Field(default_factory=list)  # Sub-Skills waiting for a rebuild
     seen_keys: list[str] = Field(default_factory=list)
     applied_keys: list[str] = Field(default_factory=list)  # signals whose effect was taken
-    withdrawn_keys: list[str] = Field(default_factory=list)  # signals the API withdrew before they applied
+    withdrawn_keys: list[str] = Field(
+        default_factory=list
+    )  # signals the API withdrew before they applied
     reminders_sent: list[PipelineStage] = Field(default_factory=list)
     sow_approved: SowApproved | None = None
     builds_started: dict[str, int] = Field(default_factory=dict)  # sub_skill_id -> last build_no
@@ -250,6 +252,10 @@ class TransitionRequest(_Dto):
     correlation_id: str
     idempotency_key: str
     create: bool = False  # creation event (e.g. sow_approved creates the Workflow)
+    # The calling workflow's server-minted run id (the key of its job run grant). NOT an authority: the activity
+    # names its own workflow from Temporal and the database judges (workflow, run) against the grant tree on every
+    # call. Absent under routing => refused (fail closed).
+    run_id: UUID | None = None
 
 
 class TransitionOutcome(_Dto):
