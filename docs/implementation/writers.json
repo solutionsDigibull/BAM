@@ -41,7 +41,8 @@
   },
   "tenant_job": {
    "exempt": 58,
-   "unmigrated": 79
+   "restricted_identity": 3,
+   "unmigrated": 76
   }
  },
  "contracts": {
@@ -3985,8 +3986,8 @@
    ],
    "layer": "worker",
    "line": 212,
-   "note": "",
-   "status": "unmigrated"
+   "note": "already inside run_job_activity (Bar 2); alert-only commit on hash mismatch; PG c3s03",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/exports/activities.py::_export": {
    "category": "tenant_job",
@@ -3996,8 +3997,8 @@
    ],
    "layer": "worker",
    "line": 116,
-   "note": "",
-   "status": "unmigrated"
+   "note": "already inside run_job_activity (run grant + journal + one commit, Bar 2); PG test_export_job_postgres c3s01-03",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/attachments.py::_register": {
    "category": "tenant_job",
@@ -4086,8 +4087,8 @@
    ],
    "layer": "worker",
    "line": 128,
-   "note": "",
-   "status": "unmigrated"
+   "note": "already inside run_job_activity (Bar 2, run grant serialization); PG test_masters_scan_request_postgres c1r01-05 (activity-level concurrency test to follow)",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_complete": {
    "category": "derived_publication",
