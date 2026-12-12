@@ -5,42 +5,42 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "joined": 45,
    "exempt": 16,
-   "unmigrated": 36,
-   "external_effect_saga": 3
+   "external_effect_saga": 3,
+   "joined": 52,
+   "unmigrated": 30
   },
   "derived_publication": {
-   "unmigrated": 56,
-   "exempt": 8
+   "exempt": 8,
+   "unmigrated": 56
   },
   "financial": {
-   "unmigrated": 7,
    "exempt": 3,
-   "joined": 5
+   "joined": 5,
+   "unmigrated": 7
   },
   "operator_tool": {
    "exempt": 9
   },
   "platform_maintenance": {
    "exempt": 2,
-   "unmigrated": 17,
-   "restricted_identity": 7
+   "restricted_identity": 7,
+   "unmigrated": 17
   },
   "primitive": {
-   "unmigrated": 14,
    "exempt": 1,
-   "external_effect_saga": 2
+   "external_effect_saga": 2,
+   "unmigrated": 14
   },
   "privileged_admin": {
+   "exempt": 24,
    "joined": 35,
    "restricted_identity": 18,
-   "exempt": 24,
    "unmigrated": 3
   },
   "tenant_job": {
-   "unmigrated": 82,
-   "exempt": 55
+   "exempt": 55,
+   "unmigrated": 82
   }
  },
  "contracts": {
@@ -1323,8 +1323,8 @@
    ],
    "layer": "api",
    "line": 268,
-   "note": "",
-   "status": "unmigrated"
+   "note": "business step of the joined document_delete command via ingest/joined.py; PG ing01-05, ing09",
+   "status": "joined"
   },
   "server/api/sbam_api/ingest/retention.py::purge_document": {
    "category": "customer_command",
@@ -1346,8 +1346,8 @@
    ],
    "layer": "api",
    "line": 335,
-   "note": "",
-   "status": "unmigrated"
+   "note": "business step of the joined document_restore command via ingest/joined.py; PG ing01-05",
+   "status": "joined"
   },
   "server/api/sbam_api/ingest/retention.py::retry_document": {
    "category": "customer_command",
@@ -1357,8 +1357,8 @@
    ],
    "layer": "api",
    "line": 413,
-   "note": "",
-   "status": "unmigrated"
+   "note": "business step of the joined document_retry command via ingest/joined.py; PG ing01-05",
+   "status": "joined"
   },
   "server/api/sbam_api/ingest/retention.py::undo_retry": {
    "category": "customer_command",
@@ -1368,8 +1368,8 @@
    ],
    "layer": "api",
    "line": 478,
-   "note": "",
-   "status": "unmigrated"
+   "note": "business step of the joined document_retry_undo command via ingest/joined.py; PG ing01-05",
+   "status": "joined"
   },
   "server/api/sbam_api/ingest/router.py::delete_document": {
    "category": "customer_command",
@@ -1378,9 +1378,9 @@
     "delete"
    ],
    "layer": "api",
-   "line": 244,
-   "note": "",
-   "status": "unmigrated"
+   "line": 252,
+   "note": "route dispatches to joined.delete_document_via_runtime when the runtime is mounted; the default path is unchanged",
+   "status": "joined"
   },
   "server/api/sbam_api/ingest/router.py::document_content": {
    "category": "customer_command",
@@ -1389,9 +1389,21 @@
     "commit"
    ],
    "layer": "api",
-   "line": 170,
+   "line": 178,
    "note": "",
    "status": "unmigrated"
+  },
+  "server/api/sbam_api/ingest/service.py::apply_request_upload": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add",
+    "flush"
+   ],
+   "layer": "api",
+   "line": 127,
+   "note": "no-commit apply-path of the joined upload_request command (ingest/joined.py::request_upload_via_runtime); reservations+audit+journal in one commit; PG ing06-08",
+   "status": "joined"
   },
   "server/api/sbam_api/ingest/service.py::post_finish": {
    "category": "customer_command",
@@ -1401,7 +1413,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 319,
+   "line": 338,
    "note": "",
    "status": "unmigrated"
   },
@@ -1412,7 +1424,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 224,
+   "line": 243,
    "note": "",
    "status": "unmigrated"
   },
@@ -1423,7 +1435,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 242,
+   "line": 261,
    "note": "",
    "status": "unmigrated"
   },
@@ -1431,13 +1443,12 @@
    "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
-    "add",
     "commit"
    ],
    "layer": "api",
    "line": 110,
-   "note": "",
-   "status": "unmigrated"
+   "note": "legacy wrapper over apply_request_upload; joined via ingest/joined.py::request_upload_via_runtime; PG ing06-08",
+   "status": "joined"
   },
   "server/api/sbam_api/invitations/outbox.py::enqueue": {
    "category": "platform_maintenance",
@@ -2119,7 +2130,7 @@
     "merge"
    ],
    "layer": "api",
-   "line": 479,
+   "line": 487,
    "note": "not a DB writer: 'merge' is the rule-merge service call; the write is rules_hygiene.merge (joined)",
    "status": "exempt"
   },
