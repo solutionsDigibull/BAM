@@ -1,10 +1,11 @@
 """Shared workflow-side run-status helpers (mirror + notify).
 
-`RequestChangeApply`, `KnowledgeRebuild`, `WorkflowCommit`, `MastersScanImport` and `SowRegenerate`
-are each their own small workflow (not a `ProjectPipeline`/`SubSkillBuild` stage) and each used to
-carry its own copy of the same two activity calls: mirror the run row (`update_run_mirror`) and send
-an in-app notification (`notify`). This module is the one copy, imported through
-`workflow.unsafe.imports_passed_through()` exactly like `update_run_mirror`/`notify` already were.
+`RequestChangeApply`, `KnowledgeRebuild`, `WorkflowCommit`, `MastersScanImport`, `SowRegenerate` and
+`IsatvonRegenerate` are each their own small workflow (not a `ProjectPipeline`/`SubSkillBuild`
+stage) and each used to carry its own copy of the same two activity calls: mirror the run row
+(`update_run_mirror`) and send an in-app notification (`notify`). This module is the one copy,
+imported through `workflow.unsafe.imports_passed_through()` exactly like `update_run_mirror`/
+`notify` already were.
 
 Moves no activity, changes no activity name, argument or order: a drop-in replacement for each
 workflow's own `_mirror`/`_notify` method body. `ProjectPipeline`/`SubSkillBuild` report their own
