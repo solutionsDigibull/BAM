@@ -28,6 +28,10 @@ JOB_CREDENTIAL_SIGNATURE = "bam_auth.assert_job_credential_v1(uuid,bigint,text,o
 CAPTURE_SIGNATURE = "bam_auth.job_run_capture_v1(text,text)"
 OPERATION_SIGNATURE = "bam_auth.apply_job_operation_v1(text,text,text,text,text,text)"
 RENEW_SIGNATURE = "bam_auth.renew_job_run_v1(text,text,integer)"
+REGISTER_CHILD_SIGNATURE = "bam_auth.register_job_child_intent_v1(text,text,text,text)"
+BIND_CHILD_SIGNATURE = "bam_auth.bind_job_child_run_v1(text,text)"
+ROOT_LINEAGE_SIGNATURE = "bam_auth.create_job_root_lineage_v1(text,text,text)"
+_INTERNAL = ("bam_auth.job_root_v1(uuid,text,text)",)
 CREATE_SIGNATURE = "bam_auth.create_job_run_grant_v1(uuid,text,text,text,uuid,uuid,integer)"
 REVOKE_SIGNATURE = "bam_auth.revoke_job_run_v1(uuid,text,text,text)"
 REVOKE_PROJECT_SIGNATURE = "bam_auth.revoke_project_job_runs_v1(uuid,text)"
@@ -37,8 +41,15 @@ JOB_SIGNATURES = (
     CAPTURE_SIGNATURE,
     OPERATION_SIGNATURE,
     RENEW_SIGNATURE,
+    REGISTER_CHILD_SIGNATURE,
+    BIND_CHILD_SIGNATURE,
 )
-COMMAND_SIGNATURES = (CREATE_SIGNATURE, REVOKE_SIGNATURE, REVOKE_PROJECT_SIGNATURE)
+COMMAND_SIGNATURES = (
+    CREATE_SIGNATURE,
+    REVOKE_SIGNATURE,
+    REVOKE_PROJECT_SIGNATURE,
+    ROOT_LINEAGE_SIGNATURE,
+)
 
 # The C0 proof: the identical body, bound to 'job'.
 JOB_CREDENTIAL_SQL = CREDENTIAL_SQL.replace(
@@ -59,6 +70,10 @@ BEGIN
  t := bam_auth.caller_tenant_v1();
  IF p_workflow IS NULL OR length(p_workflow) NOT BETWEEN 1 AND 200
   OR p_run IS NULL OR length(p_run) NOT BETWEEN 1 AND 64 THEN {_REFUSE}; END IF;
+ -- A registered, BOUND descendant of a grant's run tree acts under THAT grant: its own (workflow, run)
+ -- identity is looked up in the lineage; anything unregistered is refused. The grant is then judged below
+ -- exactly as for a root run (current origin authority, tenant, project, lease, revocation), every call.
+ SELECT r.root_workflow, r.root_run INTO p_workflow, p_run FROM bam_auth.job_root_v1(t, p_workflow, p_run) r;
  -- the immutable identity of the run (project, class, origin) is read unlocked; everything that can
  -- CHANGE the decision is then locked in the fixed order below and re-read under the lock
  SELECT j.project_id,j.authority_class,j.origin_user_id,j.origin_admission_id INTO pid,cls,ouser,oadm
@@ -112,21 +127,29 @@ CREATE FUNCTION bam_auth.apply_job_operation_v1(
  p_workflow text, p_run text, p_activity text, p_fingerprint text, p_outcome text, p_reason text)
 RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid; g sbam.job_run_grants%ROWTYPE; n integer; prior sbam.job_operations%ROWTYPE;
+ act text; rw text; rr text;
 BEGIN
  t := bam_auth.caller_tenant_v1();
  IF p_workflow IS NULL OR p_run IS NULL OR p_activity IS NULL OR length(p_activity) NOT BETWEEN 1 AND 200
   OR p_fingerprint IS NULL OR p_fingerprint !~ '^[0-9a-f]{{64}}$'
   OR p_outcome NOT IN ('allow','deny') OR p_reason IS NULL OR length(p_reason) NOT BETWEEN 1 AND 64 THEN {_REFUSE}; END IF;
+ SELECT r.root_workflow, r.root_run INTO rw, rr FROM bam_auth.job_root_v1(t, p_workflow, p_run) r;
+ act := p_activity;
+ IF rw IS DISTINCT FROM p_workflow OR rr IS DISTINCT FROM p_run THEN  -- a descendant: activity ids are unique per run only
+  act := p_workflow||':'||p_run||':'||p_activity;
+  IF length(act) > 200 THEN {_REFUSE}; END IF;
+ END IF;
+ p_workflow := rw; p_run := rr;
  -- the journal can only be written under a live grant (capture held it FOR SHARE in this transaction)
  SELECT j.* INTO g FROM sbam.job_run_grants j WHERE j.tenant_id=t AND j.temporal_workflow_id=p_workflow
    AND j.temporal_run_id=p_run AND j.deleted_at IS NULL FOR SHARE;
  IF NOT FOUND OR g.revoked_at IS NOT NULL OR clock_timestamp()>=g.lease_until THEN {_REFUSE}; END IF;
  INSERT INTO sbam.job_operations(id,tenant_id,grant_id,activity_id,fingerprint,outcome,reason,created_by,row_version)
-  VALUES(gen_random_uuid(),t,g.id,p_activity,p_fingerprint,p_outcome,p_reason,'job',1)
+  VALUES(gen_random_uuid(),t,g.id,act,p_fingerprint,p_outcome,p_reason,'job',1)
   ON CONFLICT (tenant_id,grant_id,activity_id) DO NOTHING;
  GET DIAGNOSTICS n = ROW_COUNT;
  IF n=1 THEN RETURN 'recorded'; END IF;
- SELECT o.* INTO prior FROM sbam.job_operations o WHERE o.tenant_id=t AND o.grant_id=g.id AND o.activity_id=p_activity;
+ SELECT o.* INTO prior FROM sbam.job_operations o WHERE o.tenant_id=t AND o.grant_id=g.id AND o.activity_id=act;
  IF prior.fingerprint=p_fingerprint THEN RETURN 'replay'; END IF;
  RETURN 'conflict';  -- the same activity id with a different command/payload is never a replay
 END $$;
@@ -244,6 +267,92 @@ BEGIN
  GET DIAGNOSTICS n = ROW_COUNT;
  RETURN n;
 END $$;
+CREATE FUNCTION bam_auth.job_root_v1(p_tenant uuid, p_workflow text, p_run text)
+RETURNS TABLE(root_workflow text, root_run text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ RETURN QUERY SELECT j.temporal_workflow_id::text, j.temporal_run_id::text FROM sbam.job_run_grants j
+  WHERE j.tenant_id=p_tenant AND j.temporal_workflow_id=p_workflow AND j.temporal_run_id=p_run AND j.deleted_at IS NULL;
+ IF FOUND THEN RETURN; END IF;
+ RETURN QUERY SELECT g.temporal_workflow_id::text, g.temporal_run_id::text FROM sbam.job_run_lineage l
+  JOIN sbam.job_run_grants g ON g.tenant_id=l.tenant_id AND g.id=l.grant_id AND g.deleted_at IS NULL
+  WHERE l.tenant_id=p_tenant AND l.workflow_id=p_workflow AND l.run_id=p_run AND l.state='BOUND' AND l.deleted_at IS NULL;
+ IF NOT FOUND THEN RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT'; END IF;
+END $$;
+
+CREATE FUNCTION bam_auth.create_job_root_lineage_v1(p_workflow text, p_run text, p_scope text)
+RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid; g sbam.job_run_grants%ROWTYPE; ex sbam.job_run_lineage%ROWTYPE; lid uuid;
+BEGIN
+ t := bam_auth.caller_tenant_v1();
+ IF p_workflow IS NULL OR p_run IS NULL OR p_scope IS NULL OR p_scope !~ '^[a-z][a-z_]{{0,47}}$' THEN {_REFUSE}; END IF;
+ SELECT j.* INTO g FROM sbam.job_run_grants j WHERE j.tenant_id=t AND j.temporal_workflow_id=p_workflow
+  AND j.temporal_run_id=p_run AND j.deleted_at IS NULL FOR SHARE;
+ IF NOT FOUND OR g.revoked_at IS NOT NULL THEN {_REFUSE}; END IF;
+ INSERT INTO sbam.job_run_lineage(id,tenant_id,grant_id,workflow_id,run_id,operation_scope,state,created_by,row_version)
+  VALUES(gen_random_uuid(),t,g.id,p_workflow,p_run,p_scope,'BOUND','job-start',1)
+  ON CONFLICT (tenant_id,workflow_id,run_id) WHERE run_id IS NOT NULL DO NOTHING RETURNING id INTO lid;
+ IF lid IS NOT NULL THEN RETURN lid; END IF;
+ SELECT l.* INTO ex FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_workflow AND l.run_id=p_run;
+ IF ex.grant_id IS DISTINCT FROM g.id OR ex.operation_scope IS DISTINCT FROM p_scope OR ex.parent_workflow_id IS NOT NULL THEN {_REFUSE}; END IF;
+ RETURN ex.id;
+END $$;
+
+CREATE FUNCTION bam_auth.register_job_child_intent_v1(
+ p_parent_workflow text, p_parent_run text, p_child_workflow text, p_child_scope text)
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid; gid uuid; pscope text; ex sbam.job_run_lineage%ROWTYPE; n integer;
+BEGIN
+ t := bam_auth.caller_tenant_v1();
+ IF p_parent_workflow IS NULL OR p_parent_run IS NULL OR p_child_workflow IS NULL
+  OR length(p_child_workflow) NOT BETWEEN 1 AND 200 OR p_child_scope IS NULL
+  OR p_child_scope !~ '^[a-z][a-z_]{{0,47}}$' THEN {_REFUSE}; END IF;
+ -- the PARENT must act under a live grant RIGHT NOW (tenant, project, origin authority, lease, revocation)
+ SELECT c.grant_id INTO gid FROM bam_auth.job_run_capture_v1(p_parent_workflow, p_parent_run) c;
+ -- ... be a registered BOUND member of that grant's tree ...
+ SELECT l.operation_scope INTO pscope FROM sbam.job_run_lineage l
+  WHERE l.tenant_id=t AND l.grant_id=gid AND l.workflow_id=p_parent_workflow AND l.run_id=p_parent_run
+   AND l.state='BOUND' AND l.deleted_at IS NULL;
+ IF NOT FOUND THEN {_REFUSE}; END IF;
+ -- ... and hold EXPLICIT authority to spawn this kind of child (membership alone is never enough)
+ IF NOT EXISTS (SELECT 1 FROM sbam.job_spawn_policy sp WHERE sp.parent_scope=pscope AND sp.child_scope=p_child_scope) THEN {_REFUSE}; END IF;
+ -- the deterministic child workflow id must not already belong to another grant's tree (no hijack by id)
+ IF EXISTS (SELECT 1 FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_child_workflow AND l.grant_id<>gid)
+  OR EXISTS (SELECT 1 FROM sbam.job_run_grants j WHERE j.tenant_id=t AND j.temporal_workflow_id=p_child_workflow AND j.id<>gid) THEN {_REFUSE}; END IF;
+ SELECT l.* INTO ex FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_child_workflow AND l.state='INTENT';
+ IF FOUND THEN
+  IF ex.grant_id<>gid OR ex.parent_workflow_id IS DISTINCT FROM p_parent_workflow OR ex.parent_run_id IS DISTINCT FROM p_parent_run
+   OR ex.operation_scope<>p_child_scope THEN {_REFUSE}; END IF;
+  RETURN 'replay';  -- the same authorized intent again: idempotent
+ END IF;
+ SELECT count(*) INTO n FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.grant_id=gid;
+ IF n >= 500 THEN {_REFUSE}; END IF;  -- a bounded tree
+ INSERT INTO sbam.job_run_lineage(id,tenant_id,grant_id,workflow_id,run_id,parent_workflow_id,parent_run_id,operation_scope,state,created_by,row_version)
+  VALUES(gen_random_uuid(),t,gid,p_child_workflow,NULL,p_parent_workflow,p_parent_run,p_child_scope,'INTENT','job-spawn',1);
+ RETURN 'registered';
+END $$;
+
+CREATE FUNCTION bam_auth.bind_job_child_run_v1(p_child_workflow text, p_child_run text)
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid; it sbam.job_run_lineage%ROWTYPE; gid uuid; n integer;
+BEGIN
+ t := bam_auth.caller_tenant_v1();
+ IF p_child_workflow IS NULL OR length(p_child_workflow) NOT BETWEEN 1 AND 200
+  OR p_child_run IS NULL OR length(p_child_run) NOT BETWEEN 1 AND 64 THEN {_REFUSE}; END IF;
+ SELECT l.* INTO it FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_child_workflow AND l.state='INTENT' AND l.deleted_at IS NULL;
+ IF NOT FOUND THEN {_REFUSE}; END IF;  -- no authorized intent for this workflow id: nothing to bind
+ -- the PARENT's authority must still stand now (a revoked tree binds nothing)
+ SELECT c.grant_id INTO gid FROM bam_auth.job_run_capture_v1(it.parent_workflow_id, it.parent_run_id) c;
+ IF gid IS DISTINCT FROM it.grant_id THEN {_REFUSE}; END IF;
+ IF EXISTS (SELECT 1 FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_child_workflow AND l.run_id=p_child_run AND l.state='BOUND') THEN
+  RETURN 'replay';
+ END IF;
+ SELECT count(*) INTO n FROM sbam.job_run_lineage l WHERE l.tenant_id=t AND l.workflow_id=p_child_workflow AND l.state='BOUND';
+ IF n >= 20 THEN {_REFUSE}; END IF;  -- continue-as-new chains are bounded
+ INSERT INTO sbam.job_run_lineage(id,tenant_id,grant_id,workflow_id,run_id,parent_workflow_id,parent_run_id,operation_scope,state,created_by,row_version)
+  VALUES(gen_random_uuid(),t,it.grant_id,p_child_workflow,p_child_run,it.parent_workflow_id,it.parent_run_id,it.operation_scope,'BOUND','job-bind',1);
+ RETURN 'bound';
+END $$;
 """
 
 _FUNCTIONS = (
@@ -251,14 +360,17 @@ _FUNCTIONS = (
     CAPTURE_SIGNATURE,
     OPERATION_SIGNATURE,
     RENEW_SIGNATURE,
+    *JOB_SIGNATURES[4:],
     *COMMAND_SIGNATURES,
+    *_INTERNAL,
 )
 OWNERSHIP = tuple(f"ALTER FUNCTION {s} OWNER TO {OWNER}" for s in _FUNCTIONS) + tuple(
     f"REVOKE ALL ON FUNCTION {s} FROM PUBLIC" for s in _FUNCTIONS
 )
 # What the definer owner needs beyond the central authority install (idempotent grants).
 OWNER_GRANTS = (
-    f"GRANT SELECT, INSERT, UPDATE ON sbam.job_run_grants, sbam.job_operations TO {OWNER}",
+    f"GRANT SELECT, INSERT, UPDATE ON sbam.job_run_grants, sbam.job_operations, sbam.job_run_lineage TO {OWNER}",
+    f"GRANT SELECT ON sbam.job_spawn_policy TO {OWNER}",
     # FOR SHARE needs a column UPDATE privilege; one audit column, the rows stay unchangeable
     f"GRANT SELECT (id,tenant_id,status,deleted_at), UPDATE (updated_at) ON sbam.projects TO {OWNER}",
     f"GRANT SELECT (id,status), UPDATE (updated_at) ON sbam.tenants TO {OWNER}",

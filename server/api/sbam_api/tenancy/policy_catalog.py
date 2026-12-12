@@ -207,6 +207,7 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     # JOB authority (0106): run grant + per-activity journal; written only by bam_auth routines.
     _p("job_run_grants", _S, project=_PRJ, actor="origin_user_id"),
     _p("job_operations", _S),
+    _p("job_run_lineage", _S),
     _p("tenants", _S, tenant="id"),
     _p("rate_windows", _S, tenant=None),
     _p("revoked_sessions", _S, tenant=None),
@@ -220,6 +221,7 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     _p("llm_source_epochs", _DV, project=_PRJ, redacted=True),
     # Platform catalogs: published safe fields only, written by a reviewed publisher.
     _p("filetype_row_versions", _PC, tenant=None),
+    _p("job_spawn_policy", _PC, tenant=None),
     _p("runtime_registries", _PC, tenant=None),
     _p("runtime_registry_packages", _PC, tenant=None),
 )

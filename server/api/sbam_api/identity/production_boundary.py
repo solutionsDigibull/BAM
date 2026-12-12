@@ -58,6 +58,8 @@ _NO_WRITE = (
     "customer_session_admissions",
     "job_run_grants",  # 0106 job authority: routine-only, like the five above
     "job_operations",
+    "job_run_lineage",  # job lineage: routine-only
+    "job_spawn_policy",
 )
 _ROUTINES = (
     "bam_auth.admission_capture_v1(text,text,text,uuid)",

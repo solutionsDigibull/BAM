@@ -1,0 +1,42 @@
+"""Run-tree lineage calls (RED candidate; docs/security/job-lineage-candidate.md). Fixed SQL, reviewed routines only.
+
+* `create_root_lineage` (COMMAND, in the start command's transaction, after `create_user_attributed_grant`): records the
+  ROOT run of a grant with its operation scope.
+* `register_child_intent` (JOB, in the PARENT's activity, BEFORE the child workflow starts): persists the authorized
+  intent for a deterministic child workflow id. The run id is not known yet and nothing may act on it.
+* `bind_child_run` (JOB, the child's own first activity, with the identity Temporal gave it): binds the actual run id
+  under the parent's CURRENT authority. Until then every business mutation of the child is refused.
+No Temporal call is made while these hold database locks; the caller commits first and starts the child after.
+"""
+
+from sqlalchemy import text  # noqa: TID251 - reviewed routine calls, fixed SQL
+from sqlalchemy.orm import Session
+
+from sbam_api.core.job_command import JobRunRef
+
+
+def create_root_lineage(session: Session, workflow_id: str, run_id: str, scope: str) -> None:
+    session.execute(
+        text("SELECT bam_auth.create_job_root_lineage_v1(:w, :r, :s)"),
+        {"w": workflow_id, "r": run_id, "s": scope},
+    )
+
+
+def register_child_intent(
+    session: Session, parent: JobRunRef, child_workflow_id: str, child_scope: str
+) -> str:
+    """'registered' or 'replay'; raises the database refusal (SBAUT) when the parent lacks authority or policy."""
+    result: str = session.execute(
+        text("SELECT bam_auth.register_job_child_intent_v1(:pw, :pr, :cw, :cs)"),
+        {"pw": parent.workflow_id, "pr": parent.run_id, "cw": child_workflow_id, "cs": child_scope},
+    ).scalar_one()
+    return result
+
+
+def bind_child_run(session: Session, child: JobRunRef) -> str:
+    """'bound' or 'replay'; refused when no authorized intent exists or the parent's authority is gone."""
+    result: str = session.execute(
+        text("SELECT bam_auth.bind_job_child_run_v1(:w, :r)"),
+        {"w": child.workflow_id, "r": child.run_id},
+    ).scalar_one()
+    return result

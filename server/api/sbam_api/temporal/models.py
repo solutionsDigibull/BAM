@@ -134,3 +134,43 @@ class JobOperation(TenantOwned, Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     outcome: Mapped[str] = mapped_column(String(8))
     reason: Mapped[str] = mapped_column(String(64))
+
+
+class JobSpawnPolicy(Base):
+    """`job_spawn_policy`: which parent scope may spawn which child scope (platform catalog, routine-read only)."""
+
+    __tablename__ = "job_spawn_policy"
+    __table_args__ = (
+        CheckConstraint(
+            "parent_scope ~ '^[a-z][a-z_]{0,47}$' AND child_scope ~ '^[a-z][a-z_]{0,47}$'",
+            name="scope_shape",
+        ),
+    )
+
+    parent_scope: Mapped[str] = mapped_column(String(48), primary_key=True)
+    child_scope: Mapped[str] = mapped_column(String(48), primary_key=True)
+
+
+class JobRunLineage(TenantOwned, Base):
+    """`job_run_lineage`: the run tree of one grant (ROOT/BOUND rows by run id, INTENT rows by workflow id).
+    Written ONLY by the reviewed `bam_auth` routines; a descendant acts under its grant only if BOUND here."""
+
+    __tablename__ = "job_run_lineage"
+    __table_args__ = (
+        CheckConstraint("state IN ('INTENT','BOUND')", name="state_valid"),
+        CheckConstraint("(state = 'BOUND') = (run_id IS NOT NULL)", name="run_iff_bound"),
+        CheckConstraint(
+            "state <> 'INTENT' OR (parent_workflow_id IS NOT NULL AND parent_run_id IS NOT NULL)",
+            name="intent_has_parent",
+        ),
+        CheckConstraint("(parent_workflow_id IS NULL) = (parent_run_id IS NULL)", name="parent_pair"),
+        CheckConstraint("operation_scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape"),
+    )
+
+    grant_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    workflow_id: Mapped[str] = mapped_column(String(200))
+    run_id: Mapped[str | None] = mapped_column(String(64))
+    parent_workflow_id: Mapped[str | None] = mapped_column(String(200))
+    parent_run_id: Mapped[str | None] = mapped_column(String(64))
+    operation_scope: Mapped[str] = mapped_column(String(48))
+    state: Mapped[str] = mapped_column(String(8))

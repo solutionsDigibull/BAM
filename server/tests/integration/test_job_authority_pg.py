@@ -18,7 +18,7 @@ from sbam_api.db.auth_job_sql import (
     OWNERSHIP,
     ROUTINES_SQL,
 )
-from sbam_api.temporal.models import JobOperation, JobRunGrant
+from sbam_api.temporal.models import JobOperation, JobRunGrant, JobRunLineage, JobSpawnPolicy
 from sqlalchemy import Column, Engine, Table, Text, Uuid, text
 from sqlalchemy.exc import DBAPIError
 
@@ -48,7 +48,7 @@ def job_fixture(database: tuple[Engine, Engine, Any]) -> Iterator[tuple[Engine, 
             Column("id", Uuid, primary_key=True),
             Column("status", Text, nullable=False, server_default="ACTIVE"),
         )
-    for model in (JobRunGrant, JobOperation):
+    for model in (JobRunGrant, JobOperation, JobRunLineage, JobSpawnPolicy):
         key = f"sbam.{model.__tablename__}"
         if key not in metadata.tables:
             cast(Table, model.__table__).to_metadata(metadata)
@@ -56,7 +56,7 @@ def job_fixture(database: tuple[Engine, Engine, Any]) -> Iterator[tuple[Engine, 
 
 
 def _job_tables(connection: Any, metadata: Any) -> None:
-    for name in ("sbam.tenants", "sbam.job_run_grants", "sbam.job_operations"):
+    for name in ("sbam.tenants", "sbam.job_run_grants", "sbam.job_operations", "sbam.job_run_lineage", "sbam.job_spawn_policy"):
         metadata.tables[name].create(connection, checkfirst=True)
 
 
