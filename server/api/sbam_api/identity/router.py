@@ -20,6 +20,7 @@ from sbam_contracts.identity import (
     UserInvite,
     UserPatch,
     UserProfile,
+    UserStatus,
 )
 from sbam_contracts.identity import Tenant as TenantOut
 from sqlalchemy.exc import SQLAlchemyError
@@ -28,8 +29,8 @@ from sqlalchemy.orm import Session
 from sbam_api.core.auth import Auth, CurrentUser, admin, authenticated
 from sbam_api.core.conventions import ApiError, etag
 from sbam_api.core.joined_mode import runtime_for
-from sbam_api.core.settings import admin_approval_required
 from sbam_api.core.request_session import request_scoped
+from sbam_api.core.settings import admin_approval_required
 from sbam_api.db.session import app_sessions
 from sbam_api.identity import repository, service
 from sbam_api.identity.models import Tenant, User
@@ -106,6 +107,11 @@ def invite_user(
     response: Response,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> TenantUser:
+    if request.app.state.settings.db_routing == "on":
+        # Under routing the ONLY invitation lifecycle is the durable one (invitation -> discovery -> provisioning ->
+        # server-side activation -> first sign-in), exactly like `/admin/invitations`: a directly created INVITED row
+        # would be refused at central admission forever. The legacy direct-Keycloak invite below is dev-only.
+        return _invite_via_lifecycle(body, user, session, request, response, idempotency_key)
     runtime = runtime_for(request.app.state)
     if runtime is not None:
         from sbam_api.identity import joined  # lazy: import cycle
@@ -128,6 +134,49 @@ def invite_user(
         require_admin_approval=admin_approval_required(request.app.state.settings),
     )
     return tenant_user(row, response)
+
+
+def _invite_via_lifecycle(
+    body: UserInvite,
+    user: CurrentUser,
+    session: Session,
+    request: Request,
+    response: Response,
+    idempotency_key: str | None,
+) -> TenantUser:
+    """`/admin/users/invite` under routing: create the invitation through the joined invitation command (SF-13 guard,
+    audit, outbox mail with the accept link) and answer in the TenantUser shape. The person has no `users` row until the
+    provisioning executor activates them, so `id` is the INVITATION's id and `status` is INVITED."""
+    from sbam_contracts.invitations import InvitationCreate
+
+    from sbam_api.core.conventions import ApiError
+    from sbam_api.invitations import joined as invitation_joined
+    from sbam_api.invitations import service as invitation_service
+    from sbam_api.invitations.router import _config
+
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # fail closed: routing is on, the legacy path must not run
+        raise ApiError(503, ErrorCode.SERVICE_UNAVAILABLE, "Customer commands are unavailable.")
+    made = invitation_joined.create_via_runtime(
+        runtime,
+        user,
+        InvitationCreate(email=body.email, roles=body.roles),
+        _config(request),
+        idempotency_key,
+        require_admin_approval=admin_approval_required(request.app.state.settings),
+    )
+    invitation = invitation_service.get(session, user, made)
+    response.headers["ETag"] = etag(invitation.row_version)
+    return TenantUser(
+        id=invitation.id,
+        email=invitation.email,
+        display_name=None,
+        portal_roles=list(invitation.roles),
+        status=UserStatus.INVITED,
+        last_login_at=None,
+        created_at=invitation.created_at,
+        row_version=invitation.row_version,
+    )
 
 
 @router.patch("/admin/users/{user_id}")
