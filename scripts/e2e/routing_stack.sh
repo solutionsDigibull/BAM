@@ -8,11 +8,20 @@
 #   scripts/e2e/routing_stack.sh token USER   print an access token (auth-code+PKCE, carries auth_time)
 #   scripts/e2e/routing_stack.sh down    stop and remove everything it started
 #
+# CANDIDATE MODE (disposable, local): CANDIDATE_REF=<commit-ish> scripts/e2e/routing_stack.sh up
+#   exports EXACTLY that commit (`git archive`: code, migrations, scripts, realm config) into $STATE/candidate-src and runs the API from it,
+#   so the stack under test is the reviewed commit, not whatever the working tree holds. The invitation link base is the REAL variable the
+#   application reads, SBAM_INVITATION_ACCEPT_URL (invitations/config.py), set to the web acceptance route on WEB_PORT (3917):
+#   http://127.0.0.1:3917/accept-invitation. SMTP_SINK_PORT (default 1025; the tester's Mailpit/sink) is exported as SBAM_SMTP_* for a
+#   worker/relay run; this stack starts no Temporal worker, so a sink only receives mail when a relay is run against it. The web build
+#   (Auth.js/Next.js on WEB_PORT) belongs to the frontend track and is not started here.
+#
 # Resource limits: pg 1.5G/3cpu, keycloak 1.4G/2cpu. Reuses the pulled quay.io keycloak image and the
 # postgres:16.15-alpine image. The Auth.js/Next.js BFF is a separate layer (see real_stack.sh); this
 # proves the API<->central-authority<->restricted-LOGIN<->PostgreSQL routing-ON path with real tokens.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+MAIN_ROOT="$ROOT"
 STATE="${ROUTING_STATE:-/tmp/bam-routing}"
 PG_NAME=bam-routing-pg KC_NAME=bam-routing-kc
 PG_PORT="${PG_PORT:-15432}" KC_PORT="${KC_PORT:-18080}" API_PORT="${API_PORT:-18000}" WEB_PORT="${WEB_PORT:-3917}"
@@ -21,7 +30,15 @@ KC_IMAGE="quay.io/keycloak/keycloak:26.8.0"
 PG_IMAGE="postgres:16.15-alpine"
 TENANT_A=6a1f3e2c-0b7d-4c55-9a51-1c2f0a7e4b11 TENANT_B=8d2b9c4e-5f60-4a18-b3c7-2e9d4f1a6c22
 ISSUER="http://localhost:$KC_PORT/realms/bullm"
-VENV="$ROOT/server/.venv/bin/python"
+VENV="$MAIN_ROOT/server/.venv/bin/python"
+SMTP_SINK_PORT="${SMTP_SINK_PORT:-1025}"
+ACCEPT_URL="${SBAM_INVITATION_ACCEPT_URL:-http://127.0.0.1:$WEB_PORT/accept-invitation}"
+if [ -n "${CANDIDATE_REF:-}" ] && [ "${1:-}" = up ]; then
+  mkdir -p "$STATE"; rm -rf "$STATE/candidate-src"; mkdir -p "$STATE/candidate-src"
+  ( cd "$MAIN_ROOT" && git archive "$CANDIDATE_REF" ) | tar -x -C "$STATE/candidate-src" || { echo "routing_stack: cannot export $CANDIDATE_REF" >&2; exit 1; }
+  git -C "$MAIN_ROOT" rev-parse "$CANDIDATE_REF" >"$STATE/candidate-src/.candidate-commit"
+  ROOT="$STATE/candidate-src"
+fi
 die(){ echo "routing_stack: $*" >&2; exit 1; }
 listener(){ ss -ltnp 2>/dev/null | grep ":$1 " | sed -E 's/.*pid=([0-9]+).*/\1/' | head -1; }
 
@@ -142,14 +159,17 @@ PY
     JOINED_COMMANDS="$JOINED" RECOVERY_LEASE_PATH="$STATE/recovery-lease.json" \
     WORKSPACE_CONFIG="$STATE/workspace.json" OPERATOR_CONFIG="$STATE/operator.json" \
     INVITATION_ACCEPT_CONFIG="$STATE/invitation-accept.json" \
+    SBAM_INVITATION_ACCEPT_URL="$ACCEPT_URL" \
+    SBAM_SMTP_HOST=127.0.0.1 SBAM_SMTP_PORT="$SMTP_SINK_PORT" SBAM_SMTP_FROM=noreply@sbam.test SBAM_SMTP_SECURITY=none SBAM_SMTP_RELAY=true \
     PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
-    setsid nohup uv run --offline python -m uvicorn sbam_api.main:create_app --factory \
+    setsid nohup "$VENV" -m uvicorn sbam_api.main:create_app --factory \
       --host 127.0.0.1 --port "$API_PORT" >"$STATE/api.log" 2>&1 </dev/null & disown )
   # /me needs auth; any HTTP response (incl. 401) means the API is serving.
   for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$API_PORT/api/v1/me")" != 000 ] && break; sleep 1; done
   if [ "${RT_SKIP_REALM_HARDEN:-0}" != 1 ]; then  # first sign-in enrols TOTP (kc_authcode.py), admins included
     for u in admin-a admin-b fde-a1; do token "$u" >/dev/null || die "could not enrol TOTP for $u"; done
   fi
+  [ -f "$ROOT/.candidate-commit" ] && echo "candidate commit: $(cat "$ROOT/.candidate-commit")  invitation link base: $ACCEPT_URL"
   echo "routing stack up: api :$API_PORT (DB_ROUTING=on)  keycloak :$KC_PORT  pg :$PG_PORT  ($STATE)"
 }
 
