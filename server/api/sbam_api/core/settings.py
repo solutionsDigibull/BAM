@@ -246,6 +246,18 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _joined_commands_required_when_deployed(self) -> "Settings":
+        """Every migrated writer route runs ONLY through the joined command in a deployed environment (owner decision
+        2026-12-14): `off` keeps the legacy mutating branches reachable, so it may not run deployed. The joined
+        runtime itself refuses to start without fixed-LOGIN routing and the recovery lease. There is no override."""
+        if self.joined_commands != "required" and deployed_env(self.sbam_env):
+            raise SettingsError(
+                f"JOINED_COMMANDS={self.joined_commands} is not allowed in a deployed environment "
+                "(SBAM_ENV is deployed): joined customer commands must be `required`."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _database_tls_when_deployed(self) -> "Settings":
         """Credentials and tenant rows must not cross the network in clear (audit R3)."""
         from sbam_api.db.transport_security import tls_problem, tls_required
