@@ -57,6 +57,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.client import (
     ContextTooLarge,
     LlmClient,
@@ -257,10 +258,19 @@ def _bundle(deps: SowDeps, inp: StageRef) -> Bundle:
 
 
 def _record(deps: SowDeps, inp: StageRef, gen: Generation) -> uuid.UUID:
-    with deps.sessions() as session:
+    def business(session: Session) -> uuid.UUID:
         version = record_generation(session, _ctx(inp), gen, correlation_id=inp.correlation_id)
         session.commit()
         return version.id
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "sow_record:" + str(inp.run_id),
+        [str(inp.run_id)],
+        business,
+    )
 
 
 def _failed(deps: SowDeps, inp: StageRef, kind: str, message: str) -> ApplicationError:

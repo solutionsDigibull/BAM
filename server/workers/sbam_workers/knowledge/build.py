@@ -77,6 +77,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.knowledge.cognee_adapter import CogneeAdapter, CogneeUnavailable, item_key
 from sbam_workers.knowledge.derivatives import DOC_MD, Derivative, derivatives_of
 from sbam_workers.knowledge.embedding_probe import EmbeddingProviderRejected, probe_embeddings
@@ -139,7 +140,8 @@ def _ctx(inp: RunInput) -> TenantContext:
 def _allocate(deps: BuildDeps, inp: RunInput) -> _Version:
     """The run's version. A rebuild's was allocated by the API (event `rebuild`); the pipeline's
     is allocated here."""
-    with deps.sessions() as session:
+
+    def business(session: Session) -> _Version:
         version = allocate_version(
             session,
             _ctx(inp),
@@ -154,6 +156,15 @@ def _allocate(deps: BuildDeps, inp: RunInput) -> _Version:
         return _Version(
             version.id, version.version, version.state, version.master_snapshot_id, built
         )
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "kv_allocate:" + str(inp.run_id),
+        [str(inp.run_id)],
+        business,
+    )
 
 
 def extraction_fingerprint(env: Mapping[str, str]) -> str:
@@ -179,12 +190,21 @@ def _graph_is_stale(deps: BuildDeps, inp: RunInput, version_id: uuid.UUID, curre
 
 
 def _stamp_extraction(deps: BuildDeps, inp: RunInput, version_id: uuid.UUID, current: str) -> None:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         row = KnowledgeVersionRepository(session, _ctx(inp)).get(version_id)
         if row is None:
             raise RuntimeError("knowledge version vanished")
         row.coverage = {**dict(row.coverage or {}), "extraction": current}
         session.commit()
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "kv_stamp:" + f"{version_id}" + current,
+        [f"{version_id}" + current],
+        business,
+    )
 
 
 def _pin_masters(
@@ -193,19 +213,25 @@ def _pin_masters(
     """The version's snapshot (pinned once, kept on retries) as a MASTERS item, the number of
     master entries in it, and a MASTER_DOCUMENT item for each parsed master document it pinned."""
     user = _system_user(inp)
-    with deps.sessions() as session:
-        snapshot_id = version.snapshot_id
+
+    def apply(session: Session) -> tuple[Any, Any, Any]:
+        row = KnowledgeVersionRepository(session, _ctx(inp)).get(version.id)
+        if row is None:
+            raise RuntimeError("knowledge version vanished")
+        snapshot_id = row.master_snapshot_id or version.snapshot_id  # re-read: a retry keeps the pinned snapshot
         if snapshot_id is None:
             snapshot_id = create_snapshot(session, user, inp.project_id).id
-            row = KnowledgeVersionRepository(session, _ctx(inp)).get(version.id)
-            if row is None:
-                raise RuntimeError("knowledge version vanished")
             row.master_snapshot_id = snapshot_id
             session.commit()
         report = export_master_context(
             session, user, snapshot_id, inp.project_id, deps.storage, deps.clock()
         )
         pinned = snapshot_documents(session, user, snapshot_id)
+        return report, pinned, snapshot_id
+
+    report, pinned, snapshot_id = fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "kv_pin_masters", [str(version.id)], apply
+    )
     item = KnowledgeItem(
         source=ItemSource.MASTERS,
         source_id=snapshot_id,
@@ -287,13 +313,22 @@ def _record(
     entries: list[CoverageEntry],
     sha: dict[uuid.UUID, str],
 ) -> None:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         row = KnowledgeVersionRepository(session, _ctx(inp)).get(version_id)
         if row is None:
             raise RuntimeError("knowledge version vanished")
         for entry in entries:
             record_source(session, _ctx(inp), row, entry, sha.get(entry.document_version_id))
         session.commit()
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "kv_sources:" + f"{version_id}",
+        [f"{version_id}"],
+        business,
+    )
 
 
 def _finish(
@@ -303,7 +338,7 @@ def _finish(
     coverage: KnowledgeCoverage,
     error: str | None,
 ) -> None:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         row: KnowledgeVersion | None = KnowledgeVersionRepository(session, _ctx(inp)).get(
             version_id
         )
@@ -320,16 +355,34 @@ def _finish(
         )
         session.commit()
 
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "kv_finish:" + f"{version_id}",
+        [f"{version_id}"],
+        business,
+    )
+
 
 def _save_coverage(
     deps: BuildDeps, inp: RunInput, version_id: uuid.UUID, coverage: KnowledgeCoverage
 ) -> None:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         row = KnowledgeVersionRepository(session, _ctx(inp)).get(version_id)
         if row is None:
             raise RuntimeError("knowledge version vanished")
         row.coverage = coverage.model_dump(mode="json")
         session.commit()
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "kv_coverage:" + f"{version_id}:{coverage.model_dump_json()[:80]}",
+        [f"{version_id}:{coverage.model_dump_json()[:80]}"],
+        business,
+    )
 
 
 def cancel_requested(sessions: sessionmaker[Session], ctx: TenantContext, kv_id: uuid.UUID) -> bool:
