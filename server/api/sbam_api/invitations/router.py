@@ -31,9 +31,9 @@ from sqlalchemy.orm import Session
 from sbam_api.core.auth import CurrentUser, admin, internal, verified_identity
 from sbam_api.core.conventions import ApiError, etag, not_found
 from sbam_api.core.joined_mode import runtime_for
-from sbam_api.core.settings import admin_approval_required
 from sbam_api.core.ratelimit import SlidingWindow
 from sbam_api.core.request_session import request_scoped
+from sbam_api.core.settings import admin_approval_required
 from sbam_api.db.session import app_sessions
 from sbam_api.invitations import service, tokens
 from sbam_api.invitations.config import InvitationConfig
@@ -191,6 +191,18 @@ def accept_db(request: Request) -> Iterator[Session | None]:
 AcceptDb = Annotated[Session | None, Depends(accept_db)]
 
 
+def membership_db(request: Request) -> Iterator[Session | None]:
+    """No request session when the ACCOUNT authority serves the accept (routing ON): the signed-in account may have no
+    selected tenant, so a tenant principal cannot be opened for it (it would fail closed as a 503)."""
+    if getattr(request.app.state, "platform_accounts", None) is not None:
+        yield None
+        return
+    yield from db(request)
+
+
+MembershipDb = Annotated[Session | None, Depends(membership_db)]
+
+
 @router.post("/invitations/accept", dependencies=[Depends(internal)])
 async def accept_invitation(request: Request, session: AcceptDb) -> InvitationAccepted:
     """Single-use. Unknown, expired, consumed, revoked, wrong-tenant and malformed tokens are all
@@ -275,7 +287,7 @@ def invite_existing_account(
 
 @router.post("/memberships/accept")
 def accept_membership(
-    body: MembershipAccept, account: Account, session: Db, request: Request
+    body: MembershipAccept, account: Account, session: MembershipDb, request: Request
 ) -> MembershipJoined:
     """Single use. The caller is the signed-in account; unknown, expired, consumed, revoked, wrong
     address and unverified email are all the same 404."""
@@ -304,5 +316,7 @@ def accept_membership(
         return MembershipJoined(
             tenant_id=hit["tenant_id"], name=hit["tenant_name"], roles=hit["roles"]
         )
+    if session is None:  # routing is on but the account authority is not configured: refuse rather than fall back
+        raise not_found()
     tenant, roles = service.accept_membership(session, account, body.token)
     return MembershipJoined(tenant_id=tenant.id, name=tenant.name, roles=roles)

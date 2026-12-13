@@ -20,29 +20,29 @@ from pathlib import Path
 
 import psycopg
 from alembic import command
-from sqlalchemy import text
-from sqlalchemy.engine import make_url
-
 from sbam_api.db.migrate import config as alembic_config
 from sbam_api.db.session import make_engine
 from sbam_api.tenancy.principal_security_sql import install_registry
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_api.tenancy.provisioning import (
+    install_account_authority,
+    install_admission_capture,
     install_barriers,
     install_central_authority,
-    install_admission_capture,
-    install_account_authority,
-    install_platform_admin_authority,
     install_credential_c0,
     install_invitation_accept,
     install_joined_command_interface,
-    install_provisioning_mirror,
+    install_membership_accept,
     install_operator_authority,
+    install_platform_admin_authority,
     install_platform_interface,
+    install_provisioning_mirror,
     provision_principal,
     revoke_legacy_runtime,
     write_local_routing,
 )
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 
 def admin_dsn(host: str, port: int, password: str, database: str) -> str:
@@ -114,6 +114,7 @@ def main() -> None:
         install_platform_admin_authority(conn, login="bam_ops_rt")  # super-admin platform writes (filetype import)
         install_account_authority(conn, login="bam_ws_rt")  # no-workspace accounts: the workspace LOGIN admits them
         install_invitation_accept(conn, login="bam_acc_rt", password=pw)
+        install_membership_accept(conn, login="bam_ws_rt")  # existing accounts joining another tenant
         # register the Keycloak realm issuer (an operator action in production)
         aud = uuid.uuid4()
         conn.execute(

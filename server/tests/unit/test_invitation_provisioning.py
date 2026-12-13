@@ -224,6 +224,31 @@ def test_exec_t12_approval_and_unaccepted_operations_are_not_consumed(world: Wor
     assert world.run(operation=operation.id) == "NO_WORK" and not world.calls
 
 
+def test_exec_t12b_an_approval_operation_is_due_for_the_driver(world: World) -> None:
+    """The driver must be handed APPROVAL operations too (step() itself refuses them without the routed mirror),
+    or a CONSUMED approval would stay PENDING forever and no admin would ever be created."""
+    with world.sessions() as s:
+        operation = ProvisioningRepository(s, world.ctx).add(
+            ProvisioningOperation(
+                tenant_id=world.ctx.tenant_id,
+                source_kind="APPROVAL",
+                source_id=uuid4(),
+                request_snapshot={
+                    "purpose": "CREATE",
+                    "target_email": "privileged@example.test",
+                    "target_role": "sbam-admin",
+                    "tenant_id": str(world.ctx.tenant_id),
+                },
+                ownership_marker=uuid4(),
+                state="PENDING",
+                created_by=str(world.actor),
+            )
+        )
+        s.commit()
+        due = ProvisioningRepository(s, world.ctx).due_ids(NOW)
+    assert operation.id in due
+
+
 def test_exec_t13_expired_before_provider_start_performs_no_remote_call(world: World) -> None:
     times = iter([NOW, NOW + timedelta(minutes=3)])
     assert (
