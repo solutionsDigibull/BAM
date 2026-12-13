@@ -40,8 +40,8 @@
   "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
  ],
  "server/workers/sbam_workers/ingest/parsing.py::_drop_superseded": [
-  "restricted_identity",
-  "Bar 2: committed through workers/fenced.py::fenced_rerun (run grant via system-start root / lineage, recovery fence, journal slot); replay re-reads. Run id from StageRef; PG ing16 + rf01-04 + existing ingest suites"
+  "exempt",
+  "object-store delete of superseded derived files AFTER the fenced commit (storage.delete); the only session use is a read (derived_key_in_use); no DB write"
  ],
  "server/workers/sbam_workers/ingest/parsing.py::_fail": [
   "restricted_identity",
