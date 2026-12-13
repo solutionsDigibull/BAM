@@ -64,7 +64,9 @@ def scrub_outbox(
         .where(
             EmailOutbox.tenant_id == tenant_id,
             func.lower(EmailOutbox.to_email) == email.lower(),
-            EmailOutbox.legal_hold.is_(False),  # a legal hold OVERRIDES erasure (erasure contract, legal holds)
+            EmailOutbox.legal_hold.is_(
+                False
+            ),  # a legal hold OVERRIDES erasure (erasure contract, legal holds)
         )
         .values(
             to_email=replacement,

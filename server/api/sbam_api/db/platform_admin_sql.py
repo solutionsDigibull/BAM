@@ -23,7 +23,8 @@ from sbam_api.db.platform_sql import OWNER
 FILETYPE_IMPORT = "bam_platform.filetype_import_v1(text,text,text,text,text,text,jsonb,jsonb,jsonb)"
 FILETYPE_CURRENT = "bam_platform.filetype_current_v1(text,text,text)"
 FILETYPE_QUARANTINE = "bam_platform.filetype_quarantine_v1(text,text,text,text,text,text)"
-ADMIN_WRITE_SIGNATURES = (FILETYPE_IMPORT, FILETYPE_CURRENT, FILETYPE_QUARANTINE)
+SMTP_HEALTH = "bam_platform.smtp_health_v1(text,text,text)"
+ADMIN_WRITE_SIGNATURES = (FILETYPE_IMPORT, FILETYPE_CURRENT, FILETYPE_QUARANTINE, SMTP_HEALTH)
 INTERNAL = ("bam_platform.operator_authorize_v1(text,text,text)",)
 
 ROUTINES_SQL = r"""
@@ -125,6 +126,26 @@ BEGIN
          jsonb_build_object('sha256',p_sha256,'signature',p_signature,'reason','MALWARE','quarantine_key',p_quarantine_key),clock_timestamp());
  RETURN aud;
 END $$;
+
+CREATE FUNCTION bam_platform.smtp_health_v1(p_issuer text, p_subject text, p_sid text)
+RETURNS TABLE(ok boolean, at timestamptz, error_class text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE r record;
+BEGIN
+ -- operator authority is verified NOW, inside SQL (SMTP health is a platform surface)
+ PERFORM bam_platform.operator_authorize_v1(p_issuer, p_subject, p_sid);
+ -- The newest finished delivery attempt across tenants. Returns ONLY: outcome, time, and an ALLOWLISTED class. No tenant,
+ -- recipient, subject, body or raw error text ever leaves: `last_error` is read here and reduced to `<kind>:<reason>` where both
+ -- parts are short lowercase tokens, else the fixed word `other`. A last-send outcome is not proof of current connectivity.
+ SELECT o.state, coalesce(o.sent_at,o.updated_at) AS t, o.last_error INTO r
+  FROM sbam.email_outbox o WHERE o.state IN ('SENT','DEAD') ORDER BY o.updated_at DESC LIMIT 1;
+ IF NOT FOUND THEN RETURN; END IF;  -- no trustworthy observation: no row (unknown)
+ ok := r.state='SENT'; at := r.t;
+ error_class := CASE WHEN r.state='SENT' THEN NULL
+   WHEN r.last_error ~ '^(permanent|transient):[a-z_]{1,24}(:[0-9]{3})?$' THEN split_part(r.last_error,':',1)||':'||split_part(r.last_error,':',2)
+   ELSE 'other' END;
+ RETURN NEXT;
+END $$;
 """
 
 _ALL = (*ADMIN_WRITE_SIGNATURES, *INTERNAL)
@@ -137,6 +158,7 @@ def admin_ddl() -> tuple[str, ...]:
     """Run after `platform_ddl()` and `operator_ddl()` (the owner already has the identity and operator tables)."""
     return (
         f"GRANT SELECT, INSERT ON sbam.filetype_row_versions, sbam.platform_operations TO {OWNER}",
+        f"GRANT SELECT (state, sent_at, updated_at, last_error) ON sbam.email_outbox TO {OWNER}",
         ROUTINES_SQL,
         *_OWNERSHIP,
     )

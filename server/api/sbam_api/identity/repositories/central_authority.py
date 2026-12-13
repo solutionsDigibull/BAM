@@ -148,7 +148,9 @@ def filetype_import(
     )
 
 
-def filetype_current(session: Any, *, issuer: str, subject: str, sid: str) -> dict[str, dict[str, Any]]:
+def filetype_current(
+    session: Any, *, issuer: str, subject: str, sid: str
+) -> dict[str, dict[str, Any]]:
     """`bam_platform.filetype_current_v1`: the newest payload of every Filetype row that has a stored version
     (operator authority re-verified inside SQL). Row label -> payload."""
     rows = session.execute(
@@ -159,13 +161,38 @@ def filetype_current(session: Any, *, issuer: str, subject: str, sid: str) -> di
 
 
 def filetype_quarantine(
-    session: Any, *, issuer: str, subject: str, sid: str, sha256: str, signature: str, quarantine_key: str
+    session: Any,
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    sha256: str,
+    signature: str,
+    quarantine_key: str,
 ) -> None:
     """`bam_platform.filetype_quarantine_v1`: the platform audit row of an infected workbook."""
     session.execute(
         text("SELECT bam_platform.filetype_quarantine_v1(:i,:s,:sid,:sha,:sig,:k)"),
-        {"i": issuer, "s": subject, "sid": sid, "sha": sha256, "sig": signature, "k": quarantine_key},
+        {
+            "i": issuer,
+            "s": subject,
+            "sid": sid,
+            "sha": sha256,
+            "sig": signature,
+            "k": quarantine_key,
+        },
     )
+
+
+def smtp_health(
+    session: Any, *, issuer: str, subject: str, sid: str
+) -> tuple[bool, Any, str | None] | None:
+    """`bam_platform.smtp_health_v1`: (ok, at, allowlisted error class) of the newest finished delivery, or None = unknown."""
+    row = session.execute(
+        text("SELECT ok, at, error_class FROM bam_platform.smtp_health_v1(:i,:s,:sid)"),
+        {"i": issuer, "s": subject, "sid": sid},
+    ).first()
+    return None if row is None else (bool(row.ok), row.at, row.error_class)
 
 
 def account_admit(

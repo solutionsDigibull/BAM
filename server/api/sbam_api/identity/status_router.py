@@ -104,25 +104,47 @@ def _error_class(last_error: str | None) -> str | None:
 def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
     host, sender, configured = smtp_flags()
     last = LastSend(ok=None, at=None, error_class=None)
-    try:  # a tenant-less operator has no tenant principal under routing: health stays unknown, never an error
-        with request_scoped(app_sessions(request.app.state), settle=False) as session:
-            row = session.execute(
-                select(
-                    EmailOutbox.state,
-                    EmailOutbox.sent_at,
-                    EmailOutbox.updated_at,
-                    EmailOutbox.last_error,
+    sessions = getattr(request.app.state, "operator_sessions", None)
+    if (
+        sessions is not None and user.session_id
+    ):  # the platform channel: operator authority is re-verified inside SQL
+        try:
+            from sbam_api.identity.repositories import central_authority
+
+            with sessions()() as session:
+                seen = central_authority.smtp_health(
+                    session,
+                    issuer=str(request.app.state.settings.keycloak_issuer),
+                    subject=user.keycloak_sub,
+                    sid=str(user.session_id),
                 )
-                .where(EmailOutbox.state.in_(("SENT", "DEAD")))
-                .order_by(EmailOutbox.updated_at.desc())
-                .limit(1)
-            ).first()
-            if row is not None:
-                last = LastSend(
-                    ok=row.state == "SENT",
-                    at=row.sent_at or row.updated_at,
-                    error_class=None if row.state == "SENT" else _error_class(row.last_error),
-                )
-    except Exception:  # noqa: BLE001 - health is advisory; the status answers without it
-        pass
+                session.rollback()
+            if seen is not None:
+                last = LastSend(ok=seen[0], at=seen[1], error_class=seen[2])
+        except Exception:  # noqa: BLE001 - health is advisory: unknown, never an error, never a leak
+            pass
+    elif (
+        getattr(request.app.state.settings, "db_routing", "off") != "on"
+    ):  # development: the shared session may read the outbox
+        try:
+            with request_scoped(app_sessions(request.app.state), settle=False) as session:
+                row = session.execute(
+                    select(
+                        EmailOutbox.state,
+                        EmailOutbox.sent_at,
+                        EmailOutbox.updated_at,
+                        EmailOutbox.last_error,
+                    )
+                    .where(EmailOutbox.state.in_(("SENT", "DEAD")))
+                    .order_by(EmailOutbox.updated_at.desc())
+                    .limit(1)
+                ).first()
+                if row is not None:
+                    last = LastSend(
+                        ok=row.state == "SENT",
+                        at=row.sent_at or row.updated_at,
+                        error_class=None if row.state == "SENT" else _error_class(row.last_error),
+                    )
+        except Exception:  # noqa: BLE001
+            pass
     return SmtpStatus(configured=configured, host_set=host, from_set=sender, last_send=last)

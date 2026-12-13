@@ -5,6 +5,7 @@ INSIDE the routine; rows + one platform audit + one journal row are written in o
 recorded result; nobody but the operator-session login can execute it."""
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -12,7 +13,7 @@ import psycopg
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
-from test_central_authority_postgres import DSN, ISSUER, SUB_A, UA, World, as_login, w
+from test_central_authority_postgres import DSN, ISSUER, SUB_A, UA, A, World, as_login, w
 
 pytest_plugins = ("test_project_tenant_root_postgres",)
 OPS, OP, PJ = "bam_ops_adm", "bam_op_adm", "bam_pj_adm"
@@ -388,3 +389,54 @@ def test_fa08_the_new_routines_are_executable_by_the_operator_session_login_alon
         )
         == 0
     )
+
+
+SMTP = "SELECT ok, at, error_class FROM bam_platform.smtp_health_v1(%s,%s,%s)"
+
+
+def _outbox(w: World, state: str, last_error: str | None, to: str = "secret.person@example.test") -> None:
+    with w.root() as c:
+        c.execute(
+            "INSERT INTO sbam.email_outbox(id,tenant_id,kind,to_email,subject,template,state,last_error,sent_at,idempotency_key,attempt_count,legal_hold,row_version) "
+            "VALUES(gen_random_uuid(),%s,'INVITATION',%s,'Top secret subject','invitation',%s,%s,now(),%s,1,false,1)",
+            (A, to, state, last_error, "k-" + uuid.uuid4().hex),
+        )
+
+
+def test_fa09_smtp_health_is_operator_only_sanitized_and_unknown_without_evidence(adm: World) -> None:
+    _admit_operator(adm, "op-sid-9")
+    with as_login(adm, OPS) as s:
+        assert s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchall() == []  # no finished delivery: unknown (no row)
+    _outbox(adm, "SENT", None)
+    with as_login(adm, OPS) as s:
+        ok, at, cls = s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchone()
+    assert ok is True and at is not None and cls is None
+    _outbox(adm, "DEAD", "permanent:rejected:550")
+    with as_login(adm, OPS) as s:
+        row = s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchone()
+    assert row[0] is False and row[2] == "permanent:rejected"  # reduced to kind:reason, the status code dropped
+    _outbox(adm, "DEAD", "550 5.1.1 <secret.person@example.test> user unknown")  # raw provider text with an address
+    with as_login(adm, OPS) as s:
+        row = s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchone()
+    assert row[2] == "other" and "secret" not in str(row)  # never arbitrary text
+    # operator authority is verified inside SQL: never admitted / tenant user / revoked session
+    with as_login(adm, OPS) as s, pytest.raises(psycopg.errors.InvalidParameterValue):
+        s.execute(SMTP, (ISSUER, OP_SUB, "never-admitted")).fetchall()
+    with as_login(adm, OPS) as s, pytest.raises(psycopg.errors.InvalidParameterValue):
+        s.execute(SMTP, (ISSUER, SUB_A, "tenant-sid")).fetchall()
+    with as_login(adm, OPS) as s:
+        s.execute("SELECT bam_platform.operator_revoke_session_v1(%s,%s)", (ISSUER, "op-sid-9"))
+    with as_login(adm, OPS) as s, pytest.raises(psycopg.errors.InvalidParameterValue):
+        s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchall()
+
+
+def test_fa10_smtp_health_execute_is_the_operator_session_login_only_and_columns_are_narrow(adm: World) -> None:
+    for login in ("a_cmd", OP, PJ):
+        ctx = adm.as_(login) if login == "a_cmd" else as_login(adm, login)
+        with ctx as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute(SMTP, (ISSUER, OP_SUB, "s")).fetchall()
+    assert _count(adm, "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='bam_platform' AND p.proname='smtp_health_v1' AND has_function_privilege('public',p.oid,'EXECUTE')") == 0
+    with adm.root() as c:
+        for column, expected in (("last_error", True), ("state", True), ("to_email", False), ("subject", False), ("rendered_body", False), ("context", False)):
+            assert c.execute("SELECT has_column_privilege('bam_platform_owner','sbam.email_outbox',%s,'SELECT')", (column,)).fetchone()[0] is expected, column
+        assert c.execute(f"SELECT has_table_privilege('{OPS}','sbam.email_outbox','SELECT')").fetchone()[0] is False
