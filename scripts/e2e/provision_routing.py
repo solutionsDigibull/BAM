@@ -36,6 +36,7 @@ from sbam_api.tenancy.provisioning import (
     install_credential_c0,
     install_invitation_accept,
     install_joined_command_interface,
+    install_provisioning_mirror,
     install_operator_authority,
     install_platform_interface,
     provision_principal,
@@ -135,6 +136,7 @@ def main() -> None:
                 PrincipalPurpose.READ,
                 PrincipalPurpose.COMMAND,
                 PrincipalPurpose.PRIVATE,
+                PrincipalPurpose.JOB,  # background jobs (provisioning relay, sweeps) run on the tenant's JOB principal
             ):
                 binding, password = provision_principal(
                     conn,
@@ -154,7 +156,8 @@ def main() -> None:
         # which now exists (created during principal enrollment). Reviewed allowlist, command only.
         install_credential_c0(conn)
         install_admission_capture(conn)
-        install_joined_command_interface(conn)
+        install_joined_command_interface(conn)  # also installs + grants the JOB authority routines to the JOB group
+        install_provisioning_mirror(conn)  # bam_auth.apply_provisioning_*: the invitation provisioning leg
     engine.dispose()
 
     out = Path(args.out)

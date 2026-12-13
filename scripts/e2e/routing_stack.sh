@@ -124,6 +124,16 @@ with psycopg.connect(host='127.0.0.1',port=port,user='harness_owner',password=pw
         c.execute("INSERT INTO sbam.users(id,tenant_id,keycloak_sub,email,portal_roles,status,row_version) VALUES(%s,%s,%s,%s,%s,'ACTIVE',1)",(ids[u],t,ids[u],f"{u}@sbam.test",roles))
 PY
 
+  # --- provisioning prerequisites for the invitation leg: each tenant row names its Keycloak organization (the provisioner
+  # refuses a tenant without one), and the realm can send the account-setup mail through a sink when RT_REALM_SMTP_HOST is set.
+  for t in "$TENANT_A" "$TENANT_B"; do
+    oid=$(kcadm "get organizations -r bullm -q max=1000 --fields id,alias --format csv --noquotes" | tr -d '\r' | grep ",$t\$" | cut -d, -f1 || true)
+    [ -n "$oid" ] && docker exec "$PG_NAME" psql -q -U harness_owner -d routing_ws -c "UPDATE sbam.tenants SET keycloak_org_id='$oid' WHERE id='$t'" >/dev/null || true
+  done
+  if [ -n "${RT_REALM_SMTP_HOST:-}" ]; then
+    kcadm "update realms/bullm -s 'smtpServer={\"host\":\"$RT_REALM_SMTP_HOST\",\"port\":\"${RT_REALM_SMTP_PORT:-1025}\",\"from\":\"noreply@sbam.test\"}'" >/dev/null || true
+  fi
+
   # --- routing-ready activation (R-F1-004): the schema OWNER strips the legacy runtime role's access ---
   ( cd "$ROOT/server" && SBAM_OWNER_DSN="postgresql+psycopg://harness_owner:$PG_PW@127.0.0.1:$PG_PORT/routing_ws" \
     PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" "$VENV" -I -m sbam_api.tenancy.activate_routing ) \
