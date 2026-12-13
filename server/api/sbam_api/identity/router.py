@@ -390,3 +390,7 @@ router.include_router(_workspace_router)
 from sbam_api.identity.approval_router import router as _approval_router  # noqa: E402
 
 router.include_router(_approval_router)
+
+from sbam_api.identity.status_router import router as _status_router  # noqa: E402
+
+router.include_router(_status_router)

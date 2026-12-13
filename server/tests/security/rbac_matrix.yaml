@@ -152,6 +152,34 @@ routes:
     request: {method: POST, path: /api/v1/auth/session/continue}
     expect: *session_info_own
 
+  # UI status surfaces (docs/security/ui-backend-contracts.md): a random operation id is the same concealed 404 for every
+  # tenant admin (wrong tenant / non-owner / nonexistent are one answer); a tenant-less super-admin has no tenant (404).
+  provisioning_operation_status_api_v1_admin_provisioning_operations__operation_id__get:
+    request:
+      method: GET
+      path: /api/v1/admin/provisioning-operations/{operation_id}
+      params: {operation_id: "00000000-0000-4000-8000-000000000001"}
+    expect: &concealed_admin
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "404 NOT_FOUND"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "403 WRONG_PORTAL"
+      fde_a_unassigned: "403 WRONG_PORTAL"
+      fde_b: "403 WRONG_PORTAL"
+
+  # SMTP status is a platform (operator) surface: super-admin only.
+  smtp_status_api_v1_admin_smtp_status_get:
+    request: {method: GET, path: /api/v1/admin/smtp/status}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "200"
+      admin_a: "403 WRONG_PORTAL"
+      admin_b: "403 WRONG_PORTAL"
+      fde_a_assigned: "403 WRONG_PORTAL"
+      fde_a_unassigned: "403 WRONG_PORTAL"
+      fde_b: "403 WRONG_PORTAL"
+
   list_users_api_v1_admin_users_get:
     request: {method: GET, path: /api/v1/admin/users}
     expect: &tenant_admin_list
