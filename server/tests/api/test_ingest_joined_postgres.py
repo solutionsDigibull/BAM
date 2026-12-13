@@ -711,3 +711,85 @@ def test_ing15_the_stale_waiting_sweep_visits_each_tenant_on_its_own_job_login(
         )
         is True
     )
+
+
+def test_ing16_the_ingest_start_is_backed_by_one_idempotent_recovery_fenced_system_grant(
+    world: World,
+) -> None:
+    """A retry of the same logical start reuses the grant (never a fresh one for an unknown outcome); a stale recovery
+    generation, an archived project or no fence starts NOTHING; revoked work is never revived as system authority."""
+    import asyncio
+    from datetime import timedelta
+
+    from sbam_api.core import job_command
+    from sbam_api.db.repository import TenantContext
+    from sbam_api.db.session import app_sessions
+    from sbam_api.identity.joined_runtime import IsolatedRecoveryFence
+    from sbam_api.ingest.ingestion import start_ingestion_run
+    from test_db_routing_on_postgres import TENANT_A
+    from test_pipeline_start_joined_postgres import FakeTemporal
+
+    fde, pid = seed_fde_project(world, "Ing16")
+    doc, ver = _seed_document(world, pid, "UPLOADED")
+    sessions = app_sessions(world.gated_app.state)
+    ctx = TenantContext(TENANT_A, uuid.UUID(pid))
+
+    from sbam_api.db.routing import worker_tenant_scope
+
+    def start(client: object, version: str = ver) -> object:
+        with worker_tenant_scope(TENANT_A):  # as the hook tail / sweep run it
+            return asyncio.run(start_ingestion_run(client, sessions, ctx, uuid.UUID(version), "c"))  # type: ignore[arg-type]
+
+    down = FakeTemporal(reject=True)
+    assert (
+        start(down) is None and start(down) is None
+    )  # unknown outcome twice: ONE grant, same logical intent
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.job_run_grants WHERE project_id=%s AND temporal_workflow_id=%s",
+            (pid, f"ingest-{ver}"),
+        )
+        == 1
+    )
+    up = FakeTemporal()
+    assert (
+        start(up) is not None and len(up.started) == 1
+    )  # the same grant backs the successful start
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.job_run_grants WHERE project_id=%s AND temporal_workflow_id=%s",
+            (pid, f"ingest-{ver}"),
+        )
+        == 1
+    )
+    # a genuine new execution (the first run is now recorded) is a NEW logical start => a new grant
+    assert start(FakeTemporal()) is not None
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.job_run_grants WHERE project_id=%s AND temporal_workflow_id=%s",
+            (pid, f"ingest-{ver}"),
+        )
+        == 2
+    )
+    # refusals start nothing
+    doc2, ver2 = _seed_document(world, pid, "UPLOADED")
+    t = FakeTemporal()
+    job_command.set_recovery_fence(None)  # no fence: fail closed
+    assert start(t, ver2) is None and t.started == {}
+    job_command.set_recovery_fence(IsolatedRecoveryFence(lifetime=timedelta(seconds=25)))
+    with world.root() as root:
+        root.execute("UPDATE sbam.projects SET status='ARCHIVED' WHERE id=%s", (pid,))
+    assert start(t, ver2) is None and t.started == {}
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.job_run_grants WHERE temporal_workflow_id=%s",
+            (f"ingest-{ver2}",),
+        )
+        == 0
+    )
+    with world.root() as root:
+        root.execute("UPDATE sbam.projects SET status='ACTIVE' WHERE id=%s", (pid,))
