@@ -120,7 +120,9 @@ PY
 import json, os, sys
 from datetime import UTC, datetime, timedelta
 path = sys.argv[1]
-body = {"deployment_id": "local", "generation": 1,  # must match the runtime stamp (joined_runtime.deployment_id="local"); a mismatch denies every joined mutation with recovery_changed "valid_until": (datetime.now(UTC) + timedelta(days=30)).isoformat()}
+# generation/deployment_id must match the runtime stamp (joined_runtime.deployment_id="local");
+# a mismatch denies every joined mutation with recovery_changed.
+body = {"deployment_id": "local", "generation": 1, "valid_until": (datetime.now(UTC) + timedelta(days=30)).isoformat()}
 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w") as handle:
     json.dump(body, handle)
