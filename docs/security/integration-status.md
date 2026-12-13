@@ -5,6 +5,9 @@ PG security gate **917 passed / 0 failed** on the equivalent consolidate branch)
 scratch branch off the baseline → resolve → reconcile migrations to one head → targeted tests + full PG security
 gate → fast-forward. Local only; no remote push.
 
+## Frontend track (Codex 473416) — reconciliation pending (a37f03, 2026-12-13)
+`frontend/reconcile-473416`: **13 commits, ALL client-only** (invitation lifecycle + public acceptance, admin-invite via secure account approval, notification workflows, workspace reauthorization, export/download, document scan version-binding, session expiry distinction, token-limit/budget). No `server/*.py` changes — clean to reconcile. Tester-FIXTURE-verified (262a6c), NOT live-stack. **PLAN: FF after the tester's LIVE browser journey passes** (owner requires live-browser verification before complete). Codex gaps resolved: (a) super-admin stays on the admin client (azp=sbam-admin per SF-F2); a distinct super-admin portal is a non-blocking owner hardening option; (b) SMTP config/status + provisioning-op status GET = backend contracts routed to the builder (operator/tenant+actor-scoped, concealed-404, no secret leak). Classification flags (518a07 research) ruled: llm invalidate→joined; notifications read_all/read_one→joined (mark_read exempt-primitive after); email _deliver→external_effect_saga; registry upsert→restricted_identity.
+
 ## Independent verification 2026-12-13 (tester 262a6c) — baseline e95486f7 fully re-verified
 All consolidated batches re-run on a freshly recreated PG fixture (git-archive export of e95486f7): recovery-fence +
 system-start rec01-09 (incl. rec04 owner-can't-UPDATE-recovery-stamp, rec09 permit-file perms), job lineage lin01-06 +
