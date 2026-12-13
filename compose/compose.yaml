@@ -337,6 +337,8 @@ services:
       - -ec
       - |
         temporal operator namespace describe -n sbam >/dev/null 2>&1 || temporal operator namespace create -n sbam --retention 7d
+        # A fresh server answers "Namespace sbam is not found" for a moment after create: wait until it is visible.
+        i=0; until temporal operator namespace describe -n sbam >/dev/null 2>&1; do i=$$((i+1)); [ "$$i" -lt 30 ] || exit 1; sleep 2; done
         # Search attributes for the Temporal UI / visibility queries (TD §13.1, #40). Idempotent.
         for name in TenantId ProjectId SbamWorkflowId SkillId SbamStage; do
           temporal operator search-attribute list -n sbam | grep -qw "$$name" ||

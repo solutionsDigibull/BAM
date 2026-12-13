@@ -2,6 +2,7 @@
 
 Runs inside the existing sbam-api image against the EXISTING compose Postgres, after `api-migrate`. Idempotent
 (a marker in the routing volume skips a finished run; nothing is dropped or re-created). It:
+  0. as the cluster superuser, lets the compose owner LOGIN create the per-tenant principal roles (ALTER ROLE ... CREATEROLE);
   1. installs the routing substrate and enrols the per-tenant READ/COMMAND/PRIVATE/JOB principals
      (`scripts/e2e/provision_routing.py --in-place`, the same code the focused authority stack uses);
   2. writes the recovery lease and the approval OTP key into the volume;
@@ -88,6 +89,12 @@ def main() -> int:
         t for t in os.environ.get("ROUTING_TENANTS", ",".join(TENANTS)).split(",") if t.strip()
     )
     if not marker.exists():
+        # Least privilege, one explicit step: only the cluster superuser (the same login db-roles uses) may let the
+        # compose OWNER login mint the per-tenant principal roles. Nothing else is granted to it here.
+        with psycopg.connect(
+            f"postgresql://postgres:{os.environ['POSTGRES_PASSWORD']}@{args.host}:{args.port}/postgres", autocommit=True
+        ) as root:
+            root.execute(f'ALTER ROLE "{args.owner}" CREATEROLE')
         here = Path(__file__).resolve().parent.parent / "e2e" / "provision_routing.py"
         subprocess.run(  # noqa: S603
             [sys.executable, str(here), "--in-place", "--host", args.host, "--port", str(args.port), "--db", args.db,

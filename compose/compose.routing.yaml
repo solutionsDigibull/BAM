@@ -23,6 +23,7 @@ services:
     working_dir: /scripts
     environment:
       SBAM_DB_PASSWORD: ${SBAM_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?is required}
       PYTHONPATH: /app/api:/app/contracts:/app/workers
     volumes:
