@@ -157,10 +157,11 @@ class JobSpawnPolicy(Base):
 
     __tablename__ = "job_spawn_policy"
     __table_args__ = (
+        # `~` is PostgreSQL-only: the SQLite test fixtures build metadata with create_all (the migration enforces it).
         CheckConstraint(
             "parent_scope ~ '^[a-z][a-z_]{0,47}$' AND child_scope ~ '^[a-z][a-z_]{0,47}$'",
             name="scope_shape",
-        ),
+        ).ddl_if(dialect="postgresql"),
     )
 
     parent_scope: Mapped[str] = mapped_column(String(48), primary_key=True)
@@ -185,7 +186,9 @@ class JobRunLineage(TenantOwned, Base):
         CheckConstraint(
             "(parent_workflow_id IS NULL) = (parent_run_id IS NULL)", name="parent_pair"
         ),
-        CheckConstraint("operation_scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape"),
+        CheckConstraint("operation_scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape").ddl_if(
+            dialect="postgresql"
+        ),
         ForeignKeyConstraint(
             ["tenant_id", "grant_id"],
             [f"{SCHEMA}.job_run_grants.tenant_id", f"{SCHEMA}.job_run_grants.id"],
@@ -200,6 +203,7 @@ class JobRunLineage(TenantOwned, Base):
             "run_id",
             unique=True,
             postgresql_where=text("run_id IS NOT NULL"),
+            sqlite_where=text("run_id IS NOT NULL"),
         ),
         Index(
             "uq_job_run_lineage_intent",
@@ -207,6 +211,7 @@ class JobRunLineage(TenantOwned, Base):
             "workflow_id",
             unique=True,
             postgresql_where=text("state = 'INTENT'"),
+            sqlite_where=text("state = 'INTENT'"),
         ),
     )
 
@@ -225,7 +230,9 @@ class JobSystemScope(Base):
 
     __tablename__ = "job_system_scopes"
     __table_args__ = (
-        CheckConstraint("scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape"),
+        CheckConstraint("scope ~ '^[a-z][a-z_]{0,47}$'", name="scope_shape").ddl_if(
+            dialect="postgresql"
+        ),
         CheckConstraint("max_seconds BETWEEN 60 AND 86400", name="max_seconds"),
     )
 
