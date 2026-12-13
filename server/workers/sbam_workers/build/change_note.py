@@ -32,7 +32,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, cast
 
 from sbam_api.audit.repository import find_by_key, record
 from sbam_api.builds.repository import CodeAttemptRepository
@@ -64,6 +64,7 @@ from sbam_workers.build.codegen.correction import (
     apply_isatvon_patch,
     classify_patch,
 )
+from sbam_workers.fenced import run_fenced
 from sbam_workers.llm.budget import BudgetExceeded
 from sbam_workers.llm.client import LlmClient, LlmResult
 from sbam_workers.llm.registry import PromptRegistry
@@ -179,7 +180,8 @@ class SqlChangeSubjects:
         held: tuple[Mapping[str, Any], dict[str, Any]] | None = None,
     ) -> ChangeNoteStatus:
         """The outcome row and, for a held patch, the `isatvon_corrected` row: one transaction."""
-        with self.sessions() as session:
+
+        def business(session: Session) -> ChangeNoteStatus:
             if held is not None:
                 before, after = held
                 key = HELD_KEY + str(inp.note_id)
@@ -210,6 +212,17 @@ class SqlChangeSubjects:
             )
             session.commit()
             return recorded
+
+        # Bar 2: the outcome commits under the run's grant. `record_outcome` is the note's one transition, so a retry of a
+        # committed settle returns the status that was settled.
+        key = f"{inp.note_id}"
+        return cast(
+            ChangeNoteStatus,
+            run_fenced(
+                self.sessions, inp.tenant_id, inp.run_id, "change_note_settle:" + key, [key, status.value, reason], business,
+                lambda _s: status,
+            ),
+        )  # fmt: skip
 
 
 def held_rows(

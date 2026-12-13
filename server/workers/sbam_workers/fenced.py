@@ -10,7 +10,7 @@ fence-stale run raises non-retryable `RunRefused` with nothing written."""
 import os
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
 from sbam_api.core.joined_command import JoinedBusinessSession
@@ -64,3 +64,21 @@ def run_fenced[T](
             finally:
                 read.rollback()
     return done.value  # None on a replay without `on_replay`: the committed effect already stands
+
+
+def fenced_rerun[T](
+    pool: Any,
+    tenant_id: uuid.UUID,
+    run_id: uuid.UUID | str | None,
+    activity_id: str,
+    payload: Any,
+    business: Callable[[Session], T],
+) -> T:
+    """`run_fenced` for a business step that is idempotent by its own natural key (it finds what it already wrote): a retry of
+    an activity that already committed re-runs the step on a plain session as a READ — `commit()` is a flush, the session is
+    rolled back, nothing persists — and returns what the committed rows say."""
+
+    def rerun(read: Session) -> T:
+        return business(JoinedBusinessSession(read))  # type: ignore[arg-type]
+
+    return cast(T, run_fenced(pool, tenant_id, run_id, activity_id, payload, business, rerun))

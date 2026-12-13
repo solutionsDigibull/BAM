@@ -120,7 +120,9 @@ def explain(raw: Mapping[str, Any], finding: Mapping[str, Any]) -> str:
             kind = (
                 "a loop counter"
                 if name.lower() in LOOP_COUNTER_NAMES
-                else "an output" if _is_output(raw, name) else "undeclared"
+                else "an output"
+                if _is_output(raw, name)
+                else "undeclared"
             )
             detail = f" {name} ({kind})"
         fix = NO_OP if leaf == "no_op_condition" else OTHER_GATE

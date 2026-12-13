@@ -79,6 +79,7 @@ from sbam_contracts.pipeline import IdResult
 from sbam_contracts.repo_overlay import RepoOverlay
 from sbam_contracts.runs import TaskQueue
 from sbam_contracts.state_machines import MANIFEST_STATUS, SubSkillState
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
@@ -86,6 +87,7 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers import mirror
 from sbam_workers.build.codegen.package import agent_mode
 from sbam_workers.build.codegen.store import load_template
+from sbam_workers.fenced import fenced_rerun, run_fenced
 from sbam_workers.registry import activity_for
 
 STAGE: Final = "build_manifest"
@@ -412,7 +414,8 @@ class SqlManifestStore:
         self, inp: BuildStageInput, manifest: SkillManifest, digest: str, rejected: list[str]
     ) -> uuid.UUID:
         ctx = self._ctx(inp)
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             row = SubSkillManifestRepository(session, ctx).record(
                 {
                     "sub_skill_id": inp.sub_skill_id,
@@ -450,6 +453,15 @@ class SqlManifestStore:
             session.commit()
             return row.id
 
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "manifest_save:" + f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}",
+            [f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"],
+            business,
+        )
+
     def gate_failed(self, inp: BuildStageInput, violations: list[RuleViolation]) -> uuid.UUID:
         findings = [
             Finding(
@@ -457,7 +469,9 @@ class SqlManifestStore:
             ).model_dump(mode="json", exclude_none=True)
             for v in violations
         ]
-        with self.sessions() as session:
+        key = f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"
+
+        def business(session: Session) -> uuid.UUID:
             row = GateResultRepository(session, self._ctx(inp)).add(
                 GateResultRow(
                     sub_skill_id=inp.sub_skill_id,
@@ -469,6 +483,29 @@ class SqlManifestStore:
             )
             session.commit()
             return row.id
+
+        def replay(session: Session) -> uuid.UUID:
+            """The row this stage already committed: the newest ISATVON_CONTRACT failure of the Sub-Skill."""
+            found = session.scalar(
+                select(GateResultRow.id)
+                .where(
+                    GateResultRow.sub_skill_id == inp.sub_skill_id,
+                    GateResultRow.gate == GateName.ISATVON_CONTRACT.value,
+                    GateResultRow.status == GateStatus.FAILED.value,
+                )
+                .order_by(GateResultRow.created_at.desc())
+                .limit(1)
+            )
+            if found is None:
+                raise RuntimeError("the committed gate row is missing")
+            return found
+
+        out: uuid.UUID | None = run_fenced(
+            self.sessions, inp.tenant_id, inp.run_id, "manifest_gate_failed:" + key, [key], business, replay
+        )  # fmt: skip
+        if out is None:
+            raise RuntimeError("the gate failure was not recorded")
+        return out
 
 
 def build_for(store: SqlManifestStore, inp: BuildStageInput) -> IdResult:

@@ -330,7 +330,7 @@ class SqlUiStore:
                 raise RuntimeError("the committed UI record is missing")
             return row.id
 
-        out = run_fenced(
+        out: uuid.UUID | None = run_fenced(
             self.sessions, inp.tenant_id, inp.run_id, f"{label}:{key}", [key], business, replay
         )
         if out is None:
