@@ -27,7 +27,7 @@ from .test_central_identity_security_pg import (
 )
 
 pytest_plugins = ("test_project_tenant_root_postgres",)
-JOB_TABLES = ("job_run_grants", "job_operations", "job_run_lineage", "job_spawn_policy")
+JOB_TABLES = ("job_run_grants", "job_operations", "job_run_lineage", "job_spawn_policy", "job_system_scopes")
 DML = ("INSERT", "UPDATE", "DELETE")
 
 
@@ -103,7 +103,7 @@ def test_job01_sbam_app_writes_the_job_tables_before_the_revoke_and_not_after(
 def test_job02_a_database_without_the_0106_tables_fails_the_boundary_existence_check() -> None:
     """Migrated to 0105 (no JOB tables): the probe sees 5 of the 7 authority tables, so the
     boundary refuses."""
-    assert len(_NO_WRITE) == 9 and set(JOB_TABLES) <= set(_NO_WRITE)
+    assert len(_NO_WRITE) == 10 and set(JOB_TABLES) <= set(_NO_WRITE)
     name, url = _new_db("jobgrant_pre0106")
     try:
         migrate(url, "upgrade", "0105_auth_invalidation_horizon")
