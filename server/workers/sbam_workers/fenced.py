@@ -28,7 +28,10 @@ def run_fenced[T](
     activity_id: str,
     payload: Any,
     business: Callable[[Session], T],
+    on_replay: Callable[[Session], T] | None = None,
 ) -> T | None:
+    """`on_replay(session)` rebuilds the return value of an activity whose effect already committed (a Temporal retry): it
+    runs on a plain READ session, never writes, and is rolled back."""
     if not isinstance(pool, RoutedSessions):
         with pool() as session:
             return business(session)
@@ -45,5 +48,13 @@ def run_fenced[T](
             payload=payload,
         )
     except JobRefusedError:
-        raise ApplicationError("the run is no longer authorized", type=REFUSED, non_retryable=True) from None
-    return done.value  # None on a replay: the committed activity's effect already stands
+        raise ApplicationError(
+            "the run is no longer authorized", type=REFUSED, non_retryable=True
+        ) from None
+    if done.replayed and on_replay is not None:
+        with pool() as read:
+            try:
+                return on_replay(read)
+            finally:
+                read.rollback()
+    return done.value  # None on a replay without `on_replay`: the committed effect already stands

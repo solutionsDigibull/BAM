@@ -284,4 +284,3 @@ def _store() -> SqlWorkflowManifestStore:
 async def build_workflow_manifest(inp: WorkflowRef) -> IdResult:
     """The Workflow manifest draft of this build (never exported or frozen here)."""
     return await asyncio.to_thread(build_for, _store(), inp)
-
