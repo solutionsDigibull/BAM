@@ -180,6 +180,7 @@ PY
     for u in admin-a admin-b fde-a1; do token "$u" >/dev/null || die "could not enrol TOTP for $u"; done
   fi
   [ -f "$ROOT/.candidate-commit" ] && echo "candidate commit: $(cat "$ROOT/.candidate-commit")  invitation link base: $ACCEPT_URL"
+  echo "NOTE: up regenerates secrets; a web (BFF) server started earlier keeps the OLD BFF_ATTESTATION_KEY and every joined write will 401 until restarted with ATTEST_KEY from $STATE/env"
   echo "routing stack up: api :$API_PORT (DB_ROUTING=on)  keycloak :$KC_PORT  pg :$PG_PORT  ($STATE)"
 }
 
