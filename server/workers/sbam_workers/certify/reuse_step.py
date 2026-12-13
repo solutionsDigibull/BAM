@@ -71,6 +71,7 @@ from sbam_workers.build.codegen.bundle import bundle_sha256
 from sbam_workers.certify import reuse
 from sbam_workers.certify.digests import bare_digest
 from sbam_workers.certify.subskill import approved_manifest
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 from sbam_workers.test.suite import SuiteBuildError, build_suite
@@ -452,21 +453,36 @@ class ReuseCertifications:
         """The reused certificates' ids (empty when nothing was carried over)."""
         ctx = TenantContext(inp.tenant_id, inp.project_id)
         reused: list[uuid.UUID] = []
-        with self.sessions() as session:
-            certs = CertificationRepository(session, ctx)
-            for sub in SubSkillRepository(session, ctx).of_workflow(inp.workflow_id):
-                if sub.reused_from_id is None or sub.state != SubSkillState.CERTIFIED.value:
-                    continue  # not carried over, or already refused and on its way to a rebuild
+        with self.sessions() as read:  # which Sub-Skills may carry a certificate over (read only)
+            candidates = [
+                s.id
+                for s in SubSkillRepository(read, ctx).of_workflow(inp.workflow_id)
+                if s.reused_from_id is not None and s.state == SubSkillState.CERTIFIED.value
+            ]
+        for sub_id in (
+            candidates
+        ):  # one Sub-Skill at a time: each outcome is its own fenced activity and stands alone
+
+            def business(session: Session, sub_id: uuid.UUID = sub_id) -> uuid.UUID | None:
+                certs = CertificationRepository(session, ctx)
+                sub = SubSkillRepository(session, ctx).get(sub_id)
+                if sub is None:
+                    return None
                 done = certs.latest(CertificationLevel.SUB_SKILL.value, sub.id)
                 if done is not None and done.reused_from_id is not None:
-                    reused.append(done.id)  # a retried activity: the certificate stands
-                    continue
+                    return done.id  # a retried activity: the certificate stands
                 took = self._one(session, ctx, inp, sub)
-                session.commit()  # one Sub-Skill at a time: each outcome stands on its own
-                if took:
-                    found = certs.latest(CertificationLevel.SUB_SKILL.value, sub.id)
-                    if found is not None:
-                        reused.append(found.id)
+                session.commit()
+                if not took:
+                    return None
+                found = certs.latest(CertificationLevel.SUB_SKILL.value, sub.id)
+                return None if found is None else found.id
+
+            got = fenced_rerun(
+                self.sessions, inp.tenant_id, inp.run_id, f"reuse_step:{inp.workflow_id}:{sub_id}", [str(sub_id)], business
+            )  # fmt: skip
+            if got is not None:
+                reused.append(got)
         return reused
 
     @activity.defn(name=STAGE)

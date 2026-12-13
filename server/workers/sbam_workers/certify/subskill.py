@@ -63,6 +63,7 @@ from sbam_workers.certify.checklist import (
     evaluate,
 )
 from sbam_workers.certify.digests import bare_digest
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 from sbam_workers.test.promptfoo_suite import load_suite
 
@@ -282,7 +283,8 @@ class CertifySubSkill:
             current_suite = suite_sha256(suite)
         except ApplicationError:
             current_suite = ""  # no suite to compare to: the checklist reports SUITE_CHANGED
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             attempt = CodeAttemptRepository(session, ctx).find(
                 inp.sub_skill_id, inp.build_no, inp.cycle, inp.attempt
             )
@@ -345,6 +347,15 @@ class CertifySubSkill:
             )
             session.commit()
             return certificate.id
+
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "certify_sub_skill:" + f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}",
+            [f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"],
+            business,
+        )
 
     @activity.defn(name="certify_sub_skill")
     async def run(self, inp: BuildStageInput) -> IdResult:
