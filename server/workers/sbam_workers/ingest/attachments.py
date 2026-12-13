@@ -143,7 +143,8 @@ def _register(
     ids: list[uuid.UUID] = []
     reports: list[AttachmentReport] = []
     refused: list[RejectedMember] = list(archive.rejected) if archive else []
-    with deps.sessions() as session:
+
+    def apply(session: Session) -> IdsResult:
         versions = DocumentVersionRepository(session, ctx)
         documents = DocumentRepository(session, ctx)
         parent = versions.get(inp.ref_id)
@@ -231,7 +232,12 @@ def _register(
         else:
             _write_report(session, ctx, parent, {"attachments": reports}, [])
         session.commit()
-    return IdsResult(ids=ids)
+        return IdsResult(ids=ids)
+
+    # Bar 2: the children commit under the run's grant; a replay finds them by their deterministic ids (the `existing` branch)
+    return fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "attachments_register", [str(inp.ref_id)], apply
+    )
 
 
 def finish_attachments_for(deps: AttachmentDeps, inp: StageRef) -> IdsResult:
