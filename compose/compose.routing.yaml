@@ -1,0 +1,69 @@
+# Routing overlay (PROFILES=routing): the SAME compose stack with per-tenant database routing, joined customer commands
+# and BFF attestation ON. It adapts the existing services (api, workers, web, Keycloak, Temporal, ClamAV, tusd, storage);
+# it does not add another deployment. Needs compose/.env values WORKSPACE_CONTEXT_KEY and BFF_ATTESTATION_KEY
+# (`openssl rand -hex 32` each; the same BFF_ATTESTATION_KEY reaches api and web).
+#
+#   make up PROFILES=routing            # base + dev seed + this overlay
+#
+# `routing-init` installs the routing substrate into the already-migrated database and enrols the tenant principals (see
+# scripts/routing/routing_init.py). Deployed environments (SBAM_ENV staging/production) REQUIRE this: the API and workers
+# refuse to start with DB_ROUTING!=on or JOINED_COMMANDS!=required, so there is no legacy fallback.
+x-routing-env: &routing-env
+  DB_ROUTING: "on"
+  DB_ROUTING_CONFIG: /run/routing/routing.json
+  RECOVERY_LEASE_PATH: /run/routing/recovery-lease.json
+
+services:
+  routing-init:
+    image: sbam-api:local
+    entrypoint: ["python", "/scripts/routing/routing_init.py"]
+    command:
+      - --issuer=http://keycloak:8080/realms/bullm
+      - --seed-dev-users
+    working_dir: /scripts
+    environment:
+      SBAM_DB_PASSWORD: ${SBAM_DB_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?is required}
+      PYTHONPATH: /app/api:/app/contracts:/app/workers
+    volumes:
+      - routing:/run/routing
+      - ../scripts:/scripts:ro
+    networks: [sbam_internal]
+    depends_on:
+      api-migrate: { condition: service_completed_successfully }
+      keycloak: { condition: service_healthy }
+    restart: "no"
+
+  sbam-api:
+    environment:
+      <<: *routing-env
+      SESSION_ENFORCEMENT: "on"
+      JOINED_COMMANDS: required
+      WORKSPACE_CONTEXT_KEY: ${WORKSPACE_CONTEXT_KEY:?is required for routing (openssl rand -hex 32)}
+      BFF_ATTESTATION_KEY: ${BFF_ATTESTATION_KEY:?is required for routing (openssl rand -hex 32)}
+      WORKSPACE_CONFIG: /run/routing/workspace.json
+      OPERATOR_CONFIG: /run/routing/operator.json
+      INVITATION_ACCEPT_CONFIG: /run/routing/invitation-accept.json
+      SBAM_APPROVAL_KEYS_DIR: /run/routing/approval-keys
+      SBAM_APPROVAL_KEY_VERSION: "1"
+    volumes: ["routing:/run/routing:ro"]
+    depends_on:
+      routing-init: { condition: service_completed_successfully }
+
+  sbam-web:
+    environment:
+      BFF_ATTESTATION_KEY: ${BFF_ATTESTATION_KEY:?is required for routing (openssl rand -hex 32)}
+
+  worker-ingest: &routed-worker
+    environment: *routing-env
+    volumes: ["routing:/run/routing:ro"]
+    depends_on:
+      routing-init: { condition: service_completed_successfully }
+  worker-knowledge: *routed-worker
+  worker-llm: *routed-worker
+  worker-build: *routed-worker
+  worker-test: *routed-worker
+  worker-certify: *routed-worker
+
+volumes:
+  routing:

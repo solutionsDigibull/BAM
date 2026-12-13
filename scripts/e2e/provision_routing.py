@@ -45,8 +45,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 
-def admin_dsn(host: str, port: int, password: str, database: str) -> str:
-    return f"postgresql://harness_owner:{password}@{host}:{port}/{database}"
+def admin_dsn(host: str, port: int, password: str, database: str, owner: str = "harness_owner") -> str:
+    return f"postgresql://{owner}:{password}@{host}:{port}/{database}"
 
 
 def main() -> None:
@@ -57,29 +57,42 @@ def main() -> None:
     ap.add_argument("--db", default="routing_ws")
     ap.add_argument("--issuer", required=True)
     ap.add_argument("--out", default="/tmp/bam-routing")
+    ap.add_argument("--owner", default="harness_owner", help="owner LOGIN that installs the routines")
+    ap.add_argument(
+        "--in-place",
+        action="store_true",
+        help="install into the EXISTING migrated database (compose): never drops or creates a database or runs "
+        "alembic (api-migrate already did); the cluster-global guard owner is created only if missing",
+    )
     ap.add_argument("--tenants", required=True, help="comma-separated tenant UUIDs")
     args = ap.parse_args()
 
     tenants = [uuid.UUID(t.strip()) for t in args.tenants.split(",") if t.strip()]
     pw = args.password
-    root_dsn = admin_dsn(args.host, args.port, pw, "postgres")
+    root_dsn = admin_dsn(args.host, args.port, pw, "postgres", args.owner)
 
-    # Fresh scratch database and the pre-created NOLOGIN guard owner (cluster-global).
-    with psycopg.connect(root_dsn, autocommit=True) as root:
-        root.execute(f'DROP DATABASE IF EXISTS "{args.db}" WITH (FORCE)')
-        root.execute(f'CREATE DATABASE "{args.db}"')
-        for role in ("bam_guard_owner",):
-            root.execute(f'DROP ROLE IF EXISTS "{role}"')
-        root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
+    if args.in_place:
+        with psycopg.connect(root_dsn, autocommit=True) as root:
+            if not root.execute("SELECT 1 FROM pg_roles WHERE rolname='bam_guard_owner'").fetchone():
+                root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
+    else:
+        # Fresh scratch database and the pre-created NOLOGIN guard owner (cluster-global).
+        with psycopg.connect(root_dsn, autocommit=True) as root:
+            root.execute(f'DROP DATABASE IF EXISTS "{args.db}" WITH (FORCE)')
+            root.execute(f'CREATE DATABASE "{args.db}"')
+            for role in ("bam_guard_owner",):
+                root.execute(f'DROP ROLE IF EXISTS "{role}"')
+            root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
 
-    db_dsn = admin_dsn(args.host, args.port, pw, args.db)
+    db_dsn = admin_dsn(args.host, args.port, pw, args.db, args.owner)
     sa_url = make_url(db_dsn).set(drivername="postgresql+psycopg").render_as_string(
         hide_password=False
     )
 
-    cfg = alembic_config()
-    cfg.set_main_option("sqlalchemy.url", sa_url.replace("%", "%%"))
-    command.upgrade(cfg, "head")
+    if not args.in_place:  # in place, api-migrate has already brought the schema to head
+        cfg = alembic_config()
+        cfg.set_main_option("sqlalchemy.url", sa_url.replace("%", "%%"))
+        command.upgrade(cfg, "head")
 
     engine = make_engine(sa_url)
     bindings: list[tuple[object, str]] = []
