@@ -5,6 +5,13 @@ PG security gate **917 passed / 0 failed** on the equivalent consolidate branch)
 scratch branch off the baseline → resolve → reconcile migrations to one head → targeted tests + full PG security
 gate → fast-forward. Local only; no remote push.
 
+## Independent verification 2026-12-13 (tester 262a6c) — baseline e95486f7 fully re-verified
+All consolidated batches re-run on a freshly recreated PG fixture (git-archive export of e95486f7): recovery-fence +
+system-start rec01-09 (incl. rec04 owner-can't-UPDATE-recovery-stamp, rec09 permit-file perms), job lineage lin01-06 +
+ps01-05 + pip08, item-B mirror01-09, SF-F4 + platform 21/21, onboarding onb01-02, A3 5/5. **0 FAIL, 0 SKIP.** The
+whole landed security surface is now RED-reviewed AND independently tester-verified. Baseline tip **e95486f7**, head
+**0115**. Going forward: each new builder batch is independently re-verified by the tester on its branch before I FF it.
+
 ## Consolidation 2026-12-13 (a37f03): 4 RED candidates landed
 All RED-reviewed + approved (red-review-ledger). Builder built on `4da0b68a`, rebased/consolidated onto
 `5980b2c9` as `consolidate/approved-4` (78904090, clean cherry-picks, no conflicts), full gate 917 passed/0
