@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
+from typing import Any, cast
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
 from sbam_api.audit.repository import record
@@ -42,6 +43,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun, run_fenced
 from sbam_workers.ingest import metrics
 from sbam_workers.ingest.clamd import (
     ClamdClient,
@@ -71,15 +73,17 @@ class ScanDeps:
 
 def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
     ctx = TenantContext(inp.tenant_id, inp.project_id)
-    with deps.sessions() as session:
+
+    def begin(session: Session) -> tuple[str, Any]:
         version = load_version(session, ctx, inp.ref_id)
         # A verdict only counts once the version has moved past scanning: a restored document keeps
         # its old verdict in state UPLOADED, and trusting that skipped `scan_clean` for good.
         scanned = version.state not in (S.UPLOADED.value, S.SCANNING.value)
         if scanned and version.scan_status in (ScanStatus.CLEAN.value, ScanStatus.INFECTED.value):
-            if version.scan_status == ScanStatus.INFECTED.value:
-                _remove_original(deps, ctx, version)  # a retry after the move: finish the cleanup
-            return _outcome(version)  # already scanned (an activity retry): same answer
+            return (
+                "done",
+                (_outcome(version), version.scan_status == ScanStatus.INFECTED.value, version),
+            )
         if version.state == S.UPLOADED.value:
             transition(session, ctx, inp, version.id, "scan_started")
             session.commit()
@@ -89,7 +93,18 @@ def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
                 type=NOT_SCANNABLE,
                 non_retryable=True,
             )
-        key, sha256, mime = version.storage_key, version.sha256, version.mime
+        return ("go", (version.storage_key, version.sha256, version.mime))
+
+    # Bar 2: the state moves under the run's grant (the replay re-reads, so a retry gets the same answer)
+    kind, payload = fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "scan_begin", [str(inp.ref_id)], begin
+    )
+    if kind == "done":
+        outcome0, infected0, version0 = payload
+        if infected0:
+            _remove_original(deps, ctx, version0)  # a retry after the move: finish the cleanup
+        return cast(ScanOutcome, outcome0)
+    key, sha256, mime = payload
 
     signature, now = _fresh_signatures(deps)
     require_fresh(signature, now, deps.max_signature_age)  # stale: retryable, nothing is read
@@ -114,7 +129,7 @@ def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
             raise RuntimeError("quarantine copy does not match the upload")  # retried, never passes
         quarantine_key = stored.storage_key
 
-    with deps.sessions() as session:
+    def finish(session: Session) -> tuple[ScanOutcome, str, DocumentVersion]:
         version = load_version(session, ctx, inp.ref_id)
         transition(
             session, ctx, inp, version.id, "malware_detected" if verdict.infected else "scan_clean"
@@ -141,7 +156,24 @@ def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
             version.scan_status = ScanStatus.CLEAN.value
             original = key
         session.commit()
-        outcome = _outcome(version)
+        return (_outcome(version), original, version)
+
+    def replayed(session: Session) -> tuple[ScanOutcome, str, DocumentVersion]:
+        version = load_version(session, ctx, inp.ref_id)
+        return (_outcome(version), key, version)
+
+    done = run_fenced(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "scan_finish",
+        [str(inp.ref_id), verdict.infected],
+        finish,
+        replayed,
+    )
+    if done is None:
+        raise RuntimeError("fenced activity returned no value")
+    outcome, original, version = done
     dispatch(deps.sessions)
     if verdict.infected:
         _remove_original(deps, ctx, version, original_key=original)
@@ -178,7 +210,8 @@ def mark_failed(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
     """The last attempt failed: SCAN_FAILED, so the FDE sees it and can retry. Never regresses a
     version that was scanned in the meantime."""
     ctx = TenantContext(inp.tenant_id, inp.project_id)
-    with deps.sessions() as session:
+
+    def mark(session: Session) -> ScanOutcome:
         version = load_version(session, ctx, inp.ref_id)
         if version.scan_status in (ScanStatus.CLEAN.value, ScanStatus.INFECTED.value):
             return _outcome(version)
@@ -200,7 +233,11 @@ def mark_failed(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
         version.scan_status = ScanStatus.SCAN_FAILED.value
         version.scanned_at = deps.clock()
         session.commit()
-        outcome = _outcome(version)
+        return _outcome(version)
+
+    outcome = fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "scan_mark_failed", [str(inp.ref_id)], mark
+    )
     dispatch(deps.sessions)
     return outcome
 
