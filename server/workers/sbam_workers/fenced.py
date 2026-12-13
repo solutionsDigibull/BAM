@@ -1,0 +1,49 @@
+"""Shared Bar-2 wrapper for worker activities that commit a run's business/derived state (job-authority.md, a6-lineage).
+
+`run_fenced(pool, tenant_id, run_id, activity_id, payload, business)` runs ONE journaled job activity under the run's
+CURRENT authority: C0, live capture (descendants resolve to the root grant through the lineage, judged against the
+recovery fence), journal slot, savepoint business step, one commit. The identity is the activity's own Temporal workflow id
+plus the run id its workflow minted (never a bearer). Not routed (dev) => `business` runs on a plain session unchanged.
+Business code that used to `commit()` runs on `JoinedBusinessSession` (commit is a flush). A revoked / expired / unregistered /
+fence-stale run raises non-retryable `RunRefused` with nothing written."""
+
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
+from sbam_api.core.joined_command import JoinedBusinessSession
+from sbam_api.db.routing import RoutedSessions
+from sqlalchemy.orm import Session
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+
+REFUSED = "RunRefused"
+
+
+def run_fenced[T](
+    pool: Any,
+    tenant_id: uuid.UUID,
+    run_id: uuid.UUID | str | None,
+    activity_id: str,
+    payload: Any,
+    business: Callable[[Session], T],
+) -> T | None:
+    if not isinstance(pool, RoutedSessions):
+        with pool() as session:
+            return business(session)
+    workflow_id = activity.info().workflow_id
+    if run_id is None or not workflow_id:
+        raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+    ref = JobRunRef(tenant_id, workflow_id, str(run_id))
+    try:
+        done = run_job_activity(
+            pool,
+            ref,
+            activity_id[:200],
+            lambda s: business(JoinedBusinessSession(s)),  # type: ignore[arg-type]
+            payload=payload,
+        )
+    except JobRefusedError:
+        raise ApplicationError("the run is no longer authorized", type=REFUSED, non_retryable=True) from None
+    return done.value  # None on a replay: the committed activity's effect already stands
