@@ -25,6 +25,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> pytest.MonkeyPatch:
     # a deployed environment needs the keys that encrypt stored secrets (#764): a real one here
     monkeypatch.setenv("SECRETS_KEYS", "*k1:" + base64.b64encode(bytes(range(32))).decode())
     monkeypatch.setenv("DB_ROUTING", "on")  # a deployed environment requires per-tenant routing (A3)
+    monkeypatch.setenv("JOINED_COMMANDS", "required")  # ...and joined customer commands (2026-12-14)
     return monkeypatch
 
 
