@@ -63,6 +63,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.ingest.guard import require_clean
 from sbam_workers.ingest.loaders import Attachment, ParseError, loader_for, no_heartbeat
 from sbam_workers.ingest.loaders.archive import shown
@@ -238,7 +239,8 @@ def finish_attachments_for(deps: AttachmentDeps, inp: StageRef) -> IdsResult:
     did not end PARSED, and for each attachment or member that was not added. Idempotent: the
     warnings of an earlier run are replaced."""
     ctx = TenantContext(inp.tenant_id, inp.project_id)
-    with deps.sessions() as session:
+
+    def apply(session: Session) -> IdsResult:
         versions = DocumentVersionRepository(session, ctx)
         parent = versions.get(inp.ref_id)
         if parent is None or not parent.parse_report:
@@ -266,7 +268,11 @@ def finish_attachments_for(deps: AttachmentDeps, inp: StageRef) -> IdsResult:
                     warnings.extend(_problem(_MEMBER, label, child))
         _write_report(session, ctx, parent, {}, warnings)
         session.commit()
-    return IdsResult(ids=children)
+        return IdsResult(ids=children)
+
+    return fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "attachments_finish", [str(inp.ref_id)], apply
+    )
 
 
 _WHY = {

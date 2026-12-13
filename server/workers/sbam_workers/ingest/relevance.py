@@ -56,11 +56,12 @@ from sbam_contracts.okf import Location, OkfChunk
 from sbam_contracts.pipeline import IdsResult, StageRef
 from sbam_contracts.runs import RunInput, TaskQueue
 from sbam_contracts.state_machines import DocumentVersionState as S
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
 from temporalio.common import RetryPolicy
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.knowledge import okf
 from sbam_workers.llm.client import ContextTooLarge, LlmClient, LlmRequestRejected, LlmResult
 from sbam_workers.llm.embed import (
@@ -196,7 +197,7 @@ def _text(deps: RelevanceDeps, key: str) -> str:
 
 
 def _store(deps: RelevanceDeps, inp: StageRef, relevance: DocumentRelevance) -> None:
-    with deps.sessions() as session:
+    def apply(session: Session) -> None:
         version: DocumentVersion | None = DocumentVersionRepository(session, _ctx(inp)).get(
             inp.ref_id
         )
@@ -206,6 +207,11 @@ def _store(deps: RelevanceDeps, inp: StageRef, relevance: DocumentRelevance) -> 
         # so an LLM score is stored exactly as before them
         version.relevance = relevance.model_dump(mode="json", exclude_defaults=True)
         session.commit()
+
+    # Bar 2: the score commits under the run's grant (a replay re-runs the same idempotent assignment on a rolled-back read)
+    fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "relevance_store", [str(inp.ref_id)], apply
+    )
 
 
 async def score_version(deps: RelevanceDeps, inp: StageRef, run: ScoreRun) -> bool:
