@@ -64,6 +64,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers.build.repo_scout import ScoredRepo, Scout, score_repos
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.store import LlmScope
 
 STAGE: Final = "choose_repo"
@@ -183,7 +184,7 @@ class SqlChoiceStore:
     def _put(
         self, inp: BuildStageInput, action: str, actor: str, key: str, after: dict[str, Any]
     ) -> None:
-        with self.sessions() as session:
+        def business(session: Session) -> None:
             audit.record(
                 session,
                 tenant_id=inp.tenant_id,
@@ -196,6 +197,10 @@ class SqlChoiceStore:
                 idempotency_key=key,
             )
             session.commit()
+
+        return fenced_rerun(
+            self.sessions, inp.tenant_id, inp.run_id, "repo_choice:" + key, [key], business
+        )
 
     def put_question(self, inp: BuildStageInput, question: RepoQuestion) -> None:
         self._put(

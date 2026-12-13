@@ -152,7 +152,9 @@ def _stale_rows(cutoff: datetime) -> list[tuple[UUID, UUID, str, str, str | None
         ]
 
 
-MAX_START_ATTEMPTS = 5  # re-drives of ONE committed start before it is compensated to a terminal failed state
+MAX_START_ATTEMPTS = (
+    5  # re-drives of ONE committed start before it is compensated to a terminal failed state
+)
 
 
 async def start_orphans(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
@@ -198,7 +200,9 @@ async def start_orphans(client: Client, older_than: timedelta = timedelta(minute
         await asyncio.to_thread(_note_attempt, orphan)
         try:
             pipeline_input = await asyncio.to_thread(_rebuild_input, orphan)
-            await pipeline.start_pipeline(client, sessions(), pipeline_input, with_search_attributes=True)
+            await pipeline.start_pipeline(
+                client, sessions(), pipeline_input, with_search_attributes=True
+            )
             driven += 1
         except PipelineRunning:
             continue  # lost the race to the inline start: harmless
@@ -307,7 +311,9 @@ def _abandon(orphan: Any) -> None:
         session.commit()
 
 
-async def start_orphan_rebuilds(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
+async def start_orphan_rebuilds(
+    client: Client, older_than: timedelta = timedelta(minutes=2)
+) -> int:
     """`start_orphans` for `KnowledgeRebuild`: a committed BUILDING version whose execution was never started
     (NOT_FOUND on `knowledge-<project>`) is started with the committed run id; an existing execution without a
     run row is linked; bounded, then the version is compensated to FAILED."""
@@ -322,7 +328,9 @@ async def start_orphan_rebuilds(client: Client, older_than: timedelta = timedelt
     for orphan in candidates:
         spec = rebuild_spec(orphan.tenant_id, orphan.project_id, orphan.run_id, "rebuild-sweep")
         try:
-            described = await client.get_workflow_handle(knowledge_workflow_id(orphan.project_id)).describe()
+            described = await client.get_workflow_handle(
+                knowledge_workflow_id(orphan.project_id)
+            ).describe()
         except RPCError as exc:
             if exc.status != RPCStatusCode.NOT_FOUND:
                 continue
@@ -340,7 +348,13 @@ async def start_orphan_rebuilds(client: Client, older_than: timedelta = timedelt
             continue
         await asyncio.to_thread(_note_rebuild_attempt, orphan)
         try:
-            await start_run(client, sessions(), spec, with_search_attributes=True, conflict=WorkflowIDConflictPolicy.FAIL)
+            await start_run(
+                client,
+                sessions(),
+                spec,
+                with_search_attributes=True,
+                conflict=WorkflowIDConflictPolicy.FAIL,
+            )
             driven += 1
         except PipelineRunning:
             continue
@@ -396,7 +410,9 @@ def _abandon_rebuild(orphan: Any) -> None:
         session.commit()
 
 
-async def start_orphan_regenerates(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
+async def start_orphan_regenerates(
+    client: Client, older_than: timedelta = timedelta(minutes=2)
+) -> int:
     """`start_orphans` for a resumed SOW regeneration (the pipeline resumes at the SOW stage)."""
     from sbam_api.knowledge.repository import KnowledgeVersionRepository
     from sbam_api.projects.repository import ProjectRepository
@@ -410,14 +426,21 @@ async def start_orphan_regenerates(client: Client, older_than: timedelta = timed
     candidates = await asyncio.to_thread(_orphan_regenerates, cutoff)
     driven = 0
     for orphan in candidates:
+
         def build_spec() -> Any:
             ctx = TenantContext(orphan.tenant_id, orphan.project_id)
             with sessions()() as session:
-                project = ProjectRepository(session, TenantContext(orphan.tenant_id)).get(orphan.project_id)
-                ready = KnowledgeVersionRepository(session, ctx).in_state(KnowledgeVersionState.READY)
+                project = ProjectRepository(session, TenantContext(orphan.tenant_id)).get(
+                    orphan.project_id
+                )
+                ready = KnowledgeVersionRepository(session, ctx).in_state(
+                    KnowledgeVersionState.READY
+                )
                 if project is None or not ready:
                     return None
-                spec = rg._spec(_Actor(orphan.actor_id), project, ready[-1].id, None, "regenerate-sweep", True)
+                spec = rg._spec(
+                    _Actor(orphan.actor_id), project, ready[-1].id, None, "regenerate-sweep", True
+                )
                 # the committed id, not a fresh one (inputs are frozen)
                 import dataclasses
 
@@ -429,7 +452,9 @@ async def start_orphan_regenerates(client: Client, older_than: timedelta = timed
         if spec is None:
             continue
         try:
-            described = await client.get_workflow_handle(pipeline_workflow_id(orphan.project_id)).describe()
+            described = await client.get_workflow_handle(
+                pipeline_workflow_id(orphan.project_id)
+            ).describe()
         except RPCError as exc:
             if exc.status != RPCStatusCode.NOT_FOUND:
                 continue
@@ -447,7 +472,13 @@ async def start_orphan_regenerates(client: Client, older_than: timedelta = timed
             continue
         await asyncio.to_thread(_note_regenerate_attempt, orphan)
         try:
-            await start_run(client, sessions(), spec, with_search_attributes=True, conflict=WorkflowIDConflictPolicy.FAIL)
+            await start_run(
+                client,
+                sessions(),
+                spec,
+                with_search_attributes=True,
+                conflict=WorkflowIDConflictPolicy.FAIL,
+            )
             driven += 1
         except PipelineRunning:
             continue
@@ -515,7 +546,9 @@ def _signal_kinds() -> dict[str, tuple[str, Any]]:
     }
 
 
-async def resend_orphan_signals(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
+async def resend_orphan_signals(
+    client: Client, older_than: timedelta = timedelta(minutes=2)
+) -> int:
     """SIGNAL template sweep (isatvon generate / rebuild): a committed `*_REQUESTED` whose signal may never have
     arrived. The WORKFLOW decides: outcome `applied` => settled, nothing to do; `unseen` => re-send the SAME key
     (idempotent: the workflow dedupes on it), bounded by `MAX_START_ATTEMPTS`, then withdraw; `withdrawn` /
@@ -935,8 +968,10 @@ async def redrive_orphan_new_versions(
         else:
             temporal_run_id = getattr(described, "run_id", None)
             running = getattr(described, "status", None) == WorkflowExecutionStatus.RUNNING
-            if running and temporal_run_id and not await asyncio.to_thread(
-                _recorded, orphan, temporal_run_id
+            if (
+                running
+                and temporal_run_id
+                and not await asyncio.to_thread(_recorded, orphan, temporal_run_id)
             ):
                 await asyncio.to_thread(_record, sessions(), spec, temporal_run_id)
                 driven += 1

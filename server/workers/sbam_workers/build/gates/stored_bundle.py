@@ -25,6 +25,7 @@ from temporalio.exceptions import ApplicationError
 
 from sbam_workers.build.gates.ast_checks import BundleError, HashMismatchError, read_bundle
 from sbam_workers.build.gates.errors import BUNDLE_TAMPERED, GATE_INPUT_MISMATCH
+from sbam_workers.fenced import fenced_rerun
 
 
 def fail(message: str, attempt_id: uuid.UUID, code: str) -> ApplicationError:
@@ -108,7 +109,8 @@ def record_verdicts(
 ) -> list[GateStatus]:
     """Insert once per gate and stage key; a retried activity gets the rows it already wrote. A row
     that is about another attempt or another bundle is refused."""
-    with sessions() as session:
+
+    def business(session: Session) -> list[GateStatus]:
         repo = GateResultRepository(session, _ctx(inp))
         stored = [
             repo.record_stage(
@@ -137,3 +139,14 @@ def record_verdicts(
             raise fail(message, bundle.attempt_id, GATE_INPUT_MISMATCH)
         session.commit()
         return [GateStatus(row.status) for row in stored]
+
+    return fenced_rerun(
+        sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "verdicts:"
+        + f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"
+        + f":{bundle.attempt_id}",
+        [f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}" + f":{bundle.attempt_id}"],
+        business,
+    )

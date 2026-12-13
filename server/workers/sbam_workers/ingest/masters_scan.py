@@ -232,7 +232,9 @@ def _fenced_import(
     def scan(session: Session) -> ApiError | None:
         problem: ApiError | None = None
         try:
-            importer.scan_workbook(JoinedBusinessSession(session), user, deps.clamd, deps.storage, scope, data)  # type: ignore[arg-type]
+            importer.scan_workbook(
+                JoinedBusinessSession(session), user, deps.clamd, deps.storage, scope, data
+            )  # type: ignore[arg-type]
         except ApiError as exc:
             if exc.status == 503:
                 raise

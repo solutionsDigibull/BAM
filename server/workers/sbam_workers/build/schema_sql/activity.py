@@ -46,6 +46,7 @@ from sbam_workers import mirror
 from sbam_workers.build.schema_sql.apply import apply
 from sbam_workers.build.schema_sql.fragments import ALIAS, PROMPT, Ask, DdlFragment, propose
 from sbam_workers.build.schema_sql.merge import declared, merge
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.client import LlmClient
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.llm.store import LlmScope, SqlCallStore
@@ -113,7 +114,8 @@ class SqlSchemaStore:
         findings = [
             _finding(p).model_dump(mode="json", exclude_none=True) for p in outcome.problems
         ]
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             ctx = self._ctx(inp)
             ArtifactRepository(session, ctx).index(ArtifactKind.SCHEMA_SQL, stored, "sbam-worker")
             repo = WorkflowSchemaRepository(session, ctx)
@@ -147,6 +149,15 @@ class SqlSchemaStore:
                 )
             session.commit()
             return row.id
+
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "schema_save:" + f"{inp.workflow_id}:{stored.sha256}",
+            [f"{inp.workflow_id}:{stored.sha256}"],
+            business,
+        )
 
 
 def _finding(problem: Problem) -> Finding:

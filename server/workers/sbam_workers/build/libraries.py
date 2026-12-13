@@ -56,6 +56,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 
 log = logging.getLogger("sbam_workers.build.libraries")
@@ -194,7 +195,8 @@ class LibraryStore:
 
     def run(self, inp: BuildStageInput) -> LibraryCheckResult:
         ctx = self._ctx(inp)
-        with self.sessions() as session:
+
+        def business(session: Session) -> LibraryCheckResult:
             gates = GateResultRepository(session, ctx)
             key = (inp.sub_skill_id, GATE.value, inp.build_no, inp.cycle, inp.attempt)
             done = gates.for_stage(*key)
@@ -230,6 +232,15 @@ class LibraryStore:
                 manifests.update(row, row.row_version)
             session.commit()
             return _answer(inp, gate)
+
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "libraries:" + f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}",
+            [f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"],
+            business,
+        )
 
     @staticmethod
     def _record(
