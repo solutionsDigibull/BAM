@@ -52,3 +52,13 @@ RED candidates live on isolated branches off `integration/local-20261211` (base 
 * `candidate/itemb-eligibility`: PG gate file set **902 passed, 0 failed, 1 skipped** (allow-listed). `candidate/sf4-filetype-platform-read`: **904 passed, 0 failed, 1 skipped**. `candidate/a3-routing-required`: settings/boot suites green (77 + 5 + the deployed-env suites); no PG surface.
 * Non-PG full run on A6 (9 parallel groups): same 6 pre-existing failures + the 9 no-DSN errors as the baseline; **no regressions**.
 * **Fixture hygiene (important for whoever runs the gate next):** the PG fixture's shared database `labcontrol` is migrated by some suites; running a candidate that adds migration 0114 and then another branch on the SAME fixture makes the second fail with "Can't locate revision '0114_job_run_lineage'". Recreate the fixture (`pg_security_fixture.sh down; up`) between branches. The fixture is currently freshly recreated.
+
+## UPDATE 2026-12-13 (afternoon) — branch heads for the 14:30/15:30 IST review windows
+| branch | head | kind | state |
+|---|---|---|---|
+| `candidate/tenant-job-b-build-certify` | 1ec5bef1 | AMBER | gate 933 sel / 932 pass / 0 fail / 1 allow-listed skip (bare-cluster); 53 deltas in `docs/security/tenant-job-b-build-certify-deltas.json`; FF pending reviewer |
+| `candidate/ui-status-endpoints` | a8f63be1 | AMBER (+ test/ADR fixes) | status endpoints, SQLite-regression fix, duplicate-ADR-0055 renumber (0060), stale e4_1 assertion, routing_stack CANDIDATE_REF mode; tests/security 2457 pass |
+| `candidate/smtp-health` | efa071d3 | RED | `smtp_health_v1`; PG fa09-10; design `docs/security/smtp-health-candidate.md` |
+| `candidate/system-start-ingest` | 48b46ff1 | AMBER (stacked on tenant-job-b) | ingest start mints ingest_version system grant (logical-start-intent run id); scan + type_detection under run_fenced; PG ing16 |
+Migration reservations: 0116 finance foundation, 0117 reconciler `ABANDONED` (nothing built yet). Only head today: 0115.
+Known gaps (stated): other ingest activities (parsing, relevance, attachments, master_documents) not yet fenced; child ingest started by masters_scan/pipeline workflows has no system grant yet (fenced activities would refuse it under routing: roll these out together); purge_document under PURGE_DELETED stays gated pending the general legal-hold authority (A5); reconciler, finance DDL, general legal-hold design not started.
