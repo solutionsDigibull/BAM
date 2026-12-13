@@ -24,7 +24,6 @@ from joined_pg_harness import (
     revoke_all,
     scalar,
     seed_fde_project,
-    world,
 )
 from sbam_api.db.session import make_sessionmaker
 from sqlalchemy import create_engine

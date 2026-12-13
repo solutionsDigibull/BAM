@@ -13,8 +13,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0108_platform_operations"
-down_revision: str | Sequence[str] | None = "0107_account_sessions"
+revision: str = "0109_platform_operations"
+down_revision: str | Sequence[str] | None = "0108_account_sessions"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

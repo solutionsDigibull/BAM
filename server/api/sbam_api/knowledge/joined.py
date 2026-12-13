@@ -78,8 +78,6 @@ async def rebuild_via_runtime(
     `sbam_workers.mirror.start_orphan_rebuilds`."""
     import asyncio
 
-    from sbam_contracts.knowledge import knowledge_workflow_id
-    from sbam_contracts.runs import RunInput, SubjectType, TaskQueue
     from sbam_contracts.state_machines import Actor
 
     from sbam_api.core.ids import uuid7

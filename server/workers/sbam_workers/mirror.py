@@ -9,7 +9,6 @@ workflow finished): it asks Temporal for the real status of each stale RUNNING r
 """
 
 import asyncio
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID

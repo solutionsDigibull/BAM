@@ -13,8 +13,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0107_account_sessions"
-down_revision: str | Sequence[str] | None = "0106_job_run_authority"
+revision: str = "0108_account_sessions"
+down_revision: str | Sequence[str] | None = "0107_code_attempt_manifest_fk"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

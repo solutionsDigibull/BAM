@@ -22,7 +22,7 @@ from typing import Any
 
 from sbam_contracts.api import ErrorCode, FieldError
 from sbam_contracts.identity import TenantStatus, UserInvite, UserPatch, UserStatus
-from sqlalchemy import and_, func, text  # noqa: TID251 - one reviewed routine call, fixed SQL
+from sqlalchemy import text  # noqa: TID251 - one reviewed routine call, fixed SQL
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 

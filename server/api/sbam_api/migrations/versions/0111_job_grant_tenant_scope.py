@@ -8,16 +8,16 @@ with a live user session on a project and keeps requiring one (CHECK). The routi
 the grant (`bam_auth.create_job_run_grant_v1`, `job_run_capture_v1`, `renew_job_run_v1`, `revoke_job_run_v1`)
 are replaced in the same review; they are installed by `tenancy.provisioning.install_job_authority`.
 
-Revision ID: 0110_job_grant_tenant_scope
-Revises: 0109_email_account_approval
+Revision ID: 0111_job_grant_tenant_scope
+Revises: 0110_email_account_approval
 """
 
 from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0110_job_grant_tenant_scope"
-down_revision: str | None = "0109_email_account_approval"
+revision: str = "0111_job_grant_tenant_scope"
+down_revision: str | None = "0110_email_account_approval"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

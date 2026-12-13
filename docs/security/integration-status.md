@@ -87,8 +87,8 @@ boundary** and are semantically significant, not mechanical:
   drift via `auth_lease_sql.lease_body_matches`. A correct resolution must keep BOTH security properties
   (opaque errors AND the full drift coverage) — resolving wrong could weaken the production boundary.
 - `tenancy/activate_routing.py` (3 hunks), `tests/integration/test_legacy_runtime_revoke_pg.py` (1 hunk).
-- Migration: renumber `0107_code_attempt_manifest_fk` → `0113_code_attempt_manifest_fk`, down_revision
-  `0112_embedding_cache_scope`, single head; confirm `code_attempts`/`sub_skill_manifests` exist in baseline.
+- Migration: renumber `0107_code_attempt_manifest_fk` → `0107_code_attempt_manifest_fk`, down_revision
+  `0113_embedding_cache_scope`, single head; confirm `code_attempts`/`sub_skill_manifests` exist in baseline.
 
 **Plan:** coordinate the production_boundary resolution with the #1503 author (the union of both security
 intents), then scratch-merge origin/dev with that resolution + the 0113 renumber, gate, FF. This single

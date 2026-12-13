@@ -14,16 +14,16 @@ outlived the membership that justified it (a removed member's chat was still sto
 Existing rows keep the thread of a user who is still assigned (`membership_id` backfilled from the current assignment); the rest
 are stale from the start. Downgrade drops the three columns.
 
-Revision ID: 0111_assistant_thread_lineage
-Revises: 0110_job_grant_tenant_scope
+Revision ID: 0112_assistant_thread_lineage
+Revises: 0111_job_grant_tenant_scope
 """
 
 from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0111_assistant_thread_lineage"
-down_revision: str | None = "0110_job_grant_tenant_scope"
+revision: str = "0112_assistant_thread_lineage"
+down_revision: str | None = "0111_job_grant_tenant_scope"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

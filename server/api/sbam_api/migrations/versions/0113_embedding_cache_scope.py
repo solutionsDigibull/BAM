@@ -11,16 +11,16 @@ size) for PRIVATE rows. `document_version_id` stays the source: the writer guard
 Existing rows carry no project and cannot be given one. The table is a regenerable cache (a miss costs one embedding call), so
 it is CLEARED rather than guessed at, as 0099 did for `llm_derivatives`. Downgrade restores the old shape (the cache stays empty).
 
-Revision ID: 0112_embedding_cache_scope
-Revises: 0111_assistant_thread_lineage
+Revision ID: 0113_embedding_cache_scope
+Revises: 0112_assistant_thread_lineage
 """
 
 from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0112_embedding_cache_scope"
-down_revision: str | None = "0111_assistant_thread_lineage"
+revision: str = "0113_embedding_cache_scope"
+down_revision: str | None = "0112_assistant_thread_lineage"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -13,7 +13,7 @@ pytest_plugins = ("test_project_tenant_root_postgres",)
 
 
 def test_mig0111_backfill_check_fk_and_downgrade(root_db: str) -> None:
-    migrate(root_db, "upgrade", "0110_job_grant_tenant_scope")
+    migrate(root_db, "upgrade", "0111_job_grant_tenant_scope")
     t, p, assigned, removed, member = (uuid.uuid4() for _ in range(5))
     with psycopg.connect(root_db, autocommit=True) as c:
         c.execute(
@@ -64,7 +64,7 @@ def test_mig0111_backfill_check_fk_and_downgrade(root_db: str) -> None:
             ).fetchone()[0]
             is None
         )
-    migrate(root_db, "downgrade", "0110_job_grant_tenant_scope")
+    migrate(root_db, "downgrade", "0111_job_grant_tenant_scope")
     with psycopg.connect(root_db, autocommit=True) as c:
         cols = {
             r[0]

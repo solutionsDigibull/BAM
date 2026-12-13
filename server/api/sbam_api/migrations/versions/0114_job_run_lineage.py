@@ -9,7 +9,7 @@ scope may spawn which child scope: membership alone never authorizes a child. Bo
 reviewed `bam_auth` routines. Revocation of the grant cascades to the whole tree (all rows resolve to the one grant).
 
 Revision ID: 0114_job_run_lineage
-Revises: 0113_code_attempt_manifest_fk
+Revises: 0107_code_attempt_manifest_fk
 """
 
 from collections.abc import Sequence
@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0114_job_run_lineage"
-down_revision: str | Sequence[str] | None = "0113_code_attempt_manifest_fk"
+down_revision: str | Sequence[str] | None = "0113_embedding_cache_scope"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

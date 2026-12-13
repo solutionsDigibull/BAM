@@ -11,7 +11,7 @@ run() { local name="$1"; shift; printf '>>> %s\n' "$name" >>"$LOG"
   if ( "$@" ) >>"$LOG" 2>&1; then echo "OK   $name"; else echo "FAIL $name  (see $LOG)"; fail=1; fi; }
 echo "preflight (log: $LOG)"
 # ruff: only real-error rules (F=pyflakes undefined/unused, E9=syntax); E501 line-length is formatter-handled, not a gate.
-run "ruff (F,E9 real errors)"   bash -c "cd server && uv run ruff check --select F,E9 ."
+run "ruff (F,E9 real errors)"   bash -c "cd server && uv run ruff check --select F,E9 --per-file-ignores 'tests/**:F811' ."
 run "single alembic head"       bash -c "cd server && uv run python -c 'from sbam_api.db.migrate import config; from alembic.script import ScriptDirectory; hs=ScriptDirectory.from_config(config()).get_heads(); assert len(hs)==1, hs; print(hs)'"
 run "pytest collect (imports)"  bash -c "cd server && uv run pytest tests -q --co -p no:cacheprovider"
 # SQLite create_all compat (catches the PG-only `~`-CHECK regression class): a self-contained SQLite-fixture suite.

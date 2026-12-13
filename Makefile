@@ -65,7 +65,7 @@ test:
 	cd server && uv run pytest
 	pnpm --dir client test
 
-check: standards pg-budget lint typecheck test contracts-check migrations-check
+check: standards pg-budget preflight lint typecheck test contracts-check migrations-check
 	pnpm --dir client build
 
 # Pydantic -> JSON Schemas (server/contracts/schemas) + TypeScript (client/src/contracts). Commit the result.
@@ -77,6 +77,11 @@ contracts-check:
 	cd server && uv run python -m sbam_contracts.gen --check
 
 # Exactly one Alembic head: two parallel migrations must be regenerated, never merged (#36).
+# Cheap pre-gate (real-error lint, single alembic head, collect imports, SQLite create_all compat, writers count): run before the PG gate.
+.PHONY: preflight
+preflight:
+	bash scripts/ci/preflight.sh
+
 migrations-check:
 	cd server && test "$$(uv run python -m sbam_api.db.migrate heads | grep -c '(head)')" -eq 1
 

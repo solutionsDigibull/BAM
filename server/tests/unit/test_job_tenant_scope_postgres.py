@@ -199,9 +199,9 @@ def test_ts07_the_migration_downgrade_is_refused_while_tenant_scope_grants_exist
     w, _ = rig
     _create(w, "run-m-" + uuid.uuid4().hex[:8], "TENANT_DURABLE")
     with pytest.raises(Exception, match=r"tenant-scope job run grants exist"):
-        migrate(w.db, "downgrade", "0109_email_account_approval")
+        migrate(w.db, "downgrade", "0110_email_account_approval")
     with w.root() as c:
         c.execute("DELETE FROM sbam.job_operations")
         c.execute("DELETE FROM sbam.job_run_grants")
-    migrate(w.db, "downgrade", "0109_email_account_approval")
+    migrate(w.db, "downgrade", "0110_email_account_approval")
     migrate(w.db, "upgrade", "head")

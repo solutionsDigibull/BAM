@@ -29,8 +29,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0113_code_attempt_manifest_fk"
-down_revision: str | Sequence[str] | None = "0112_embedding_cache_scope"
+revision: str = "0107_code_attempt_manifest_fk"
+down_revision: str | Sequence[str] | None = "0106_job_run_authority"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

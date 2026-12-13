@@ -12,7 +12,7 @@ pytest_plugins = ("test_project_tenant_root_postgres",)
 
 
 def test_mig0112_clears_scopes_and_downgrades(root_db: str) -> None:
-    migrate(root_db, "upgrade", "0111_assistant_thread_lineage")
+    migrate(root_db, "upgrade", "0112_assistant_thread_lineage")
     t, p, q, u = (uuid.uuid4() for _ in range(4))
     with psycopg.connect(root_db, autocommit=True) as c:
         c.execute(
@@ -50,7 +50,7 @@ def test_mig0112_clears_scopes_and_downgrades(root_db: str) -> None:
                 c.execute(insert, args)
         with pytest.raises(psycopg.errors.ForeignKeyViolation):
             c.execute(insert, (t, uuid.uuid4(), "PROJECT", None))  # a project that does not exist
-    migrate(root_db, "downgrade", "0111_assistant_thread_lineage")
+    migrate(root_db, "downgrade", "0112_assistant_thread_lineage")
     with psycopg.connect(root_db, autocommit=True) as c:
         cols = {
             r[0]

@@ -105,5 +105,5 @@ def test_mail03_an_unknown_kind_is_still_refused_by_the_database(world: World) -
 
 def test_mail04_the_migration_downgrades_and_reupgrades(root_db: str) -> None:
     migrate(root_db, "upgrade", "head")
-    migrate(root_db, "downgrade", "0108_platform_operations")
+    migrate(root_db, "downgrade", "0109_platform_operations")
     migrate(root_db, "upgrade", "head")

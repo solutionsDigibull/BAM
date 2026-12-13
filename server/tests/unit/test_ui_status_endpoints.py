@@ -1,16 +1,13 @@
 """UI status endpoints: provisioning-operation status (concealed 404, owner-or-admin) and SMTP status (no secret ever)."""
 
 import uuid
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from sbam_api.db.repository import TenantContext
-from test_auth import ADMIN_A, TENANT_A, TENANT_B
+from test_auth import ADMIN_A, TENANT_A
 from test_rbac import ADMIN, FDE, Harness  # noqa: F401
 
 SECRET = "s3cret-password-value"  # noqa: S105 - a synthetic test value
@@ -22,7 +19,6 @@ def h(tmp_path: Path) -> Harness:
 
 
 def _op(h: Harness, tenant: uuid.UUID, created_by: str, email: str = "x@acme.com") -> uuid.UUID:
-    from sqlalchemy import Table
 
     ProvisioningOperation.__table__.create(h.sessions().get_bind(), checkfirst=True)  # type: ignore[attr-defined]
     with h.sessions() as s:
