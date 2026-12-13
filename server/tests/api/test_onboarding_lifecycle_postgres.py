@@ -188,3 +188,17 @@ def test_onb02_under_routing_the_direct_admin_invite_creates_the_durable_invitat
         == 0
     )
     world.gated_app.state.settings.db_routing = "off"
+
+
+def test_onb03_post_admin_invitations_under_routing_returns_201(world: World) -> None:
+    from joined_pg_harness import joined, key
+    from test_joined_route_postgres import _token as _admin_token
+
+    email = f"onb03-{uuid.uuid4().hex[:8]}@example.test"
+    token = _admin_token(world, "onb03")
+    world.gated_app.state.settings.db_routing = "on"
+    assert _gated(world, "GET", "/admin/projects", token).status_code == 200
+    with joined(world):
+        res = _gated(world, "POST", "/admin/invitations", token, json={"email": email, "roles": ["sbam-fde"]}, headers={"Idempotency-Key": key("op-onb03")})
+    world.gated_app.state.settings.db_routing = "off"
+    assert res.status_code == 201, res.text
