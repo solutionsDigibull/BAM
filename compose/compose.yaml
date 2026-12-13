@@ -341,7 +341,9 @@ services:
         i=0; until temporal operator namespace describe -n sbam >/dev/null 2>&1; do i=$$((i+1)); [ "$$i" -lt 30 ] || exit 1; sleep 2; done
         # Search attributes for the Temporal UI / visibility queries (TD §13.1, #40). Idempotent.
         for name in TenantId ProjectId SbamWorkflowId SkillId SbamStage; do
-          temporal operator search-attribute list -n sbam | grep -qw "$$name" ||
+          # a just-created namespace can answer "not found" to the first calls: retry the list, never create blindly
+          i=0; until attrs=$$(temporal operator search-attribute list -n sbam 2>/dev/null); do i=$$((i+1)); [ "$$i" -lt 30 ] || exit 1; sleep 2; done
+          echo "$$attrs" | grep -qw "$$name" ||
             temporal operator search-attribute create -n sbam --name "$$name" --type Keyword
         done
     networks: [sbam_internal]

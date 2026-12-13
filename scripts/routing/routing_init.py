@@ -95,6 +95,12 @@ def main() -> int:
             f"postgresql://postgres:{os.environ['POSTGRES_PASSWORD']}@{args.host}:{args.port}/postgres", autocommit=True
         ) as root:
             root.execute(f'ALTER ROLE "{args.owner}" CREATEROLE')
+            # PostgreSQL 16: a role's creator gets ADMIN only, not SET/INHERIT, unless told otherwise; the installer
+            # must SET ROLE to the roles it creates (and to the guard owner this step creates).
+            root.execute(f"ALTER ROLE \"{args.owner}\" SET createrole_self_grant = 'set, inherit'")
+            if not root.execute("SELECT 1 FROM pg_roles WHERE rolname='bam_guard_owner'").fetchone():
+                root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
+            root.execute(f'GRANT bam_guard_owner TO "{args.owner}" WITH SET TRUE, INHERIT TRUE')
         here = Path(__file__).resolve().parent.parent / "e2e" / "provision_routing.py"
         subprocess.run(  # noqa: S603
             [sys.executable, str(here), "--in-place", "--host", args.host, "--port", str(args.port), "--db", args.db,
