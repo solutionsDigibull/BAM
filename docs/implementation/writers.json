@@ -29,9 +29,9 @@
    "unmigrated": 17
   },
   "primitive": {
-   "exempt": 2,
+   "exempt": 4,
    "external_effect_saga": 2,
-   "unmigrated": 13
+   "unmigrated": 11
   },
   "privileged_admin": {
    "exempt": 24,
@@ -447,7 +447,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 64,
+   "line": 90,
    "note": "the JOB command adapter itself (C0/capture/journal); not a customer of the authority",
    "status": "exempt"
   },
@@ -503,8 +503,8 @@
    ],
    "layer": "api",
    "line": 138,
-   "note": "",
-   "status": "unmigrated"
+   "note": "base repository ORM primitive (session.flush); mechanism-exempt (unconditional) \u2014 DML is caught at the write-guard cursor under the caller's authority",
+   "status": "exempt"
   },
   "server/api/sbam_api/db/repository.py::add": {
    "category": "primitive",
@@ -514,8 +514,8 @@
    ],
    "layer": "api",
    "line": 99,
-   "note": "",
-   "status": "unmigrated"
+   "note": "base repository ORM primitive (session.add); never a standalone authority writer \u2014 the caller's armed session + write-guard govern; mechanism-exempt (unconditional)",
+   "status": "exempt"
   },
   "server/api/sbam_api/email/dispatch.py::_claim": {
    "category": "platform_maintenance",
