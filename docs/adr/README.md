@@ -65,6 +65,7 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0057](0057-portability-and-relocation.md) | Portability and relocation: reuse the E16 release system, install-from-commit with a release manifest, names not addresses, hardware preflight, backup gap, vault stays manual | Accepted | refines ADR 0052/0053 |
 | [0058](0058-shared-ci-runners.md) | Shared CI on self-hosted ephemeral VM runners with profile labels and a one-variable routing switch | Accepted | |
 | [0059](0059-host-capacity-governance.md) | Host capacity governance (HostCap): one dynamic pool, leases, floors, shadow-first adoption | Accepted | |
+| [0060](0060-realm-emits-acr-from-real-factor-completion.md) | The realm emits `acr` from real second-factor completion (supersedes ADR 0045 item 18 only) | Accepted | supersedes 0045 item 18 |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 

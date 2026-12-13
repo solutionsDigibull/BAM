@@ -1,7 +1,7 @@
 # ruff: noqa: E501
 """The realm-hardening ACTIVATION GATE (same class as R-F1-004 / R-F2-001): a security control that exists but is
 not wired into the provisioning path is not a control. `harden_realm.py --mfa all` makes a live realm emit `acr`
-(ADR 0055: acr.loa.map, the `acr` scope on the portal clients, the LoA subflows) and `--verify` is the read-only
+(ADR 0060: acr.loa.map, the `acr` scope on the portal clients, the LoA subflows) and `--verify` is the read-only
 gate: it exits 1 and lists every difference unless the realm is already hardened."""
 
 import copy
@@ -118,7 +118,7 @@ def test_acr_gate_04_verify_refuses_the_modes_that_are_not_hardened() -> None:
 
 
 def test_acr_gate_05_mandatory_mfa_for_everyone_is_the_default_and_a_rendered_realm_emits_acr() -> None:
-    assert render_realm.DEFAULT_MFA == "all"  # DEC-MFA=all, ADR 0055: FDE included, not just admins
+    assert render_realm.DEFAULT_MFA == "all"  # DEC-MFA=all, ADR 0060: FDE included, not just admins
     realm = render_realm.harden(json.loads((KEYCLOAK / "realm-bullm.json").read_text()), "all")
     assert realm["attributes"]["acr.loa.map"] == render_realm.LOA_MAP
     assert realm["browserFlow"] == render_realm.FLOW

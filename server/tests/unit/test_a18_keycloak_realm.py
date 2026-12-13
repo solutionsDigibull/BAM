@@ -34,7 +34,7 @@ AUTHENTICATORS = {
     "webauthn-authenticator",
     "conditional-user-configured",
     "conditional-credential",
-    "conditional-level-of-authentication",  # ADR 0055: acr from the flow's real levels
+    "conditional-level-of-authentication",  # ADR 0060: acr from the flow's real levels
 }
 LOA_FLOWS = {"browser-mfa level 1", "browser-mfa level 2"}
 

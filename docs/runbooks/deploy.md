@@ -113,7 +113,7 @@ In this checkpoint **none is enforced automatically**; the checks below are manu
    tenant session passes on its token alone.
 3. **Authority routines match the reviewed source, JOB routines installed and granted.** Not checkable from this checkpoint: there is no
    routine-body drift check yet, and the JOB routines (`bam_auth.job_*`) have no behavioural tests. Treat the JOB authority as not ready.
-4. **The realm is hardened and emits `acr`** (DEC-MFA=all, ADR 0055: every session reaches acr 2, FDE included). A fresh realm gets it from
+4. **The realm is hardened and emits `acr`** (DEC-MFA=all, ADR 0060: every session reaches acr 2, FDE included). A fresh realm gets it from
    `render_realm.py` (default `--mfa all`); an EXISTING realm only through `harden_realm.py`, because `--import-realm` skips it. Gate, read-only
    (exit 1 and the list of differences unless the realm already has the required-OTP `browser-mfa` flow, `acr.loa.map`, and the `acr` scope on the
    portal clients):

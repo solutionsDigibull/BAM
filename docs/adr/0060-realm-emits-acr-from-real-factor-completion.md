@@ -1,6 +1,10 @@
-# 0055 — The realm emits `acr` from real second-factor completion (supersedes ADR 0045 item 18 only)
+# 0060 — The realm emits `acr` from real second-factor completion (supersedes ADR 0045 item 18 only)
 
-Status: accepted (reviewer 8cfc33, 2026-12-10). Supersedes **only** item 18 of ADR 0045 ("no `acr` check"). The rest of ADR 0045 stands.
+- Status: Accepted
+- Date: 2026-12-10 (renumbered from a duplicate 0055)
+- Related: [0045](0045-keycloak-single-node-no-acr-no-tenant-idps-for-mvp.md)
+
+Accepted by reviewer 8cfc33, 2026-12-10. Supersedes **only** item 18 of ADR 0045 ("no `acr` check"). The rest of ADR 0045 stands.
 
 ## Context
 Joined customer commands call `require_assurance` (FDE minimum 1, ADMIN minimum 2; `identity/request_adapters.py`).
