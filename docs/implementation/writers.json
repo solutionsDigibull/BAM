@@ -13,7 +13,8 @@
   },
   "derived_publication": {
    "exempt": 8,
-   "unmigrated": 56
+   "restricted_identity": 6,
+   "unmigrated": 52
   },
   "financial": {
    "exempt": 3,
@@ -29,9 +30,9 @@
    "unmigrated": 17
   },
   "primitive": {
-   "exempt": 4,
+   "exempt": 6,
    "external_effect_saga": 2,
-   "unmigrated": 11
+   "unmigrated": 9
   },
   "privileged_admin": {
    "exempt": 24,
@@ -40,9 +41,9 @@
    "unmigrated": 5
   },
   "tenant_job": {
-   "exempt": 58,
-   "restricted_identity": 5,
-   "unmigrated": 75
+   "exempt": 59,
+   "restricted_identity": 51,
+   "unmigrated": 46
   }
  },
  "contracts": {
@@ -249,8 +250,8 @@
    ],
    "layer": "api",
    "line": 85,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated build/certify callers (build correct/bodies/server_stage, certify subskill/reuse_step/workflow); typed caller map 518a07",
+   "status": "exempt"
   },
   "server/api/sbam_api/builds/router.py::_decide": {
    "category": "customer_command",
@@ -293,8 +294,8 @@
    ],
    "layer": "api",
    "line": 33,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated certify callers (subskill/reuse_step/workflow); typed caller map 518a07",
+   "status": "exempt"
   },
   "server/api/sbam_api/connections/expected.py::expected_connections": {
    "category": "customer_command",
@@ -3290,9 +3291,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 103,
-   "note": "",
-   "status": "unmigrated"
+   "line": 104,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/assemble.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 135,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/assemble.py::failed": {
    "category": "tenant_job",
@@ -3301,9 +3313,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 125,
-   "note": "",
-   "status": "unmigrated"
+   "line": 132,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/assemble.py::run": {
    "category": "tenant_job",
@@ -3312,9 +3324,20 @@
     "add"
    ],
    "layer": "worker",
-   "line": 178,
+   "line": 190,
    "note": "OTel counter add: not a DB writer",
    "status": "exempt"
+  },
+  "server/workers/sbam_workers/build/audit_failure.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 46,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/audit_failure.py::record_build_failure": {
    "category": "tenant_job",
@@ -3323,9 +3346,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 27,
-   "note": "",
-   "status": "unmigrated"
+   "line": 29,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/bodies.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 185,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/bodies.py::record": {
    "category": "tenant_job",
@@ -3334,9 +3368,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 152,
-   "note": "",
-   "status": "unmigrated"
+   "line": 182,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/bodies.py::record_package": {
    "category": "tenant_job",
@@ -3345,9 +3379,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 121,
-   "note": "",
-   "status": "unmigrated"
+   "line": 145,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/bodies.py::reuse_stored": {
    "category": "tenant_job",
@@ -3356,9 +3390,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 81,
-   "note": "",
-   "status": "unmigrated"
+   "line": 102,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/change_note.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 184,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/change_note.py::settle": {
    "category": "tenant_job",
@@ -3367,9 +3412,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 174,
-   "note": "",
-   "status": "unmigrated"
+   "line": 175,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/codegen/allowlist.py::_bound_names": {
    "category": "tenant_job",
@@ -3503,6 +3548,17 @@
    "note": "typing-names set: not a DB writer",
    "status": "exempt"
   },
+  "server/workers/sbam_workers/build/correct.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 399,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
   "server/workers/sbam_workers/build/correct.py::record": {
    "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
@@ -3510,9 +3566,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 357,
-   "note": "",
-   "status": "unmigrated"
+   "line": 389,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/correct.py::record_held": {
    "category": "tenant_job",
@@ -3521,9 +3577,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 245,
-   "note": "",
-   "status": "unmigrated"
+   "line": 274,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/correct.py::record_package": {
    "category": "tenant_job",
@@ -3532,9 +3588,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 213,
-   "note": "",
-   "status": "unmigrated"
+   "line": 239,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/gates/ast_checks.py::_dict_keys": {
    "category": "tenant_job",
@@ -3565,9 +3621,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 84,
-   "note": "",
-   "status": "unmigrated"
+   "line": 85,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/gates/ast_gate.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 92,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/gates/ast_rules.py::_literal_strings": {
    "category": "tenant_job",
@@ -3631,9 +3698,31 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 105,
-   "note": "",
-   "status": "unmigrated"
+   "line": 106,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/gates/static_gate.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 112,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/gates/stored_bundle.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 113,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/gates/stored_bundle.py::record_verdicts": {
    "category": "tenant_job",
@@ -3642,9 +3731,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 103,
-   "note": "",
-   "status": "unmigrated"
+   "line": 104,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/image_stage.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 149,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/image_stage.py::save": {
    "category": "tenant_job",
@@ -3653,9 +3753,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 145,
-   "note": "",
-   "status": "unmigrated"
+   "line": 146,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/libraries.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 199,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/libraries.py::check": {
    "category": "tenant_job",
@@ -3664,7 +3775,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 148,
+   "line": 149,
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
@@ -3675,9 +3786,21 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 195,
-   "note": "",
-   "status": "unmigrated"
+   "line": 196,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/manifest.py::business": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add",
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 474,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/manifest.py::gate_failed": {
    "category": "derived_publication",
@@ -3687,9 +3810,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 453,
-   "note": "",
-   "status": "unmigrated"
+   "line": 465,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/manifest.py::save": {
    "category": "derived_publication",
@@ -3698,9 +3821,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 411,
-   "note": "",
-   "status": "unmigrated"
+   "line": 413,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/repo_attach.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 125,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/repo_attach.py::put": {
    "category": "tenant_job",
@@ -3709,9 +3843,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 123,
-   "note": "",
-   "status": "unmigrated"
+   "line": 124,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/repo_choice.py::_put": {
    "category": "tenant_job",
@@ -3720,9 +3854,32 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 183,
-   "note": "",
-   "status": "unmigrated"
+   "line": 184,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/repo_choice.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 187,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/schema_sql/activity.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add",
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 118,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/schema_sql/activity.py::save": {
    "category": "tenant_job",
@@ -3732,9 +3889,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 106,
-   "note": "",
-   "status": "unmigrated"
+   "line": 108,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/schema_sql/apply.py::_check": {
    "category": "tenant_job",
@@ -3744,8 +3901,8 @@
    ],
    "layer": "worker",
    "line": 109,
-   "note": "",
-   "status": "unmigrated"
+   "note": "writes only to a disposable scratch Postgres (dsn argument), never the SBAM database; the commit() is a scratch-connection commit",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/build/schema_sql/merge.py::declared": {
    "category": "tenant_job",
@@ -3769,6 +3926,17 @@
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
+  "server/workers/sbam_workers/build/server_stage.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 225,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
   "server/workers/sbam_workers/build/server_stage.py::load": {
    "category": "tenant_job",
    "interim_boundary": "tenant JOB principal",
@@ -3776,7 +3944,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 150,
+   "line": 151,
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
@@ -3787,9 +3955,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 219,
-   "note": "",
-   "status": "unmigrated"
+   "line": 220,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/ui_stage.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 387,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/ui_stage.py::compile_failed": {
    "category": "tenant_job",
@@ -3798,9 +3977,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 359,
-   "note": "",
-   "status": "unmigrated"
+   "line": 384,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/ui_stage.py::save": {
    "category": "tenant_job",
@@ -3809,9 +3988,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 283,
-   "note": "",
-   "status": "unmigrated"
+   "line": 284,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/ui_stage.py::save_dist": {
    "category": "tenant_job",
@@ -3820,9 +3999,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 337,
-   "note": "",
-   "status": "unmigrated"
+   "line": 358,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/workflow_manifest.py::_reject": {
    "category": "derived_publication",
@@ -3831,9 +4010,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 228,
-   "note": "",
-   "status": "unmigrated"
+   "line": 236,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/build/workflow_manifest.py::business": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 251,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/workflow_manifest.py::save": {
    "category": "derived_publication",
@@ -3842,9 +4032,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 242,
-   "note": "",
-   "status": "unmigrated"
+   "line": 250,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/workflow_server.py::execution_order": {
    "category": "tenant_job",
@@ -3864,9 +4054,20 @@
     "add"
    ],
    "layer": "worker",
-   "line": 354,
-   "note": "",
-   "status": "unmigrated"
+   "line": 355,
+   "note": "Bar 2: runs only inside the fenced reuse_all business step (one fenced activity per Sub-Skill)",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/certify/reuse_step.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 466,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/certify/reuse_step.py::reuse_all": {
    "category": "tenant_job",
@@ -3875,9 +4076,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 451,
-   "note": "",
-   "status": "unmigrated"
+   "line": 452,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/certify/subskill.py::_certify": {
    "category": "tenant_job",
@@ -3886,9 +4087,31 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 278,
-   "note": "",
-   "status": "unmigrated"
+   "line": 279,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/certify/subskill.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 287,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/certify/workflow.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 567,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/certify/workflow.py::certify_macros": {
    "category": "tenant_job",
@@ -3897,9 +4120,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 411,
-   "note": "",
-   "status": "unmigrated"
+   "line": 412,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/certify/workflow.py::certify_workflow": {
    "category": "tenant_job",
@@ -3908,9 +4131,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 549,
-   "note": "",
-   "status": "unmigrated"
+   "line": 564,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/certify/workflow.py::validate_workflow": {
    "category": "tenant_job",
@@ -3919,9 +4142,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 500,
-   "note": "",
-   "status": "unmigrated"
+   "line": 507,
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/certify/workflow_checks.py::dag_findings": {
    "category": "tenant_job",
@@ -4682,7 +4905,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 271,
+   "line": 275,
    "note": "",
    "status": "unmigrated"
   },
@@ -4693,7 +4916,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 862,
+   "line": 895,
    "note": "",
    "status": "unmigrated"
   },
@@ -4704,7 +4927,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 371,
+   "line": 385,
    "note": "",
    "status": "unmigrated"
   },
@@ -4715,7 +4938,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 483,
+   "line": 514,
    "note": "",
    "status": "unmigrated"
   },
@@ -4737,7 +4960,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 596,
+   "line": 629,
    "note": "",
    "status": "unmigrated"
   },
@@ -4748,7 +4971,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 630,
+   "line": 663,
    "note": "",
    "status": "unmigrated"
   },
@@ -4759,7 +4982,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 833,
+   "line": 866,
    "note": "",
    "status": "unmigrated"
   },
@@ -4770,7 +4993,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 217,
+   "line": 221,
    "note": "",
    "status": "unmigrated"
   },
@@ -4781,7 +5004,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 359,
+   "line": 373,
    "note": "",
    "status": "unmigrated"
   },
@@ -4792,7 +5015,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 471,
+   "line": 502,
    "note": "",
    "status": "unmigrated"
   },
@@ -4803,7 +5026,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 572,
+   "line": 605,
    "note": "",
    "status": "unmigrated"
   },
@@ -4814,7 +5037,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 784,
+   "line": 817,
    "note": "",
    "status": "unmigrated"
   },
@@ -4825,7 +5048,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 708,
+   "line": 741,
    "note": "",
    "status": "unmigrated"
   },
@@ -4836,7 +5059,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 584,
+   "line": 617,
    "note": "",
    "status": "unmigrated"
   },
