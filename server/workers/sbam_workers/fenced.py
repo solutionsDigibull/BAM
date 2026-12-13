@@ -7,12 +7,14 @@ plus the run id its workflow minted (never a bearer). Not routed (dev) => `busin
 Business code that used to `commit()` runs on `JoinedBusinessSession` (commit is a flush). A revoked / expired / unregistered /
 fence-stale run raises non-retryable `RunRefused` with nothing written."""
 
+import os
 import uuid
 from collections.abc import Callable
 from typing import Any
 
 from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
 from sbam_api.core.joined_command import JoinedBusinessSession
+from sbam_api.core.settings import deployed_env
 from sbam_api.db.routing import RoutedSessions
 from sqlalchemy.orm import Session
 from temporalio import activity
@@ -33,6 +35,10 @@ def run_fenced[T](
     """`on_replay(session)` rebuilds the return value of an activity whose effect already committed (a Temporal retry): it
     runs on a plain READ session, never writes, and is rolled back."""
     if not isinstance(pool, RoutedSessions):
+        # Only dev/test may run the unfenced business path; a deployed process without routing refuses (defence in depth
+        # behind the WorkerSettings boot refusal).
+        if deployed_env(os.environ.get("SBAM_ENV", "development")):
+            raise ApplicationError("run fence unavailable", type=REFUSED, non_retryable=True)
         with pool() as session:
             return business(session)
     workflow_id = activity.info().workflow_id

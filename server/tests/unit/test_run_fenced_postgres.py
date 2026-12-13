@@ -82,3 +82,21 @@ def test_rf03_a_stale_recovery_generation_writes_nothing(pool: Any) -> None:
     with pytest.raises(ApplicationError, match="no longer authorized"):
         _run(checkout, run_uuid, "a", "rf03")
     assert _written(w, "rf03") == 0
+
+
+def test_rf04_a_deployed_process_without_routing_refuses_the_unfenced_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writes: list[int] = []
+
+    def pool() -> Any:  # a plain (non-routed) sessionmaker stand-in
+        raise AssertionError("no session may be opened")
+
+    monkeypatch.setenv("SBAM_ENV", "production")
+    with pytest.raises(ApplicationError, match="fence unavailable"):
+        fenced.run_fenced(pool, A, "r", "a", [], lambda s: writes.append(1))
+    assert writes == []
+    monkeypatch.setenv("SBAM_ENV", "development")  # dev/test keep the direct path
+    from contextlib import nullcontext
+
+    assert fenced.run_fenced(lambda: nullcontext(object()), A, None, "a", [], lambda s: 7) == 7
