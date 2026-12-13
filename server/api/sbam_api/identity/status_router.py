@@ -1,6 +1,6 @@
 """Two read-only status surfaces for the invite/approval UI (docs/security/ui-backend-contracts.md; AMBER, no new routine/grant).
 
-* `GET /admin/provisioning-operations/{id}`: tenant-scoped, readable by the initiating actor or a tenant admin; wrong tenant,
+* `GET /admin/provisioning-operations/{id}`: tenant-scoped, readable by a current same-tenant admin; wrong tenant,
   non-owner and nonexistent are ONE concealed 404 (no oracle). Ids and state only: no token, lease secret or other tenant's data.
 * `GET /admin/smtp/status`: super-admin (admin-portal client); presence flags and the relay's last-attempt health. NEVER a password,
   user name, host value or connection string, and never an SMTP error body.
@@ -11,11 +11,11 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from sbam_api.core.auth import ROLE_ADMIN, CurrentUser, admin, super_admin
+from sbam_api.core.auth import CurrentUser, admin, super_admin
 from sbam_api.core.conventions import not_found
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
@@ -39,14 +39,15 @@ class ProvisioningStatus(BaseModel):
 
 @router.get("/admin/provisioning-operations/{operation_id}")
 def provisioning_operation_status(
-    operation_id: uuid.UUID, user: Admin, request: Request
+    operation_id: uuid.UUID, user: Admin, request: Request, response: Response
 ) -> ProvisioningStatus:
+    response.headers["Cache-Control"] = "no-store"
     with request_scoped(app_sessions(request.app.state), settle=False) as session:
         op = ProvisioningRepository(session, user.context()).get(operation_id)
-        owner = op is not None and (
-            ROLE_ADMIN in user.roles or op.created_by in {str(user.user_id), user.keycloak_sub}
-        )
-        if op is None or op.tenant_id != user.tenant_id or not owner:
+        # A2 (owner decision): the CURRENT authorization is a same-tenant admin (the `admin()` guard + the tenant-scoped
+        # repository). `created_by` is deliberately not consulted: it holds a user id for some sources and a Keycloak
+        # subject for others, and a non-admin initiator cannot reach this route anyway.
+        if op is None or op.tenant_id != user.tenant_id:
             raise not_found()
         email: str | None = None
         snapshot = op.request_snapshot
