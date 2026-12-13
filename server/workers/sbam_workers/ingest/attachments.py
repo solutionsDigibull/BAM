@@ -35,7 +35,9 @@ from typing import Any
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
 from sbam_api.audit.repository import record
+from sbam_api.core.job_grants import mint_system_grant
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.ingest.models import Document, DocumentVersion
 from sbam_api.ingest.repository import DocumentRepository, DocumentVersionRepository
 from sbam_api.state_machine import apply_create
@@ -55,7 +57,7 @@ from sbam_contracts.documents import (
     RejectedMember,
 )
 from sbam_contracts.pipeline import IdsResult, StageRef
-from sbam_contracts.runs import TaskQueue
+from sbam_contracts.runs import TaskQueue, child_ingest_run_id, ingest_workflow_id
 from sbam_contracts.state_machines import Actor
 from sbam_contracts.state_machines import DocumentVersionState as S
 from sqlalchemy.orm import Session, sessionmaker
@@ -140,6 +142,7 @@ def _register(
     """Make the child documents. `archive` is the loader's report when the parent is an archive:
     its members then go to `ParseReport.archive`, an e-mail's to `ParseReport.attachments`."""
     scope = StorageScope(inp.tenant_id, inp.project_id)
+    routed = isinstance(deps.sessions, RoutedSessions)
     ids: list[uuid.UUID] = []
     reports: list[AttachmentReport] = []
     refused: list[RejectedMember] = list(archive.rejected) if archive else []
@@ -221,6 +224,11 @@ def _register(
                     correlation_id=inp.correlation_id,
                     after={"parent": str(parent.id), "size": stored.size},
                 )
+                if routed:  # Bar 2: the child's ingestion is backed by its own system grant, minted in the same commit
+                    mint_system_grant(
+                        session, inp.tenant_id, "ingest_version", ctx.project_id,
+                        ingest_workflow_id(vid), str(child_ingest_run_id(vid)), 6 * 3600,
+                    )  # fmt: skip
                 session.flush()  # the next one counts this one toward the 20 files
                 ids.append(vid)
                 reports.append(base.model_copy(update={"document_id": document.id}))

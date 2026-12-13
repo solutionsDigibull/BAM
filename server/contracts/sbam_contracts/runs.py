@@ -16,7 +16,7 @@ import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Final
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -86,6 +86,15 @@ def pipeline_workflow_id(project_id: UUID) -> str:
 
 def ingest_workflow_id(document_version_id: UUID) -> str:
     return f"ingest-{document_version_id}"
+
+
+_CHILD_INGEST_NS = UUID("c3a1f4e2-8b6d-4d57-9e0a-5f7c2b9d1e33")
+
+
+def child_ingest_run_id(document_version_id: UUID) -> UUID:
+    """The SBAM run id of an attachment/member child's ingestion: deterministic, so the grant minted when the child is
+    registered and the workflow input the parent starts it with name the same run (a retry reuses it)."""
+    return uuid5(_CHILD_INGEST_NS, str(document_version_id))
 
 
 def master_document_workflow_id(master_document_id: UUID) -> str:
