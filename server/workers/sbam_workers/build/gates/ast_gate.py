@@ -133,7 +133,9 @@ class AstGate:
                     trees[name] = tree
         return list(run_rule_checks(trees, given.params, given.template, given.modules))
 
-    def _find(self, inp: BuildStageInput) -> tuple[
+    def _find(
+        self, inp: BuildStageInput
+    ) -> tuple[
         uuid.UUID,
         str,
         tuple[str, str, str],

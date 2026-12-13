@@ -117,12 +117,10 @@ class AgentClient:
 
     def generate(self, job_id: str, mode: str, files: Mapping[str, str]) -> AgentResult:
         body = json.dumps({"job_id": job_id, "mode": mode, "files": dict(files)}).encode()
-        request = (
-            urllib.request.Request(  # noqa: S310 - the internal sidecar URL, set by the operator
-                f"{self.url}/v1/generate",
-                data=body,
-                headers={"Content-Type": "application/json", "X-Agent-Token": self.secret},
-            )
+        request = urllib.request.Request(  # noqa: S310 - the internal sidecar URL, set by the operator
+            f"{self.url}/v1/generate",
+            data=body,
+            headers={"Content-Type": "application/json", "X-Agent-Token": self.secret},
         )
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_s) as response:  # noqa: S310

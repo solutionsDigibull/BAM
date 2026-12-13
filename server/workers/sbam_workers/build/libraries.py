@@ -204,7 +204,8 @@ class LibraryStore:
             row = manifests.find(inp.sub_skill_id, inp.build_no, inp.cycle, inp.attempt)
             if row is None:
                 raise ApplicationError(
-                    "check_libraries ran before build_manifest", type="ManifestMissing",
+                    "check_libraries ran before build_manifest",
+                    type="ManifestMissing",
                     non_retryable=True,
                 )
             registry = registry_for_digest(session, row.runtime_digest)
