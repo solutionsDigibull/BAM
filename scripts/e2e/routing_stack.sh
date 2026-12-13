@@ -52,6 +52,8 @@ up(){
   # the Keycloak admin client secret and the BFF attestation key (the joined ADMIN path needs both); added to an
   # env file written by an older run too
   grep -q '^ADMIN_SECRET=' "$STATE/env" || printf 'ADMIN_SECRET=%s\n' "$(openssl rand -hex 24)" >>"$STATE/env"
+  mkdir -p "$STATE/approval-keys"; chmod 700 "$STATE/approval-keys"  # the approval OTP HMAC key (SBAM_APPROVAL_KEYS_DIR): 32 random bytes as 64 hex, 0600
+  [ -f "$STATE/approval-keys/otp_hmac_key" ] || { openssl rand -hex 32 >"$STATE/approval-keys/otp_hmac_key"; chmod 600 "$STATE/approval-keys/otp_hmac_key"; }
   grep -q '^ATTEST_KEY=' "$STATE/env" || printf 'ATTEST_KEY=%s\n' "$(openssl rand -hex 32)" >>"$STATE/env"
   # shellcheck disable=SC1091
   . "$STATE/env"; KC_PW="$KC_PW"
@@ -169,7 +171,7 @@ PY
     JOINED_COMMANDS="$JOINED" RECOVERY_LEASE_PATH="$STATE/recovery-lease.json" \
     WORKSPACE_CONFIG="$STATE/workspace.json" OPERATOR_CONFIG="$STATE/operator.json" \
     INVITATION_ACCEPT_CONFIG="$STATE/invitation-accept.json" \
-    SBAM_INVITATION_ACCEPT_URL="$ACCEPT_URL" \
+    SBAM_INVITATION_ACCEPT_URL="$ACCEPT_URL" SBAM_APPROVAL_KEYS_DIR="$STATE/approval-keys" SBAM_APPROVAL_KEY_VERSION=1 \
     SBAM_SMTP_HOST=127.0.0.1 SBAM_SMTP_PORT="$SMTP_SINK_PORT" SBAM_SMTP_FROM=noreply@sbam.test SBAM_SMTP_SECURITY=none SBAM_SMTP_RELAY=true \
     PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
     setsid nohup "$VENV" -m uvicorn sbam_api.main:create_app --factory \
