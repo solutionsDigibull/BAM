@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-from sbam_api.core.settings import posthog_problem
+from sbam_api.core.settings import deployed_env, posthog_problem
 from sbam_contracts.sandbox import SandboxMode
 
 
@@ -282,6 +282,16 @@ class WorkerSettings(BaseSettings):
                 if not usd.is_finite() or usd < 0:
                     raise ValueError(f"{alias}.{side}: must be a finite number of USD, 0 or more")
         return value
+
+    @model_validator(mode="after")
+    def _routing_required_when_deployed(self) -> "WorkerSettings":
+        """A3 on the worker side: a deployed worker must run on per-tenant JOB principals. Without routing every Bar-2
+        activity would run unfenced (no run grant, no recovery fence). No override; dev/test keep `off`."""
+        if self.db_routing != "on" and deployed_env(self.sbam_env):
+            raise ValueError(
+                "DB_ROUTING must be `on` in a deployed environment (SBAM_ENV is deployed)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _posthog_needs_a_salt(self) -> "WorkerSettings":
