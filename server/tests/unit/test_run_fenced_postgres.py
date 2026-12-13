@@ -1,0 +1,84 @@
+# ruff: noqa: S106, S608, E501, RUF100, F811, F401
+"""`run_fenced` (shared Bar-2 wrapper for worker activities) on real PostgreSQL as a tenant JOB login: positive + replay,
+revoked / archived / unregistered / identity-missing / stale recovery generation => 0 writes."""
+
+import uuid
+from datetime import timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from sbam_api.core import job_command
+from sbam_api.identity.joined_runtime import IsolatedRecoveryFence
+from sbam_workers import fenced
+from temporalio.exceptions import ApplicationError
+from test_central_authority_postgres import A, World, w
+from test_job_command_postgres import _write, _written, rig  # noqa: F401
+from test_pipeline_state_fenced_postgres import _tree_for
+
+pytest_plugins = ("test_project_tenant_root_postgres",)
+
+
+@pytest.fixture
+def pool(rig: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    w, checkout, project = rig
+    monkeypatch.setattr(fenced, "RoutedSessions", type(checkout))
+    holder = {"wf": ""}
+    monkeypatch.setattr(fenced.activity, "info", lambda: SimpleNamespace(workflow_id=holder["wf"]))
+    return w, checkout, project, holder
+
+
+def _run(checkout: Any, run: str | None, activity: str, marker: str) -> Any:
+    return fenced.run_fenced(checkout, A, run, activity, [marker], _write(marker))
+
+
+def test_rf01_authorized_run_writes_once_and_a_retry_is_a_replay(pool: Any) -> None:
+    w, checkout, project, holder = pool
+    wf, run = _tree_for(w, project, "rf01")
+    holder["wf"] = wf
+    run_uuid = str(uuid.uuid5(uuid.NAMESPACE_OID, run))
+    assert _run(checkout, run_uuid, "step", "rf01") == "rf01" and _written(w, "rf01") == 1
+    assert (
+        _run(checkout, run_uuid, "step", "rf01") is None and _written(w, "rf01") == 1
+    )  # replay: no second effect
+
+
+def test_rf02_revoked_archived_unregistered_and_missing_identity_write_nothing(pool: Any) -> None:
+    w, checkout, project, holder = pool
+    wf, run = _tree_for(w, project, "rf02")
+    run_uuid = str(uuid.uuid5(uuid.NAMESPACE_OID, run))
+    holder["wf"] = wf
+    with pytest.raises(ApplicationError, match="identity missing"):
+        _run(checkout, None, "a", "rf02-none")
+    holder["wf"] = "stranger"
+    with pytest.raises(ApplicationError, match="no longer authorized"):
+        _run(checkout, run_uuid, "a", "rf02-stranger")
+    holder["wf"] = wf
+    with w.root() as c:
+        c.execute("UPDATE sbam.projects SET status='ARCHIVED' WHERE id=%s", (project,))
+    with pytest.raises(ApplicationError, match="no longer authorized"):
+        _run(checkout, run_uuid, "b", "rf02-archived")
+    with w.root() as c:
+        c.execute("UPDATE sbam.projects SET status='ACTIVE' WHERE id=%s", (project,))
+    with w.as_("a_cmd", autocommit=True) as c:
+        c.execute(
+            "SELECT bam_auth.revoke_job_run_v1(%s,%s,%s,'cancelled')", (project, wf, run_uuid)
+        )
+    with pytest.raises(ApplicationError, match="no longer authorized"):
+        _run(checkout, run_uuid, "c", "rf02-revoked")
+    assert all(
+        _written(w, m) == 0 for m in ("rf02-none", "rf02-stranger", "rf02-archived", "rf02-revoked")
+    )
+
+
+def test_rf03_a_stale_recovery_generation_writes_nothing(pool: Any) -> None:
+    w, checkout, project, holder = pool
+    wf, run = _tree_for(w, project, "rf03")
+    holder["wf"] = wf
+    run_uuid = str(uuid.uuid5(uuid.NAMESPACE_OID, run))
+    job_command.set_recovery_fence(
+        IsolatedRecoveryFence(generation=2, lifetime=timedelta(seconds=25))
+    )
+    with pytest.raises(ApplicationError, match="no longer authorized"):
+        _run(checkout, run_uuid, "a", "rf03")
+    assert _written(w, "rf03") == 0
