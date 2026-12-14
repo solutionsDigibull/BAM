@@ -410,6 +410,12 @@ reviewer packet before merge. Flagged to 769755 directly given the hosting-readi
   the rest can merge; no PR opened yet.
 - Issue #1346 (Vault delivery gate), blocked by #1382 (boot policy contract), both open.
 - Issue #916 (Staging UI bundle separate origin), blocked, needs an ADR note before work starts.
+- Issue #768 (bundle-generation wiring) is not done: `manifests/ui_bundle.py::record_ui_bundle_gate`
+  (ADR-0033/#857 certification-gate logic) has no production caller yet, so a Workflow that
+  `requires_ui_bundle` cannot certify at all right now (`certification_reasons()` returns `MISSING` and
+  blocks it — fails closed, not a security gap, but a real completeness gap). Named here so it isn't
+  just a dangling writers.json note (`record_workflow_gate` classified exempt, 2026-12-15, reviewer
+  confirmed) — someone needs to build the real caller once bundle packaging exists.
 
 ### ETA — honest caveat, not a fabricated number
 175 unmigrated writers remain, but they are not uniform: primitive (9) needs a dependency trace not yet
