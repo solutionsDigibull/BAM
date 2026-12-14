@@ -12,6 +12,7 @@ from joined_pg_harness import (
     joined,
     key,
     scalar,
+    world,
 )
 
 PATH = "/admin/llm-cache/invalidate"

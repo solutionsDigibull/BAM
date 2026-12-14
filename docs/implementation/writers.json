@@ -1785,7 +1785,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 332,
+   "line": 317,
    "note": "",
    "status": "unmigrated"
   },
@@ -1796,7 +1796,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 428,
+   "line": 413,
    "note": "",
    "status": "unmigrated"
   },
@@ -1807,7 +1807,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 580,
+   "line": 565,
    "note": "",
    "status": "unmigrated"
   },
@@ -1818,7 +1818,7 @@
     "update"
    ],
    "layer": "api",
-   "line": 449,
+   "line": 434,
    "note": "",
    "status": "unmigrated"
   },
@@ -1829,7 +1829,7 @@
     "update"
    ],
    "layer": "api",
-   "line": 235,
+   "line": 220,
    "note": "",
    "status": "unmigrated"
   },
@@ -1841,7 +1841,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 35,
+   "line": 45,
    "note": "",
    "status": "unmigrated"
   },
@@ -1852,7 +1852,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 220,
+   "line": 205,
    "note": "",
    "status": "unmigrated"
   },
@@ -1863,7 +1863,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 723,
+   "line": 708,
    "note": "",
    "status": "unmigrated"
   },
@@ -1874,7 +1874,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 711,
+   "line": 696,
    "note": "",
    "status": "unmigrated"
   },
@@ -1885,7 +1885,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 697,
+   "line": 682,
    "note": "",
    "status": "unmigrated"
   },
@@ -1897,7 +1897,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 245,
+   "line": 230,
    "note": "",
    "status": "unmigrated"
   },
@@ -1908,7 +1908,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 644,
+   "line": 629,
    "note": "",
    "status": "unmigrated"
   },
@@ -1919,7 +1919,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 568,
+   "line": 553,
    "note": "",
    "status": "unmigrated"
   },
@@ -1930,7 +1930,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 501,
+   "line": 486,
    "note": "",
    "status": "unmigrated"
   },
@@ -1942,7 +1942,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 352,
+   "line": 337,
    "note": "",
    "status": "unmigrated"
   },
@@ -2267,7 +2267,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 259,
+   "line": 262,
    "note": "job-fenced; Phase C upload contract",
    "status": "restricted_identity"
   },
@@ -2278,7 +2278,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 188,
+   "line": 191,
    "note": "job-fenced; Phase C upload contract",
    "status": "restricted_identity"
   },
@@ -2659,7 +2659,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 189,
+   "line": 197,
    "note": "request-change note via request_change/joined.py::request_change_via_runtime (FDE): START template with a conditional start - note committed first (audit+lease+journal), outcome (QUEUED/apply started/PARKED) by its own joined command outside the lock, crash gap parked by mirror.park_orphan_notes; tests/api/test_request_change_joined_postgres.py rc01-rc05",
    "status": "joined"
   },
@@ -2670,7 +2670,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 172,
+   "line": 180,
    "note": "request-change note via request_change/joined.py::request_change_via_runtime (FDE): START template with a conditional start - note committed first (audit+lease+journal), outcome (QUEUED/apply started/PARKED) by its own joined command outside the lock, crash gap parked by mirror.park_orphan_notes; tests/api/test_request_change_joined_postgres.py rc01-rc05",
    "status": "joined"
   },
@@ -2681,7 +2681,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 134,
+   "line": 138,
    "note": "",
    "status": "unmigrated"
   },
@@ -3225,7 +3225,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 149,
+   "line": 148,
    "note": "not a DB writer: 'add' is set.add on a local lineage-set (read-only check)",
    "status": "exempt"
   },
@@ -5435,7 +5435,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 486,
+   "line": 487,
    "note": "",
    "status": "unmigrated"
   },

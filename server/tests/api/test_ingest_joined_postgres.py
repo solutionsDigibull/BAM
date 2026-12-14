@@ -19,6 +19,7 @@ from joined_pg_harness import (
     revoke_all,
     scalar,
     seed_fde_project,
+    world,
 )
 from pydantic import SecretStr
 

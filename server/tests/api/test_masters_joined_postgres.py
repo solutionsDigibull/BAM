@@ -3,8 +3,10 @@
 document reroute). Real PostgreSQL, restricted COMMAND logins, real central authority."""
 
 import time
+import uuid
 
 from joined_pg_harness import (
+    ADMIN_A,
     World,
     _gated,
     _token,
@@ -13,6 +15,7 @@ from joined_pg_harness import (
     joined,
     key,
     scalar,
+    world,
 )
 
 
