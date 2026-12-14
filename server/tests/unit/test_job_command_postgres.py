@@ -44,6 +44,12 @@ class Checkout:
         session.info["fixed_principal_binding"] = self.binding
         return session
 
+    def __call__(self, **local_kw: Any) -> Session:
+        """`RoutedSessions.__call__` for the test: this rig is always tenant `A`/JOB (never request-
+        routed), so there is no ambient context to resolve - just the one binding `for_tenant` already
+        asserts. Used by `run_fenced`'s `on_replay` branch (a plain read session for a rerun)."""
+        return self.for_tenant(A, PrincipalPurpose.JOB)
+
 
 @pytest.fixture
 def rig(w: World):  # type: ignore[no-untyped-def]
