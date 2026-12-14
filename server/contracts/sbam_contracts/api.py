@@ -47,6 +47,7 @@ class ErrorCode(StrEnum):
     IDP_UNAVAILABLE = "IDP_UNAVAILABLE"
     LAST_ADMIN = "LAST_ADMIN"
     USER_EXISTS = "USER_EXISTS"
+    EMAIL_DOMAIN_NOT_ALLOWED = "EMAIL_DOMAIN_NOT_ALLOWED"  # 422: the tenant's email-domain policy
     # Projects and masters
     DUPLICATE_NAME = "DUPLICATE_NAME"
     PROJECT_ARCHIVED = "PROJECT_ARCHIVED"

@@ -59,8 +59,9 @@ TENANT_AUTHORITY = frozenset(
     "tenant_principal_bindings customer_security_epochs customer_session_admissions "
     "customer_session_challenges customer_session_leases customer_session_operations".split()
 )
-# Read-only for tenant principals: the tenant's own row; changes are platform operations.
-READ_ONLY = frozenset({"tenants"})
+# Read-only for tenant principals: the tenant's own row; changes are platform operations. The email-domain
+# policy tables are read by the tenant (GET, impact) and written ONLY by `bam_auth.email_policy_update_v1`.
+READ_ONLY = frozenset({"tenants", "tenant_email_policy", "tenant_email_domain"})
 
 
 # Column-limited extras for background jobs that must touch an authority table narrowly. Table

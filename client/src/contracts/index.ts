@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:aafc8671b7a2628e9813f1b7b0eb3474d5d43bcb07157413cd0864eb4b94c5de
+// source-sha256:0173302d91d6842079c6031ec6fa789744262432e690bf3445cf119f0f49c91d
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -40,6 +40,7 @@ export type ErrorCode =
   | "IDP_UNAVAILABLE"
   | "LAST_ADMIN"
   | "USER_EXISTS"
+  | "EMAIL_DOMAIN_NOT_ALLOWED"
   | "DUPLICATE_NAME"
   | "PROJECT_ARCHIVED"
   | "DRAFT_EXISTS"
@@ -379,6 +380,16 @@ export type ManifestStatus = "DRAFT" | "VALIDATING" | "APPROVED" | "SUPERSEDED";
  * via the `definition` "CertificationState".
  */
 export type CertificationState = "CERTIFIED" | "FROZEN";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyMode".
+ */
+export type EmailPolicyMode = "any" | "allowlist";
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DomainKind".
+ */
+export type DomainKind = "public" | "company";
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "SowVersionStatus".
@@ -919,6 +930,10 @@ export interface SbamContracts {
   SettingRow?: SettingRow;
   SystemSettings?: SystemSettings;
   SystemSettingsView?: SystemSettingsView;
+  EmailPolicyPut?: EmailPolicyPut;
+  EmailPolicyView?: EmailPolicyView;
+  EmailPolicyImpactItem?: EmailPolicyImpactItem;
+  EmailPolicyImpact?: EmailPolicyImpact;
   ManifestVersionList?: ManifestVersionList;
   ManifestView?: ManifestView;
   ReadmeTab?: ReadmeTab;
@@ -4361,6 +4376,64 @@ export interface SystemSettingsView {
   is_default: boolean;
 }
 /**
+ * Replaces the tenant's policy. `If-Match` carries the row version (0 while no row exists).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyPut".
+ */
+export interface EmailPolicyPut {
+  mode: EmailPolicyMode;
+  /**
+   * @maxItems 500
+   */
+  domains?: DomainEntry[];
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "DomainEntry".
+ */
+export interface DomainEntry {
+  domain: string;
+  kind: DomainKind;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyView".
+ */
+export interface EmailPolicyView {
+  mode: EmailPolicyMode;
+  domains: EmailPolicyDomain[];
+  is_default: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyDomain".
+ */
+export interface EmailPolicyDomain {
+  domain: string;
+  kind: DomainKind;
+  added_at?: string | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyImpactItem".
+ */
+export interface EmailPolicyImpactItem {
+  kind: string;
+  id: string;
+  email: string;
+  state: string;
+}
+/**
+ * Who the CURRENT policy would no longer admit. Listing only: nothing is revoked or deleted.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EmailPolicyImpact".
+ */
+export interface EmailPolicyImpact {
+  items: EmailPolicyImpactItem[];
+}
+/**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "ManifestVersionList".
  */
@@ -6358,6 +6431,7 @@ export interface RulesPayloadV03 {
   record_status?: string;
   effective_expiry?: string;
   skill_ref?: string;
+  tags?: string;
   applies_to?: string;
   fde_use?: string;
   client_use?: string;
@@ -6632,6 +6706,7 @@ export interface AgentsPayloadV03 {
   source?: string;
   tools?: string;
   model?: string;
+  tags?: string;
   legacy_0_2?: {
     [k: string]: string | undefined;
   } | null;
@@ -6651,6 +6726,7 @@ export interface SkillsPayloadV03 {
   outcome?: string;
   next?: string;
   references?: string;
+  tags?: string;
   legacy_0_2?: {
     [k: string]: string | undefined;
   } | null;
@@ -6671,6 +6747,7 @@ export interface ToolingPayloadV03 {
   record_type?: string;
   source_tab?: string;
   bullm_badge?: string;
+  tags?: string;
   legacy_0_2?: {
     [k: string]: string | undefined;
   } | null;

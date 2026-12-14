@@ -5,16 +5,17 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 18,
+   "exempt": 21,
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 5,
-   "unmigrated": 18
+   "unmigrated": 15
   },
   "derived_publication": {
-   "exempt": 8,
+   "exempt": 12,
+   "joined": 1,
    "restricted_identity": 6,
-   "unmigrated": 57
+   "unmigrated": 54
   },
   "financial": {
    "exempt": 3,
@@ -35,7 +36,7 @@
    "unmigrated": 9
   },
   "privileged_admin": {
-   "exempt": 24,
+   "exempt": 25,
    "joined": 35,
    "restricted_identity": 19,
    "unmigrated": 6
@@ -843,6 +844,17 @@
    "layer": "api",
    "line": 197,
    "note": "provider HTTP to Keycloak, no DB write",
+   "status": "exempt"
+  },
+  "server/api/sbam_api/identity/keycloak_admin.py::KeycloakOrgs.delete [PROVISIONAL KEY - file::funcname collision, see docs/security/integration-status.md]": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete"
+   ],
+   "layer": "api",
+   "line": 133,
+   "note": "Shadowed by KeycloakUsers.delete under the plain 'delete' key (writer_inventory.py has no class disambiguation, last-class-in-source-order wins; AST sweep by 17cdc1, 2026-12-15). Structurally identical to KeycloakUsers.delete: httpx client.delete + try/except swallowing HTTPError/ApiError + log-and-continue (org cleanup, not user cleanup). Same reasoning transfers: provider HTTP DELETE to Keycloak, no DB write. 62cbbc hand-verified both bodies, 769755 approved the stopgap key, 2026-12-15.",
    "status": "exempt"
   },
   "server/api/sbam_api/identity/keycloak_admin.py::delete": {
@@ -1875,8 +1887,8 @@
    ],
    "layer": "api",
    "line": 205,
-   "note": "",
-   "status": "unmigrated"
+   "note": "ADMIN role, tenant-context lease, via llm/joined.py::invalidate_via_runtime -> run_joined(command=\"llm_cache_invalidate\"). Dual-path router.py legacy branch is provably dead in any deployed env (core/settings.py::Settings._joined_commands_required_when_deployed, same guarantee as isatvon's). Positive/negative/concurrency PG evidence: test_llm_cache_joined_postgres.py llm01-llm04. 62cbbc, 2026-12-15.",
+   "status": "joined"
   },
   "server/api/sbam_api/llm/repository.py::purge_owner": {
    "category": "derived_publication",
@@ -1932,6 +1944,17 @@
    "layer": "api",
    "line": 635,
    "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/llm/repository.py::LlmInflightRepository.release [PROVISIONAL KEY - file::funcname collision, see docs/security/integration-status.md]": {
+   "category": "derived_publication",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete"
+   ],
+   "layer": "api",
+   "line": 454,
+   "note": "Shadowed by LlmBudgetReservationRepository.release (financial-adjacent, held open deliberately) under the plain 'release' key (writer_inventory.py has no class disambiguation, last-class-in-source-order wins; AST sweep by 17cdc1, 2026-12-15). This is the in-flight-call-dedup release, not the budget one. dd2ca9 is getting the store.py caller (workers/sbam_workers/llm/store.py) accepted as restricted_identity; apply that status here once dd2ca9 confirms tester+reviewer acceptance, not before.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/llm/repository.py::release": {
@@ -1990,6 +2013,17 @@
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
+  "server/api/sbam_api/manifests/repository.py::SubSkillManifestRepository.record [PROVISIONAL KEY - file::funcname collision, see docs/security/integration-status.md]": {
+   "category": "derived_publication",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 25,
+   "note": "Shadowed by WorkflowManifestRepository.record under the plain 'record' key (writer_inventory.py has no class disambiguation, last-class-in-source-order wins; AST sweep by 17cdc1, 2026-12-15). Called only inside workers/sbam_workers/build/manifest.py::SqlManifestStore.save()'s business closure, itself wrapped in fenced_rerun (Bar-2). 62cbbc traced the caller 2026-12-15.",
+   "status": "exempt"
+  },
   "server/api/sbam_api/manifests/repository.py::record": {
    "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
@@ -1998,8 +2032,8 @@
    ],
    "layer": "api",
    "line": 78,
-   "note": "",
-   "status": "unmigrated"
+   "note": "This key is WorkflowManifestRepository.record (confirmed the winning side of the file::funcname collision noted above). Called only inside workers/sbam_workers/build/workflow_manifest.py::SqlWorkflowManifestStore.save()'s business closure, itself wrapped in fenced_rerun (Bar-2). 62cbbc traced the caller 2026-12-15.",
+   "status": "exempt"
   },
   "server/api/sbam_api/manifests/repository.py::record_stage": {
    "category": "derived_publication",
@@ -2009,8 +2043,8 @@
    ],
    "layer": "api",
    "line": 165,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, called only inside workers/sbam_workers/build/manifest.py::SqlManifestStore.save()'s business closure, which is itself wrapped in fenced_rerun (Bar-2). 62cbbc traced the caller 2026-12-15.",
+   "status": "exempt"
   },
   "server/api/sbam_api/manifests/repository.py::record_workflow_gate": {
    "category": "derived_publication",
@@ -2020,8 +2054,8 @@
    ],
    "layer": "api",
    "line": 192,
-   "note": "",
-   "status": "unmigrated"
+   "note": "ADR-0033/#857 certification-gate logic, no production caller yet because bundle-generation (#768) isn't wired; only tests call it (wg12/wg18/wg20/wg25, staging_proof). Its absence fails CLOSED: certification_reasons() returns MISSING and blocks certification of a Workflow that requires_ui_bundle, so this is a completeness/availability gap tied to #768, not a security gap. Reviewer 769755 confirmed, 2026-12-15.",
+   "status": "exempt"
   },
   "server/api/sbam_api/manifests/service.py::_distinct": {
    "category": "derived_publication",
@@ -2970,8 +3004,8 @@
    ],
    "layer": "api",
    "line": 237,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its joined-command callers (only reachable via _allowed(), itself only called from apply_transition/apply_create; see docs/security/state-machine-service-caller-trace.md). 62cbbc traced every caller 2026-12-15, reviewer 769755 approved.",
+   "status": "exempt"
   },
   "server/api/sbam_api/state_machine/service.py::apply_create": {
    "category": "customer_command",
@@ -2981,8 +3015,8 @@
    ],
    "layer": "api",
    "line": 97,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its joined-command callers (every confirmed call site runs inside run_joined (API) or run_job_activity/run_fenced (worker, Bar-2) or the restricted JOB principal (ingest webhook); see docs/security/state-machine-service-caller-trace.md). 62cbbc traced every caller 2026-12-15, reviewer 769755 approved.",
+   "status": "exempt"
   },
   "server/api/sbam_api/state_machine/service.py::transition": {
    "category": "customer_command",
@@ -2992,8 +3026,8 @@
    ],
    "layer": "api",
    "line": 134,
-   "note": "",
-   "status": "unmigrated"
+   "note": "unused today; provides no authorization of its own (same ctx/actor/joined-command discipline required of whatever future caller adopts it, identical to apply_transition's own exemption reasoning). Confirmed zero production callers repo-wide (docs/security/state-machine-service-caller-trace.md, independently spot-checked by ce6489). Deliberate design per the module's own docstring (the one-shot form for a caller with no transaction of its own), not dead code — reviewer 769755 confirmed, do not delete.",
+   "status": "exempt"
   },
   "server/api/sbam_api/storage/local.py::put": {
    "category": "customer_command",

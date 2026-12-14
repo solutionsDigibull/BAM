@@ -40,3 +40,18 @@ Its screens and columns differ from what BAM ships:
 - The client masters tests and `client/e2e/admin-masters.spec.ts` are rewritten.
 - New: a `master_lists` table, `POST /admin/masters/{type}/bulk`, and server-assigned IDs.
 - TD §7.3.1's column table is superseded by 0.3; TD §7.3 and §9.2 are updated when the contracts land.
+
+## Amendment 2026-12-15: optional trailing `Tags` column
+
+Rules, Agents, Skills and Tooling gain **one optional trailing column, `Tags`** (comma-separated domain and general
+tags, for example `Manufacturing, General`), after the last approved column. Organization and Filetypes are
+unchanged. This is not part of the approved workbook (`Admin_Masters/src/workbook.json`, commit `40661cd`); it was
+added by fork-eval bundle A (project `domain_tags` filter the pinned catalog snapshot), accepted and merged as
+`f7ad92e6` (merge `c91847d3`), and the amendment was ruled on by the reviewer session on 2026-12-15.
+
+- **Backward compatible.** A workbook made before the column existed still imports: the structure check accepts a
+  missing trailing `Tags` (`masters_workbook.py`, `OPTIONAL_TRAILING_HEADER`).
+- **Test pins follow the amendment, in the same change.** `APPROVED_HEADERS` in `test_mui_1_masters_v03.py`, the
+  frozen 0.3 fixture (`masters_0_3.xlsx`, rebuilt by `scripts/build_masters_reference_0_3.py fixture`), the column
+  counts and the extra-column case in `test_masters_contract.py`, and the export template test now include `Tags`.
+- No other approved header, order or meaning changes.

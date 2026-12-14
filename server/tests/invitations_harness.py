@@ -19,6 +19,11 @@ from sbam_api.audit.models import AuditLog
 from sbam_api.core.auth import Auth, TokenVerifier
 from sbam_api.db.session import make_sessionmaker
 from sbam_api.email.models import EmailOutbox
+from sbam_api.email_policy.models import (
+    PlatformEmailPolicy,
+    TenantEmailDomain,
+    TenantEmailPolicy,
+)
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.service import SqlUserDirectory
 from sbam_api.invitations.config import InvitationConfig
@@ -60,6 +65,9 @@ class InvitationWorld:
         for table in (
             Invitation.__table__,
             EmailOutbox.__table__,
+            TenantEmailPolicy.__table__,
+            TenantEmailDomain.__table__,
+            PlatformEmailPolicy.__table__,
             User.metadata.tables["sbam.project_members"],
         ):
             table.create(engine, checkfirst=True)  # type: ignore[attr-defined]

@@ -55,6 +55,7 @@ from sbam_api.core.request_session import (
     request_guard_users,
 )
 from sbam_api.core.workspace import Workspace
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity import repository
 from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.keycloak_admin import user_exists
@@ -169,6 +170,7 @@ def invite_user(
         raise not_found()
     if repository.email_in_tenant(session, tenant.id, body.email):
         raise user_exists()
+    email_policy.check_invite(session, actor, body.email)  # the tenant's email-domain policy (422)
     roles = sorted(map(str, body.roles))
     guard_privileged_grant(roles, enabled=require_admin_approval)  # SF-13
     tenant_id, org_id = tenant.id, tenant.keycloak_org_id
@@ -673,7 +675,12 @@ class SqlUserDirectory:
             User.last_session_id.is_distinct_from(user.session_id),
         )
         activated = False
-        if invited and verified and user.email:
+        if (
+            invited
+            and verified
+            and user.email
+            and email_policy.activation_allowed(session, row.tenant_id, user.email)  # FINAL activation
+        ):
             activated = repository.update_user_if(
                 session,
                 row,
