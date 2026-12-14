@@ -12,7 +12,7 @@
    "unmigrated": 15
   },
   "derived_publication": {
-   "exempt": 10,
+   "exempt": 12,
    "joined": 1,
    "restricted_identity": 6,
    "unmigrated": 54
@@ -36,7 +36,7 @@
    "unmigrated": 9
   },
   "privileged_admin": {
-   "exempt": 24,
+   "exempt": 25,
    "joined": 35,
    "restricted_identity": 19,
    "unmigrated": 6
@@ -844,6 +844,17 @@
    "layer": "api",
    "line": 197,
    "note": "provider HTTP to Keycloak, no DB write",
+   "status": "exempt"
+  },
+  "server/api/sbam_api/identity/keycloak_admin.py::KeycloakOrgs.delete [PROVISIONAL KEY - file::funcname collision, see docs/security/integration-status.md]": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete"
+   ],
+   "layer": "api",
+   "line": 133,
+   "note": "Shadowed by KeycloakUsers.delete under the plain 'delete' key (writer_inventory.py has no class disambiguation, last-class-in-source-order wins; AST sweep by 17cdc1, 2026-12-15). Structurally identical to KeycloakUsers.delete: httpx client.delete + try/except swallowing HTTPError/ApiError + log-and-continue (org cleanup, not user cleanup). Same reasoning transfers: provider HTTP DELETE to Keycloak, no DB write. 62cbbc hand-verified both bodies, 769755 approved the stopgap key, 2026-12-15.",
    "status": "exempt"
   },
   "server/api/sbam_api/identity/keycloak_admin.py::delete": {
@@ -1935,6 +1946,17 @@
    "note": "",
    "status": "unmigrated"
   },
+  "server/api/sbam_api/llm/repository.py::LlmInflightRepository.release [PROVISIONAL KEY - file::funcname collision, see docs/security/integration-status.md]": {
+   "category": "derived_publication",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete"
+   ],
+   "layer": "api",
+   "line": 454,
+   "note": "Shadowed by LlmBudgetReservationRepository.release (financial-adjacent, held open deliberately) under the plain 'release' key (writer_inventory.py has no class disambiguation, last-class-in-source-order wins; AST sweep by 17cdc1, 2026-12-15). This is the in-flight-call-dedup release, not the budget one. dd2ca9 is getting the store.py caller (workers/sbam_workers/llm/store.py) accepted as restricted_identity; apply that status here once dd2ca9 confirms tester+reviewer acceptance, not before.",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/llm/repository.py::release": {
    "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
@@ -1991,6 +2013,17 @@
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
+  "server/api/sbam_api/manifests/repository.py::SubSkillManifestRepository.record [PROVISIONAL KEY - file::funcname collision, see docs/security/integration-status.md]": {
+   "category": "derived_publication",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 25,
+   "note": "Shadowed by WorkflowManifestRepository.record under the plain 'record' key (writer_inventory.py has no class disambiguation, last-class-in-source-order wins; AST sweep by 17cdc1, 2026-12-15). Called only inside workers/sbam_workers/build/manifest.py::SqlManifestStore.save()'s business closure, itself wrapped in fenced_rerun (Bar-2). 62cbbc traced the caller 2026-12-15.",
+   "status": "exempt"
+  },
   "server/api/sbam_api/manifests/repository.py::record": {
    "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
@@ -1999,8 +2032,8 @@
    ],
    "layer": "api",
    "line": 78,
-   "note": "",
-   "status": "unmigrated"
+   "note": "This key is WorkflowManifestRepository.record (confirmed the winning side of the file::funcname collision noted above). Called only inside workers/sbam_workers/build/workflow_manifest.py::SqlWorkflowManifestStore.save()'s business closure, itself wrapped in fenced_rerun (Bar-2). 62cbbc traced the caller 2026-12-15.",
+   "status": "exempt"
   },
   "server/api/sbam_api/manifests/repository.py::record_stage": {
    "category": "derived_publication",
