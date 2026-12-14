@@ -299,8 +299,16 @@ async def generate_version(
 ) -> uuid.UUID:
     """The SOW version of run `inp`; see the module docstring. `fresh` (an explicit Regenerate)
     asks the model again even when the same input was answered before. `answers`: the FDE's
-    replies to the pre-SOW clarification questions (sow/clarify.py), an `answers` data block
-    (single mode only)."""
+    replies to the pre-SOW clarification questions (sow/clarify.py), an `answers` data block.
+    Single mode only: staged and map_reduce refuse them (`ANSWERS_UNSUPPORTED`) rather than drop
+    them. A version already stored for this run is returned as it is, answers or not: pass
+    `fresh=True` (with a new run) to have new answers incorporated."""
+    if answers and deps.mode != "single":
+        raise ApplicationError(
+            f"answers are not supported in {deps.mode} mode",
+            type="ANSWERS_UNSUPPORTED",
+            non_retryable=True,
+        )
     done = await asyncio.to_thread(_existing, deps, inp)
     if done is not None:
         version_id, state, reason = done
