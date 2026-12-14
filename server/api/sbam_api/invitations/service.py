@@ -11,6 +11,7 @@ invitation's tenant becomes ACTIVE. Accept is database-only: the invite creates 
 """
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -25,6 +26,7 @@ from sbam_api.core.auth import ROLE_ADMIN, ROLE_FDE, CurrentUser
 from sbam_api.core.clock import aware
 from sbam_api.core.conventions import ApiError, check_if_match, guard_privileged_grant, not_found
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity import repository as identity_repository
 from sbam_api.identity.keycloak_admin import user_exists
 from sbam_api.identity.models import Tenant, User
@@ -154,8 +156,12 @@ def apply_create(
     *,
     membership: bool = False,
     require_admin_approval: bool = False,
+    policy_check: Callable[[Session, str], None] | None = None,
 ) -> Invitation:
-    """Invitation + queued email + audit, flushed, NO commit (the caller's transaction owns it)."""
+    """Invitation + queued email + audit, flushed, NO commit (the caller's transaction owns it).
+
+    `policy_check` is the tenant email-domain policy check: the direct path's by default; the joined
+    command passes the routed routine's. It raises 422 and nothing is created."""
     guard_privileged_grant(map(str, body.roles), enabled=require_admin_approval)  # SF-13
     tenant = session.get(Tenant, actor.tenant_id)
     if tenant is None:
@@ -165,6 +171,10 @@ def apply_create(
     now = _now()
     if identity_repository.email_in_tenant(session, tenant.id, email):
         raise user_exists()
+    if policy_check is None:
+        email_policy.check_invite(session, actor, email)
+    else:
+        policy_check(session, email)
     made = repo.created_since(actor.keycloak_sub, now - timedelta(hours=1))
     if made >= config.create_per_hour:
         raise _rate_limited(3600, "Too many invitations created.")
@@ -344,6 +354,10 @@ def accept(session: Session, body: InvitationAccept, now: datetime | None = None
         session.commit()
         raise not_found()
     email = hit["email"]
+    if not email_policy.activation_allowed(session, hit["tenant_id"], email):
+        session.rollback()  # the token is not consumed: the invitation stays PENDING (an admin can revoke it)
+        tokens.matches(body.token, tokens.DUMMY_HASH)  # the same work as any refusal
+        raise not_found()
     repository.activate_invited(session, hit["tenant_id"], email, now)
     _audit(
         session,
@@ -388,7 +402,13 @@ def accept_membership(
     roles = [r for r in hit["roles"] if r in PORTAL_MEMBER_ROLES]
     tenant = session.get(Tenant, hit["tenant_id"])
     already = identity_repository.user_by_sub(session, account.keycloak_sub, hit["tenant_id"])
-    if not roles or tenant is None or tenant.status != "ACTIVE" or already is not None:
+    if (
+        not roles
+        or tenant is None
+        or tenant.status != "ACTIVE"
+        or already is not None
+        or not email_policy.activation_allowed(session, hit["tenant_id"], email)  # re-check at FINAL activation
+    ):
         session.rollback()  # the token is not consumed for a membership that cannot be created
         raise not_found()
     membership_id = uuid.uuid5(hit["tenant_id"], account.keycloak_sub)

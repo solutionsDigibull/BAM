@@ -70,6 +70,9 @@ def sqlite_engine() -> Engine:
             NotificationOutbox.__table__,  # type: ignore[list-item]
             Workflow.__table__,  # type: ignore[list-item]  # archive checks for running ones
             FiletypeRowVersion.__table__,  # type: ignore[list-item]  # GET /admin/filetypes
+            t["sbam.tenant_email_policy"],  # the invite-time email-domain policy check
+            t["sbam.tenant_email_domain"],
+            t["sbam.platform_email_policy"],
         ],
     )
     return engine

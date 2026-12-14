@@ -49,7 +49,10 @@ import httpx
 from pydantic import BaseModel
 from temporalio import activity
 
-from sbam_workers.llm.budget import Budget
+from sbam_workers.llm.admission_adapter import AdmissionStatus, PreparationStatus
+from sbam_workers.llm.budget import Budget, BudgetExceeded
+from sbam_workers.llm.finance_gateway import FinanceGateway
+from sbam_workers.llm.finance_request import build_dispatch_request
 from sbam_workers.llm.http import shared_client
 from sbam_workers.llm.reask import Attempt, Message, Reply, run_structured, strip_fences
 from sbam_workers.llm.registry import Prompt, PromptRegistry
@@ -346,6 +349,7 @@ class LlmClient:
         store: CallStore,
         tracer: LangfuseTracer,
         http: httpx.AsyncClient | None = None,
+        finance_gateway: "FinanceGateway[str] | None" = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
@@ -353,6 +357,12 @@ class LlmClient:
         self.tracer = tracer
         self.http = http
         self.budget = Budget(settings, store)
+        # Hard-cap admission (reserve_v1), separate from the USD budgets above: see
+        # `finance_gateway.py`'s and `finance_request.py`'s module docstrings, and
+        # `finance-authority-contract.md` §10, for the activation gate and its two named,
+        # blocking preconditions. None (the default) until something constructs and injects one
+        # (not this class's job: never built from settings here, matching `http` above).
+        self.finance_gateway = finance_gateway
 
     def _http(self) -> httpx.AsyncClient:
         """The injected client (tests), else the process-wide one (`llm.http`)."""
@@ -504,7 +514,8 @@ class LlmClient:
             if self.settings.llm_derivative_cache
             else None
         )
-        held = reserved = False
+        held = reserved = admitted = False
+        finance_request = None
         keeper: asyncio.Task[None] | None = None
         owner = f"{scope.temporal_workflow_id}/{scope.activity_id}/{uuid.uuid4()}"
         if self.settings.llm_derivative_cache and not fresh:
@@ -529,6 +540,22 @@ class LlmClient:
                     self.settings.llm_reserve_default_usd if estimate is None else estimate,
                 )
             await self.budget.check_tokens(scope, alias)
+
+            account_id = self.settings.finance_account_id
+            if (
+                self.settings.finance_gateway_enabled
+                and self.finance_gateway is not None
+                and account_id is not None
+            ):
+                finance_request = build_dispatch_request(scope, alias, account_id)
+                prepared = await self.finance_gateway.prepare(finance_request)
+                if prepared.status is PreparationStatus.READY:
+                    receipt = await self.finance_gateway.admit(finance_request)
+                    admitted = receipt.status is AdmissionStatus.COMMITTED
+                if not admitted:  # DENIED, UNCERTAIN, or admit() itself refused: fail closed
+                    raise BudgetExceeded(
+                        "finance authority refused admission (hard cap or dispatch replay)"
+                    )
 
             trace_id = new_trace_id()
             shown = trace_view(messages)
@@ -686,6 +713,18 @@ class LlmClient:
             if reserved:  # its actual cost is in llm_calls by now: settling is deleting
                 with contextlib.suppress(Exception):  # the reservation expires on its own
                     await asyncio.to_thread(self.store.release_reservation, scope, owner)
+            if admitted and self.finance_gateway is not None and finance_request is not None:
+                # Admit-only slice (finance-authority-contract.md §10): never claimed, never
+                # settled here, so every admission is unconditionally released on this same
+                # call's own way out, success or failure. A release that itself fails (`release`
+                # never raises, see its docstring) leaves a HELD hold: a named, logged limitation
+                # (no expiry/reconciliation yet), not swallowed silently.
+                released = await self.finance_gateway.release(finance_request)
+                if not released:
+                    log.warning(
+                        "finance gateway could not release a HELD admission",
+                        extra={"dispatch_id": str(finance_request.dispatch_id)},
+                    )
 
     async def _post_cli(self, alias: str, messages: list[Message], scope: LlmScope) -> Reply:
         """The Claude Code CLI sidecar answers this alias (`LLM_CLI_ALIASES`): same `Reply`, so the

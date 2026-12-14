@@ -97,6 +97,9 @@ def sqlite_engine() -> Engine:
             tables["sbam.users"],
             tables["sbam.identity_provisioning_operations"],
             tables["sbam.invitations"],
+            tables["sbam.tenant_email_policy"],  # the invite-time email-domain policy check
+            tables["sbam.tenant_email_domain"],
+            tables["sbam.platform_email_policy"],
         ],
     )
     return engine

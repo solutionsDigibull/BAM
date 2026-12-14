@@ -10,6 +10,7 @@ from sbam_api.audit.models import AuditLog
 from sbam_api.core.conventions import ApiError
 from sbam_api.db.base import Base
 from sbam_api.email.models import EmailOutbox
+from sbam_api.email_policy.models import PlatformEmailPolicy, TenantEmailDomain, TenantEmailPolicy
 from sbam_api.identity import tenant_admin as admin
 from sbam_api.identity.models import Tenant, User
 from sbam_api.invitations.config import InvitationConfig
@@ -54,6 +55,9 @@ def session() -> Session:
             Invitation.__table__,
             EmailOutbox.__table__,
             AuditLog.__table__,
+            TenantEmailPolicy.__table__,
+            TenantEmailDomain.__table__,
+            PlatformEmailPolicy.__table__,
         ],
     )
     Base.metadata.create_all(engine, tables=tables)
@@ -179,6 +183,9 @@ def test_the_command_line_creates_lists_suspends_and_refuses(
             Invitation.__table__,
             EmailOutbox.__table__,
             AuditLog.__table__,
+            TenantEmailPolicy.__table__,
+            TenantEmailDomain.__table__,
+            PlatformEmailPolicy.__table__,
         ],
     )
     Base.metadata.create_all(engine, tables=tables)

@@ -11,6 +11,7 @@ from sbam_api.core.auth import CurrentUser, LogSecurityAudit
 from sbam_api.core.conventions import ApiError
 from sbam_api.db.base import Base
 from sbam_api.db.repository import TenantContext
+from sbam_api.email_policy.models import PlatformEmailPolicy, TenantEmailDomain, TenantEmailPolicy
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
@@ -32,7 +33,16 @@ class World:
         Base.metadata.create_all(
             self.engine,
             tables=[
-                cast(Table, m.__table__) for m in (Tenant, User, ProvisioningOperation, Invitation)
+                cast(Table, m.__table__)
+                for m in (
+                    Tenant,
+                    User,
+                    ProvisioningOperation,
+                    Invitation,
+                    TenantEmailPolicy,
+                    TenantEmailDomain,
+                    PlatformEmailPolicy,
+                )
             ],
         )
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)

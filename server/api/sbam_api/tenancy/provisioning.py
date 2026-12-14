@@ -232,6 +232,21 @@ def install_finance_authority(connection: Connection) -> None:
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
 
 
+def install_finance_terminal_settlement(connection: Connection) -> None:
+    """Maintenance install of `bam_finance.settle_v1`
+    (`financial_reservations/settle_security_sql.py`) — RED candidate, NOT reviewed, NOT called
+    anywhere yet. Run ON TOP OF `install_finance_authority` (`bam_finance_owner` must already
+    exist) and of migration 0096's already-applied terminal-settlement tables/functions/triggers.
+    Grants `bam_finance_owner` only what `settle_v1` and the 0096 functions it calls
+    (`apply_terminal_v1`, transitively `validate_resolution_v1`) actually touch. Deliberately
+    installs ZERO EXECUTE grantees for `settle_v1` itself: wiring a production caller is the same
+    separately held gate `install_finance_authority` already documents."""
+    from sbam_api.financial_reservations.settle_security_sql import settle_ddl
+
+    for statement in settle_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+
+
 def install_credential_c0(connection: Connection) -> None:
     """Maintenance install of the C0 credential check (`bam_auth.assert_credential_v1`) ON TOP of an
     already-installed central authority (`install_central_authority` created the schema/owner). The
@@ -390,6 +405,7 @@ def install_mirror_login(connection: Connection) -> None:
     Requires the central authority (`bam_auth_owner`, `caller_tenant_v1`)."""
     from sbam_api.db.auth_mirror_sql import execute_grants, mirror_ddl
 
+    _install_auth_email_policy(connection)  # mirror_login_v1 calls its eligibility routine at activation
     for statement in mirror_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     group = runtime_group(PrincipalPurpose.COMMAND)
@@ -647,6 +663,57 @@ def install_platform_admin_authority(connection: Connection, *, login: str) -> N
         connection.exec_driver_sql(statement)
 
 
+def _install_platform_eligibility(connection: Connection) -> None:
+    """The `bam_platform` copy of the tenant email-policy eligibility routine (idempotent)."""
+    from sbam_api.db.platform_email_policy_sql import platform_eligibility_ddl
+
+    for statement in platform_eligibility_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+
+
+def _install_auth_email_policy(connection: Connection) -> None:
+    """The `bam_auth` family of the tenant email policy (eligibility copy, tenant check, update routine)
+    and EXECUTE on the check and update routines to the tenant COMMAND runtime group ONLY."""
+    from sbam_api.db.platform_email_policy_sql import email_policy_ddl, execute_grants
+
+    for statement in email_policy_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+    group = runtime_group(PrincipalPurpose.COMMAND)
+    if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname=%s", (group,)).first():
+        for statement in execute_grants(sql.Identifier(group).as_string()):
+            connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+
+
+def install_email_policy_authority(connection: Connection) -> None:
+    """Maintenance (owner connection), for a database whose accept/mirror routines are ALREADY installed:
+    installs the tenant email-policy routines (needs migration 0120 and the central authority) and brings
+    the installed activation routines to their reviewed re-check bodies with CREATE OR REPLACE (owner,
+    ACL and grants preserved). A routine that is not installed is left alone (its own installer installs
+    the reviewed body); the platform copy is installed only where the platform owner role exists."""
+    from sbam_api.db import platform_accept_sql, platform_membership_sql
+    from sbam_api.db.platform_email_policy_sql import replace_sql
+
+    _install_auth_email_policy(connection)
+
+    def present(signature: str) -> bool:
+        return connection.exec_driver_sql("SELECT to_regprocedure(%s)", (signature,)).scalar() is not None
+
+    from sbam_api.db.auth_mirror_sql import MIRROR_SQL
+
+    if present("bam_auth.mirror_login_v1(text,text,text,text,boolean)"):
+        connection.exec_driver_sql(replace_sql(MIRROR_SQL), execution_options={"no_parameters": True})
+    if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='bam_platform_owner'").first():
+        _install_platform_eligibility(connection)
+        if present(platform_accept_sql.ACCEPT_SIGNATURE):
+            connection.exec_driver_sql(
+                replace_sql(platform_accept_sql.ROUTINES_SQL), execution_options={"no_parameters": True}
+            )
+        if present(platform_membership_sql.MEMBERSHIP_SIGNATURE):
+            connection.exec_driver_sql(
+                replace_sql(platform_membership_sql.ROUTINES_SQL), execution_options={"no_parameters": True}
+            )
+
+
 def install_invitation_accept(connection: Connection, *, login: str, password: str) -> None:
     """Maintenance install, ON TOP of `install_platform_interface` (the platform owner role exists): the
     anonymous invitation-accept routine and ONE dedicated LOGIN with EXECUTE on it alone."""
@@ -663,6 +730,7 @@ def install_invitation_accept(connection: Connection, *, login: str, password: s
         .format(sql.Identifier(login), sql.Literal(password))
         .as_string()
     )
+    _install_platform_eligibility(connection)  # accept_invitation_v1 re-checks the tenant email policy
     for statement in accept_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in execute_grants(sql.Identifier(login).as_string(), ACCEPT_SIGNATURES):
@@ -679,6 +747,7 @@ def install_membership_accept(connection: Connection, *, login: str) -> None:
     legacy runtime role."""
     from sbam_api.db.platform_membership_sql import membership_ddl, membership_grants
 
+    _install_platform_eligibility(connection)  # accept_membership_v1 re-checks the tenant email policy
     for statement in membership_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in membership_grants(login):

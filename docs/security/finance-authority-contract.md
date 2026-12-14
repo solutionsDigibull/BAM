@@ -158,3 +158,66 @@ reviewed divergence specific to the routed path, not a silent inconsistency.
 is not covered, so a drift in `reserve_v1`/`transition_v1` after install would not be caught by it today.
 Widening that regex is itself a change to an already-reviewed security mechanism, so it is left for the
 reviewer to accept rather than done unilaterally here.
+
+## 10. Amendment 2026-12-15: `settle_v1` built and RED-accepted; activation split, with a named gate
+
+`bam_finance.settle_v1` (`financial_reservations/settle_security_sql.py`) was built and independently
+RED-reviewed under the §9 develop/test authorization: constructs a conforming
+`financial_terminal_resolutions` receipt and calls the already-live `apply_terminal_v1` (migration 0096),
+`VERIFIED_ZERO`/`actual_total=0` ONLY — see its own module docstring for the full scope cut. Zero EXECUTE
+grantees, 3/3 PG tests passing (`test_finance_terminal_settlement_postgres.py`). Reviewed and accepted
+2026-12-15 (reviewer session `769755`).
+
+**NAMED, BLOCKING PRECONDITION (not a footnote — the next person building the activation step must not
+miss this):** `publish`/settlement MUST NOT be wired to `settle_v1` for real production traffic until
+ledger/metering (`accounting::submit`/`metering::ingest`, the contract's "second/third wiring", §1 sibling
+writers) exist with real callers. Nothing today ever writes `expense_events`, so `settle_v1`'s own
+over-real-expense refusal can never trigger in production as the system stands — every real call, however
+expensive, would settle as `VERIFIED_ZERO`, silently undercounting real spend as $0 in
+`financial_budgets.net_expense`. This is a genuine financial-integrity failure, not an acceptable interim
+limitation, found 2026-12-15 while scoping the activation step (builder → reviewer `769755`, confirmed).
+
+**Activation scope, as agreed 2026-12-15:** split into (a) reserve/claim cutover (`client.py:525`'s
+`budget.reserve` replaced by the gateway's `admit`/`claim`, a real hard-cap enforcement path) and
+(b) publish/settle, which stays on the OLD `budget.note()/record()` cost-tracking path and is NOT wired to
+`settle_v1` for real traffic until the precondition above is satisfied. Per §9's own three-gate split,
+(a)'s CODE (executor, gateway wiring, the new finance-principal LOGIN group's EXECUTE grant DDL) is RED
+and lands on an isolated branch same as every finance item tonight; applying that grant or seeding any
+real `financial_accounts`/price data against a live deployment remains gated on the owner's own direct
+go-ahead, separate from RED review (§9's own wording: this gate "was set by the owner directly, not a
+reviewer relay").
+
+**Open item, found while scoping (a), not yet resolved:** `transition_v1` only supports `CANCEL` from
+`HELD` (`reserve_security_sql.py` — `ELSIF p_kind='CANCEL' AND reservation.state='HELD'`); there is no
+DB-level path to release a `CLAIMED` reservation back to its budget except through `apply_terminal_v1`
+(called only by `settle_v1`). If (a) ships while (b) stays deferred, every real claimed call leaves a
+reservation permanently `CLAIMED` — held budget with no release path — since nothing ever settles it.
+This needs a resolution before (a) is wired, not just before (b) is: see Imbo history (builder →
+reviewer `769755`, 2026-12-15) for the options under discussion.
+
+**Second NAMED, BLOCKING PRECONDITION, found while building (a)'s client.py wiring (not yet
+resolved):** `reserve_v1` hard-requires a pre-existing `dispatch_price_bindings` row for the
+`dispatch_id` being admitted (`SELECT ... INTO dispatch FROM sbam.dispatch_price_bindings d WHERE
+d.attempt_id=p_dispatch_id; IF NOT FOUND ... THEN RAISE`), which in turn requires a matching
+`usage_price_versions` catalog row. Confirmed by grep: nothing under `workers/` calls
+`PriceCatalog.publish()`/`.capture_dispatch()` anywhere — the legacy `budget.cost_of()` prices a
+call from the flat `llm_price_usd_per_mtok` settings dict, never touching the price-catalog tables.
+No migration seeds `usage_price_versions` either. So as the system stands, this lookup is
+guaranteed NOT FOUND for every real dispatch, and since `admit()`'s DENIED/UNKNOWN path fails
+closed (the gateway's own stated "never permission to send" philosophy — real overspend
+enforcement has to, or it isn't a hard cap), wiring (a) and flipping `finance_gateway_enabled` on,
+even with the LOGIN grant applied and a real `finance_account_id` set, would refuse 100% of real
+LLM calls. Not a soft risk: an outage.
+
+`PriceCatalog.publish()`/`.capture_dispatch()` were read directly (`accounting/repository.py`)
+before concluding this: `publish()` needs a real `FinancialAccount` row and a properly validated
+`PriceVersion` with real `effective_from`/`effective_until`; `capture_dispatch()` needs an
+`authority` resolver that validates dispatch lineage before any locks. This is a genuine,
+owner/admin-driven price-publishing mechanism — reviewer-confirmed (2026-12-15) that synthesizing
+it ad hoc from a flat settings dict inside `client.py`'s request path would be bolting a
+wrong-shaped workaround onto a real authority boundary, so it is correctly out of bounds for this
+slice. (a)'s code (settings, `HoldPolicy`, `DispatchRequest` construction, the admit/release wiring
+itself) is built and fixture-tested regardless, per §9's three-gate split — this precondition gates
+activation, not development. Resolving it (who publishes real prices, and when `capture_dispatch`
+runs relative to a dispatch) is real, separate, owner-driven scope, same business-decision shape
+as Q7 (pricing/account data) in §9.

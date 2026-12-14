@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.joined_command import run_joined
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.invitations import service
 from sbam_api.invitations.config import InvitationConfig
@@ -34,6 +35,7 @@ def create_via_runtime(
             config,
             membership=membership,
             require_admin_approval=require_admin_approval,
+            policy_check=email_policy.routed_check_invite,
         ).id
 
     return run_joined(

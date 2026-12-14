@@ -204,3 +204,47 @@ would simply raise on every DB access in that mode. Flagging as-is; not fixed he
 `certify/workflow.py` and `certify/reuse_step.py`'s own Bar-2 routing (see above); the exact
 `db_routing` value in deployed environments for `mirror.py`'s sweep gap; `ingest/purge_activities.py`'s
 delegation into `ingest/retention.py::purge_document`'s tenant-context handoff.
+
+## Spot-check (ce6489, 2026-12-15)
+
+9 claims independently re-verified by direct read against commit `33a9c0fa` (one commit ahead of this
+doc's `97fd190a`, no contradictions): both API-side dual-path idioms, the inline-reimplementation claim
+in `projects/joined.py`, both worker-only-despite-location cases, both security-relevant claims (the
+mirror.py gap and the invitations false positive), and `transition()`'s zero-caller claim. One staleness
+note, not an error: `6275e0ca` (ISA-2, landed between this doc and the spot-check) shifted line numbers
+by 1-2 in `isatvon/macros.py`/`sub_skills.py`/`carry_over.py`/`regenerate.py` and added Bar-2
+`fenced_rerun` wrapping to them — the doc's structural claims ("single real activity, no other caller")
+still hold for all four files.
+
+## Classification (62cbbc, 2026-12-15) — the three writers.json entries this file actually tracks
+
+`writer_inventory.py` tracks exactly three writers for this module: `apply_create` (line 97),
+`transition` (line 134, the one-shot wrapper), and `_record_denied` (line 237). `apply_transition`
+itself is not an independently tracked writer (it writes via `repo.update()`, not a literal
+`add`/`flush`/`commit` the tool scans for) — so the mirror.py gap above, real as it is, is not a
+writers.json classification question; it's the bug fix already assigned to 2e934f.
+
+- **`apply_create` → exempt.** Repository primitive, protected by every confirmed caller above: API
+  callers all run inside `run_joined` (table "API-side call sites"), worker callers all run inside
+  `run_job_activity`/`run_fenced` (Bar-2, table "Worker-side call sites"), and the one webhook caller
+  (`ingest/service.py::post_finish`) runs under the restricted JOB principal via `_webhook_session`.
+  No confirmed caller of `apply_create` specifically falls into the mirror.py gap (that gap is
+  `apply_transition`-only, per the trace's own "A confirmed gap" section).
+- **`_record_denied` → exempt.** Only reachable via `_allowed()`, itself only called from
+  `apply_transition`/`apply_create`. Writes a security-event audit row on its own connection
+  (durability for a denial even if the caller's transaction rolls back) using whatever principal the
+  caller already established — it has no independent authority surface beyond what protects its callers.
+- **`transition` → NOT classified exempt, flagging to the reviewer instead.** This one doesn't fit the
+  "protected by its callers" pattern, because the trace found it has **no callers at all** — "protected
+  by a caller" doesn't apply to a function nothing calls. Marking it exempt with the same reasoning as
+  the other two would misdescribe why it's safe (it isn't "safe because X protects it"; it's inert
+  because nothing reaches it) and could mask a real gap if someone adds a caller later without routing
+  through `run_joined` first. This needs an owner decision, not a batch reclassification: is `transition()`
+  intentional public API held for a future caller (in which case it should probably stay `unmigrated`,
+  or get an explicit "exempt: unused, kept as public API, any future caller must itself be
+  joined/restricted" note), or is it dead code from before the `run_joined`/direct-session split existed
+  and safe to delete? Not deciding this myself; sent to 769755 alongside this write-up.
+
+**Proposed writers.json delta** (2 of 3; `transition` held pending the above): `apply_create` and
+`_record_denied`, `customer_command.unmigrated` 18 → 16, `customer_command.exempt` 18 → 20. Not
+self-applied — same convention as the earlier customer_command delta.
