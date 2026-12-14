@@ -31,8 +31,75 @@ from sbam_api.notifications.intent import INTENT_PREFIX
 from sbam_api.notifications.service import Source, notify_project
 
 BATCH: Final = 50
-# Member-fan-out intent types. An unknown or future type is NOT picked up by default.
-FAN_OUT: Final = frozenset({INTENT_PREFIX + "export_ready"})
+
+# A budget alert's `extra` carries bounded enum identifiers and counts only (never the rendered
+# `what`/`next_action` copy): the relay recomputes those at delivery time, from the same small,
+# fixed sets `llm/budget.py` renders from today.
+_BUDGET_WHAT: Final = {
+    "KNOWLEDGE": "knowledge build",
+    "WORKFLOW": "workflow build",
+    "SUB_SKILL": "sub-skill build",
+}
+_BUDGET_STOP_ACTION: Final = "The build has stopped. Raise the limit or retry after review."
+_BUDGET_LEVELS: Final = frozenset({"FIRST_ALERT", "SECOND_ALERT", "STOPPED"})
+
+
+def _dispatch_export_ready(
+    session: Session, tenant_id: uuid.UUID, project: uuid.UUID, payload: dict[str, Any]
+) -> int | None:
+    """Delivered count, or None to refuse the intent (closed with an error, no notification)."""
+    refs = payload.get("ref_ids") or []
+    run = _uuid(refs[0]) if refs else None
+    if run is None:  # a member fan-out needs a reference
+        return None
+    return notify_project(
+        session,
+        tenant_id,
+        type=NotificationType.EXPORT_READY,
+        project_id=project,
+        source=Source(export_workflow_id(run), EXPORT_ACTIVITY),
+        workflow_id=_uuid(payload.get("workflow_id")),
+    )
+
+
+def _dispatch_token_budget_alert(
+    session: Session, tenant_id: uuid.UUID, project: uuid.UUID, payload: dict[str, Any]
+) -> int | None:
+    extra = payload.get("extra") or {}
+    key, level, scope_kind = extra.get("key"), extra.get("level"), extra.get("scope_kind")
+    if not key or level not in _BUDGET_LEVELS or scope_kind not in _BUDGET_WHAT:
+        return None
+    try:
+        used, cap, percent = int(extra["used"]), int(extra["cap"]), int(extra["percent"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    type_ = (
+        NotificationType.TOKEN_BUDGET_WARNING
+        if level == "FIRST_ALERT"
+        else NotificationType.TOKEN_BUDGET_LIMIT
+    )
+    return notify_project(
+        session,
+        tenant_id,
+        type=type_,
+        project_id=project,
+        source=Source("token-budget", str(key)),
+        params={
+            "percent": f"{percent}%",
+            "what": _BUDGET_WHAT[scope_kind],
+            "used": f"{used:,}",
+            "cap": f"{cap:,}",
+            "next_action": _BUDGET_STOP_ACTION if level == "STOPPED" else "",
+        },
+    )
+
+
+# One handler per member-fan-out kind. An unknown or future type is NOT picked up by default.
+_HANDLERS: Final = {
+    INTENT_PREFIX + "export_ready": _dispatch_export_ready,
+    INTENT_PREFIX + "token_budget_alert": _dispatch_token_budget_alert,
+}
+FAN_OUT: Final = frozenset(_HANDLERS)
 
 
 @dataclass(frozen=True)
@@ -67,23 +134,17 @@ def dispatch(session: Session, tenant_id: uuid.UUID, *, now: datetime | None = N
     for intent in claimed:
         payload = intent.payload or {}
         project = _uuid(payload.get("project_id"))
-        refs = payload.get("ref_ids") or []
-        run = _uuid(refs[0]) if refs else None
-        if (
-            project is None or run is None
-        ):  # a member fan-out needs a project and a reference: refused, closed
+        sent = (
+            None
+            if project is None
+            else _HANDLERS[intent.type](session, tenant_id, project, payload)
+        )
+        if sent is None:  # a member fan-out needs a valid project and payload: refused, closed
             intent.dispatched_at, intent.last_error = now, "refused: invalid intent"
             intent.attempts += 1
             refused += 1
             continue
-        delivered += notify_project(
-            session,
-            tenant_id,
-            type=NotificationType.EXPORT_READY,
-            project_id=project,
-            source=Source(export_workflow_id(run), EXPORT_ACTIVITY),
-            workflow_id=_uuid(payload.get("workflow_id")),
-        )
+        delivered += sent
         intent.dispatched_at, intent.last_error = now, None
         intent.attempts += 1
     return Dispatched(len(claimed) - refused, delivered, refused)

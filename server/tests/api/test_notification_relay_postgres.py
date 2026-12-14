@@ -48,6 +48,61 @@ def _member(
     return user
 
 
+def _admin(world: World, tenant: uuid.UUID = TENANT_A, status: str = "ACTIVE") -> uuid.UUID:
+    """A tenant admin: no project_members row -- `_active_admins` reads the tenant's users directly."""
+    user = uuid.uuid4()
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,portal_roles,status,row_version) VALUES(%s,%s,%s,'{sbam-admin}',%s,1)",
+            (user, tenant, str(user), status),
+        )
+    return user
+
+
+def _budget_intent(
+    world: World,
+    project: Any,
+    *,
+    tenant: uuid.UUID = TENANT_A,
+    level: str = "FIRST_ALERT",
+    scope_kind: str = "WORKFLOW",
+    used: int = 600,
+    cap: int = 1000,
+    percent: int = 60,
+    key: str = "WORKFLOW:FIRST_ALERT",
+    extra_override: str | None = None,
+) -> uuid.UUID:
+    """The intent id. `extra_override`, given, replaces the whole `extra` object (to test refusal)."""
+    audit, intent = uuid.uuid4(), uuid.uuid4()
+    extra = (
+        extra_override
+        if extra_override is not None
+        else (
+            f'{{"key": "{key}", "level": "{level}", "scope_kind": "{scope_kind}", '
+            f'"used": {used}, "cap": {cap}, "percent": {percent}}}'
+        )
+    )
+    shown = "null" if project is None else f'"{project}"'
+    payload = (
+        f'{{"project_id": {shown}, "workflow_id": null, "kind": "token_budget_alert", '
+        f'"ref_ids": [], "extra": {extra}}}'
+    )
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,correlation_id) VALUES(%s,%s,'job','LLM_BUDGET_ALERTED','project',%s,'relay-test')",
+            (audit, tenant, str(project)),
+        )
+        root.execute(
+            "INSERT INTO sbam.notification_outbox(id,tenant_id,audit_id,type,payload,attempts) VALUES(%s,%s,%s,%s,%s::json,0)",
+            (intent, tenant, audit, "notification_intent.token_budget_alert", payload),
+        )
+    return intent
+
+
+def _notif_rows(world: World, user: uuid.UUID) -> Any:
+    return _rows(world, "SELECT type, title, body FROM sbam.notifications WHERE user_id=%s", user)
+
+
 def _intent(
     world: World,
     project: Any,
@@ -320,3 +375,71 @@ def test_rel07_authorization_is_reapplied_at_the_read_boundary_not_frozen_at_wri
     with world.root() as root:
         root.execute("UPDATE sbam.users SET status='DEACTIVATED' WHERE id=%s", (stays,))
     assert _read(world, stays)[0] == []
+
+
+def test_rel08_a_token_budget_alert_intent_notifies_the_fde_with_recomputed_copy(
+    world: World,
+) -> None:
+    """A second kind on the same fan-out mechanism as export_ready (E10 backlog item 2): only
+    bounded enum identifiers and counts crossed the outbox, so the relay -- not the job -- renders
+    the title/body, exactly as the un-routed path already did."""
+    project = _project(world)
+    fde = _member(world, project)
+    intent = _budget_intent(
+        world, project, level="FIRST_ALERT", scope_kind="WORKFLOW", used=600, cap=1000, percent=60
+    )
+    _relay(world)
+    assert _dispatched(world, intent) == (True, 1, None)
+    rows = _notif_rows(world, fde)
+    assert len(rows) == 1
+    type_, _title, body = rows[0]
+    assert type_ == "TOKEN_BUDGET_WARNING"
+    assert "60%" in body and "600" in body and "1,000" in body and "workflow build" in body
+    assert "stopped" not in body.lower()
+    again = _relay(world)
+    assert again.notifications == 0  # a repeat writes nothing
+
+
+def test_rel09_a_stopped_level_budget_alert_reaches_the_admin_too_with_the_stop_action(
+    world: World,
+) -> None:
+    # The world's tenant/admin tables outlive one test (same fixture, repeated runs), so recipients
+    # are checked by user id, never by a raw count across the whole dispatch.
+    project = _project(world)
+    fde = _member(world, project)
+    admin = _admin(world)
+    intent = _budget_intent(
+        world,
+        project,
+        level="STOPPED",
+        scope_kind="SUB_SKILL",
+        used=1000,
+        cap=1000,
+        percent=100,
+        key=f"SUB_SKILL:STOPPED:{uuid.uuid4().hex[:8]}",
+    )
+    _relay(world)
+    assert _dispatched(world, intent) == (True, 1, None)
+    fde_type, _t1, fde_body = _notif_rows(world, fde)[0]
+    admin_type, _t2, admin_body = _notif_rows(world, admin)[0]
+    assert fde_type == admin_type == "TOKEN_BUDGET_LIMIT"
+    assert "sub-skill build" in fde_body and "Raise the limit" in fde_body
+    assert "Raise the limit" in admin_body
+
+
+def test_rel10_a_budget_alert_with_an_unrecognized_level_is_refused_not_crashed(
+    world: World,
+) -> None:
+    project = _project(world)
+    _member(world, project)
+    bad = _budget_intent(
+        world,
+        project,
+        extra_override=(
+            '{"key": "x", "level": "NOT_A_LEVEL", "scope_kind": "WORKFLOW", '
+            '"used": 1, "cap": 2, "percent": 50}'
+        ),
+    )
+    _relay(world)
+    closed = _dispatched(world, bad)
+    assert closed[0] is True and closed[2] is not None and closed[2].startswith("refused")

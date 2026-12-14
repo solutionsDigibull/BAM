@@ -51,7 +51,9 @@ def client_with_alerts(tokens: int, **over: Any) -> tuple[Any, Any, list[tuple[A
     client.budget.caps = CAPS
     sent: list[tuple[Any, str]] = []
 
-    def alert(sc: Any, type: NotificationType, key: str, params: dict[str, object]) -> None:
+    def alert(
+        sc: Any, type: NotificationType, key: str, params: dict[str, object], **_: Any
+    ) -> None:
         sent.append((type, key))
 
     store: Any = client.store
