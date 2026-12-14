@@ -1,0 +1,2 @@
+alias: sbam-verify
+description: Verify questions (#1487). Up to five question/answer pairs from a knowledge version's graph. Output KnowledgeVerifyAnswer.

@@ -56,6 +56,8 @@ class KnowledgeVersion(Stateful, ProjectOwned, Base):
     # #1199: the FDE asked to stop this BUILDING version; the build's heartbeat ends it FAILED
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancel_requested_by: Mapped[str | None] = mapped_column(String(255))
+    # #1487: the Verify questions and answers (KnowledgeVerification); None until first asked
+    verification: Mapped[dict[str, object] | None] = mapped_column(Json, nullable=True)
 
 
 class KnowledgeSource(ProjectOwned, Base):

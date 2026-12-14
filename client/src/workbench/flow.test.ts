@@ -15,7 +15,7 @@ const sources = (dir: string) =>
 
 // Screens with no backend are hidden in the tracker, so no screen may send the FDE into one. Certify (4.5) and
 // Commit (4.6) have one since #824 and are listed in the rail.
-const HIDDEN = ["2.2", "2.3"];
+const HIDDEN = ["2.2"]; // 2.3 Verify has a backend since #1487
 const KNOWN = new Set(["steps/Step4.tsx"]);
 
 describe("the workbench flow never leads into a hidden screen (#711)", () => {

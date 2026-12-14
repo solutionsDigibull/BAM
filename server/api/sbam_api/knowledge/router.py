@@ -14,10 +14,14 @@
   INVALID_CURSOR for a cursor of another version or filter, or edited.
 * `GET P/knowledge/{kv_id}/nodes/{node_id}`: the node, its neighbours (<= 100) and its source
   passages (<= 4000 characters each; the full text is in the bundle).
+* `POST P/knowledge/{kv_id}/verify`: 202 `{"run": Run}`; an LLM writes question/answer pairs from
+  the version's graph in the worker (#1487). 409 KNOWLEDGE_NOT_READY, 404, 503 as above.
+* `GET P/knowledge/{kv_id}/verify`: the version's stored pairs (`verification` None until asked).
 * `GET P/knowledge/{kv_id}/okf-bundle`: 302 to a signed URL (300 s) of the bundle's six parts as a
   zip. Read-only: no route changes a node or an edge. 20 requests/s per user, then 429.
 """
 
+import asyncio
 from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
@@ -30,6 +34,7 @@ from sbam_contracts.knowledge import (
     KnowledgeDiff,
     KnowledgeGraphPage,
     KnowledgeNodeDetail,
+    KnowledgeVerifyOut,
     KnowledgeVersionList,
     KnowledgeVersionOut,
 )
@@ -41,7 +46,7 @@ from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.session import app_sessions
-from sbam_api.knowledge import graph
+from sbam_api.knowledge import graph, verify
 from sbam_api.knowledge.repository import KnowledgeVersionRepository
 from sbam_api.knowledge.service import request_cancel, start_rebuild
 from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
@@ -218,3 +223,29 @@ def okf_bundle(
         content_type="application/zip",
     )
     return RedirectResponse(url, status_code=302)
+
+
+@router.post(
+    "/projects/{project_id}/knowledge/{kv_id}/verify", status_code=202, response_model=RunAccepted
+)
+async def start_verify(
+    project_id: Project, kv_id: UUID, request: Request, user: User
+) -> RunAccepted:
+    """#1487: ask the worker for Verify question/answer pairs from this version's graph."""
+    sessions = app_sessions(request.app.state)
+    await asyncio.to_thread(verify.check_readable, sessions, user, project_id, kv_id)
+    settings: Settings = request.app.state.settings
+    run = await verify.start_verify(
+        sessions,
+        lambda: temporal_client(request),
+        user,
+        project_id,
+        kv_id,
+        with_search_attributes=settings.temporal_search_attributes,
+    )
+    return RunAccepted(run=run)
+
+
+@router.get("/projects/{project_id}/knowledge/{kv_id}/verify")
+def verify_pairs(project_id: Project, kv_id: UUID, user: Reader, session: Db) -> KnowledgeVerifyOut:
+    return verify.get_verify(session, user.context(project_id), kv_id)

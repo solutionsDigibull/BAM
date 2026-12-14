@@ -2,7 +2,7 @@ import type { DataProvider } from '@refinedev/core'
 import type {
   BuildsResponse, BuildTimelineResponse, ChangeNoteList, CommitAccepted, CommitStatus, Connection, KnowledgeDiff, KnowledgeNodeDetail, ConnectionList, ConnectionTestResult, ConnectionUpdate, ConnectionValueResult,
   CodeAttemptList, CodeDiff, CodeFileView, GatesResponse, HeldPatchResponse, TestRunTraces, TestRunsResponse, TestsResponse, ManifestVersionList, ManifestView, PatchDecided, RegisteredWorkflow, RepoAnswered, RepoAnswerRequest, RepoQuestions, RequestChangeAccepted, RequestChangeCreate, StagingStatus, CertificationTree, VersionDiff, WorkflowVersionDetail, ExportAccepted, WorkflowCodeTree, WorkflowVersionList, WorkflowFileView, WorkflowRepositories, KnowledgeVersionList, LlmUsage, Preflight,
-  BudgetState, RaiseCap, TokenMeter,
+  BudgetState, RaiseCap, TokenMeter, KnowledgeVerifyOut, RunAccepted,
 } from '@/contracts'
 import type { RetryAccepted } from '../lib/workflowBuilds'
 import type { CodeFile, IngestionRun, IsatvonField, SkillRow, Snapshot, StepId, UploadRecord } from './types'
@@ -44,6 +44,10 @@ export interface BamApi {
   exportVersion(workflowId: string, version: string, key: string): Promise<ExportAccepted>
   /** The project's knowledge versions, newest first, with status, counts, coverage and the OKF bundle hash (read only, E5.6). */
   getKnowledgeVersions(): Promise<KnowledgeVersionList>
+  /** Verify (#1487): the question/answer pairs stored on a knowledge version (`verification` null until asked). */
+  getKnowledgeVerify(versionId: string): Promise<KnowledgeVerifyOut>
+  /** Verify (#1487): ask the worker's LLM for new pairs from this version's graph. 202 with the run; 409 when not readable. */
+  startKnowledgeVerify(versionId: string): Promise<RunAccepted>
   /** Is the platform ready: the services and the model providers, OK / mock / degraded / down (read only, cached a minute). */
   getPreflight(): Promise<Preflight>
   /** What this project spent on model calls, by engine alias (read only). */
@@ -192,6 +196,7 @@ const reads: Record<string, (q: Query) => Promise<unknown>> = {
   'sub-skill-gates': q => api.getSubSkillGates(q.workflowId ?? '', q.subId ?? '', q.attempt === undefined ? undefined : Number(q.attempt)),
   connections: () => api.getConnections(),
   'knowledge-diff': q => api.getKnowledgeDiff(q.versionId ?? ''),
+  'knowledge-verify': q => api.getKnowledgeVerify(q.versionId ?? ''),
   'knowledge-node': q => api.getKnowledgeNode(q.versionId ?? '', q.nodeId ?? ''),
 }
 

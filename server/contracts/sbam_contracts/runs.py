@@ -42,6 +42,8 @@ WORKFLOW_ID_PATTERN: Final = (
     # masters-scan-: MastersScanImport (#609), one scan + import per tenant and Idempotency-Key
     rf"|masters-scan-{_UUID}"
     # export-: ExportVersion (#133), one per (version, Idempotency-Key)
+    # knowledge-verify-: KnowledgeVerify (#1487), one Verify question run per project
+    rf"|knowledge-verify-{_UUID}"
     rf"|export-{_UUID})$"
 )
 WORKFLOW_ID: Final = re.compile(WORKFLOW_ID_PATTERN)
