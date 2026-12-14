@@ -324,11 +324,21 @@ register (their ask, this round), not duplicated here. Summary of what this sess
 
 ## Central migration numbering (lead, 2026-12-15)
 Authoritative head on `integration/local-20261211` is `0119_project_domain_tags` (down_revision
-`0117_job_recovery_reconciler`), single head, no new migration landed since. **`0118` is free** — three
-earlier drafts (`legal_holds`, `super_admin_grants`, `temporal_runs_tenant_scope`) all exist only as
-unmerged branches; whoever merges next takes `0118` for real, generated right before merge per AGENTS.md
-("Two developers adding Alembic migrations in parallel creates two heads... Generate your revision right
-before merge"). Track the next-free number here going forward instead of re-deriving it per request.
+`0117_job_recovery_reconciler`), single head, no new migration landed since.
+
+**`0118` assigned to `candidate/super-admin-grants`** (2e934f, reviewer-accepted, e8b110-verified,
+already rebased onto 0119 and mid-merge as of this update — generate the real revision right before
+merge, per AGENTS.md). The other two earlier drafts that once also wanted 0118 (`legal_holds`,
+`temporal_runs_tenant_scope`) remain unmerged and will take the next free number in turn, not 0118.
+
+**`0120` assigned to `notification_outbox`'s `claimed_at` lease column** (b62049, AMBER, additive —
+fixes the dispatch-crash double-send gap in audit/outbox.py). Briefly conflicted with 0118 (both
+assigned independently within minutes of each other); resolved in 2e934f's favor since that branch was
+further along, b62049 moved to 0120.
+
+Track the next-free number here going forward instead of re-deriving it per request; update this
+section the moment a new migration is assigned, not just when one merges, so two assignments in flight
+at once don't collide again.
 
 Known doc defect, not fixed: `0119_project_domain_tags.py`'s own docstring still says "NUMBER IS
 PROVISIONAL: assign the real next number... at merge time" even though it already merged as final at
