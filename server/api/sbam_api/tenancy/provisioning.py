@@ -553,11 +553,20 @@ def install_platform_interface(
     """
     from sbam_api.db.platform_sql import OWNER, SIGNATURES, execute_grants, platform_ddl
 
-    connection.exec_driver_sql(
-        sql.SQL("CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS")
-        .format(sql.Identifier(OWNER))
-        .as_string()
-    )
+    existing = connection.exec_driver_sql(
+        "SELECT rolbypassrls, rolsuper, rolcanlogin, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname=%s",
+        (OWNER,),
+    ).first()
+    if existing is None:
+        connection.exec_driver_sql(
+            sql.SQL("CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS")
+            .format(sql.Identifier(OWNER))
+            .as_string()
+        )
+    elif tuple(existing) != (True, False, False, False, False):
+        # Pre-created by the cluster superuser (the installing login cannot hold BYPASSRLS itself): accepted only
+        # with exactly the reviewed attributes; anything else is refused, never adjusted.
+        raise RuntimeError(f"role {OWNER} exists with unexpected attributes")
     connection.exec_driver_sql(
         sql.SQL(
             "CREATE ROLE {} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "

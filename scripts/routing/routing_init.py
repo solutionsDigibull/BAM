@@ -101,6 +101,15 @@ def main() -> int:
             if not root.execute("SELECT 1 FROM pg_roles WHERE rolname='bam_guard_owner'").fetchone():
                 root.execute("CREATE ROLE bam_guard_owner NOLOGIN NOSUPERUSER NOBYPASSRLS")
             root.execute(f'GRANT bam_guard_owner TO "{args.owner}" WITH SET TRUE, INHERIT TRUE')
+            # The platform routine owner needs BYPASSRLS, which only a BYPASSRLS creator may grant: create it here with
+            # exactly the reviewed attributes (install_platform_interface accepts it and refuses any other shape).
+            from sbam_api.db.platform_sql import OWNER as platform_owner
+
+            if not root.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (platform_owner,)).fetchone():
+                root.execute(
+                    f'CREATE ROLE "{platform_owner}" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS'
+                )
+            root.execute(f'GRANT "{platform_owner}" TO "{args.owner}" WITH SET TRUE, INHERIT TRUE')
         here = Path(__file__).resolve().parent.parent / "e2e" / "provision_routing.py"
         subprocess.run(  # noqa: S603
             [sys.executable, str(here), "--in-place", "--host", args.host, "--port", str(args.port), "--db", args.db,
