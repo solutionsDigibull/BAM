@@ -87,6 +87,7 @@ def sha256(data: bytes) -> str:
 
 
 CELL_CHUNK_CHARS = 1200  # about 300 tokens: a few table rows
+TEXT_CHUNK_CHARS = 1200  # the same budget for prose: a few paragraphs or a short section
 
 
 def _location(block: Mapping[str, Any]) -> Location:
@@ -101,21 +102,27 @@ def _location(block: Mapping[str, Any]) -> Location:
 
 
 def _groups(blocks: list[dict[str, Any]], bounds: list[int]) -> list[tuple[int, int]]:
-    """(first, last) block indexes of each chunk. A block is a chunk of its own, except spreadsheet
-    cells: a cell is a few characters, and a chunk per cell made a BOM thousands of chunks, each
-    with a citation header, in every SOW prompt. Neighbouring cells of a sheet join up to
-    CELL_CHUNK_CHARS."""
+    """(first, last) block indexes of each chunk. Neighbouring blocks join up to CELL_CHUNK_CHARS
+    (spreadsheet cells, as before) or TEXT_CHUNK_CHARS (paragraphs, list items, key lines). A chunk
+    per block made a short RFQ 100+ one-line chunks: every SOW citation pointed at a fragment that
+    could not support the claim, and ranking scored fragments without their context. A new chunk
+    starts at a heading, a page or sheet change, between cells and other blocks, and where the
+    readable/OCR state changes, so a chunk's location (its first block's) stays true."""
     groups: list[tuple[int, int]] = []
     for i, block in enumerate(blocks):
         if groups:
             first = groups[-1][0]
             head = blocks[first]
+            cell = block.get("type") == "cell"
+            limit = CELL_CHUNK_CHARS if cell else TEXT_CHUNK_CHARS
             if (
-                block.get("type") == "cell"
-                and head.get("type") == "cell"
+                cell == (head.get("type") == "cell")
+                and block.get("type") != "heading"
+                and block.get("page") == head.get("page")
                 and block.get("sheet") == head.get("sheet")
                 and bool(block.get("unreadable")) == bool(head.get("unreadable"))
-                and bounds[i + 1] - bounds[first] <= CELL_CHUNK_CHARS
+                and block.get("ocr") == head.get("ocr")
+                and bounds[i + 1] - bounds[first] <= limit
             ):
                 groups[-1] = (first, i)
                 continue
