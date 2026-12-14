@@ -25,7 +25,7 @@ from sbam_contracts.sow import FeatureItem, SowDocument
 
 from sbam_workers.llm.reask import CODE_HINTS
 
-SOURCE_BLOCKS: Final = ("chunks", "entities", "masters", "goal", "hint")
+SOURCE_BLOCKS: Final = ("chunks", "entities", "masters", "goal", "hint", "answers")
 EXEMPT_NUMBERS: Final = frozenset({"0", "1", "0%", "100%"})
 # a number not glued to a letter or another number: `2.7`, `95`, `2500`; not `C36`, not `c12`.
 # A percentage keeps its sign.
@@ -68,6 +68,7 @@ def _role_text(blocks: Mapping[str, str]) -> str:
     count: the Organization master's `employees_roles` (and a rule's owner) are the tenant's own
     names for its people, and documents often name none, while a SOW needs at least one role."""
     rows = [
+        *blocks.get("answers", "").splitlines(),  # roles the FDE named
         *blocks.get("chunks", "").split("\n\n"),
         *blocks.get("entities", "").splitlines(),
         *blocks.get("masters", "").splitlines(),
