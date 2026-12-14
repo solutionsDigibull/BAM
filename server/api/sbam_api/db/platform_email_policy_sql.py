@@ -64,6 +64,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
 DECLARE d text; m text;
 BEGIN
  IF p_tenant IS NULL OR p_email IS NULL OR length(p_email) NOT BETWEEN 3 AND 254 THEN RETURN false; END IF;
+ IF p_email !~ '^.+@[^@]*$' THEN RETURN false; END IF;  -- a non-empty local part before the last @
  d := lower(substring(p_email from '@([^@]*)$'));
  IF d IS NULL OR length(d) > 253 OR d !~ '{_SHAPE}' OR d ~ '{_NUMERIC_TLD}' THEN RETURN false; END IF;
  IF EXISTS (SELECT 1 FROM sbam.platform_email_policy x WHERE x.domain = d) THEN RETURN false; END IF;

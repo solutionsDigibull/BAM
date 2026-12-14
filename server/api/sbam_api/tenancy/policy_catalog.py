@@ -206,7 +206,9 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     # Tenant email-domain policy (0120): written/read only by guarded routines, no generic exposure.
     _p("tenant_email_policy", _S),
     _p("tenant_email_domain", _S),
-    _p("platform_email_policy", _S, tenant=None),
+    # Read-only platform catalog: the direct path reads the denylist. Domain and reason are visible to every
+    # tenant principal, so `reason` must stay generic (ASSUMPTION, reviewer to confirm).
+    _p("platform_email_policy", _PC, tenant=None),
     _p("project_members", _S, project=_PRJ, actor="user_id"),
     # JOB authority (0106): run grant + per-activity journal; written only by bam_auth routines.
     _p("job_run_grants", _S, project=_PRJ, actor="origin_user_id"),
