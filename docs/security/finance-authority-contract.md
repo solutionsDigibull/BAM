@@ -194,3 +194,30 @@ DB-level path to release a `CLAIMED` reservation back to its budget except throu
 reservation permanently `CLAIMED` — held budget with no release path — since nothing ever settles it.
 This needs a resolution before (a) is wired, not just before (b) is: see Imbo history (builder →
 reviewer `769755`, 2026-12-15) for the options under discussion.
+
+**Second NAMED, BLOCKING PRECONDITION, found while building (a)'s client.py wiring (not yet
+resolved):** `reserve_v1` hard-requires a pre-existing `dispatch_price_bindings` row for the
+`dispatch_id` being admitted (`SELECT ... INTO dispatch FROM sbam.dispatch_price_bindings d WHERE
+d.attempt_id=p_dispatch_id; IF NOT FOUND ... THEN RAISE`), which in turn requires a matching
+`usage_price_versions` catalog row. Confirmed by grep: nothing under `workers/` calls
+`PriceCatalog.publish()`/`.capture_dispatch()` anywhere — the legacy `budget.cost_of()` prices a
+call from the flat `llm_price_usd_per_mtok` settings dict, never touching the price-catalog tables.
+No migration seeds `usage_price_versions` either. So as the system stands, this lookup is
+guaranteed NOT FOUND for every real dispatch, and since `admit()`'s DENIED/UNKNOWN path fails
+closed (the gateway's own stated "never permission to send" philosophy — real overspend
+enforcement has to, or it isn't a hard cap), wiring (a) and flipping `finance_gateway_enabled` on,
+even with the LOGIN grant applied and a real `finance_account_id` set, would refuse 100% of real
+LLM calls. Not a soft risk: an outage.
+
+`PriceCatalog.publish()`/`.capture_dispatch()` were read directly (`accounting/repository.py`)
+before concluding this: `publish()` needs a real `FinancialAccount` row and a properly validated
+`PriceVersion` with real `effective_from`/`effective_until`; `capture_dispatch()` needs an
+`authority` resolver that validates dispatch lineage before any locks. This is a genuine,
+owner/admin-driven price-publishing mechanism — reviewer-confirmed (2026-12-15) that synthesizing
+it ad hoc from a flat settings dict inside `client.py`'s request path would be bolting a
+wrong-shaped workaround onto a real authority boundary, so it is correctly out of bounds for this
+slice. (a)'s code (settings, `HoldPolicy`, `DispatchRequest` construction, the admit/release wiring
+itself) is built and fixture-tested regardless, per §9's three-gate split — this precondition gates
+activation, not development. Resolving it (who publishes real prices, and when `capture_dispatch`
+runs relative to a dispatch) is real, separate, owner-driven scope, same business-decision shape
+as Q7 (pricing/account data) in §9.
