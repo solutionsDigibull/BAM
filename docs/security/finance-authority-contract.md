@@ -103,3 +103,33 @@ only CALLS an already-reviewed finance routine and adds no grant is AMBER.
 Existing architecture + engineering standards preserved; local-only — no remote push, no live DB, no
 destructive cleanup. A finance migration that weakens the tenant fence, the overspend guard, the
 claim/external-effect separation, or the replay/conflict distinction is rejected on sight.
+
+## 9. Amendment 2026-12-14: develop/test vs. activate are separate gates (owner-authorized)
+The HOLD POLICY in the "7 financial writers" section above reads as a single gate ("each stays
+`unmigrated`/RED until ... its first production caller lands"), which could be read as forbidding any
+construction of the routine before a caller exists. The owner clarified directly (not a reviewer relay)
+that this conflated two different things, and split them:
+- **Developing and independently testing finance-authority functionality** — AUTHORIZED NOW, does not
+  require a production caller to exist first.
+- **Integrating independently reviewed implementation** (wiring a caller to call it) — requires the
+  routine to have passed RED review, same as any other finance writer's first wiring (§7).
+- **Activating production financial writers** (a real caller actually calling it in production) —
+  remains gated; HOLD POLICY's original intent (no live financial authority without a demonstrated,
+  reviewed caller) is unchanged for this step.
+
+`reserve_v1`/`transition_v1` (ports `financial_reservations::reserve`/`::transition`;
+`accounting/ledger::submit`/`metering::ingest` not started) were built and independently RED-reviewed
+under this clarification: `server/api/sbam_api/financial_reservations/reserve_security_sql.py`,
+installed via `tenancy/provisioning.py::install_finance_authority`, zero EXECUTE grantees, 11/11 PG
+tests passing against the real fixture (concurrency, overspend, replay, state-machine transitions —
+`server/tests/unit/test_finance_reserve_authority_postgres.py`). Reviewed and accepted
+2026-12-14 (reviewer session `769755`). No production caller is wired; that remains the separate,
+still-gated step, tracked in `finance-caller-integration-plan.md` and coordinated with a tester session
+to prepare the integration plan and acceptance tests ahead of activation.
+
+`reconcile()` (apply pending `expense_postings` before admission) was deliberately NOT ported in this
+slice; `reserve_v1` refuses over any unreconciled backlog instead (strictly more conservative). The
+fingerprint used for operation-replay inside the routed routine is a SQL-native hash (fixed-position
+JSON array, amount cast through a fixed `numeric(28,12)` typmod before hashing), not the non-routed
+path's RFC 8785 canonical-JSON hash — RFC 8785 has no PL/pgSQL implementation. This is a documented,
+reviewed divergence specific to the routed path, not a silent inconsistency.
