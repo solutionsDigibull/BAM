@@ -412,6 +412,25 @@ crash-recovery path doesn't work under routing. Fix (`worker_tenant_scope` per t
 iteration, matching `tenant_scope.py`'s own documented pattern) reassigned to 2e934f, build-in-isolation,
 reviewer packet before merge. Flagged to 769755 directly given the hosting-readiness relevance.
 
+## Currently-exploitable finding — distinct from every availability gap above (2026-12-15)
+
+Everything above this line in tonight's tenant-scope findings (mirror.py, purge_document,
+list_purgeable_documents) fails CLOSED: broken by omission, not a security hole, the worst case is a
+feature not working under `db_routing=on`. This one does not. b62049 found 10 writers across
+`commit/activities.py` (4: freeze/register/start_staging/_abandon), `sandbox/store.py` (3:
+claim/record_vm/finish) and `staging/runtime.py` (3: _failed/_start/_supersede) that open a plain
+`with self.sessions() as session` with no `run_fenced`/`fenced_rerun`/`run_job_activity` anywhere — no
+Bar-2 grant check at all. **A revoked/expired run can write right now.** Confirmed by reading the code,
+not inferred from file location.
+
+Reviewer's ruling: the fix mechanism is AMBER (reuses existing `run_fenced`/`fenced_rerun`, no new
+grant/SECURITY DEFINER, no fresh design kickoff) — but the finding itself gets RED-level attention
+before merge, not tester-PASS-sufficient treatment, specifically because it fails open, not closed.
+Given priority over b62049's other queued work. Evidence bar: a real PG test per file proving a
+revoked/expired run's write is actually refused post-fix (not just that the body is now wrapped).
+Diff to 769755 before merge, all 3 files, may be split into separate PRs but all three reviewed before
+any lands. Not merged yet, not fixed yet — in progress.
+
 ### Production/hosting blockers (unchanged from §5 of writer-batch-assignment.md, not re-derived)
 - `hosting/staging-readiness` carries RED-pending content (`64b188e7`) that needs splitting out before
   the rest can merge; no PR opened yet.
