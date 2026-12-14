@@ -14,13 +14,14 @@ slice drafts but does not apply).
 import asyncio
 import functools
 import uuid
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterator
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from sbam_api.accounting.repository import DispatchAuthorization, PriceCatalog
 from sbam_api.audit.models import AuditLog
+from sbam_api.financial_reservations.state_security_sql import state_ddl
 from sbam_api.financial_reservations.terminal_admin import enroll
 from sbam_api.llm_admission.policy_snapshot import CapPolicySnapshot, MonetaryProfile
 from sbam_api.llm_admission.schema import (
@@ -46,11 +47,22 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from test_expense_ledger import ACCOUNT
 from test_finance_terminal_settlement_postgres import CCY, admit_and_claim
+from test_finance_terminal_settlement_postgres import engine as _reserve_settle_engine  # noqa: F401
 from test_metering_ingestion import A
 from test_metering_pricing import PRICE, WHEN
 from test_terminal_finance_settlement_postgres import event, now
 
 pytest_plugins = ("test_finance_terminal_settlement_postgres",)
+
+
+@pytest.fixture
+def engine(_reserve_settle_engine: Engine) -> Iterator[Engine]:  # noqa: F811
+    """`reserve_v1`/`transition_v1`/`settle_v1` are already installed on `_reserve_settle_engine`
+    (the upstream `engine` fixture); layer `state_v1` on top, same precondition as `settle_ddl`."""
+    with _reserve_settle_engine.begin() as conn:
+        for statement_ in state_ddl():
+            conn.exec_driver_sql(statement_, execution_options={"no_parameters": True})
+    yield _reserve_settle_engine
 
 
 def sync(test: Callable[..., Coroutine[Any, Any, None]]) -> Callable[..., None]:

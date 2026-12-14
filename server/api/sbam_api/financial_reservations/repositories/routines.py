@@ -1,7 +1,11 @@
-"""Raw SQL for `bam_finance.reserve_v1` / `transition_v1` / `settle_v1`, and the two narrow,
-column-scoped reads a caller needs before calling them (current budget revision, current
-reservation state). Plain, synchronous functions: the caller (an async executor) wraps them in
-`asyncio.to_thread`, same convention as `workers/sbam_workers/llm/store.py`.
+"""Raw SQL for `bam_finance.reserve_v1` / `transition_v1` / `settle_v1` / `state_v1`. Plain,
+synchronous functions: the caller (an async executor) wraps them in `asyncio.to_thread`, same
+convention as `workers/sbam_workers/llm/store.py`.
+
+`state_v1` (`docs/security/finance-execution-login-red-packet.md`) is the dedicated read routine a
+caller needs before calling the three write routines (current budget revision, current reservation
+state/revision/claim_id) — not a column-scoped grant: every caller-facing surface in `bam_finance`
+is a routine, reviewer direction 2026-12-15.
 
 Each function is one short, independent transaction: opens its own session, commits or rolls back,
 and returns. No refusal translation here (that is ERRCODE 28000, "finance authority unavailable",
@@ -14,13 +18,14 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 # Function names are fixed literals (not interpolated — no S608 injection surface); matched
-# against reserve_security_sql.RESERVE_SIGNATURE/TRANSITION_SIGNATURE and
-# settle_security_sql.SETTLE_SIGNATURE by test_finance_routines_repository.py.
+# against reserve_security_sql.RESERVE_SIGNATURE/TRANSITION_SIGNATURE,
+# settle_security_sql.SETTLE_SIGNATURE and state_security_sql.STATE_SIGNATURE by
+# test_finance_routines_repository.py.
 _RESERVE = text(
     "SELECT * FROM bam_finance.reserve_v1(:account_id,:currency,:reservation_id,:dispatch_id,"
     ":amount,:operation_id,:expected_revision)"
@@ -33,17 +38,7 @@ _SETTLE = text(
     "SELECT * FROM bam_finance.settle_v1(:account_id,:currency,:reservation_id,:operation_id,"
     ":claim_id,:result_sha256)"
 )
-
-# Read-only, column-scoped (mirrors the routines' own column-scoped UPDATE grants — see
-# reserve_security_sql.reserve_ddl — not a blanket table grant): draft DDL in
-# docs/security/finance-grant-draft.sql, not applied anywhere.
-_BUDGET_REVISION = text(
-    "SELECT revision FROM sbam.financial_budgets WHERE financial_account_id=:account_id "
-    "AND currency=:currency"
-)
-_RESERVATION_STATE = text(
-    "SELECT state, revision, claim_id FROM sbam.financial_reservations WHERE id=:reservation_id"
-)
+_STATE = text("SELECT * FROM bam_finance.state_v1(:account_id,:currency,:reservation_id)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,37 +50,45 @@ class RoutineRow:
 
 
 @dataclass(frozen=True, slots=True)
-class ReservationRow:
-    state: str
-    revision: int
+class StateRow:
+    budget_revision: int
+    reservation_state: str | None
+    reservation_revision: int | None
     claim_id: uuid.UUID | None
 
 
-def budget_revision(sessions: sessionmaker[Session], account_id: uuid.UUID, currency: str) -> int:
+def state(
+    sessions: sessionmaker[Session], account_id: uuid.UUID, currency: str, reservation_id: uuid.UUID
+) -> StateRow:
     with sessions() as session:
-        revision: int = session.execute(
-            _BUDGET_REVISION, {"account_id": account_id, "currency": currency}
-        ).scalar_one()
-        session.commit()
-        return revision
+        try:
+            row = (
+                session.execute(
+                    _STATE,
+                    {
+                        "account_id": account_id,
+                        "currency": currency,
+                        "reservation_id": reservation_id,
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            session.commit()
+        except DBAPIError:
+            session.rollback()
+            raise
+    return StateRow(
+        row["budget_revision"],
+        row["reservation_state"],
+        row["reservation_revision"],
+        row["claim_id"],
+    )
 
 
-def reservation_state(
-    sessions: sessionmaker[Session], reservation_id: uuid.UUID
-) -> ReservationRow | None:
-    with sessions() as session:
-        row = (
-            session.execute(_RESERVATION_STATE, {"reservation_id": reservation_id})
-            .mappings()
-            .one_or_none()
-        )
-        session.commit()
-        if row is None:
-            return None
-        return ReservationRow(row["state"], row["revision"], row["claim_id"])
-
-
-def _run(sessions: sessionmaker[Session], statement, params: dict[str, object]) -> RoutineRow:  # type: ignore[no-untyped-def]
+def _run(
+    sessions: sessionmaker[Session], statement: TextClause, params: dict[str, object]
+) -> RoutineRow:
     with sessions() as session:
         try:
             row = session.execute(statement, params).mappings().one()

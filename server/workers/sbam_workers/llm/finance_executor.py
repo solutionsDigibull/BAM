@@ -1,11 +1,12 @@
 """A real `FinanceExecutor[T]` (`finance_gateway.FinanceExecutor`): a finance-principal SQL session
-running `bam_finance.reserve_v1` / `transition_v1` / `settle_v1` as short, independent transactions.
+running `bam_finance.reserve_v1` / `transition_v1` / `settle_v1` / `state_v1` as short, independent
+transactions.
 
 Not wired to any caller: no default instance, no `client.py` change (activation is a separate,
 owner-gated step, `docs/security/finance-authority-contract.md` §7, §9, §10). The connection this
 runs on is whatever `sessionmaker` it is given; which principal that is (a new, narrowly-scoped
-finance-execution LOGIN, see `docs/security/finance-grant-draft.sql`, DRAFT ONLY, not applied) is a
-provisioning decision made at wiring time, not by this class.
+finance-execution LOGIN, see `docs/security/finance-execution-login-red-packet.md`, DRAFT ONLY, not
+applied) is a provisioning decision made at wiring time, not by this class.
 
 `saved()` always returns `None`: nothing today ever produces a completed/published result to
 replay (the admit-only reserve/claim cutover never reaches `claim`/`publish`, and no ledger/
@@ -52,14 +53,16 @@ class SqlFinanceExecutor[T]:
     async def state(
         self, account_id: uuid.UUID, currency: str, reservation_id: uuid.UUID
     ) -> FinanceState:
-        budget_revision, reservation = await asyncio.gather(
-            asyncio.to_thread(routines.budget_revision, self.sessions, account_id, currency),
-            asyncio.to_thread(routines.reservation_state, self.sessions, reservation_id),
-        )
-        if reservation is None:
-            return FinanceState(budget_revision)
+        try:
+            row = await asyncio.to_thread(
+                routines.state, self.sessions, account_id, currency, reservation_id
+            )
+        except DBAPIError as exc:
+            if _refused(exc):
+                raise FinanceRefused from exc
+            raise
         return FinanceState(
-            budget_revision, reservation.revision, reservation.state, reservation.claim_id
+            row.budget_revision, row.reservation_revision, row.reservation_state, row.claim_id
         )
 
     async def saved(self, request: DispatchRequest) -> SavedCompletion[T] | None:
