@@ -32,6 +32,7 @@ from sbam_api.tenancy.provisioning import (
     install_credential_c0,
     install_invitation_accept,
     install_joined_command_interface,
+    install_private_authority,
     install_membership_accept,
     install_operator_authority,
     install_platform_admin_authority,
@@ -171,7 +172,8 @@ def main() -> None:
         # which now exists (created during principal enrollment). Reviewed allowlist, command only.
         install_credential_c0(conn)
         install_admission_capture(conn)
-        install_joined_command_interface(conn)  # also installs + grants the JOB authority routines to the JOB group
+        install_joined_command_interface(conn)
+        install_private_authority(conn)  # PRIVATE purpose: credential proof, capture, lease routine (bam_auth USAGE)
         install_provisioning_mirror(conn)  # bam_auth.apply_provisioning_*: the invitation provisioning leg
     if args.in_place:
         # Production shape: the issuer is registered by the OPERATOR authority's audited routine, never by a direct
