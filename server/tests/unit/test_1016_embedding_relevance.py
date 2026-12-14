@@ -195,7 +195,8 @@ def test_1016_t01_relevant_text_only_after_16k_scores_high(w: World) -> None:
     # CHUNK-START location, not the exact match location: prose blocks are grouped into chunks of
     # up to TEXT_CHUNK_CHARS (okf._groups, 3b02dd74) and a chunk's location is its FIRST block's.
     # The matching row is line 501; its chunk starts at line 489. Coarser than before, accepted
-    # (reviewer decision 2026-12-15, see docs/security/integration-status.md).
+    # (reviewer decision 2026-12-15, see docs/security/integration-status.md; do not treat
+    # the shown snippet as proof of what matched, see the next comment).
     assert rel.evidence[0].location == "line 489" and rel.evidence[0].similarity == 1.0
     assert len(rel.evidence) == 3 and all(
         len(e.snippet) <= RELEVANCE_SNIPPET_MAX for e in rel.evidence
