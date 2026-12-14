@@ -124,8 +124,27 @@ installed via `tenancy/provisioning.py::install_finance_authority`, zero EXECUTE
 tests passing against the real fixture (concurrency, overspend, replay, state-machine transitions —
 `server/tests/unit/test_finance_reserve_authority_postgres.py`). Reviewed and accepted
 2026-12-14 (reviewer session `769755`). No production caller is wired; that remains the separate,
-still-gated step, tracked in `finance-caller-integration-plan.md` and coordinated with a tester session
-to prepare the integration plan and acceptance tests ahead of activation.
+still-gated step, tracked in `finance-caller-integration-plan.md`.
+
+**Integration plan and acceptance tests (2026-12-14, tester session `c8d6ab`, investigation only, no
+caller wired):** confirmed item C of `finance-caller-integration-plan.md` (a concrete `AdmissionGateway`
+implementation) is still the only open gap — `workers/sbam_workers/llm/client.py:525` still calls the
+old `llm_budget_reservations` path via `store.py`, and `workers/sbam_workers/llm/admission_adapter.py::
+WorkerAdmissionAdapter` (the call surface, already built) has zero concrete gateway implementations
+anywhere. The real wiring sequence a future gateway needs: `prepare` (replay/ready/denied via
+`DispatchRequest.fingerprint()`, the same economic key `reserve_v1`'s replay logic already uses) →
+`admit` (calls `reserve_v1`; the routine's opaque `28000` refusal must be caught and translated to the
+Protocol's typed `DENIED`, never left to surface as an uncaught `AdmissionUnavailableError`) → `claim`
+(bounded WON receipt in the same transaction window as admit) → send → `publish` (calls `transition_v1`
+as its own guarded commit, settlement is not folded into admission) → on any failure after a successful
+send, `uncertain` must durably retain the reservation pending reconciliation, never silently release it.
+Ten caller-contract acceptance tests (t01-t10: happy path, replay-skips-send, over-cap denial, lost
+claim race, send failure, post-send publish failure, stale claim, no silent fallback to the legacy path,
+cross-request attribution mismatch, single-use enforcement) are specified and exercisable today against
+a fake gateway, independent of a real gateway or DB — full detail in Imbo message history
+(tester `c8d6ab` → builder, 2026-12-14); not yet written as committed test files. No production caller
+is wired this round; this satisfies "prepare their integration plan and acceptance tests," not
+activation.
 
 `reconcile()` (apply pending `expense_postings` before admission) was deliberately NOT ported in this
 slice; `reserve_v1` refuses over any unreconciled backlog instead (strictly more conservative). The
