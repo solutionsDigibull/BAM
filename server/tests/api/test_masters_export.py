@@ -16,6 +16,7 @@ from clamd_fake import FakeClamd
 from fixtures import fixture_path
 from sbam_api.masters.models import MasterEntry, MasterEntryVersion
 from sbam_contracts.masters import cell_text
+from sbam_contracts.masters_v03 import OPTIONAL_TRAILING_HEADER
 from sbam_contracts.masters_workbook import HEADER_ROWS, TAB_ORDER_WITH_TOOLING
 from sqlalchemy import select
 from test_auth import FDE_A1, problem
@@ -41,14 +42,22 @@ def book(res: Any) -> openpyxl.Workbook:
 
 
 def data_rows(sheet: Any) -> list[list[str]]:
-    """Entry rows: any filled row (in Masters 0.3 an id alone is an entry)."""
+    """Entry rows: any filled row (in Masters 0.3 an id alone is an entry). Trailing empty cells
+    are dropped: the optional Tags column is blank in a fixture that predates it."""
     rows = sheet.iter_rows(min_row=HEADER_ROWS + 1, values_only=True)
     texts = [[cell_text(v) for v in r] for r in rows]
+    for r in texts:
+        while r and not r[-1]:
+            r.pop()
     return [r for r in texts if any(r)]
 
 
 def header_rows(sheet: Any) -> list[list[Any]]:
-    return [list(r) for r in sheet.iter_rows(max_row=HEADER_ROWS, values_only=True)]
+    """The header rows, minus the optional trailing Tags column the frozen 0.3 fixture predates."""
+    rows = [list(r) for r in sheet.iter_rows(max_row=HEADER_ROWS, values_only=True)]
+    if len(rows) > 1 and rows[1] and rows[1][-1] == OPTIONAL_TRAILING_HEADER:
+        rows = [r[:-1] for r in rows]
+    return rows
 
 
 def payloads(h: ImportHarness) -> dict[str, Any]:
@@ -117,9 +126,9 @@ def test_e3_4_t02_template(h: ImportHarness) -> None:
     res = h.call("GET", "/admin/masters/template", h.admin_a())
     template, original = book(res), openpyxl.load_workbook(REFERENCE)
     assert template.sheetnames == list(TAB_ORDER_WITH_TOOLING)
-    assert [list(r) for r in template["README"].values] == [
+    assert [list(r) for r in template["README"].values if r[1] != OPTIONAL_TRAILING_HEADER] == [
         list(r) for r in original["README"].values
-    ]
+    ]  # the README also lists the optional Tags column, which the frozen fixture predates
     for name in TAB_ORDER_WITH_TOOLING[1:]:
         assert header_rows(template[name]) == header_rows(original[name]), name
         assert template[name].freeze_panes == "A4"
