@@ -20,7 +20,7 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel
-    from sbam_api.db.routing import RoutedSessions
+    from sbam_api.db.routing import RoutedSessions, worker_tenant_scope
     from sbam_api.sow.approve import redeliver_pending
     from sbam_contracts.runs import TaskQueue
 
@@ -48,12 +48,36 @@ async def relay_sow_approvals(as_of: datetime) -> RelayResult:
 
     sessions = mirror.sessions()
     if isinstance(sessions, RoutedSessions):
-        # Routing ON: this sweep reads every tenant's approvals through one unrouted session, which a tenant principal
-        # cannot do ("tenant-scoped database access requires a verified tenant"), and its writes (signal marker, run
-        # mirror) need a fenced per-tenant run. Not migrated yet: the approve request itself delivers the signal and
-        # the caller can approve again to resend. Said loudly, never a silent fallback to an unscoped session.
-        log.warning("sow approvals not relayed: the routed per-tenant sweep is not implemented (derived_sweep backlog)")
-        return RelayResult(skipped="routed sweep not implemented")
+        # Routing ON: one unrouted session cannot read every tenant's approvals (a tenant
+        # principal "requires a verified tenant"), so this sweeps tenant by tenant instead, same
+        # as `derived_sweep`'s per-tenant iteration. `worker_tenant_scope` puts the known tenant
+        # where `RoutedSessions.__call__` looks for it (`_WORKER_TENANT`, the one contextvar
+        # background code has), so `redeliver_pending` and everything it calls (`_pending`,
+        # `_claim`, `deliver_approval`, ...) check out that tenant's own JOB principal unchanged --
+        # `sow_versions` is RLS-barriered (tenancy/policy_catalog.py _PROJECT_DOMAIN), so the
+        # existing cross-tenant query in `_pending` is confined to the one tenant in scope without
+        # needing its own tenant filter.
+        result = RelayResult()
+        first_error: BaseException | None = None
+        for tenant_id in sessions.job_tenants():
+            try:
+                with worker_tenant_scope(tenant_id):
+                    sent, failed = await redeliver_pending(sessions, get_client, as_of)
+                result.sent += sent
+                result.failed += failed
+            except Exception as exc:
+                # One tenant failing (a closed principal, a locked row) never stops the others;
+                # the first error is re-raised below so the run is retried, not reported as a
+                # success.
+                log.warning(
+                    "sow approval relay tenant failed", extra={"exc_type": type(exc).__name__}
+                )
+                first_error = first_error or exc
+        if first_error is not None:
+            raise first_error
+        if result.sent or result.failed:
+            log.info("sow approvals relayed: sent=%s failed=%s", result.sent, result.failed)
+        return result
     sent, failed = await redeliver_pending(sessions, get_client, as_of)
     if sent or failed:
         log.info("sow approvals relayed: sent=%s failed=%s", sent, failed)
