@@ -12,10 +12,10 @@
    "unmigrated": 15
   },
   "derived_publication": {
-   "exempt": 8,
+   "exempt": 9,
    "joined": 1,
    "restricted_identity": 6,
-   "unmigrated": 56
+   "unmigrated": 55
   },
   "financial": {
    "exempt": 3,
@@ -2010,8 +2010,8 @@
    ],
    "layer": "api",
    "line": 165,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, called only inside workers/sbam_workers/build/manifest.py::SqlManifestStore.save()'s business closure, which is itself wrapped in fenced_rerun (Bar-2). 62cbbc traced the caller 2026-12-15.",
+   "status": "exempt"
   },
   "server/api/sbam_api/manifests/repository.py::record_workflow_gate": {
    "category": "derived_publication",
