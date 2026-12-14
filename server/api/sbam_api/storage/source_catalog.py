@@ -173,7 +173,7 @@ filetype_row_versions:payload
 llm_calls:context_manifest,output llm_derivatives:output macro_skills:sow_refs,validation_errors
 master_documents:parse_report master_entry_versions:payload master_lists:headers,rows
 master_snapshots:entries,documents notification_outbox:payload project_connections:test_config
-project_token_caps:raised_builds registered_workflows:tools,ui_bundle rule_settings:doc
+project_token_caps:raised_builds projects:domain_tags registered_workflows:tools,ui_bundle rule_settings:doc
 runtime_registry_packages:top_level_modules sandbox_runs:summary
 sow_impacts:report,affected_sub_skill_ids
 sow_versions:structured,content_tiptap,verification

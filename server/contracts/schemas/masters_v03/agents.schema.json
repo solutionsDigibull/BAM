@@ -59,6 +59,12 @@
       "title": "Model",
       "type": "string"
     },
+    "tags": {
+      "default": "",
+      "maxLength": 32767,
+      "title": "Tags",
+      "type": "string"
+    },
     "legacy_0_2": {
       "anyOf": [
         {

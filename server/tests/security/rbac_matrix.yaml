@@ -708,6 +708,25 @@ routes:
       json: {rows: [{id: row-1, setting_id: SET-01, setting: Instance name, value: Acme}]}
     expect: *tenant_admin_list
 
+  # ---- tenant email-domain policy (RED packet P1): tenant admin only; the write needs fresh acr-2 assurance ----
+  get_policy_api_v1_admin_org_email_policy_get:
+    request: {method: GET, path: /api/v1/admin/org/email-policy}
+    expect: *tenant_admin_list
+
+  get_impact_api_v1_admin_org_email_policy_impact_get:
+    request: {method: GET, path: /api/v1/admin/org/email-policy/impact}
+    expect: *tenant_admin_list
+
+  # The matrix tokens carry no acr, so an admin gets the RFC 9470 step-up 401 before any database work; the full
+  # flow (step-up, If-Match, audit, enforcement) is tests/api/test_email_policy_api.py.
+  put_policy_api_v1_admin_org_email_policy_put:
+    request:
+      method: PUT
+      path: /api/v1/admin/org/email-policy
+      headers: {if-match: '"0"'}
+      json: {mode: allowlist, domains: [{domain: acme.example, kind: company}]}
+    expect: *approval_step_up
+
   # ---- admin License & Payments (#1246): the tenant's own table, like System Settings ----------
   get_licenses_api_v1_admin_licenses_get:
     request: {method: GET, path: /api/v1/admin/licenses}

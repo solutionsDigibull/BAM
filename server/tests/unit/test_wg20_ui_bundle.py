@@ -20,6 +20,7 @@ from sbam_workers.build.codegen.store import default_templates_dir
 from sbam_workers.build.gates.ui_gate import check_ui_bundle_files
 from sbam_workers.build.ui_bundle import (
     GENERATED_FILE,
+    TEMPLATE_VERSION,
     SubCopy,
     UiBundle,
     UiBundleError,
@@ -118,11 +119,14 @@ def test_wg20_template_is_released_and_its_hash_is_checked(
     assert template.name == "workflow-ui" and len(template.sha256) == 64
     root = tmp_path / "templates"
     shutil.copytree(default_templates_dir(), root)
-    css = root / "workflow-ui" / "1.0.0" / "static" / "src" / "theme.css"
+    css = root / "workflow-ui" / TEMPLATE_VERSION / "static" / "src" / "theme.css"  # the default
     css.write_bytes(css.read_bytes() + b"\n.x{}\n")
     with pytest.raises(TemplateError) as error:
         load_ui_template(root=root)
     assert error.value.code is TemplateErrorCode.TEMPLATE_HASH_MISMATCH
+    # Released versions are immutable: 1.0.0 still loads, byte for byte as released (the theme fixes
+    # shipped as 1.0.1, not as an edit of 1.0.0).
+    assert load_ui_template("1.0.0").sha256 != load_ui_template(TEMPLATE_VERSION).sha256
     with pytest.raises(TemplateError) as missing:
         load_ui_template("9.9.9")
     assert missing.value.code is TemplateErrorCode.TEMPLATE_NOT_FOUND

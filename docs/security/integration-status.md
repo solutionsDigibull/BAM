@@ -99,8 +99,8 @@ notes. "Peer-reported" items rest on another session's claim via Imbo, not indep
 | v1.6.0 split rule vs the 12-feature module cap | SOW | Open, **gated on the golden-RFQ run** (reviewer: accept the risk, no speculative change) | v1.6.0 says every in_scope item is its own feature; `OutlineModule.covers` allows 50 items but `ModuleFeatures.features` is capped at 12, so a module with more than 12 items fails schema validation and may end in `SchemaInvalidAfterRetries`. No boundary test in `test_sow_staged.py` | Small | Once the run shows how often modules exceed 12: cap `covers`, split in the outline prompt, or accept |
 | Clarify contract hygiene | SOW | Deferred until clarify becomes a real API surface | `ClarifyAnswer.id/question/answer` have no length cap (`ClarifyQuestion` caps at 400); role grounding counts every masters line, broader than its docstring; "5pct" with no space is not read as 5%. All fork-faithful | Small | Add caps when clarify is wired to an API body |
 | Baseline test failures (24) — must be resolved before production acceptance | Contracts/masters, AMBER | **Open, pre-existing**: fail identically on `7034ce52`, before the OKF/SOW merges (measured 2026-12-15 with selection `okf/chunk/sow/prompt/manifest/llm/grounding/isatvon/contract`) | 14 masters: `test_masters_contract.py` (9), `test_mui_1_masters_v03.py` (4), `test_masters_tooling.py` (1). 10 `test_contracts_gen.py` drift: `client/src/contracts/index.ts` + `masters_v03/{agents,rules,skills,tooling}.schema.json` (nothing for `sow_clarify`). Also two modules fail at collection (`test_routing_required_when_deployed.py`, `test_ui_status_endpoints.py`: `ModuleNotFoundError: test_core_app`). The 10 gen failures are matched to the base by drift output, not test-by-test | Small–Medium | Owner: whoever lands masters v03 (bundle A); run `make contracts` and commit, then re-run the 24. Fix the two collection errors separately. Not yet assigned |
-| Finance gateway (`llm/finance_gateway.py`, merged 2026-12-15) | financial authority, RED-adjacent | **Built + merged, NOT wired** (reviewer + tester 17cdc1 verified; fake-executor tests only, no PG) | `client.py:525` still on legacy `llm_budget_reservations`; no finance principal/EXECUTE grants; activation (switch + grants) is a separate RED gate | Medium | Tracked dependency: **terminal-settlement routine** (no `bam_finance` routine for `publish`; `transition_v1` only does CLAIM/UNCERTAIN/CANCEL) is a separate RED packet, owner ead4c7, unassigned. Until then `FinanceExecutor.publish` has no backing |
-| Finance gateway named limitations (resolve before production activation, not before merge) | financial authority | Open, flagged to ead4c7 | Design question for the routine owner | Small-Medium | (1) `reserve_v1`/`transition_v1` take the budget's expected revision, so a concurrent reserve on one budget makes the next call an opaque 28000 indistinguishable from over-cap: spurious DENIED, fail-closed, throughput-hostile (no retry by design). (2) A refused claim does a best-effort CANCEL; if that fails the HELD hold persists and nothing expires or reconciles HELD holds. (3) Fake executor omits currency/policy in its replay key, `net_expense`, the negative-held guard and the clock-regression guard: not PG-parity-verified |
+| Finance gateway (`llm/finance_gateway.py`, merged 2026-12-15) | financial authority, RED-adjacent | **Admit/claim cutover WIRED and reviewer-accepted** (`client.py:run()`, reviewer 769755, 2026-12-15) | `finance_gateway_enabled`/`finance_account_id` both default off/unset in `WorkerSettings`, so this is inert until both are explicitly set — no finance principal/EXECUTE grants exist either (DB-level safety net). Activation (flag + grants + real data) stays a separate, owner-gated step | Medium | `settle_v1` (terminal-settlement routine `FinanceExecutor.publish` needs) exists and is RED-accepted (merged 2026-12-15, `financial_reservations/settle_security_sql.py`, 3/3 PG) — `publish` has a real backing, but is `VERIFIED_ZERO`-only (ledger/metering unwired — §10's first named, blocking precondition). A second was found while building the admit/claim wiring: `reserve_v1` hard-requires a `dispatch_price_bindings` row nothing in `workers/` ever writes, so activating today would refuse every real call (§10, second precondition). `publish`/`settle` for real traffic stays deferred on both; this row covers the now-complete admit-only slice (reserve/release, no claim/publish) |
+| Finance gateway named limitations (resolve before production activation, not before merge) | financial authority | Open, flagged to ead4c7 | Design question for the routine owner | Small-Medium | (1) `reserve_v1`/`transition_v1` take the budget's expected revision, so a concurrent reserve on one budget makes the next call an opaque 28000 indistinguishable from over-cap: spurious DENIED, fail-closed, throughput-hostile (no retry by design). (2) **Partially mitigated 2026-12-15** (79b8dc + builder, `feat/finance-reserve-cutover`): a refused claim/admit-only-slice release now does ONE bounded retry against a freshly re-read budget revision via a new public `FinanceGateway.release()` (distinct op id per attempt, so a retry is never mistaken for replay); still no hold expiry or background reconciliation for a hold neither retry frees. (3) Fake executor omits currency/policy in its replay key, `net_expense`, the negative-held guard and the clock-regression guard: not PG-parity-verified |
 
 Headline number for any external report: **173 unmigrated writers of 499 discovered**, current as of `ac54247d` — not 158 (stale) or ~219 (a frankensteined mix of different-era category snapshots, retired).
 
@@ -410,6 +410,23 @@ reviewer packet before merge. Flagged to 769755 directly given the hosting-readi
   the rest can merge; no PR opened yet.
 - Issue #1346 (Vault delivery gate), blocked by #1382 (boot policy contract), both open.
 - Issue #916 (Staging UI bundle separate origin), blocked, needs an ADR note before work starts.
+- `writer_inventory.py`'s generator keys `writers.json` as `path::funcname`, no class disambiguation.
+  AST sweep (17cdc1, 2026-12-15, methodology: replicated the generator's own `discover()` traversal,
+  verified last-class-in-source-order wins against every hit's real `line` field) found exactly 3
+  same-name-different-class collisions across all entries: `llm/repository.py::release`,
+  `manifests/repository.py::record`, `identity/keycloak_admin.py::delete`. None affected a
+  classification already made before the sweep (checked: no shadowed class had a separately-tracked,
+  differently-classified entry elsewhere in its own file). Stopgap applied tonight: 3 hand-added
+  entries keyed `path::Class.funcname [PROVISIONAL KEY - ...]` (commit `dfe707d9`), each tied back to
+  this note so nobody mistakes the format for the tool's real one. **Backlog, not tonight:** fix the
+  generator to key on `path::class::funcname` and regenerate properly reviewed, so future same-name
+  collisions across classes stop silently dropping one writer's own tracking entry.
+- Issue #768 (bundle-generation wiring) is not done: `manifests/ui_bundle.py::record_ui_bundle_gate`
+  (ADR-0033/#857 certification-gate logic) has no production caller yet, so a Workflow that
+  `requires_ui_bundle` cannot certify at all right now (`certification_reasons()` returns `MISSING` and
+  blocks it — fails closed, not a security gap, but a real completeness gap). Named here so it isn't
+  just a dangling writers.json note (`record_workflow_gate` classified exempt, 2026-12-15, reviewer
+  confirmed) — someone needs to build the real caller once bundle packaging exists.
 
 ### ETA — honest caveat, not a fabricated number
 175 unmigrated writers remain, but they are not uniform: primitive (9) needs a dependency trace not yet
@@ -421,3 +438,15 @@ it reached deployment. That is not a stable per-hour rate to extrapolate from �
 would be a guess dressed as data. A real estimate needs at least one more full cycle (derived_publication
 and platform_maintenance clusters landing) to have two comparable data points; will send one once that
 exists, not before.
+
+## Live break on integration/local-20261211 — in progress, not routine bookkeeping (2026-12-15)
+
+Commit `c4a3e7a4` (merged as `4436b8e1`, a small GREEN design-system fix, reviewer-approved at the time)
+edited a RELEASED, hash-pinned template (`workflow-ui` 1.0.0) in place instead of version-bumping it —
+violates "certified/frozen versions are immutable." Currently breaks ~108 tests on HEAD right now
+(`test_codegen_templates`, `test_wg20_ui_stage`/`test_wg20_ui_bundle`, `test_e15_3_t04_template_injection`)
+and would refuse a real UI build. Reviewer's own review gap (the GREEN classification didn't catch that
+the edit's target was a released template), not the builder's or ead4c7's.
+
+**Owner: dd2ca9**, fixing directly as its own urgent small PR (bump to 1.0.1, keep the real content
+fixes, re-pin hash), not bundled with their derived-pub cluster work. Tracked here until it lands.
