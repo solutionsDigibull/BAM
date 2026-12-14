@@ -44,6 +44,9 @@ services:
       routing-volume-init: { condition: service_completed_successfully }
       api-migrate: { condition: service_completed_successfully }
       keycloak: { condition: service_healthy }
+      # the dev user seed reads the sbam-api-admin client and the seeded users/orgs, which keycloak-seed creates
+      # (compose.override.yaml, dev only; a deployed stack drops --seed-dev-users and this dependency)
+      keycloak-seed: { condition: service_completed_successfully }
     restart: "no"
 
   sbam-api:
