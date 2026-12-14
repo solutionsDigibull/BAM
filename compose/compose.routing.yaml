@@ -24,6 +24,24 @@ services:
     network_mode: none
     restart: "no"
 
+  # ONE authoritative hardened realm (ADR 0055): the same harden_realm.py that deployments use (render_realm.py's
+  # definitions), applied to the seeded dev realm and then VERIFIED read-only. Without it the stack would accept
+  # password-only sessions and mint no `acr`, so a routed stack is not ready.
+  keycloak:
+    volumes:
+      - ./keycloak/password-blacklist.txt:/opt/keycloak/data/password-blacklists/common-passwords.txt:ro
+
+  keycloak-harden:
+    image: sbam-api:local
+    entrypoint: ["sh", "-ec", "python /kc/harden_realm.py --url http://keycloak:8080 --mfa all --blacklist-mounted && python /kc/harden_realm.py --url http://keycloak:8080 --mfa all --blacklist-mounted --verify --allow-login-client sbam-swagger"]
+    environment:
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?is required - set it in compose/.env (copy compose/.env.example)}
+    volumes: [./keycloak:/kc:ro]
+    networks: [sbam_internal]
+    depends_on:
+      keycloak-seed: { condition: service_completed_successfully }
+    restart: "no"
+
   routing-init:
     image: sbam-api:local
     entrypoint: ["python", "/scripts/routing/routing_init.py"]
@@ -49,6 +67,7 @@ services:
       # the dev user seed reads the sbam-api-admin client and the seeded users/orgs, which keycloak-seed creates
       # (compose.override.yaml, dev only; a deployed stack drops --seed-dev-users and this dependency)
       keycloak-seed: { condition: service_completed_successfully }
+      keycloak-harden: { condition: service_completed_successfully }
     restart: "no"
 
   sbam-api:
