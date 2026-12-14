@@ -26,7 +26,7 @@ role-scoped RLS. No RLS dependency here, so no per-tenant role is needed.
 
 ```sql
 CREATE ROLE bam_finance_execution LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
-  NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 32 PASSWORD '<generated, not this literal>';
+  NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 48 PASSWORD '<generated, not this literal>';
 
 -- EXECUTE only on exactly these four routines (reviewer Q3: "narrowest EXECUTE scope ... not
 -- widened onto the general JOB principal"). Nothing else in bam_finance — no table grant at all.
@@ -81,9 +81,26 @@ tables); this packet only adds the new FUNCTION's EXECUTE grant to the new LOGIN
 
 ## 5. Open items for the reviewer
 
-- Confirm a single shared login (not per-tenant) is correct given the routines' own tenant
-  isolation (SECURITY DEFINER + explicit joins, no RLS dependency) — see §1.
-- Confirm the connection limit (32, picked arbitrarily — worker concurrency is not sized yet).
+- Single shared login (not per-tenant): **confirmed** 2026-12-15 — the routines enforce tenant
+  isolation internally (SECURITY DEFINER + explicit joins, no RLS dependency), so a per-tenant role
+  would be new, unneeded surface. See §1.
+- Connection limit: anchored, not arbitrary, but still an estimate — see below. `docs/runbooks/
+  postgres-connection-budget.md` is the one place connection math is kept honest for this cluster
+  (it has its own CI check, `make pg-budget`); this packet's number must be added there, and
+  `make pg-budget` re-run, before the limit is ever applied to a real cluster.
+
+  The closest existing precedent is `db_routing_connection_budget` (`workers/settings.py`): **8
+  connections per worker process** for a dedicated per-tenant LOGIN, as opposed to the shared
+  `sbam_app` role workers use in legacy mode. This login is the same shape (a dedicated LOGIN, not
+  the shared app role) but NOT per-tenant — one login shared across however many of the 6 worker
+  processes end up dispatching LLM calls through `client.py`, which is genuinely unconfirmed: it
+  depends on worker-type topology decided at deployment time, not by this packet. Worst case (all 6
+  worker processes hold a connection under this login) at the same 8-per-process figure gives
+  `6 × 8 = 48`, the number drafted above. If only one worker type ever calls `client.py`'s LLM path,
+  the real number is much smaller (as low as 8). **This is a reasoned ceiling, not a measurement —
+  flagging explicitly rather than presenting it as sized**, per the reviewer's standing instruction
+  not to leave an unsized number looking confident. Revisit once worker topology for this slice is
+  decided, and run `make pg-budget` against the real number before applying.
 
 ## 6. Tests required before acceptance
 
