@@ -77,7 +77,8 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=5432)
     ap.add_argument("--db", default="sbam")
     ap.add_argument("--owner", default="sbam")
-    ap.add_argument("--issuer", required=True)
+    ap.add_argument("--issuer", required=True, help="the token issuer as tokens carry it (browser-facing URL, ADR 0002)")
+    ap.add_argument("--keycloak-url", required=True, help="the realm URL reachable from this container (admin API)")
     ap.add_argument("--deployment-id", default="local")
     ap.add_argument("--seed-dev-users", action="store_true")
     args = ap.parse_args()
@@ -136,7 +137,7 @@ def main() -> int:
         # Development data only: the seeded users are mirrored as the cluster superuser (the RLS-confined owner cannot
         # write them, by design); a real deployment creates users through invitations/provisioning, never this path.
         super_dsn = f"postgresql://postgres:{os.environ['POSTGRES_PASSWORD']}@{args.host}:{args.port}/{args.db}"
-        seed_dev_users(args.issuer, os.environ["KEYCLOAK_ADMIN_CLIENT_SECRET"], super_dsn, tenants)
+        seed_dev_users(args.keycloak_url, os.environ["KEYCLOAK_ADMIN_CLIENT_SECRET"], super_dsn, tenants)
     marker.write_text("ok\n")
     print(f"routing init complete: {len(tenants)} tenants")
     return 0
