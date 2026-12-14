@@ -152,3 +152,9 @@ fingerprint used for operation-replay inside the routed routine is a SQL-native 
 JSON array, amount cast through a fixed `numeric(28,12)` typmod before hashing), not the non-routed
 path's RFC 8785 canonical-JSON hash — RFC 8785 has no PL/pgSQL implementation. This is a documented,
 reviewed divergence specific to the routed path, not a silent inconsistency.
+
+**Open item, not resolved:** `db/routine_registry.py`'s drift-detection registry only scans
+`bam_auth`/`bam_platform` (its `_FUNCTION` regex is anchored `bam_(?:auth|platform)`); `bam_finance`
+is not covered, so a drift in `reserve_v1`/`transition_v1` after install would not be caught by it today.
+Widening that regex is itself a change to an already-reviewed security mechanism, so it is left for the
+reviewer to accept rather than done unilaterally here.
