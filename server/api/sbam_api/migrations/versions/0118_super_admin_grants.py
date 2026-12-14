@@ -1,7 +1,7 @@
 """super_admin_grants: the allow-list of subjects that may use super-admin routes (ADR 0049)
 
 Revision ID: 0118_super_admin_grants
-Revises: 0119_project_domain_tags
+Revises: 0120_tenant_email_policy
 Create Date: 2026-12-15
 
 Rules (.claude/rules/shared-files.md): one revision per PR, generated after rebasing on dev;
@@ -23,7 +23,7 @@ from alembic import op
 log = logging.getLogger("alembic.runtime.migration")
 
 revision: str = "0118_super_admin_grants"
-down_revision: str | Sequence[str] | None = "0119_project_domain_tags"
+down_revision: str | Sequence[str] | None = "0120_tenant_email_policy"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
