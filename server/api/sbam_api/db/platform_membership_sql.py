@@ -85,7 +85,9 @@ BEGIN
  SELECT coalesce(array_agg(DISTINCT q ORDER BY q), ARRAY[]::text[]) INTO granted
   FROM unnest(r.roles) AS q WHERE q IN ('sbam-admin','sbam-fde');
  IF t.status <> 'ACTIVE' OR cardinality(granted) = 0
-  OR EXISTS (SELECT 1 FROM sbam.users u WHERE u.tenant_id = r.tenant_id AND u.keycloak_sub = p_subject) THEN
+  OR EXISTS (SELECT 1 FROM sbam.users u WHERE u.tenant_id = r.tenant_id AND u.keycloak_sub = p_subject)
+  -- tenant email-domain policy, re-checked at FINAL activation: an ineligible address stays PENDING
+  OR NOT bam_platform.email_policy_eligible_v1(r.tenant_id, r.email) THEN
   RETURN;
  END IF;
  UPDATE sbam.invitations SET state='ACCEPTED', accepted_at=nowts, updated_at=nowts, row_version=row_version+1 WHERE id = r.id;

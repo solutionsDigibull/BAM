@@ -165,6 +165,12 @@
       "title": "Skill Ref",
       "type": "string"
     },
+    "tags": {
+      "default": "",
+      "maxLength": 32767,
+      "title": "Tags",
+      "type": "string"
+    },
     "applies_to": {
       "default": "",
       "maxLength": 32767,

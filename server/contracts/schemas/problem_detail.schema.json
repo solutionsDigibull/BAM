@@ -41,6 +41,7 @@
         "IDP_UNAVAILABLE",
         "LAST_ADMIN",
         "USER_EXISTS",
+        "EMAIL_DOMAIN_NOT_ALLOWED",
         "DUPLICATE_NAME",
         "PROJECT_ARCHIVED",
         "DRAFT_EXISTS",

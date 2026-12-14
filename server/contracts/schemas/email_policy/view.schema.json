@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:email_policy/view:0.1.0",
+  "$defs": {
+    "DomainKind": {
+      "enum": [
+        "public",
+        "company"
+      ],
+      "title": "DomainKind",
+      "type": "string"
+    },
+    "EmailPolicyDomain": {
+      "properties": {
+        "domain": {
+          "title": "Domain",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DomainKind"
+        },
+        "added_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Added At"
+        }
+      },
+      "required": [
+        "domain",
+        "kind"
+      ],
+      "title": "EmailPolicyDomain",
+      "type": "object"
+    },
+    "EmailPolicyMode": {
+      "enum": [
+        "any",
+        "allowlist"
+      ],
+      "title": "EmailPolicyMode",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "mode": {
+      "$ref": "#/$defs/EmailPolicyMode"
+    },
+    "domains": {
+      "items": {
+        "$ref": "#/$defs/EmailPolicyDomain"
+      },
+      "title": "Domains",
+      "type": "array"
+    },
+    "is_default": {
+      "title": "Is Default",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "mode",
+    "domains",
+    "is_default"
+  ],
+  "title": "EmailPolicyView",
+  "type": "object"
+}

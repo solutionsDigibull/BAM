@@ -40,6 +40,9 @@ BEGIN
     '{"state":"EXPIRED"}'::jsonb,'platform-accept',clock_timestamp());
   RETURN;
  END IF;
+ -- Tenant email-domain policy, re-checked at FINAL activation (not only at invite time). An ineligible
+ -- address is left PENDING (an admin can revoke it) and gets the same no-row answer as any refusal.
+ IF NOT bam_platform.email_policy_eligible_v1(r.tenant_id, r.email) THEN RETURN; END IF;
  UPDATE sbam.invitations SET state='ACCEPTED', accepted_at=p_now, updated_at=p_now, row_version=row_version+1
   WHERE id=r.id;
  UPDATE sbam.users u SET status='ACTIVE', updated_at=p_now, row_version=u.row_version+1
