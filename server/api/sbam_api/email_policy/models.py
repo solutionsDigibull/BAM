@@ -4,7 +4,7 @@
 * `tenant_email_domain`: the tenant's allowlist, exact normalised A-label domains.
 * `platform_email_policy`: platform-wide denied domains no tenant can override (ships empty).
 
-Written only by the reviewed `bam_auth.email_policy_update_v1` routine on the routed path; the direct
+Written only by the reviewed `bam_auth.email_policy_update_v1` routine when routed; the direct
 path (`service.py`) writes through the same tenant-scoped repository as every other module.
 """
 
