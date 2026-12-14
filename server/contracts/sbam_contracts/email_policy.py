@@ -14,11 +14,13 @@ import re
 from collections.abc import Iterable
 from datetime import datetime
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 from uuid import UUID
 
 import idna
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from sbam_contracts._jsonschema import contract_schema
 
 DOMAIN_MAX: Final = 253
 MAX_DOMAINS: Final = 500
@@ -153,3 +155,14 @@ class EmailPolicyImpact(BaseModel):
     """Who the CURRENT policy would no longer admit. Listing only: nothing is revoked or deleted."""
 
     items: list[EmailPolicyImpactItem]
+
+
+def schemas() -> dict[str, dict[str, Any]]:
+    """File stem -> JSON Schema, for the committed files under `schemas/email_policy/`."""
+    models: dict[str, type[BaseModel]] = {
+        "put": EmailPolicyPut,
+        "view": EmailPolicyView,
+        "impact_item": EmailPolicyImpactItem,
+        "impact": EmailPolicyImpact,
+    }
+    return {stem: contract_schema(model, f"email_policy/{stem}") for stem, model in models.items()}
