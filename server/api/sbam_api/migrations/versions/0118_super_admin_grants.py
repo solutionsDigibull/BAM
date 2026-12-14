@@ -23,7 +23,7 @@ from alembic import op
 log = logging.getLogger("alembic.runtime.migration")
 
 revision: str = "0118_super_admin_grants"
-down_revision: str | Sequence[str] | None = "0117_job_recovery_reconciler"
+down_revision: str | Sequence[str] | None = "0119_project_domain_tags"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
