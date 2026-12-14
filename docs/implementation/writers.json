@@ -5,11 +5,11 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 18,
+   "exempt": 21,
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 5,
-   "unmigrated": 18
+   "unmigrated": 15
   },
   "derived_publication": {
    "exempt": 8,
@@ -2970,8 +2970,8 @@
    ],
    "layer": "api",
    "line": 237,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its joined-command callers (only reachable via _allowed(), itself only called from apply_transition/apply_create; see docs/security/state-machine-service-caller-trace.md). 62cbbc traced every caller 2026-12-15, reviewer 769755 approved.",
+   "status": "exempt"
   },
   "server/api/sbam_api/state_machine/service.py::apply_create": {
    "category": "customer_command",
@@ -2981,8 +2981,8 @@
    ],
    "layer": "api",
    "line": 97,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its joined-command callers (every confirmed call site runs inside run_joined (API) or run_job_activity/run_fenced (worker, Bar-2) or the restricted JOB principal (ingest webhook); see docs/security/state-machine-service-caller-trace.md). 62cbbc traced every caller 2026-12-15, reviewer 769755 approved.",
+   "status": "exempt"
   },
   "server/api/sbam_api/state_machine/service.py::transition": {
    "category": "customer_command",
@@ -2992,8 +2992,8 @@
    ],
    "layer": "api",
    "line": 134,
-   "note": "",
-   "status": "unmigrated"
+   "note": "unused today; provides no authorization of its own (same ctx/actor/joined-command discipline required of whatever future caller adopts it, identical to apply_transition's own exemption reasoning). Confirmed zero production callers repo-wide (docs/security/state-machine-service-caller-trace.md, independently spot-checked by ce6489). Deliberate design per the module's own docstring (the one-shot form for a caller with no transaction of its own), not dead code — reviewer 769755 confirmed, do not delete.",
+   "status": "exempt"
   },
   "server/api/sbam_api/storage/local.py::put": {
    "category": "customer_command",
