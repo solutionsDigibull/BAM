@@ -322,23 +322,26 @@ register (their ask, this round), not duplicated here. Summary of what this sess
   removal against a live backend (pre-existing open item, not newly checked); any branch/worktree beyond the ~30
   already swept; the frontend consumption of `GET /features` (confirmed absent via grep, not a runtime check).
 
-## Central migration numbering (lead, 2026-12-15)
-Authoritative head on `integration/local-20261211` is `0119_project_domain_tags` (down_revision
-`0117_job_recovery_reconciler`), single head, no new migration landed since.
+## Central migration numbering (lead, 2026-12-15, updated again after 0120 landed for real)
+Authoritative head on `integration/local-20261211` is now `0120_tenant_email_policy` (79b8dc's
+tenant-email-domain-policy P1, landed for real — single head confirmed by 2e934f while rebasing).
 
 **`0118` assigned to `candidate/super-admin-grants`** (2e934f, reviewer-accepted, e8b110-verified,
-already rebased onto 0119 and mid-merge as of this update — generate the real revision right before
-merge, per AGENTS.md). The other two earlier drafts that once also wanted 0118 (`legal_holds`,
-`temporal_runs_tenant_scope`) remain unmerged and will take the next free number in turn, not 0118.
+re-rebased onto the new 0120 head, single head reconfirmed, committed `0c450aed` — generate the real
+revision right before merge, per AGENTS.md). Not yet landed as a real file. The other two earlier
+drafts that once also wanted 0118 (`legal_holds`, `temporal_runs_tenant_scope`) remain unmerged and
+will take the next free number in turn, not 0118.
 
-**`0120` assigned to `notification_outbox`'s `claimed_at` lease column** (b62049, AMBER, additive —
-fixes the dispatch-crash double-send gap in audit/outbox.py). Briefly conflicted with 0118 (both
-assigned independently within minutes of each other); resolved in 2e934f's favor since that branch was
-further along, b62049 moved to 0120.
+**`0121` assigned to `notification_outbox`'s `claimed_at` lease column** (b62049, AMBER, additive —
+fixes the dispatch-crash double-send gap in audit/outbox.py). This is its SECOND reassignment: first
+0118 (conflicted with super-admin-grants, moved to 0120), then 0120 itself landed for real under
+79b8dc's branch before b62049 generated a real revision, so moved again to 0121. Not yet landed as a
+real file either, so no actual collision occurred either time — only the assignment, caught and moved
+both times before either side generated a real revision.
 
 Track the next-free number here going forward instead of re-deriving it per request; update this
-section the moment a new migration is assigned, not just when one merges, so two assignments in flight
-at once don't collide again.
+section the moment a new migration is assigned OR lands for real, not just when asked — two
+reassignments in one evening shows this needs checking more eagerly, not less.
 
 Known doc defect, not fixed: `0119_project_domain_tags.py`'s own docstring still says "NUMBER IS
 PROVISIONAL: assign the real next number... at merge time" even though it already merged as final at
