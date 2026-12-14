@@ -27,7 +27,8 @@ from sbam_contracts.masters_v03 import (
 )
 from sbam_contracts.registry import ROOTS
 
-# The approved workbook's headers (Admin_Masters/src/workbook.json, commit 40661cd), verbatim.
+# The approved workbook's headers (Admin_Masters/src/workbook.json, commit 40661cd), verbatim, plus the
+# optional trailing `Tags` column on Rules/Agents/Skills/Tooling (ADR 0029 amendment 2026-12-15, bundle A).
 APPROVED_HEADERS = {
     MasterType.ORGANIZATION: [
         "Org ID", "Company / Type", "Brand Properties", "Location", "Certifications",
@@ -38,19 +39,19 @@ APPROVED_HEADERS = {
     MasterType.RULES: [
         "Rule ID", "Rule / Type / Description", "Source / approval / evidence",
         "Org / Skills mapping + enforcement / gate", "Stop / review condition",
-        "Owner / version", "Status", "Effective / expiry", "Skill ref",
+        "Owner / version", "Status", "Effective / expiry", "Skill ref", "Tags",
     ],
     MasterType.AGENTS: [
-        "Agent ID", "Agent Name", "Kind", "Type", "Reference", "Source", "Tools", "Model",
+        "Agent ID", "Agent Name", "Kind", "Type", "Reference", "Source", "Tools", "Model", "Tags",
     ],
     MasterType.SKILLS: [
         "Skill ID", "Skill", "I · Instruction", "S · Source data", "A · Automation",
-        "T · Tech stack", "V · Variables", "O · Outcome", "N · Next", "References",
+        "T · Tech stack", "V · Variables", "O · Outcome", "N · Next", "References", "Tags",
     ],
     MasterType.TOOLING: [
         "Tooling ID", "Tool Name", "Category", "Links / Path", "Owner / access", "Status",
         "Source version / checked_at", "Refresh Frequency", "Record type", "Source tab",
-        "BuLLM badge",
+        "BuLLM badge", "Tags",
     ],
 }  # fmt: skip
 

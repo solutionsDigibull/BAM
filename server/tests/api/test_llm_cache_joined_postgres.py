@@ -1,6 +1,7 @@
 # ruff: noqa: F811, E501
 """Joined-command acceptance: admin LLM cache invalidation (real PostgreSQL, restricted COMMAND login)."""
 
+import threading
 import time
 
 from joined_pg_harness import (
@@ -56,3 +57,31 @@ def test_llm03_revoked_session_changes_nothing(world: World) -> None:
         res = _gated(world, "POST", PATH, token, json={"prompt_id": "p-none", "prompt_version": "1"}, headers={"Idempotency-Key": k})
         assert res.status_code == 401, res.text
     assert_no_command_evidence(world, "llm_cache_invalidate", k)
+
+
+def test_llm04_concurrent_identical_key_invalidates_exactly_once(world: World) -> None:
+    time.sleep(1.2)
+    token = _admin(world, "llm04")
+    k = key("op-llm04")
+    barrier, out, errors = threading.Barrier(4), [], []
+
+    def go() -> None:
+        try:
+            barrier.wait(timeout=10)
+            out.append(_gated(world, "POST", PATH, token, json={"prompt_id": "p-none", "prompt_version": "1"}, headers={"Idempotency-Key": k}))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    with joined(world):
+        threads = [threading.Thread(target=go) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=60)
+        assert not errors, errors
+        codes = sorted(r.status_code for r in out)
+        assert set(codes) <= {200, 409, 503} and 200 in codes, codes
+        assert_command_evidence(world, "llm_cache_invalidate", k)
+        assert scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='LLM_DERIVATIVE_INVALIDATED' AND correlation_id=%s", (k,)) == 1
+        retried = _gated(world, "POST", PATH, token, json={"prompt_id": "p-none", "prompt_version": "1"}, headers={"Idempotency-Key": k})
+        assert retried.status_code == 409, retried.text
