@@ -14,6 +14,16 @@ x-routing-env: &routing-env
   RECOVERY_LEASE_PATH: /run/routing/recovery-lease.json
 
 services:
+  # A fresh named volume is root-owned; the readers and routing-init run as uid 10001 (the image user). One-shot, root only
+  # for this chown, no network, no secrets.
+  routing-volume-init:
+    image: sbam-api:local
+    user: "0:0"
+    entrypoint: ["sh", "-ec", "chown 10001:10001 /run/routing && chmod 0750 /run/routing"]
+    volumes: [routing:/run/routing]
+    network_mode: none
+    restart: "no"
+
   routing-init:
     image: sbam-api:local
     entrypoint: ["python", "/scripts/routing/routing_init.py"]
@@ -31,6 +41,7 @@ services:
       - ../scripts:/scripts:ro
     networks: [sbam_internal]
     depends_on:
+      routing-volume-init: { condition: service_completed_successfully }
       api-migrate: { condition: service_completed_successfully }
       keycloak: { condition: service_healthy }
     restart: "no"
