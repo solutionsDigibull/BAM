@@ -47,10 +47,19 @@ import {
   uploadDocument,
   uploadMessage,
   type ScanProgress,
+  type ScanError,
 } from "./masters-api";
 
 type Picked = { key: string; file: File; path: string; allowed: boolean };
-type Fetched = { key: string; path: string; ok: boolean; note: string };
+type Fetched = {
+  key: string;
+  path: string;
+  ok: boolean;
+  note: string;
+  retryable?: boolean;
+  operation?: string;
+  failure?: ApiError;
+};
 type Table = {
   id: string;
   file: File;
@@ -65,6 +74,7 @@ export type Outcome = {
   validated?: MasterBulkReport;
   imported?: MasterBulkReport;
   error?: string;
+  failure?: ApiError;
 };
 
 const STEPS = ["Source", "Permission", "Fetch", "Mapping"];
@@ -87,6 +97,8 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [phase, setPhase] = useState<"map" | "validated" | "imported">("map");
   const stop = useRef<AbortController | null>(null);
+  const inFlight = useRef(false);
+  const uploads = useRef(new Map<string, { key: string; scanId?: string }>());
   const [scan, setScan] = useState<ScanProgress | null>(null); // the upload being scanned, if any
   useEffect(() => () => stop.current?.abort(), []); // leaving the flow ends the poll
   const allowed = picked.filter((p) => p.allowed);
@@ -107,16 +119,25 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
   };
 
   /** One file at a time: tables to the parse preview, documents to the master-documents upload. */
-  const fetchAll = async () => {
+  const fetchAll = async (retry = false) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setStep(2);
     setBusy(true);
-    setFetched([]);
+    const retained = retry ? fetched.filter((f) => f.ok || !f.retryable) : [];
+    setFetched(retained);
     const controller = new AbortController();
     stop.current = controller;
-    const found: typeof sheets = [];
-    for (const p of allowed) {
+    const found: typeof sheets = retry ? [...sheets] : [];
+    const pending = retry
+      ? allowed.filter((p) => fetched.some((f) => f.key === p.key && f.retryable))
+      : allowed;
+    for (const p of pending) {
       if (controller.signal.aborted) {
-        setFetched((f) => [...f, { key: p.key, path: p.path, ok: false, note: "Stopped" }]);
+        setFetched((f) => [
+          ...f,
+          { key: p.key, path: p.path, ok: false, note: "Stopped", retryable: true },
+        ]);
         continue;
       }
       try {
@@ -134,7 +155,19 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
           );
           setFetched((f) => [...f, { key: p.key, path: p.path, ok: true, note }]);
         } else {
-          const doc = await uploadDocument(p.file, controller.signal, { onProgress: setScan });
+          const receipt = uploads.current.get(p.key) ?? {
+            key: crypto.randomUUID(),
+            scanId: undefined,
+          };
+          uploads.current.set(p.key, receipt);
+          const doc = await uploadDocument(p.file, controller.signal, {
+            onProgress: setScan,
+            idempotencyKey: receipt.key,
+            resumeScanId: receipt.scanId,
+            onAccepted: (id) => {
+              receipt.scanId = id;
+            },
+          });
           const note = `Uploaded · routed to ${doc.master_type ?? "a master"} after the scan`;
           setFetched((f) => [...f, { key: p.key, path: p.path, ok: true, note }]);
         }
@@ -144,11 +177,30 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
           : isTable(p.path)
             ? message(e)
             : uploadMessage(e as ApiError);
-        setFetched((f) => [...f, { key: p.key, path: p.path, ok: false, note }]);
+        const error = e as ScanError;
+        const retryable =
+          !error.scanTerminal &&
+          (aborted(e) ||
+            !error.statusCode ||
+            error.statusCode >= 500 ||
+            [408, 429].includes(error.statusCode));
+        setFetched((f) => [
+          ...f,
+          {
+            key: p.key,
+            path: p.path,
+            ok: false,
+            note,
+            retryable,
+            failure: error,
+            operation: uploads.current.get(p.key)?.scanId,
+          },
+        ]);
       }
       setScan(null);
     }
     setSheets(found);
+    inFlight.current = false;
     setBusy(false);
   };
 
@@ -166,17 +218,25 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
     setStep(3);
   };
 
-  const update = (id: string, change: Partial<Table>) =>
+  const update = (id: string, change: Partial<Table>) => {
+    if (inFlight.current) return;
     setTables((all) => all.map((t) => (t.id === id ? { ...t, ...change } : t)));
+    setOutcomes({});
+  };
   const ticked = tables.filter((t) => t.ticked && !t.blocked);
 
   /** Validate-only, then (on confirm) upsert. Each re-reads its file in full: never part of a table. */
+  const valid =
+    ticked.length > 0 &&
+    ticked.every((t) => outcomes[t.id]?.validated && !outcomes[t.id]?.validated?.errors.length);
   const run = async (mode: "validate-only" | "upsert") => {
+    if (inFlight.current || !ticked.length || (mode === "upsert" && !valid)) return;
+    inFlight.current = true;
     setBusy(true);
     const full = new Map<File, Promise<MasterFileParseResult>>();
     const next: Record<string, Outcome> = { ...outcomes };
     for (const t of ticked) {
-      if (mode === "upsert" && next[t.id]?.error) continue;
+      if (mode === "upsert" && next[t.id]?.imported?.applied) continue;
       try {
         if (!full.has(t.file)) full.set(t.file, parseFile(t.file, "all"));
         const sheet = (await full.get(t.file)!).sheets.find((s) => s.name === t.sheet.name);
@@ -185,19 +245,26 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
         const rows = mapRows(sheet.rows, t.mapping) as MasterBulkRequest["rows"]; // blocked() refused 0 rows
         const report = await bulkRows(t.type, { mode, rows }, projectId);
         next[t.id] = {
-          ...next[t.id],
+          ...(mode === "upsert" ? { validated: next[t.id]?.validated } : {}),
           rows: rows.length,
           [mode === "upsert" ? "imported" : "validated"]: report,
         };
       } catch (e) {
-        next[t.id] = { rows: 0, error: message(e) };
+        next[t.id] = {
+          ...next[t.id],
+          rows: next[t.id]?.rows ?? 0,
+          error: message(e),
+          failure: e as ApiError,
+        };
       }
       setOutcomes({ ...next });
     }
     if (mode === "upsert")
       for (const type of new Set(ticked.map((t) => t.type)))
         void invalidate({ resource: entriesResource(type), invalidates: ["list"] });
-    setPhase(mode === "upsert" ? "imported" : "validated");
+    const complete = ticked.every((t) => !next[t.id]?.error && next[t.id]?.imported?.applied);
+    setPhase(mode === "upsert" && complete ? "imported" : "validated");
+    inFlight.current = false;
     setBusy(false);
   };
 
@@ -222,12 +289,19 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
         <Button danger onClick={() => stop.current?.abort()}>
           Stop
         </Button>
-      ) : sheets.length ? (
-        <Button type="primary" disabled={!types.length} onClick={review}>
-          Review the mapping
-        </Button>
       ) : (
-        <Button onClick={onClose}>Close</Button>
+        <>
+          {fetched.some((f) => f.retryable) && (
+            <Button onClick={() => void fetchAll(true)}>Retry incomplete files</Button>
+          )}
+          {sheets.length > 0 ? (
+            <Button type="primary" disabled={!types.length} onClick={review}>
+              Review the mapping
+            </Button>
+          ) : (
+            <Button onClick={onClose}>Close</Button>
+          )}
+        </>
       );
     if (phase === "imported") return <Button onClick={onClose}>Close</Button>;
     if (phase === "validated")
@@ -236,16 +310,34 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
           <Button disabled={busy} onClick={() => setPhase("map")}>
             Back to the mapping
           </Button>
-          <Button type="primary" loading={busy} onClick={() => void run("upsert")}>
-            Confirm import
-          </Button>
+          {valid ? (
+            <Button
+              type="primary"
+              disabled={busy}
+              loading={busy}
+              onClick={() => void run("upsert")}
+            >
+              {ticked.some((t) => outcomes[t.id]?.error)
+                ? "Retry incomplete imports"
+                : "Confirm import"}
+            </Button>
+          ) : (
+            <Button
+              type="primary"
+              disabled={busy}
+              loading={busy}
+              onClick={() => void run("validate-only")}
+            >
+              Check tables again
+            </Button>
+          )}
         </>
       );
     return (
       <Button
         type="primary"
         loading={busy}
-        disabled={!ticked.length}
+        disabled={busy || !ticked.length}
         onClick={() => void run("validate-only")}
       >
         Check {ticked.length} table{ticked.length === 1 ? "" : "s"}
@@ -257,11 +349,19 @@ export function AddFilesFlow({ projectId, onClose }: { projectId?: string; onClo
     <Modal
       open
       title="Add files"
+      className="af-modal"
       width={800}
-      onCancel={onClose}
+      onCancel={() => {
+        if (!inFlight.current) onClose();
+      }}
+      closable={!busy}
+      keyboard={!busy}
       maskClosable={false}
       footer={footer()}
     >
+      <p className="af-progress" role="status">
+        Step {step + 1} of {STEPS.length}: {STEPS[step]}
+      </p>
       <Steps
         size="small"
         current={step}
@@ -411,7 +511,19 @@ function Fetch({
           <li key={f.key}>
             <StatusPill tone={f.ok ? "ok" : "err"}>{f.ok ? "Read" : "Not read"}</StatusPill>
             <span className="af-path">{f.path}</span>
-            <span className="af-meta">{f.note}</span>
+            <span className="af-meta">
+              {f.note}
+              {f.operation && (
+                <>
+                  {" "}
+                  · Operation: <code>{f.operation}</code>. Retry reads its status; the accepted job
+                  continues on the server.
+                </>
+              )}
+            </span>
+            {f.failure && [401, 403].includes(f.failure.statusCode) && (
+              <ApiErrorState error={f.failure} />
+            )}
           </li>
         ))}
       </ul>
@@ -435,7 +547,7 @@ function MappingStep({
   const targets = targetsOf(types);
   const scored = tables.map((t) => ({ ...t, score: matchScore(t.sheet.headers, t.mapping) }));
   return (
-    <div className="af-step">
+    <div className="af-step" role="region" aria-label="Review table mappings" tabIndex={0}>
       <p role="status" className="af-summary">
         {summary(scored)}
       </p>
@@ -453,7 +565,7 @@ function MappingStep({
                 <strong>{t.sheet.name}</strong>
               </Checkbox>
               <span className="af-meta">
-                {t.file.name} · {t.sheet.row_count} rows
+                {t.file.name} · {t.sheet.row_count} row{t.sheet.row_count === 1 ? "" : "s"}
               </span>
               <Select
                 size="small"
@@ -527,6 +639,8 @@ export function ColumnMapping({
 
 /** The server's bulk report: a changed value on an existing id is reported, never overwritten (#782). */
 export function OutcomeLine({ outcome }: { outcome: Outcome }) {
+  if (outcome.failure && [401, 403].includes(outcome.failure.statusCode))
+    return <ApiErrorState error={outcome.failure} />;
   if (outcome.error) return <Alert type="error" showIcon message={outcome.error} />;
   const report = outcome.imported ?? outcome.validated;
   if (!report) return null;

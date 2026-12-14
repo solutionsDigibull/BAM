@@ -4,6 +4,30 @@ import { describe, expect, test, vi } from "vitest";
 import { ApiErrorState, CONFLICT_MESSAGE, LOCKED_MESSAGE, STALE_MESSAGE } from ".";
 
 describe("ApiErrorState (E1.14)", () => {
+  test("ordinary expiry offers session cleanup", () => {
+    render(<ApiErrorState error={{ statusCode: 401 }} />);
+    expect(screen.getByRole("link", { name: "Sign in again" }).getAttribute("href")).toBe(
+      "/api/session/end",
+    );
+  });
+
+  test("fresh assurance offers explicit verification with the current resource as a hint", () => {
+    window.history.replaceState(null, "", "/admin/masters/tenant/rules");
+    render(
+      <ApiErrorState
+        error={{
+          statusCode: 401,
+          authChallenge: 'Bearer error="insufficient_user_authentication", acr_values="2"',
+        }}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Verify sign-in" });
+    const url = new URL(link.getAttribute("href")!, "http://localhost");
+    expect(url.pathname).toBe("/api/session/verify");
+    expect(url.searchParams.get("acr")).toBe("2");
+    expect(url.searchParams.get("next")).toBe("/admin/masters/tenant/rules");
+    window.history.replaceState(null, "", "/");
+  });
   test("e1_14_t04 412 shows the stale-data dialog with a reload option", () => {
     const onReload = vi.fn();
     render(<ApiErrorState error={{ statusCode: 412 }} onReload={onReload} />);

@@ -14,11 +14,14 @@ export async function fetchAppLease(
   apiUrl: string,
   accessToken: string,
   doFetch: typeof fetch = fetch,
+  context?: string,
 ): Promise<string | undefined> {
   try {
+    // The lease belongs to the TENANT session, so the API needs the signed workspace context (as `admit` sends it);
+    // without a selected workspace there is no lease yet and it is retried on the next token pass.
     const res = await doFetch(`${apiUrl}/api/v1/auth/app-lease`, {
       method: "POST",
-      headers: { authorization: `Bearer ${accessToken}` },
+      headers: { authorization: `Bearer ${accessToken}`, ...(context ? { "x-bam-workspace": context } : {}) },
       cache: "no-store",
       redirect: "manual",
     });

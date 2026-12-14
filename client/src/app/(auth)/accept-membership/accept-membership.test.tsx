@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AcceptMembership } from "./accept-membership";
@@ -20,6 +20,19 @@ afterEach(() => {
 });
 
 describe("accept membership", () => {
+  it("retries a transient failure with the in-memory token after removing it from the URL", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(reply({ name: "Gamma", roles: ["sbam-fde"] }));
+    render(<AcceptMembership />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("You joined Gamma")).toBeTruthy();
+    expect(window.location.search).toBe("");
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { token: TOKEN },
+      { token: TOKEN },
+    ]);
+  });
   it("mem20 posts only the token, then removes it from the address bar", async () => {
     fetchMock.mockResolvedValue(reply({ tenant_id: "t", name: "Gamma", roles: ["sbam-fde"] }));
     render(<AcceptMembership />);

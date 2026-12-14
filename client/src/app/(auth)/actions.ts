@@ -5,11 +5,12 @@ import { notFound, redirect } from "next/navigation";
 
 import { providerId, signIn, type Portal } from "@/auth";
 import { terminateSession } from "@/lib/end-session";
-import { landing, safeCallback } from "@/lib/landing";
+import { landing, safeCallback, safePortalReturn } from "@/lib/landing";
 import { loginUrl } from "@/lib/login-routing";
 import { MAX_LOGIN_HINT, loginHint } from "@/lib/login-hint";
 import { isAdmin, parseRoles } from "@/lib/roles";
 import { DEV_ROLES_COOKIE, devAuthEnabled, keycloakEnabled } from "@/lib/session";
+import { cookieName, isTenantId } from "@/lib/tenant-workspace";
 
 export async function devSignIn(formData: FormData) {
   if (!devAuthEnabled()) notFound();
@@ -51,6 +52,9 @@ export async function keycloakSignIn(formData: FormData) {
   // only a username, as whoever was signed in before. The hint pre-fills the typed username. The portal switch
   // below stays silent: it re-authorises a user who is already signed in.
   // Keycloak down: Auth.js redirects to pages.error (the login card) with error=Configuration.
+  const jar = await cookies();
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
   await signIn(
     providerId(portal),
     { redirectTo: callback ?? (portal === "admin" ? "/" : landing("fde", [])) },
@@ -70,8 +74,58 @@ const switchTarget = (portal: Portal): string =>
  */
 export async function switchPortal(formData: FormData) {
   const portal: Portal = formData.get("portal") === "admin" ? "admin" : "fde";
-  if (!keycloakEnabled()) redirect(switchTarget(portal));
-  await signIn(providerId(portal), { redirectTo: switchTarget(portal) });
+  const raw = String(formData.get("next") ?? "");
+  const target = safePortalReturn(raw, portal) ?? switchTarget(portal);
+  if (!keycloakEnabled()) redirect(target);
+  const jar = await cookies();
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
+  await signIn(providerId(portal), { redirectTo: target });
+}
+
+/** Privileged account approvals require a fresh acr-2 event in the ADMIN client. */
+export async function verifyAdminApproval() {
+  await verifyAdmin("/admin/users");
+}
+
+/** Masters commands also require a fresh event through the same Admin client. */
+export async function verifyAdminMasters(formData: FormData) {
+  const callback = safeCallback(String(formData.get("returnTo") ?? ""), "admin");
+  await verifyAdmin(callback?.startsWith("/admin/masters/") ? callback : "/admin/masters");
+}
+
+async function verifyAdmin(returnTo: string) {
+  if (!keycloakEnabled()) notFound();
+  const jar = await cookies();
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
+  await signIn(
+    providerId("admin"),
+    { redirectTo: returnTo },
+    { acr_values: "2", max_age: "0", prompt: "login" },
+  );
+}
+
+/** A workspace crossing clients must reauthorize before using that portal's APIs. */
+export async function enterWorkspacePortal(formData: FormData) {
+  const portal: Portal = formData.get("portal") === "admin" ? "admin" : "fde";
+  const tenant = formData.get("tenant_id");
+  if (!isTenantId(tenant)) notFound();
+  const params = new URLSearchParams({ tenant: String(tenant) });
+  const next = safeCallback(String(formData.get("next") ?? ""), portal);
+  if (next) params.set("next", next);
+  const target = `/workspace?${params}`;
+  const jar = await cookies();
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
+  if (!keycloakEnabled()) redirect(target);
+  const verify = formData.get("verify") === "1";
+  const acr = formData.get("acr") === "2" ? "2" : formData.get("acr") === "1" ? "1" : undefined;
+  await signIn(
+    providerId(portal),
+    { redirectTo: target },
+    verify ? { prompt: "login", max_age: "0", ...(acr ? { acr_values: acr } : {}) } : undefined,
+  );
 }
 
 /** End this session and, with `everywhere`, every other session of the account (M6). */

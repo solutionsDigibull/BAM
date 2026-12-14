@@ -10,6 +10,9 @@ import {
 
 import { EMPTY_PROJECTS } from "./project-state";
 import { ProjectsLanding } from "./projects-landing";
+vi.mock("@/components/ui-kit/notification-center", () => ({
+  NotificationCenter: () => <button>Notifications</button>,
+}));
 
 const LIST = "GET /projects";
 const show = (signOut = vi.fn(async () => {})) =>

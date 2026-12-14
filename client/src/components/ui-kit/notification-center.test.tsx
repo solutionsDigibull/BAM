@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { fakeApi, problem, renderWithRefine } from "@/app/(admin)/admin/projects/test-harness";
 import type { Notification } from "@/contracts";
 
-import { EMPTY_INBOX, POLL_MS } from "./notifications-api";
+import { EMPTY_INBOX, POLL_MS, safeLink } from "./notifications-api";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -38,6 +38,73 @@ const page = (items: Notification[], next_cursor: string | null = null) => ({
 const { NotificationCenter } = await import("./notification-center");
 
 describe("Notification bell + inbox (E10.5)", () => {
+  test.each([
+    "/projects/../admin/users",
+    "/projects/%2e%2e/admin/users",
+    "/projects/..\\admin/users",
+    "/projects/x\n/../../admin/users",
+    "https://evil.example",
+    "//evil.example/projects/x",
+  ])("rejects a link that escapes the project portal: %s", (link) => {
+    expect(safeLink(link)).toBeNull();
+  });
+
+  test("preserves a safe workbench screen fragment", () => {
+    expect(safeLink("/projects/id/workbench#/validation/versions")).toBe(
+      "/projects/id/workbench#/validation/versions",
+    );
+  });
+
+  test("older pages are accessible, deduplicated, and can return to live updates", async () => {
+    let older = false;
+    fakeApi({
+      [LIST]: () =>
+        page(
+          older ? [note(), note({ id: "older", title: "Older export" })] : [note()],
+          older ? null : "cursor-1",
+        ),
+    });
+    renderWithRefine(<NotificationCenter />);
+    fireEvent.click(await screen.findByRole("button", { name: /notifications/i }));
+    older = true;
+    fireEvent.click(await screen.findByRole("button", { name: "Load older notifications" }));
+    expect(await screen.findByRole("button", { name: "Older export" })).toBeDefined();
+    expect(screen.getAllByRole("button", { name: "MS01.1 needs review" })).toHaveLength(1);
+    expect(screen.getByText(/Live updates are paused/)).toBeDefined();
+    older = false;
+    fireEvent.click(screen.getByRole("button", { name: "Show latest notifications" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Older export" })).toBeNull());
+  });
+
+  test("an initial failure has a retry and never claims an empty inbox", async () => {
+    fakeApi({ [LIST]: [problem(500, "UNAVAILABLE"), page([note()])] });
+    renderWithRefine(<NotificationCenter />);
+    fireEvent.click(await screen.findByRole("button", { name: /notifications/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry notifications" }));
+    expect(screen.queryByText(EMPTY_INBOX)).toBeNull();
+    expect(await screen.findByRole("button", { name: "MS01.1 needs review" })).toBeDefined();
+  });
+
+  test("expired sessions offer cookie-clean sign-in recovery", async () => {
+    fakeApi({ [LIST]: problem(401, "UNAUTHENTICATED") });
+    renderWithRefine(<NotificationCenter />);
+    fireEvent.click(await screen.findByRole("button", { name: /notifications/i }));
+    expect((await screen.findByRole("link", { name: "Sign in again" })).getAttribute("href")).toBe(
+      "/api/session/end",
+    );
+    expect(screen.queryByText(EMPTY_INBOX)).toBeNull();
+  });
+
+  test("Admin notifications submit portal reauthorization instead of client-side project navigation", async () => {
+    fakeApi({ [LIST]: page([note()]) });
+    renderWithRefine(<NotificationCenter portal="admin" switchAction={vi.fn(async () => {})} />);
+    fireEvent.click(await screen.findByRole("button", { name: /notifications/i }));
+    const control = await screen.findByRole("button", { name: "MS01.1 needs review" });
+    const form = control.closest("form")!;
+    expect((form.querySelector('input[name="portal"]') as HTMLInputElement).value).toBe("fde");
+    expect((form.querySelector('input[name="next"]') as HTMLInputElement).value).toBe(note().link);
+    expect(push).not.toHaveBeenCalled();
+  });
   test("e10_5_t01 deep link opens the linked page", async () => {
     const n = note();
     fakeApi({ [LIST]: page([n]) });

@@ -16,7 +16,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ApiErrorState, LoadingState, StatusBadge } from "@/components/ui-kit";
 import type { SowCitationDetail, SowDiff, SowSectionDiff, SowVersionSummary } from "@/contracts";
@@ -26,6 +26,7 @@ import type { CiteClick } from "./sow-editor";
 
 import {
   MAX_HINT,
+  regenerateErrorMessage,
   SOURCE_DELETED,
   citationPath,
   citationSourceUrl,
@@ -265,40 +266,86 @@ export function SectionChanges({ sections }: { sections: SowSectionDiff[] }) {
 
 // --- regenerate ------------------------------------------------------------------------------------
 
+export function SowActionError({ error, message }: { error?: ApiError | null; message: string }) {
+  const summary = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) summary.current?.focus();
+  }, [error]);
+  if (!error) return null;
+  return (
+    <div ref={summary} tabIndex={-1} className="sow-action-error">
+      {error.statusCode === 401 ? (
+        <ApiErrorState error={error} />
+      ) : (
+        <Alert type="error" showIcon message={message} style={{ marginBlock: 12 }} />
+      )}
+    </div>
+  );
+}
+
 export function RegenerateModal({
   open,
   busy,
+  error,
   onCancel,
   onRegenerate,
 }: {
   open: boolean;
   busy: boolean;
+  error?: ApiError | null;
   onCancel: () => void;
   onRegenerate: (hint: string) => void;
 }) {
+  const formId = useId();
   const [hint, setHint] = useState("");
   return (
     <Modal
+      className="sow-action-dialog"
       title="Regenerate the SOW"
       open={open}
       okText="Regenerate"
       confirmLoading={busy}
-      onCancel={onCancel}
-      onOk={() => onRegenerate(hint)}
+      okButtonProps={{
+        disabled: busy,
+        "aria-label": "Regenerate",
+        htmlType: "submit",
+        form: formId,
+      }}
+      cancelButtonProps={{ disabled: busy }}
+      closable={!busy}
+      keyboard={!busy}
+      maskClosable={!busy}
+      onCancel={() => {
+        if (!busy) onCancel();
+      }}
       destroyOnHidden
     >
-      <Typography.Paragraph type="secondary">
-        SBAM writes a new version from the latest knowledge. Tell it what to change (optional).
-      </Typography.Paragraph>
-      <Input.TextArea
-        aria-label="Hint"
-        rows={4}
-        maxLength={MAX_HINT}
-        showCount
-        value={hint}
-        onChange={(e) => setHint(e.target.value)}
-        placeholder="e.g. Add a quality-inspection module"
-      />
+      <form
+        id={formId}
+        aria-label="Regenerate the SOW"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy) onRegenerate(hint);
+        }}
+      >
+        <Typography.Paragraph type="secondary">
+          SBAM writes a new version from the latest knowledge. Tell it what to change (optional).
+        </Typography.Paragraph>
+        <label htmlFor={`${formId}-hint`}>Hint (optional)</label>
+        <Input.TextArea
+          id={`${formId}-hint`}
+          name="hint"
+          aria-label="Hint"
+          disabled={busy}
+          rows={4}
+          maxLength={MAX_HINT}
+          showCount
+          value={hint}
+          onChange={(e) => setHint(e.target.value)}
+          placeholder="e.g. Add a quality-inspection module"
+        />
+        <SowActionError error={error} message={regenerateErrorMessage(error)} />
+      </form>
     </Modal>
   );
 }

@@ -2,7 +2,7 @@
 // src/proxy.ts); this only tells Refine what to do when an API call comes back 401.
 import type { AuthProvider } from "@refinedev/core";
 
-import { loginPath } from "@/lib/session-ended";
+import { endSession, loginPath } from "@/lib/session-ended";
 
 export const authProvider: AuthProvider = {
   login: async () => ({ success: false, redirectTo: loginPath() }),
@@ -10,6 +10,14 @@ export const authProvider: AuthProvider = {
   logout: async () => ({ success: false, redirectTo: loginPath() }),
   // ponytail: server guards are authoritative; the client never decides who is signed in.
   check: async () => ({ authenticated: true }),
-  onError: async (error: { statusCode?: number }) =>
-    error?.statusCode === 401 ? { redirectTo: loginPath(), error: error as never } : {},
+  onError: async (error: { statusCode?: number; authChallenge?: string }) => {
+    if (
+      error?.statusCode !== 401 ||
+      error.authChallenge?.includes("insufficient_user_authentication")
+    )
+      return {};
+    // An API route must be a full navigation, not a Next router fetch that could follow the IdP through CORS.
+    endSession();
+    return { error: error as never };
+  },
 };

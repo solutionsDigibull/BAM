@@ -9,6 +9,7 @@ import wordmarkDark from "@/app/(auth)/_login/assets/bullm-wordmark-dark.png";
 import wordmarkLight from "@/app/(auth)/_login/assets/bullm-wordmark-light.png";
 import type { Project } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
+import { NotificationCenter } from "@/components/ui-kit/notification-center";
 
 import "./projects-landing.css";
 import { EMPTY_PROJECTS, NO_TENANT, actionLabel, stateOf, workbenchHref } from "./project-state";
@@ -43,17 +44,20 @@ export function ProjectsLanding({
             width={170}
           />
         </picture>
-        <form action={signOut} className="pl-user">
-          <span className="pl-email">{user}</span>
-          <button type="submit" className="pl-link">
-            Sign out
-          </button>
-          {signOutEverywhere && (
-            <button type="submit" formAction={signOutEverywhere} className="pl-link">
-              Sign out everywhere
+        <div className="pl-account">
+          <NotificationCenter />
+          <form action={signOut} className="pl-user">
+            <span className="pl-email">{user}</span>
+            <button type="submit" className="pl-link">
+              Sign out
             </button>
-          )}
-        </form>
+            {signOutEverywhere && (
+              <button type="submit" formAction={signOutEverywhere} className="pl-link">
+                Sign out everywhere
+              </button>
+            )}
+          </form>
+        </div>
       </header>
 
       <section className="pl-body" aria-labelledby="pl-title">

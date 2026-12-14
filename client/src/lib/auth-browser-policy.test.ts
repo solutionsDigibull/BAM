@@ -21,6 +21,9 @@ describe("browser authentication privacy", () => {
     "/api/auth/session",
     "/api/auth/callback/keycloak-fde",
     "/api/proxy/api/v1/me",
+    "/accept-invitation",
+    "/accept-membership",
+    "/workspace",
   ])("protects auth metadata from caches at %s", (path) => {
     expect(isPrivateResponse(path)).toBe(true);
   });

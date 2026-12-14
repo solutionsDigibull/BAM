@@ -10,9 +10,9 @@
   --border-strong: #2E4A73;
   --text: #E6EDF7;
   --muted: #93A6C2;
-  --faint: #6A7F9E;
+  --faint: #93A6C2;
   --accent: #5B83F2;
-  --accent-ink: #FFFFFF;
+  --accent-ink: #0B1526;
   --accent-txt: var(--accent);
   --accent-soft: rgba(91, 131, 242, .16);
   --hover: rgba(91, 131, 242, .07);
@@ -37,13 +37,13 @@
   --border-strong: #C5D0E1;
   --text: #0F1B2D;
   --muted: #55667F;
-  --faint: #7B8BA3;
+  --faint: #55667F;
   --accent: #F2F9FD;
   --accent-ink: #006C99;
   --accent-txt: #006C99;
   --accent-soft: rgba(242, 249, 253, .12);
   --hover: rgba(242, 249, 253, .05);
-  --ok: #18804F;      --ok-soft: rgba(24, 128, 79, .1);
+  --ok: #12683F;      --ok-soft: rgba(24, 128, 79, .1);
   --warn: #9A6200;    --warn-soft: rgba(196, 128, 0, .12);
   --err: #C23A37;     --err-soft: rgba(194, 58, 55, .1);
   --info: #F2F9FD;    --info-soft: rgba(242, 249, 253, .1);
@@ -61,7 +61,8 @@
   -webkit-font-smoothing: antialiased;
 }
 .bam-wb h1, .bam-wb h2, .bam-wb h3 { margin: 0; font-weight: 600; letter-spacing: -.01em; }
-.bam-wb button, .bam-wb input, .bam-wb select, .bam-wb textarea { font: inherit; color: inherit; }
+/* Native controls inherit the shell; component-library controls keep their own state/contrast tokens. */
+:where(.bam-wb) :where(button, input, select, textarea) { font: inherit; color: inherit; }
 .bam-wb :focus-visible { outline: none; box-shadow: var(--focus); border-radius: 6px; }
 .bam-wb .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .bam-wb .skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent); color: var(--accent-ink); padding: 6px 12px; border-radius: 6px; }
@@ -315,7 +316,7 @@
 .bam-wb .pane-foot .bam-btn, .bam-wb .ws-foot .bam-btn { min-height: 40px; }
 .bam-wb .btn-primary { background: var(--accent); color: var(--accent-ink); }
 .bam-wb .btn-primary:hover { filter: brightness(1.08); }
-.bam-wb .btn-secondary { background: var(--surface-3); border-color: var(--border-strong); }
+.bam-wb .btn-secondary { color: var(--text); background: var(--surface-3); border-color: var(--border-strong); }
 .bam-wb .btn-secondary:hover { border-color: var(--accent); }
 .bam-wb .btn-ghost { background: transparent; color: var(--muted); }
 .bam-wb .btn-ghost:hover { color: var(--text); background: var(--hover); }
@@ -1661,3 +1662,8 @@
 
 .bam-wb .code-file-type { flex: none; min-width: 16px; padding: 1px 2px; border-radius: 3px; background: var(--accent-soft); color: var(--bl-blue); font-size: 8px; font-weight: 700; text-align: center; }
 .bam-wb .code-tree-row.selected { border-left-color: var(--bl-blue); }
+
+/* Box shadows disappear in forced colors; preserve a visible keyboard focus indicator. */
+@media (forced-colors: active) {
+  .bam-wb :focus-visible { outline: 2px solid Highlight; outline-offset: 3px; }
+}

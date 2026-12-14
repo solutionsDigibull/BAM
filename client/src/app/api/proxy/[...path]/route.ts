@@ -8,17 +8,11 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/auth";
 import { admit } from "@/lib/admit";
 
-import {
-  APP_LEASE_HEADER,
-  APP_LEASE_SIG_HEADER,
-  APP_LEASE_TS_HEADER,
-  isAppLease,
-  signAppLease,
-} from "@/lib/app-lease";
+import { apiSessionHeaders } from "@/lib/api-session-headers";
 import { privateResponse } from "@/lib/auth-browser-policy";
 import { upstreamPath } from "@/lib/proxy-path";
 import { sameOrigin } from "@/lib/same-origin";
-import { CONTEXT_HEADER, EXPECTED_HEADER, cookieName } from "@/lib/tenant-workspace";
+import { EXPECTED_HEADER, cookieName } from "@/lib/tenant-workspace";
 
 const API_URL = process.env.SBAM_API_URL ?? "http://localhost:8000";
 const FORWARD_REQUEST = [
@@ -32,6 +26,7 @@ const FORWARD_REQUEST = [
   "mcp-protocol-version",
 ];
 const FORWARD_RESPONSE = [
+  "www-authenticate", // RFC 9470: a fresh-authentication challenge must survive the BFF.
   "cache-control", // no-store on downloads of tenant data (masters export)
   "content-disposition", // the file name of a download
   "content-type",
@@ -92,21 +87,10 @@ async function forward(
   }
 
   // Allowlist: the browser's Authorization and Cookie never reach sbam-api.
-  const headers = new Headers({ authorization: `Bearer ${accessToken}` });
+  const headers = await apiSessionHeaders(req, path);
   for (const name of FORWARD_REQUEST) {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
-  }
-  // AUTH-SEL-2 #1: the server-owned app lease comes ONLY from the encrypted session (never a browser header).
-  const appLease = req.auth?.appLease;
-  if (isAppLease(appLease)) {
-    headers.set(APP_LEASE_HEADER, appLease);
-    const attestKey = process.env.BFF_ATTESTATION_KEY;
-    if (attestKey) {
-      const signed = await signAppLease(attestKey, appLease, req.method, `${path}`);
-      headers.set(APP_LEASE_TS_HEADER, signed.ts);
-      headers.set(APP_LEASE_SIG_HEADER, signed.sig);
-    }
   }
 
   // DIG-5: the site the browser used, so the API can point uploads at this site's /files/ instead of a
@@ -117,11 +101,6 @@ async function forward(
     "x-forwarded-proto",
     req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(/:$/, ""),
   );
-
-  // The server-signed workspace context comes ONLY from the httpOnly cookie, never from a request
-  // header the page could set (the allowlist above drops any browser-supplied x-bam-workspace).
-  const context = req.cookies.get(cookieName(isSecure()))?.value;
-  if (context) headers.set(CONTEXT_HEADER, context);
 
   let upstream: Response;
   try {

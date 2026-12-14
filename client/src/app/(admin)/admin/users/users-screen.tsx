@@ -380,6 +380,7 @@ export function UsersScreen() {
       {inviting && (
         <InviteDialog
           onClose={() => setInviting(false)}
+          onQueued={refresh}
           onInvited={(u) => {
             setInviting(false);
             refresh();

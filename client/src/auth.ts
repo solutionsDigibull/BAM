@@ -61,7 +61,15 @@ const tokenEndpoint = () => internalUrl(`${ISSUER}/protocol/openid-connect/token
 async function withAppLease<T extends object>(token: T): Promise<T> {
   const t = token as { accessToken?: unknown; appLease?: unknown; error?: unknown };
   if (t.appLease || t.error || typeof t.accessToken !== "string") return token;
-  const appLease = await fetchAppLease(API_URL, t.accessToken);
+  let context: string | undefined;
+  try {
+    const { cookies } = await import("next/headers");
+    const jar = await cookies();
+    context = (jar.get(cookieName(true)) ?? jar.get(cookieName(false)))?.value;
+  } catch {
+    context = undefined; // outside a request scope
+  }
+  const appLease = await fetchAppLease(API_URL, t.accessToken, fetch, context);
   return appLease ? { ...token, appLease } : token;
 }
 

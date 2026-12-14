@@ -133,6 +133,33 @@ describe("revert a scope change to the approved SOW", () => {
     expect(screen.getByTestId("sow-revert")).toBeDefined(); // still a scope change
   });
 
+  test("an unavailable revert keeps its confirmation open and reuses the retry intent", async () => {
+    const api = fakeApi(
+      scopeChange({
+        [REVERT]: [problem(503, "TEMPORARY", "Try later"), { body: summary(1, "APPROVED") }],
+      }),
+    );
+    render();
+    fireEvent.click(await screen.findByTestId("sow-revert", {}, { timeout: 5000 }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Revert" }));
+    await screen.findByText("Try later");
+    expect(screen.getByRole("dialog")).toBeDefined();
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).not.toHaveProperty(
+        "disabled",
+        true,
+      ),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Revert" }));
+    await waitFor(() => expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(2));
+    const keys = api.calls
+      .filter((c) => c.method === "POST")
+      .map((c) => new Headers(c.init.headers).get("idempotency-key"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   test("no scope change, no button: the approved version is the current one", async () => {
     fakeApi({
       [`GET /projects`]: { body: { items: [P] } },

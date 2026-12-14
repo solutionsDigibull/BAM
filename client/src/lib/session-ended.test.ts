@@ -46,7 +46,9 @@ describe("polling after the session ended (#796)", () => {
 
   it("the admin portal also ends the session server-side before login", () => {
     at("/admin/projects");
+    window.localStorage.setItem("sbam-admin-search-history-v1", "fixture search");
     endSession();
+    expect(window.localStorage.getItem("sbam-admin-search-history-v1")).toBeNull();
     expect(assign).toHaveBeenCalledWith("/api/session/end");
   });
 

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCustom, type BaseRecord } from '@refinedev/core'
-import type { CertificationNode, CertificationTree, VersionDiff, WorkflowVersionDetail, WorkflowVersionList } from '@/contracts'
+import type { CertificationNode, CertificationTree, Run, VersionDiff, WorkflowVersionDetail, WorkflowVersionList } from '@/contracts'
+import { guardPoll } from '@/lib/session-ended'
 import { api } from '../api/adapter'
 import { exportDownloadUrl } from '../http/sbamApi'
 import { idempotencyKey } from '../http/http'
@@ -8,6 +9,7 @@ import type { StepProps } from '../Workbench'
 import { Banner, Copy, Empty, ErrorState, GateButton, Icon, Pane, Section, Skeleton, StatusPill, Time, shortHash } from '../components/ui'
 import { projectIdOfPath } from '../lib/evidence'
 import './validation.css'
+import './versions.css'
 
 // Certification and versions (#134, E14.6), read only. Everything comes from the server: the tree (`GET W/certification`),
 // the frozen versions (`GET W/versions`), one version with its lineage (`GET W/versions/{v}`), the diff of two versions
@@ -84,7 +86,7 @@ function Lineage({ d, projectId, workflowId }: { d: WorkflowVersionDetail; proje
   const l = d.lineage
   const docs = l.documents ?? []
   return (
-    <ol className="lineage" aria-label="Lineage">
+    <ol className="lineage versions-lineage" aria-label="Lineage">
       <li><strong>Documents</strong> {docs.length ? docs.map(x => x.title).join(', ') : <span className="muted">none recorded</span>}</li>
       <li><strong>Knowledge</strong> {l.knowledge_version ? `version ${l.knowledge_version}` : <span className="muted">unknown</span>}</li>
       <li><strong>SOW</strong> {l.sow_version ? `v${l.sow_version}` : <span className="mono">{l.sow_version_id}</span>}</li>
@@ -96,16 +98,45 @@ function Lineage({ d, projectId, workflowId }: { d: WorkflowVersionDetail; proje
   )
 }
 
-function ExportButton({ workflowId, version }: { workflowId: string; version: string }) {
-  const [state, setState] = useState<{ busy: boolean; error?: string; started?: boolean }>({ busy: false })
+function ExportButton({ workflowId, version, onReady }: { workflowId: string; version: string; onReady: () => void }) {
+  const [state, setState] = useState<{ busy: boolean; error?: string; run?: Run }>({ busy: false })
+  const key = useRef<string | null>(null)
+  const inFlight = useRef(false)
+  const refreshed = useRef<string | null>(null)
+  const status = useCustom<Run>({
+    url: 'run-status', method: 'get', config: { query: { runId: state.run?.id } }, errorNotification: false,
+    queryOptions: {
+      enabled: !!state.run?.id && state.run.state === 'RUNNING',
+      initialData: state.run?.id ? { data: state.run } : undefined,
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchInterval: guardPoll(query => query.state.error ? false : query.state.data?.data.state === 'RUNNING' ? 2000 : false),
+    },
+  })
+  const run = status.result.data?.id ? status.result.data : state.run
+  const running = run?.state === 'RUNNING'
+  const failed = !!run && !running && run.state !== 'COMPLETED'
+  useEffect(() => {
+    if (run?.state !== 'COMPLETED' || refreshed.current === run.id) return
+    refreshed.current = run.id
+    onReady()
+  }, [run?.id, run?.state, onReady])
   const start = async () => {
+    if (inFlight.current || running || run?.state === 'COMPLETED') return
+    inFlight.current = true
+    if (failed) key.current = null // a confirmed failed run is a new retry intent; ambiguous network retries keep their key
+    key.current ??= idempotencyKey()
     setState({ busy: true })
-    try { await api.exportVersion(workflowId, version, idempotencyKey()); setState({ busy: false, started: true }) }
+    try { const accepted = await api.exportVersion(workflowId, version, key.current); setState({ busy: false, run: accepted.run }) }
     catch (e) { setState({ busy: false, error: detail(e) }) }
+    finally { inFlight.current = false }
   }
   return <>
-    <GateButton icon="download" busy={state.busy} onClick={() => void start()}>Export</GateButton>
-    {state.started && <span className="muted xs" role="status">Export started; it appears under Lineage when it is ready.</span>}
+    <GateButton icon="download" busy={state.busy || running} reason={run?.state === 'COMPLETED' ? 'Export completed.' : undefined} onClick={() => void start()}>{failed ? 'Retry export' : 'Export'}</GateButton>
+    {running && <span className="muted xs" role="status">Export started. Preparing your download.</span>}
+    {failed && <span className="stage-error xs" role="alert">{run.last_error || `Export ${run.state.toLowerCase().replaceAll('_', ' ')}. Try again.`}</span>}
+    {status.query.error && <span className="stage-error xs" role="alert">Could not check export status. <button className="btn btn-secondary sm" disabled={status.query.isFetching} onClick={() => void status.query.refetch()}>{status.query.isFetching ? 'Checking status…' : 'Retry status'}</button></span>}
+    {run?.state === 'COMPLETED' && <span role="status">Export completed. <button className="btn btn-secondary sm" onClick={onReady}>Refresh download</button></span>}
     {state.error && <span className="stage-error xs" role="alert">{state.error}</span>}
   </>
 }
@@ -117,11 +148,11 @@ function Detail({ workflowId, version, projectId }: { workflowId: string; versio
   if (isLoading || !data) return <Skeleton rows={4} label="Loading the version" />
   return <>
     <Lineage d={data} projectId={projectId} workflowId={workflowId} />
-    <div className="val-actions"><ExportButton workflowId={workflowId} version={version} /></div>
-    <table className="table" aria-label="Sub-Skills of this version">
+    {!data.lineage.export && <div className="val-actions"><ExportButton key={`${workflowId}:${version}`} workflowId={workflowId} version={version} onReady={() => { void refetch() }} /></div>}
+    {(data.skills ?? []).length ? <div className="versions-table" role="region" aria-label="Sub-Skills of this version" tabIndex={0}><table className="table" aria-label="Sub-Skills of this version">
       <thead><tr><th scope="col">Sub-Skill</th><th scope="col">Bundle</th></tr></thead>
       <tbody>{(data.skills ?? []).map(s => <tr key={s.skill_id}><td>{s.skill_id}</td><td>{s.bundle_sha256 ? <Copy value={s.bundle_sha256} display={shortHash(hash(s.bundle_sha256))} label={`${s.skill_id} bundle`} /> : '—'}</td></tr>)}</tbody>
-    </table>
+    </table></div> : <p className="muted sm">No Sub-Skills recorded for this version.</p>}
   </>
 }
 
@@ -132,11 +163,11 @@ function Diff({ workflowId, a, b }: { workflowId: string; a: string; b: string }
   const changed = data.changed ?? []
   if (changed.length === 0) return <p className="muted sm">No Sub-Skill differs between {data.from_version} and {data.to_version}.</p>
   return (
-    <table className="table" aria-label="Version diff">
+    <div className="versions-table" role="region" aria-label="Version comparison" tabIndex={0}><table className="table" aria-label="Version diff">
       <thead><tr><th scope="col">Sub-Skill</th><th scope="col">Change</th><th scope="col">{data.from_version}</th><th scope="col">{data.to_version}</th></tr></thead>
       <tbody>{changed.map(c => <tr key={c.skill_id}><td>{c.skill_id}</td><td>{c.change}</td>
         <td className="mono xs">{c.from_bundle ? shortHash(hash(c.from_bundle)) : '—'}</td><td className="mono xs">{c.to_bundle ? shortHash(hash(c.to_bundle)) : '—'}</td></tr>)}</tbody>
-    </table>
+    </table></div>
   )
 }
 
@@ -151,7 +182,7 @@ export function Versions({ workflowId }: { workflowId: string }) {
   const current = picked ?? data.items[0]!.version
   const others = data.items.filter(v => v.version !== current)
   return <>
-    <table className="table" aria-label="Frozen versions">
+    <div className="versions-table" role="region" aria-label="Frozen versions" tabIndex={0}><table className="table" aria-label="Frozen versions">
       <thead><tr><th scope="col">Version</th><th scope="col">Frozen</th><th scope="col">Status</th><th scope="col">Reason</th></tr></thead>
       <tbody>{data.items.map(v => (
         <tr key={v.id} aria-selected={v.version === current} onClick={() => setPicked(v.version)} className={v.version === current ? 'row-selected' : undefined}>
@@ -161,7 +192,7 @@ export function Versions({ workflowId }: { workflowId: string }) {
           <td className="muted xs">{v.change_reason || '—'}</td>
         </tr>
       ))}</tbody>
-    </table>
+    </table></div>
     <Section title={`Version ${current}`}><Detail workflowId={workflowId} version={current} projectId={projectId} /></Section>
     {others.length > 0 && <Section title="Compare" aside={<label className="muted sm">with <select aria-label="Compare with" value={other ?? ''} onChange={e => setOther(e.target.value || undefined)}>
       <option value="">choose a version</option>{others.map(v => <option key={v.id} value={v.version}>{v.version}</option>)}</select></label>}>
@@ -175,7 +206,7 @@ export function VersionsCenter({ snap }: StepProps) {
   const workflowId = snap.workflowId
   return (
     <Pane id="center-title" kicker="Certification and versions" title="Versions" className="center">
-      <div className="val">
+      <div className="val versions-center">
         {!workflowId ? <Empty icon="file" title="Nothing certified yet">The tree appears once the build has produced a workflow.</Empty> : <>
           <Section title="Certification"><Tree workflowId={workflowId} /></Section>
           <Section title="Versions"><Versions workflowId={workflowId} /></Section>

@@ -3,7 +3,10 @@ export const isProtectedPage = (path: string): boolean =>
   /^\/(admin(?:\/|$)|projects(?:\/|$)|registry(?:\/|$)|$)/.test(path);
 
 export const isPrivateResponse = (path: string): boolean =>
-  isProtectedPage(path) || /^\/(?:login(?:-|\/|$)|api\/(?:auth|proxy)(?:\/|$))/.test(path);
+  isProtectedPage(path) ||
+  /^\/(?:login(?:-|\/|$)|(?:accept-invitation|accept-membership|workspace)(?:\/|$)|api\/(?:auth|proxy)(?:\/|$))/.test(
+    path,
+  );
 
 /** HTTP caching and browser history are separate; restored documents also need revalidation. */
 export function privateResponse<T extends Response>(response: T): T {

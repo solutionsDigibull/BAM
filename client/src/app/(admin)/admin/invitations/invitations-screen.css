@@ -1,0 +1,106 @@
+.invitation-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  margin-block-end: 16px;
+}
+.invitation-tools label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 200px;
+}
+.invitation-tools input {
+  font-size: max(1rem, 1em);
+}
+.invitation-table {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: 70dvh;
+  container-type: inline-size;
+}
+.invitation-table table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.invitation-table caption {
+  text-align: start;
+  padding-block: 8px;
+  color: var(--muted);
+}
+.invitation-table th,
+.invitation-table td {
+  text-align: start;
+  padding: 12px;
+  border-block-end: 1px solid var(--border);
+  vertical-align: top;
+}
+.invitation-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--surface);
+}
+.invitation-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.invitation-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.invitation-table :is(button, a):focus-visible,
+.invitation-table:focus-visible {
+  outline: 3px solid var(--accent, #4f46e5);
+  outline-offset: 2px;
+}
+@container (width < 600px) {
+  .invitation-table caption {
+    display: block;
+    inline-size: 100%;
+  }
+  .invitation-table table,
+  .invitation-table tbody,
+  .invitation-table tr,
+  .invitation-table th,
+  .invitation-table td {
+    display: block;
+  }
+  .invitation-table thead {
+    display: none;
+  }
+  .invitation-table tbody tr {
+    margin-block-end: 16px;
+    border-block-end: 1px solid var(--border);
+  }
+  .invitation-table tbody th {
+    inset-block-start: 0;
+  }
+  .invitation-table td::before {
+    font-weight: 600;
+    margin-inline-end: 8px;
+  }
+  .invitation-table td:nth-child(2)::before {
+    content: "Roles: ";
+  }
+  .invitation-table td:nth-child(3)::before {
+    content: "Status: ";
+  }
+  .invitation-table td:nth-child(4)::before {
+    content: "Expires: ";
+  }
+  .invitation-table td:nth-child(5)::before {
+    content: "Actions: ";
+  }
+}
+@media (pointer: coarse) {
+  .invitation-actions button,
+  .invitation-tools button {
+    min-block-size: 48px;
+  }
+}

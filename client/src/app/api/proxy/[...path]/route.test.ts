@@ -62,6 +62,21 @@ describe("API proxy (E1.14)", () => {
     expect(await res.text()).not.toContain("session-token");
   });
 
+  it("preserves the RFC 9470 challenge so an approval can request fresh admin authentication", async () => {
+    const challenge =
+      'Bearer error="insufficient_user_authentication", acr_values="2", max_age="300"';
+    upstream.mockResolvedValue(
+      new Response("{}", {
+        status: 401,
+        headers: { "content-type": "application/problem+json", "www-authenticate": challenge },
+      }),
+    );
+    const res = await call(GET, "api/v1/admin/account-approvals");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toBe(challenge);
+    expect(res.headers.get("authorization")).toBeNull();
+  });
+
   it("m2 a REVOKED session is 401 on every route, /workspaces included, and nothing reaches the API", async () => {
     admitResult.mockResolvedValue("revoked");
     for (const path of ["api/v1/workspaces", "api/v1/me", "api/v1/projects"]) {

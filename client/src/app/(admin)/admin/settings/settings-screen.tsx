@@ -53,11 +53,13 @@ import {
   type Field,
 } from "./settings-api";
 
+import { SmtpStatus } from "./smtp-status";
+
 const HEADERS = COLUMNS.map((c) => c.header);
 const StatusCell = (p: ICellRendererParams<SettingRow, string>) => <StatusChip value={p.value} />;
 type Toast = { text: string; error?: boolean };
 
-export function SettingsScreen() {
+export function SettingsScreen({ showSmtp = false }: { showSmtp?: boolean }) {
   const isDark = useAdminTheme() === "dark";
   const { result: view, query } = useOne<SystemSettingsView, ApiError>({
     resource: RESOURCE,
@@ -111,10 +113,13 @@ export function SettingsScreen() {
     [],
   );
 
-  if (query.isLoading) return <LoadingState />;
-  if (query.error && !view)
-    return <ApiErrorState error={query.error} onRetry={() => query.refetch()} />;
-  if (!view) return <LoadingState />;
+  const unavailable = query.isLoading ? (
+    <LoadingState />
+  ) : query.error && !view ? (
+    <ApiErrorState error={query.error} onRetry={() => query.refetch()} />
+  ) : !view ? (
+    <LoadingState />
+  ) : null;
 
   const edit = (e: CellEditRequestEvent<SettingRow>) => {
     const field = e.colDef.field as Field;
@@ -170,132 +175,139 @@ export function SettingsScreen() {
 
   return (
     <PageHead kicker="Admin" title={SECTION} hint={SUMMARY}>
-      <div className="adm-sheet" onClick={() => setMenu(null)}>
-        {saveError?.statusCode === 412 && (
-          <Banner
-            type="info"
-            showIcon
-            message="These settings were changed by someone else"
-            description="Reload to see the current settings, then make your change again."
-            action={
-              <button
-                type="button"
-                className="adm-btn primary"
-                onClick={() => {
-                  setSaveError(null);
-                  setEdits(null); // drop the stale edits; the current rows load
-                  void query.refetch();
-                }}
-              >
-                Reload
-              </button>
-            }
-          />
-        )}
-        {saveError && saveError.statusCode !== 412 && <ApiErrorState error={saveError} />}
-        {invalid.length > 0 && (
-          <div role="alert" className="field-error">
-            {invalid.map((p) => (
-              <p key={p.row}>
-                {p.row}: {p.message}
-              </p>
-            ))}
-          </div>
-        )}
-        <div className="toolbar">
-          <SheetSearch
-            section={SECTION}
-            headers={HEADERS}
-            rows={sheetRows}
-            query={search}
-            onQuery={setSearch}
-          />
-        </div>
-        <SaveBar
-          count={pending.length}
-          section={SECTION}
-          onSave={() => {
-            const found = problems(draft);
-            setInvalid(found);
-            if (!found.length) setPreview(true);
-          }}
-          onDiscard={() => {
-            setInvalid([]);
-            setEdits(null);
-          }}
-        />
-        <div className="tools">
-          <span>
-            {shown.length} of {draft.length} {NOUN}
-          </span>
-          {selected.length > 0 && (
-            <button type="button" className="adm-btn danger" onClick={() => remove(selected)}>
-              Delete selected ({selected.length})
-            </button>
-          )}
-        </div>
-        <div className="table-note">
-          <span>✎ Double-click to edit · Changes apply to the whole workspace</span>
-          <span>{COLUMNS.length} fixed columns</span>
-        </div>
-        <div className="grid" onContextMenu={contextMenu}>
-          <AgGridReact<SettingRow>
-            theme={isDark ? sheetDark : sheetLight}
-            rowData={shown}
-            columnDefs={columns}
-            getRowId={(p) => p.data.id}
-            readOnlyEdit
-            onCellEditRequest={edit}
-            stopEditingWhenCellsLoseFocus
-            rowSelection={{ mode: "multiRow", enableClickSelection: false, selectAll: "filtered" }}
-            selectionColumnDef={{
-              pinned: "left",
-              width: 48,
-              minWidth: 48,
-              maxWidth: 48,
-              resizable: false,
-            }}
-            onSelectionChanged={(e) => setSelected(e.api.getSelectedRows().map((r) => r.id))}
-            rowHeight={ROW_HEIGHT}
-            headerHeight={HEADER_HEIGHT}
-            tooltipShowDelay={300}
-            animateRows={false}
-            defaultColDef={{ suppressMovable: true }}
-            overlayNoRowsTemplate={emptyText(search, true)}
-          />
-        </div>
-        {menu && (
-          <ContextMenu
-            at={menu}
-            addLabel={(n) => `Add ${n > 1 ? `${n} rows` : "row"}`}
-            onAdd={add}
-            rowItems={
-              menuRow && (
+      {showSmtp && <SmtpStatus />}
+      {unavailable ?? (
+        <div className="adm-sheet" onClick={() => setMenu(null)}>
+          {saveError?.statusCode === 412 && (
+            <Banner
+              type="info"
+              showIcon
+              message="These settings were changed by someone else"
+              description="Reload to see the current settings, then make your change again."
+              action={
                 <button
                   type="button"
-                  role="menuitem"
-                  className="adm-btn danger"
-                  onClick={() => remove([menuRow.id])}
+                  className="adm-btn primary"
+                  onClick={() => {
+                    setSaveError(null);
+                    setEdits(null); // drop the stale edits; the current rows load
+                    void query.refetch();
+                  }}
                 >
-                  Delete row
+                  Reload
                 </button>
-              )
-            }
-            onClose={() => setMenu(null)}
-          />
-        )}
-        <SheetFooter right="Saved for the whole tenant · Apply to store" />
-        {preview && (
-          <PreviewDialog
-            changes={pending}
+              }
+            />
+          )}
+          {saveError && saveError.statusCode !== 412 && <ApiErrorState error={saveError} />}
+          {invalid.length > 0 && (
+            <div role="alert" className="field-error">
+              {invalid.map((p) => (
+                <p key={p.row}>
+                  {p.row}: {p.message}
+                </p>
+              ))}
+            </div>
+          )}
+          <div className="toolbar">
+            <SheetSearch
+              section={SECTION}
+              headers={HEADERS}
+              rows={sheetRows}
+              query={search}
+              onQuery={setSearch}
+            />
+          </div>
+          <SaveBar
+            count={pending.length}
             section={SECTION}
-            busy={mutation.isPending}
-            onApply={() => void apply()}
-            onCancel={() => setPreview(false)}
+            onSave={() => {
+              const found = problems(draft);
+              setInvalid(found);
+              if (!found.length) setPreview(true);
+            }}
+            onDiscard={() => {
+              setInvalid([]);
+              setEdits(null);
+            }}
           />
-        )}
-        {toast && <Notice text={toast.text} error={toast.error} onClose={closeToast} />}
-      </div>
+          <div className="tools">
+            <span>
+              {shown.length} of {draft.length} {NOUN}
+            </span>
+            {selected.length > 0 && (
+              <button type="button" className="adm-btn danger" onClick={() => remove(selected)}>
+                Delete selected ({selected.length})
+              </button>
+            )}
+          </div>
+          <div className="table-note">
+            <span>✎ Double-click to edit · Changes apply to the whole workspace</span>
+            <span>{COLUMNS.length} fixed columns</span>
+          </div>
+          <div className="grid" onContextMenu={contextMenu}>
+            <AgGridReact<SettingRow>
+              theme={isDark ? sheetDark : sheetLight}
+              rowData={shown}
+              columnDefs={columns}
+              getRowId={(p) => p.data.id}
+              readOnlyEdit
+              onCellEditRequest={edit}
+              stopEditingWhenCellsLoseFocus
+              rowSelection={{
+                mode: "multiRow",
+                enableClickSelection: false,
+                selectAll: "filtered",
+              }}
+              selectionColumnDef={{
+                pinned: "left",
+                width: 48,
+                minWidth: 48,
+                maxWidth: 48,
+                resizable: false,
+              }}
+              onSelectionChanged={(e) => setSelected(e.api.getSelectedRows().map((r) => r.id))}
+              rowHeight={ROW_HEIGHT}
+              headerHeight={HEADER_HEIGHT}
+              tooltipShowDelay={300}
+              animateRows={false}
+              defaultColDef={{ suppressMovable: true }}
+              overlayNoRowsTemplate={emptyText(search, true)}
+            />
+          </div>
+          {menu && (
+            <ContextMenu
+              at={menu}
+              addLabel={(n) => `Add ${n > 1 ? `${n} rows` : "row"}`}
+              onAdd={add}
+              rowItems={
+                menuRow && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="adm-btn danger"
+                    onClick={() => remove([menuRow.id])}
+                  >
+                    Delete row
+                  </button>
+                )
+              }
+              onClose={() => setMenu(null)}
+            />
+          )}
+          <SheetFooter right="Saved for the whole tenant · Apply to store" />
+          {preview && (
+            <PreviewDialog
+              changes={pending}
+              section={SECTION}
+              busy={mutation.isPending}
+              onApply={() => void apply()}
+              onCancel={() => setPreview(false)}
+            />
+          )}
+          {toast && <Notice text={toast.text} error={toast.error} onClose={closeToast} />}
+        </div>
+      )}
     </PageHead>
   );
 }

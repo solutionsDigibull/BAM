@@ -2,7 +2,7 @@ import type { DataProvider } from '@refinedev/core'
 import type {
   BuildsResponse, BuildTimelineResponse, CasePost, CasePut, ChangeNoteList, CommitAccepted, CommitStatus, Connection, KnowledgeDiff, KnowledgeNodeDetail, ConnectionList, ConnectionTestResult, ConnectionUpdate, ConnectionValueResult,
   CodeAttemptList, CodeDiff, CodeFileView, GatesResponse, HeldPatchResponse, TestRunTraces, TestRunsResponse, TestsResponse, ManifestVersionList, ManifestView, PatchDecided, RegisteredWorkflow, RepoAnswered, RepoAnswerRequest, RepoQuestions, RequestChangeAccepted, RequestChangeCreate, StagingStatus, CertificationTree, VersionDiff, WorkflowVersionDetail, ExportAccepted, WorkflowCodeTree, WorkflowVersionList, WorkflowFileView, WorkflowRepositories, KnowledgeVersionList, LlmUsage, Preflight,
-  BudgetState, RaiseCap, TestCaseOut, TokenMeter,
+  BudgetState, RaiseCap, TestCaseOut, TokenMeter, Run,
 } from '@/contracts'
 import type { RetryAccepted } from '../lib/workflowBuilds'
 import type { CodeFile, IngestionRun, IsatvonField, SkillRow, Snapshot, StepId, UploadRecord } from './types'
@@ -42,6 +42,8 @@ export interface BamApi {
   getVersionDiff(workflowId: string, version: string, other: string): Promise<VersionDiff>
   /** Start the export of a frozen version (#133): 202 with the run; 409 NOT_FROZEN otherwise. */
   exportVersion(workflowId: string, version: string, key: string): Promise<ExportAccepted>
+  /** The project's authoritative execution state, used to track an accepted export. */
+  getRun(runId: string): Promise<Run>
   /** The project's knowledge versions, newest first, with status, counts, coverage and the OKF bundle hash (read only, E5.6). */
   getKnowledgeVersions(): Promise<KnowledgeVersionList>
   /** Is the platform ready: the services and the model providers, OK / mock / degraded / down (read only, cached a minute). */
@@ -104,7 +106,7 @@ export interface BamApi {
   /** Tokens used against the cap per scope, with the alert level (#776). */
   getTokenBudget(): Promise<TokenMeter>
   /** Raises one scope's cap for one build, once; the FDE presses Retry after (#776). A second raise is refused (409). */
-  raiseTokenCap(body: RaiseCap): Promise<BudgetState>
+  raiseTokenCap(body: RaiseCap, key?: string): Promise<BudgetState>
   /** stageUpload: stores the file in private quarantine staging and starts an async virus scan (ClamAV in production). */
   uploadFile(file: { name: string; size: number; type?: string; data: Blob; batchId?: string; path?: string }, onProgress: (loaded: number, total: number) => void): Promise<UploadRecord>
   /** Removes a file from the active intake batch once the service confirms. A blocked object stays in quarantine (audit). Refused while scanning. */
@@ -154,10 +156,12 @@ export function setBamApi(next: BamApi | null): void {
 
 export const api: BamApi = new Proxy({} as BamApi, {
   get(_target, key: string) {
+    // A queued operation may retain a method: keep it bound to the project it was read from.
+    const owner = installed
+    const impl = owner as unknown as Record<string, (...a: unknown[]) => unknown> | null
+    const fn = impl?.[key]
     return (...args: unknown[]) => {
-      const impl = installed as unknown as Record<string, (...a: unknown[]) => unknown> | null
-      const fn = impl?.[key]
-      return fn ? fn.apply(installed, args) : Promise.reject(new NotConnectedError())
+      return fn ? fn.apply(owner, args) : Promise.reject(new NotConnectedError())
     }
   },
 })
@@ -178,6 +182,7 @@ const reads: Record<string, (q: Query) => Promise<unknown>> = {
   'workflow-versions': q => api.getWorkflowVersions(q.workflowId ?? ''),
   'certification-tree': q => api.getCertificationTree(q.workflowId ?? ''),
   'version-detail': q => api.getVersionDetail(q.workflowId ?? '', q.version ?? ''),
+  'run-status': q => api.getRun(q.runId ?? ''),
   'version-diff': q => api.getVersionDiff(q.workflowId ?? '', q.version ?? '', q.other ?? ''),
   'knowledge-versions': () => api.getKnowledgeVersions(),
   preflight: () => api.getPreflight(),

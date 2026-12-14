@@ -42,13 +42,13 @@ import type {
   SowVersionSummary,
 } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
+import { useBrowserStateScope } from "@/providers/browser-state-scope";
 import { guardPoll } from "@/lib/session-ended";
 
 import { PROJECTS_RESOURCE } from "../../workspace-api";
 import {
   APPROVED_BANNER,
   approveBlocked,
-  approveErrorMessage,
   approveFailure,
   approvePath,
   EMPTY_SOW,
@@ -58,7 +58,6 @@ import {
   GENERATING,
   MAX_TIPTAP_BYTES,
   NO_CHANGES,
-  ORCHESTRATOR_DOWN,
   POLL_MS,
   SAVE_FIRST,
   SAVED,
@@ -69,10 +68,8 @@ import {
   isLocked,
   isScopeChange,
   newKey,
-  newVersionErrorMessage,
   newVersionPath,
   newest,
-  regenerateErrorMessage,
   regeneratePath,
   REVERT_TITLE,
   revertErrorMessage,
@@ -95,6 +92,7 @@ import {
   approvalOf,
 } from "./sow-approve";
 import { type StoredDraft, clearDraft, readDraft, writeDraft } from "./sow-draft";
+import "./sow-recovery.css";
 import type { CiteClick } from "./sow-editor";
 import {
   CitationPanel,
@@ -151,6 +149,7 @@ export function SowScreen({
   focusRef?: string | null;
 }) {
   const { message, modal } = App.useApp();
+  const draftOwner = useBrowserStateScope();
   const router = useRouter();
   const projects = useList<Project, ApiError>({
     resource: PROJECTS_RESOURCE,
@@ -211,7 +210,7 @@ export function SowScreen({
   const [diffOpen, setDiffOpen] = useState(false);
   // Unsaved edits from before a sign-in (read once, in the browser; the server render shows the loader).
   const [stored, setStored] = useState<StoredDraft | null>(() =>
-    typeof window === "undefined" ? null : readDraft(projectId),
+    typeof window === "undefined" ? null : readDraft(projectId, draftOwner),
   );
   const [restoredDoc, setRestoredDoc] = useState<JSONContent | null>(null);
   const save = useCustomMutation<SowVersionSummary, ApiError>();
@@ -221,6 +220,18 @@ export function SowScreen({
   const revert = useCustomMutation<SowVersionSummary, ApiError>();
   const [newVersionOpen, setNewVersionOpen] = useState(false);
   const saving = useRef(false);
+  const regenerating = useRef(false);
+  const creatingVersion = useRef(false);
+  const reverting = useRef<Promise<void> | null>(null);
+  const intents = useRef(new Map<string, { fingerprint: string; key: string }>());
+  const intentKey = (action: string, value: unknown) => {
+    const fingerprint = JSON.stringify([projectId, value]);
+    const existing = intents.current.get(action);
+    if (existing?.fingerprint === fingerprint) return existing.key;
+    const key = newKey();
+    intents.current.set(action, { fingerprint, key });
+    return key;
+  };
   const approving = useRef(false); // one approval in flight, however fast the clicks (E7.3-T05)
   const [approveOpen, setApproveOpen] = useState(false);
   const [stale, setStale] = useState<number | null>(null);
@@ -240,13 +251,13 @@ export function SowScreen({
   // Keep the draft for after a sign-in while it is unsaved.
   const base = current?.version;
   useEffect(() => {
-    if (draft && base !== undefined) writeDraft(projectId, base, draft);
-  }, [draft, base, projectId]);
+    if (draft && base !== undefined) writeDraft(projectId, base, draft, draftOwner);
+  }, [draft, base, projectId, draftOwner]);
 
   const dropDraft = () => {
     setDraft(null);
     setRestoredDoc(null);
-    clearDraft(projectId);
+    clearDraft(projectId, draftOwner);
   };
 
   const confirmDiscard = (then: () => void) =>
@@ -254,7 +265,7 @@ export function SowScreen({
       title: "Discard unsaved edits?",
       content: "Your changes to this version are not saved.",
       okText: "Discard",
-      okButtonProps: { danger: true },
+      okButtonProps: { danger: true, "aria-label": "Discard" },
       onOk: () => {
         dropDraft();
         then();
@@ -309,10 +320,20 @@ export function SowScreen({
         url: versionsPath(projectId),
         method: "post",
         values: { content_tiptap: draft, base_version: current.version },
-        config: { headers: { "if-match": overview.result.data?.etag ?? "" } },
+        config: {
+          headers: {
+            "if-match": overview.result.data?.etag ?? "",
+            "idempotency-key": intentKey("save", [
+              draft,
+              current.version,
+              overview.result.data?.etag,
+            ]),
+          },
+        },
       },
       {
         onSuccess: (res) => {
+          intents.current.delete("save");
           const saved = res.data;
           if (saved.version === current.version) void message.info(NO_CHANGES);
           else void message.success(SAVED(saved.version));
@@ -333,7 +354,7 @@ export function SowScreen({
             void message.warning(saveErrorMessage(error));
           } else if (status === 401) {
             void message.warning(
-              "Your session expired. Sign in again in another tab, then press Save: your edits are kept.",
+              "Your session ended. Your edits are kept in this tab. Sign in again to restore them.",
             );
           } else {
             const lines = fieldProblems(error);
@@ -352,15 +373,26 @@ export function SowScreen({
   };
 
   const onRegenerate = (hint: string) => {
+    if (regenerating.current) return;
+    regenerating.current = true;
     regenerate.mutate(
       {
         url: regeneratePath(projectId),
         method: "post",
         values: hint.trim() ? { hint: hint.trim() } : {},
-        config: { headers: { "idempotency-key": newKey() } },
+        config: {
+          headers: {
+            "idempotency-key": intentKey("regenerate", [
+              hint.trim(),
+              current?.version,
+              overview.result.data?.etag,
+            ]),
+          },
+        },
       },
       {
         onSuccess: () => {
+          intents.current.delete("regenerate");
           setRegenOpen(false);
           dropDraft();
           // With no version yet, the project's state (SOW_GENERATING, then a version or FAILED) drives the screen.
@@ -369,7 +401,9 @@ export function SowScreen({
           refetchAll();
           void projects.query.refetch();
         },
-        onError: (error) => void message.error(regenerateErrorMessage(error)),
+        onSettled: () => {
+          regenerating.current = false;
+        },
       },
     );
   };
@@ -382,11 +416,13 @@ export function SowScreen({
         url: approvePath(projectId, v),
         method: "post",
         values: { sha256 }, // the hash shown in the dialog, never a newer one (E7.1 hash binding)
+        config: { headers: { "idempotency-key": intentKey("approve", [v, sha256]) } },
         successNotification: false,
         errorNotification: false,
       },
       {
         onSuccess: (res) => {
+          intents.current.delete("approve");
           setApproveOpen(false);
           setApproval(res.data);
           void message.success(`SOW v${res.data.version} approved.`);
@@ -396,10 +432,10 @@ export function SowScreen({
         },
         onError: (error) => {
           const kind = approveFailure(error);
-          setApproveOpen(false);
-          if (kind === "stale") setStale(v);
-          else if (kind === "unavailable") void message.error(ORCHESTRATOR_DOWN);
-          else void message.error(approveErrorMessage(error));
+          if (kind === "stale") {
+            setApproveOpen(false);
+            setStale(v);
+          }
         },
         onSettled: () => {
           approving.current = false;
@@ -408,17 +444,29 @@ export function SowScreen({
     );
   };
 
-  const onNewVersion = (reason: string) =>
+  const onNewVersion = (reason: string) => {
+    if (creatingVersion.current) return;
+    creatingVersion.current = true;
     createVersion.mutate(
       {
         url: newVersionPath(projectId),
         method: "post",
         values: { reason },
+        config: {
+          headers: {
+            "idempotency-key": intentKey("new-version", [
+              reason,
+              current?.version,
+              overview.result.data?.etag,
+            ]),
+          },
+        },
         successNotification: false,
         errorNotification: false,
       },
       {
         onSuccess: (res) => {
+          intents.current.delete("new-version");
           setNewVersionOpen(false);
           setApproval(null);
           setShown(undefined); // the new draft is current: it opens in the editor
@@ -428,49 +476,79 @@ export function SowScreen({
           refetchAll();
           void projects.query.refetch(); // the project is back in SOW_REVIEW
         },
-        onError: (error) => {
-          setNewVersionOpen(false);
-          void message.error(newVersionErrorMessage(error));
-          refetchAll();
+        onSettled: () => {
+          creatingVersion.current = false;
         },
       },
     );
+  };
 
   // The way back from a scope change: drop the open draft(s), the approved version is current again.
-  const doRevert = () =>
-    revert.mutate(
-      {
-        url: revertPath(projectId),
-        method: "post",
-        values: {},
-        successNotification: false,
-        errorNotification: false,
-      },
-      {
-        onSuccess: (res) => {
-          dropDraft(); // unsaved edits belonged to the dropped draft
-          setApproval(null);
-          setShown(undefined); // the approved version is current: it opens read-only
-          setReload((n) => n + 1);
-          void message.success(`Back on approved v${res.data.version}.`);
-          refetchAll();
-          void projects.query.refetch(); // the project is back at its Workflow
+  const doRevert = () => {
+    if (reverting.current) return reverting.current;
+    const pending = new Promise<void>((resolve, reject) => {
+      revert.mutate(
+        {
+          url: revertPath(projectId),
+          method: "post",
+          values: {},
+          config: {
+            headers: {
+              "idempotency-key": intentKey("revert", [
+                current?.version,
+                overview.result.data?.approved?.version,
+                overview.result.data?.etag,
+              ]),
+            },
+          },
+          successNotification: false,
+          errorNotification: false,
         },
-        onError: (error) => {
-          void message.error(revertErrorMessage(error));
-          refetchAll();
+        {
+          onSuccess: (res) => {
+            intents.current.delete("revert");
+            dropDraft();
+            setApproval(null);
+            setShown(undefined);
+            setReload((n) => n + 1);
+            void message.success(`Back on approved v${res.data.version}.`);
+            refetchAll();
+            void projects.query.refetch();
+            resolve();
+          },
+          onError: (error) => {
+            void message.error(revertErrorMessage(error));
+            reject(error); // Keep the confirmation open so the same intent can be retried.
+          },
+          onSettled: () => {
+            reverting.current = null;
+          },
         },
-      },
-    );
+      );
+    });
+    reverting.current = pending;
+    return pending;
+  };
 
-  const onRevert = (approved: number, draftNumber: number) =>
-    modal.confirm({
+  const onRevert = (approved: number, draftNumber: number) => {
+    const confirm = modal.confirm({
       title: REVERT_TITLE,
       content: revertWarning(approved, draftNumber),
       okText: "Revert",
-      okButtonProps: { danger: true },
-      onOk: doRevert,
+      okButtonProps: { danger: true, "aria-label": "Revert" },
+      onOk: () => {
+        confirm.update({ cancelButtonProps: { disabled: true }, closable: false, keyboard: false });
+        return doRevert().finally(() => {
+          confirm.update({ cancelButtonProps: { disabled: false }, keyboard: true });
+        });
+      },
     });
+    // Use the modal's promise mode: handled request failures keep it open without an unhandled rejection.
+    void confirm.then(
+      () => undefined,
+      () => undefined,
+    );
+  };
 
   const openVersion = (v: number) =>
     discardFirst(() => {
@@ -496,6 +574,7 @@ export function SowScreen({
         <RegenerateModal
           open={regenOpen}
           busy={regenerate.mutation.isPending}
+          error={regenerate.mutation.error}
           onCancel={() => setRegenOpen(false)}
           onRegenerate={onRegenerate}
         />
@@ -662,7 +741,7 @@ export function SowScreen({
               <Button
                 size="small"
                 onClick={() => {
-                  clearDraft(projectId);
+                  clearDraft(projectId, draftOwner);
                   setStored(null);
                 }}
               >
@@ -831,6 +910,7 @@ export function SowScreen({
           impact={scopeChange && isCurrent ? impactData : undefined}
           unverified={unverified}
           busy={approve.mutation.isPending}
+          error={approve.mutation.error}
           onConfirm={() => onApprove(version.version, version.sha256 ?? "")}
           onCancel={() => setApproveOpen(false)}
         />
@@ -850,6 +930,7 @@ export function SowScreen({
       <RegenerateModal
         open={regenOpen}
         busy={regenerate.mutation.isPending}
+        error={regenerate.mutation.error}
         onCancel={() => setRegenOpen(false)}
         onRegenerate={onRegenerate}
       />
@@ -857,6 +938,7 @@ export function SowScreen({
         open={newVersionOpen}
         approved={overview.result.data?.approved?.version ?? current.version}
         busy={createVersion.mutation.isPending}
+        error={createVersion.mutation.error}
         onCancel={() => setNewVersionOpen(false)}
         onCreate={onNewVersion}
       />

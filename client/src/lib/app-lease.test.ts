@@ -21,6 +21,12 @@ describe("app lease bootstrap", () => {
     }) as unknown as typeof fetch;
     expect(await fetchAppLease("http://api", "tok", down)).toBeUndefined();
   });
+  it("sends the signed workspace context when one is selected", async () => {
+    const f = ok({ app_lease_id: ID });
+    await fetchAppLease("http://api", "tok", f, "signed.ctx");
+    const [, init] = (f as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
+    expect(new Headers(init.headers).get("x-bam-workspace")).toBe("signed.ctx");
+  });
   it("sends the session's own bearer token to the authority endpoint", async () => {
     const f = ok({ app_lease_id: ID });
     await fetchAppLease("http://api", "tok", f);

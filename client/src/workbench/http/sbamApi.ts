@@ -38,7 +38,6 @@ import type {
   KnowledgeVersionList,
   LlmUsage,
   BudgetState,
-  RaiseCap,
   TokenMeter,
   Preflight,
   StagingStatus,
@@ -50,6 +49,7 @@ import type {
   VersionDiff,
   WorkflowVersionDetail,
   ExportAccepted,
+  Run,
 } from "@/contracts";
 import { ApiFailure, deleteJson, getJson, idempotencyKey, postJson, putJson } from "./http";
 import { buildSnapshot, resetSnapshotCache } from "./snapshot";
@@ -157,6 +157,7 @@ export function createSbamApi(projectId: string): BamApi {
       (await postJson<ExportAccepted>(
         `projects/${projectId}/workflows/${workflowId}/versions/${encodeURIComponent(version)}/export`, undefined, { "Idempotency-Key": key },
       )).body,
+    getRun: async (runId) => (await getJson<Run>(`projects/${projectId}/runs/${encodeURIComponent(runId)}`)).body,
     getWorkflowVersions: async (workflowId) =>
       (await getJson<WorkflowVersionList>(`projects/${projectId}/workflows/${workflowId}/versions`)).body,
     getKnowledgeVersions: async () => (await getJson<KnowledgeVersionList>(`projects/${projectId}/knowledge`)).body,
@@ -164,7 +165,7 @@ export function createSbamApi(projectId: string): BamApi {
     getLlmUsage: async () => (await getJson<LlmUsage>(`projects/${projectId}/llm-usage`)).body,
     // The token meter and the one raise per build (#776).
     getTokenBudget: async () => (await getJson<TokenMeter>(`projects/${projectId}/token-budget`)).body,
-    raiseTokenCap: async (body) => (await postJson<BudgetState>(`projects/${projectId}/token-budget/raise`, body)).body,
+    raiseTokenCap: async (body, key) => (await postJson<BudgetState>(`projects/${projectId}/token-budget/raise`, body, { "Idempotency-Key": key ?? idempotencyKey() })).body,
     getStagingStatus: async (workflowId) =>
       (await getJson<StagingStatus>(`projects/${projectId}/workflows/${workflowId}/staging`)).body,
     getChangeNotes: async (workflowId) =>

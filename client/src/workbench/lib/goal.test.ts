@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { installGoalApi, type FakeGoalApi } from "./goal.fake";
-import { addFilesLocked, canAddFiles, getGoal, goalStage, parseGoal, resetGoal, saveGoal, skipGoal } from "./goal";
+import { addFilesLocked, canAddFiles, clearGoalContext, getGoal, goalStage, parseGoal, resetGoal, saveGoal, skipGoal } from "./goal";
 
 const open = (project: string) => window.history.pushState(null, "", `/projects/${project}/workbench`);
 /** Opens the project's workbench and waits until its goal has been read from the project. */
@@ -20,6 +20,37 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the project goal is stored on the project, with nothing invented from it (#719, #720)", () => {
+  test("a new host context rereads the same project instead of reusing the previous context's goal", async () => {
+    api.goals.set("p-context", { goal: "First context goal", version: 1 });
+    await opened("p-context");
+    expect(getGoal().text).toBe("First context goal");
+    clearGoalContext();
+    api.goals.set("p-context", { goal: "Current context goal", version: 2 });
+    expect(getGoal()).toMatchObject({ text: "", loaded: false });
+    await vi.waitFor(() => expect(getGoal().text).toBe("Current context goal"));
+  });
+
+  test("a late save response cannot update or rescore after the host context changes", async () => {
+    await opened("p-late");
+    const original = fetch;
+    let release: () => void = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+      const response = await original(...args);
+      if (args[1]?.method === "PUT") await gate;
+      return response;
+    });
+    const saving = saveGoal("Prior context text");
+    await vi.waitFor(() => expect(api.calls.some(call => call.method === "PUT")).toBe(true));
+    clearGoalContext();
+    api.goals.set("p-late", { goal: "Current server text", version: 3 });
+    getGoal();
+    await vi.waitFor(() => expect(getGoal().text).toBe("Current server text"));
+    release(); await saving;
+    expect(getGoal().text).toBe("Current server text");
+    expect(api.rescores).toEqual([]);
+  });
+
   test("test_719_a_new_project_has_no_goal_and_uploading_is_locked", async () => {
     await opened("p-new");
     expect(getGoal().saved).toBe(false);
