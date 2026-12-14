@@ -94,6 +94,11 @@ notes. "Peer-reported" items rest on another session's claim via Imbo, not indep
 | t06 build-scheduler dispatch race | Temporal | Root-caused and scoped this session (self-verified, 13 reproductions) | Routed to a builder | Small–Medium | `project_pipeline.py:554-557`; fix needs a `workflow.patched()` version-safety call per Manish's review flag, plus a regression test |
 | writers.json regen | Write-authority tracking | **DONE** — regenerated and committed (`ac54247d`, 484→499 discovered, backlog 158→173) | Closed | — | No longer open; included for the audit trail since it was open at the start of this session |
 | Project `domain_tags` (fork-eval bundle A, migration 0119) | Masters/knowledge, AMBER | **Column + filter live, no setter yet** (merged to integration/local-20261211; reviewer + tester verified, 2026-12-15) | Nothing writes `Project.domain_tags`, so the snapshot filter is inert (empty = whole catalog) until a write path exists; the fork shipped none either. Migration number 0119 is provisional: renumber and re-point `down_revision` at the real head when it ships (three unmerged 0118s exist) | Small | Follow-on: API/UI setter for a project's domain tags, not guessed at yet |
+| OKF prose chunking (`TEXT_CHUNK_CHARS=1200`), sow-generate v1.6.0 grounding-tightening, SOW clarify worker + `answers` + v1.7.0 (fork-eval blueprint solo + bundle C) | Knowledge/SOW, AMBER | **Merged** to integration/local-20261211 (`3b02dd74`, `f3a13265`; reviewer + tester 4a8eab verified, 2026-12-15). v1.6.0 and v1.7.0 are separate commits so v1.6.0 can be reverted alone | Nothing calls `sow/clarify.py` yet (no activity/pipeline wiring). v1.6.0 is **verified offline only: a golden-RFQ before/after run is still needed before it is production-trusted** | Done | Follow-ons in the next three rows |
+| SOW `answers` in staged / map_reduce modes | SOW | Open follow-on, **hard precondition before wiring clarify into any staged/map_reduce call site** | `generate_version(answers=...)` currently refuses non-single modes with non-retryable `ANSWERS_UNSUPPORTED` before any model call (refuse loudly, never drop silently). A stored version is returned as is: a new run is needed to incorporate new answers, `fresh=True` alone is not enough | Medium | Implement answers in `staged.py` / `mapreduce.py`, or keep the refusal |
+| v1.6.0 split rule vs the 12-feature module cap | SOW | Open, **gated on the golden-RFQ run** (reviewer: accept the risk, no speculative change) | v1.6.0 says every in_scope item is its own feature; `OutlineModule.covers` allows 50 items but `ModuleFeatures.features` is capped at 12, so a module with more than 12 items fails schema validation and may end in `SchemaInvalidAfterRetries`. No boundary test in `test_sow_staged.py` | Small | Once the run shows how often modules exceed 12: cap `covers`, split in the outline prompt, or accept |
+| Clarify contract hygiene | SOW | Deferred until clarify becomes a real API surface | `ClarifyAnswer.id/question/answer` have no length cap (`ClarifyQuestion` caps at 400); role grounding counts every masters line, broader than its docstring; "5pct" with no space is not read as 5%. All fork-faithful | Small | Add caps when clarify is wired to an API body |
+| Baseline test failures (24) — must be resolved before production acceptance | Contracts/masters, AMBER | **Open, pre-existing**: fail identically on `7034ce52`, before the OKF/SOW merges (measured 2026-12-15 with selection `okf/chunk/sow/prompt/manifest/llm/grounding/isatvon/contract`) | 14 masters: `test_masters_contract.py` (9), `test_mui_1_masters_v03.py` (4), `test_masters_tooling.py` (1). 10 `test_contracts_gen.py` drift: `client/src/contracts/index.ts` + `masters_v03/{agents,rules,skills,tooling}.schema.json` (nothing for `sow_clarify`). Also two modules fail at collection (`test_routing_required_when_deployed.py`, `test_ui_status_endpoints.py`: `ModuleNotFoundError: test_core_app`). The 10 gen failures are matched to the base by drift output, not test-by-test | Small–Medium | Owner: whoever lands masters v03 (bundle A); run `make contracts` and commit, then re-run the 24. Fix the two collection errors separately. Not yet assigned |
 | Finance gateway (`llm/finance_gateway.py`, merged 2026-12-15) | financial authority, RED-adjacent | **Built + merged, NOT wired** (reviewer + tester 17cdc1 verified; fake-executor tests only, no PG) | `client.py:525` still on legacy `llm_budget_reservations`; no finance principal/EXECUTE grants; activation (switch + grants) is a separate RED gate | Medium | Tracked dependency: **terminal-settlement routine** (no `bam_finance` routine for `publish`; `transition_v1` only does CLAIM/UNCERTAIN/CANCEL) is a separate RED packet, owner ead4c7, unassigned. Until then `FinanceExecutor.publish` has no backing |
 | Finance gateway named limitations (resolve before production activation, not before merge) | financial authority | Open, flagged to ead4c7 | Design question for the routine owner | Small-Medium | (1) `reserve_v1`/`transition_v1` take the budget's expected revision, so a concurrent reserve on one budget makes the next call an opaque 28000 indistinguishable from over-cap: spurious DENIED, fail-closed, throughput-hostile (no retry by design). (2) A refused claim does a best-effort CANCEL; if that fails the HELD hold persists and nothing expires or reconciles HELD holds. (3) Fake executor omits currency/policy in its replay key, `net_expense`, the negative-held guard and the clock-regression guard: not PG-parity-verified |
 
@@ -316,3 +321,30 @@ register (their ask, this round), not duplicated here. Summary of what this sess
   (would need `test_database_catalog_postgres.py` against the fixture — not run); Cognee's real per-source graph
   removal against a live backend (pre-existing open item, not newly checked); any branch/worktree beyond the ~30
   already swept; the frontend consumption of `GET /features` (confirmed absent via grep, not a runtime check).
+
+## Central migration numbering (lead, 2026-12-15)
+Authoritative head on `integration/local-20261211` is `0119_project_domain_tags` (down_revision
+`0117_job_recovery_reconciler`), single head, no new migration landed since. **`0118` is free** — three
+earlier drafts (`legal_holds`, `super_admin_grants`, `temporal_runs_tenant_scope`) all exist only as
+unmerged branches; whoever merges next takes `0118` for real, generated right before merge per AGENTS.md
+("Two developers adding Alembic migrations in parallel creates two heads... Generate your revision right
+before merge"). Track the next-free number here going forward instead of re-deriving it per request.
+
+Known doc defect, not fixed: `0119_project_domain_tags.py`'s own docstring still says "NUMBER IS
+PROVISIONAL: assign the real next number... at merge time" even though it already merged as final at
+its provisional number. Not correcting it in place — `.claude/rules/shared-files.md` is explicit that an
+already-merged migration is never edited, even for a comment. Leaving the stale docstring as a known,
+logged defect rather than touching the file.
+
+## Merge — candidate/tenant-job-b-build-certify (lead, 2026-12-15)
+Pre-existing AMBER branch (predates tonight's roster, per the 10e850 handover), audited and merged into
+`integration/local-20261211`: Bar-2 build bodies and libraries/gates/repo_attach/repo_choice/schema_sql/
+manifest/workflow_manifest/change_note under `run_fenced` (+ `gate_failed` replay), Bar-2 certify
+(sub-skill/macros/workflow/validate_workflow/reuse_step), A3 enforcement (`WorkerSettings` refuses
+`DB_ROUTING!=on` when deployed; `run_fenced` refuses the unfenced path in a deployed process), and the
+tenant_job B writers.json delta (31 entries: 1 exempt, 30 restricted_identity). Verified before merge: no
+new migrations in the diff; `git merge-tree` dry run showed zero conflict markers; the branch's own tests
+green (62 unit + 4 real-PG `run_fenced` via a scratch `pg_security_fixture.sh` instance, 3 appropriately
+skipped without one); a broader post-merge sweep (`mirror`/`agent_stage`/`run_fenced`/`tenant_job`/`build`,
+295 tests) stayed green, confirming the two auto-merged files (`agent_stage.py`, `mirror.py`) didn't
+regress. No overlap with ISA-2 or any other in-flight worktree (independently re-checked against each).

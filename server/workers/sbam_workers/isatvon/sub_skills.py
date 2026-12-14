@@ -80,6 +80,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.isatvon import feedback
 from sbam_workers.isatvon.macros import pinned_masters
 from sbam_workers.llm.client import (
@@ -425,8 +426,9 @@ def _store(
 ) -> list[uuid.UUID]:
     ctx = _ctx(inp)
     finished = finish(src, answer)
-    rows: list[SubSkill] = []
-    with deps.sessions() as session:
+
+    def business(session: Session) -> list[uuid.UUID]:
+        rows: list[SubSkill] = []
         for k, (raw, proposal) in enumerate(zip(finished, answer.sub_skills, strict=True)):
             findings = validate_sub_skill(
                 raw, macro_category=src.macro_category, library_registry=DEFAULT_LIBRARY_REGISTRY
@@ -476,6 +478,15 @@ def _store(
         session.commit()
         return [r.id for r in rows]
 
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"extract_sub_skills:{inp.macro_skill_id}",
+        [str(inp.macro_skill_id)],
+        business,
+    )
+
 
 def _redact_call(session: Session, llm_call_id: uuid.UUID) -> None:
     """The `llm_calls` row keeps the model's answer: no secret value may stay in it either."""
@@ -492,9 +503,18 @@ def _redact_call(session: Session, llm_call_id: uuid.UUID) -> None:
 
 
 def _failed(deps: SowDeps, inp: MacroRef, kind: str, reason: str) -> ApplicationError:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         WorkflowRepository(session, _ctx(inp)).set_error_reason(inp.workflow_id, reason)
         session.commit()
+
+    fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"extract_sub_skills_failed:{inp.macro_skill_id}",
+        [kind, reason],
+        business,
+    )
     log.warning(
         "sub-skill extraction failed",
         extra={
@@ -577,7 +597,8 @@ def _store_rework(
     findings = validate_sub_skill(
         raw, macro_category=src.macro_category, library_registry=DEFAULT_LIBRARY_REGISTRY
     )
-    with deps.sessions() as session:
+
+    def business(session: Session) -> None:
         row = SubSkillRepository(session, ctx).get_for_update(rework.id)
         if row is None or row.state != SubSkillState.DRAFT.value:
             return  # already done by an earlier attempt
@@ -601,6 +622,15 @@ def _store_rework(
         if llm_call_id is not None:
             _redact_call(session, llm_call_id)
         session.commit()
+
+    fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"rework:{inp.macro_skill_id}:{rework.id}",
+        [str(rework.id)],
+        business,
+    )
 
 
 def _ids_to_build(deps: SowDeps, inp: MacroRef) -> list[uuid.UUID]:

@@ -232,6 +232,21 @@ def install_finance_authority(connection: Connection) -> None:
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
 
 
+def install_finance_terminal_settlement(connection: Connection) -> None:
+    """Maintenance install of `bam_finance.settle_v1`
+    (`financial_reservations/settle_security_sql.py`) — RED candidate, NOT reviewed, NOT called
+    anywhere yet. Run ON TOP OF `install_finance_authority` (`bam_finance_owner` must already
+    exist) and of migration 0096's already-applied terminal-settlement tables/functions/triggers.
+    Grants `bam_finance_owner` only what `settle_v1` and the 0096 functions it calls
+    (`apply_terminal_v1`, transitively `validate_resolution_v1`) actually touch. Deliberately
+    installs ZERO EXECUTE grantees for `settle_v1` itself: wiring a production caller is the same
+    separately held gate `install_finance_authority` already documents."""
+    from sbam_api.financial_reservations.settle_security_sql import settle_ddl
+
+    for statement in settle_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+
+
 def install_credential_c0(connection: Connection) -> None:
     """Maintenance install of the C0 credential check (`bam_auth.assert_credential_v1`) ON TOP of an
     already-installed central authority (`install_central_authority` created the schema/owner). The
