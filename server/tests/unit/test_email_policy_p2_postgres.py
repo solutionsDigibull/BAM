@@ -22,7 +22,7 @@ def allow_only(world: World, domain: str) -> None:
             (A,),
         )
         c.execute(
-            "INSERT INTO sbam.tenant_email_domain(id,tenant_id,domain,kind) VALUES(gen_random_uuid(),%s,%s,'company')",
+            "INSERT INTO sbam.tenant_email_domain(id,tenant_id,domain,kind,row_version) VALUES(gen_random_uuid(),%s,%s,'company',1)",
             (A, domain),
         )
 
