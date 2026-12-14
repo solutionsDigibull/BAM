@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Callable
 from functools import lru_cache
 
+from sbam_api.db.routing import worker_tenant_scope
 from sbam_api.ingest import retention
 from sbam_contracts.documents import PurgeRequest
 from sbam_contracts.knowledge import ProjectScope
@@ -47,7 +48,9 @@ def _default_adapter() -> CogneeAdapter:
 
 
 def _due(sessions: sessionmaker[Session], req: PurgeRequest) -> list[uuid.UUID] | None:
-    with sessions() as session:
+    # The tenant is nested under `target`, so TenantScopeInterceptor (flat `tenant_id` attributes
+    # only) sets no scope for this activity: open it here from the verified request tenant.
+    with worker_tenant_scope(req.target.tenant_id), sessions() as session:
         from sbam_api.versioning.usage import FrozenDocumentUsage  # see ingest/router.py
 
         return retention.due_versions(session, req.target, req.as_of, FrozenDocumentUsage())
