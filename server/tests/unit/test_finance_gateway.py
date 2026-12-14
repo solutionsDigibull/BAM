@@ -427,6 +427,75 @@ async def test_uncertain_is_idempotent_and_needs_the_requests_own_claim() -> Non
         await gw.uncertain(replace(REQUEST, request_sha256=OTHER), claim, "x")
 
 
+@sync
+async def test_release_frees_a_held_reservation() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    assert await gw.release(REQUEST) is True
+    assert ex.held == 0 and next(iter(ex.reservations.values())).state == "RELEASED"
+
+
+@sync
+async def test_release_is_a_noop_true_for_a_claimed_reservation() -> None:
+    ex, gw, _ = make()
+    admission = await gw.admit(REQUEST)
+    await gw.claim(REQUEST, admission)
+    assert await gw.release(REQUEST) is True
+    assert next(iter(ex.reservations.values())).state == "CLAIMED"  # untouched, not cancelled
+
+
+@sync
+async def test_release_is_idempotent() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    assert await gw.release(REQUEST) is True
+    assert await gw.release(REQUEST) is True  # already RELEASED: a no-op, still True
+    assert ex.held == 0
+
+
+@sync
+async def test_release_never_raises_and_reports_failure() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    ex.fail.add("transition:CANCEL")
+    assert await gw.release(REQUEST) is False  # the hold stays; caller must log this
+    assert next(iter(ex.reservations.values())).state == "HELD"
+
+
+@sync
+async def test_release_retries_once_against_a_fresh_revision_then_succeeds() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    calls = {"n": 0}
+    original = ex.transition
+
+    async def flaky(call: TransitionCall) -> RoutineResult:
+        if call.kind == "CANCEL" and calls["n"] == 0:
+            calls["n"] += 1
+            raise FinanceRefused  # first attempt: stale budget revision, as if raced
+        return await original(call)
+
+    ex.transition = flaky  # type: ignore[method-assign]
+    assert await gw.release(REQUEST) is True
+    assert ex.held == 0 and next(iter(ex.reservations.values())).state == "RELEASED"
+
+
+@sync
+async def test_release_gives_up_after_one_retry() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    original = ex.transition
+
+    async def always_refuse(call: TransitionCall) -> RoutineResult:
+        if call.kind == "CANCEL":
+            raise FinanceRefused
+        return await original(call)
+
+    ex.transition = always_refuse  # type: ignore[method-assign]
+    assert await gw.release(REQUEST) is False
+    assert next(iter(ex.reservations.values())).state == "HELD"
+
+
 def test_claim_ttl_is_bounded_by_the_adapter_contract() -> None:
     with pytest.raises(ValueError):
         FinanceGateway(FakeExecutor(), hold_policy, clock=Clock(), claim_ttl=timedelta(seconds=61))
