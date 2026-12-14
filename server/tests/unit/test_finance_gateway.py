@@ -43,6 +43,7 @@ from sbam_workers.llm.finance_gateway import (
     RoutineResult,
     TransitionCall,
 )
+from sbam_workers.settings import WorkerSettings
 
 NOW = datetime(2026, 12, 15, tzinfo=UTC)
 H, OTHER = "sha256:" + "a" * 64, "sha256:" + "b" * 64
@@ -510,14 +511,14 @@ def test_call_dataclasses_match_the_routine_signatures() -> None:
     assert len(TransitionCall.__dataclass_fields__) == arity(routines.TRANSITION_SIGNATURE)
 
 
-def test_the_gateway_is_not_wired_into_the_live_path() -> None:
-    """No *caller* references either RED-adjacent file: not `client.py`, not anything else in
-    `workers/sbam_workers/llm/`. `finance_executor.py` referencing `finance_gateway.py` (it imports
-    `FinanceRefused`/`FinanceState`/the call dataclasses) is not itself wiring — it has no caller,
-    no default instance, nothing reaches it from `client.py` — so both files are the allowed set;
-    anything else mentioning either name is wiring and fails this guard."""
+def test_only_the_reviewed_slice_a_wiring_references_the_gateway() -> None:
+    """`client.py:run()` is now the one approved caller (`finance-authority-contract.md` §10's
+    slice (a), reviewer-accepted 2026-12-15), `finance_request.py` builds what it needs, and
+    `finance_executor.py` is the sibling executor (no caller of its own). Anything else in
+    `workers/sbam_workers/llm/` mentioning either name would be a SECOND, un-reviewed caller —
+    still a real thing to catch, just not what this guard checked before the wiring landed."""
     workers = Path(finance_gateway.__file__).parent
-    allowed = {"finance_gateway.py", "finance_executor.py"}
+    allowed = {"finance_gateway.py", "finance_executor.py", "finance_request.py", "client.py"}
     offenders = [
         p.name
         for p in workers.glob("*.py")
@@ -526,4 +527,15 @@ def test_the_gateway_is_not_wired_into_the_live_path() -> None:
             "finance_gateway" in p.read_text("utf-8") or "finance_executor" in p.read_text("utf-8")
         )
     ]
-    assert offenders == []  # no caller, no default gateway: activation is a separate RED step
+    assert offenders == []
+
+
+def test_the_gateway_is_off_and_unconfigured_by_default() -> None:
+    """The real activation gate, now that `client.py` wires a caller: both must be explicitly set
+    for anything to happen (`finance-authority-contract.md` §10's two named, blocking
+    preconditions mean this must stay true until they are resolved)."""
+    conf = WorkerSettings(  # type: ignore[call-arg]
+        _env_file=None, temporal_host="temporal:7233", database_url="sqlite://"
+    )
+    assert conf.finance_gateway_enabled is False
+    assert conf.finance_account_id is None
