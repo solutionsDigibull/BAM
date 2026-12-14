@@ -310,6 +310,10 @@ def create_app(
         raise RuntimeError(f"routes without an authorization policy: {', '.join(missing)}")
     for router in routers:
         app.include_router(router, prefix=API_BASE)
+    from sbam_api.core.features import FeatureGateMiddleware, parse_disabled
+
+    app.state.disabled_features = parse_disabled(settings.disabled_features)
+    app.add_middleware(FeatureGateMiddleware, disabled=app.state.disabled_features, base=API_BASE)
     # Last added runs first: correlation id wraps the body limit so a 413 also carries the id.
     app.add_middleware(
         BodyLimitMiddleware,

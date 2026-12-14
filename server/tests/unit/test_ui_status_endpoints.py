@@ -1,6 +1,7 @@
 """UI status endpoints: provisioning-operation status (concealed 404, owner-or-admin) and SMTP status (no secret ever)."""
 
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -106,3 +107,27 @@ def test_ps_03_smtp_status_reports_flags_and_never_a_secret(
     assert set(on.json()) == {"configured", "host_set", "from_set", "last_send"}
     # a tenant admin is the wrong portal for a platform surface
     assert h.call("GET", "/admin/smtp/status", h.admin_a()).status_code == 403
+
+
+def test_ps_04_no_projection_is_unavailable_even_with_api_smtp_environment(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SBAM_SMTP_STATUS_PATH", raising=False)
+    monkeypatch.setenv("SBAM_SMTP_HOST", "mail.internal.example")
+    monkeypatch.setenv("SBAM_SMTP_FROM", "noreply@example.test")
+    monkeypatch.setenv("SBAM_SMTP_USER", "mailer-user")
+    monkeypatch.setenv("SBAM_SMTP_PASSWORD", SECRET)
+    root = h.realm.token(tenant_id=None, realm_access={"roles": ["super-admin"]})
+    response = h.call("GET", "/admin/smtp/status", root)
+    assert response.status_code == 503
+    assert response.json()["code"] == "SERVICE_UNAVAILABLE"
+    assert SECRET not in response.text
+
+
+def test_features_lists_disabled_operations_for_any_signed_in_user(h: Harness) -> None:
+    h.client.app.state.disabled_features = frozenset({"export", "build"})
+    for token in (h.admin_a(), h.fde_a1()):
+        r = h.call("GET", "/features", token)
+        assert r.status_code == 200 and r.json() == {"disabled": ["build", "export"]}
+        assert r.headers["cache-control"] == "no-store"
+    assert h.client.get("/api/v1/features").status_code == 401
