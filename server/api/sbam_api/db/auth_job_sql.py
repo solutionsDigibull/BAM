@@ -10,6 +10,9 @@ JOB group (tenant JOB logins) gets EXACTLY:
   job_run_capture_v1        takes tenant, project and the run grant FOR SHARE and HOLDS them to COMMIT
   apply_job_operation_v1    claims the (run, activity) journal slot; a committed slot is a REPLAY
   renew_job_run_v1          bounded lease renewal (the only routine that takes the grant FOR UPDATE for a job)
+  revoke_stale_recovery_grants_v1  bulk-revokes this tenant's grants job_run_capture_v1 would already
+                            refuse (RF1/RF2: the identical stamp predicate), so a recovery-generation
+                            bump or deployment rotation mid-flight does not leave them to rot unrevoked
 COMMAND group (the human start / cancel paths) gets EXACTLY:
   create_job_run_grant_v1, revoke_job_run_v1, revoke_project_job_runs_v1
 
@@ -35,6 +38,7 @@ BIND_CHILD_SIGNATURE = "bam_auth.bind_job_child_run_v1(text,text,bigint,text,tim
 MINT_SYSTEM_SIGNATURE = (
     "bam_auth.mint_system_job_grant_v1(text,uuid,text,text,integer,bigint,text,timestamptz)"
 )
+REVOKE_STALE_RECOVERY_SIGNATURE = "bam_auth.revoke_stale_recovery_grants_v1(bigint,text)"
 # Replaced signatures (migration 0115): dropped on install so no stale overload survives the drift check.
 SUPERSEDED_SIGNATURES = (
     "bam_auth.job_run_capture_v1(text,text)",
@@ -58,6 +62,7 @@ JOB_SIGNATURES = (
     REGISTER_CHILD_SIGNATURE,
     BIND_CHILD_SIGNATURE,
     MINT_SYSTEM_SIGNATURE,
+    REVOKE_STALE_RECOVERY_SIGNATURE,
 )
 COMMAND_SIGNATURES = (
     CREATE_SIGNATURE,
@@ -418,6 +423,25 @@ BEGIN
   VALUES(aud,t,'system:'||p_scope,'JOB_SYSTEM_GRANT_MINTED','job_run_grant',gid::text,
    jsonb_build_object('scope',p_scope,'project_id',p_project,'max_seconds',p_max_seconds),'system-start',nowts);
  RETURN gid;
+END $$;
+CREATE FUNCTION bam_auth.revoke_stale_recovery_grants_v1(p_recovery bigint, p_deployment text)
+RETURNS integer LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid; ten record; n integer;
+BEGIN
+ t := bam_auth.caller_tenant_v1();
+ IF p_recovery IS NULL OR p_recovery < 0 OR p_deployment IS NULL OR length(p_deployment) NOT BETWEEN 1 AND 100 THEN {_REFUSE}; END IF;
+ SELECT x.status INTO ten FROM sbam.tenants x WHERE x.id=t FOR SHARE;
+ IF NOT FOUND THEN {_REFUSE}; END IF;
+ -- the IDENTICAL RF1/RF2 test job_run_capture_v1 already applies (line for line): a grant reconciled here
+ -- is always one capture would already refuse, never one it would still accept
+ WITH locked AS (
+  SELECT j.id FROM sbam.job_run_grants j WHERE j.tenant_id=t AND j.revoked_at IS NULL AND j.deleted_at IS NULL
+   AND (j.recovery_generation IS NULL OR j.recovery_generation<>p_recovery OR j.deployment_id IS DISTINCT FROM p_deployment)
+   ORDER BY j.id FOR UPDATE)
+ UPDATE sbam.job_run_grants g SET revoked_at=clock_timestamp(),revoke_reason='recovery_fenced',revision=g.revision+1,
+  row_version=g.row_version+1,updated_at=clock_timestamp() FROM locked WHERE g.id=locked.id;
+ GET DIAGNOSTICS n = ROW_COUNT;
+ RETURN n;
 END $$;
 """
 

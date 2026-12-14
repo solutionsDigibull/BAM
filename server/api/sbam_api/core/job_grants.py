@@ -69,3 +69,16 @@ def mint_system_grant(
         },
     ).scalar_one()
     return minted
+
+
+def revoke_stale_recovery_grants(session: Session, tenant_id: uuid.UUID) -> int:
+    """Revoke this tenant's grants `bam_auth.job_run_capture_v1` would already refuse for a stale
+    recovery stamp (RF1/RF2) -- orphaned by a recovery-generation bump or deployment rotation that
+    happened mid-flight. Revokes nothing a live activity could still capture: the routine applies the
+    identical predicate. The caller commits."""
+    generation, deployment, _until = recovery_args(tenant_id, "system:recovery_reconcile")
+    revoked: int = session.execute(
+        text("SELECT bam_auth.revoke_stale_recovery_grants_v1(:g, :d)"),
+        {"g": generation, "d": deployment},
+    ).scalar_one()
+    return revoked
