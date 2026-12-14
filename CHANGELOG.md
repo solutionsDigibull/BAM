@@ -4,6 +4,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Admin portal
+- Users & Roles lists the tenant's invitations (DIG-40, #1545): email, roles, sent, expires and status (Pending,
+  Accepted, Expired, Revoked), with Resend and Revoke for a pending one. Invite user now creates an invitation
+  (`POST /admin/invitations`, an email with an accept link), so a new invite appears in the list.
+
 ### CI
 - Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
   filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
@@ -309,6 +314,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
   measured; not done here. `docs/runbooks/postgres-connection-budget.md` updated.
 
 ### API
+- #1544: `POST /projects/{id}/pipeline/start` (and the knowledge rebuild and SOW regenerate starts) no longer answer 409 "Another change
+  to this resource is in progress" after the run has begun. `ProjectRepository.get_for_update` takes the project row `FOR NO KEY UPDATE`,
+  not `FOR UPDATE`: since the lineage foreign keys (0090) the `temporal_runs` INSERT on the request's session needs `FOR KEY SHARE` on that
+  row, which the route's own `FOR UPDATE` blocked until `lock_timeout`. A retry out of `KNOWLEDGE_FAILED` left the project `KNOWLEDGE_FAILED`
+  (the run then failed with `INVALID_TRANSITION`). A second start and an archive still wait for the lock.
 - Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject
   (`builds/router.py`), the repo-answer pending-question read, the SOW approval relay/redelivery reads and the storage readiness probe now
   run in worker threads; the request-scoped sessions of the Temporal-calling routes are closed in a thread too (`core/offload.py`).
@@ -437,6 +447,8 @@ Notable repo-level changes that are not tied to a release. Newest first.
   validator line plus its test case, flagged here for that owner's review.
 
 ### Workspace
+- Admin Activity (DIG-41, #1542) shows the tenant's server audit log (`GET /admin/audit`): who, what changed and
+  when, one row per changed field, Load older for the next page. It replaces the browser-only log.
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
   `.workspace/` inside the checkout (recovery store, evidence, protected state, lifecycle-managed scratch); no permanent
   BAM directory may exist outside it.
