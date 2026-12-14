@@ -24,6 +24,7 @@ Rules worth knowing
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
 
@@ -150,6 +151,7 @@ class RulesPayloadV03(_Strict):
     record_status: Text = ""
     effective_expiry: Text = ""
     skill_ref: Text = ""
+    tags: Text = ""  # domain + general tags, comma separated (optional trailing column)
     # Rules Engine editor fields (not workbook columns)
     applies_to: Text = ""
     fde_use: Text = ""
@@ -183,6 +185,7 @@ class AgentsPayloadV03(_Strict):
     source: Text = ""  # "Built in BuLLM" or "Imported · <path>"
     tools: Text = ""
     model: Text = ""
+    tags: Text = ""
     legacy_0_2: dict[str, Text] | None = None  # BAM 0.2 values with no 0.3 column (#781)
 
 
@@ -197,6 +200,7 @@ class SkillsPayloadV03(_Strict):
     outcome: Text = ""
     next: Text = ""
     references: Text = ""
+    tags: Text = ""
     legacy_0_2: dict[str, Text] | None = None  # BAM 0.2 values with no 0.3 column (#781)
 
 
@@ -212,6 +216,7 @@ class ToolingPayloadV03(_Strict):
     record_type: Text = ""
     source_tab: Text = ""
     bullm_badge: Text = ""
+    tags: Text = ""
     legacy_0_2: dict[str, Text] | None = None  # BAM 0.2 values with no 0.3 column (#781)
 
 
@@ -232,6 +237,10 @@ PAYLOAD_MODELS: Final[dict[MasterType, type[MasterPayloadV03]]] = {
 }
 
 # master -> (payload key, exact approved header, row-3 description), in workbook order.
+_TAGS_DESC: Final = (
+    "Domain and general tags, comma separated (e.g. Manufacturing, General). Optional."
+)
+
 COLUMNS: Final[dict[MasterType, tuple[tuple[str, str, str], ...]]] = {
     MasterType.ORGANIZATION: (
         ("org_id", "Org ID", "Stable unit or resource ID"),
@@ -323,6 +332,7 @@ COLUMNS: Final[dict[MasterType, tuple[tuple[str, str, str], ...]]] = {
             "Start / expiry / review date; dates are required before activation.",
         ),
         ("skill_ref", "Skill ref", "Skill reference"),
+        ("tags", "Tags", _TAGS_DESC),
     ),
     MasterType.AGENTS: (
         ("agent_id", "Agent ID", "Stable agent or assistant ID"),
@@ -349,6 +359,7 @@ COLUMNS: Final[dict[MasterType, tuple[tuple[str, str, str], ...]]] = {
         ),
         ("tools", "Tools", "Tools the agent or assistant uses, pulled from the Tool Factory"),
         ("model", "Model", "Model the agent or assistant runs on"),
+        ("tags", "Tags", _TAGS_DESC),
     ),
     MasterType.SKILLS: (
         (
@@ -373,6 +384,7 @@ COLUMNS: Final[dict[MasterType, tuple[tuple[str, str, str], ...]]] = {
             "References",
             "Linked Organisations (blue chips) and Tool Factory entries (grey TF chips). Rules live inside Organisations.",  # noqa: E501
         ),
+        ("tags", "Tags", _TAGS_DESC),
     ),
     MasterType.TOOLING: (
         ("tooling_id", "Tooling ID", "Stable tool/category ID"),
@@ -398,6 +410,7 @@ COLUMNS: Final[dict[MasterType, tuple[tuple[str, str, str], ...]]] = {
         ),
         ("source_tab", "Source tab", "Leaderboard, Repo Library, Skill Library or Tech Stack"),
         ("bullm_badge", "BuLLM badge", "BuLLM Recommended, BuLLM Tested, Gap or High fit"),
+        ("tags", "Tags", _TAGS_DESC),
     ),
 }
 
@@ -448,6 +461,24 @@ def status_of(payload: object) -> MasterStatus | None:
     match = _LEADING_WORD.match(payload.record_status)
     word = match.group(1).lower() if match else ""
     return _STATUS_WORDS.get(word, MasterStatus.PROPOSED)
+
+
+OPTIONAL_TRAILING_HEADER: Final = "Tags"  # a workbook without it still imports (older exports)
+GENERAL_TAG: Final = "general"
+
+
+def tags_of(payload: object) -> frozenset[str]:
+    """The entry's tags, lower-cased; empty when it has none (untagged fits every project)."""
+    raw = getattr(payload, "tags", None) if not isinstance(payload, dict) else payload.get("tags")
+    return frozenset(t.strip().lower() for t in str(raw or "").split(",") if t.strip())
+
+
+def fits_domain(payload: object, domain_tags: "Iterable[str]") -> bool:
+    """A catalog entry fits a project when it has no tags, is tagged General, or shares a tag with
+    the project's domain tags. No project tags: everything fits (as before tags existed)."""
+    wanted = {t.strip().lower() for t in domain_tags if t.strip()}
+    tags = tags_of(payload)
+    return not wanted or not tags or GENERAL_TAG in tags or bool(tags & wanted)
 
 
 def is_restricted(payload: object) -> bool:

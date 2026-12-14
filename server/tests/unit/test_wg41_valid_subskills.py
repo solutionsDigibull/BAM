@@ -1,7 +1,7 @@
 """WG-41 (#929): the real model's Sub-Skills came out INVALID (no_op_condition on an output or an
 undeclared name, no Action/Check/Bound, `float`/`String`/`Priced` as JSON-schema types).
 
-`isatvon-sub-skills` 1.6.0 teaches each rule with right and wrong examples, and a Sub-Skill that
+`isatvon-sub-skills` 1.6.0+ teaches each rule with right and wrong examples, and a Sub-Skill that
 still fails the build's validator is asked again with the code, the position, the offending names
 and one fixed sentence (`sbam_workers.isatvon.feedback`), at most `RULE_REASKS` times. Everything
 here is SYNTHETIC (`server/evals/golden/isatvon-invalid-subskills.json`) and calls no model.
@@ -72,8 +72,8 @@ def lines_for(raw: dict[str, Any]) -> list[str]:
 # --- the prompt ----------------------------------------------------------------------------------
 
 
-def test_wg41_t01_the_prompt_is_1_6_0_and_states_the_four_parts_with_an_example_of_each() -> None:
-    assert PROMPT.version == "1.6.0"
+def test_wg41_t01_the_prompt_is_1_7_0_and_states_the_four_parts_with_an_example_of_each() -> None:
+    assert PROMPT.version == "1.7.0"
     for part in ("Triggered by", "Action:", "Check:", "Bound:"):
         assert f"`{part}" in PROMPT.text or f"`{part} " in PROMPT.text
     assert "ALL FOUR parts" in PROMPT.text

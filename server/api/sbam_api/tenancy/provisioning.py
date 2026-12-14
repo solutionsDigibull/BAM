@@ -210,6 +210,28 @@ def install_central_authority(connection: Connection) -> None:
             _grant_authority_entry_points(connection, sql.Identifier(group))
 
 
+def install_finance_authority(connection: Connection) -> None:
+    """Maintenance install of `bam_finance.reserve_v1` / `transition_v1`
+    (`db/../financial_reservations/reserve_security_sql.py`) — RED candidate, NOT reviewed, NOT
+    called anywhere yet. Run on top of the already-installed `bam_finance` schema (migration 0096
+    created it, owned by the migration role; this does not alter that ownership or any object 0096
+    installed). Creates the NOLOGIN routine owner and the two functions, with their exact
+    column-level grants. Deliberately installs ZERO EXECUTE grantees: wiring a production caller
+    (a runtime/job group) is a separate, explicitly held gate per the posted
+    `finance-authority-contract.md` HOLD POLICY, and is not done by this function."""
+    from sbam_api.financial_reservations.reserve_security_sql import OWNER, reserve_ddl
+
+    connection.exec_driver_sql(
+        sql.SQL(
+            "CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS"
+        )
+        .format(sql.Identifier(OWNER))
+        .as_string()
+    )
+    for statement in reserve_ddl():
+        connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
+
+
 def install_credential_c0(connection: Connection) -> None:
     """Maintenance install of the C0 credential check (`bam_auth.assert_credential_v1`) ON TOP of an
     already-installed central authority (`install_central_authority` created the schema/owner). The

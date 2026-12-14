@@ -30,6 +30,7 @@ import urllib.request
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Final
 
 from sbam_api.core.conventions import ApiError
@@ -55,6 +56,9 @@ from sbam_workers.build.codegen.params import GATES_PARAM, SCHEMA_PARAM
 from sbam_workers.knowledge.derivatives import DOC_MD, derivatives_of
 
 URL_ENV: Final = "AGENT_RUNNER_URL"
+PACK_ENV: Final = (
+    "AGENT_PACK"  # a pack folder (compose/agent-runner/pack), sent as in/pack/; unset: off
+)
 SECRET_ENV: Final = "AGENT_RUNNER_SECRET"  # noqa: S105 - the variable's name, not a secret
 AGENT_FAILED: Final = "AgentFailed"
 SOW_UNAVAILABLE: Final = "SowUnavailable"  # error type: no approved SOW to build from
@@ -162,7 +166,25 @@ def contract_files(params: Mapping[str, Any]) -> dict[str, str]:
     manifest["scope_rule"] = SCOPE_RULE
     files = {"manifest.json": json.dumps(manifest, indent=2, ensure_ascii=False)}
     files["schema.sql"] = str(params.get(SCHEMA_PARAM) or "")
-    return files
+    return {**files, **pack_files()}
+
+
+def pack_files() -> dict[str, str]:
+    """The build-agent pack (rules + platform doc excerpts) as `pack/...`, when AGENT_PACK names its
+    folder; off when unset. Only regular `.md` files inside the folder are sent: a symlink is
+    skipped, so the pack cannot pull in a file from outside it."""
+    root = os.environ.get(PACK_ENV, "")
+    if not root:
+        return {}
+    base = Path(root)
+    if not base.is_dir():
+        raise ValueError(f"{PACK_ENV} is not a directory: {root}")
+    real = base.resolve()
+    return {
+        f"pack/{p.relative_to(base).as_posix()}": p.read_text(encoding="utf-8")
+        for p in sorted(base.rglob("*.md"))
+        if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(real)
+    }
 
 
 def _markdown(value: Any, depth: int = 2) -> str:

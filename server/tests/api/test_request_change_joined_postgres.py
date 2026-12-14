@@ -114,6 +114,39 @@ def test_rc04_a_rejected_start_parks_the_note_and_the_fde_resends(world: World) 
     assert _outcomes(world, wf) == ["PARKED"]
 
 
+def test_rc06_concurrent_identical_key_notes_create_one_note_and_one_start(world: World) -> None:
+    import threading
+
+    fde, pid, token, wf, sub, fake = _setup(world, "Rc06")
+    k = key("op-rc06")
+    barrier, out, errors = threading.Barrier(4), [], []
+
+    def go() -> None:
+        try:
+            barrier.wait(timeout=10)
+            out.append(_note(world, token, pid, wf, sub, k))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    with joined(world):
+        threads = [threading.Thread(target=go) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=60)
+        assert not errors, errors
+        codes = sorted(r.status_code for r in out)
+        assert (
+            set(codes) <= {202, 409, 503} and 202 in codes
+        ), codes  # a losing duplicate may be told to retry (lock contention / fake's duplicate-start reject)
+        note_ids = {r.json()["note"]["id"] for r in out if r.status_code == 202}
+        assert len(note_ids) == 1
+        retried = _note(world, token, pid, wf, sub, k)  # the retry of a duplicate replays the same note
+        assert retried.status_code == 202 and retried.json()["note"]["id"] in note_ids
+    assert len(fake.started) == 1
+    assert_command_evidence(world, "request_change_note", k)
+
+
 def test_rc05_a_crash_before_the_outcome_is_parked_by_the_sweep_unless_the_workflow_runs(world: World) -> None:
     fde, pid, token, wf, sub, fake = _setup(world, "Rc05")
     with joined(world):
