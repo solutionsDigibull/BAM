@@ -286,6 +286,32 @@ describe("API proxy (E1.14)", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["GET", "api/v1/admin/smtp/status"],
+    ["POST", "api/v1/admin/filetypes/import"],
+    ["GET", "api/v1/Admin/SMTP/Status"],
+  ])(
+    "adr0049_t01 %s /%s is never forwarded: 404 with no outbound request",
+    async (method, path) => {
+      const handler = method === "POST" ? POST : GET;
+      const res = await call(handler, path, {
+        method,
+        headers: { origin: ORIGIN, host: "localhost:3000" },
+      });
+      expect(res.status).toBe(404);
+      expect(upstream).not.toHaveBeenCalled();
+    },
+  );
+
+  it("adr0049_t02 routes next to the super-admin ones still forward", async () => {
+    for (const path of ["api/v1/admin/filetypes", "api/v1/admin/account-approvals"]) {
+      upstream.mockClear();
+      const res = await call(GET, path);
+      expect(res.status).toBe(200);
+      expect(upstream).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("turns a non-JSON upstream 5xx into problem+json 502", async () => {
     upstream.mockResolvedValue(
       new Response("<html>bad gateway</html>", {
