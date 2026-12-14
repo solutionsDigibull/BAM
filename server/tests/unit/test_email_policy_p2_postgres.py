@@ -71,3 +71,32 @@ def test_p2pg03_the_default_open_policy_changes_nothing(pw: World) -> None:
     assert op.call("CREATE_INVITED") == "INVITED"
     op.prepared()
     assert op.call("ACTIVATE") == "ACTIVE"
+
+
+def test_p2pg04_the_maintenance_path_upgrades_installed_provisioning_routines_and_is_repeatable(
+    pw: World,
+) -> None:
+    engine = create_engine(
+        pw.db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+    )
+    try:
+        for _ in range(2):  # second call must be clean (CREATE OR REPLACE keeps owner/ACL/grants)
+            with engine.begin() as conn:
+                install_email_policy_authority(conn)
+    finally:
+        engine.dispose()
+    with pw.root() as c:
+        rows = c.execute(
+            "SELECT p.proname, p.provolatile, p.prosrc LIKE '%email_policy_eligible_v1%' "
+            "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='bam_auth' "
+            "AND p.proname IN ('provisioning_source_ok_v1','provisioning_approval_ok_v1',"
+            "'apply_provisioning_authorize_v1')"
+        ).fetchall()
+    by = {r[0]: r for r in rows}
+    assert set(by) == {
+        "provisioning_source_ok_v1",
+        "provisioning_approval_ok_v1",
+        "apply_provisioning_authorize_v1",
+    }
+    assert all(r[1] == "v" for r in rows)  # VOLATILE
+    assert by["provisioning_source_ok_v1"][2] and by["provisioning_approval_ok_v1"][2]

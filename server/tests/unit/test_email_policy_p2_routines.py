@@ -40,3 +40,13 @@ def test_p2_r04_every_mirror_step_still_asks_the_two_authority_checks() -> None:
     approval = _body("apply_approval_mirror_v1")
     assert "provisioning_approval_ok_v1(op.id, t)" in approval
     assert "NOT authority_ok" in mirror
+
+
+def test_p2_r05_the_maintenance_installer_replaces_the_installed_provisioning_routines() -> None:
+    import inspect
+
+    from sbam_api.tenancy import provisioning
+
+    src = inspect.getsource(provisioning.install_email_policy_authority)
+    assert "auth_provisioning_sql.ROUTINES_SQL" in src and "replace_sql(" in src
+    assert "present(auth_provisioning_sql.MIRROR_SIGNATURE)" in src
