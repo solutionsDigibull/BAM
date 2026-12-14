@@ -48,9 +48,7 @@ def _default_adapter() -> CogneeAdapter:
 
 
 def _due(sessions: sessionmaker[Session], req: PurgeRequest) -> list[uuid.UUID] | None:
-    # The tenant is nested under `target`, so TenantScopeInterceptor (flat `tenant_id` attributes
-    # only) sets no scope for this activity: open it here from the verified request tenant.
-    with worker_tenant_scope(req.target.tenant_id), sessions() as session:
+    with sessions() as session:
         from sbam_api.versioning.usage import FrozenDocumentUsage  # see ingest/router.py
 
         return retention.due_versions(session, req.target, req.as_of, FrozenDocumentUsage())
@@ -60,6 +58,18 @@ async def remove_knowledge(
     adapter: CogneeAdapter, sessions: sessionmaker[Session], req: PurgeRequest
 ) -> int:
     """How many items were removed; see the module docstring."""
+    # The tenant is nested under `target`, so TenantScopeInterceptor (flat `tenant_id` attributes
+    # only) sets no scope for this activity. Open it here, around EVERYTHING that touches the
+    # database: the due check, and the adapter's own scope guard (`SqlScopeGuard`, which opens a
+    # `mirror.sessions()` session inside `remove_sources`). `asyncio.to_thread` copies the context,
+    # so the worker threads see it too.
+    with worker_tenant_scope(req.target.tenant_id):
+        return await _remove(adapter, sessions, req)
+
+
+async def _remove(
+    adapter: CogneeAdapter, sessions: sessionmaker[Session], req: PurgeRequest
+) -> int:
     versions = await asyncio.to_thread(_due, sessions, req)
     if not versions:
         return 0

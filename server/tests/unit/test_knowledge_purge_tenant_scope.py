@@ -1,4 +1,4 @@
-"""`remove_document_knowledge` must read its due versions inside its tenant's worker scope.
+"""`remove_document_knowledge` must do ALL its database work inside its tenant's worker scope.
 
 Same shape as `ingest.purge_activities.purge_document`: `PurgeRequest` nests the tenant under
 `.target`, so TenantScopeInterceptor (flat `tenant_id` lookup) sets no scope, and under fixed-LOGIN
@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from sbam_api.db import routing
+from sbam_api.ingest import retention
 from sbam_contracts.documents import PurgeRequest, PurgeTarget
 from sbam_workers.knowledge import purge
 
@@ -43,7 +44,7 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> Seen:
         seen.at_due.append(routing._WORKER_TENANT.get())
         return []  # nothing due: the Cognee adapter is never reached
 
-    monkeypatch.setattr(purge.retention, "due_versions", due_versions)
+    monkeypatch.setattr(retention, "due_versions", due_versions)
     return seen
 
 
@@ -78,7 +79,39 @@ def test_the_scope_is_closed_afterwards_and_when_the_check_raises(
     def boom(*args: Any) -> list[uuid.UUID]:
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(purge.retention, "due_versions", boom)
+    monkeypatch.setattr(retention, "due_versions", boom)
     with pytest.raises(RuntimeError):
         asyncio.run(purge.remove_knowledge(object(), sessions(seen), request()))  # type: ignore[arg-type]
+    assert routing._WORKER_TENANT.get() is None
+
+
+class GuardedAdapter:
+    """Stands in for CogneeAdapter: like the real one, `remove_sources` first runs a scope guard
+    that opens a session in a worker thread (`SqlScopeGuard.project_in_tenant`, to_thread).
+    """
+
+    def __init__(self, seen: Seen, sessions_factory: Any) -> None:
+        self.seen, self.sessions_factory = seen, sessions_factory
+
+    async def remove_sources(self, scope: Any, versions: set[uuid.UUID]) -> set[str]:
+        def guard() -> None:
+            with self.sessions_factory():
+                pass
+
+        await asyncio.to_thread(guard)
+        return {"item"}
+
+
+def test_when_versions_are_due_the_adapters_scope_guard_session_is_scoped_too(
+    seen: Seen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The non-empty path: the due check finds versions, so `remove_sources` runs and its guard
+    opens a session after `_due`'s thread has returned. That session must see the tenant's scope."""
+    monkeypatch.setattr(retention, "due_versions", lambda *args: [uuid.uuid4()])
+    req = request()
+    factory = sessions(seen)
+    adapter = GuardedAdapter(seen, factory)
+    assert asyncio.run(purge.remove_knowledge(adapter, factory, req)) == 1  # type: ignore[arg-type]
+    # one session for the due check, one for the guard: both opened inside the tenant's scope
+    assert seen.at_session == [req.target.tenant_id, req.target.tenant_id]
     assert routing._WORKER_TENANT.get() is None
