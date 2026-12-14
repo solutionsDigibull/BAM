@@ -321,3 +321,30 @@ register (their ask, this round), not duplicated here. Summary of what this sess
   (would need `test_database_catalog_postgres.py` against the fixture — not run); Cognee's real per-source graph
   removal against a live backend (pre-existing open item, not newly checked); any branch/worktree beyond the ~30
   already swept; the frontend consumption of `GET /features` (confirmed absent via grep, not a runtime check).
+
+## Central migration numbering (lead, 2026-12-15)
+Authoritative head on `integration/local-20261211` is `0119_project_domain_tags` (down_revision
+`0117_job_recovery_reconciler`), single head, no new migration landed since. **`0118` is free** — three
+earlier drafts (`legal_holds`, `super_admin_grants`, `temporal_runs_tenant_scope`) all exist only as
+unmerged branches; whoever merges next takes `0118` for real, generated right before merge per AGENTS.md
+("Two developers adding Alembic migrations in parallel creates two heads... Generate your revision right
+before merge"). Track the next-free number here going forward instead of re-deriving it per request.
+
+Known doc defect, not fixed: `0119_project_domain_tags.py`'s own docstring still says "NUMBER IS
+PROVISIONAL: assign the real next number... at merge time" even though it already merged as final at
+its provisional number. Not correcting it in place — `.claude/rules/shared-files.md` is explicit that an
+already-merged migration is never edited, even for a comment. Leaving the stale docstring as a known,
+logged defect rather than touching the file.
+
+## Merge — candidate/tenant-job-b-build-certify (lead, 2026-12-15)
+Pre-existing AMBER branch (predates tonight's roster, per the 10e850 handover), audited and merged into
+`integration/local-20261211`: Bar-2 build bodies and libraries/gates/repo_attach/repo_choice/schema_sql/
+manifest/workflow_manifest/change_note under `run_fenced` (+ `gate_failed` replay), Bar-2 certify
+(sub-skill/macros/workflow/validate_workflow/reuse_step), A3 enforcement (`WorkerSettings` refuses
+`DB_ROUTING!=on` when deployed; `run_fenced` refuses the unfenced path in a deployed process), and the
+tenant_job B writers.json delta (31 entries: 1 exempt, 30 restricted_identity). Verified before merge: no
+new migrations in the diff; `git merge-tree` dry run showed zero conflict markers; the branch's own tests
+green (62 unit + 4 real-PG `run_fenced` via a scratch `pg_security_fixture.sh` instance, 3 appropriately
+skipped without one); a broader post-merge sweep (`mirror`/`agent_stage`/`run_fenced`/`tenant_job`/`build`,
+295 tests) stayed green, confirming the two auto-merged files (`agent_stage.py`, `mirror.py`) didn't
+regress. No overlap with ISA-2 or any other in-flight worktree (independently re-checked against each).

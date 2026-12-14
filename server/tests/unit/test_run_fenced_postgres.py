@@ -1,6 +1,11 @@
 # ruff: noqa: S106, S608, E501, RUF100, F811, F401
 """`run_fenced` (shared Bar-2 wrapper for worker activities) on real PostgreSQL as a tenant JOB login: positive + replay,
-revoked / archived / unregistered / identity-missing / stale recovery generation => 0 writes."""
+revoked / archived / unregistered / identity-missing / stale recovery generation => 0 writes.
+
+rf05/rf06 cover `fenced_rerun` specifically (ISA-2: isatvon/{carry_over,macros,sub_skills,regenerate} now use it, not the
+plain `run_fenced` these rf01-04 exercise): a business step that is idempotent by its own natural key must, on a replay,
+read back what the first run committed rather than fabricate a new answer, and a revoked run must still refuse before
+the rerun path is ever reached."""
 
 import uuid
 from datetime import timedelta
@@ -8,9 +13,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sbam_api.audit.repository import find_by_key, record
 from sbam_api.core import job_command
 from sbam_api.identity.joined_runtime import IsolatedRecoveryFence
 from sbam_workers import fenced
+from sqlalchemy.orm import Session
 from temporalio.exceptions import ApplicationError
 from test_central_authority_postgres import A, World, w
 from test_job_command_postgres import _write, _written, rig  # noqa: F401
@@ -82,6 +89,68 @@ def test_rf03_a_stale_recovery_generation_writes_nothing(pool: Any) -> None:
     with pytest.raises(ApplicationError, match="no longer authorized"):
         _run(checkout, run_uuid, "a", "rf03")
     assert _written(w, "rf03") == 0
+
+
+def _idempotent_write(marker: str) -> Any:
+    """The shape every `fenced_rerun` business must have: it looks up its own natural key first, so
+    a replay (re-run as a read, then rolled back) returns the row the first run actually committed
+    instead of generating a fresh, never-persisted answer."""
+
+    def business(session: Session) -> str:
+        found = find_by_key(session, A, "t", marker, f"nat:{marker}")
+        if found is not None:
+            return marker  # the first run's row stands; this is a replay, nothing written again
+        record(
+            session,
+            tenant_id=A,
+            actor_id="job",
+            action="JOB_TEST_RERUN",
+            entity_type="t",
+            entity_id=marker,
+            correlation_id=marker,
+            idempotency_key=f"nat:{marker}",
+        )
+        return marker
+
+    return business
+
+
+def _rerun(checkout: Any, run: str | None, activity: str, marker: str) -> Any:
+    return fenced.fenced_rerun(checkout, A, run, activity, [marker], _idempotent_write(marker))
+
+
+def _rerun_written(w: World, marker: str) -> int:
+    with w.root() as c:
+        return int(
+            c.execute(
+                "SELECT count(*) FROM sbam.audit_log WHERE action='JOB_TEST_RERUN' AND entity_id=%s",
+                (marker,),
+            ).fetchone()[0]
+        )
+
+
+def test_rf05_fenced_rerun_replays_by_reading_back_the_committed_row(pool: Any) -> None:
+    w, checkout, project, holder = pool
+    wf, run = _tree_for(w, project, "rf05")
+    holder["wf"] = wf
+    run_uuid = str(uuid.uuid5(uuid.NAMESPACE_OID, run))
+    assert _rerun(checkout, run_uuid, "step", "rf05") == "rf05" and _rerun_written(w, "rf05") == 1
+    # a replay of the SAME fenced activity: re-run as a read, still returns the committed answer
+    assert _rerun(checkout, run_uuid, "step", "rf05") == "rf05" and _rerun_written(w, "rf05") == 1
+
+
+def test_rf06_a_revoked_run_refuses_fenced_rerun_before_any_business_runs(pool: Any) -> None:
+    w, checkout, project, holder = pool
+    wf, run = _tree_for(w, project, "rf06")
+    holder["wf"] = wf
+    run_uuid = str(uuid.uuid5(uuid.NAMESPACE_OID, run))
+    with w.as_("a_cmd", autocommit=True) as c:
+        c.execute(
+            "SELECT bam_auth.revoke_job_run_v1(%s,%s,%s,'cancelled')", (project, wf, run_uuid)
+        )
+    with pytest.raises(ApplicationError, match="no longer authorized"):
+        _rerun(checkout, run_uuid, "step", "rf06")
+    assert _rerun_written(w, "rf06") == 0
 
 
 def test_rf04_a_deployed_process_without_routing_refuses_the_unfenced_path(

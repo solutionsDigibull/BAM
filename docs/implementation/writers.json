@@ -5,11 +5,11 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 16,
+   "exempt": 18,
    "external_effect_saga": 3,
-   "joined": 55,
+   "joined": 58,
    "restricted_identity": 5,
-   "unmigrated": 23
+   "unmigrated": 18
   },
   "derived_publication": {
    "exempt": 8,
@@ -38,7 +38,7 @@
    "exempt": 24,
    "joined": 35,
    "restricted_identity": 19,
-   "unmigrated": 5
+   "unmigrated": 6
   },
   "tenant_job": {
    "exempt": 59,
@@ -901,6 +901,17 @@
    "note": "tenant JOB; only caller the provisioning relay",
    "status": "restricted_identity"
   },
+  "server/api/sbam_api/identity/recovery_reconcile.py::reconcile_recovery_grants": {
+   "category": "privileged_admin",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 34,
+   "note": "RED-adjacent, pending reviewer scoping (769755, 2026-12-15, docs/security/writer-batch-assignment.md §2).",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/identity/repositories/enrollment.py::_stage_lineage": {
    "category": "authority",
    "interim_boundary": "request write_guard R2-R5",
@@ -1628,8 +1639,8 @@
    ],
    "layer": "api",
    "line": 344,
-   "note": "covered-by edit/delete: called only inside the joined isatvon edit/delete commands; not independently joined.",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its joined-command callers (legacy non-joined branch in isatvon/router.py is dev/test-only, fail-closed in deployed envs via core/settings.py::Settings._joined_commands_required_when_deployed); 62cbbc traced every caller 2026-12-15, reviewer 769755 verified the fail-closed claim independently and approved.",
+   "status": "exempt"
   },
   "server/api/sbam_api/isatvon/edits.py::_renumber": {
    "category": "customer_command",
@@ -1639,8 +1650,8 @@
    ],
    "layer": "api",
    "line": 193,
-   "note": "covered-by edit/delete/reorder: called only inside edit_sub_skill/edit_macro_skill/delete_sub_skill which run in the joined isatvon commands (ed01/ed04/ed06); not independently joined.",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its joined-command callers (legacy non-joined branch in isatvon/router.py is dev/test-only, fail-closed in deployed envs via core/settings.py::Settings._joined_commands_required_when_deployed); 62cbbc traced every caller 2026-12-15, reviewer 769755 verified the fail-closed claim independently and approved.",
+   "status": "exempt"
   },
   "server/api/sbam_api/isatvon/edits.py::delete_sub_skill": {
    "category": "customer_command",
@@ -2322,7 +2333,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 418,
+   "line": 421,
    "note": "no route; only caller worker knowledge/build.py (primitive under that job)",
    "status": "exempt"
   },
@@ -2615,8 +2626,8 @@
    ],
    "layer": "api",
    "line": 69,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via run_joined inside request_change_via_runtime; test_request_change_joined_postgres.py rc01/rc03-06 (positive/negative/crash-recovery/concurrency); c7a37dd6.",
+   "status": "joined"
   },
   "server/api/sbam_api/request_change/joined.py::request_change_via_runtime": {
    "category": "customer_command",
@@ -2626,8 +2637,8 @@
    ],
    "layer": "api",
    "line": 45,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via run_joined; test_request_change_joined_postgres.py rc01-06 (positive/replay/negative/crash-recovery/concurrency); c7a37dd6.",
+   "status": "joined"
   },
   "server/api/sbam_api/request_change/joined.py::settle": {
    "category": "customer_command",
@@ -2637,8 +2648,8 @@
    ],
    "layer": "api",
    "line": 68,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined via run_joined inside request_change_via_runtime; test_request_change_joined_postgres.py rc01/rc03-06 (positive/negative/crash-recovery/concurrency); c7a37dd6.",
+   "status": "joined"
   },
   "server/api/sbam_api/request_change/new_version.py::_commit": {
    "category": "customer_command",
@@ -4574,7 +4585,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 286,
+   "line": 302,
    "note": "",
    "status": "unmigrated"
   },
@@ -4585,7 +4596,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 249,
+   "line": 265,
    "note": "",
    "status": "unmigrated"
   },
@@ -4596,7 +4607,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 239,
+   "line": 255,
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
@@ -4663,7 +4674,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 425,
+   "line": 494,
    "note": "",
    "status": "unmigrated"
   },
@@ -4674,7 +4685,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 350,
+   "line": 419,
    "note": "",
    "status": "unmigrated"
   },
@@ -4685,7 +4696,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 490,
+   "line": 560,
    "note": "",
    "status": "unmigrated"
   },
@@ -4696,7 +4707,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 158,
+   "line": 165,
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
@@ -4707,7 +4718,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 151,
+   "line": 158,
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
@@ -4894,7 +4905,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 215,
+   "line": 222,
    "note": "local sets: not a DB writer",
    "status": "exempt"
   },
@@ -5235,7 +5246,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 527,
+   "line": 539,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5246,7 +5257,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 274,
+   "line": 286,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5257,7 +5268,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 548,
+   "line": 560,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5268,7 +5279,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 573,
+   "line": 594,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5279,7 +5290,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 237,
+   "line": 249,
    "note": "workflow signal handler: set.add on in-memory state (applied_keys set[str]), not a DB writer",
    "status": "exempt"
   },
@@ -5290,7 +5301,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 243,
+   "line": 255,
    "note": "workflow signal handler: set.add on in-memory state, not a DB writer",
    "status": "exempt"
   },
@@ -5301,7 +5312,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 249,
+   "line": 261,
    "note": "workflow signal handler: set.add on in-memory seen/withdrawn sets, not a DB writer",
    "status": "exempt"
   },
