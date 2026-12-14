@@ -36,6 +36,9 @@ USERS = (  # (tenant index, username, portal roles)
     (1, "admin-b", ["sbam-admin"]),
     (1, "fde-b1", ["sbam-fde"]),
 )
+# Extra tenant memberships of an existing account: a second `users` row with its OWN id and the same keycloak_sub, exactly
+# what the membership-accept routine creates (users.id equals the sub only for the first tenant).
+EXTRA_MEMBERSHIPS = ((1, "fde-ab", ["sbam-fde"]),)
 
 
 def _json(url: str, token: str | None = None, data: dict[str, str] | None = None) -> object:
@@ -68,6 +71,20 @@ def seed_dev_users(kc: str, secret: str, dsn: str, tenants: tuple[str, ...]) -> 
                 "VALUES(%s,%s,%s,%s,%s,'ACTIVE',1) ON CONFLICT DO NOTHING",
                 (sub, tenants[index], sub, f"{username}@sbam.test", roles),
             )
+        for index, username, roles in EXTRA_MEMBERSHIPS:
+            found = _json(f"{admin}/users?username={username}&exact=true", token)
+            if not found:
+                continue
+            sub = found[0]["id"]  # type: ignore[index]
+            exists = conn.execute(
+                "SELECT 1 FROM sbam.users WHERE tenant_id=%s AND keycloak_sub=%s", (tenants[index], sub)
+            ).fetchone()
+            if not exists:
+                conn.execute(
+                    "INSERT INTO sbam.users(id,tenant_id,keycloak_sub,email,portal_roles,status,row_version) "
+                    "VALUES(gen_random_uuid(),%s,%s,%s,%s,'ACTIVE',1)",
+                    (tenants[index], sub, f"{username}@sbam.test", roles),
+                )
 
 
 def main() -> int:
