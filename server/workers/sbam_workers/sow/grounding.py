@@ -29,7 +29,10 @@ SOURCE_BLOCKS: Final = ("chunks", "entities", "masters", "goal", "hint")
 EXEMPT_NUMBERS: Final = frozenset({"0", "1", "0%", "100%"})
 # a number not glued to a letter or another number: `2.7`, `95`, `2500`; not `C36`, not `c12`.
 # A percentage keeps its sign.
-_NUMBER = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)(?![\w])(\s?%)?")
+# "1.5 percent" / "1.5 per cent" / "1.5 pct" equal "1.5%": documents spell it out.
+_NUMBER = re.compile(
+    r"(?<![\w.])(\d+(?:[.,]\d+)?)(?![\w])(\s?%|\s?(?:percent|per\s?cent|pct)\b)?", re.I
+)
 _WORD = re.compile(r"[a-z]{3,}")
 ROLE_FILLER: Final = frozenset({"the", "and", "for", "dept", "department", "team", "section"})
 
@@ -61,8 +64,14 @@ def number_errors(fields: Iterable[tuple[str, str]], source: str) -> list[str]:
 
 
 def _role_text(blocks: Mapping[str, str]) -> str:
-    """Each passage and entity line as its lower-case words, one per row."""
-    rows = [*blocks.get("chunks", "").split("\n\n"), *blocks.get("entities", "").splitlines()]
+    """Each passage, entity line and master line as its lower-case words, one per row. The masters
+    count: the Organization master's `employees_roles` (and a rule's owner) are the tenant's own
+    names for its people, and documents often name none, while a SOW needs at least one role."""
+    rows = [
+        *blocks.get("chunks", "").split("\n\n"),
+        *blocks.get("entities", "").splitlines(),
+        *blocks.get("masters", "").splitlines(),
+    ]
     return "\n".join(" ".join(_WORD.findall(r.lower())) for r in rows)
 
 
