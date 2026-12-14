@@ -20,14 +20,23 @@ strictly more conservative than reconcile-then-admit, never a weaker check. Port
 follow-up work once the ledger writer (`accounting/ledger/repository.py::submit`) itself has a
 routine, since reconcile reads that writer's own output.
 
-Fingerprint note (open question in the review packet): the existing Python path computes one
-RFC 8785 (`sbam_contracts.canonical.sha256_of`) fingerprint and uses it BOTH as
-`financial_reservations.admission_sha256` and as the operation-replay key compared under
+Fingerprint note (resolved 2026-12-15, was an open question in the review packet): the existing
+Python path computes one RFC 8785 (`sbam_contracts.canonical.sha256_of`) fingerprint and uses it
+BOTH as `financial_reservations.admission_sha256` and as the operation-replay key compared under
 `financial_budget_events.fingerprint`. RFC 8785 canonicalisation has no PL/pgSQL implementation
-here, so this routine computes its OWN SQL-native fingerprint (same technique as
-`admit_session_v1`: `sha256(convert_to(jsonb_build_array(...)::text,'UTF8'))`) for operation replay
-only. This is self-consistent within the routed path but is a DIFFERENT value than the non-routed
-path would store for an equivalent call. Flagged for reviewer decision, not resolved here.
+here, so this routine keeps its OWN SQL-native fingerprint (same technique as `admit_session_v1`:
+`sha256(convert_to(jsonb_build_array(...)::text,'UTF8'))`) for the `financial_budget_events`
+operation-replay key — that part was never externally cross-checked and stays as-is.
+`admission_sha256` is different: migration 0096's `validate_resolution_v1` (terminal settlement,
+frozen DDL) recomputes and compares it against a specific 10-element array/namespace
+(`'bam.financial-reservation/v1', reservation_id, budget_id, account_id, dispatch_id, currency,
+amount*1e12, dispatch.price_fingerprint, budget.policy_sha256, dispatch.attribution`). A
+`grep -rn "admission_sha256" server/ --include="*.py"` outside SQL-routine strings/tests showed
+exactly two consumers of the column's value: the legacy Python path (which already writes this
+exact shape) and 0096's own cross-check — nothing else reads or recomputes from it, so switching
+`reserve_v1` to store 0096's expected value instead of its own ad hoc one is safe and carries no
+other caller. `reserve_v1` now computes and stores that value directly (see `admission_fp` below);
+it no longer stores its own 7-element shape in this column.
 
 No R2-R5 (TARGET-LOCK-PROTOCOL) checks: finance records are global/platform-level, not per-tenant
 RLS rows (`docs/database/terminal-finance-migration-plan.md` §"deny-first SECURITY_AUTHORITY
@@ -49,8 +58,8 @@ CREATE FUNCTION bam_finance.reserve_v1(
 RETURNS TABLE(outcome text, reservation_id uuid, reservation_revision bigint, budget_revision bigint)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
- budget record; dispatch record; price record; prior record; fp text; now_ts timestamptz;
- new_held numeric; existing_dispatch uuid;
+ budget record; dispatch record; price record; prior record; fp text; admission_fp text;
+ now_ts timestamptz; new_held numeric; existing_dispatch uuid;
 BEGIN
  IF p_account_id IS NULL OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$'
   OR p_reservation_id IS NULL OR p_reservation_id='00000000-0000-0000-0000-000000000000'::uuid
@@ -120,10 +129,20 @@ BEGIN
  IF budget.net_expense+new_held>budget.cap THEN
   RAISE EXCEPTION 'finance authority unavailable' USING ERRCODE='28000';
  END IF;
+ -- Stored in `financial_reservations.admission_sha256`: the EXACT array/namespace migration 0096's
+ -- `validate_resolution_v1` recomputes and cross-checks at terminal settlement (reviewer-confirmed,
+ -- 2026-12-15 — replaces this routine's own 7-element replay-key shape for this column only; the
+ -- `financial_budget_events.fingerprint` replay key above is untouched, a separate concern that
+ -- happens to share a hashing technique).
+ admission_fp:=encode(sha256(convert_to(replace(jsonb_build_array(
+  'bam.financial-reservation/v1',p_reservation_id,budget.id,p_account_id,p_dispatch_id,p_currency,
+  (p_amount*1000000000000)::numeric(38,0)::text,dispatch.price_fingerprint,budget.policy_sha256,
+  dispatch.attribution)::text,' ',''),'UTF8')),'hex');
+ admission_fp:='sha256:'||admission_fp;
  INSERT INTO sbam.financial_reservations(id,budget_id,dispatch_id,tenant_id,amount,
   admission_sha256,state,revision,claim_id,admitted_at,changed_at)
- VALUES(p_reservation_id,budget.id,p_dispatch_id,dispatch.tenant_id,p_amount,fp,'HELD',1,NULL,
-  now_ts,now_ts);
+ VALUES(p_reservation_id,budget.id,p_dispatch_id,dispatch.tenant_id,p_amount,admission_fp,'HELD',1,
+  NULL,now_ts,now_ts);
  UPDATE sbam.financial_budgets SET held=new_held,revision=revision+1 WHERE id=budget.id;
  INSERT INTO sbam.financial_budget_events(id,budget_id,operation_id,fingerprint,kind,revision,
   reservation_id,reservation_revision,posting_id,next_state,held_delta,expense_delta,held_after,

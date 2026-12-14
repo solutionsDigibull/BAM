@@ -295,3 +295,31 @@ def test_fin_pg10_cancel_unclaimed_refunds_held(w: World) -> None:
     assert (outcome, rrev, brev) == ("applied", 2, 3)
     _, held, revision = w.budget_row()
     assert (held, revision) == (Decimal("0.00"), 3)
+
+
+def test_fin_pg11_admission_sha256_matches_terminal_validator_recomputation(w: World) -> None:
+    """`financial_reservations.admission_sha256` must equal EXACTLY what migration 0096's
+    `validate_resolution_v1` (terminal settlement, frozen DDL, already live) independently
+    recomputes and cross-checks at settlement time. A mismatch here means `apply_terminal_v1`
+    could never settle a `reserve_v1` reservation. Recomputes 0096's own formula independently in
+    SQL (not Python, and not by importing anything from `reserve_security_sql.py`) and asserts
+    byte-for-byte equality with the stored value — the two must agree without either side being
+    able to quietly drift, since 0096 is frozen and can never be edited to match this routine."""
+    dispatch_id, reservation_id, op1 = w.dispatch(), uuid.uuid4(), uuid.uuid4()
+    w.reserve(reservation_id, dispatch_id, "321.50", op1, 1)
+    with w.root() as c:
+        row = c.execute(
+            "SELECT 'sha256:'||encode(sha256(convert_to(replace(jsonb_build_array("
+            "'bam.financial-reservation/v1',r.id::text,b.id::text,b.financial_account_id::text,"
+            "r.dispatch_id::text,b.currency,(r.amount*1000000000000)::numeric(38,0)::text,"
+            "d.price_fingerprint,b.policy_sha256,d.attribution)::text,' ',''),'UTF8')),'hex') "
+            "AS expected, r.admission_sha256 AS actual "
+            "FROM sbam.financial_reservations r "
+            "JOIN sbam.financial_budgets b ON b.id=r.budget_id "
+            "JOIN sbam.dispatch_price_bindings d ON d.attempt_id=r.dispatch_id "
+            "WHERE r.id=%s",
+            (reservation_id,),
+        ).fetchone()
+        assert row is not None
+        expected, actual = row
+        assert actual == expected
