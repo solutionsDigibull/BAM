@@ -79,6 +79,11 @@ export function ProjectsLanding({
                   ? NO_TENANT
                   : (query.error.message ?? "Your projects could not be loaded.")}
             </p>
+            {status === 404 && (
+              <a className="pl-btn" href="/workspace">
+                Choose a workspace
+              </a>
+            )}
             {!final && (
               <button type="button" className="pl-btn" onClick={() => void query.refetch()}>
                 Try again
