@@ -4,6 +4,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Admin portal
+- Users & Roles lists the tenant's invitations (DIG-40, #1545): email, roles, sent, expires and status (Pending,
+  Accepted, Expired, Revoked), with Resend and Revoke for a pending one. Invite user now creates an invitation
+  (`POST /admin/invitations`, an email with an accept link), so a new invite appears in the list.
+
 ### CI
 - Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
   filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
