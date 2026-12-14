@@ -103,3 +103,58 @@ only CALLS an already-reviewed finance routine and adds no grant is AMBER.
 Existing architecture + engineering standards preserved; local-only — no remote push, no live DB, no
 destructive cleanup. A finance migration that weakens the tenant fence, the overspend guard, the
 claim/external-effect separation, or the replay/conflict distinction is rejected on sight.
+
+## 9. Amendment 2026-12-14: develop/test vs. activate are separate gates (owner-authorized)
+The HOLD POLICY in the "7 financial writers" section above reads as a single gate ("each stays
+`unmigrated`/RED until ... its first production caller lands"), which could be read as forbidding any
+construction of the routine before a caller exists. The owner clarified directly (not a reviewer relay)
+that this conflated two different things, and split them:
+- **Developing and independently testing finance-authority functionality** — AUTHORIZED NOW, does not
+  require a production caller to exist first.
+- **Integrating independently reviewed implementation** (wiring a caller to call it) — requires the
+  routine to have passed RED review, same as any other finance writer's first wiring (§7).
+- **Activating production financial writers** (a real caller actually calling it in production) —
+  remains gated; HOLD POLICY's original intent (no live financial authority without a demonstrated,
+  reviewed caller) is unchanged for this step.
+
+`reserve_v1`/`transition_v1` (ports `financial_reservations::reserve`/`::transition`;
+`accounting/ledger::submit`/`metering::ingest` not started) were built and independently RED-reviewed
+under this clarification: `server/api/sbam_api/financial_reservations/reserve_security_sql.py`,
+installed via `tenancy/provisioning.py::install_finance_authority`, zero EXECUTE grantees, 11/11 PG
+tests passing against the real fixture (concurrency, overspend, replay, state-machine transitions —
+`server/tests/unit/test_finance_reserve_authority_postgres.py`). Reviewed and accepted
+2026-12-14 (reviewer session `769755`). No production caller is wired; that remains the separate,
+still-gated step, tracked in `finance-caller-integration-plan.md`.
+
+**Integration plan and acceptance tests (2026-12-14, tester session `c8d6ab`, investigation only, no
+caller wired):** confirmed item C of `finance-caller-integration-plan.md` (a concrete `AdmissionGateway`
+implementation) is still the only open gap — `workers/sbam_workers/llm/client.py:525` still calls the
+old `llm_budget_reservations` path via `store.py`, and `workers/sbam_workers/llm/admission_adapter.py::
+WorkerAdmissionAdapter` (the call surface, already built) has zero concrete gateway implementations
+anywhere. The real wiring sequence a future gateway needs: `prepare` (replay/ready/denied via
+`DispatchRequest.fingerprint()`, the same economic key `reserve_v1`'s replay logic already uses) →
+`admit` (calls `reserve_v1`; the routine's opaque `28000` refusal must be caught and translated to the
+Protocol's typed `DENIED`, never left to surface as an uncaught `AdmissionUnavailableError`) → `claim`
+(bounded WON receipt in the same transaction window as admit) → send → `publish` (calls `transition_v1`
+as its own guarded commit, settlement is not folded into admission) → on any failure after a successful
+send, `uncertain` must durably retain the reservation pending reconciliation, never silently release it.
+Ten caller-contract acceptance tests (t01-t10: happy path, replay-skips-send, over-cap denial, lost
+claim race, send failure, post-send publish failure, stale claim, no silent fallback to the legacy path,
+cross-request attribution mismatch, single-use enforcement) are specified and exercisable today against
+a fake gateway, independent of a real gateway or DB — full detail in Imbo message history
+(tester `c8d6ab` → builder, 2026-12-14); not yet written as committed test files. No production caller
+is wired this round; this satisfies "prepare their integration plan and acceptance tests," not
+activation.
+
+`reconcile()` (apply pending `expense_postings` before admission) was deliberately NOT ported in this
+slice; `reserve_v1` refuses over any unreconciled backlog instead (strictly more conservative). The
+fingerprint used for operation-replay inside the routed routine is a SQL-native hash (fixed-position
+JSON array, amount cast through a fixed `numeric(28,12)` typmod before hashing), not the non-routed
+path's RFC 8785 canonical-JSON hash — RFC 8785 has no PL/pgSQL implementation. This is a documented,
+reviewed divergence specific to the routed path, not a silent inconsistency.
+
+**Open item, not resolved:** `db/routine_registry.py`'s drift-detection registry only scans
+`bam_auth`/`bam_platform` (its `_FUNCTION` regex is anchored `bam_(?:auth|platform)`); `bam_finance`
+is not covered, so a drift in `reserve_v1`/`transition_v1` after install would not be caught by it today.
+Widening that regex is itself a change to an already-reviewed security mechanism, so it is left for the
+reviewer to accept rather than done unilaterally here.
