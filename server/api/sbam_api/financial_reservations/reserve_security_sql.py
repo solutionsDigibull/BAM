@@ -29,11 +29,11 @@ here, so this routine computes its OWN SQL-native fingerprint (same technique as
 only. This is self-consistent within the routed path but is a DIFFERENT value than the non-routed
 path would store for an equivalent call. Flagged for reviewer decision, not resolved here.
 
-No R2–R5 (TARGET-LOCK-PROTOCOL) checks: finance records are global/platform-level, not per-tenant
+No R2-R5 (TARGET-LOCK-PROTOCOL) checks: finance records are global/platform-level, not per-tenant
 RLS rows (`docs/database/terminal-finance-migration-plan.md` §"deny-first SECURITY_AUTHORITY
 classification"). Tenant attribution comes only from the immutable `dispatch_price_bindings` row via
 `p_dispatch_id`, never from a caller-supplied tenant argument — a dedicated finance principal, not a
-browser session, invokes this (F1); R2–R5 do not apply to it the way they do a COMMAND writer.
+browser session, invokes this (F1); R2-R5 do not apply to it the way they do a COMMAND writer.
 """
 
 OWNER = "bam_finance_owner"
@@ -46,11 +46,11 @@ RESERVE_SQL = r"""
 CREATE FUNCTION bam_finance.reserve_v1(
  p_account_id uuid, p_currency text, p_reservation_id uuid, p_dispatch_id uuid,
  p_amount numeric, p_operation_id uuid, p_expected_revision bigint)
-RETURNS TABLE(outcome text, reservation_id uuid, revision bigint, budget_revision bigint)
+RETURNS TABLE(outcome text, reservation_id uuid, reservation_revision bigint, budget_revision bigint)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
  budget record; dispatch record; price record; prior record; fp text; now_ts timestamptz;
- held numeric; existing_dispatch uuid;
+ new_held numeric; existing_dispatch uuid;
 BEGIN
  IF p_account_id IS NULL OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$'
   OR p_reservation_id IS NULL OR p_reservation_id='00000000-0000-0000-0000-000000000000'::uuid
@@ -67,9 +67,15 @@ BEGIN
   WHERE b.financial_account_id=p_account_id AND b.currency=p_currency FOR NO KEY UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'finance authority unavailable' USING ERRCODE='28000'; END IF;
  now_ts:=clock_timestamp();
+ -- Cast through a FIXED typmod before hashing: a bare ::text cast would let two textually
+ -- different-scale literals for the SAME economic value (e.g. '100.00' vs '100.0' vs '100',
+ -- all equal under NUMERIC's own equality) produce two different fingerprints for what must be
+ -- one replay. numeric(28,12) always prints exactly 12 fractional digits, so the same value
+ -- hashes the same way regardless of how the caller wrote or re-derived it.
  fp:=encode(sha256(convert_to(jsonb_build_array(
   'bam.finance-reserve/v1',p_reservation_id,p_dispatch_id,p_account_id,p_currency,
-  p_amount::text,budget.policy_sha256)::text,'UTF8')),'hex');
+  p_amount::numeric(28,12)::text,budget.policy_sha256)::text,'UTF8')),'hex');
+ fp:='sha256:'||fp;
  -- Replay/conflict on (budget_id, operation_id), same key as financial_budget_events.
  SELECT e.* INTO prior FROM sbam.financial_budget_events e
   WHERE e.budget_id=budget.id AND e.operation_id=p_operation_id;
@@ -110,20 +116,20 @@ BEGIN
   RAISE EXCEPTION 'finance authority unavailable' USING ERRCODE='28000';
  END IF;
  -- F4: overspend impossible under concurrency (budget row held FOR NO KEY UPDATE since R6 above).
- held:=budget.held+p_amount;
- IF budget.net_expense+held>budget.cap THEN
+ new_held:=budget.held+p_amount;
+ IF budget.net_expense+new_held>budget.cap THEN
   RAISE EXCEPTION 'finance authority unavailable' USING ERRCODE='28000';
  END IF;
  INSERT INTO sbam.financial_reservations(id,budget_id,dispatch_id,tenant_id,amount,
   admission_sha256,state,revision,claim_id,admitted_at,changed_at)
  VALUES(p_reservation_id,budget.id,p_dispatch_id,dispatch.tenant_id,p_amount,fp,'HELD',1,NULL,
   now_ts,now_ts);
- UPDATE sbam.financial_budgets SET held=held,revision=revision+1 WHERE id=budget.id;
+ UPDATE sbam.financial_budgets SET held=new_held,revision=revision+1 WHERE id=budget.id;
  INSERT INTO sbam.financial_budget_events(id,budget_id,operation_id,fingerprint,kind,revision,
   reservation_id,reservation_revision,posting_id,next_state,held_delta,expense_delta,held_after,
   expense_after,recorded_at)
  VALUES(gen_random_uuid(),budget.id,p_operation_id,fp,'ADMIT',budget.revision+1,p_reservation_id,1,
-  NULL,'HELD',p_amount,0,held,budget.net_expense,now_ts);
+  NULL,'HELD',p_amount,0,new_held,budget.net_expense,now_ts);
  RETURN QUERY SELECT 'applied'::text,p_reservation_id,1::bigint,budget.revision+1;
 EXCEPTION WHEN unique_violation OR check_violation OR foreign_key_violation
  OR numeric_value_out_of_range OR no_data_found OR too_many_rows THEN
@@ -138,10 +144,10 @@ CREATE FUNCTION bam_finance.transition_v1(
  p_account_id uuid, p_currency text, p_reservation_id uuid, p_operation_id uuid,
  p_expected_reservation_revision bigint, p_expected_budget_revision bigint, p_kind text,
  p_claim_id uuid)
-RETURNS TABLE(outcome text, reservation_id uuid, revision bigint, budget_revision bigint)
+RETURNS TABLE(outcome text, reservation_id uuid, reservation_revision bigint, budget_revision bigint)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
- budget record; reservation record; prior record; fp text; now_ts timestamptz; held numeric;
+ budget record; reservation record; prior record; fp text; now_ts timestamptz; new_held numeric;
 BEGIN
  IF p_account_id IS NULL OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$'
   OR p_reservation_id IS NULL OR p_reservation_id='00000000-0000-0000-0000-000000000000'::uuid
@@ -165,6 +171,7 @@ BEGIN
  fp:=encode(sha256(convert_to(jsonb_build_array(
   'bam.finance-transition/v1',p_reservation_id,p_kind,p_expected_reservation_revision,
   p_claim_id)::text,'UTF8')),'hex');
+ fp:='sha256:'||fp;
  SELECT e.* INTO prior FROM sbam.financial_budget_events e
   WHERE e.budget_id=budget.id AND e.operation_id=p_operation_id;
  IF FOUND THEN
@@ -181,7 +188,7 @@ BEGIN
  IF now_ts<reservation.changed_at THEN
   RAISE EXCEPTION 'finance authority unavailable' USING ERRCODE='28000';
  END IF;
- held:=budget.held;
+ new_held:=budget.held;
  IF p_kind='CLAIM' AND reservation.state='HELD' THEN
   UPDATE sbam.financial_reservations SET state='CLAIMED',claim_id=p_claim_id,
    revision=revision+1,changed_at=now_ts WHERE id=p_reservation_id;
@@ -190,21 +197,21 @@ BEGIN
   UPDATE sbam.financial_reservations SET state='UNCERTAIN',
    revision=revision+1,changed_at=now_ts WHERE id=p_reservation_id;
  ELSIF p_kind='CANCEL' AND reservation.state='HELD' THEN
-  held:=budget.held-reservation.amount;
-  IF held<0 THEN RAISE EXCEPTION 'finance authority unavailable' USING ERRCODE='28000'; END IF;
+  new_held:=budget.held-reservation.amount;
+  IF new_held<0 THEN RAISE EXCEPTION 'finance authority unavailable' USING ERRCODE='28000'; END IF;
   UPDATE sbam.financial_reservations SET state='RELEASED',
    revision=revision+1,changed_at=now_ts WHERE id=p_reservation_id;
  ELSE
   RAISE EXCEPTION 'finance authority unavailable' USING ERRCODE='28000';
  END IF;
- UPDATE sbam.financial_budgets SET held=held,revision=revision+1 WHERE id=budget.id;
+ UPDATE sbam.financial_budgets SET held=new_held,revision=revision+1 WHERE id=budget.id;
  INSERT INTO sbam.financial_budget_events(id,budget_id,operation_id,fingerprint,kind,revision,
   reservation_id,reservation_revision,posting_id,next_state,held_delta,expense_delta,held_after,
   expense_after,recorded_at)
  VALUES(gen_random_uuid(),budget.id,p_operation_id,fp,p_kind,budget.revision+1,p_reservation_id,
   reservation.revision+1,NULL,
   CASE p_kind WHEN 'CLAIM' THEN 'CLAIMED' WHEN 'UNCERTAIN' THEN 'UNCERTAIN' ELSE 'RELEASED' END,
-  held-budget.held,0,held,budget.net_expense,now_ts);
+  new_held-budget.held,0,new_held,budget.net_expense,now_ts);
  RETURN QUERY SELECT 'applied'::text,p_reservation_id,reservation.revision+1,budget.revision+1;
 EXCEPTION WHEN unique_violation OR check_violation OR foreign_key_violation
  OR numeric_value_out_of_range OR no_data_found OR too_many_rows THEN
@@ -227,7 +234,10 @@ def reserve_ddl() -> tuple[str, ...]:
     """
     return (
         "GRANT USAGE ON SCHEMA bam_finance TO " + OWNER,
-        f"GRANT SELECT ON sbam.financial_accounts TO {OWNER}",
+        "GRANT USAGE ON SCHEMA sbam TO " + OWNER,
+        # SELECT ... FOR NO KEY UPDATE (lock-only; no column of this table is ever written by
+        # either routine) still requires table-level UPDATE per PostgreSQL's row-locking ACL check.
+        f"GRANT SELECT, UPDATE ON sbam.financial_accounts TO {OWNER}",
         f"GRANT SELECT,UPDATE(held,revision) ON sbam.financial_budgets TO {OWNER}",
         f"GRANT SELECT,INSERT ON sbam.financial_reservations TO {OWNER}",
         f"GRANT UPDATE(state,claim_id,revision,changed_at) ON sbam.financial_reservations TO {OWNER}",

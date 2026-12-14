@@ -1,4 +1,4 @@
-# ruff: noqa: S608, E501
+# ruff: noqa: E501
 """`bam_finance.reserve_v1` / `transition_v1` on real PostgreSQL (owned scratch fixture).
 
 RED candidate (not reviewed, not installed anywhere else, zero EXECUTE grantees — see
@@ -12,6 +12,7 @@ Calls the routine as the superuser test connection (bypasses the ACL — there a
 design); a separate structural test proves zero EXECUTE grantees exist for any other role.
 """
 
+import json
 import threading
 import uuid
 from decimal import Decimal
@@ -75,21 +76,39 @@ class World:
             assert row is not None
             return row
 
-    def dispatch(self, cap: str = "1000.00") -> uuid.UUID:
-        """Seed one usable dispatch/price binding against the world's account/currency."""
+    def dispatch(self) -> uuid.UUID:
+        """Seed one usable dispatch/price binding against the world's account/currency, exactly
+        satisfying `sbam.guard_price_catalog()` (0088) — real guard, not test scaffolding."""
         price_id, dispatch_id = uuid.uuid4(), uuid.uuid4()
+        fp = "sha256:" + "c" * 64
+        effective_from, effective_until = "2020-01-01T00:00:00+00:00", "2999-01-01T00:00:00+00:00"
+        payload = {
+            "schema": "bam.usage-estimate/half-even-12/v1",
+            "id": str(price_id),
+            "financial_account_id": str(self.account),
+            "model": "m",
+            "currency": CCY,
+            "effective_from": effective_from,
+            "effective_until": effective_until,
+            "rules": [["tok", "unit", "1", 1, []]],
+        }
         with self.root() as c:
             c.execute(
                 "INSERT INTO sbam.usage_price_versions(id,financial_account_id,model,fingerprint,"
-                "currency,effective_from,effective_until,payload) VALUES(%s,%s,'m','fp-x',%s,"
-                "'2020-01-01','2999-01-01','{}')",
-                (price_id, self.account, CCY),
+                "currency,effective_from,effective_until,payload) VALUES(%s,%s,'m',%s,%s,%s,%s,%s)",
+                (price_id, self.account, fp, CCY, effective_from, effective_until, json.dumps(payload)),
             )
             c.execute(
                 "INSERT INTO sbam.dispatch_price_bindings(attempt_id,tenant_id,price_version_id,"
                 "financial_account_id,model,price_fingerprint,pricing_at,attribution) VALUES"
-                "(%s,NULL,%s,%s,'m','fp-x','2025-06-01',%s)",
-                (dispatch_id, price_id, self.account, [None, None, None, None, str(dispatch_id)]),
+                "(%s,NULL,%s,%s,'m',%s,'2025-06-01T00:00:00+00:00',%s)",
+                (
+                    dispatch_id,
+                    price_id,
+                    self.account,
+                    fp,
+                    json.dumps([None, None, None, None, None]),
+                ),
             )
         return dispatch_id
 
@@ -106,14 +125,14 @@ def w(root_db: str):  # type: ignore[no-untyped-def]
             install_finance_authority(conn)
             conn.exec_driver_sql(
                 "INSERT INTO sbam.financial_accounts(id,provider,external_account_ref,"
-                "verification_sha256) VALUES(%s,'p','ref-'||%s,repeat('a',71))",
-                (account, str(account)),
+                "verification_sha256) VALUES(%s,'p','ref-'||%s,%s)",
+                (account, str(account), "sha256:" + "a" * 64),
             )
             conn.exec_driver_sql(
                 "INSERT INTO sbam.financial_budgets(id,financial_account_id,currency,cap,"
                 "net_expense,held,policy_sha256,revision) VALUES(gen_random_uuid(),%s,%s,"
-                "'1000.00',0,0,repeat('b',71),1)",
-                (account, CCY),
+                "'1000.00',0,0,%s,1)",
+                (account, CCY, "sha256:" + "b" * 64),
             )
         yield World(root_db, account)
     finally:
@@ -145,7 +164,7 @@ def test_fin_pg02_positive_admit_exactly_one_write_one_event(w: World) -> None:
     dispatch_id, reservation_id, op = w.dispatch(), uuid.uuid4(), uuid.uuid4()
     outcome, rid, rev, brev = w.reserve(reservation_id, dispatch_id, "100.00", op, 1)
     assert (outcome, rid, rev, brev) == ("applied", reservation_id, 1, 2)
-    cap, held, revision = w.budget_row()
+    _cap, held, revision = w.budget_row()
     assert (held, revision) == (Decimal("100.00"), 2)
     with w.root() as c:
         n = c.execute(
@@ -177,14 +196,13 @@ def test_fin_pg04_wrong_account_binding_refused(w: World) -> None:
     with w.root() as c:
         c.execute(
             "INSERT INTO sbam.financial_accounts(id,provider,external_account_ref,"
-            "verification_sha256) VALUES(%s,'p','ref2',repeat('a',71))",
-            (other_account,),
+            "verification_sha256) VALUES(%s,'p','ref2',%s)",
+            (other_account, "sha256:" + "a" * 64),
         )
         c.execute(
             "INSERT INTO sbam.financial_budgets(id,financial_account_id,currency,cap,net_expense,"
-            "held,policy_sha256,revision) VALUES(gen_random_uuid(),%s,%s,'1000.00',0,0,"
-            "repeat('b',71),1)",
-            (other_account, CCY),
+            "held,policy_sha256,revision) VALUES(gen_random_uuid(),%s,%s,'1000.00',0,0,%s,1)",
+            (other_account, CCY, "sha256:" + "b" * 64),
         )
     with pytest.raises(psycopg.errors.Error, match="finance authority unavailable"):
         with psycopg.connect(w.db, autocommit=True) as conn:
@@ -210,6 +228,21 @@ def test_fin_pg06_replay_same_key_one_charge(w: World) -> None:
     assert (held, revision) == (Decimal("50.00"), 2)  # only ONE charge landed
 
 
+def test_fin_pg06b_replay_fingerprint_is_scale_invariant(w: World) -> None:
+    """A replay sent with a differently-SCALED (not differently-valued) amount literal must still
+    be recognised as the same operation, not refused as a false fingerprint conflict. Proves the
+    fingerprint hashes `amount::numeric(28,12)`, not a caller-dependent `::text` representation —
+    '50.00', '50.0' and '50' are the same NUMERIC value with three different naive text forms."""
+    dispatch_id, reservation_id, op = w.dispatch(), uuid.uuid4(), uuid.uuid4()
+    first = w.reserve(reservation_id, dispatch_id, "50.00", op, 1)
+    for differently_scaled in ("50.0", "50", "50.000000000000"):
+        again = w.reserve(reservation_id, dispatch_id, differently_scaled, op, 1)
+        assert again[0] == "replay", f"{differently_scaled!r} must replay, not conflict"
+        assert again[1:] == first[1:]
+    _, held, revision = w.budget_row()
+    assert (held, revision) == (Decimal("50.00"), 2)  # still only ONE charge landed
+
+
 def test_fin_pg07_dispatch_reused_by_different_operation_refused(w: World) -> None:
     dispatch_id = w.dispatch()
     w.reserve(uuid.uuid4(), dispatch_id, "10.00", uuid.uuid4(), 1)
@@ -225,7 +258,7 @@ def test_fin_pg08_concurrent_reserves_never_exceed_cap(w: World) -> None:
     def go(i: int, dispatch_id: uuid.UUID) -> None:
         try:
             w.reserve(uuid.uuid4(), dispatch_id, "600.00", uuid.uuid4(), 1)
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             results[i] = exc
 
     t1 = threading.Thread(target=go, args=(0, d1))
@@ -242,12 +275,12 @@ def test_fin_pg09_claim_then_cancel_refused_then_uncertain_then_cancel_from_held
     dispatch_id, reservation_id, op1 = w.dispatch(), uuid.uuid4(), uuid.uuid4()
     w.reserve(reservation_id, dispatch_id, "100.00", op1, 1)
     claim_id = uuid.uuid4()
-    outcome, rid, rrev, brev = w.transition(reservation_id, uuid.uuid4(), 1, 2, "CLAIM", claim_id)
+    outcome, _rid, rrev, brev = w.transition(reservation_id, uuid.uuid4(), 1, 2, "CLAIM", claim_id)
     assert (outcome, rrev, brev) == ("applied", 2, 3)
     # CANCEL is refused once claimed (only an unclaimed HELD reservation can be cancelled).
     with pytest.raises(psycopg.errors.Error, match="finance authority unavailable"):
         w.transition(reservation_id, uuid.uuid4(), 2, 3, "CANCEL", None)
-    outcome, rid, rrev, brev = w.transition(
+    outcome, _rid, rrev, brev = w.transition(
         reservation_id, uuid.uuid4(), 2, 3, "UNCERTAIN", claim_id
     )
     assert (outcome, rrev, brev) == ("applied", 3, 4)
