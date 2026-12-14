@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""Tenant email-domain policy tables (RED packet P1, migration 0120 PROVISIONAL).
+"""Tenant email-domain policy tables (RED packet P1, migration 0120).
 
 Revision ID: 0120_tenant_email_policy
 Revises: 0119_project_domain_tags
@@ -14,7 +14,7 @@ their grants and the activation re-check live in `db/platform_email_policy_sql.p
 by `tenancy.provisioning.install_email_policy_authority` (migrations own tables, not routines).
 
 Default for every existing tenant: NO row = mode `any` (no lock-out). `platform_email_policy` ships
-EMPTY and is readable by tenant principals (domain and reason): keep `reason` generic. NUMBER IS PROVISIONAL: renumber and re-point down_revision at merge time.
+EMPTY and is readable by tenant principals (domain and reason): keep `reason` generic. Number 0120 is final at merge (integration head was 0119, single head verified).
 """
 
 from collections.abc import Sequence
