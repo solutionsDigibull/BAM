@@ -275,7 +275,9 @@ def confirm(
         )  # spent budget: compare nothing, charge nothing, consume nothing
     intent = PrivilegedAccountIntent.model_validate(row.request_snapshot)
     if not _policy_admits(session, actor, intent.target_email, policy_ok):
-        return Result(Outcome.REFUSED, row.id)  # policy tightened since the intent: nothing consumed or charged
+        return Result(
+            Outcome.REFUSED, row.id
+        )  # policy tightened since the intent: nothing consumed or charged
     binding = ApprovalBinding(
         row.id, row.actor_sub, row.session_id, row.approval_email, intent, _utc(row.expires_at)
     )

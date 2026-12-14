@@ -358,7 +358,6 @@ def test_appr13_confirm_issues_the_targets_own_mailbox_proof_invitation_exactly_
         )  # a replay sends nothing new
 
 
-
 def test_appr12_email_policy_refuses_an_ineligible_target_at_request_and_at_confirm(
     world: World,
 ) -> None:

@@ -79,7 +79,7 @@ def _source(session: Session, ctx: TenantContext, row: ProvisioningOperation) ->
             or tenant.keycloak_org_id is None
         ):
             raise ExecutionRefusedError()
-        # tenant email-domain policy, re-checked at every stage (an ineligible address never activates)
+        # tenant email-domain policy, re-checked at every stage (never activates if ineligible)
         if not email_policy.activation_allowed(session, ctx.tenant_id, invitation.email):
             raise ExecutionRefusedError()
         return ProvisioningTarget(

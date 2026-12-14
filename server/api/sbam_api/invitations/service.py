@@ -256,9 +256,11 @@ def apply_resend(
     policy_check: Callable[[Session, str], None] | None = None,
 ) -> tuple[Invitation, bool]:
     """Resend change, flushed, NO commit. `True` = the invitation had expired: the expiry was
-    recorded and the CALLER raises the 409 after committing it. `policy_check` is the tenant email-domain
-    policy re-check (direct by default, routed under the joined command): a pending invitation whose address
-    the CURRENT policy no longer admits is not mailed again (422, no token rotated, no email queued)."""
+    recorded and the CALLER raises the 409 after committing it.
+
+    `policy_check` is the tenant email-domain policy re-check (direct by default, routed under the
+    joined command): a pending invitation whose address the CURRENT policy no longer admits is not
+    mailed again (422, no token rotated, no email queued)."""
     repo = InvitationRepository(session, actor.context())
     row = repo.get(invitation_id)
     if row is None:

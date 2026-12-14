@@ -1,7 +1,8 @@
 # ruff: noqa: E501
 """Email-domain policy P2 on real PostgreSQL: the provisioning authority routines re-check the tenant policy.
 
-Skipped unless a scratch cluster is provided (tester-run gate, like test_email_policy_postgres.py)."""
+Skipped unless a scratch cluster is provided (tester-run gate, like test_email_policy_postgres.py).
+"""
 
 import pytest
 from sbam_api.tenancy.provisioning import install_email_policy_authority
