@@ -243,6 +243,79 @@ def patch_user(
     return tenant_user(row, response)
 
 
+class UserErase(BaseModel):
+    """Permanent removal of a DEACTIVATED member: `confirm` is their email (their name, or id if they have
+    neither) typed back."""
+
+    confirm: str
+    reason: str
+
+
+@router.post("/admin/users/{user_id}/erase")
+def erase_user(
+    user_id: uuid.UUID, body: UserErase, user: Admin, session: Db, request: Request
+) -> dict[str, object]:
+    """Remove a deactivated member for good (audit R8 erasure: Keycloak account when this was their
+    last membership, mirror row scrubbed, invitations and queued mail scrubbed, one audit row).
+
+    Deactivate first; an admin never removes themselves; the typed `confirm` must match. Under
+    DB routing the erasure has no reviewed authority routine yet, so it fails closed (501) rather
+    than writing around the routed boundary."""
+    from sbam_api.core.settings import keycloak_realm_url
+    from sbam_api.identity import erasure
+    from sbam_api.identity.keycloak_erasure import KeycloakAccounts
+    from sbam_api.identity.tenant_admin import TenantAdminError
+
+    if runtime_for(request.app.state) is not None or request.app.state.settings.db_routing == "on":
+        raise ApiError(
+            501,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            "Permanent removal is not available on this deployment yet",
+            "Deactivate the user instead. Erasure under database routing needs its reviewed authority routine.",
+        )
+    if user_id == user.user_id:
+        raise ApiError(
+            409, ErrorCode.CONFLICT, "You can't remove your own account", "Ask another admin."
+        )
+    target = session.get(User, user_id)
+    if target is None or target.tenant_id != user.tenant_id:
+        raise ApiError(404, ErrorCode.NOT_FOUND, "No such user")
+    expected = (target.email or target.display_name or str(target.id)).strip()
+    if not expected or body.confirm.strip() != expected:
+        raise ApiError(
+            422, ErrorCode.VALIDATION_ERROR, "Type the user's email to confirm the removal"
+        )
+    target_sub = target.keycloak_sub
+    settings = request.app.state.settings
+    secret = settings.keycloak_admin_client_secret
+    if secret is None:
+        raise ApiError(503, ErrorCode.IDP_UNAVAILABLE, "The identity provider is not configured")
+    accounts = KeycloakAccounts(
+        keycloak_realm_url(settings), settings.keycloak_admin_client_id, secret.get_secret_value()
+    )
+    try:
+        out = erasure.erase_user(
+            session,
+            accounts,
+            tenant_id=user.tenant_id,
+            user_id=user_id,
+            operator=user.email or str(user.user_id),
+            reason=body.reason,
+        )
+    except TenantAdminError as exc:  # deactivate-first, already erased, bad reason
+        raise ApiError(
+            409, ErrorCode.INVALID_TRANSITION, "Can't remove this user", str(exc)
+        ) from exc
+    _auth(request).state_cache.invalidate(target_sub)
+    return {
+        "removed": True,
+        "account_deleted": out.account_deleted,
+        "invitations_scrubbed": out.invitations_scrubbed,
+        "mail_scrubbed": out.mail_scrubbed,
+        "assignments_removed": out.assignments_removed,
+    }
+
+
 @router.get("/admin/audit")
 def list_audit(
     user: Admin,
