@@ -43,7 +43,7 @@ describe("public invitation acceptance BFF", () => {
     expect(JSON.parse(init.body)).toEqual({ token: TOKEN });
     expect(init.redirect).toBe("manual");
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("referrer-policy")).toBe("same-origin");
   });
 
   it("refuses cross-origin and malformed requests before contacting the API", async () => {

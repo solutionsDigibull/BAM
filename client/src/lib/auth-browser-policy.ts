@@ -14,7 +14,9 @@ export function privateResponse<T extends Response>(response: T): T {
     target.headers.set("Cache-Control", "private, no-store, max-age=0, must-revalidate");
     target.headers.set("Pragma", "no-cache");
     target.headers.set("Expires", "0");
-    target.headers.set("Referrer-Policy", "no-referrer");
+    // same-origin, not no-referrer: no URL ever leaves the site, but a same-origin POST (the sign-in form action) still carries
+    // its Origin. `no-referrer` makes browsers send `Origin: null`, which Next rejects as an invalid Server Action (blank /login).
+    target.headers.set("Referrer-Policy", "same-origin");
     return target;
   };
   try {

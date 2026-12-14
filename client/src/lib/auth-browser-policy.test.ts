@@ -44,7 +44,7 @@ describe("browser authentication privacy", () => {
     expect(response.headers.get("cache-control")).toBe(
       "private, no-store, max-age=0, must-revalidate",
     );
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("referrer-policy")).toBe("same-origin");
     expect(response.headers.get("set-cookie")).toContain("HttpOnly");
   });
 
@@ -55,7 +55,7 @@ describe("browser authentication privacy", () => {
     expect(out.status).toBe(302);
     expect(out.headers.get("location")).toBe("https://app.example/login");
     expect(out.headers.get("cache-control")).toContain("no-store");
-    expect(out.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(out.headers.get("referrer-policy")).toBe("same-origin");
   });
 });
 

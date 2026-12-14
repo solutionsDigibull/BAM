@@ -67,7 +67,7 @@ describe("protected navigation requires this browser's session", () => {
     const result = await proxy(new NextRequest("https://app.example/admin/projects"));
     expect(result.status).toBe(403);
     expect(result.headers.get("cache-control")).toContain("private, no-store");
-    expect(result.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(result.headers.get("referrer-policy")).toBe("same-origin");
     // fixed text only: nothing of the requested admin page, and the nonce is the request's own
     const html = await result.text();
     expect(html).toContain("The Admin portal needs the sbam-admin role.");

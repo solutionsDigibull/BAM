@@ -67,7 +67,7 @@ describe("auth responses are private", () => {
       new NextRequest("https://app.example/api/auth/callback/keycloak-fde", { method: "POST" }),
     );
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("referrer-policy")).toBe("same-origin");
     expect(response.status).toBe(302);
   });
 });
