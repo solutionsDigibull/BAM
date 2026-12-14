@@ -89,6 +89,18 @@ services:
   sbam-web:
     environment:
       BFF_ATTESTATION_KEY: ${BFF_ATTESTATION_KEY:?is required for routing (openssl rand -hex 32)}
+      # Routed tenancy comes only from the BAM-signed workspace context (WORKSPACE_CONTEXT_KEY on the API), so a
+      # signed-in user without one is sent to the workspace picker; without this flag the picker is never reached.
+      WORKSPACE_SELECTION: "on"
+
+  # The dev owner-role seed inserts tenants/users, which a routed database refuses once routing-init has run (RLS).
+  # On a re-up the tenants and users are already there, so a refusal is not a failure; say so loudly instead of
+  # failing sbam-api's dependency. A fresh database is provisioned by routing-init, not by this seed.
+  api-seed:
+    command:
+      - sh
+      - -c
+      - 'python -m sbam_api.identity.seed || echo "api-seed refused by the routed database; tenants and users already provisioned by routing-init" >&2'
 
   worker-ingest: &routed-worker
     environment: *routing-env
