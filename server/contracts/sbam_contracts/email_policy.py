@@ -27,6 +27,8 @@ DOMAIN_SHAPE: Final = re.compile(
     r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
 )
 _IPV4: Final = re.compile(r"^[0-9.]+$")
+# The database refuses a domain whose top-level label is all digits (it would admit `1.2.3.4`).
+NUMERIC_TLD: Final = re.compile(r"\.[0-9]+$")
 _DOTS: Final = (".", chr(0x3002), chr(0xFF0E), chr(0xFF61))  # full stop and its UTS 46 lookalikes
 
 
@@ -59,7 +61,11 @@ def normalise_domain(value: str) -> str:
         ascii_form = idna.encode(value, uts46=True, std3_rules=True).decode("ascii").lower()
     except (idna.IDNAError, UnicodeError):
         raise ValueError("domain is not valid") from None
-    if len(ascii_form) > DOMAIN_MAX or not DOMAIN_SHAPE.fullmatch(ascii_form):
+    if (
+        len(ascii_form) > DOMAIN_MAX
+        or not DOMAIN_SHAPE.fullmatch(ascii_form)
+        or NUMERIC_TLD.search(ascii_form)
+    ):
         raise ValueError("domain is not valid")
     if _IPV4.fullmatch(ascii_form.replace("-", "")):
         raise ValueError("an IP address is not a domain")

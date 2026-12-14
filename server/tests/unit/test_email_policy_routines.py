@@ -137,3 +137,29 @@ def inspect_source(mod: object) -> str:
     import inspect
 
     return inspect.getsource(mod)  # type: ignore[arg-type]
+
+
+def test_a_numeric_top_level_label_is_refused_in_every_layer() -> None:
+    assert r"d ~ '\.[0-9]+$'" in m.ELIGIBLE_SQL
+    assert r"\.[0-9]+$" in m.UPDATE_SQL
+    assert r"domain !~ '\.[0-9]+$'" in DOMAIN_CHECK
+    assert "domain !~" in inspect_source(
+        importlib.import_module("sbam_api.migrations.versions.0120_tenant_email_policy")
+    )
+
+
+def test_read_routine_casts_varchar_columns_to_the_declared_text_types() -> None:
+    # PL/pgSQL RETURN QUERY is strict: varchar columns must be cast to the RETURNS TABLE text types
+    for expr in ("coalesce(p.mode, 'any')::text", "d.domain::text", "d.kind::text"):
+        assert expr in m.READ_SQL
+
+
+def test_the_policy_tables_are_read_only_exposures_for_tenant_principals() -> None:
+    from sbam_api.tenancy.exposure_specs import exposure_for
+    from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+
+    for table in ("tenant_email_policy", "tenant_email_domain"):
+        grants = exposure_for(table).privileges
+        assert set(grants[PrincipalPurpose.COMMAND]) == {"SELECT"}  # writes only via the routine
+        assert set(grants[PrincipalPurpose.READ]) == {"SELECT"}
+    assert exposure_for("platform_email_policy").privileges == {}  # no tenant locator: none

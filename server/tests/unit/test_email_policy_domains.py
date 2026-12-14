@@ -54,6 +54,7 @@ def test_normalise_to_lowercase_a_labels(raw: str, stored: str) -> None:
         "[127.0.0.1]",
         "127.0.0.1",
         "1.2.3.4",
+        "example.123",  # an all-digit top-level label is never a name (the database refuses it too)
         "::1",
         "a" * 64 + ".com",  # label over 63
         ".".join(["a" * 50] * 6) + ".com",  # over 253

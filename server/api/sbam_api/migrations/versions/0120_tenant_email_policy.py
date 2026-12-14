@@ -28,7 +28,7 @@ depends_on: str | Sequence[str] | None = None
 
 _DOMAIN = (
     "domain ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$' "
-    "AND length(domain) <= 253"
+    "AND length(domain) <= 253 AND domain !~ '\\.[0-9]+$'"
 )
 
 

@@ -20,7 +20,7 @@ from sbam_api.db.base import Base, TenantOwned, utcnow
 # contract, kept in sync by test_email_policy_models.
 DOMAIN_CHECK = (
     "domain ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$' "
-    "AND length(domain) <= 253"
+    "AND length(domain) <= 253 AND domain !~ '\\.[0-9]+$'"
 )
 
 

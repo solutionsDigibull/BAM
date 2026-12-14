@@ -53,6 +53,8 @@ SIGNATURES = (
     IMPACT_SIGNATURE,
 )
 
+# A top-level label that is all digits is never a name (it would make `1.2.3.4` a domain).
+_NUMERIC_TLD = r"\.[0-9]+$"
 _SHAPE = r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
 
 _ELIGIBLE_TEMPLATE = rf"""
@@ -63,7 +65,7 @@ DECLARE d text; m text;
 BEGIN
  IF p_tenant IS NULL OR p_email IS NULL OR length(p_email) NOT BETWEEN 3 AND 254 THEN RETURN false; END IF;
  d := lower(substring(p_email from '@([^@]*)$'));
- IF d IS NULL OR length(d) > 253 OR d !~ '{_SHAPE}' THEN RETURN false; END IF;
+ IF d IS NULL OR length(d) > 253 OR d !~ '{_SHAPE}' OR d ~ '{_NUMERIC_TLD}' THEN RETURN false; END IF;
  IF EXISTS (SELECT 1 FROM sbam.platform_email_policy x WHERE x.domain = d) THEN RETURN false; END IF;
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('bam.email_policy:' || p_tenant::text, 0));
  SELECT x.mode INTO m FROM sbam.tenant_email_policy x
@@ -102,7 +104,7 @@ BEGIN
   RAISE EXCEPTION 'authority refused' USING ERRCODE='{SQLSTATE}';
  END IF;
  FOR i IN 1 .. coalesce(cardinality(p_domains),0) LOOP
-  IF p_domains[i] IS NULL OR length(p_domains[i]) > 253 OR p_domains[i] !~ '{_SHAPE}'
+  IF p_domains[i] IS NULL OR length(p_domains[i]) > 253 OR p_domains[i] !~ '{_SHAPE}' OR p_domains[i] ~ '{_NUMERIC_TLD}'
    OR p_kinds[i] IS NULL OR p_kinds[i] NOT IN ('public','company') THEN
    RAISE EXCEPTION 'authority refused' USING ERRCODE='{SQLSTATE}';
   END IF;
@@ -151,7 +153,7 @@ DECLARE t uuid;
 BEGIN
  t := bam_auth.caller_tenant_v1();
  RETURN QUERY
-  SELECT coalesce(p.mode, 'any'), coalesce(p.row_version, 0), d.domain, d.kind, d.created_at
+  SELECT coalesce(p.mode, 'any')::text, coalesce(p.row_version, 0), d.domain::text, d.kind::text, d.created_at
    FROM (SELECT 1) one
    LEFT JOIN sbam.tenant_email_policy p ON p.tenant_id = t AND p.deleted_at IS NULL
    LEFT JOIN sbam.tenant_email_domain d ON d.tenant_id = t AND d.deleted_at IS NULL AND p.id IS NOT NULL
