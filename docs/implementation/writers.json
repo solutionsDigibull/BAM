@@ -12,10 +12,10 @@
    "unmigrated": 15
   },
   "derived_publication": {
-   "exempt": 9,
+   "exempt": 10,
    "joined": 1,
    "restricted_identity": 6,
-   "unmigrated": 55
+   "unmigrated": 54
   },
   "financial": {
    "exempt": 3,
@@ -2021,8 +2021,8 @@
    ],
    "layer": "api",
    "line": 192,
-   "note": "",
-   "status": "unmigrated"
+   "note": "ADR-0033/#857 certification-gate logic, no production caller yet because bundle-generation (#768) isn't wired; only tests call it (wg12/wg18/wg20/wg25, staging_proof). Its absence fails CLOSED: certification_reasons() returns MISSING and blocks certification of a Workflow that requires_ui_bundle, so this is a completeness/availability gap tied to #768, not a security gap. Reviewer 769755 confirmed, 2026-12-15.",
+   "status": "exempt"
   },
   "server/api/sbam_api/manifests/service.py::_distinct": {
    "category": "derived_publication",
