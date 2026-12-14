@@ -22,6 +22,10 @@ from sbam_api.core.bulkhead import KEYCLOAK_ADMIN, BulkheadFullError
 from sbam_api.core.conventions import ApiError
 
 TIMEOUT_SECONDS = 5
+# Keycloak sends the invitation mail inside this one call, through the real SMTP relay (TLS + auth + a
+# remote handshake): it routinely takes longer than 5 s. A shorter limit made the API give up, delete the
+# account it had just created and report IDP_UNAVAILABLE while the mail was already delivered.
+MAIL_TIMEOUT_SECONDS = 30
 log = logging.getLogger("sbam_api.identity")
 
 
@@ -215,7 +219,9 @@ class KeycloakUsers(_AdminApi):
                 org = org_id or self._org_by_alias(client, str(tenant_id))
                 client.post(f"{self.orgs_url}/{org}/members", json=user_id).raise_for_status()
                 mail = client.put(
-                    f"{self.admin_url}/users/{user_id}/execute-actions-email", json=INVITE_ACTIONS
+                    f"{self.admin_url}/users/{user_id}/execute-actions-email",
+                    json=INVITE_ACTIONS,
+                    timeout=MAIL_TIMEOUT_SECONDS,
                 )
                 if mail.status_code >= 400:  # Keycloak answered: it could not send the email
                     log.warning("keycloak invite email failed", extra={"status": mail.status_code})
