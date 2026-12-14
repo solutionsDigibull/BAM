@@ -438,3 +438,15 @@ it reached deployment. That is not a stable per-hour rate to extrapolate from �
 would be a guess dressed as data. A real estimate needs at least one more full cycle (derived_publication
 and platform_maintenance clusters landing) to have two comparable data points; will send one once that
 exists, not before.
+
+## Live break on integration/local-20261211 — in progress, not routine bookkeeping (2026-12-15)
+
+Commit `c4a3e7a4` (merged as `4436b8e1`, a small GREEN design-system fix, reviewer-approved at the time)
+edited a RELEASED, hash-pinned template (`workflow-ui` 1.0.0) in place instead of version-bumping it —
+violates "certified/frozen versions are immutable." Currently breaks ~108 tests on HEAD right now
+(`test_codegen_templates`, `test_wg20_ui_stage`/`test_wg20_ui_bundle`, `test_e15_3_t04_template_injection`)
+and would refuse a real UI build. Reviewer's own review gap (the GREEN classification didn't catch that
+the edit's target was a released template), not the builder's or ead4c7's.
+
+**Owner: dd2ca9**, fixing directly as its own urgent small PR (bump to 1.0.1, keep the real content
+fixes, re-pin hash), not bundled with their derived-pub cluster work. Tracked here until it lands.
