@@ -1,7 +1,7 @@
 """super_admin_grants: the allow-list of subjects that may use super-admin routes (ADR 0049)
 
 Revision ID: 0118_super_admin_grants
-Revises: 0117_job_recovery_reconciler
+Revises: 0119_project_domain_tags
 Create Date: 2026-12-15
 
 Rules (.claude/rules/shared-files.md): one revision per PR, generated after rebasing on dev;
