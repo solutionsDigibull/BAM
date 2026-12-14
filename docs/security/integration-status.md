@@ -410,6 +410,17 @@ reviewer packet before merge. Flagged to 769755 directly given the hosting-readi
   the rest can merge; no PR opened yet.
 - Issue #1346 (Vault delivery gate), blocked by #1382 (boot policy contract), both open.
 - Issue #916 (Staging UI bundle separate origin), blocked, needs an ADR note before work starts.
+- `writer_inventory.py`'s generator keys `writers.json` as `path::funcname`, no class disambiguation.
+  AST sweep (17cdc1, 2026-12-15, methodology: replicated the generator's own `discover()` traversal,
+  verified last-class-in-source-order wins against every hit's real `line` field) found exactly 3
+  same-name-different-class collisions across all entries: `llm/repository.py::release`,
+  `manifests/repository.py::record`, `identity/keycloak_admin.py::delete`. None affected a
+  classification already made before the sweep (checked: no shadowed class had a separately-tracked,
+  differently-classified entry elsewhere in its own file). Stopgap applied tonight: 3 hand-added
+  entries keyed `path::Class.funcname [PROVISIONAL KEY - ...]` (commit `dfe707d9`), each tied back to
+  this note so nobody mistakes the format for the tool's real one. **Backlog, not tonight:** fix the
+  generator to key on `path::class::funcname` and regenerate properly reviewed, so future same-name
+  collisions across classes stop silently dropping one writer's own tracking entry.
 - Issue #768 (bundle-generation wiring) is not done: `manifests/ui_bundle.py::record_ui_bundle_gate`
   (ADR-0033/#857 certification-gate logic) has no production caller yet, so a Workflow that
   `requires_ui_bundle` cannot certify at all right now (`certification_reasons()` returns `MISSING` and
