@@ -439,6 +439,8 @@ Notable repo-level changes that are not tied to a release. Newest first.
   validator line plus its test case, flagged here for that owner's review.
 
 ### Workspace
+- Admin Activity (DIG-41, #1542) shows the tenant's server audit log (`GET /admin/audit`): who, what changed and
+  when, one row per changed field, Load older for the next page. It replaces the browser-only log.
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
   `.workspace/` inside the checkout (recovery store, evidence, protected state, lifecycle-managed scratch); no permanent
   BAM directory may exist outside it.
