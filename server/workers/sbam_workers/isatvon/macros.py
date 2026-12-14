@@ -65,6 +65,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.client import (
     ContextTooLarge,
     LlmClient,
@@ -266,8 +267,9 @@ def _store(
     deps: SowDeps, inp: WorkflowRef, src: Source, answer: MacroExtraction
 ) -> list[uuid.UUID]:
     ctx = _ctx(inp)
-    rows: list[MacroSkill] = []
-    with deps.sessions() as session:
+
+    def business(session: Session) -> list[uuid.UUID]:
+        rows: list[MacroSkill] = []
         for order, proposal in enumerate(answer.macros, start=src.first_order):
             agent_ref, warnings = _agent_ref(proposal.agent_ref, src.agents)
             row = MacroSkill(
@@ -298,11 +300,29 @@ def _store(
         session.commit()
         return [r.id for r in rows]
 
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"extract_macro_skills:{inp.workflow_id}",
+        [str(inp.workflow_id)],
+        business,
+    )
+
 
 def _failed(deps: SowDeps, inp: WorkflowRef, kind: str, reason: str) -> ApplicationError:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         WorkflowRepository(session, _ctx(inp)).set_error_reason(inp.workflow_id, reason)
         session.commit()
+
+    fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"extract_macro_skills_failed:{inp.workflow_id}",
+        [kind, reason],
+        business,
+    )
     log.warning(
         "macro extraction failed",
         extra={
