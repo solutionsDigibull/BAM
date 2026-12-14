@@ -65,6 +65,7 @@ from sbam_api.identity.session_gate import CentralSessionGate
 from sbam_api.identity.workspace_directory import PlatformWorkspaceDirectory, SqlWorkspaceDirectory
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.registry.preflight import prerequisite_checks
+from sbam_api.super_admin.grants import SqlSuperAdminGrants
 from sbam_api.temporal.deps import app_temporal
 
 _NOT_FEATURE_MODULES = {"core", "main"}
@@ -212,6 +213,7 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         state_cache=AuthStateCache(settings.auth_state_cache_seconds),
         workspaces=workspaces,
         workspace_signer=signer,
+        super_admins=SqlSuperAdminGrants(lambda: app_sessions(app.state)),
     )
 
 
