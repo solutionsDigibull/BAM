@@ -34,6 +34,7 @@ AUTHENTICATORS = {
     "webauthn-authenticator",
     "conditional-user-configured",
     "conditional-credential",
+    "organization",  # DIG-8: Keycloak's Organization Identity-First Login (the organisation picker)
 }
 
 
@@ -75,6 +76,9 @@ FACTOR_FLOWS = {
     "browser-mfa choose factor",
     "browser-mfa enrol factor",
     "browser-mfa super-admin key",
+    # DIG-8: Keycloak's Organization step (identity-first, the organisation picker)
+    "browser-mfa organization",
+    "browser-mfa conditional organization",
 }
 
 
@@ -328,3 +332,33 @@ def test_no_flow_or_config_value_looks_like_a_secret(mfa: str) -> None:
     for flow in r["authenticationFlows"]:
         for step in flow["authenticationExecutions"]:
             assert set(step) <= STEP_KEYS
+
+
+@pytest.mark.parametrize("mode", ["admins", "all"])
+def test_dig8_the_organization_picker_comes_first_as_in_keycloaks_own_flow(mode: str) -> None:
+    """DIG-8: a member of two organisations is asked which one to work in. Only Keycloak's own
+    Organization step does that, and only ahead of the forms (identity-first)."""
+    steps = executions(realm(mode))
+    top = sorted(steps["browser-mfa"], key=lambda e: e["priority"])
+    assert top[0] == {
+        "flowAlias": "browser-mfa organization",
+        "requirement": "ALTERNATIVE",
+        "priority": 5,
+        "authenticatorFlow": True,
+        "userSetupAllowed": False,
+    }
+    assert [e.get("authenticator") or e["flowAlias"] for e in top[1:]] == [
+        "auth-cookie",
+        "identity-provider-redirector",
+        "browser-mfa forms",
+    ]
+    [conditional] = steps["browser-mfa organization"]
+    assert (conditional["flowAlias"], conditional["requirement"]) == (
+        "browser-mfa conditional organization",
+        "CONDITIONAL",
+    )
+    picker = by_name(steps["browser-mfa conditional organization"])
+    assert picker["conditional-user-configured"]["requirement"] == "REQUIRED"
+    assert picker["organization"]["requirement"] == "ALTERNATIVE"
+    # nothing organisation-related follows the password: Keycloak refuses that sign-in
+    assert "organization" not in by_name(steps["browser-mfa forms"])
