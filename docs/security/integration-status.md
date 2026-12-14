@@ -41,7 +41,7 @@ rest on another session's claim, not re-run here (labelled per CLAUDE.md "verifi
 ## Consolidation 2026-12-13 (a37f03, post-quota): 3 branches landed → baseline `673293a5`
 - **ui-status-endpoints** (`a8f63be1`, clean FF): the two UI backend endpoints — `GET /admin/provisioning-operations/{id}` (admin, same-tenant, `no-store`, concealed-404, ids/state only) + `GET /admin/smtp/status` (super_admin, env-presence flags only, no secret); the **SQLite `ddl_if(postgresql)` regression fix** (the A6/0115 `~` regex CHECKs were silently breaking the RBAC matrix/idor on SQLite create_all — PG gate didn't run them; migrations still enforce them); + the 6 pre-existing non-PG failures fixed (ADR 0055→0060 dup, e4_1 stale assertion).
 - **smtp-health** (`efa071d3`, clean FF, RED-APPROVED): `bam_platform.smtp_health_v1` — operator-authorized in-SQL, STABLE SECURITY DEFINER, EXECUTE operator-login-only, owner reads only email_outbox delivery-state cols, `last_error` sanitized to an allowlisted `kind:reason` class (raw text never leaves). PG fa09-10.
-- **tenant_job B build/certify batch** (`1ec5bef1`, cherry-picked): 52 restricted_identity Bar-2 under `run_fenced`/`fenced_rerun` (SF-F5 fixed+verified; fenced_rerun = tenant-confined rolled-back replay read) + 1 exempt (schema_sql scratch) + 2 applyable-exempt primitives (builds/certifications .record). **Backlog 193→158.** Builder PG 932/0; tester Bar-2 + per-stage green.
+- **tenant_job B build/certify batch** (`1ec5bef1`, cherry-picked): 52 restricted_identity Bar-2 under `run_fenced`/`fenced_rerun` (SF-F5 fixed+verified; fenced_rerun = tenant-confined rolled-back replay read) + 1 exempt (schema_sql scratch) + 2 applyable-exempt primitives (builds/certifications .record). **Backlog 193→158.** Builder PG 932/0; tester Bar-2 + per-stage green. *(Historical — superseded by the authoritative current count below; new source writers appeared since this snapshot, so the live number moved to 173, not a continuation of this series downward.)*
 - **Deferred:** `candidate/system-start-ingest` (ingest start-grant + scan/type_detection Bar-2) — growing batch (parsing/sweeps/purge next); FF when complete + tester-verified; branch to rebase onto 673293a5 (drops 4 duplicate commits).
 - **Pending:** tester's full-gate on 673293a5 + the LIVE invitation browser journey (owner deliverable). Single head 0115.
 
@@ -74,7 +74,7 @@ Baseline now `643ccf8a`. Remaining for the owner's requirement: the FRONTEND inv
 ## Core DB/auth acceptance reconciliation (2026-12-12, baseline 5a28d442)
 - **SF-06 (dual-role portal switch): already FIXED in baseline** (`f51b49d9` #950 "Closes #927" + `#1471` silent switch, client-side tests). Not reimplemented. Register moved to Fixed. Open piece: browser/Auth.js runtime acceptance on the running stack (tester `c43bb1`).
 - **origin/dev snapshot pinned `5b3616ae`, fully consolidated** (5 worker/sow fixes: zero-chunk guard, Macro-Skill zero-subskill crash, SowRegenerate dedup, dead-code/symlink; 42 targeted tests). origin/dev now 0-unique.
-- **Writer reconciliation (item 4, `scripts/writer_inventory.py`): inventory CLEAN — 459 discovered == 459 in `writers.json`, no undeclared/unknown unguarded writes.** The `--check` exit=1 is the KNOWN **267 unmigrated** writers (the write-authority migration backlog), not hidden gaps. Security-critical unmigrated subset to prioritize: authority 9, privileged_admin 44, financial 7, customer_command 38 (plus tenant_job 82, derived_publication 56). Migrating these is the bulk of the remaining write-enforcement architecture (in-progress across the builder tracks; b1-account already migrated the account-lifecycle writers to `joined`).
+- **Writer reconciliation (item 4, `scripts/writer_inventory.py`): inventory CLEAN — 459 discovered == 459 in `writers.json`, no undeclared/unknown unguarded writes.** The `--check` exit=1 is the KNOWN **267 unmigrated** writers (the write-authority migration backlog), not hidden gaps. Security-critical unmigrated subset to prioritize: authority 9, privileged_admin 44, financial 7, customer_command 38 (plus tenant_job 82, derived_publication 56). Migrating these is the bulk of the remaining write-enforcement architecture (in-progress across the builder tracks; b1-account already migrated the account-lifecycle writers to `joined`). *(Historical snapshot, 2026-12-12 — see "Writer-authority backlog" below for the current authoritative count: 173 unmigrated of 499 discovered as of `ac54247d`.)*
 - **RLS / restricted LOGIN / grants / tenant-project isolation / transaction boundaries / pooling (item 5):** covered by the PG security gate (877 at the auth/DB checkpoint) — fixed-login principals, RLS barrier, authority-routine drift, legacy-runtime refusal (R-F1-004), connection-budget checker (`pg-budget`).
 - **Local stack (item 1):** NOT running (0 containers); buildable (`make up`, 171 local images) but a full bring-up + browser automation is a tester/running-stack task — not done here under the spend constraint.
 
@@ -146,3 +146,109 @@ re-run or read from disk this pass on `integration/local-20261211` @ `a63d877d` 
 | Frontend reconcile branch (Codex 473416) | not independently re-verified by this tester | already tracked above (this file, "Frontend track (Codex 473416)" section, owner a37f03/tester 262a6c) | deferring to that entry — no new evidence from this session |
 
 Raw per-item file/line coverage sent to tester de5092 for the cross-tester coverage register (not duplicated here).
+
+## Writer-authority backlog — authoritative current count (tester, 2026-12-14, commit `ac54247d`)
+Regenerated `scripts/writer_inventory.py` live against current source (not the stale committed file) and committed
+the result — closes a gap where de5092 had independently found 173/499 live via `--check` but, correctly per the
+script's own "never hand-edit, revert after `--check`" convention, hadn't committed it themselves. I reproduced
+de5092's figures exactly before committing: **499 writers discovered (up from the last committed 484 — 15 new
+call sites appeared since `673293a5`, none removed), 173 unmigrated (up from 158).** The 9 categories (not 7 —
+`authority` and `operator_tool` exist and are included below even though neither currently carries backlog):
+
+| Category | Total | exempt | restricted_identity | joined | external_effect_saga | unmigrated |
+|---|---|---|---|---|---|---|
+| authority | 11 | 8 | 3 | — | — | 0 |
+| customer_command | 102 | 16 | 5 | 55 | 3 | 23 |
+| derived_publication | 71 | 8 | 6 | — | — | 57 |
+| financial | 15 | 3 | — | 5 | — | 7 |
+| operator_tool | 9 | 9 | — | — | — | 0 |
+| platform_maintenance | 26 | 2 | 7 | — | — | 17 |
+| primitive | 17 | 6 | — | — | 2 | 9 |
+| privileged_admin | 83 | 24 | 19 | 35 | — | 5 |
+| tenant_job | 165 | 59 | 51 | — | — | 55 |
+| **Total** | **499** | **135** | **91** | **95** | **5** | **173** |
+
+The **267→193→158 series above (lines 44, 77) is historical context only**, each number a true snapshot at its own
+commit — this table supersedes it as the current figure, not a continuation of the downward trend (new source
+writers outpaced migration in this window). I looked for a separate "~219" framing to delete per instruction and
+found **none** anywhere in the tracked repo (`git grep -n "219"` across every `.md` at current HEAD, plus every
+worktree branch) — if it exists, it's either in an untracked/unshared note or was already removed; nothing here
+needed deleting on that specific figure.
+
+## DB inventory — tenant-scope/authority classification (tester, 2026-12-14)
+Source of truth: `server/api/sbam_api/tenancy/policy_catalog.py::CATALOG` — a static, pure, no-I/O catalogue that
+classifies **every live `sbam` table** (98 total) into one of 6 authority classes, each with the independent gates
+required before any principal purpose can ever be exposed to it. This is more authoritative than deriving table
+status from `writers.json` (which classifies writer *functions*, not tables) — kept honest by
+`tests/unit/test_policy_catalog.py`'s `coverage_gaps()` assertions, which fail closed on any unclassified or
+missing relation (`UnclassifiedRelationError`). Not independently re-run against a live DB schema this pass (that
+would need `test_database_catalog_postgres.py` against the PG fixture — not done here, flagging as unverified-live).
+
+**Model note:** there is no classic per-row GUC-settable RLS across the schema. Migration `0096_remove_guc_rls_policy`
+(2026, superseding `0079`) deliberately removed the last GUC-trusting policy (`account_approvals`,
+`identity_provisioning_operations`) in favor of the **fixed-LOGIN restrictive barrier** (`bam_fixed_scope`,
+installed by `tenancy.provisioning.install_barriers`) as the only DB-layer tenant boundary — no policy anywhere
+reads a settable session variable. Most enforcement for tables without a tenant locator happens at the
+application/repository layer (tenant-scoped base repository, golden-rule 404-not-403) or via the "joined"
+transactional-command pattern tracked in `writers.json`, not via table-level Postgres RLS.
+
+Named examples from the assignment, checked against the catalogue directly:
+- `bam_finance` — **not a table**; the finance ledgers are plural, individually named (`financial_reservations`,
+  `financial_accounts`, `expense_*`, `usage_*`, etc.) — see `security_authority` below. All but
+  `financial_reservations`/`expense_events`/`usage_observations`/`dispatch_price_bindings` have **no tenant locator
+  at all** ("global, no tenant locator" = zero generic tenant exposure by construction, per the catalogue's own
+  comment: "DISABLED: immutable financial ledgers with ZERO generic tenant exposure").
+- `job_run_grants` — `security_authority`, tenant+project+actor-scoped, gates: security_authority + project_authorization + actor_contract.
+- `job_system_scopes` — `platform_catalog`, global (no tenant locator), gate: platform_service only.
+- `notification_outbox` — `tenant_domain`, tenant-scoped, **redacted** (recipient payloads: needs a redaction_contract gate, not just the tenant barrier).
+- `knowledge_versions` / `sow_versions` — both `tenant_domain`, tenant+project-scoped, gates: tenant_barrier + project_authorization.
+
+Full one-line-each inventory, grouped by classification:
+
+| Classification | Count | Gates required (all independent, none implies another) |
+|---|---|---|
+| security_authority | 41 | `security_authority` (owner-reviewed procedure) + project_authorization/actor_contract where the row has those locators |
+| tenant_domain | 41 | `tenant_barrier` (RLS) + project_authorization where project-scoped |
+| private_actor | 5 | `tenant_barrier` + `actor_contract` (+ project_authorization where applicable) |
+| derivative | 5 | `tenant_barrier` + project_authorization; all 5 are also `redacted` |
+| platform_catalog | 5 | `platform_service` only (reviewed publisher/operator, never a tenant login) |
+| audit | 1 | `tenant_barrier` + `redaction_contract` (`audit_log`, nullable tenant_id = explicit platform branch) |
+
+<details><summary>All 98 tables, one line each (table: locator columns present)</summary>
+
+security_authority (41): account_admission_modes (global), account_approvals (tenant), admission_attempt_events (tenant+project), admission_attempts (tenant+project), admission_invocations (tenant+project+actor), admission_policy_snapshots (tenant+project), consumer_conflicts (tenant), consumer_receipts (tenant), dispatch_price_bindings (tenant), expense_conflicts (global), expense_events (tenant), expense_outbox (global), expense_postings (global), expense_receipts (global), financial_accounts (global), financial_budget_events (global), financial_budgets (global), financial_reservations (tenant), financial_resolution_attempts (global), financial_resolution_conflicts (global), financial_resolution_effects (global), financial_resolution_outbox (global), financial_terminal_resolutions (global), financial_verifier_enrollments (global), identity_provisioning_operations (tenant), job_operations (tenant), job_run_grants (tenant+project+actor), job_run_lineage (tenant), metering_outbox (global), metering_producers (global), producer_financial_bindings (global), project_members (tenant+project+actor), rate_windows (global), revoked_sessions (global), scoped_quota_events (tenant+project), scoped_quota_reservations (tenant+project), tenants (tenant), usage_conflicts (global), usage_observations (tenant), usage_price_versions (global), users (tenant).
+
+tenant_domain (41): artifacts, certifications, code_attempts, document_versions, documents, gate_results, knowledge_sources, knowledge_versions, llm_budget_reservations, llm_calls, macro_skills, master_documents, master_entries, master_entry_versions (tenant-only), master_lists (tenant-only), master_snapshots, notification_outbox (redacted), project_token_caps, projects, registered_workflows, rule_settings, sandbox_runs, sow_exports, sow_impacts, sow_versions, sows, sub_skill_edits, sub_skill_manifests, sub_skills, temporal_runs, tenant_licenses (tenant-only), tenant_srim_defaults (tenant-only), tenant_system_settings (tenant-only), test_cases, test_datasets, test_runs, upload_reservations (+actor), workflow_manifests, workflow_schemas, workflow_versions, workflows — all tenant+project unless noted.
+
+private_actor (5): assistant_threads (tenant+project+actor), email_outbox (tenant), invitations (tenant), notifications (tenant+project+actor), project_connections (tenant+project).
+
+derivative (5, all redacted): embedding_cache (tenant+project), llm_derivative_sources (tenant+project), llm_derivatives (tenant+project), llm_inflight (tenant-only), llm_source_epochs (tenant+project).
+
+platform_catalog (5, all global): filetype_row_versions, job_spawn_policy, job_system_scopes, runtime_registries, runtime_registry_packages.
+
+audit (1): audit_log (tenant, redacted).
+
+**Not counted among the live 98** (by the catalogue's own explicit design, not an omission): the `_AUTH_0085` block
+(`customer_security_epochs`, `customer_session_admissions/challenges/leases/operations`, `tenant_principal_bindings`,
+`global_principals/security_operations/session_families`, …) — proposed security-authority relations for the
+not-yet-deployed revision `0085_customer_session_authority`; the catalogue's own comment states `coverage_gaps`
+requires all-or-none and never lets them satisfy coverage for a tree that lacks the models, so they stay excluded
+until that migration actually lands.
+
+## Coverage honesty — this session's reconciliation work (tester, 2026-12-14)
+Not a claim of full coverage; raw per-item detail sent directly to tester de5092 for the cross-session coverage
+register (their ask, this round), not duplicated here. Summary of what this session did and did not do:
+- **Ran for real against a live PG fixture** (not just read): `test_project_membership_integrity*.py` (218/218),
+  `test_notification_relay_postgres.py::rel07` (7/7), `test_approval_mail_postgres.py` + `test_account_approval_otp.py`
+  (34/34). All via `scripts/ci/pg_security_fixture.sh`, torn down after each use.
+- **Read and cited file:line evidence from, not run**: `policy_catalog.py` (this section), `provisioning.py`,
+  `0096_remove_guc_rls_policy.py`, `sow/models.py`, `knowledge/models.py`, `cognee_adapter.py`/`cognee_backend.py`,
+  `core/features.py` (feature-gate middleware), `writer_inventory.py` itself.
+- **Ancestry/patch-id checks run**: full sweep of ~30 worktree branches vs the integration baseline (separate
+  message to Manish, 2026-12-14) — `git merge-base --is-ancestor` plus a patch-id index built from the baseline's
+  full history, with at least one content-level check (`chore/sandbox-egress-http-reuse`) where patch-id alone
+  false-negatived a landed change.
+- **Explicitly NOT verified this session**: `policy_catalog.py`'s coverage against a live introspected DB schema
+  (would need `test_database_catalog_postgres.py` against the fixture — not run); Cognee's real per-source graph
+  removal against a live backend (pre-existing open item, not newly checked); any branch/worktree beyond the ~30
+  already swept; the frontend consumption of `GET /features` (confirmed absent via grep, not a runtime check).
