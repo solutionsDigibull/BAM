@@ -511,10 +511,19 @@ def test_call_dataclasses_match_the_routine_signatures() -> None:
 
 
 def test_the_gateway_is_not_wired_into_the_live_path() -> None:
+    """No *caller* references either RED-adjacent file: not `client.py`, not anything else in
+    `workers/sbam_workers/llm/`. `finance_executor.py` referencing `finance_gateway.py` (it imports
+    `FinanceRefused`/`FinanceState`/the call dataclasses) is not itself wiring — it has no caller,
+    no default instance, nothing reaches it from `client.py` — so both files are the allowed set;
+    anything else mentioning either name is wiring and fails this guard."""
     workers = Path(finance_gateway.__file__).parent
+    allowed = {"finance_gateway.py", "finance_executor.py"}
     offenders = [
         p.name
         for p in workers.glob("*.py")
-        if p.name not in ("finance_gateway.py",) and "finance_gateway" in p.read_text("utf-8")
+        if p.name not in allowed
+        and (
+            "finance_gateway" in p.read_text("utf-8") or "finance_executor" in p.read_text("utf-8")
+        )
     ]
     assert offenders == []  # no caller, no default gateway: activation is a separate RED step
