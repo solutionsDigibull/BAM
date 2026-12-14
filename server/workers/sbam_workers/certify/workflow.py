@@ -39,6 +39,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any, Final
 
 from pydantic import ValidationError
@@ -54,6 +55,7 @@ from sbam_api.manifests.repository import WorkflowManifestRepository
 from sbam_api.notifications.sink import InAppSink
 from sbam_api.state_machine import SYSTEM_ACTOR_ID, TransitionCommand, apply_transition
 from sbam_api.storage.base import StorageBackend
+from sbam_api.storage.factory import make_backend
 from sbam_api.workflows.repository import WorkflowRepository
 from sbam_contracts.canonical import sha256_of
 from sbam_contracts.isatvon14 import SubSkill as SubSkillModel
@@ -69,6 +71,7 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers import mirror
 from sbam_workers.build.manifest import IDS_MISMATCH
 from sbam_workers.build.schema_sql.merge import declared
+from sbam_workers.certify.digests import bare_digest
 from sbam_workers.certify.workflow_checks import (
     SCHEMA_SUBJECT,
     Check,
@@ -79,6 +82,7 @@ from sbam_workers.certify.workflow_checks import (
     workflow_verdict,
 )
 from sbam_workers.registry import activity_for
+from sbam_workers.settings import WorkerSettings
 
 log = logging.getLogger("sbam_workers.certify.workflow")
 
@@ -145,10 +149,6 @@ class Facts:
     declared: dict[str, set[str]] = field(default_factory=dict)  # skill_id -> tables
     extra: tuple[Finding, ...] = ()  # what only loading could see (no / an invalid manifest)
     interfaces: dict[str, Interface] = field(default_factory=dict)  # skill_id -> its interface
-
-
-def _digest(value: str) -> str:
-    return value.removeprefix("sha256:")
 
 
 def load_tree(session: Session, ctx: TenantContext, workflow_id: uuid.UUID) -> Tree:
@@ -226,7 +226,7 @@ class SqlFacts:
         except Exception as exc:  # missing, unreadable: the finding says so, the log says why
             log.warning("schema.sql unreadable", extra={"exc_type": type(exc).__name__})
             return None
-        if hashlib.sha256(data).hexdigest() != _digest(entry.sha256):
+        if hashlib.sha256(data).hexdigest() != bare_digest(entry.sha256):
             return None
         try:
             return data.decode("utf-8")
@@ -335,7 +335,7 @@ def _stale_skills(manifest: WorkflowManifest, tree: Tree) -> list[Finding]:
         for s in agent.skills
         if s.bundle_sha256 is None
         or current.get(s.skill_id) is None
-        or _digest(s.bundle_sha256) != _digest(current[s.skill_id] or "")
+        or bare_digest(s.bundle_sha256) != bare_digest(current[s.skill_id] or "")
     ]
 
 
@@ -609,13 +609,13 @@ class WorkflowCertification:
         return IdResult(id=await asyncio.to_thread(self.certify_workflow, inp))
 
 
+@lru_cache(maxsize=1)
+def _storage() -> StorageBackend:
+    return make_backend(WorkerSettings())  # type: ignore[call-arg]  # values from the env
+
+
 def _stage() -> WorkflowCertification:
-    from sbam_api.storage.factory import make_backend
-
-    from sbam_workers.settings import WorkerSettings
-
-    storage = make_backend(WorkerSettings())  # type: ignore[call-arg]  # values from the env
-    return WorkflowCertification(mirror.sessions(), SqlFacts(storage))
+    return WorkflowCertification(mirror.sessions(), SqlFacts(_storage()))
 
 
 @activity_for(TaskQueue.CERTIFY)

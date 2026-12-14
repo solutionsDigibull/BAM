@@ -30,7 +30,12 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.ingest import retention
 from sbam_api.ingest.models import Document, DocumentVersion, UploadReservation
 from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
-from sbam_api.llm.models import EmbeddingCacheEntry
+from sbam_api.llm.models import (
+    EmbeddingCacheEntry,
+    LlmDerivative,
+    LlmDerivativeSource,
+    LlmSourceEpoch,
+)
 from sbam_api.masters.models import MasterDocument
 from sbam_api.projects.models import Project
 from sbam_api.schema_sql.models import WorkflowSchema
@@ -104,6 +109,9 @@ def make_sessions() -> sessionmaker[Session]:
         Document,
         DocumentVersion,
         UploadReservation,
+        LlmDerivative,
+        LlmDerivativeSource,
+        LlmSourceEpoch,
         # DF-18: the purge leaves a document alone when it feeds a frozen Workflow version
         KnowledgeVersion,
         KnowledgeSource,

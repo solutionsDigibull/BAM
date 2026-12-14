@@ -133,7 +133,7 @@ def case_errors(
             FieldError(
                 path="/expected_terminal",
                 message=(
-                    f"a {kind.value} case ends in {allowed}, " f"not {case.expected_terminal.value}"
+                    f"a {kind.value} case ends in {allowed}, not {case.expected_terminal.value}"
                 ),
             )
         )

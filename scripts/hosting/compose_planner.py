@@ -31,6 +31,31 @@ class PlannedCompose:
     overlay: bytes = field(repr=False)
 
 
+def _normalize_memory(model: dict[str, Any]) -> dict[str, Any]:
+    """Compose config JSON serializes byte limits as canonical decimal strings."""
+    for raw in object_map(model.get("services")).values():
+        service = object_map(raw)
+        locations: list[tuple[dict[str, Any], str]] = [
+            (service, key) for key in ("mem_limit", "memswap_limit") if key in service
+        ]
+        if "deploy" in service:
+            limits = object_map(
+                object_map(object_map(service["deploy"]).get("resources", {})).get("limits", {})
+            )
+            if "memory" in limits:
+                locations.append((limits, "memory"))
+        for container, key in locations:
+            value = container[key]
+            if isinstance(value, str):
+                if re.fullmatch(r"-1|0|[1-9][0-9]{0,18}", value) is None:
+                    raise ComposePlanError("compose_invalid_memory")
+                number = int(value)
+                if number > 2**63 - 1:
+                    raise ComposePlanError("compose_invalid_memory")
+                container[key] = number
+    return model
+
+
 def _overlay(
     baseline: dict[str, Any], profiles: tuple[str, ...], generation: Path, reader_gid: int
 ) -> dict[str, Any]:
@@ -179,7 +204,9 @@ def plan_compose(
                     raise
                 if time.monotonic() >= deadline:
                     raise ComposePlanError("compose_deadline")
-                return object_map(json.loads(result.stdout, object_pairs_hook=unique_object))
+                return _normalize_memory(
+                    object_map(json.loads(result.stdout, object_pairs_hook=unique_object))
+                )
 
             baseline = resolve()
             _approved_images(baseline, release.profiles, approved_images)

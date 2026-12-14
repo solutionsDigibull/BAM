@@ -9,10 +9,12 @@ export async function revokeApiSession(
   accessToken: string | undefined,
   apiUrl: string,
   post: typeof fetch = fetch,
+  everywhere = false,
 ): Promise<boolean> {
   if (!accessToken) return false;
   try {
-    const response = await post(`${apiUrl}/api/v1/auth/logout`, {
+    // `everywhere`: every session of this account, on every device, not just this one (M6).
+    const response = await post(`${apiUrl}/api/v1/auth/${everywhere ? "logout-all" : "logout"}`, {
       method: "POST",
       headers: { authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),

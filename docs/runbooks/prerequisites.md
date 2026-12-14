@@ -63,7 +63,7 @@ Production ops access is limited to the platform group. A laptop in `dev-laptops
 
 ## Keycloak service account for tenants (E2.3)
 
-`POST /admin/tenants` creates each tenant's Keycloak organization as the confidential client `sbam-api-admin`. The realm file stays free of secrets (E2.1-T08), so the client is created outside it:
+The operator tenant tool (`python -m sbam_api.identity.tenant_cli create`, ADR 0049, `docs/runbooks/tenant-and-super-admin-bootstrap.md`) creates each tenant's Keycloak organization as the confidential client `sbam-api-admin`; there is no `POST /admin/tenants`. The realm file stays free of secrets (E2.1-T08), so the client is created outside it:
 
 - **Laptops and CI.** `keycloak-seed` creates it from `KEYCLOAK_ADMIN_CLIENT_SECRET` in `compose/.env`. With the variable empty, tenant creation answers 503 `IDP_UNAVAILABLE` and nothing else changes.
 - **Dev VM, staging, prod.** Create it once in the `bullm` realm:

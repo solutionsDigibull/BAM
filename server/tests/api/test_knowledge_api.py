@@ -214,3 +214,48 @@ def test_1199_second_cancel_is_noop_202(h: Harness) -> None:
     assert h.cancel(kv).status_code == 202
     assert h.cancel_request(kv) == first  # set once: the first request's time and actor stay
     assert len(h.trail("project", "KNOWLEDGE_CANCEL_REQUESTED")) == 1
+
+
+# --- DIG-13: a cancel that races the build worker is never a 500 ----------------------------------
+
+
+def _race_once(monkeypatch: pytest.MonkeyPatch, h: Harness, then_state: str | None) -> list[int]:
+    """The first audit write fails like a stale row (the worker updated it a moment ago); optionally
+    the worker also finished the build meanwhile."""
+    from sbam_api.knowledge import service as knowledge_service
+    from sqlalchemy.orm.exc import StaleDataError
+
+    real, calls = knowledge_service.record, [0]  # type: ignore[attr-defined]
+
+    def flaky(*args: object, **kwargs: object) -> object:
+        calls[0] += 1
+        if calls[0] == 1:
+            if then_state:
+                with h.sessions() as s:
+                    s.execute(update(KnowledgeVersion).values(state=then_state))
+                    s.commit()
+            raise StaleDataError("row changed by the worker")
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(knowledge_service, "record", flaky)
+    return calls
+
+
+def test_dig13_a_stale_write_is_retried_and_answers_202(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kv = h.add_version(1, "BUILDING")
+    calls = _race_once(monkeypatch, h, then_state=None)
+    res = h.cancel(kv)
+    assert res.status_code == 202, res.text
+    assert calls[0] == 2 and h.cancel_request(kv)[0] is not None
+    assert len(h.trail("project", "KNOWLEDGE_CANCEL_REQUESTED")) == 1
+
+
+def test_dig13_when_the_build_ended_in_the_race_the_answer_is_409_not_500(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kv = h.add_version(1, "BUILDING")
+    _race_once(monkeypatch, h, then_state="READY")
+    problem(h.cancel(kv), 409, "INVALID_TRANSITION")
+    assert h.trail("project", "KNOWLEDGE_CANCEL_REQUESTED") == []

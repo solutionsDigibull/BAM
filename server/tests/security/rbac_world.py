@@ -58,6 +58,7 @@ from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.sow.service import Generation, record_generation
 from sbam_api.storage import Kind, StorageScope, signed_url
 from sbam_api.storage.local import LocalDiskBackend
+from sbam_api.storage.signing import link_holder
 from sbam_api.temporal.models import TemporalRun
 from sbam_api.workflows.models import Workflow
 from sbam_contracts.api import API_BASE
@@ -193,6 +194,7 @@ class Actor:
     roles: list[str]
     tenant: uuid.UUID | None
     email: str
+    sid: str = field(default_factory=lambda: uuid.uuid4().hex)  # one session per actor
 
     def token(self, realm: Realm, **kwargs: Any) -> str:
         return realm.token(
@@ -201,7 +203,7 @@ class Actor:
             self.tenant,
             email=self.email,
             preferred_username=self.email,
-            **kwargs,
+            **{"sid": self.sid, **kwargs},
         )
 
 
@@ -361,7 +363,15 @@ class World:
         )
         self.file_key = stored.storage_key
         query = urlsplit(
-            signed_url(SIGNING_KEY, self.file_key, TenantContext(self.tenant_a), 600)
+            signed_url(
+                SIGNING_KEY,
+                self.file_key,
+                TenantContext(self.tenant_a),
+                600,
+                holder=link_holder(
+                    self.actors["fde_a_assigned"].id, self.actors["fde_a_assigned"].sid
+                ),
+            )
         ).query
         self.file_query = dict(part.split("=", 1) for part in query.split("&"))
         expires = int(time.time()) + 3600
@@ -370,7 +380,12 @@ class World:
             "p": str(self.project_a),
             "exp": str(expires),
             "sig": document_access.sign(
-                SIGNING_KEY, self.tenant_a, self.project_a, self.docs["a"], expires
+                SIGNING_KEY,
+                self.tenant_a,
+                self.project_a,
+                self.docs["a"],
+                expires,
+                link_holder(self.actors["fde_a_assigned"].id, self.actors["fde_a_assigned"].sid),
             ),
         }
         self.kv_a = self._seed_knowledge()

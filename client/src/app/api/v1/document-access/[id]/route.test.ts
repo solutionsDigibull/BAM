@@ -1,6 +1,14 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Auth.js is wrapped around the handler; the session it resolves is controlled per test (A-04).
+const session = vi.hoisted(() => ({ value: { accessToken: "session-token" } as unknown }));
+vi.mock("@/auth", () => ({
+  auth:
+    (handler: (req: unknown, ctx: unknown) => Promise<Response>) => (req: object, ctx: unknown) =>
+      handler(Object.assign(req, { auth: session.value }), ctx),
+}));
+
 import { signedDocumentUpstream } from "@/lib/proxy-path";
 
 import { GET } from "./route";
@@ -21,6 +29,9 @@ function call(id: string, query: string, headers: Record<string, string> = {}) {
 describe("signed document links (#895)", () => {
   beforeEach(() => {
     vi.stubEnv("SBAM_API_URL", "http://sbam-api:8000");
+    vi.stubEnv("AUTH_SECRET", "x".repeat(32));
+    vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/sbam");
+    session.value = { accessToken: "session-token" };
     vi.stubGlobal("fetch", upstream);
     upstream.mockReset();
     upstream.mockResolvedValue(
@@ -53,13 +64,21 @@ describe("signed document links (#895)", () => {
     expect(await res.text()).toBe("pdf-bytes");
   });
 
-  it("ui2b_t02 never sends the browser's cookie or token to the API", async () => {
+  it("a04_t01 without a session answers 401 and never contacts the API", async () => {
+    session.value = null;
+    const res = await call(DOC, QUERY);
+    expect(res.status).toBe(401);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("ui2b_t02 attaches only the session's access token, never the browser's cookie or token", async () => {
     await call(DOC, QUERY, {
       cookie: "authjs.session-token=secret",
       authorization: "Bearer browser-token",
     });
     const init = upstream.mock.calls[0]![1];
-    expect(JSON.stringify(init)).not.toMatch(/secret|browser-token/);
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer session-token");
+    expect(JSON.stringify(init)).not.toMatch(/authjs\.session-token|browser-token/);
   });
 
   it("ui2b_t03 passes the API's refusal on as it is", async () => {

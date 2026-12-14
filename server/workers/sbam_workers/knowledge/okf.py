@@ -57,12 +57,6 @@ ZERO_COVERAGE = "ZERO_COVERAGE"
 _LOCATION_KEYS = ("page", "sheet", "cell", "line")
 
 
-class BundleInvalid(Exception):  # noqa: N818 - name from the E5.3 spec
-    def __init__(self, problems: list[str]) -> None:
-        super().__init__("; ".join(problems[:20]))
-        self.problems = problems
-
-
 @dataclass(frozen=True)
 class Doc:
     """One added document: its doc.md text, sha256 and doc.json blocks (may be empty)."""

@@ -28,7 +28,6 @@ to page 2. Nothing here logs page text or file names.
 """
 
 import asyncio
-import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -36,6 +35,7 @@ from typing import Any, Protocol
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
 from sbam_api.db.repository import TenantContext
+from sbam_api.llm.models import SOURCE_DOCUMENT_VERSION
 from sbam_api.storage.factory import make_backend
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import (
@@ -64,12 +64,11 @@ from sbam_workers.ingest.parsing import (
     ParseDeps,
     ParseFailure,
     _fail,
-    _gone,
-    _load,
     _outcome,
     store_and_finish,
 )
 from sbam_workers.ingest.rasterize import PageSource, PageUnreadable, open_source
+from sbam_workers.ingest.stage_support import gone, load_version
 from sbam_workers.llm.client import (
     ContextTooLarge,
     LlmClient,
@@ -83,8 +82,6 @@ from sbam_workers.llm.store import LlmScope, SqlCallStore
 from sbam_workers.llm.trace import LangfuseTracer
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
-
-log = logging.getLogger("sbam_workers.ingest.ocr")
 
 ALIAS = "sbam-ocr"
 PROMPT = "ocr-page"
@@ -158,7 +155,17 @@ class Page:
         return bool(self.markdown.strip())
 
 
-def _scope(inp: StageRef, run: OcrRun, number: int) -> LlmScope:
+def _scope(
+    inp: StageRef, run: OcrRun, number: int, subject_key: str = "document_version_id"
+) -> LlmScope:
+    # A page of a project document is derived from exactly that version: deleting the document
+    # removes this answer and nothing else. (A master document is tenant-level: it keeps the
+    # project-wide default dependency.)
+    sources = (
+        ((SOURCE_DOCUMENT_VERSION, str(inp.ref_id)),)
+        if subject_key == "document_version_id"
+        else ()
+    )
     return LlmScope(
         tenant_id=inp.tenant_id,
         project_id=inp.project_id,
@@ -166,6 +173,7 @@ def _scope(inp: StageRef, run: OcrRun, number: int) -> LlmScope:
         temporal_workflow_id=f"{run.workflow_id}:{run.run_id}",
         activity_id=f"{run.activity_id}:page-{number}",
         attempt=1,  # the replay-cache key stays the same for every attempt of this run
+        sources=sources,
     )
 
 
@@ -195,7 +203,7 @@ async def read_page(
             PROMPT,
             OcrPage,
             {"page_number": str(n)},
-            _scope(inp, run, n),
+            _scope(inp, run, n, subject_key),
             validate=right_page,
             images=[LlmImage(name=f"page-{n}", media_type="image/png", data=png)],
             subject={subject_key: str(inp.ref_id)},
@@ -228,7 +236,7 @@ async def ocr_version(
     try:
         data = await asyncio.to_thread(deps.storage.get, waiting.key)
     except FileNotFoundError:
-        raise _gone("stored file") from None
+        raise gone("stored file") from None
     try:
         source = await asyncio.to_thread(deps.open_source, data, waiting.detected_type)
     except ParseError as exc:
@@ -247,7 +255,7 @@ async def ocr_version(
 
 def _pending(deps: OcrDeps, ctx: TenantContext, inp: StageRef) -> ParseOutcome | Pending:
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         require_clean(version)
         if version.state in (S.PARSED.value, S.PARSE_FAILED.value):
             return _outcome(version)
@@ -277,7 +285,7 @@ def _existing(deps: OcrDeps, json_key: str | None) -> tuple[list[Block], list[Ta
     try:
         document = ParsedDocument.model_validate_json(deps.storage.get(json_key))
     except FileNotFoundError:
-        raise _gone("parsed text") from None
+        raise gone("parsed text") from None
     return document.blocks, document.tables
 
 

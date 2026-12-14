@@ -6,7 +6,7 @@
 //   max:  `pastMaxLifespan` on the sign-in time: refresh would fail at Keycloak then anyway; this ends
 //         the session at the same moment without a round trip.
 export const SSO_IDLE_SECONDS = 1800;
-export const SSO_MAX_SECONDS = 36000;
+export const SSO_MAX_SECONDS = 43200; // 12 h: the FDE ceiling; BAM enforces each role's stricter limit server-side
 
 /** True once the session is older than Keycloak's SSO max lifespan. */
 export const pastMaxLifespan = (signedInAt: number | undefined, now: number): boolean =>

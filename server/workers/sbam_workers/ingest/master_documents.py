@@ -18,7 +18,6 @@ finds the answer already stored. Nothing here logs file names or content.
 """
 
 import io
-import logging
 import uuid
 import zipfile
 from dataclasses import dataclass
@@ -53,8 +52,6 @@ from sbam_workers.ingest.parsing import (
 )
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
-
-log = logging.getLogger("sbam_workers.ingest.master_documents")
 
 NOT_FOUND = "NotFound"  # the document or its file is gone: retrying cannot help
 NOT_SCANNED = "NotScanned"  # nothing reads a file that was not scanned CLEAN

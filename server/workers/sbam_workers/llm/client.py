@@ -50,6 +50,7 @@ from pydantic import BaseModel
 from temporalio import activity
 
 from sbam_workers.llm.budget import Budget
+from sbam_workers.llm.http import shared_client
 from sbam_workers.llm.reask import Attempt, Message, Reply, run_structured, strip_fences
 from sbam_workers.llm.registry import Prompt, PromptRegistry
 from sbam_workers.llm.store import CallStore, LlmScope
@@ -232,10 +233,27 @@ def _cost(raw: Any) -> float:
     return float(raw) if isinstance(raw, int | float) else 0.0
 
 
-def cache_key(alias: str, messages: list[Message]) -> str:
-    """What was asked, exactly: the alias and every byte of both messages (prompt text, schema,
-    documents, images). Nothing else (ids, correlation) may enter, or identical input would miss."""
-    canonical = json.dumps([alias, messages], sort_keys=True, separators=(",", ":"))
+def cache_key(alias: str, messages: list[Message], scope: LlmScope | None = None) -> str:
+    """What was asked, exactly, and under which authority.
+
+    The alias and every byte of both messages (prompt text, schema, documents, images), plus, when a
+    `scope` is given, the authorization scope the answer is produced in: tenant, project, visibility
+    and private owner. Identical input in another project, or a private answer asked by another
+    user, is a DIFFERENT key: an answer is never served under an authority it was not made for.
+    Correlation, activity and attempt ids still never enter (or identical input in one scope would
+    miss). The client always passes the scope; `None` is only the content hash, for tests."""
+    binding: list[str] = (
+        []
+        if scope is None
+        else [
+            "scope-v2",
+            str(scope.tenant_id),
+            str(scope.project_id),
+            scope.visibility,
+            "" if scope.owner_user_id is None else str(scope.owner_user_id),
+        ]
+    )
+    canonical = json.dumps([alias, messages, binding], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -338,6 +356,10 @@ class LlmClient:
         self.tracer = tracer
         self.http = http
         self.budget = Budget(settings, store)
+
+    def _http(self) -> httpx.AsyncClient:
+        """The injected client (tests), else the process-wide one (`llm.http`)."""
+        return self.http if self.http is not None else shared_client()
 
     async def _reused[T: BaseModel](
         self,
@@ -479,7 +501,12 @@ class LlmClient:
             output = output_type.model_validate_json(json.dumps(hit.output), strict=True)
             return LlmResult(output, hit.llm_call_id, hit.trace_id, 0, cached=True)
 
-        key = cache_key(alias, messages)
+        key = cache_key(alias, messages, scope)
+        epochs = (
+            await asyncio.to_thread(self.store.source_epochs, scope)
+            if self.settings.llm_derivative_cache
+            else None
+        )
         held = reserved = False
         keeper: asyncio.Task[None] | None = None
         owner = f"{scope.temporal_workflow_id}/{scope.activity_id}/{uuid.uuid4()}"
@@ -648,6 +675,7 @@ class LlmClient:
                         "cost_usd": spent_usd,  # the whole run, re-asks included: what a hit saves
                     },
                     replace=True,  # reaching here means no usable entry existed (or fresh)
+                    epochs=epochs,  # a source deleted meanwhile: the answer is not published
                 )
             return LlmResult(result.output, row_ids[-1], trace_id, len(result.attempts))
         finally:
@@ -678,13 +706,12 @@ class LlmClient:
         }
         began = time.monotonic()
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    f"{url.rstrip('/')}/v1/ask",
-                    json=body,
-                    headers={"X-Agent-Token": secret},
-                    timeout=self.settings.llm_timeout_seconds,
-                )
+            response = await self._http().post(
+                f"{url.rstrip('/')}/v1/ask",
+                json=body,
+                headers={"X-Agent-Token": secret},
+                timeout=self.settings.llm_timeout_seconds,
+            )
         except httpx.HTTPError as exc:
             raise LlmTransportError(f"{type(exc).__name__} calling the CLI sidecar") from exc
         if response.status_code in (401, 400):
@@ -735,15 +762,9 @@ class LlmClient:
         url = f"{str(self.settings.bifrost_url).rstrip('/')}/v1/chat/completions"
         began = time.monotonic()
         try:
-            if self.http is not None:
-                response = await self.http.post(
-                    url, json=body, timeout=self.settings.llm_timeout_seconds
-                )
-            else:
-                async with httpx.AsyncClient() as client:
-                    response = await client.post(
-                        url, json=body, timeout=self.settings.llm_timeout_seconds
-                    )
+            response = await self._http().post(
+                url, json=body, timeout=self.settings.llm_timeout_seconds
+            )
         except httpx.HTTPError as exc:
             raise LlmTransportError(f"{type(exc).__name__} calling Bifrost") from exc
         latency = int((time.monotonic() - began) * 1000)

@@ -1,4 +1,4 @@
-// Upload: the recycle bin, under the file results. A removed file stays 90 days; Restore takes it back and the backend scans and
+// Upload: the archive (was the recycle bin), under the file results. A removed file stays 90 days; Restore takes it back and the backend scans and
 // reads it again. The server decides what can be restored (410 purged, 409 file limit): its reason is shown as it came.
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -31,11 +31,11 @@ export function RecycleBin({ snap, hideWhenEmpty }: { snap: Snapshot; hideWhenEm
 
   if (hideWhenEmpty && !deleted.length) return null
   return (
-    <section className="dc-rows" aria-label="Recycle bin">
+    <section className="dc-rows" aria-label="Archive">
       <details open={deleted.length > 0}>
-        <summary><strong>Recycle bin</strong><span className="dc-count">{deleted.length}</span><Icon name="down" size={13} /></summary>
-        {!deleted.length ? <p className="muted sm dc-none">No removed files. A removed file stays here for 90 days.</p> : (
-          <ul className="dc-list" aria-label="Removed files">
+        <summary><strong>Archive</strong><span className="dc-count">{deleted.length}</span><Icon name="down" size={13} /></summary>
+        {!deleted.length ? <p className="muted sm dc-none">No archived files. A removed file stays here for 90 days.</p> : (
+          <ul className="dc-list" aria-label="Archived files">
             {deleted.map(d => (
               <li key={d.id}>
                 <Icon name="file" size={15} />

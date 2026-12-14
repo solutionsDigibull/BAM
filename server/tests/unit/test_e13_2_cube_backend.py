@@ -175,6 +175,17 @@ def test_e13_2_create_pins_template_egress_and_a_backstop_ttl() -> None:
     assert b.mode is SandboxMode.CUBESANDBOX and b.mode.certifying
 
 
+def test_e13_2_a_template_channel_creates_from_the_channel_alias_only() -> None:
+    """A developer's branch (same digest, other harness) must not create from hosted BAM's alias."""
+    b = CubeSandboxBackend(
+        CubeSettings("http://cube:3000", proxy_node_ip="10.0.0.9", template_channel="alice"), sdk()
+    )
+    run(b.create(spec()))
+    assert FakeSandbox.created[0]["template"] == "sbam-rt-alice-" + "a" * 50
+    run(backend().create(spec()))  # no channel: the unchanged alias (a new sdk() starts a new list)
+    assert FakeSandbox.created[0]["template"] == "sbam-rt-" + "a" * 56
+
+
 def test_e13_2_no_allowlist_means_no_network_block_at_all() -> None:
     b = backend()
     run(b.create(spec(allow_out=())))

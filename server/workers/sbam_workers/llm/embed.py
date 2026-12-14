@@ -25,7 +25,7 @@ import hashlib
 import struct
 import uuid
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -38,6 +38,7 @@ from sqlalchemy.orm import sessionmaker
 
 from sbam_workers.llm.budget import Budget
 from sbam_workers.llm.client import LlmClient, LlmTransportError, _cost
+from sbam_workers.llm.http import shared_client
 from sbam_workers.llm.meter import CREDIT_MARKER, credit_refused, record_call
 from sbam_workers.llm.store import CallStore, LlmScope
 from sbam_workers.llm.trace import LangfuseTracer
@@ -135,26 +136,26 @@ async def _embed_answered(
     url = f"{str(settings.bifrost_url).rstrip('/')}/v1/embeddings"
     out: list[list[float]] = []
     models: set[str] = set()
-    async with httpx.AsyncClient() if http is None else nullcontext(http) as client:
-        for start in range(0, len(texts), BATCH):
-            batch = [text[:MAX_INPUT_CHARS] for text in texts[start : start + BATCH]]
+    client = shared_client() if http is None else http  # one keep-alive pool, not one per call
+    for start in range(0, len(texts), BATCH):
+        batch = [text[:MAX_INPUT_CHARS] for text in texts[start : start + BATCH]]
+        if meter is not None:
+            await meter.budget.check(meter.scope, EMBED_ALIAS)
+            await meter.budget.check_tokens(meter.scope, EMBED_ALIAS)
+        started = datetime.now(UTC)
+        manifest = {"embed": {"texts": len(batch), "cached": cached if start == 0 else 0}}
+        try:
+            vectors, model, tokens, cost = await _post(client, url, batch, settings)
+        except LlmTransportError as exc:
             if meter is not None:
-                await meter.budget.check(meter.scope, EMBED_ALIAS)
-                await meter.budget.check_tokens(meter.scope, EMBED_ALIAS)
-            started = datetime.now(UTC)
-            manifest = {"embed": {"texts": len(batch), "cached": cached if start == 0 else 0}}
-            try:
-                vectors, model, tokens, cost = await _post(client, url, batch, settings)
-            except LlmTransportError as exc:
-                if meter is not None:
-                    await _record(meter, EMBED_ALIAS, 0, 0.0, started, manifest, str(exc))
-                raise
-            if meter is not None:
-                await _record(meter, model or EMBED_ALIAS, tokens, cost, started, manifest)
-                if meter.on_tokens is not None:
-                    meter.on_tokens(tokens)
-            models.add(model)
-            out.extend(vectors)
+                await _record(meter, EMBED_ALIAS, 0, 0.0, started, manifest, str(exc))
+            raise
+        if meter is not None:
+            await _record(meter, model or EMBED_ALIAS, tokens, cost, started, manifest)
+            if meter.on_tokens is not None:
+                meter.on_tokens(tokens)
+        models.add(model)
+        out.extend(vectors)
     return out, models
 
 

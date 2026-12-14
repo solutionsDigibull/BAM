@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "package": "diskcache",
+      "ids": [
+        "PYSEC-2026-2447"
+      ],
+      "reason": "No fixed release exists. cognee declares diskcache but nothing installed imports it (grep of site-packages, 2026-10-30), so no cache is ever read. Keep it that way: do not add an import, and do not mount a shared writable directory for it.",
+      "reviewed": "2026-10-30",
+      "expires": "2027-01-28",
+      "tracking": "#437"
+    }
+  ]
+}

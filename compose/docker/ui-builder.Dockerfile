@@ -3,7 +3,7 @@
 # server/templates/workflow-ui/1.0.0/template.yaml) are installed here, at image build time and without install
 # hooks; a job only supplies source files. Runs compose/docker/ui-builder/runner.mjs (the sbam-toolchain job protocol).
 # Rebuild the image when the template version changes.
-FROM node:22-slim
+FROM node:22.23-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
 LABEL org.opencontainers.image.source="https://github.com/solutionsDigibull/BAM" \
       org.opencontainers.image.vendor="Digibull" \
       org.opencontainers.image.title="sbam-ui-builder"

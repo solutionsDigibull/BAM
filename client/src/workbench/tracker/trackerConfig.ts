@@ -65,7 +65,7 @@ export const TRACKER_ITEMS: readonly TrackerItem[] = [
   screen('2.5', '2', 'Sync', 'tb-refresh', '/context/sync', 'Sync Admin Masters for context extraction.', { mode: 'hitl' }),
   screen('2.1', '2', 'Index', 'tb-search', '/rag/graph', 'Graph nodes · current graph explorer.', { mode: 'automated' }),
   screen('2.2', '2', 'Placeholder', 'tb-schema', '/rag/schemas', 'Reserved screen. The editor is in Workbench > Template.', { hidden: true, mode: 'automated', optional: true }),
-  screen('2.4', '2', 'Context readiness', 'doccheck', '/rag/review', 'Graph and retrieval readiness, document coverage and the knowledge bundle.', { mode: 'automated' }),
+  screen('2.4', '2', 'Readiness', 'doccheck', '/rag/review', 'Graph and retrieval readiness, document coverage and the knowledge bundle.', { mode: 'automated' }),
   screen('2.3', '2', 'Verify', 'tb-shield-check', '/rag/quality', 'Questions and answers the model writes from the knowledge graph (#1487).', { mode: 'hitl' }),
 
   stage('3', 'Workbench', 'tb-briefcase', 'Approve the scope, review the skills grid, then the manifest and the translated code.'),

@@ -10,7 +10,7 @@ import pytest
 from sbam_api.core.auth_cache import AuthStateCache
 from sbam_api.identity.models import RevokedSession
 from sbam_api.identity.revocation import REVOCATION_TTL, SqlSessionRevocations
-from test_auth import FDE_A1, problem
+from test_auth import FDE_A1, TENANT_A, problem
 from test_identity import Harness as IdentityHarness
 
 
@@ -99,8 +99,10 @@ def test_a32_t09_the_auth_state_cache_cannot_keep_a_signed_out_session_alive(h: 
     auth = h.client.app.state.auth  # type: ignore[attr-defined]
     auth.state_cache = AuthStateCache(60)
     assert h.me("s1").status_code == 200
-    assert auth.state_cache.get(str(FDE_A1), "s1") is not None  # cached by the first request
+    assert (
+        auth.state_cache.get(str(FDE_A1), "s1", TENANT_A) is not None
+    )  # cached by the first request
     h.logout("s1")
-    assert auth.state_cache.get(str(FDE_A1), "s1") is None
+    assert auth.state_cache.get(str(FDE_A1), "s1", TENANT_A) is None
     problem(h.me("s1"), 401, "UNAUTHENTICATED")
     assert h.me("s2").status_code == 200  # another session of the user still works

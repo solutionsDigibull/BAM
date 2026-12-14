@@ -12,7 +12,7 @@ from sbam_api.identity.models import User
 from sbam_api.projects.models import ProjectMember
 from sbam_api.projects.repository import SqlMemberships
 from sqlalchemy import select
-from test_auth import ADMIN_A, FDE_A1, FDE_A2, problem
+from test_auth import ADMIN_A, FDE_A1, FDE_A2, TENANT_A, problem
 from test_projects import ADMIN
 from test_projects import Harness as ProjectsHarness
 
@@ -63,7 +63,7 @@ class Harness(ProjectsHarness):
 
     def warm(self, sub: uuid.UUID = FDE_A1, sid: str = "s1") -> None:
         assert self.me(self.fde(sub, sid)).status_code == 200
-        assert self.cache.get(str(sub), sid) is not None  # the cache really holds it
+        assert self.cache.get(str(sub), sid, TENANT_A) is not None  # the cache really holds it
 
 
 @pytest.fixture
@@ -76,13 +76,13 @@ def h(tmp_path: Path) -> Iterator[Harness]:
 def test_a12b_t01_a_deactivated_user_is_refused_on_the_next_request(h: Harness) -> None:
     h.warm()
     assert h.patch_user(FDE_A1, active=False).status_code == 200
-    assert h.cache.get(str(FDE_A1), "s1") is None
+    assert h.cache.get(str(FDE_A1), "s1", TENANT_A) is None
     problem(h.me(h.fde()), 401, "UNAUTHENTICATED")  # no wait for the TTL
 
 
 def test_a12b_t02_a_removed_role_is_gone_on_the_next_request(h: Harness) -> None:
     assert h.me(h.fde(**BOTH)).json()["roles"] == ["sbam-admin", "sbam-fde"]
-    assert h.cache.get(str(FDE_A1), "s1") is not None
+    assert h.cache.get(str(FDE_A1), "s1", TENANT_A) is not None
     assert h.patch_user(FDE_A1, roles=["sbam-fde"]).status_code == 200
     assert h.me(h.fde(**BOTH)).json()["roles"] == ["sbam-fde"]
     problem(h.call("GET", "/admin/users", h.fde(**BOTH)), 403, "WRONG_PORTAL")
@@ -93,7 +93,7 @@ def test_a12b_t03_an_unassigned_user_gets_404_on_the_next_request(h: Harness) ->
     h.me(h.fde())  # mirror the FDE so it can be assigned
     assert h.put_members(project, [FDE_A1]).status_code == 200
     assert h.goal(project, h.fde()).status_code == 200  # warms the cache with the assignment
-    assert h.cache.get(str(FDE_A1), "s1") is not None
+    assert h.cache.get(str(FDE_A1), "s1", TENANT_A) is not None
     assert h.put_members(project, []).status_code == 200
     problem(h.goal(project, h.fde()), 404, "NOT_FOUND")
 
@@ -101,10 +101,10 @@ def test_a12b_t03_an_unassigned_user_gets_404_on_the_next_request(h: Harness) ->
 def test_a12b_t04_invalidation_is_targeted_to_the_changed_user(h: Harness) -> None:
     h.warm(FDE_A1)
     h.warm(FDE_A2)
-    other = h.cache.get(str(FDE_A2), "s1")
+    other = h.cache.get(str(FDE_A2), "s1", TENANT_A)
     assert h.patch_user(FDE_A1, active=False).status_code == 200
-    assert h.cache.get(str(FDE_A1), "s1") is None
-    assert h.cache.get(str(FDE_A2), "s1") is other  # untouched
+    assert h.cache.get(str(FDE_A1), "s1", TENANT_A) is None
+    assert h.cache.get(str(FDE_A2), "s1", TENANT_A) is other  # untouched
     assert h.me(h.fde(FDE_A2)).status_code == 200
 
 
@@ -119,4 +119,4 @@ def test_a12b_t05_an_assigned_user_reaches_the_project_on_the_next_request(h: Ha
 def test_a12b_t06_a_change_that_changes_nothing_keeps_the_cache(h: Harness) -> None:
     h.warm()
     assert h.patch_user(FDE_A1, roles=["sbam-fde"]).status_code == 200  # already that
-    assert h.cache.get(str(FDE_A1), "s1") is not None
+    assert h.cache.get(str(FDE_A1), "s1", TENANT_A) is not None

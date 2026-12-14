@@ -10,7 +10,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from identity_persistence import TENANT, approval
+from identity_persistence import approval
 from sbam_api.db.base import Base
 from sbam_api.db.migrate import config
 from sbam_api.identity.approval_models import AccountApproval
@@ -115,27 +115,36 @@ def test_model_t02_raw_sql_binding_changes_are_rejected(database: Engine) -> Non
             )
 
 
-def test_model_t03_database_rls_rejects_wrong_tenant_and_platform(database: Engine) -> None:
+def test_model_t03_no_policy_trusts_a_caller_settable_setting(database: Engine) -> None:
+    """0096 removed the 0079 GUC policy: a caller-set `app.tenant_id` / `app.rls_bypass` must change
+    NOTHING. Tenant isolation here is the fixed-LOGIN barrier, proven against real restricted
+    principals in test_db_routing_on_postgres / test_platform_jobs_on_postgres."""
     with Session(database) as session:
         for value in (approval(), approval(None)):
             session.add(value)
         session.commit()
     with database.begin() as connection:
+        policies = connection.scalars(
+            text(
+                "SELECT pg_get_expr(polqual,polrelid)"
+                "||coalesce(pg_get_expr(polwithcheck,polrelid),'') "
+                "FROM pg_policy WHERE polrelid IN "
+                "('sbam.account_approvals'::regclass,'sbam.identity_provisioning_operations'::regclass)"
+            )
+        ).all()
+        assert not any("app." in (p or "") for p in policies)
         connection.execute(text("CREATE ROLE identity_reader NOLOGIN"))
         connection.execute(text("GRANT USAGE ON SCHEMA sbam TO identity_reader"))
         connection.execute(text("GRANT SELECT ON ALL TABLES IN SCHEMA sbam TO identity_reader"))
     try:
         with database.begin() as connection:
             connection.execute(text("SET LOCAL ROLE identity_reader"))
-            assert connection.scalar(text("SELECT count(*) FROM sbam.account_approvals")) == 0
+            before = connection.scalar(text("SELECT count(*) FROM sbam.account_approvals"))
+            connection.execute(text("SELECT set_config('app.rls_bypass', 'on', true)"))
             connection.execute(
-                text("SELECT set_config('app.tenant_id', :tenant, true)"), {"tenant": str(TENANT)}
+                text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(uuid4())}
             )
-            assert connection.scalar(text("SELECT count(*) FROM sbam.account_approvals")) == 1
-            connection.execute(
-                text("SELECT set_config('app.tenant_id', :tenant, true)"), {"tenant": str(uuid4())}
-            )
-            assert connection.scalar(text("SELECT count(*) FROM sbam.account_approvals")) == 0
+            assert connection.scalar(text("SELECT count(*) FROM sbam.account_approvals")) == before
     finally:
         with database.begin() as connection:
             connection.execute(text("DROP OWNED BY identity_reader"))

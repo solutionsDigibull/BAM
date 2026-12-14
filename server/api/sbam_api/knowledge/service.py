@@ -31,7 +31,9 @@ from sbam_contracts.projects import ProjectStatus
 from sbam_contracts.runs import Run, RunInput, SubjectType, TaskQueue
 from sbam_contracts.state_machines import Actor, KnowledgeVersionState, MachineName
 from sbam_contracts.state_machines import ProjectPipelineState as P
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.exc import StaleDataError
 from temporalio.client import Client
 from temporalio.common import WorkflowIDConflictPolicy
 
@@ -40,6 +42,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.offload import session_scope
 from sbam_api.db.repository import TenantContext
 from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
 from sbam_api.knowledge.repository import KnowledgeSourceRepository, KnowledgeVersionRepository
@@ -277,7 +280,7 @@ async def start_rebuild(
     """Start `KnowledgeRebuild`; the new version is BUILDING when this returns."""
     ctx = user.context(project_id)
     correlation_id = correlation_id_var.get() or str(uuid7())
-    with sessions() as session:
+    async with session_scope(sessions) as session:
         try:
             if idempotency_key:
                 replay = await asyncio.to_thread(
@@ -339,6 +342,28 @@ def _not_running(state: str) -> ApiError:
 
 
 def request_cancel(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    kv_id: uuid.UUID,
+    *,
+    idempotency_key: str | None = None,
+) -> KnowledgeVersionOut:
+    """`_request_cancel_once`, retried once when the build worker changed the same row at the same
+    moment (DIG-13): the stale write is rolled back and the request is judged again against the row
+    as it is now, so the answer is 202 (still building) or 409 (it just ended), never a 500."""
+    try:
+        return _request_cancel_once(
+            session, user, project_id, kv_id, idempotency_key=idempotency_key
+        )
+    except (StaleDataError, IntegrityError):
+        session.rollback()
+        return _request_cancel_once(
+            session, user, project_id, kv_id, idempotency_key=idempotency_key
+        )
+
+
+def _request_cancel_once(
     session: Session,
     user: CurrentUser,
     project_id: uuid.UUID,

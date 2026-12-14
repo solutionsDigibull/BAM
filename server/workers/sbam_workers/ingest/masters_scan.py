@@ -20,7 +20,6 @@ content.
 """
 
 import json
-import logging
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
@@ -60,8 +59,6 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers import mirror
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
-
-log = logging.getLogger("sbam_workers.ingest.masters_scan")
 
 NOT_FOUND = "NotFound"  # the stored bytes are gone: retrying cannot bring them back
 UNAVAILABLE = "ScanUnavailable"  # clamd, the bulkhead or storage said no: retry with backoff

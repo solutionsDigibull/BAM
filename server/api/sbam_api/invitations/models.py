@@ -12,7 +12,7 @@ because only PENDING rows are in the index. The service reports the violation as
 from datetime import datetime
 
 from sbam_contracts.invitations import InvitationState
-from sqlalchemy import JSON, DateTime, Index, Integer, String
+from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, String, false
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +27,9 @@ class Invitation(TenantOwned, Base):
     roles: Mapped[list[str]] = mapped_column(
         ARRAY(String(40)).with_variant(JSON(), "sqlite"), default=list
     )
+    # True: invites an EXISTING account to join this tenant (accepted only by that signed-in
+    # account); False: the original account-creation invitation (anonymous token accept).
+    membership: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     state: Mapped[str] = mapped_column(String(20), default=InvitationState.PENDING.value)
     # SHA-256 hex of the raw token (the raw token lives only in the link + the accept request).
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)

@@ -19,7 +19,6 @@ N02B-T12 the synchronous 200/201 answer is removed: the routes answer 202 only
 """
 
 import hashlib
-import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -160,13 +159,25 @@ def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clamd: FakeClamd) -> Scan
 
 
 def test_n02b_t01_the_request_answers_202_while_the_scan_would_take_seconds(
-    h: ScanHarness, clamd: FakeClamd
+    h: ScanHarness, clamd: FakeClamd, caplog: pytest.LogCaptureFixture
 ) -> None:
     clamd.delay = 3.0
     payload, token = workbook(), h.admin_a()
-    started = time.monotonic()
+    caplog.set_level("INFO", logger="sbam_api.request")
     res = h.go(payload, token=token)
-    assert time.monotonic() - started < 2.0 and res.status_code == 202, res.text
+    request = next(
+        (
+            record
+            for record in caplog.records
+            if record.name == "sbam_api.request"
+            and record.getMessage() == "request"
+            and getattr(record, "route", None) == "/admin/masters/import"
+        ),
+        None,
+    )
+    assert res.status_code == 202, res.text
+    duration_ms = getattr(request, "duration_ms", None)
+    assert isinstance(duration_ms, (int, float)) and duration_ms < 2_000
     body = res.json()
     assert res.headers["preference-applied"] == "respond-async"
     assert body["kind"] == "IMPORT" and body["state"] == "QUEUED"
@@ -387,6 +398,23 @@ def test_n02b_t08_temporal_down_is_a_clean_503_with_no_half_state(h: ScanHarness
     again = h.go(workbook())  # the same key starts afresh
     assert again.status_code == 202 and again.json()["scan_id"] == str(inp.scan_id)
     assert h.pending(h.started()).exists() and h.status(str(inp.scan_id)).status_code == 200
+
+
+def test_n02b_t08_a_key_reused_after_abandon_is_not_reused_on_its_own_retry(h: ScanHarness) -> None:
+    """A key abandoned for one file and accepted afresh for a different one must still answer an
+    idempotent replay of *that* second file, not 422: `_live` has to find the newest accepted row
+    (entity_history is oldest first), not the first one it sees."""
+    h.temporal.down = True
+    problem(h.go(workbook()), 503, "ORCHESTRATOR_UNAVAILABLE")
+    h.temporal.down = False
+
+    def extra_row(book: Any) -> None:
+        book["Rules"].append(["x"])
+
+    first = h.go(workbook(extra_row)).json()
+    retry = h.go(workbook(extra_row)).json()
+    assert retry["scan_id"] == first["scan_id"] and retry["run"]["id"] == first["run"]["id"]
+    assert h.runs() == 1
 
 
 # --- T09: clamd down ----------------------------------------------------------------------------

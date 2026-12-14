@@ -10,7 +10,7 @@ One line, comma separated: `key_id:base64(32 bytes)`, and the key that encrypts 
 
     *k2:<base64>,k1:<base64>
 
-- Deployed it is the Docker secret file `sbam_secrets_keys` (`${SBAM_SECRETS_DIR}/sbam_secrets_keys`, mode 0400),
+- Deployed it is the Docker secret file `sbam_secrets_keys` (`${SBAM_SECRETS_DIR}/sbam_secrets_keys`, `root:sbam-secrets` mode 0440),
   exposed to the API as `SECRETS_KEYS_FILE`. `scripts/check-secrets.sh` checks it like every other secret.
 - Make a key with `openssl rand -base64 32`. A key id is 1 to 32 letters, digits, `_` or `-`.
 - The API refuses to start (outside development) if the keyring is missing, has no or several `*`, repeats an

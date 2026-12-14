@@ -59,7 +59,9 @@ class Harness(SowHarness):
 
     def download(self, res: Any) -> bytes:
         assert res.status_code == 302, res.text
-        got = self.client.get(res.headers["location"])
+        got = self.client.get(
+            res.headers["location"], headers={"authorization": f"Bearer {self.fde()}"}
+        )
         assert got.status_code == 200
         return bytes(got.content)
 
@@ -166,7 +168,7 @@ def test_e6_402_an_export_is_saved_with_its_own_name_and_content_type(
 ) -> None:
     res = h.export(fmt)
     assert res.status_code == 302, res.text
-    got = h.client.get(res.headers["location"])
+    got = h.client.get(res.headers["location"], headers={"authorization": f"Bearer {h.fde()}"})
     assert got.status_code == 200
     project = uuid.UUID(str(h.project)).hex[:8]
     name = f"sow-v1-{project}.{fmt}"

@@ -44,32 +44,41 @@ class AuthStateCache:
         self.ttl = ttl
         self._clock = clock
         self._lock = threading.Lock()
-        self._entries: dict[tuple[str, str], tuple[float, AuthState]] = {}
+        self._entries: dict[tuple[str, str, str], tuple[float, AuthState]] = {}
 
     @property
     def enabled(self) -> bool:
         return self.ttl > 0
 
-    def get(self, sub: str, sid: str | None) -> AuthState | None:
+    @staticmethod
+    def _key(sub: str, sid: str, tenant: object | None) -> tuple[str, str, str]:
+        """One account may hold several workspaces in one session: the tenant is part of the key,
+        so one workspace's projects and roles can never answer for another's."""
+        return (sub, sid, "" if tenant is None else str(tenant))
+
+    def get(self, sub: str, sid: str | None, tenant: object | None = None) -> AuthState | None:
         if not self.enabled or sid is None:
             return None
+        key = self._key(sub, sid, tenant)
         with self._lock:
-            entry = self._entries.get((sub, sid))
+            entry = self._entries.get(key)
             if entry is None:
                 return None
             expires, state = entry
             if self._clock() >= expires:
-                del self._entries[(sub, sid)]
+                del self._entries[key]
                 return None
             return state
 
-    def put(self, sub: str, sid: str | None, state: AuthState) -> None:
+    def put(
+        self, sub: str, sid: str | None, state: AuthState, tenant: object | None = None
+    ) -> None:
         if not self.enabled or sid is None:
             return
         with self._lock:
             if len(self._entries) >= MAX_ENTRIES:
                 self._entries.clear()  # a bound, not a policy: the next requests refill it
-            self._entries[(sub, sid)] = (self._clock() + self.ttl, state)
+            self._entries[self._key(sub, sid, tenant)] = (self._clock() + self.ttl, state)
 
     def invalidate(self, sub: str) -> None:
         with self._lock:

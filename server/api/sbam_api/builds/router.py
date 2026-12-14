@@ -6,6 +6,7 @@ Sub-Skill; 400 without a valid Idempotency-Key; 503 when Temporal is down. W is
 `/projects/{project_id}/workflows/{workflow_id}`.
 """
 
+import asyncio
 from collections.abc import Iterator
 from typing import Annotated, Literal
 from uuid import UUID
@@ -246,16 +247,12 @@ async def _decide(
     client = await temporal_client(request)
     tenant_id = user.context(project_id).tenant_id
     sessions = app_sessions(request.app.state)
-    with request_scoped(sessions) as session:  # the request's session; ends before the signal
-        seen = patch_decision.decided(session, user, project_id, workflow_id, sub_id, key)
-    if not seen:
-        await ensure_waiting(
-            client,
-            tenant_id=tenant_id,
-            project_id=project_id,
-            workflow_id=workflow_id,
-            sub_skill_id=sub_id,
-        )
+
+    def seen_before() -> bool:
+        with request_scoped(sessions) as session:  # the request's session; ends before the signal
+            return patch_decision.decided(session, user, project_id, workflow_id, sub_id, key)
+
+    def apply() -> None:
         with request_scoped(sessions) as session:
             if decision == "ACCEPTED":
                 patch_decision.accept(
@@ -266,6 +263,18 @@ async def _decide(
                     session, user, project_id, workflow_id, sub_id, key, body.reason
                 )
             session.commit()
+
+    # The database work runs in a worker thread (it blocks on connect and row locks); the request
+    # holder and its session reach it through the copied context, one step at a time.
+    if not await asyncio.to_thread(seen_before):
+        await ensure_waiting(
+            client,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            workflow_id=workflow_id,
+            sub_skill_id=sub_id,
+        )
+        await asyncio.to_thread(apply)
     accepted = await retry_build(
         client,
         tenant_id=tenant_id,

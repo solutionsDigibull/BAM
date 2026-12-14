@@ -80,6 +80,19 @@ def _result(found: RepoAttached) -> AttachRepoResult:
 Fetch = Callable[[RepoFetchInput, StorageBackend, Clam], RepoFetchOutput]
 
 
+def read_tar(data: bytes) -> dict[str, bytes]:
+    """A plain, uncompressed tar's regular files as path -> bytes. No size or count limit: a
+    reader that needs one (gates/ast_checks.py's `read_bundle`, over an attacker-reachable bundle)
+    stays its own function."""
+    files: dict[str, bytes] = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+        for member in tar.getmembers():
+            handle = tar.extractfile(member) if member.isfile() else None
+            if handle is not None:
+                files[member.name] = handle.read()
+    return files
+
+
 def read_tree(storage: StorageBackend, scope: StorageScope, bundle_sha256: str) -> dict[str, bytes]:
     """The vendored files of a stored tree (the deterministic tar `store_bundle` wrote)."""
     try:
@@ -88,13 +101,7 @@ def read_tree(storage: StorageBackend, scope: StorageScope, bundle_sha256: str) 
         raise ApplicationError(
             "the stored repository tree is missing", type=BUNDLE_MISSING, non_retryable=True
         ) from None
-    files: dict[str, bytes] = {}
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
-        for member in tar.getmembers():
-            handle = tar.extractfile(member) if member.isfile() else None
-            if handle is not None:
-                files[member.name] = handle.read()
-    return files
+    return read_tar(data)
 
 
 class AttachStore(Protocol):

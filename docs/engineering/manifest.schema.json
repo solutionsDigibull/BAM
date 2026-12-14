@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Engineering metadata manifest",
+  "description": "Schema for docs/engineering/manifest.json. scripts/ci/engineering_metadata.py implements this subset: type, const, enum, required, properties, additionalProperties=false, items, minItems, minLength, maxLength, pattern.",
+  "type": "object",
+  "required": ["schema_version", "artifacts"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "const": 1 },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "kind", "required", "removable", "owner", "update_when", "validate"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Repo-relative file, directory or glob (* ? **). No spaces.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._*?/\\[\\]-]+$"
+          },
+          "kind": {
+            "enum": ["decision", "handoff", "ledger", "ownership", "changelog", "plan", "agent-rules", "state"]
+          },
+          "required": {
+            "description": "true: the checker fails when the artifact is missing.",
+            "type": "boolean"
+          },
+          "removable": {
+            "description": "true only when nothing in server/, client/, compose/, scripts/ or .github/ reads it.",
+            "type": "boolean"
+          },
+          "owner": {
+            "description": "A role slug, never a person or a handle.",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "update_when": {
+            "description": "Short rule saying when this artifact must be updated.",
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 200
+          },
+          "validate": {
+            "enum": ["exists", "nonempty", "adr-index", "changelog-format", "codeowners"]
+          }
+        }
+      }
+    }
+  }
+}

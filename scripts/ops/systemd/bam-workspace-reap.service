@@ -1,0 +1,9 @@
+[Unit]
+Description=BAM workspace reaper (expired scratch and integrated idle worktrees under the sanctioned roots)
+ConditionPathExists=%h/Arch - Work/BAM/.workspace/bin/workspace.sh
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Arch - Work/BAM
+ExecStart="%h/Arch - Work/BAM/.workspace/bin/workspace.sh" reap --apply
+Nice=10

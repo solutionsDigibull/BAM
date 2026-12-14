@@ -17,7 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 import sbam_api.ingest.models  # documents, a foreign-key target
 import sbam_api.workflows.models  # noqa: F401 - workflows, a foreign-key target
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned, status_check
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scoped_fk, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -28,6 +28,8 @@ class WorkflowSchema(ProjectOwned, Base):
         UniqueConstraint("tenant_id", "workflow_id", "version"),
         status_check(SchemaSource, "source"),
         status_check(GateStatus),
+        scoped_fk("workflow_schemas", "source_document_id", "documents"),
+        scoped_fk("workflow_schemas", "workflow_id", "workflows"),
     )
 
     workflow_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.workflows.id"), index=True)

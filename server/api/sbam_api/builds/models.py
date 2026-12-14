@@ -6,8 +6,9 @@ retried activity finds its row instead of adding a second one. E11.2 writes the 
 `files`, `bundle_sha256` and the Black version + config hash that formatted it, the correction
 loop (E11.4) adds `correction_reason`.
 
-`sub_skill_id` and `manifest_id` carry no foreign key yet: `sub_skills` and `sub_skill_manifests`
-arrive with #91.
+`manifest_id` is the `sub_skill_manifests` row the code was generated from, tied to it by the
+tenant/project-scoped key `fk_code_attempts_manifest_scope`. Until 0107 (#1497) that key pointed at
+`workflow_manifests`, though every writer stores a `sub_skill_manifests` id.
 """
 
 import uuid
@@ -18,7 +19,7 @@ from sqlalchemy import JSON, CheckConstraint, Integer, String, Text, UniqueConst
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, ProjectOwned, status_check
+from sbam_api.db.base import Base, ProjectOwned, scope_key, scoped_fk, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -36,6 +37,10 @@ class CodeAttempt(ProjectOwned, Base):
         status_check(CodeAttemptStatus),
         CheckConstraint("attempt >= 0 AND attempt <= 2", name="attempt_range"),
         UniqueConstraint("tenant_id", "sub_skill_id", "build_no", "cycle", "attempt"),
+        scope_key(),
+        scoped_fk("code_attempts", "workflow_id", "workflows"),
+        scoped_fk("code_attempts", "sub_skill_id", "sub_skills"),
+        scoped_fk("code_attempts", "manifest_id", "sub_skill_manifests"),
     )
 
     workflow_id: Mapped[uuid.UUID] = mapped_column(Uuid)

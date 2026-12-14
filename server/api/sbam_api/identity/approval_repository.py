@@ -7,8 +7,8 @@ from sqlalchemy import Select
 from sqlalchemy.orm import Session
 
 from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.db.operator_scope import OPERATOR_KEY
 from sbam_api.db.repository import TenantContext, TenantScopedRepository
-from sbam_api.db.tenant_guc import BYPASS_KEY
 from sbam_api.identity.approval_models import AccountApproval, IdentityRecord
 
 
@@ -17,7 +17,7 @@ class InternalOperatorContext:
     """Trusted internal caller, built AFTER operator authorization, never from HTTP input.
 
     This context is not a grant. A platform repository also requires an active, logged
-    db.tenant_guc.platform_scope, and may access ONLY NULL-tenant rows.
+    db.operator_scope.operator_scope, and may access ONLY NULL-tenant rows.
     """
 
     actor_id: UUID
@@ -40,8 +40,8 @@ class IdentityRepository[M: IdentityRecord](TenantScopedRepository[M]):
             self._require_operator_scope()
 
     def _require_operator_scope(self) -> None:
-        if not self.session.info.get(BYPASS_KEY):
-            raise PermissionError("internal operator requires active platform scope")
+        if not self.session.info.get(OPERATOR_KEY):
+            raise PermissionError("internal operator requires active operator scope")
 
     def _scoped(self, include_deleted: bool = False) -> Select[tuple[M]]:
         if self.operator is None:

@@ -16,7 +16,13 @@ import pytest
 from knowledge_db import World, versions
 from llm_db import FakeBifrost, completion, make_client, scope
 from sbam_api.db.repository import TenantContext
-from sbam_api.llm.models import LlmCall, LlmDerivative, LlmInflight
+from sbam_api.llm.models import (
+    LlmCall,
+    LlmDerivative,
+    LlmDerivativeSource,
+    LlmInflight,
+    LlmSourceEpoch,
+)
 from sbam_api.llm.repository import LlmCallRepository
 from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.sow.service import canonical_sha256
@@ -74,6 +80,8 @@ class Gen:
         for table in (
             LlmCall,
             LlmDerivative,
+            LlmDerivativeSource,
+            LlmSourceEpoch,
             LlmInflight,
             ProjectTokenCapsRow,
             Sow,
@@ -376,6 +384,17 @@ def test_e6_2_context_ranked_prefers_the_chunk_about_the_section(tmp_path: Path)
     assert set(ctx.citable) < {c.id for c in bundle.chunks} | {e.id for e in bundle.entities}
     again = asyncio.run(build_context(bundle, fake_embed, budget_tokens=2_000))
     assert again.blocks == ctx.blocks  # deterministic
+
+
+def test_e6_2_context_ranked_with_zero_usable_chunks_does_not_crash() -> None:
+    """A bundle with no usable chunks at all (every document unreadable or empty) still reaches
+    RANKED when masters alone exceed the budget; build_context must not divide by zero."""
+    masters = "Unrelated filler text about masters content. " * 50
+    bundle = Bundle(chunks=[], entities=[], relations=[], masters=masters)
+    ctx = asyncio.run(build_context(bundle, fake_embed, budget_tokens=10))
+    assert ctx.mode == "RANKED"
+    assert ctx.blocks["chunks"] == "(none)"
+    assert ctx.manifest["chunks_total"] == 0
 
 
 def test_e6_2_a_request_bifrost_refuses_fails_at_once(g: Gen) -> None:

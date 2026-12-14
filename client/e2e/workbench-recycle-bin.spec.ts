@@ -68,7 +68,7 @@ test("e712_t01 loaded: a removed file is listed with its keep-until date and Res
   baseURL,
 }) => {
   await open(page, baseURL!, (r) => json(r, { items: [doc({}), removed], next_cursor: null }));
-  const bin = page.getByLabel("Recycle bin");
+  const bin = page.getByLabel("Archive", { exact: true });
   await expect(bin.getByText("old-rfq.pdf")).toBeVisible();
   await expect(bin).toContainText("kept until");
   await expect(bin.getByRole("button", { name: /Restore/ })).toBeVisible();
@@ -77,7 +77,7 @@ test("e712_t01 loaded: a removed file is listed with its keep-until date and Res
 
 test("e712_t02 empty: the bin says nothing is removed", async ({ page, baseURL }) => {
   await open(page, baseURL!, (r) => json(r, { items: [doc({})], next_cursor: null }));
-  await expect(page.getByLabel("Recycle bin")).toContainText("No removed files");
+  await expect(page.getByLabel("Archive", { exact: true })).toContainText("No archived files");
   await shot(page, "empty");
 });
 
@@ -99,10 +99,10 @@ test("e712_t03 restore: the file comes back through the API", async ({ page, bas
     },
   );
   await page
-    .getByLabel("Recycle bin")
+    .getByLabel("Archive", { exact: true })
     .getByRole("button", { name: /Restore/ })
     .click();
-  await expect(page.getByLabel("Recycle bin")).toContainText("No removed files");
+  await expect(page.getByLabel("Archive", { exact: true })).toContainText("No archived files");
   await shot(page, "restored");
 });
 
@@ -117,10 +117,10 @@ test("e712_t04 error: a refused restore shows the server's reason in place", asy
     (r) => problem(r, 410, "Purged"),
   );
   await page
-    .getByLabel("Recycle bin")
+    .getByLabel("Archive", { exact: true })
     .getByRole("button", { name: /Restore/ })
     .click();
-  await expect(page.getByLabel("Recycle bin").getByRole("alert")).toContainText(
+  await expect(page.getByLabel("Archive", { exact: true }).getByRole("alert")).toContainText(
     "permanently deleted",
   );
   await shot(page, "error");
@@ -131,6 +131,6 @@ test("e712_t05 forbidden: a project the user is not assigned to shows no bin", a
   baseURL,
 }) => {
   await open(page, baseURL!, (r) => problem(r, 403, "Not assigned to this project"));
-  await expect(page.getByLabel("Recycle bin")).toHaveCount(0);
+  await expect(page.getByLabel("Archive", { exact: true })).toHaveCount(0);
   await shot(page, "forbidden");
 });

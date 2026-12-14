@@ -435,7 +435,7 @@ test("e6_5 an expired session keeps the draft: sign in again, restore, save", as
   await page.keyboard.type(" kept across sign-in");
   page.once("dialog", (d) => void d.accept()); // the browser's leave-page prompt, if any
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/login-fde/);
+  await expect(page).toHaveURL(/\/login(\?|$)/); // the unified login (M8)
   f.save = "ok";
   await page.goto(`/projects/${PROJECT}/workbench#/workbench/sow`); // signed in again
   const banner = page.getByTestId("sow-restore");

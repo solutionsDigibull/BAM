@@ -27,6 +27,7 @@ from sqlalchemy import pool, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from .tenant_seed import ensure_tenant
 from .test_db import url
 
 pytestmark = pytest.mark.integration
@@ -54,7 +55,11 @@ def sessions(monkeypatch_module: pytest.MonkeyPatch) -> Iterator[sessionmaker[Se
     try:
         monkeypatch_module.setenv("DATABASE_URL", url(database=DB))
         command.upgrade(config(), "head")
-        yield make_sessionmaker(engine)
+        maker = make_sessionmaker(engine)
+        with maker() as s:  # projects reference their tenant (0084)
+            ensure_tenant(s, TENANT)
+            s.commit()
+        yield maker
     finally:
         engine.dispose()
         with admin.connect() as conn:

@@ -32,7 +32,14 @@ def make_backend(settings: StorageConfig) -> StorageBackend:
         if not settings.s3_bucket:
             raise ValueError("STORAGE_BACKEND=s3 needs S3_BUCKET")
         endpoint = str(settings.s3_endpoint_url) if settings.s3_endpoint_url else None
-        return S3Backend(settings.s3_bucket, boto3.client("s3", endpoint_url=endpoint))
+        # Only the API's settings carry the encryption choice; a worker's default is AES256 too.
+        sse = getattr(settings, "s3_sse", "AES256")
+        return S3Backend(
+            settings.s3_bucket,
+            boto3.client("s3", endpoint_url=endpoint),
+            sse=None if sse == "none" else sse,
+            kms_key_id=getattr(settings, "s3_kms_key_id", None),
+        )
     if settings.storage_root is None:
         raise ValueError("STORAGE_BACKEND=local needs STORAGE_ROOT")
     return LocalDiskBackend(settings.storage_root)

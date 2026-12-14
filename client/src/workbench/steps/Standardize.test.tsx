@@ -78,8 +78,8 @@ describe("Review is a last look at what goes to Context, from the same verdicts 
   });
 });
 
-describe("Standardize's one action is Start ingestion (#711)", () => {
-  const startButton = () => screen.getByRole("button", { name: /Start ingestion/ });
+describe("Standardize's one action is Approve, which starts ingestion (#711)", () => {
+  const startButton = () => screen.getByRole("button", { name: /Approve/ });
 
   test("test_711_start_is_offered_when_every_accepted_file_was_read", () => {
     render(withClient(<StandardizeFooter snap={snapOf([file("1", "rfq.pdf", parse({ pages: 2 }))])} />));
@@ -102,8 +102,9 @@ describe("Standardize's one action is Start ingestion (#711)", () => {
   test("test_711_once_started_the_footer_opens_parse_instead_of_starting_twice", () => {
     render(withClient(<StandardizeFooter snap={snapOf([file("1", "rfq.pdf", parse())], { fileIds: ["1"] })} />));
     expect(screen.getByText("Ingestion has started")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open Parse" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Start ingestion/ })).toBeNull();
+    // One Approve that opens Parse; it no longer starts ingestion a second time.
+    expect(screen.getAllByRole("button", { name: /Approve/ })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /Approving/ })).toBeNull();
   });
 });
 
@@ -118,7 +119,7 @@ describe("Relevance v2: a hint before Start, advice only (#1016)", () => {
     render(withClient(<StandardizeFooter snap={snapOf([scored("1", "LOW"), scored("2", "LOW"), scored("3", "HIGH")])} />));
     expect(screen.getByText("2 files are LOW relevance. Review them in Upload before building knowledge?")).toBeTruthy();
     expect(screen.getByText("3 files will go to Context")).toBeTruthy(); // nothing is removed
-    const start = screen.getByRole("button", { name: /Start ingestion/ });
+    const start = screen.getByRole("button", { name: /Approve/ });
     expect(start.getAttribute("aria-disabled")).not.toBe("true");
   });
 

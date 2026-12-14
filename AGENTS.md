@@ -84,6 +84,21 @@ into phases → 128 GitHub story issues → a dependency graph. Every session do
 6. **Ship:** `make check`, merge `upstream/dev` into the branch, then open the PR with `Closes #N`. Move the label
    to `status:in-review`.
 
+## Workspace boundary (hard rules)
+
+Full text: `docs/WORKSPACE-GOVERNANCE.md`. The short version:
+
+- **One location.** `~/Arch - Work/BAM/` is the only permanent BAM directory. Never create a `bam*`, `sbam*`,
+  `BAM-*`, `*-hosting-lab`, `cubesandbox-*` or `consolidation-*` directory anywhere else (home, `Arch - Work/`, `Downloads/`, `/tmp`, `/dev/shm`).
+- **Where things go.** Source and docs: the tracked tree. Logs, gate results and evidence: `.workspace/evidence/`. Bundles
+  and patches: `.workspace/recovery/`. Secrets, keys, `.env` files and dumps: `.workspace/state/` (mode 0700), never in Git
+  or in any report; cite them by path and variable name only.
+- **Temporary work has a lifecycle.** Scratch: `scripts/ops/workspace.sh new-tmp <purpose> [ttl_hours]`. Worktrees only under
+  `.claude/worktrees/` (or `.workspace/tmp/`), one per issue, removed when the branch is integrated. A daily timer
+  runs `scripts/ops/workspace.sh reap --apply`, which preserves state before removing anything.
+- **Never `git clean -x`/`-X` here** (it deletes `.workspace/`). Never `rm -rf` a registered worktree; use `git worktree remove`.
+- Run `make workspace-audit` at session start and end; fix or report every violation.
+
 ## Working in parallel without collisions
 
 - Change only the files the issue needs. No drive-by refactors, renames or reformatting. Open a new

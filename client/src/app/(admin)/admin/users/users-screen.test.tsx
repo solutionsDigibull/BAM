@@ -74,6 +74,15 @@ describe("Admin · User Management in the UI team's grid (#1237)", { timeout: 40
     });
   });
 
+  test("dig18 a visible Invite user button opens the invite window, with no right-click", async () => {
+    fakeApi({ [LIST]: { body: { items: [ADMIN_A] } } });
+    renderWithRefine(<UsersScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Invite user" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Email")).toBeDefined();
+    expect(within(dialog).getByRole("button", { name: "Send invite" })).toBeDefined();
+  });
+
   test("test_1237_t05_right_click_delete_row_deactivates_with_if_match", async () => {
     const api = fakeApi({
       [LIST]: { body: { items: [ADMIN_A, FDE_A1] } },

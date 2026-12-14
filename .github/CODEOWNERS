@@ -1,4 +1,29 @@
+# Review ownership. The LAST matching pattern wins, so keep the broad rules first.
+# TODO(owner): @Harish919901 is the only handle already named in this repo and is used for every rule
+# below. Replace it with a team handle (for example @solutionsDigibull/<security-team>) when one exists;
+# scripts/ci/check_standards.py only requires every owner to be a valid @user or @org/team.
+
 # Contracts are owned by lane D3. client/src/contracts is GENERATED from server/contracts
 # by `make contracts`: never edit it by hand, CI fails on drift.
 /server/contracts/      @Harish919901
 /client/src/contracts/  @Harish919901
+
+# Security perimeter: tenancy, identity, database authority, auth, core settings, migrations.
+/server/api/sbam_api/tenancy/      @Harish919901
+/server/api/sbam_api/identity/     @Harish919901
+/server/api/sbam_api/db/           @Harish919901
+/server/api/sbam_api/core/         @Harish919901
+/server/api/sbam_api/**/auth*      @Harish919901
+/server/api/sbam_api/migrations/   @Harish919901
+/docs/security/                    @Harish919901
+
+# Delivery and deployment surface: CI, compose stack, hosting scripts.
+/.github/                          @Harish919901
+/compose/                          @Harish919901
+/scripts/hosting/                  @Harish919901
+
+# Governance: decisions, agent rules and the agent configuration.
+/docs/adr/                         @Harish919901
+/docs/engineering/                  @Harish919901
+/.claude/                          @Harish919901
+/AGENTS.md                         @Harish919901

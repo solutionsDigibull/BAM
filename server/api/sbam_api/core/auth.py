@@ -27,9 +27,17 @@ from sbam_contracts.api import ErrorCode
 from sbam_api.core.auth_cache import AuthState, AuthStateCache
 from sbam_api.core.bulkhead import KEYCLOAK_JWKS, BulkheadFullError
 from sbam_api.core.conventions import ApiError, not_found
-from sbam_api.core.request_session import bind_request_tenant
+from sbam_api.core.request_session import arm_request_guard, bind_request_tenant
 from sbam_api.core.telemetry import set_request_context
+from sbam_api.core.workspace import (
+    CONTEXT_HEADER,
+    EXPECTED_HEADER,
+    NoWorkspaces,
+    WorkspaceDirectory,
+    WorkspaceSigner,
+)
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.write_guard import WriteAuthority
 
 ALLOWED_ALGORITHMS = ["RS256"]
 LEEWAY_SECONDS = 30
@@ -127,6 +135,7 @@ class CurrentUser:
     acr: str | None = None  # signed authentication context; only known realm values are assurance
     auth_time: int | None = None  # active authentication time, independent of access-token `iat`
     email_verified: bool = False
+    via_context: bool = False  # tenant/user chosen by a server-signed workspace context
 
     def context(self, project_id: uuid.UUID | None = None) -> TenantContext:
         """For the tenant-scoped repository (#36). Only call on tenant routes."""
@@ -160,12 +169,18 @@ def _auth_time(value: Any) -> int | None:
 
 class TokenVerifier:
     def __init__(
-        self, issuer: str, audience: str, jwks: Jwks, clients: frozenset[str] | None = None
+        self,
+        issuer: str,
+        audience: str,
+        jwks: Jwks,
+        clients: frozenset[str] | None = None,
+        require_azp: bool = True,
     ) -> None:
         self.issuer = issuer
         self.audience = audience
         self.jwks = jwks
         self.clients = clients  # allowed `azp` values (#795); None: any client
+        self.require_azp = require_azp  # with an allowlist, a token naming no client is refused
 
     def verify(self, token: str) -> CurrentUser:
         """A user from a valid access token; raises 401/503 ApiErrors. Never logs the token."""
@@ -192,9 +207,11 @@ class TokenVerifier:
         except (jwt.PyJWTError, ValueError):
             raise unauthenticated() from None
         azp = claims.get("azp")
-        # ponytail: a token with no `azp` passes, as before (Keycloak always sets it; test tokens
-        # don't). A named client outside the allowlist is refused.
-        if self.clients is not None and azp is not None and azp not in self.clients:
+        # Keycloak always sets `azp`. With a client allowlist a missing or unlisted client is
+        # refused (A-14); there is no production bypass.
+        if self.clients is not None and (
+            azp not in self.clients if (azp is not None or self.require_azp) else False
+        ):
             raise unauthenticated()
         roles = claims.get("realm_access", {}).get("roles", [])
         return CurrentUser(
@@ -361,6 +378,29 @@ class SessionRevocations(Protocol):
     def revoke(self, sid: str, keycloak_sub: str) -> None: ...
 
 
+class SessionGate(Protocol):
+    """Server-authoritative session admission (M6): raise 401 when the session may not act."""
+
+    def admit(self, user: "CurrentUser", request: Request) -> object | None: ...
+
+    def revoke_current(self, user: "CurrentUser") -> None: ...
+
+    def revoke_all(self, user: "CurrentUser") -> int: ...
+
+
+class NoSessionGate:
+    """Session enforcement off (development/test default): behaviour is unchanged."""
+
+    def admit(self, user: "CurrentUser", request: Request) -> object | None:
+        return None
+
+    def revoke_current(self, user: "CurrentUser") -> None:
+        return None
+
+    def revoke_all(self, user: "CurrentUser") -> int:
+        return 0
+
+
 class NoRevocations:
     """No database behind the auth (unit tests of the verifier): nothing is revoked."""
 
@@ -381,34 +421,101 @@ class Auth:
     users: UserAdmin = field(default_factory=NoUserAdmin)
     state_cache: AuthStateCache = field(default_factory=lambda: AuthStateCache(0))  # off (A-12)
     revocations: SessionRevocations = field(default_factory=NoRevocations)
+    sessions: SessionGate = field(default_factory=NoSessionGate)
+    workspaces: WorkspaceDirectory = field(default_factory=NoWorkspaces)
+    workspace_signer: WorkspaceSigner | None = None  # None: workspace selection is off
 
 
 # --- Dependencies ----------------------------------------------------------------------------
 
 
-def current_user(request: Request) -> CurrentUser:
+def _verified(request: Request) -> tuple[Auth, CurrentUser]:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise unauthenticated()
     auth: Auth = request.app.state.auth
-    user = auth.verifier.verify(token.strip())
+    return auth, auth.verifier.verify(token.strip())
+
+
+def verified_identity(request: Request) -> CurrentUser:
+    """A verified ACCOUNT with no tenant: the workspace list/select routes. The token's tenant claim
+    list is deliberately ignored (BAM's membership rows are the authority) and no workspace context
+    is applied; the platform channel (super-admin) never selects a customer workspace."""
+    _, user = _verified(request)
+    if ROLE_SUPER_ADMIN in user.roles:
+        raise wrong_portal()
+    limiter = getattr(request.app.state, "limiter", None)
+    if limiter is not None:
+        limiter.check(str(user.user_id), request.method, request.url.path, privileged=False)
+    return CurrentUser(**{**user.__dict__, "tenant_id": None})
+
+
+def _apply_workspace(request: Request, auth: Auth, user: CurrentUser) -> CurrentUser:
+    """Replace the token's tenant by the SERVER-SELECTED workspace, when one is presented.
+
+    The context proves only that this server once selected (tenant, membership row) for exactly this
+    session and subject; every later check (tenant active, membership active, roles granted in that
+    tenant, session lease) still runs on this request. Anything wrong is one 401: no oracle."""
+    presented = request.headers.get(CONTEXT_HEADER)
+    if presented is None:
+        return user
+    signer = auth.workspace_signer
+    if signer is None or ROLE_SUPER_ADMIN in user.roles:
+        raise unauthenticated()
+    claim = signer.verify(presented)
+    if (
+        claim is None
+        or user.session_id is None
+        or claim.sid != user.session_id
+        or claim.subject != user.keycloak_sub
+    ):
+        raise unauthenticated()
+    expected = request.headers.get(EXPECTED_HEADER)
+    if expected is not None and expected != str(claim.tenant_id):
+        # a request from a page that still shows another workspace: refuse, never reinterpret
+        raise ApiError(
+            409, ErrorCode.CONFLICT, "Workspace changed", detail="Reload the selected workspace."
+        )
+    return CurrentUser(
+        **{
+            **user.__dict__,
+            "tenant_id": claim.tenant_id,
+            "user_id": claim.user_id,
+            "via_context": True,
+        }
+    )
+
+
+def current_user(request: Request) -> CurrentUser:
+    auth, user = _verified(request)
+    user = _apply_workspace(request, auth, user)
     if user.tenant_id is not None:  # verified: before the revocation and membership lookups
         bind_request_tenant(user.tenant_id)
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()  # signed out: the token is good until `exp`, the session is not
+    if user.tenant_id is not None or ROLE_SUPER_ADMIN in user.roles:
+        # server-authoritative idle/absolute/revocation (M6); a platform operator (super-admin,
+        # no tenant) is enforced through the central operator authority (ADR 0049), closing the
+        # recorded gap in test_session_fencing_every_mutating_route.py[super_admin].
+        request.state.session_state = auth.sessions.admit(user, request)
     # after verify: a forged token spends nobody's budget
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:
-        limiter.check(str(user.user_id), request.method, request.url.path)
+        limiter.check(
+            str(user.user_id),
+            request.method,
+            request.url.path,
+            privileged=bool(user.roles & {ROLE_ADMIN, ROLE_SUPER_ADMIN}),
+        )
     if user.tenant_id is not None:
         set_request_context(tenant_id=str(user.tenant_id))  # logs + span, only after verification
-        state = auth.state_cache.get(user.keycloak_sub, user.session_id)
+        state = auth.state_cache.get(user.keycloak_sub, user.session_id, user.tenant_id)
         if state is None:
             assigned = auth.memberships.assigned_projects(user.tenant_id, user.user_id)
             user = CurrentUser(**{**user.__dict__, "assigned_project_ids": assigned})
             granted = auth.directory.sync(user)  # raises for a deactivated user: never cached
             state = AuthState(assigned, granted)
-            auth.state_cache.put(user.keycloak_sub, user.session_id, state)
+            auth.state_cache.put(user.keycloak_sub, user.session_id, state, user.tenant_id)
         else:
             user = CurrentUser(
                 **{**user.__dict__, "assigned_project_ids": state.assigned_project_ids}
@@ -417,6 +524,18 @@ def current_user(request: Request) -> CurrentUser:
             user = CurrentUser(
                 **{**user.__dict__, "roles": effective_roles(user.roles, state.granted_roles)}
             )
+    if user.tenant_id is not None and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        gate = auth.sessions
+        arm_request_guard(
+            WriteAuthority(
+                tenant_id=user.tenant_id,
+                user_id=user.user_id,
+                roles=user.roles,
+                sid=user.session_id,
+                issuer=getattr(gate, "issuer", None),
+                subject=user.keycloak_sub,
+            )
+        )
     return user
 
 
@@ -474,7 +593,7 @@ def internal() -> None:
 
 
 POLICIES: frozenset[Callable[..., Any]] = frozenset(
-    {admin, fde, super_admin, admin_or_fde, authenticated, internal}
+    {admin, fde, super_admin, admin_or_fde, authenticated, internal, verified_identity}
 )
 
 

@@ -9,6 +9,8 @@ Each pass also hands its rows to analytics (E16.2), fire-and-forget: PostHog nev
 """
 
 import logging
+import operator
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
@@ -17,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.audit.repository import pending_outbox
 from sbam_api.db.base import utcnow
-from sbam_api.db.tenant_guc import platform_scope
+from sbam_api.db.platform_jobs import run_per_tenant
 
 if TYPE_CHECKING:
     from sbam_api.analytics import Analytics
@@ -53,8 +55,8 @@ def dispatch_pending(
     """Send pending notifications; returns how many were sent."""
     from sbam_api.analytics import default_analytics
 
-    sent = 0
-    with sessions() as session, platform_scope(session, "notification outbox dispatch"):
+    def work(_: uuid.UUID | None, session: Session) -> int:
+        sent = 0
         rows = pending_outbox(session, limit)
         (analytics or default_analytics()).send(session, rows)  # never raises
         for row in rows:
@@ -69,4 +71,7 @@ def dispatch_pending(
             row.dispatched_at = utcnow()
             sent += 1
         session.commit()
-    return sent
+        return sent
+
+    # One restricted JOB session per bound tenant (no cross-tenant identity); `limit` is per tenant.
+    return run_per_tenant(sessions, "notification outbox dispatch", work, operator.add, 0)

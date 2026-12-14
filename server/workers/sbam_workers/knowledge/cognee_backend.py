@@ -117,7 +117,7 @@ class CogneeLibrary:
 
         with tempfile.TemporaryDirectory(prefix="sbam-cognee-") as tmp:
             path = Path(tmp) / f"{name}.md"
-            path.write_bytes(data)
+            await asyncio.to_thread(path.write_bytes, data)
             await cognee.add(str(path), dataset_name=dataset, user=await self._user(who))
 
     async def remove(self, who: Principal, dataset: str, names: set[str]) -> None:

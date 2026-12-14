@@ -62,6 +62,7 @@ from sbam_workers.certify.checklist import (
     Verdict,
     evaluate,
 )
+from sbam_workers.certify.digests import bare_digest
 from sbam_workers.registry import activity_for
 from sbam_workers.test.promptfoo_suite import load_suite
 
@@ -95,10 +96,6 @@ def _neutral_patch_for(
         and (row.after or {}).get("patch_class") == NEUTRAL
         for row in entity_history(session, ctx.tenant_id, "sub_skill", str(sub_skill_id))
     )
-
-
-def _digest(value: str) -> str:
-    return value.removeprefix("sha256:")
 
 
 def _passed_kinds(
@@ -365,7 +362,7 @@ def _sow_problem(session: Session, ctx: TenantContext, manifest: Mapping[str, An
     version = SowVersionRepository(session, ctx).get(version_id)
     if version is None or version.state != "APPROVED" or version.approved_at is None:
         return "SOW_NOT_APPROVED"
-    if _digest(version.sha256 or "") != _digest(provenance["sow_sha256"]):
+    if bare_digest(version.sha256 or "") != bare_digest(provenance["sow_sha256"]):
         return "SOW_HASH_MISMATCH"
     return None
 

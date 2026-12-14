@@ -15,7 +15,9 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    CheckConstraint,
     DateTime,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -28,7 +30,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from sbam_api.db.base import Base, ProjectOwned, TenantOwned, status_check
+from sbam_api.db.base import Base, ProjectOwned, TenantOwned, scope_key, status_check
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 
@@ -46,6 +48,7 @@ class LlmCall(ProjectOwned, Base):
         Index(
             "ix_llm_calls_temporal_workflow_id_activity_id", "temporal_workflow_id", "activity_id"
         ),
+        scope_key(),
     )
 
     alias: Mapped[str] = mapped_column(String(40))
@@ -71,19 +74,47 @@ class LlmCall(ProjectOwned, Base):
     error: Mapped[str | None] = mapped_column(Text)  # validation locations or transport reason
 
 
-class LlmDerivative(TenantOwned, Base):
-    """`llm_derivatives`: a validated answer, addressed by what was asked (issue: LLM cost control).
+class DerivativeVisibility(StrEnum):
+    PROJECT = "PROJECT"  # any authorized member of the project may be served this answer
+    PRIVATE = "PRIVATE"  # only the owning user (a draft, a personal chat) may be served it
+
+
+class LlmDerivative(ProjectOwned, Base):
+    """`llm_derivatives`: a validated answer, addressed by what was asked AND for whom (LLM cost
+    control with authority lineage).
 
     `cache_key` is the SHA-256 of the exact messages sent (prompt text and version, output schema,
-    every document and image) plus the alias, so identical input is never billed twice, in any
-    project of the tenant. A new prompt, schema or document changes the key: a stale answer cannot
-    be served. Tenant-scoped on purpose: nothing crosses tenants.
+    every document and image), the alias, and the authorization scope the answer was produced in
+    (tenant, project, visibility, private owner). Identical input in ANOTHER project, or a private
+    answer asked by another user, is therefore a different key: an answer produced under one
+    authority is never served under another, and nothing crosses tenants.
+
+    Lineage (`llm_derivative_sources`) records what the answer was derived from, so deleting or
+    restoring ONE source removes exactly its derivatives instead of every cached answer of the
+    project. An answer that declares no source depends on the project's documents as a whole
+    (`SOURCE_PROJECT_DOCUMENTS`): conservative, never silently retained.
     """
 
     __tablename__ = "llm_derivatives"
-    __table_args__ = (UniqueConstraint("tenant_id", "cache_key"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "cache_key"),
+        status_check(DerivativeVisibility, "visibility"),
+        CheckConstraint(
+            "(visibility = 'PRIVATE') = (owner_user_id IS NOT NULL)", name="private_has_owner"
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "owner_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_llm_derivatives_tenant_owner",
+            ondelete="RESTRICT",
+        ),
+    )
 
     cache_key: Mapped[str] = mapped_column(String(64))
+    visibility: Mapped[str] = mapped_column(
+        String(16), default=DerivativeVisibility.PROJECT.value, server_default="PROJECT"
+    )
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     alias: Mapped[str] = mapped_column(String(40))
     prompt_id: Mapped[str] = mapped_column(String(100))
     prompt_version: Mapped[str] = mapped_column(String(40))
@@ -93,6 +124,44 @@ class LlmDerivative(TenantOwned, Base):
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal(0))
     hits: Mapped[int] = mapped_column(Integer, default=0)  # each hit saves `cost_usd` again
     last_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+SOURCE_PROJECT_DOCUMENTS = "project_documents"  # the implicit dependency of an undeclared answer
+SOURCE_DOCUMENT_VERSION = "document_version"
+
+
+class LlmDerivativeSource(ProjectOwned, Base):
+    """`llm_derivative_sources`: one row per source an answer was derived from."""
+
+    __tablename__ = "llm_derivative_sources"
+    __table_args__ = (
+        UniqueConstraint("derivative_id", "source_kind", "source_id"),
+        Index("ix_llm_derivative_sources_source", "tenant_id", "source_kind", "source_id"),
+        ForeignKeyConstraint(
+            ["derivative_id"],
+            ["llm_derivatives.id"],
+            name="fk_llm_derivative_sources_derivative",
+            ondelete="CASCADE",
+        ),
+    )
+
+    derivative_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    source_kind: Mapped[str] = mapped_column(String(40))
+    source_id: Mapped[str] = mapped_column(String(64))
+
+
+class LlmSourceEpoch(ProjectOwned, Base):
+    """`llm_source_epochs`: a counter per source that moves whenever the source is deleted or
+    restored. A writer reads the epoch before it asks the model and may publish its answer only if
+    the epoch is unchanged (a stale-publication fence: an answer computed from material that was
+    deleted meanwhile is never stored)."""
+
+    __tablename__ = "llm_source_epochs"
+    __table_args__ = (UniqueConstraint("tenant_id", "source_kind", "source_id"),)
+
+    source_kind: Mapped[str] = mapped_column(String(40))
+    source_id: Mapped[str] = mapped_column(String(64))
+    epoch: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class LlmInflight(TenantOwned, Base):

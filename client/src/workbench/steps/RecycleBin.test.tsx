@@ -21,7 +21,7 @@ afterEach(() => {
 describe("the recycle bin on Upload (#712)", () => {
   test("test_712_empty_bin_says_so_and_can_stay_hidden", () => {
     view(snap([]));
-    expect(screen.getByText(/No removed files/)).toBeTruthy();
+    expect(screen.getByText(/No archived files/)).toBeTruthy();
     cleanup();
     const { container } = view(snap([]), true);
     expect(container.textContent).toBe("");

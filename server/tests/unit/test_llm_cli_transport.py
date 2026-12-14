@@ -37,6 +37,7 @@ MESSAGES: list[Any] = [
 def make_client() -> LlmClient:
     client = LlmClient.__new__(LlmClient)
     client.settings = SimpleNamespace(llm_cli_aliases="sbam-reviewer", llm_timeout_seconds=5.0)  # type: ignore[assignment]
+    client.http = None  # no injected client: the shared one (built from the patched httpx)
     return client
 
 

@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from threading import Barrier
 from typing import Any
 
 import pytest
@@ -16,17 +17,19 @@ from sbam_api.db.repository import RowFrozen, TenantContext
 from sbam_api.db.session import make_engine, make_sessionmaker
 from sbam_api.sandbox.models import SandboxRunRecord
 from sbam_api.sandbox.repository import RunOutcome, SandboxRunRepository
+from sbam_api.testgen.models import DatasetRow
 from sbam_contracts.sandbox import FailureCategory, InfraReason, SandboxMode
 from sqlalchemy import pool, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from .lineage_seed import Lineage, add_sub_skill, seed_lineage
 from .test_db import url
 
 pytestmark = pytest.mark.integration
 
 DB = f"sbam_e132_{uuid.uuid4().hex[:10]}"
-TENANT, OTHER, PROJECT = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+TENANT, OTHER = uuid.uuid4(), uuid.uuid4()
 DIGEST = "sha256:" + "a" * 64
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
 PARENT = "0048_rate_windows"
@@ -42,7 +45,10 @@ def sessions() -> Iterator[sessionmaker[Session]]:
         with pytest.MonkeyPatch.context() as mp:
             mp.setenv("DATABASE_URL", url(database=DB))
             command.upgrade(config(), "head")
-            yield make_sessionmaker(engine)
+            maker = make_sessionmaker(engine)
+            for tenant in (TENANT, OTHER):
+                LINEAGE[tenant] = seed_lineage(maker, tenant)
+            yield maker
             command.downgrade(config(), PARENT)  # 0049 undoes itself
             with engine.connect() as conn:
                 found = conn.execute(text("SELECT to_regclass('sbam.sandbox_runs')")).scalar()
@@ -57,16 +63,21 @@ def sessions() -> Iterator[sessionmaker[Session]]:
         admin.dispose()
 
 
+LINEAGE: dict[uuid.UUID, Lineage] = {}  # tenant -> its lineage, filled by the `sessions` fixture
+
+
 def ctx(tenant: uuid.UUID = TENANT) -> TenantContext:
-    return TenantContext(tenant_id=tenant, project_id=PROJECT)
+    return TenantContext(tenant_id=tenant, project_id=LINEAGE[tenant].project_id)
 
 
 def attempt(session: Session, tenant: uuid.UUID = TENANT) -> uuid.UUID:
+    lineage = LINEAGE[tenant]
+    sub_skill = add_sub_skill(session, tenant, lineage)
     row = CodeAttempt(
         tenant_id=tenant,
-        project_id=PROJECT,
-        workflow_id=uuid.uuid4(),
-        sub_skill_id=uuid.uuid4(),
+        project_id=lineage.project_id,
+        workflow_id=lineage.workflow_id,
+        sub_skill_id=sub_skill.id,
         build_no=1,
         cycle=0,
         attempt=0,
@@ -76,6 +87,23 @@ def attempt(session: Session, tenant: uuid.UUID = TENANT) -> uuid.UUID:
         status="ASSEMBLED",
         bodies={},
         trace_id="t",
+    )
+    session.add(row)
+    session.flush()
+    return row.id
+
+
+def a_dataset(session: Session, attempt_id: uuid.UUID) -> uuid.UUID:
+    """A test dataset of the attempt's Sub-Skill: a run's dataset must be one of the tenant's."""
+    parent = session.get(CodeAttempt, attempt_id)
+    assert parent is not None
+    row = DatasetRow(
+        tenant_id=parent.tenant_id,
+        project_id=parent.project_id,
+        sub_skill_id=parent.sub_skill_id,
+        version=1,
+        sha256="0" * 64,
+        created_by="SYSTEM",
     )
     session.add(row)
     session.flush()
@@ -103,12 +131,12 @@ def claim(
     )
 
 
-def raw_row(attempt_id: uuid.UUID, **over: Any) -> SandboxRunRecord:
+def raw_row(attempt_id: uuid.UUID, dataset_id: uuid.UUID, **over: Any) -> SandboxRunRecord:
     values: dict[str, Any] = {
         "tenant_id": TENANT,
-        "project_id": PROJECT,
+        "project_id": LINEAGE[TENANT].project_id,
         "code_attempt_id": attempt_id,
-        "dataset_id": uuid.uuid4(),
+        "dataset_id": dataset_id,
         "run_no": 1,
         "mode": "CUBESANDBOX",
         "status": "STARTED",
@@ -159,8 +187,8 @@ BAD_ROWS = {
 def test_e13_2_the_database_refuses(sessions: sessionmaker[Session], name: str) -> None:
     with sessions() as session:
         aid = attempt(session)
-        session.add(raw_row(aid, **BAD_ROWS[name]))
-        with pytest.raises(IntegrityError):
+        session.add(raw_row(aid, a_dataset(session, aid), **BAD_ROWS[name]))
+        with pytest.raises(IntegrityError, match="violates check constraint"):
             session.flush()
         session.rollback()
 
@@ -170,25 +198,28 @@ def test_e13_2_the_database_accepts_the_two_legal_shapes(
 ) -> None:
     with sessions() as session:
         aid = attempt(session)
-        session.add(raw_row(aid))
+        dataset = a_dataset(session, aid)
+        session.add(raw_row(aid, dataset))
         session.add(
             raw_row(
                 aid,
+                dataset,
                 run_no=2,
                 **FINISHED,
                 failure_category="INFRA_ERROR",
                 infra_reason="HOST_UNREACHABLE",
             )
         )
-        session.add(raw_row(aid, run_no=3, **FINISHED, exit_code=0))
+        session.add(raw_row(aid, dataset, run_no=3, **FINISHED, exit_code=0))
         session.flush()
         session.rollback()
 
 
 def test_e13_2_a_code_attempt_must_exist(sessions: sessionmaker[Session]) -> None:
     with sessions() as session:
-        session.add(raw_row(uuid.uuid4()))
-        with pytest.raises(IntegrityError):
+        dataset = a_dataset(session, attempt(session))  # everything but the code attempt exists
+        session.add(raw_row(uuid.uuid4(), dataset))
+        with pytest.raises(IntegrityError, match="code_attempt"):
             session.flush()
         session.rollback()
 
@@ -202,7 +233,7 @@ def test_e13_2_a_finished_run_cannot_be_changed_or_deleted(
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
         aid = attempt(session)
-        row = claim(repo, aid, uuid.uuid4()).row
+        row = claim(repo, aid, a_dataset(session, aid)).row
         repo.finish(row, RunOutcome(exit_code=0, vm_id="vm-1"), NOW)
         session.commit()
         run_id = row.id
@@ -233,13 +264,16 @@ def test_e13_2_another_tenant_cannot_see_a_run_and_may_reuse_the_key(
     sessions: sessionmaker[Session],
 ) -> None:
     with sessions() as session:
-        aid, dataset = attempt(session), uuid.uuid4()
+        aid = attempt(session)
+        dataset = a_dataset(session, aid)
         mine = claim(SandboxRunRepository(session, ctx()), aid, dataset).row
         assert SandboxRunRepository(session, ctx(OTHER)).get(mine.id) is None
         assert SandboxRunRepository(session, ctx(OTHER)).of_attempt(aid) == []
-        # the other tenant's own attempt may use the same (dataset, run_no) numbers
+        # the other tenant's own attempt and dataset (a dataset belongs to one tenant, 0090) number
+        # their runs from 1 as well
         other_aid = attempt(session, OTHER)
-        other = claim(SandboxRunRepository(session, ctx(OTHER)), other_aid, dataset).row
+        other_dataset = a_dataset(session, other_aid)
+        other = claim(SandboxRunRepository(session, ctx(OTHER)), other_aid, other_dataset).row
         assert other.run_no == mine.run_no == 1
         session.rollback()
 
@@ -250,7 +284,8 @@ def test_e13_2_another_tenant_cannot_see_a_run_and_may_reuse_the_key(
 def test_e13_2_a_new_claim_is_run_one_and_started(sessions: sessionmaker[Session]) -> None:
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
-        c = claim(repo, attempt(session), uuid.uuid4())
+        aid = attempt(session)
+        c = claim(repo, aid, a_dataset(session, aid))
         assert (c.replay, c.row.run_no, c.row.status, c.row.is_frozen) == (
             False,
             1,
@@ -266,7 +301,8 @@ def test_e13_2_t07_a_retry_supersedes_the_stalled_run_and_the_stalled_run_cannot
 ) -> None:
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
-        aid, dataset = attempt(session), uuid.uuid4()
+        aid = attempt(session)
+        dataset = a_dataset(session, aid)
         first = claim(repo, aid, dataset, n=1).row
         repo.record_vm(first, "vm-first")
         second = claim(repo, aid, dataset, n=2, when=NOW.replace(minute=5)).row  # the retry
@@ -296,7 +332,8 @@ def test_e13_2_an_activity_that_already_finished_with_a_test_outcome_replays(
 ) -> None:
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
-        aid, dataset = attempt(session), uuid.uuid4()
+        aid = attempt(session)
+        dataset = a_dataset(session, aid)
         done = claim(repo, aid, dataset, activity="act-9").row
         repo.finish(done, RunOutcome(failure_category=FailureCategory.TIMEOUT, exit_code=1), NOW)
         replay = claim(repo, aid, dataset, activity="act-9", n=2)
@@ -312,7 +349,8 @@ def test_e13_2_a_local_result_is_never_the_answer_of_a_certifying_worker(
     must not be handed back as the answer of a worker that certifies."""
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
-        aid, dataset = attempt(session), uuid.uuid4()
+        aid = attempt(session)
+        dataset = a_dataset(session, aid)
         local = repo.claim(
             code_attempt_id=aid,
             dataset_id=dataset,
@@ -337,7 +375,8 @@ def test_e13_2_t02_the_certification_query_never_accepts_a_local_run(
     the certifying host and gets nothing."""
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
-        aid, dataset = attempt(session), uuid.uuid4()
+        aid = attempt(session)
+        dataset = a_dataset(session, aid)
 
         def finished(mode: SandboxMode, outcome: RunOutcome, activity: str) -> None:
             row = repo.claim(
@@ -385,7 +424,8 @@ def test_e13_2_an_infra_failure_is_never_replayed_it_is_rerun(
 ) -> None:
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
-        aid, dataset = attempt(session), uuid.uuid4()
+        aid = attempt(session)
+        dataset = a_dataset(session, aid)
         failed = claim(repo, aid, dataset, activity="act-3").row
         repo.finish(
             failed,
@@ -405,7 +445,8 @@ def test_e13_2_a_clean_pass_of_another_activity_does_not_replay_for_this_one(
 ) -> None:
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
-        aid, dataset = attempt(session), uuid.uuid4()
+        aid = attempt(session)
+        dataset = a_dataset(session, aid)
         old = claim(repo, aid, dataset, activity="act-old").row
         repo.finish(old, RunOutcome(exit_code=0), NOW)
         fresh = claim(repo, aid, dataset, activity="act-new")
@@ -418,7 +459,8 @@ def test_e13_2_finish_computes_duration_when_the_caller_gives_none(
 ) -> None:
     with sessions() as session:
         repo = SandboxRunRepository(session, ctx())
-        row = claim(repo, attempt(session), uuid.uuid4()).row
+        aid = attempt(session)
+        row = claim(repo, aid, a_dataset(session, aid)).row
         repo.finish(row, RunOutcome(exit_code=0), NOW.replace(second=7))
         assert row.duration_ms == 7000
         session.rollback()
@@ -447,32 +489,60 @@ def test_e13_2_an_empty_digest_or_a_forged_one_cannot_be_claimed(
 
 # --- the race ---------------------------------------------------------------------------------
 
+CLAIMERS = 16
+
+
+@pytest.fixture(scope="module")
+def runtime_sessions(sessions: sessionmaker[Session]) -> Iterator[sessionmaker[Session]]:
+    """Sessions as `sbam_app`, the DML-only role the API and the workers connect as in production
+    (CONNECTION LIMIT 140, compose/postgres/roles.sh). The scratch database is migrated by the
+    owner `sbam`, whose migration 0068 grants `sbam_app` its table privileges in that database; the
+    assertions fail the module if the role has none, instead of the race running as someone else.
+    """
+    engine = make_engine(url("sbam_app", DB), poolclass=pool.NullPool)
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT current_user")).scalar_one() == "sbam_app"
+            assert conn.execute(
+                text(
+                    "SELECT has_table_privilege('sbam_app', 'sbam.sandbox_runs', 'INSERT, UPDATE')"
+                )
+            ).scalar_one()
+        yield make_sessionmaker(engine)
+    finally:
+        engine.dispose()
+
 
 def test_e13_2_t07_racing_claimers_leave_at_most_one_live_run_and_unique_numbers(
-    sessions: sessionmaker[Session],
+    sessions: sessionmaker[Session], runtime_sessions: sessionmaker[Session]
 ) -> None:
-    """Sixteen activity attempts claim the same (code attempt, dataset) at once. Whatever the order,
-    run numbers are unique and contiguous, and no more than one run is STARTED when they are done.
-    """
-    with sessions() as session:
+    """Sixteen activity attempts claim the same (code attempt, dataset) at once, each on a
+    connection of its own as the runtime role `sbam_app`. Whatever the order, run numbers are unique
+    and contiguous, and no more than one run is STARTED when they are done."""
+    with sessions() as session:  # the lineage is seeded by the owner, as in every test here
         aid = attempt(session)
+        dataset = a_dataset(session, aid)
         session.commit()
-    dataset = uuid.uuid4()
+
+    start = Barrier(CLAIMERS)  # every claimer holds a connection before any of them claims
 
     def one(i: int) -> int | str:
-        with sessions() as session:
+        with runtime_sessions() as session:
             try:
+                session.connection()
+                start.wait(timeout=60)
                 row = claim(
                     SandboxRunRepository(session, ctx()), aid, dataset, activity=f"a{i}", n=i
                 ).row
                 session.commit()
                 return int(row.run_no)
             except Exception as exc:
+                start.abort()  # a claimer that cannot connect must not leave the others waiting
                 session.rollback()
                 return f"{type(exc).__name__}: {exc}"
 
-    with ThreadPoolExecutor(max_workers=16) as pool_:
-        results = list(pool_.map(one, range(16)))
+    with ThreadPoolExecutor(max_workers=CLAIMERS) as pool_:
+        results = list(pool_.map(one, range(CLAIMERS)))
     errors = [r for r in results if isinstance(r, str)]
     assert errors == [], errors
     with sessions() as session:
@@ -481,4 +551,4 @@ def test_e13_2_t07_racing_claimers_leave_at_most_one_live_run_and_unique_numbers
         assert numbers == list(range(1, len(rows) + 1)), numbers
         live = [r for r in rows if r.status == "STARTED"]
         assert len(live) <= 1, [(r.run_no, r.activity_id) for r in live]
-        assert len(rows) == 16 and len(set(results)) == 16
+        assert len(rows) == CLAIMERS and len(set(results)) == CLAIMERS

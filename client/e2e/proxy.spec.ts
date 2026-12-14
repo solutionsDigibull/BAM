@@ -9,6 +9,7 @@ test("e1_14_t02 no token in localStorage, sessionStorage or JS-readable cookies"
   await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL! }]);
   await page.goto("/projects");
   await page.goto("/login-fde");
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
   const exposed = await page.evaluate(() =>
     JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]),
   );

@@ -30,7 +30,7 @@ import logging
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import httpx
 from opentelemetry import metrics
@@ -66,6 +66,9 @@ PAGE: Final = 200
 MAX_READ: Final = 5_000  # per source per run; a longer backlog is read by the next runs
 MAX_PER_SOURCE: Final = 5  # LOGIN_ERROR rows per user-or-address per run
 MAX_ROLES: Final = 20
+if TYPE_CHECKING:
+    from sbam_api.db.platform_access import PlatformJobs
+
 log = logging.getLogger("sbam_api.identity.keycloak_events")
 _meter = metrics.get_meter("sbam_api.identity.keycloak_events")  # no-op until a MeterProvider
 EVENTS = _meter.create_counter(
@@ -206,6 +209,72 @@ def admin_labels(event: dict[str, Any]) -> dict[str, str]:
         "resource": str(event.get("resourceType"))[:LABEL_MAX],
         "client": str(client)[:LABEL_MAX] if client else "unknown",
     }
+
+
+def import_keycloak_events_platform(
+    platform: "PlatformJobs", feed: EventSource, now: datetime, correlation_id: str
+) -> ImportResult:
+    """The same import without a cross-tenant database identity: the three cross-tenant facts
+    (newest written time, de-duplication, tenant of a user) come from the reviewed platform
+    routines, which return only counts/ids. Rows are planned here from the feed alone."""
+    result = ImportResult()
+    for entity, read in ((EVENT_ENTITY, feed.events), (ADMIN_ENTITY, feed.admin_events)):
+        newest = platform.last_audit_written(entity)
+        since = (newest - OVERLAP) if newest else (now - FIRST_WINDOW)
+        since_ms = int(since.timestamp() * 1000)
+        try:
+            found = [e for e in read(since_ms) if int(e["time"]) >= since_ms]
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            log.warning(
+                "keycloak events not read", extra={"source": entity, "exc": type(exc).__name__}
+            )
+            result.failed_sources.append(entity)
+            continue
+        result.read += len(found)
+        kind = "admin" if entity == ADMIN_ENTITY else "user"
+        planned: list[dict[str, Any]] = []
+        seen_per_source: Counter[str] = Counter()
+        for event in sorted(found, key=lambda e: int(e["time"])):
+            action, actor, entity_id, after, about = (
+                admin_row(event) if kind == "admin" else event_row(event)
+            )
+            if kind == "user" and event["type"] == "LOGIN_ERROR":
+                source = str(event.get("userId") or after["ip"] or "unknown")
+                seen_per_source[source] += 1
+                if seen_per_source[source] > MAX_PER_SOURCE:
+                    result.suppressed += 1
+                    continue
+            planned.append(
+                {
+                    "event_id": entity_id,
+                    "actor_id": actor,
+                    "action": action,
+                    "after": after,
+                    "about_sub": about,
+                    "actor_sub": actor,
+                    "correlation_id": correlation_id,
+                    "_event": event,
+                }
+            )
+        rows = [{k: v for k, v in row.items() if k != "_event"} for row in planned]
+        new_ids = set(platform.import_audit_events(entity, rows))
+        for row in planned:
+            if row["event_id"] in new_ids:
+                (ADMIN_EVENTS if kind == "admin" else EVENTS).add(
+                    1,
+                    admin_labels(row["_event"]) if kind == "admin" else event_labels(row["_event"]),
+                )
+        result.written += len(new_ids)
+        result.already += len(rows) - len(new_ids)
+    if result.suppressed:  # one summary row for the run, as the session path writes
+        summary = {
+            "suppressed": result.suppressed,
+            "per_source_limit": MAX_PER_SOURCE,
+            "action": SUPPRESSED_ACTION,
+            "correlation_id": correlation_id,
+        }
+        platform.import_audit_events(EVENT_ENTITY, [], summary)
+    return result
 
 
 def import_keycloak_events(

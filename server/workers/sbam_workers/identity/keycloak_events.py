@@ -16,25 +16,26 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
     ScheduleIntervalSpec,
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
 )
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel
-    from sbam_api.db.tenant_guc import platform_scope
-    from sbam_api.identity.keycloak_events import KeycloakEvents, import_keycloak_events
+    from sbam_api.identity.keycloak_events import (
+        KeycloakEvents,
+        import_keycloak_events,
+        import_keycloak_events_platform,
+    )
     from sbam_contracts.runs import TaskQueue
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
+    from sbam_workers.schedules import ensure_schedule
     from sbam_workers.settings import WorkerSettings
 
 IMPORT_WORKFLOW = "ImportKeycloakEvents"
@@ -68,8 +69,19 @@ def import_events(as_of: datetime) -> ImportOutcome:
         log.info("keycloak events not imported: KEYCLOAK_ADMIN_CLIENT_SECRET / URL not set")
         return ImportOutcome(skipped="not configured")
     correlation = f"keycloak-events-{activity.info().workflow_run_id}"
-    with mirror.sessions()() as session, platform_scope(session, "keycloak events import"):
-        done = import_keycloak_events(session, feed, as_of, correlation)
+    if settings.db_routing == "on":
+        from sbam_api.db.platform_access import PlatformJobs
+
+        if settings.platform_jobs_config is None:
+            raise ApplicationError("platform jobs not configured", type="PlatformUnavailable")
+        platform = PlatformJobs.from_config(settings.platform_jobs_config)
+        try:
+            done = import_keycloak_events_platform(platform, feed, as_of, correlation)
+        finally:
+            platform.close()
+    else:
+        with mirror.sessions()() as session:
+            done = import_keycloak_events(session, feed, as_of, correlation)
     if done.failed_sources:
         raise ApplicationError(
             f"Keycloak events not readable: {', '.join(done.failed_sources)}",
@@ -111,16 +123,5 @@ def import_schedule() -> Schedule:
 async def ensure_import_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition (idempotent)."""
     wanted = import_schedule()
-    try:
-        await client.create_schedule(IMPORT_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, IMPORT_SCHEDULE_ID, wanted):
         log.info("created schedule %s (every %s)", IMPORT_SCHEDULE_ID, IMPORT_EVERY)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(IMPORT_SCHEDULE_ID).update(converge)

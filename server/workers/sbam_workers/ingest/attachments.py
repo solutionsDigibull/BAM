@@ -27,7 +27,6 @@ Nothing here logs names or content of a document.
 
 import hashlib
 import io
-import logging
 import re
 import uuid
 from dataclasses import dataclass
@@ -69,8 +68,6 @@ from sbam_workers.ingest.loaders import Attachment, ParseError, loader_for, no_h
 from sbam_workers.ingest.loaders.archive import shown
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
-
-log = logging.getLogger("sbam_workers.ingest.attachments")
 
 NOT_FOUND = "NotFound"  # the version or its file is gone: retrying cannot help
 MAIL_TYPES = frozenset({"eml", "msg"})

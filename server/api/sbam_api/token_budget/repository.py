@@ -20,9 +20,11 @@ FIELDS = (
 class TokenCapsRepository(TenantScopedRepository[ProjectTokenCapsRow]):
     model = ProjectTokenCapsRow
 
-    def current(self) -> ProjectTokenCapsRow | None:
-        """The project's row (the context names the project), or None for the platform defaults."""
-        return self.session.scalars(self._scoped().limit(1)).one_or_none()
+    def current(self, *, for_update: bool = False) -> ProjectTokenCapsRow | None:
+        """The project's row (the context names the project), or None for the platform defaults.
+        `for_update`: the joined command locks it, so two writers take turns."""
+        query = self._scoped().limit(1)
+        return self.session.scalars(query.with_for_update() if for_update else query).one_or_none()
 
     def create(self, caps: BudgetCaps, actor: str) -> ProjectTokenCapsRow:
         row = ProjectTokenCapsRow(**caps.model_dump(), raised_builds=[], created_by=actor)

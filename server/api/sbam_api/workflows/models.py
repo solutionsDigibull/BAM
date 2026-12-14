@@ -14,7 +14,7 @@ from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 import sbam_api.sow.models  # noqa: F401 - sow_versions, a foreign-key target
-from sbam_api.db.base import SCHEMA, Base, ProjectOwned
+from sbam_api.db.base import SCHEMA, Base, ProjectOwned, scope_key, scoped_fk
 from sbam_api.state_machine import Stateful, state_check
 from sbam_api.state_machine.registry import register_entity
 
@@ -29,6 +29,8 @@ class Workflow(Stateful, ProjectOwned, Base):
         state_check(MachineName.WORKFLOW),
         UniqueConstraint("project_id", "sow_version_id"),
         UniqueConstraint("project_id", "major"),
+        scope_key(),
+        scoped_fk("workflows", "sow_version_id", "sow_versions"),
     )
     machine = MachineName.WORKFLOW
 

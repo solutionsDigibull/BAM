@@ -35,6 +35,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any, Final
 
 from pydantic import ValidationError
@@ -52,6 +53,7 @@ from sbam_api.manifests.repository import SubSkillManifestRepository
 from sbam_api.sandbox.repository import SandboxRunRepository
 from sbam_api.state_machine import SYSTEM_ACTOR_ID, TransitionCommand, apply_transition
 from sbam_api.storage.base import StorageBackend
+from sbam_api.storage.factory import make_backend
 from sbam_api.testgen.repository import CaseRepository, DatasetRepository
 from sbam_api.testruns.repository import TestRunRepository
 from sbam_contracts.build import BuildStageInput
@@ -67,8 +69,10 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers import mirror
 from sbam_workers.build.codegen.bundle import bundle_sha256
 from sbam_workers.certify import reuse
+from sbam_workers.certify.digests import bare_digest
 from sbam_workers.certify.subskill import approved_manifest
 from sbam_workers.registry import activity_for
+from sbam_workers.settings import WorkerSettings
 from sbam_workers.test.suite import SuiteBuildError, build_suite
 
 log = logging.getLogger("sbam_workers.certify.reuse_step")
@@ -83,7 +87,6 @@ AUDIT_ENTITY: Final = "sub_skill"
 NO_SOURCE: Final = "NO_SOURCE_SUB_SKILL"
 NOT_CERTIFYING: Final = "SOURCE_NOT_CERTIFYING"
 MANIFEST_INVALID: Final = "CURRENT_MANIFEST_INVALID"
-BUNDLE_KEY_MISSING: Final = "BUNDLE_NOT_STORED"
 # The copy's manifest, as the build would write it now (None: it does not validate).
 CurrentManifest = Callable[[WorkflowRef, SubSkill], dict[str, Any] | None]
 
@@ -94,10 +97,6 @@ class Verified:
 
     problem: str | None
     attempt: CodeAttempt | None = None
-
-
-def _digest(value: str) -> str:
-    return value.removeprefix("sha256:")
 
 
 def _bundle_files(data: bytes) -> dict[str, str] | None:
@@ -145,7 +144,7 @@ class ReuseCertifications:
             attempt_id = uuid.UUID(str(evidence["code_attempt_id"]))
             sandbox_id = uuid.UUID(str(evidence["sandbox_run_id"]))
             test_id = uuid.UUID(str(evidence["test_run_id"]))
-            certified_bundle = _digest(str(evidence["bundle_sha256"]))
+            certified_bundle = bare_digest(str(evidence["bundle_sha256"]))
             manifest_sha = str(evidence["manifest_sha256"])
         except (KeyError, ValueError):
             return Verified(reuse.EVIDENCE_TAMPERED)
@@ -379,7 +378,7 @@ class ReuseCertifications:
         manifest_id, attempt_id = uuid7(), uuid7()
         record_block = {
             "code_attempt_id": str(attempt_id),
-            "bundle_sha256": _digest(str(evidence["bundle_sha256"])),
+            "bundle_sha256": bare_digest(str(evidence["bundle_sha256"])),
             "gates": list(evidence["gates"]),
             "test_run_id": str(evidence["test_run_id"]),
             "sandbox_run_id": str(evidence["sandbox_run_id"]),
@@ -508,14 +507,14 @@ def sql_current_manifest(sessions: sessionmaker[Session]) -> CurrentManifest:
     return current
 
 
+@lru_cache(maxsize=1)
+def _storage() -> StorageBackend:
+    return make_backend(WorkerSettings())  # type: ignore[call-arg]  # values from the env
+
+
 def _stage() -> ReuseCertifications:
-    from sbam_api.storage.factory import make_backend
-
-    from sbam_workers.settings import WorkerSettings
-
-    storage = make_backend(WorkerSettings())  # type: ignore[call-arg]  # values from the env
     sessions = mirror.sessions()
-    return ReuseCertifications(sessions, storage, sql_current_manifest(sessions))
+    return ReuseCertifications(sessions, _storage(), sql_current_manifest(sessions))
 
 
 @activity_for(TaskQueue.CERTIFY)

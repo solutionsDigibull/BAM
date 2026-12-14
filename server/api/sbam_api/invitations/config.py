@@ -29,6 +29,10 @@ class InvitationConfig:
     accept_per_minute: int = 120  # SBAM_INVITATION_ACCEPT_PER_MINUTE, per source IP
     # Where the email link points: the portal page that posts the token to /invitations/accept.
     accept_url_base: str = "http://localhost:3000/accept-invitation"  # SBAM_INVITATION_ACCEPT_URL
+    # Membership invitations (an existing account joins another tenant): accepted while signed in.
+    membership_accept_url_base: str = (
+        "http://localhost:3000/accept-membership"  # SBAM_MEMBERSHIP_ACCEPT_URL
+    )
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "InvitationConfig":
@@ -41,4 +45,6 @@ class InvitationConfig:
             create_per_hour=_positive(env, "SBAM_INVITATION_CREATE_PER_HOUR", 20),
             accept_per_minute=_positive(env, "SBAM_INVITATION_ACCEPT_PER_MINUTE", 120),
             accept_url_base=base,
+            membership_accept_url_base=(env.get("SBAM_MEMBERSHIP_ACCEPT_URL") or "").strip()
+            or cls.membership_accept_url_base,
         )

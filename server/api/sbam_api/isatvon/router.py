@@ -63,7 +63,7 @@ from sbam_api.isatvon.tree import workbench_row, workbench_tree
 from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
 from sbam_api.projects.guard import active_project
 from sbam_api.storage.router import backend
-from sbam_api.storage.signing import signed_url
+from sbam_api.storage.signing import link_holder, signed_url
 from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["isatvon"])
@@ -334,5 +334,6 @@ def export_isatvon(
         made.storage_key,
         user.context(project_id),
         EXPORT_URL_TTL,
+        holder=link_holder(user.user_id, user.session_id),
     )
     return RedirectResponse(url, status_code=302, headers={"X-Content-SHA256": made.sha256})

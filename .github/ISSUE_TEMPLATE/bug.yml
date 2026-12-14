@@ -1,0 +1,39 @@
+name: Bug report
+description: Something behaves differently from the documented or intended behaviour
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problem? Do not use this form: follow SECURITY.md. Never paste secrets, tokens or customer data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Commands, requests or UI steps; the smaller the better.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or branch
+      placeholder: "dev @ abc1234"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [api, workers, client, contracts, compose/deploy, ci, docs, other]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and output
+      render: shell

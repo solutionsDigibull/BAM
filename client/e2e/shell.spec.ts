@@ -69,7 +69,7 @@ test("guard_t01 anonymous admin route is a real 307 and ships no page content", 
 }) => {
   const r = await request.get("/admin/masters", { maxRedirects: 0 });
   expect(r.status()).toBe(307);
-  expect(r.headers()["location"]).toMatch(/\/login-admin\?callbackUrl=%2Fadmin%2Fmasters$/);
+  expect(r.headers()["location"]).toBe("/login?workspace=admin&callbackUrl=%2Fadmin%2Fmasters"); // the unified login (M8)
   expect(await r.text()).not.toContain("Import the BAM");
 });
 

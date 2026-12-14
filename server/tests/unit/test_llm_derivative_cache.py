@@ -54,11 +54,12 @@ def reply(cost: float = 0.5) -> dict[str, Any]:
     return completion(GOOD, cost={"total_cost": cost})
 
 
-def test_identical_input_in_another_project_is_not_billed_again() -> None:
+def test_identical_input_in_the_same_project_is_not_billed_again() -> None:
     bifrost = FakeBifrost([reply()])
     client, sessions = make_client(bifrost)
-    first = run(client, scope())
-    second = run(client, scope(project_id=uuid.uuid4()))  # other project, same tenant
+    sc = scope()
+    first = run(client, sc)
+    second = run(client, scope(project_id=sc.project_id, attempt=2))  # a later activity attempt
     assert len(bifrost.requests) == 1
     assert second.cached and second.attempts == 0
     assert second.output == first.output
@@ -66,6 +67,20 @@ def test_identical_input_in_another_project_is_not_billed_again() -> None:
         derivative = LlmDerivativeRepository(session, TenantContext(TENANT, None)).list()
         assert len(derivative) == 1 and derivative[0].hits == 1
         assert derivative[0].cost_usd == Decimal("0.5")  # what each hit saves
+        assert derivative[0].project_id == sc.project_id and derivative[0].visibility == "PROJECT"
+
+
+def test_identical_input_in_another_project_is_asked_again_never_served_across_projects() -> None:
+    """An answer produced under one project's authority is not served under another's, even for
+    byte-identical input in the same tenant (it also keeps that project's own admission)."""
+    bifrost = FakeBifrost([reply(), reply()])
+    client, sessions = make_client(bifrost)
+    run(client, scope())
+    other = run(client, scope(project_id=uuid.uuid4()))
+    assert len(bifrost.requests) == 2 and not other.cached
+    with sessions() as session:
+        rows = LlmDerivativeRepository(session, TenantContext(TENANT, None)).list()
+        assert len(rows) == 2 and len({r.project_id for r in rows}) == 2
 
 
 def test_a_hit_leaves_a_zero_cost_provenance_row() -> None:

@@ -13,7 +13,7 @@ nothing) for dev, staging and prod, then checks the resolved result:
   R6 order      depends_on uses service_healthy / service_completed_successfully only; api-migrate runs
                 before sbam-api and the workers; a healthy-gated service has a healthcheck
   R7 networks   sbam_internal is internal; data and app services are not on the internet-facing network
-  R8 secrets    Docker secrets are `file:` secrets under SBAM_SECRETS_DIR with mode 0400, every `*_FILE`
+  R8 secrets    Docker secrets are `file:` secrets under SBAM_SECRETS_DIR read through a supplementary group (group_add), every `*_FILE`
                 points at a secret granted to that service
   R9 env flags  SBAM_ENV, real LLM provider and no dev auth / seed password / dev tools outside dev
   R10 sign-in   AUTH_URL is https://<proxy SBAM_PORTAL_HOST>; a readable mounted realm file gives the
@@ -107,8 +107,7 @@ def _env_pairs(service: dict[str, Any]) -> dict[str, str | None]:
     return {str(k): (None if v is None else str(v)) for k, v in env.items()}
 
 
-def _mode_is_0400(mode: Any) -> bool:
-    return str(mode) in {"0400", "400"} or mode == 0o400
+SECRETS_GID_DEFAULT = "10100"  # compose.deploy.yaml: ${SBAM_SECRETS_GID:-10100}, the group of the secret files on the VM
 
 
 def manifest(config: dict[str, Any]) -> dict[str, str]:
@@ -257,12 +256,17 @@ def lint_config(
             granted[str(ref.get("target") or ref["source"])] = ref
             if ref["source"] not in declared_secrets:
                 add("R8", name, f"uses undeclared secret {ref['source']}")
-            if not _mode_is_0400(ref.get("mode")):
+            # Compose ignores uid/gid/mode of a secret outside Swarm ("not supported outside Swarm mode and will be
+            # ignored"): declaring them promises an ownership that never happens. The file's own owner and mode on the
+            # VM decide (scripts/check-secrets.sh); a non-root service reads it through a supplementary group.
+            if {"uid", "gid", "mode"} & set(ref):
                 add(
                     "R8",
                     name,
-                    f"secret {ref['source']} must have mode 0400 (got {ref.get('mode')})",
+                    f"secret {ref['source']} declares uid/gid/mode, which Compose ignores outside Swarm",
                 )
+        if granted and not (svc.get("group_add") or []):
+            add("R8", name, "mounts secrets but has no group_add: a non-root user cannot read root:group 0440 files")
         for key, value in env_vars.items():
             if key.endswith("_FILE") and value and value.startswith("/run/secrets/"):
                 if value.rsplit("/", 1)[1] not in granted:

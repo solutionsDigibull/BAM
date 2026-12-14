@@ -33,6 +33,28 @@ def get(session: Session, user: CurrentUser) -> tuple[LicensesView, int]:
 def put(
     session: Session, user: CurrentUser, body: Licenses, if_match: str | None
 ) -> tuple[LicensesView, int]:
+    try:
+        out = apply_put(session, user, body, if_match)
+        session.commit()
+    except IntegrityError:  # both saw "no row"; the other writer's insert won
+        session.rollback()
+        raise StaleRowVersion() from None
+    return out
+
+
+def apply_put(
+    session: Session,
+    user: CurrentUser,
+    body: Licenses,
+    if_match: str | None,
+    correlation_id: str | None = None,
+    savepoint: bool = False,
+) -> tuple[LicensesView, int]:
+    """The change and its audit row, NO commit (the caller's transaction owns it). The first-save
+    race (both saw "no row"): with `savepoint` (the joined command) the insert runs in a savepoint
+    and the loser is a precise 412, the outer transaction untouched; without it (the direct path,
+    whose write guard takes its credential receipt at the first write, on a non-nested root) the
+    caller maps the IntegrityError. `correlation_id`: the joined command's operation id."""
     repo = LicensesRepository(session, user.context())
     row = repo.row(for_update=True)  # two admins saving at once take turns
     check_if_match(if_match, 0 if row is None else row.row_version)
@@ -40,26 +62,28 @@ def put(
     after = [r.model_dump(mode="json") for r in body.rows]
     if row is not None and before == after:
         return LicensesView(rows=body.rows, is_default=False), row.row_version  # nothing to do
-    try:
-        if row is None:
-            row = repo.add(TenantLicenses(rows=after, created_by=str(user.user_id)))
-        else:
-            row.rows = after
-            repo.update(row, row.row_version)
-        record(
-            session,
-            tenant_id=row.tenant_id,
-            actor_id=str(user.user_id),
-            action="LICENSES_UPDATED",
-            entity_type="tenant_licenses",
-            entity_id=str(row.id),
-            before=None if before is None else {"rows": before},
-            after={"rows": after},
-            correlation_id=correlation_id_var.get() or "unknown",
-        )
-        session.commit()
-    except IntegrityError:  # both saw "no row"; the other writer's insert won
-        session.rollback()
-        raise StaleRowVersion() from None
+    if row is None and savepoint:
+        try:
+            with session.begin_nested():
+                row = repo.add(TenantLicenses(rows=after, created_by=str(user.user_id)))
+        except IntegrityError:  # the other writer's insert won
+            raise StaleRowVersion() from None
+    elif row is None:
+        row = repo.add(TenantLicenses(rows=after, created_by=str(user.user_id)))
+    else:
+        row.rows = after
+        repo.update(row, row.row_version)
+    record(
+        session,
+        tenant_id=row.tenant_id,
+        actor_id=str(user.user_id),
+        action="LICENSES_UPDATED",
+        entity_type="tenant_licenses",
+        entity_id=str(row.id),
+        before=None if before is None else {"rows": before},
+        after={"rows": after},
+        correlation_id=correlation_id or correlation_id_var.get() or "unknown",
+    )
+    session.flush()
     session.refresh(row)
     return LicensesView(rows=body.rows, is_default=False), row.row_version

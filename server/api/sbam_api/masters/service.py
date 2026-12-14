@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conflict import conflict_scope
 from sbam_api.core.conventions import ApiError, etag, not_found
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.db.repository import StaleRowVersion
@@ -191,10 +192,33 @@ def with_id(master_type: MasterType, payload: dict[str, Any], new_id: str) -> di
 def create_entry(
     session: Session, user: CurrentUser, master_type: MasterType, body: MasterEntryCreate
 ) -> tuple[MasterEntry, MasterEntryVersion]:
+    out = apply_create_entry(session, user, master_type, body)
+    session.commit()
+    return out
+
+
+def apply_create_entry(
+    session: Session,
+    user: CurrentUser,
+    master_type: MasterType,
+    body: MasterEntryCreate,
+    in_command: bool = False,
+) -> tuple[MasterEntry, MasterEntryVersion]:
+    """The entry, its first version and the audit row, NO commit. `in_command`: the project is
+    locked FOR SHARE (an archive waits) and the stable-id race is a savepoint 409."""
     _editable(master_type)
     repo = _repo(session, user)
     if body.project_id is not None:
-        _active_project(session, user, body.project_id)
+        if in_command:
+            project = ProjectRepository(session, user.context()).get_shared(body.project_id)
+            if project is None:
+                raise not_found()
+            if project.status == ProjectStatus.ARCHIVED:
+                raise ApiError(
+                    409, ErrorCode.PROJECT_ARCHIVED, "This project is archived and read-only"
+                )
+        else:
+            _active_project(session, user, body.project_id)
     payload = body.payload
     _required(master_type, payload)
     if not str(payload.get(ID_KEY[master_type], "")).strip():  # a blank id: the server assigns it
@@ -212,7 +236,16 @@ def create_entry(
         current_version=1,
         created_by=user.keycloak_sub,
     )
-    try:
+
+    def exists() -> ApiError:  # the stable id already exists in this scope
+        return ApiError(
+            409,
+            ErrorCode.CONFLICT,
+            "This master already has an entry with this id",
+            f"{identity.stable_id} exists; add a version to it instead.",
+        )
+
+    with conflict_scope(session, in_command, exists, (IntegrityError,)):
         repo.add(entry)
         version = repo.add_version(
             MasterEntryVersion(
@@ -220,15 +253,6 @@ def create_entry(
             )
         )
         _audit(session, user, "MASTER_ENTRY_CREATED", entry, version)
-        session.commit()
-    except IntegrityError:  # the stable id already exists in this scope
-        session.rollback()
-        raise ApiError(
-            409,
-            ErrorCode.CONFLICT,
-            "This master already has an entry with this id",
-            f"{identity.stable_id} exists; add a version to it instead.",
-        ) from None
     return entry, version
 
 
@@ -240,6 +264,21 @@ def new_version(
     body: MasterVersionCreate,
     if_match: str | None,
 ) -> tuple[MasterEntry, MasterEntryVersion]:
+    out = apply_new_version(session, user, master_type, entry_id, body, if_match)
+    session.commit()
+    return out
+
+
+def apply_new_version(
+    session: Session,
+    user: CurrentUser,
+    master_type: MasterType,
+    entry_id: uuid.UUID,
+    body: MasterVersionCreate,
+    if_match: str | None,
+    in_command: bool = False,
+) -> tuple[MasterEntry, MasterEntryVersion]:
+    """The new version and its audit row, NO commit."""
     _editable(master_type)
     repo = _repo(session, user)
     entry = repo.get_for_update(entry_id)
@@ -263,7 +302,7 @@ def new_version(
             ]
         )
     number = entry.current_version + 1
-    try:
+    with conflict_scope(session, in_command, version_conflict):  # lost the race on (entry, n+1)
         version = repo.add_version(
             MasterEntryVersion(
                 entry_id=entry.id, version=number, payload=payload, created_by=user.keycloak_sub
@@ -274,10 +313,6 @@ def new_version(
             entry.status = identity.status.value
         repo.update(entry, entry.row_version)  # a concurrent writer since load -> stale
         _audit(session, user, "MASTER_VERSION_CREATED", entry, version)
-        session.commit()
-    except (IntegrityError, StaleRowVersion):  # lost the race on (entry, version n+1)
-        session.rollback()
-        raise version_conflict() from None
     return entry, version
 
 
@@ -289,6 +324,20 @@ def retire_entry(
     if_match: str | None,
 ) -> tuple[MasterEntry, MasterEntryVersion]:
     """Retire is the only delete (#782): status RETIRED, every version kept. Idempotent."""
+    out = apply_retire_entry(session, user, master_type, entry_id, if_match)
+    session.commit()
+    return out
+
+
+def apply_retire_entry(
+    session: Session,
+    user: CurrentUser,
+    master_type: MasterType,
+    entry_id: uuid.UUID,
+    if_match: str | None,
+    in_command: bool = False,
+) -> tuple[MasterEntry, MasterEntryVersion]:
+    """The retirement and its audit row, NO commit (an already retired entry writes nothing)."""
     _editable(master_type)
     repo = _repo(session, user)
     entry = repo.get_for_update(entry_id)
@@ -306,13 +355,9 @@ def retire_entry(
     if entry.status == MasterStatus.RETIRED.value:
         return entry, version
     entry.status = MasterStatus.RETIRED.value
-    try:
+    with conflict_scope(session, in_command, version_conflict, (StaleRowVersion,)):
         repo.update(entry, entry.row_version)
         _audit(session, user, "MASTER_ENTRY_RETIRED", entry, version)
-        session.commit()
-    except StaleRowVersion:
-        session.rollback()
-        raise version_conflict() from None
     return entry, version
 
 

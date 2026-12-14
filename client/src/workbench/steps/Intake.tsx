@@ -3,7 +3,7 @@
 // released, Verified files can enter RAG, and only through "Start ingestion" (the pinned footer, IngestionFlow.tsx). Every scan state comes from the backend snapshot;
 // the eligibility rule is the same pure check the backend enforces (api/scanGate.ts).
 // Every selection (browse, drop, many files, folder, ZIP) is triaged first: incompatible files are filtered out,
-// then the user chooses what fits the batch (25 files, 250 MB) before Upload turns on.
+// then the user chooses what fits the current per-batch file and byte limits before Upload turns on.
 import { useEffect, useRef, useState } from 'react'
 import Uppy from '@uppy/core'
 import { useUppyState } from '@uppy/react'
@@ -12,8 +12,8 @@ import '@uppy/core/css/style.min.css'
 import '@uppy/dashboard/css/style.min.css'
 import { api } from '../api/adapter'
 import type { ScanOutcome } from '../api/adapter'
-import { ACCEPTED_TYPES, AV_NAME, CHUNK_BYTES, chunkCount, MAX_BATCH_BYTES, MAX_BATCH_FILES, MAX_UPLOAD_BYTES, type ScanEvent, type Snapshot, type UploadRecord } from '../api/types'
-import { autoPick, chunkNames, extOf, fit, triage, MAX_MULTI_BATCH_FILES, MAX_MULTI_BATCH_BYTES, multiBatchLimitText, SYSTEM_FILE_LABEL, type Triage } from '../api/scanGate'
+import { ACCEPTED_TYPES, AV_NAME, CHUNK_BYTES, chunkCount, MAX_BATCH_FILES, MAX_UPLOAD_BYTES, type ScanEvent, type Snapshot, type UploadRecord } from '../api/types'
+import { autoPick, batchUsageOf, chunkNames, extOf, fit, triage, MAX_MULTI_BATCH_FILES, MAX_MULTI_BATCH_BYTES, multiBatchLimitText, SYSTEM_FILE_LABEL, type Triage } from '../api/scanGate'
 import type { StepProps } from '../Workbench'
 import { useAction } from '../lib/data'
 import { setUi, uploadFiles, uppy, useUi } from '../lib/store'
@@ -446,7 +446,8 @@ export function Intake({ snap, info, view }: StepProps & { view: 'upload' | 'sca
   const uppyFiles = useUppyState(uppy, s => s.files)
   const [review, setReview] = useState<Review>()
   const sendingFiles = Object.values(uppyFiles).filter(f => !f.progress.uploadComplete && !f.error)
-  const existing = { count: snap.uploads.length + sendingFiles.length, bytes: snap.uploads.reduce((n, u) => n + u.size, 0) + sendingFiles.reduce((n, f) => n + (f.size ?? 0), 0) }
+  const storedUsage = batchUsageOf(snap.uploads)
+  const existing = { count: storedUsage.count + sendingFiles.length, bytes: storedUsage.bytes + sendingFiles.reduce((n, f) => n + (f.size ?? 0), 0) }
   const send = (files: File[]) => {
     // #1189: the refused files are listed only once the FDE uploads the selection; Cancel leaves no trace.
     if (review) recordRefused(review)

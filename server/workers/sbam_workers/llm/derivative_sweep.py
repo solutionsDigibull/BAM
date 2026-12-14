@@ -10,28 +10,20 @@ import logging
 from datetime import datetime, timedelta
 
 from temporalio import activity, workflow
-from temporalio.client import (
-    Client,
-    Schedule,
-    ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
-    ScheduleCalendarSpec,
-    ScheduleOverlapPolicy,
-    SchedulePolicy,
-    ScheduleRange,
-    ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
-)
+from temporalio.client import Client, Schedule
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
-    from sbam_api.db.tenant_guc import platform_scope
+    from uuid import UUID
+
+    from sbam_api.db.platform_jobs import run_per_tenant
     from sbam_api.llm.derivative_sweep import SweepResult, sweep_llm_derivatives
     from sbam_contracts.runs import TaskQueue
+    from sqlalchemy.orm import Session
 
     from sbam_workers import mirror
     from sbam_workers.registry import activity_for, startup_for, workflow_for
+    from sbam_workers.schedules import daily_schedule, ensure_schedule
     from sbam_workers.settings import WorkerSettings
 
 SWEEP_WORKFLOW = "SweepLlmDerivatives"
@@ -46,8 +38,18 @@ def sweep_derivatives(as_of: datetime) -> SweepResult:
     """`as_of` is the workflow clock, so a retry judges the same moment."""
     settings = WorkerSettings()  # type: ignore[call-arg]  # values from the env
     correlation = f"llm-derivative-sweep-{activity.info().workflow_run_id}"
-    with mirror.sessions()() as session, platform_scope(session, "llm derivative sweep"):
-        return sweep_llm_derivatives(session, as_of, settings.llm_derivative_ttl_days, correlation)
+    ttl = settings.llm_derivative_ttl_days
+
+    def work(tenant: UUID | None, session: Session) -> SweepResult:
+        return sweep_llm_derivatives(session, as_of, ttl, correlation, tenant)
+
+    return run_per_tenant(
+        mirror.sessions(),
+        "llm derivative sweep",
+        work,
+        lambda a, b: SweepResult(ttl_days=ttl, deleted=a.deleted + b.deleted),
+        SweepResult(ttl_days=ttl),
+    )
 
 
 @workflow_for(TaskQueue.LLM)
@@ -70,32 +72,12 @@ class SweepLlmDerivatives:
 
 
 def sweep_schedule() -> Schedule:
-    return Schedule(
-        action=ScheduleActionStartWorkflow(
-            SWEEP_WORKFLOW, id=SWEEP_SCHEDULE_ID, task_queue=TaskQueue.LLM.value
-        ),
-        spec=ScheduleSpec(calendars=[ScheduleCalendarSpec(hour=[ScheduleRange(SWEEP_HOUR_UTC)])]),
-        policy=SchedulePolicy(
-            overlap=ScheduleOverlapPolicy.SKIP,  # a slow run is never doubled
-            catchup_window=timedelta(days=1),
-        ),
-    )
+    return daily_schedule(SWEEP_WORKFLOW, SWEEP_SCHEDULE_ID, TaskQueue.LLM.value, SWEEP_HOUR_UTC)
 
 
 @startup_for(TaskQueue.LLM)
 async def ensure_sweep_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition (idempotent)."""
     wanted = sweep_schedule()
-    try:
-        await client.create_schedule(SWEEP_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, SWEEP_SCHEDULE_ID, wanted):
         log.info("created schedule %s (%02d:00 UTC)", SWEEP_SCHEDULE_ID, SWEEP_HOUR_UTC)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(SWEEP_SCHEDULE_ID).update(converge)

@@ -13,7 +13,7 @@ from typing import Annotated
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, Header, Request, Response
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.invitations import (
     Invitation as InvitationOut,
@@ -27,8 +27,9 @@ from sbam_contracts.invitations import (
 )
 from sqlalchemy.orm import Session
 
-from sbam_api.core.auth import CurrentUser, admin, internal
+from sbam_api.core.auth import CurrentUser, admin, internal, verified_identity
 from sbam_api.core.conventions import ApiError, etag, not_found
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.ratelimit import SlidingWindow
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
@@ -68,8 +69,19 @@ def _out(row: Invitation, response: Response | None = None) -> InvitationOut:
 
 @router.post("/admin/invitations", status_code=201)
 def create_invitation(
-    body: InvitationCreate, user: Admin, session: Db, request: Request, response: Response
+    body: InvitationCreate,
+    user: Admin,
+    session: Db,
+    request: Request,
+    response: Response,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> InvitationOut:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.invitations import joined  # lazy: import cycle
+
+        made = joined.create_via_runtime(runtime, user, body, _config(request), idempotency_key)
+        return _out(service.get(session, user, made), response)
     return _out(service.create(session, user, body, _config(request)), response)
 
 
@@ -93,7 +105,16 @@ def resend_invitation(
     request: Request,
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> InvitationOut:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.invitations import joined  # lazy: import cycle
+
+        done = joined.resend_via_runtime(
+            runtime, user, invitation_id, if_match, _config(request), idempotency_key
+        )
+        return _out(service.get(session, user, done), response)
     row = service.resend(session, user, invitation_id, if_match, _config(request))
     return _out(row, response)
 
@@ -104,8 +125,16 @@ def revoke_invitation(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> InvitationOut:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.invitations import joined  # lazy: import cycle
+
+        done = joined.revoke_via_runtime(runtime, user, invitation_id, if_match, idempotency_key)
+        return _out(service.get(session, user, done), response)
     return _out(service.revoke(session, user, invitation_id, if_match), response)
 
 
@@ -143,3 +172,55 @@ async def accept_invitation(request: Request, session: Db) -> InvitationAccepted
         raise not_found() from None
     await anyio.to_thread.run_sync(service.accept, session, body)
     return InvitationAccepted(state=InvitationState.ACCEPTED, continue_url=None)
+
+
+# --- existing accounts joining another tenant -----------------------------------------------------
+
+
+class MembershipAccept(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=20, max_length=200)
+
+
+class MembershipJoined(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tenant_id: uuid.UUID
+    name: str
+    roles: list[str]
+
+
+Account = Annotated[CurrentUser, Depends(verified_identity)]
+
+
+@router.post("/admin/memberships/invitations", status_code=201)
+def invite_existing_account(
+    body: InvitationCreate,
+    user: Admin,
+    session: Db,
+    request: Request,
+    response: Response,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> InvitationOut:
+    """Invite an address to join THIS tenant as an existing account. The answer never says whether
+    the address has an account: it is the same invitation either way, and the link works only
+    for the signed-in account that owns that verified address."""
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.invitations import joined  # lazy: import cycle
+
+        made = joined.create_via_runtime(
+            runtime, user, body, _config(request), idempotency_key, membership=True
+        )
+        return _out(service.get(session, user, made), response)
+    return _out(service.create(session, user, body, _config(request), membership=True), response)
+
+
+@router.post("/memberships/accept")
+def accept_membership(
+    body: MembershipAccept, account: Account, session: Db, request: Request
+) -> MembershipJoined:
+    """Single use. The caller is the signed-in account; unknown, expired, consumed, revoked, wrong
+    address and unverified email are all the same 404."""
+    _accept_budget(request, _config(request))
+    tenant, roles = service.accept_membership(session, account, body.token)
+    return MembershipJoined(tenant_id=tenant.id, name=tenant.name, roles=roles)

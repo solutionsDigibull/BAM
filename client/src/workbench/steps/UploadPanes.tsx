@@ -335,7 +335,7 @@ export function UploadResults({ snap }: { snap: Snapshot }) {
               <td><span className={`up-type${GENERIC.has(r.kind.type) ? ' plain' : ''}`}>{r.kind.type}</span><ScanState state={r.state} /></td>
               <td className="up-conf" title={cell ? (cell.kind === 'score' ? cell.reason : cell.title) : undefined}>
                 {!cell ? '-' : cell.kind === 'note' ? <span className="up-cnote">{cell.label}</span>
-                  : <span className={`up-cbar lvl-${cell.level.toLowerCase()}`} aria-label={`${cell.label} relevance: ${cell.reason}`}><i aria-hidden><i style={{ width: `${cell.score}%` }} /></i><span>{cell.label} · {cell.score}</span></span>}
+                  : <span className={`up-cbar lvl-${cell.level.toLowerCase()}`} aria-label={`Relevance score ${cell.score}: ${cell.reason}`}><i aria-hidden><i style={{ width: `${cell.score}%` }} /></i><span>{cell.score}</span></span>}
                 {/* #1016: an embedding score shows the passages that matched the goal; an LLM score shows as before */}
                 {cell?.kind === 'score' && cell.evidence && cell.evidence.length > 0 && <details className="up-evid">
                   <summary>Why</summary>
@@ -355,7 +355,7 @@ export function UploadResults({ snap }: { snap: Snapshot }) {
       <section className="up-quota"><span>Space used <strong>{pctText}</strong> of engagement quota</span>
         <span className="up-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Space used"><span style={{ width: `${pct}%` }} /></span></section>
       {archived.length > 0 && <details className="up-archive">
-        <summary><strong>Archive</strong><span className="dc-count">{archived.length}</span><Icon name="down" size={13} /></summary>
+        <summary><strong>Discarded</strong><span className="dc-count">{archived.length}</span><Icon name="down" size={13} /></summary>
         <p className="muted xs">Discarded files stay listed here. Removing a file from the list never deletes its data.</p>
         <ul className="dc-files">{archived.map((a, i) => <li key={i}><Icon name="tb-file" size={15} /><span className="dc-name">{a.name}</span><span className="muted xs">{a.reason}</span></li>)}</ul>
       </details>}

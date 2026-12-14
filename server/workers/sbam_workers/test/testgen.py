@@ -37,6 +37,7 @@
   call; the older versions stay as evidence. Unchanged references write nothing.
 """
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -51,7 +52,6 @@ from typing import Any, Final
 
 from openpyxl import Workbook
 from sbam_api.db.repository import TenantContext
-from sbam_api.schema_sql.repository import WorkflowSchemaRepository
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope
 from sbam_api.testgen import seed_fit
 from sbam_api.testgen.models import CaseRow, DatasetRow
@@ -60,7 +60,6 @@ from sbam_api.testgen.service import body_of, files_hashes, mocks_hashes
 from sbam_api.testgen.validate import case_errors, declared_tables, input_schema
 from sbam_contracts import gate_expr
 from sbam_contracts.build import BuildStageInput
-from sbam_contracts.build_dashboard import GateStatus
 from sbam_contracts.isatvon14 import SubSkill as SubSkillModel
 from sbam_contracts.pipeline import IdResult
 from sbam_contracts.testgen import (
@@ -532,22 +531,6 @@ class SqlDatasetStore:
             return dataset.id
 
 
-class SqlSchemaSource:
-    """The Workflow's latest PASSED `schema.sql`, the one the sandbox builds its database from."""
-
-    def __init__(self, sessions: sessionmaker[Session], storage: StorageBackend) -> None:
-        self.sessions = sessions
-        self.storage = storage
-
-    def __call__(self, inp: BuildStageInput) -> str | None:
-        with self.sessions() as session:
-            row = WorkflowSchemaRepository(
-                session, TenantContext(inp.tenant_id, inp.project_id)
-            ).latest(inp.workflow_id, status=GateStatus.PASSED)
-            key = row.storage_key if row is not None else None
-        return self.storage.get(key).decode("utf-8") if key else None
-
-
 def stage_key(inp: BuildStageInput) -> str:
     return f"{STAGE}:{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"
 
@@ -592,7 +575,7 @@ class GenerateTests:
         wanted = fingerprint(isatvon)
         schema = await self.schema_of(inp) if self.schema_of is not None else None
         tables = seed_fit.tables_of(schema) if schema else {}
-        newest = self.store.newest(inp)
+        newest = await asyncio.to_thread(self.store.newest, inp)
         input_format = ""
         if self.formats is not None and not (newest is not None and newest.edited_by_fde):
             names = list(input_schema(isatvon).get("properties", {}))
@@ -605,15 +588,18 @@ class GenerateTests:
         replaces: uuid.UUID | None = None
         if newest is not None and newest.generated_for == wanted:
             variables = SubSkillModel.model_validate(isatvon).isatvon_definition.v_variables
-            if newest.edited_by_fde or self.store.fits(
-                inp, newest.id, tables, variables.max_iterations
-            ):
+            fits = newest.edited_by_fde
+            if not fits:
+                fits = await asyncio.to_thread(
+                    self.store.fits, inp, newest.id, tables, variables.max_iterations
+                )
+            if fits:
                 # same bounds, same tables: the cases stay, the mocks follow the API references
-                return IdResult(id=self.store.refresh_mocks(inp, isatvon))
+                return IdResult(id=await asyncio.to_thread(self.store.refresh_mocks, inp, isatvon))
             replaces = newest.id  # generated cases the sandbox would refuse: ask again (#704, #772)
         elif newest is not None and newest.edited_by_fde:
             if newest.generated_for is None:  # written before the fingerprint: keep their cases
-                return IdResult(id=self.store.refresh_mocks(inp, isatvon))
+                return IdResult(id=await asyncio.to_thread(self.store.refresh_mocks, inp, isatvon))
             raise ApplicationError(
                 "the FDE's edited tests were written for other bounds",
                 type=TEST_DATA_STALE,
@@ -638,4 +624,7 @@ class GenerateTests:
         mocks = [
             definition.model_dump(mode="json") for definition in mock_definitions(isatvon, cases)
         ]
-        return IdResult(id=self.store.record(inp, cases, data_files(isatvon), wanted, mocks))
+        dataset_id = await asyncio.to_thread(
+            self.store.record, inp, cases, data_files(isatvon), wanted, mocks
+        )
+        return IdResult(id=dataset_id)

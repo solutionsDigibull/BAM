@@ -86,7 +86,7 @@ export function ParseView({ snap }: { snap: Snapshot }) {
         { value: nParsing, label: 'Parsing' },
         { value: nErrors, label: 'Errors', tone: nErrors > 0 ? 'err' : undefined },
       ]} />
-      {!snap.ingestion ? <p className="dc-none"><Icon name="tb-transform" size={16} />Nothing to parse yet. Start ingestion in Standardize.</p> : (
+      {!snap.ingestion ? <p className="dc-none"><Icon name="tb-transform" size={16} />Nothing to parse yet. Approve the files in Standardize.</p> : (
         <ul className="dc-list" aria-label="Files">
           {files.map(u => {
             const p = u.parse
@@ -154,7 +154,7 @@ export function IngestionReview({ snap }: { snap: Snapshot }) {
         { value: excluded + rejected.length, label: 'Excluded' },
         { value: unreadable.length, label: 'Cannot be read', tone: unreadable.length ? 'err' : undefined },
       ]} />
-      {!ingested.length ? <p className="dc-none"><Icon name="tb-clipboard-check" size={16} />No files handed on yet. Start ingestion in Standardize.</p> : (
+      {!ingested.length ? <p className="dc-none"><Icon name="tb-clipboard-check" size={16} />No files handed on yet. Approve the files in Standardize.</p> : (
         <ul className="dc-list" aria-label="Accepted files">
           {ingested.map(({ u, v }) => (
             <li key={u.id}><StatusMark className="rb-sm" size={16} color="var(--accent)" doneColor="var(--ok)" errorColor="var(--err)"
@@ -203,11 +203,11 @@ export function UploadFooter({ snap }: { snap: Snapshot }) {
   const canGo = status === 'Ready to continue'
   return <div className="ws-foot-in" role="status" aria-live="polite">
     <div className="ws-foot-text">{progress ? <UploadProgress {...progress} /> : <span className="muted sm">{status}</span>}</div>
-    <Tip text="Open Standardize to see what the backend found in each file, then start ingestion." note={!canGo ? status : undefined}>
-      <button className="btn btn-primary" aria-disabled={!canGo || undefined} onClick={() => { if (canGo) goScreen('1.8') }}>Continue</button></Tip>
+    <Tip text="Approve the uploaded files and open Standardize, where you see what the backend found in each file." note={!canGo ? status : undefined}>
+      <button className="btn btn-primary" aria-disabled={!canGo || undefined} onClick={() => { if (canGo) goScreen('1.8') }}><Icon name="tb-check" />Approve</button></Tip>
   </div>
 }
-/** Parse is automated: status only; it opens Review when the extraction is done. A failure shows Retry. */
+/** Parse is automated: it opens Review when the extraction is done, and Approve does the same by hand. A failure shows Retry. */
 export function ParseFooter({ snap }: { snap: Snapshot }) {
   const rag = useRag(s => s)
   const ex = rag.steps.find(x => x.key === 'extract')
@@ -215,7 +215,8 @@ export function ParseFooter({ snap }: { snap: Snapshot }) {
   const reason = !snap.ingestion ? 'Starts from Standardize once every file is read' : failed ? `${failed.label} failed` : ex?.status !== 'done' ? 'Waiting for the knowledge build to finish' : undefined
   useAdvanceWhen(!reason, () => goScreen('1.4')) // the extraction is done: Review is the last look before Context
   return <Foot title={reason ?? 'Extraction complete'} line="Extracted text and tables are linked to the source files">
-    {failed && <GateButton icon="refresh" {...tips('1.9', 'Retry')} onClick={() => ragPipeline.retry(failed.key)}>Retry</GateButton>}</Foot>
+    {failed && <GateButton icon="refresh" {...tips('1.9', 'Retry')} onClick={() => ragPipeline.retry(failed.key)}>Retry</GateButton>}
+    <GateButton icon="tb-check" reason={reason} onClick={() => goScreen('1.4')}>Approve</GateButton></Foot>
 }
 /** Some file has been handed on from Standardize (Review leaves its waiting state). */
 export const handedOn = (snap: Snapshot) => snap.uploads.some(u => snap.ingestion?.fileIds.includes(u.id))
@@ -227,7 +228,7 @@ export function IngestReviewFooter({ snap }: { snap: Snapshot }) {
     {/* Missed a file while reviewing? Upload opens its picker; current files are kept. */}
     <button className="btn btn-secondary" disabled={closed} title={closed ? 'Uploads are closed.' : 'Add files you missed - current files stay'}
       onClick={() => { setUi({ armPicker: 'files' }); goScreen('1.1') }}><Icon name="tb-plus" />Add files</button>
-    <GateButton icon="tb-arrow-right" reason={parsed ? undefined : 'The extraction must finish first'} onClick={() => goScreen('2.5')}>Continue to Context</GateButton></Foot>
+    <GateButton icon="tb-check" reason={parsed ? undefined : 'The extraction must finish first'} onClick={() => goScreen('2.5')}>Approve</GateButton></Foot>
 }
 
 // ---- Quarantine -------------------------------------------------------------------------------------------

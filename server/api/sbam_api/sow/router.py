@@ -10,6 +10,9 @@
 * `GET P/sow/versions/{v}/diff/{other}`: section by section, what changed from v to other.
 * `POST P/sow/new-version {reason}`: 201 the scope-change draft (copy of the approved version,
   IN_REVIEW) with the new `ETag`; 409 NO_APPROVED_SOW / DRAFT_EXISTS; see `new_version.py` (E7.2).
+* `POST P/sow/revert {reason?}`: 200 the approved version, the open draft dropped (SUPERSEDED)
+  and the project back at its Workflow, with the new `ETag`; 409 NO_APPROVED_SOW /
+  NOT_IN_REVIEW / SOW_GENERATING; see `revert.py`.
 * `GET P/sow/versions/{v}/impact`: which Macro / Sub-Skills approving draft v invalidates; 409
   NO_APPROVED_SOW, or NOT_IN_REVIEW when v is not a draft derived from the approved version.
 * `POST P/sow/regenerate {hint?}` + `Idempotency-Key`: 202 `{"run": Run}`; see `regenerate.py`.
@@ -36,6 +39,7 @@ from sbam_contracts.sow_api import (
     SowNewVersionRequest,
     SowOverview,
     SowRegenerateRequest,
+    SowRevertRequest,
     SowSaveRequest,
     SowVersionDetail,
     SowVersionList,
@@ -56,8 +60,9 @@ from sbam_api.sow.approve import approve_version
 from sbam_api.sow.exports import DOWNLOAD_CONTENT_TYPES, download_name, export_key
 from sbam_api.sow.new_version import start_new_version
 from sbam_api.sow.regenerate import start_regenerate
+from sbam_api.sow.revert import revert_to_approved
 from sbam_api.storage.router import backend
-from sbam_api.storage.signing import signed_url
+from sbam_api.storage.signing import link_holder, signed_url
 from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["sow"])
@@ -136,6 +141,25 @@ def sow_new_version(
     return saved.version
 
 
+@router.post("/projects/{project_id}/sow/revert")
+def sow_revert(
+    project_id: Project,
+    response: Response,
+    user: User,
+    session: Db,
+    body: SowRevertRequest | None = None,
+) -> SowVersionSummary:
+    saved = revert_to_approved(
+        session,
+        user,
+        project_id,
+        body or SowRevertRequest(),
+        correlation_id_var.get() or "sow-revert",
+    )
+    response.headers["ETag"] = saved.etag
+    return saved.version
+
+
 @router.get("/projects/{project_id}/sow/versions/{version}/impact")
 def sow_impact(project_id: Project, version: Version, user: User, session: Db) -> SowImpact:
     return impact.preview(session, user, project_id, version)
@@ -205,6 +229,7 @@ async def export_sow_version(
         key,
         user.context(project_id),
         EXPORT_URL_TTL,
+        holder=link_holder(user.user_id, user.session_id),
         filename=download_name(project_id, version, format),
         content_type=DOWNLOAD_CONTENT_TYPES[format],
     )

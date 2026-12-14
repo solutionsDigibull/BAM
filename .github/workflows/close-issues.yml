@@ -4,7 +4,7 @@
 # push, not pull_request_target: since 2025-12-08 pull_request_target always runs the workflow file
 # from the default branch, where this file doesn't exist, so it never fired (#365). A push to dev
 # runs dev's own copy. No PR code runs: the checkout is dev after the merge, and the PR body
-# reaches scripts/closing_issues.py only through an environment variable.
+# reaches scripts/ci/closing_issues.py only through an environment variable.
 name: close-issues
 
 on:
@@ -42,7 +42,7 @@ jobs:
           PR_BODY="$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json body --jq .body)"
           export PR_BODY
           closed=""
-          for n in $(python3 scripts/closing_issues.py); do
+          for n in $(python3 scripts/ci/closing_issues.py); do
             state="$(gh issue view "$n" -R "$GITHUB_REPOSITORY" --json state --jq .state 2>/dev/null || true)"
             if [ "$state" = OPEN ]; then
               gh issue close "$n" -R "$GITHUB_REPOSITORY" --reason completed \

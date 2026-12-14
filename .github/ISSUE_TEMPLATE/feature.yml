@@ -1,0 +1,28 @@
+name: Feature or story
+description: Propose a feature, improvement or chore
+labels: ["type:story"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and why it matters
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Include acceptance criteria and the test cases that prove them.
+    validations:
+      required: true
+  - type: textarea
+    id: deps
+    attributes:
+      label: Blocked by / unblocks
+      description: Issue numbers; see docs/DEVELOPER_GUIDE.md for the issue conventions.
+  - type: checkboxes
+    id: perimeter
+    attributes:
+      label: Touches the security perimeter?
+      options:
+        - label: Yes (tenancy, identity, db, auth, migrations, compose, CI or deploy scripts): needs code-owner review

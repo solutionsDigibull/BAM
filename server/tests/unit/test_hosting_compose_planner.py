@@ -131,6 +131,20 @@ def test_plan_t02_conflicting_budget_refused(setup: Any) -> None:
         invoke(setup)
 
 
+@pytest.mark.parametrize("memory", ["256", "536870912", "9223372036854775807"])
+def test_plan_t02_compose_decimal_byte_strings(setup: Any, memory: str) -> None:
+    setup[1]["services"]["api"]["mem_limit"] = memory
+    planned, _ = invoke(setup)
+    assert planned.consumers.memory == {"api": int(memory)}
+
+
+@pytest.mark.parametrize("memory", ["01", " 512", "512 ", "+512", "1e3", "9223372036854775808"])
+def test_plan_t02_noncanonical_or_overflow_bytes_refused(setup: Any, memory: str) -> None:
+    setup[1]["services"]["api"]["mem_limit"] = memory
+    with pytest.raises(planner.ComposePlanError, match=r"^compose_planning_failed$"):
+        invoke(setup)
+
+
 @pytest.mark.parametrize("image", ["foreign:latest", "foreign@sha256:" + "d" * 64])
 def test_plan_t01_hardcoded_baseline_image_refused(setup: Any, image: str) -> None:
     setup[1]["services"]["api"]["image"] = image

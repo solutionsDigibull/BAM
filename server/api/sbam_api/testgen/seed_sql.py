@@ -12,7 +12,6 @@ a re-ask for the model.
 from collections.abc import Collection, Sequence
 
 import sqlglot
-from sbam_contracts.testgen import MAX_SEED_ROWS
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
@@ -79,7 +78,3 @@ def check_statements(statements: Sequence[str], tables: Collection[str]) -> list
 def count_rows(statements: Sequence[str], tables: Collection[str]) -> int:
     """Rows written by statements that are all allowed (call after `check_statements`)."""
     return sum(check_statement(sql, tables) for sql in statements)
-
-
-def over_budget(rows: int) -> bool:
-    return rows > MAX_SEED_ROWS

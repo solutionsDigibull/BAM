@@ -19,6 +19,7 @@ queries in `repository.py` and is never reachable from a request.
 """
 
 import logging
+import uuid
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -51,10 +52,19 @@ class SweepResult(BaseModel):
 
 
 def sweep_derived_files(
-    session: Session, storage: ListableStorage, as_of: datetime, correlation_id: str
+    session: Session,
+    storage: ListableStorage,
+    as_of: datetime,
+    correlation_id: str,
+    only_tenant: uuid.UUID | None = None,
 ) -> SweepResult:
+    """Sweep the derived files of every scope the session can see. Under fixed-LOGIN routing the
+    session sees ONE tenant, and `only_tenant` names it: the scan, the reference check and the
+    evidence row are then all tenant-local, so another tenant's file is never judged here."""
     result = SweepResult()
     for tenant_id, project_id in derived_scopes(session):
+        if only_tenant is not None and tenant_id != only_tenant:
+            continue
         if result.deleted >= MAX_DELETES:
             break
         result.scopes += 1
@@ -87,7 +97,7 @@ def sweep_derived_files(
     ):
         record(
             session,
-            tenant_id=None,  # a system run covers every tenant
+            tenant_id=only_tenant,  # None only for the legacy single pass covering every tenant
             actor_id=SYSTEM_ACTOR_ID,
             action="DERIVED_FILES_SWEPT",
             entity_type="derived_sweep",

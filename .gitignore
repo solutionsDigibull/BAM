@@ -4,6 +4,10 @@
 !.env.example
 *.pem
 
+# BAM local workspace: protected state, recovery store, evidence, lifecycle-managed scratch (docs/WORKSPACE-GOVERNANCE.md).
+# Never committed. NEVER run `git clean -x`/`-X` in the canonical checkout: it would delete this directory.
+.workspace/
+
 # Claude Code / agents: worktrees and personal settings
 .claude/worktrees/
 .claude/settings.local.json
@@ -30,6 +34,7 @@ test-results/
 # Local data and OS/editor files
 data/
 *.log
+*.out
 .DS_Store
 Thumbs.db
 .idea/
@@ -57,3 +62,6 @@ docs/reference/real-admin-export*.xlsx
 
 # modern-web-guidance is pin-only (#1121): guides are fetched via the pinned npx, never vendored
 .agents/skills/modern-web-guidance/guides/
+
+# Personal, machine-local helper scripts (never committed)
+scripts-local/

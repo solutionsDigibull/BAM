@@ -11,6 +11,7 @@ Operational procedures (issue E16.6 and earlier issues). The stuck Temporal work
 - [The Workflow registry in Bifrost](workflow-registry.md) (WG-12): what is registered and when, supersede, lookup, reconcile, and what production needs (TLS, token, health check).
 - [Keycloak: rotating the signing keys and the client secret](keycloak-key-rotation.md) (#795): adding an RSA key, making the old one passive, deleting it after 10 h; HMAC/AES keys; rollback.
 - [Keycloak event alerts](keycloak-events.md) (#1038): failed sign-ins, a refused redirect URI, a configuration change; finding the tenant and actor in the audit log.
+- [Postgres connection budget](postgres-connection-budget.md): `max_connections`, per-role limits, the worst-case arithmetic for the API, workers, Temporal, Keycloak and Langfuse, and `make pg-budget`.
 - [Project connections: the keyring, rotation and loss](connections-secrets.md) (WG-16): the `sbam_secrets_keys` secret, the `*` active key, rotating with `rekey`, a compromised or lost key.
 - [Keycloak admin service account `sbam-api-admin`](keycloak-admin-service-account.md) (#795): the roles it holds versus the calls SBAM makes, network containment, rotating its secret, watching its use.
 

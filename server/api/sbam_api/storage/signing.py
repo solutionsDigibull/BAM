@@ -42,15 +42,23 @@ def _check_name(filename: str | None, content_type: str | None) -> None:
         raise ValueError(f"content type not allowed for a download: {content_type!r}")
 
 
+def link_holder(user_id: object, session_id: str | None) -> str:
+    """Who a link was issued to: the account and the session. A copied URL is only a credential for
+    that holder: another user or session fails the signature, no session fails authentication,
+    and a revoked session cannot present it at all."""
+    return hashlib.sha256(f"{user_id}\n{session_id or ''}".encode()).hexdigest()[:32]
+
+
 def _signature(
     secret: str,
     key: str,
     expires: int,
     filename: str | None = None,
     content_type: str | None = None,
+    holder: str = "",
 ) -> str:
     tenant, _ = parse_key(key)
-    message = f"{key}\n{expires}\n{tenant}"
+    message = f"{key}\n{expires}\n{tenant}\n{holder}"
     if filename is not None:  # a link without a name is signed exactly as it always was
         message += f"\n{filename}\n{content_type}"
     return hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
@@ -70,10 +78,12 @@ def signed_url(
     expires_in: int,
     now: float | None = None,
     *,
+    holder: str,
     filename: str | None = None,
     content_type: str | None = None,
 ) -> str:
     """A download URL for `key`, only for a caller in the key's tenant (else the usual 404).
+    `holder` (see `link_holder`) binds it to the issuing account and session.
 
     `filename` and `content_type` (both or neither) are what the browser saves and serves the file
     as; without them it is a plain attachment named after the key."""
@@ -84,7 +94,7 @@ def signed_url(
         raise ValueError(f"expires_in must be 1-{MAX_EXPIRY_SECONDS} s")
     _check_name(filename, content_type)
     expires = int(now if now is not None else time.time()) + expires_in
-    sig = _signature(_require(secret), key, expires, filename, content_type)
+    sig = _signature(_require(secret), key, expires, filename, content_type, holder)
     query = {"exp": expires, "sig": sig}
     if filename is not None and content_type is not None:
         query |= {"name": filename, "type": content_type}
@@ -98,10 +108,11 @@ def verify(
     sig: str,
     now: float | None = None,
     *,
+    holder: str,
     filename: str | None = None,
     content_type: str | None = None,
 ) -> None:
-    """403 for an expired, tampered or foreign signature; the same answer for all three. A name or
+    """403 for an expired, tampered, foreign or wrong-holder signature (one answer). A name or
     type that was added, removed or edited is a tampered signature."""
     try:
         _check_name(filename, content_type)
@@ -109,7 +120,7 @@ def verify(
         raise ApiError(
             403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired"
         ) from None
-    expected = _signature(_require(secret), key, expires, filename, content_type)
+    expected = _signature(_require(secret), key, expires, filename, content_type, holder)
     current = now if now is not None else time.time()
     if expires < current or not hmac.compare_digest(expected, sig):
         raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")

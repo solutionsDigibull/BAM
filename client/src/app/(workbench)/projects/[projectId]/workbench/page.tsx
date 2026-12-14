@@ -8,6 +8,7 @@ import { isAdmin, isFde, isUuid } from "@/lib/roles";
 import { getSession, sessionToken } from "@/lib/session";
 
 import { WorkbenchClient } from "./workbench-client";
+import { loginUrl } from "@/lib/login-routing";
 
 export const metadata = { title: "Workbench" };
 
@@ -20,7 +21,7 @@ export default async function WorkbenchPage({
   const { projectId } = await params;
   if (!isUuid(projectId)) notFound();
   const session = await getSession();
-  if (!session) redirect("/login-fde");
+  if (!session) redirect(loginUrl());
   if (!isFde(session.roles)) {
     return (
       <Forbidden

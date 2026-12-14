@@ -111,8 +111,21 @@ def test_1235_t05_a_save_is_audited_with_before_and_after(h: Harness) -> None:
         [{"id": "has space"}],
         [{"id": "x", "value": "v" * 2001}],
         [{"id": f"r{i}"} for i in range(201)],
+        [{"id": "t", "setting": "Session timeout", "value": "abc"}],
+        [{"id": "t", "setting": "session timeout", "value": ""}],
+        [{"id": "t", "setting": "Session timeout", "value": "0 min"}],
+        [{"id": "t", "setting": "Session timeout", "value": "25 h"}],
     ],
-    ids=["extra-field", "bad-row-id", "value-too-long", "too-many-rows"],
+    ids=[
+        "extra-field",
+        "bad-row-id",
+        "value-too-long",
+        "too-many-rows",
+        "session-timeout-text",
+        "session-timeout-empty",
+        "session-timeout-zero",
+        "session-timeout-over-a-day",
+    ],
 )
 def test_1235_invalid_rows_are_422(h: Harness, bad: list[Any]) -> None:
     problem(h.put(bad), 422, "VALIDATION_ERROR")

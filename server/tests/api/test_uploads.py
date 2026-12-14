@@ -30,6 +30,7 @@ from sbam_api.ingest.models import (
 )
 from sbam_api.ingest.rules import ALLOWED_EXTENSIONS
 from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
+from sbam_api.llm.models import LlmDerivative, LlmDerivativeSource, LlmSourceEpoch
 from sbam_api.schema_sql.models import WorkflowSchema
 from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.temporal.models import TemporalRun
@@ -56,7 +57,16 @@ class Harness(ProjectsHarness):
         state.settings.tusd_hook_secret = SecretStr(SECRET)
         state.temporal = self.temporal
         bind = self.sessions.kw["bind"]
-        for table in (Document, DocumentVersion, UploadReservation, TemporalRun, *LINEAGE):
+        for table in (
+            Document,
+            DocumentVersion,
+            UploadReservation,
+            TemporalRun,
+            *LINEAGE,
+            LlmDerivative,
+            LlmDerivativeSource,
+            LlmSourceEpoch,
+        ):
             table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
         self.project = self.create("Quote Bot")["id"]
         self.members.assigned[FDE_A1] = {uuid.UUID(self.project)}

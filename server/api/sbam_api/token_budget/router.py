@@ -19,7 +19,9 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, admin, fde
 from sbam_api.core.conventions import etag
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.db.session import app_sessions
+from sbam_api.identity.session_policy import SessionRole
 from sbam_api.projects.guard import active_project
 from sbam_api.token_budget import service
 
@@ -36,6 +38,7 @@ def db(request: Request) -> Iterator[Session]:
 
 Db = Annotated[Session, Depends(db)]
 ProjectId = Annotated[uuid.UUID, Depends(active_project)]
+IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 
 def _caps_out(caps: ProjectTokenCaps, response: Response) -> ProjectTokenCaps:
@@ -57,9 +60,19 @@ def put_caps(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> ProjectTokenCaps:
-    return _caps_out(service.put_caps(session, user, project_id, body, if_match), response)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return _caps_out(service.put_caps(session, user, project_id, body, if_match), response)
+    from sbam_api.token_budget import joined  # lazy: import cycle
+
+    return _caps_out(
+        joined.put_caps_via_runtime(runtime, user, project_id, body, if_match, idempotency_key),
+        response,
+    )
 
 
 @router.get("/projects/{project_id}/token-budget")
@@ -68,10 +81,38 @@ def token_meter(project_id: ProjectId, user: Fde, session: Db) -> TokenMeter:
 
 
 @router.post("/projects/{project_id}/token-budget/raise")
-def raise_cap_fde(project_id: ProjectId, body: RaiseCap, user: Fde, session: Db) -> BudgetState:
-    return service.raise_cap(session, user, project_id, body)
+def raise_cap_fde(
+    project_id: ProjectId,
+    body: RaiseCap,
+    user: Fde,
+    session: Db,
+    request: Request,
+    idempotency_key: IdempotencyKey = None,
+) -> BudgetState:
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return service.raise_cap(session, user, project_id, body)
+    from sbam_api.token_budget import joined  # lazy: import cycle
+
+    return joined.raise_cap_via_runtime(
+        runtime, user, project_id, body, idempotency_key, role=SessionRole.FDE
+    )
 
 
 @router.post("/admin/projects/{project_id}/token-budget/raise")
-def raise_cap_admin(project_id: uuid.UUID, body: RaiseCap, user: Admin, session: Db) -> BudgetState:
-    return service.raise_cap(session, user, project_id, body)
+def raise_cap_admin(
+    project_id: uuid.UUID,
+    body: RaiseCap,
+    user: Admin,
+    session: Db,
+    request: Request,
+    idempotency_key: IdempotencyKey = None,
+) -> BudgetState:
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return service.raise_cap(session, user, project_id, body)
+    from sbam_api.token_budget import joined  # lazy: import cycle
+
+    return joined.raise_cap_via_runtime(
+        runtime, user, project_id, body, idempotency_key, role=SessionRole.ADMIN
+    )

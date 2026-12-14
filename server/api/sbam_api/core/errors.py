@@ -12,6 +12,7 @@ from starlette.types import Send
 
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.tenancy.principal_sessions import PrincipalUnavailableError
 
 _HTTP_CODES = {
     401: (ErrorCode.UNAUTHENTICATED, "Sign in required"),
@@ -134,7 +135,23 @@ async def _db_error(_: Request, exc: Exception) -> JSONResponse:
     return problem_response(mapped)
 
 
+_UNAVAILABLE = ApiError(
+    503,
+    ErrorCode.SERVICE_UNAVAILABLE,
+    "Database access unavailable",
+    "The request could not be served safely; nothing was changed. Try again shortly.",
+    headers={"Retry-After": "5"},
+)
+
+
+async def _principal_unavailable(_: Request, exc: Exception) -> JSONResponse:
+    """Fixed-LOGIN routing failed closed (missing/retired binding, budget, credential): 503 with no
+    detail. There is never a fallback to another database identity."""
+    return problem_response(_UNAVAILABLE)
+
+
 def install_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(PrincipalUnavailableError, _principal_unavailable)
     app.add_exception_handler(DBAPIError, _db_error)
     app.add_exception_handler(ApiError, _api_error)
     app.add_exception_handler(RequestValidationError, _validation_error)

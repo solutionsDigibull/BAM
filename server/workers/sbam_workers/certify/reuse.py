@@ -23,6 +23,8 @@ from typing import Any, Final
 
 from sbam_contracts.canonical import sha256_of
 
+from sbam_workers.certify.digests import bare_digest
+
 PARTS: Final = (
     "skill_id",
     "skill_name",
@@ -69,16 +71,12 @@ def parts_of(manifest: Mapping[str, Any], suite_sha256: str) -> ReuseParts:
             "isatvon_definition": sha256_of(manifest["isatvon_definition"]),
             "contracts": sha256_of(manifest["contracts"]),
             "template": sha256_of(
-                {"version": template["version"], "sha256": _digest(template["sha256"])}
+                {"version": template["version"], "sha256": bare_digest(template["sha256"])}
             ),
-            "runtime_image_digest": sha256_of(_digest(build["runtime_image_digest"])),
-            "suite_sha256": sha256_of(_digest(suite_sha256)),
+            "runtime_image_digest": sha256_of(bare_digest(build["runtime_image_digest"])),
+            "suite_sha256": sha256_of(bare_digest(suite_sha256)),
         }
     )
-
-
-def _digest(value: str) -> str:
-    return value.removeprefix("sha256:")
 
 
 def decide(

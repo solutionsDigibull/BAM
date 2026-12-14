@@ -32,6 +32,7 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.core.offload import session_scope
 from sbam_api.db.repository import TenantContext
 from sbam_api.isatvon.models import SubSkill
 from sbam_api.isatvon.repository import MacroSkillRepository, SubSkillRepository
@@ -215,7 +216,7 @@ async def start(
 ) -> Run:
     correlation_id = correlation_id_var.get() or str(uuid7())
     ctx = user.context(project_id)
-    with sessions() as session:
+    async with session_scope(sessions) as session:
         replay = await asyncio.to_thread(_prior, session, ctx, workflow_id, key)
         if replay is not None:
             return replay

@@ -55,6 +55,8 @@ class FakeAdmin:
             self.writes.append("PUT realm")
             self.realm = body
             return None
+        if path == "/events/config":  # a realm that records every event type: nothing to add
+            return {"enabledEventTypes": []}
         if path.startswith("/clients?clientId="):
             cid = path.split("=", 1)[1]
             return [{"id": cid, "clientId": cid}] if cid in PORTALS else []

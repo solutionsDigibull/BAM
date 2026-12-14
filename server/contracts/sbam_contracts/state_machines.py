@@ -189,6 +189,8 @@ PROJECT_PIPELINE: Final = Machine(
         (P.SOW_GENERATING, "sow_generated", P.SOW_REVIEW, S),
         (P.SOW_GENERATING, "sow_generation_failed", P.SOW_GENERATION_FAILED, S),
         (P.SOW_REVIEW, "approve_sow", P.SOW_APPROVED, F),
+        # the way back from a scope change: drop the open draft, keep the approved version
+        (P.SOW_REVIEW, "discard_scope_change", P.WORKFLOW_CREATED, F),
         (P.SOW_APPROVED, "workflow_created", P.WORKFLOW_CREATED, S),
         # scope change: new documents, or a new SOW version from the approved one
         (P.WORKFLOW_CREATED, "start_processing", P.INGESTING, F),
@@ -319,6 +321,8 @@ SOW_VERSION: Final = Machine(
         (V.GENERATED, "approve", V.APPROVED, F),  # E7.1: approved as generated, without edits
         (V.IN_REVIEW, "edit", V.IN_REVIEW, F),
         (V.IN_REVIEW, "approve", V.APPROVED, F),
+        (V.GENERATED, "discard", V.SUPERSEDED, F),  # the FDE reverts to the approved version
+        (V.IN_REVIEW, "discard", V.SUPERSEDED, F),
         (V.APPROVED, "superseded", V.SUPERSEDED, S),  # a newer version was approved
     ),
     terminal=frozenset({V.SUPERSEDED}),

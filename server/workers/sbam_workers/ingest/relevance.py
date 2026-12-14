@@ -39,6 +39,7 @@ import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the 
 from sbam_api.db.repository import TenantContext
 from sbam_api.ingest.models import Document, DocumentVersion
 from sbam_api.ingest.repository import DocumentVersionRepository
+from sbam_api.llm.models import SOURCE_DOCUMENT_VERSION
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.storage.factory import make_backend
@@ -183,6 +184,7 @@ def _scope(inp: StageRef, run: ScoreRun) -> LlmScope:
         temporal_workflow_id=f"{run.workflow_id}:{run.run_id}",
         activity_id=f"{run.activity_id}:relevance-{inp.ref_id}",
         attempt=1,  # the replay-cache key stays the same for every attempt of this run
+        sources=((SOURCE_DOCUMENT_VERSION, str(inp.ref_id)),),  # derived from this version only
     )
 
 

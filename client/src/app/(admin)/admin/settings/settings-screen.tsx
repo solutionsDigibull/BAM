@@ -49,6 +49,7 @@ import {
   emptyText,
   matches,
   newRow,
+  problems,
   type Field,
 } from "./settings-api";
 
@@ -73,6 +74,7 @@ export function SettingsScreen() {
   const [selected, setSelected] = useState<string[]>([]);
   const [preview, setPreview] = useState(false);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
+  const [invalid, setInvalid] = useState<{ row: string; message: string }[]>([]);
   const [toast, setToast] = useState<Toast | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
 
@@ -191,6 +193,15 @@ export function SettingsScreen() {
           />
         )}
         {saveError && saveError.statusCode !== 412 && <ApiErrorState error={saveError} />}
+        {invalid.length > 0 && (
+          <div role="alert" className="field-error">
+            {invalid.map((p) => (
+              <p key={p.row}>
+                {p.row}: {p.message}
+              </p>
+            ))}
+          </div>
+        )}
         <div className="toolbar">
           <SheetSearch
             section={SECTION}
@@ -203,8 +214,15 @@ export function SettingsScreen() {
         <SaveBar
           count={pending.length}
           section={SECTION}
-          onSave={() => setPreview(true)}
-          onDiscard={() => setEdits(null)}
+          onSave={() => {
+            const found = problems(draft);
+            setInvalid(found);
+            if (!found.length) setPreview(true);
+          }}
+          onDiscard={() => {
+            setInvalid([]);
+            setEdits(null);
+          }}
         />
         <div className="tools">
           <span>

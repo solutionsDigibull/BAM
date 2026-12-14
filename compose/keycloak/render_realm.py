@@ -24,7 +24,14 @@ second factor. The committed dev file keeps both off, so the seed users still wo
   roles twice). SBAM keeps only its three portal roles from a token: the marker is invisible to it.
 
     python compose/keycloak/render_realm.py \\
-        --origin https://portal.example.com --out /etc/sbam/realm-bullm.json [--mfa admins|all|off]
+        --origin https://portal.example.com --out /etc/sbam/realm-bullm.json \\
+        [--mfa admins|all|off] [--webauthn-uv]
+
+`--webauthn-uv` (opt-in, off by default) also requires user verification (PIN or biometric) of a
+WebAuthn security key and names the relying party "BuLLM" on the registration prompt, in both the
+realm this renders and (harden_realm.py `--webauthn-uv`) an existing one. It is off by default
+because a key without a PIN or biometric can no longer register or sign in once it is on: see
+docs/runbooks/mfa-and-recovery.md before turning it on.
 """
 
 from __future__ import annotations
@@ -50,6 +57,10 @@ PASSWORD_POLICY = (
 MFA_ROLE = "mfa-required"
 MFA_ROLES = ("sbam-admin", "super-admin")  # the roles that include MFA_ROLE
 MFA_MODES = ("admins", "all", "off")
+# Mandatory by default: every user signs in with a second factor (TOTP or a WebAuthn key; the first
+# sign-in enrols, so nobody is locked out). `admins` and `off` remain explicit, reviewed choices.
+DEFAULT_MFA = "all"
+SUPER_ADMIN_ROLE = "super-admin"  # phishing-resistant: a WebAuthn key only, never TOTP
 FLOW = "browser-mfa"
 # #795 item 7: set explicitly in the realm file, never left to Keycloak's defaults, and enforced on
 # an existing realm by harden_realm.py. The values live in realm-bullm.json (realm_flags).
@@ -60,6 +71,19 @@ REALM_FLAGS = ("verifyEmail", "resetPasswordAllowed")
 # The password's env var name (not a password): harden_realm.py sets it on the live realm only.
 SMTP_PASSWORD_ENV = "SBAM_SMTP_PASSWORD"  # noqa: S105
 NO_SMTP = "SBAM_SMTP_HOST is not set: no mail server, so self-service password reset stays off"
+
+
+# Opt-in (`--webauthn-uv`): realm settings for the WebAuthn security key, which Keycloak otherwise
+# leaves at "not specified" and the RP name "keycloak". The relying-party id is left empty so it
+# follows the deploy hostname. Used by `harden` here and by harden_realm.enforce_webauthn_policy.
+WEBAUTHN_POLICY = {
+    "webAuthnPolicyUserVerificationRequirement": "required",
+    "webAuthnPolicyRpEntityName": "BuLLM",
+}
+
+
+# The BuLLM login theme (compose/keycloak/themes/bullm), selected by every deployed realm (#719).
+LOGIN_THEME = "bullm"
 
 
 def smtp_server(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
@@ -195,19 +219,77 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
             ],
         ),
     ]
+    # The super-admin signs in with a WebAuthn security key ONLY (phishing-resistant: no code to
+    # relay, no TOTP fallback). A super-admin with no key yet registers one at the next sign-in,
+    # straight after the password, so nobody is locked out; losing the key is recovered through a
+    # second super-admin or the break-glass procedure (docs/runbooks/mfa-and-recovery.md).
+    super_flow = f"{FLOW} super-admin key"
+    standard = f"{FLOW} standard factor"
+    is_super = _step(
+        "conditional-user-role", "REQUIRED", 10, authenticatorConfig="super-admin-role"
+    )
+    not_super = _step(
+        "conditional-user-role", "REQUIRED", 10, authenticatorConfig="not-super-admin"
+    )
+    configs.append(
+        {
+            "alias": "super-admin-role",
+            "config": {"condUserRole": SUPER_ADMIN_ROLE, "negate": "false"},
+        }
+    )
+    configs.append(
+        {"alias": "not-super-admin", "config": {"condUserRole": SUPER_ADMIN_ROLE, "negate": "true"}}
+    )
+    factor.append(
+        basic(super_flow, [is_super, _step("webauthn-authenticator", "REQUIRED", 20, setup=True)])
+    )
     if mode == "all":
-        flows.append(basic(forms, [password, _step(second, "REQUIRED", 20, flow=True)]))
+        factor.append(basic(standard, [not_super, _step(second, "REQUIRED", 20, flow=True)]))
+        flows.append(
+            basic(
+                forms,
+                [
+                    password,
+                    _step(super_flow, "CONDITIONAL", 20, flow=True),
+                    _step(standard, "CONDITIONAL", 30, flow=True),
+                ],
+            )
+        )
     else:
         gate = f"{FLOW} admins"
-        flows.append(basic(forms, [password, _step(gate, "CONDITIONAL", 20, flow=True)]))
         role = _step("conditional-user-role", "REQUIRED", 10, authenticatorConfig=MFA_ROLE)
-        flows.append(basic(gate, [role, _step(second, "REQUIRED", 20, flow=True)]))
+        flows.append(
+            basic(
+                forms,
+                [
+                    password,
+                    _step(super_flow, "CONDITIONAL", 20, flow=True),
+                    _step(gate, "CONDITIONAL", 30, flow=True),
+                ],
+            )
+        )
+        factor.append(
+            basic(
+                gate,
+                [
+                    role,
+                    _step(
+                        "conditional-user-role",
+                        "REQUIRED",
+                        15,
+                        authenticatorConfig="not-super-admin",
+                    ),
+                    _step(second, "REQUIRED", 20, flow=True),
+                ],
+            )
+        )
         configs.append({"alias": MFA_ROLE, "config": {"condUserRole": MFA_ROLE, "negate": "false"}})
     return [*flows, *factor], configs
 
 
-def harden(realm: dict, mfa: str = "admins") -> dict:
-    """The deployed sign-in: password policy, and the second factor (see the module docstring)."""
+def harden(realm: dict, mfa: str = DEFAULT_MFA, webauthn_uv: bool = False) -> dict:
+    """The deployed sign-in: password policy, and the second factor (see the module docstring).
+    `webauthn_uv` adds WEBAUTHN_POLICY, only where a second factor is asked at all."""
     if mfa not in MFA_MODES:
         raise ValueError(f"--mfa must be one of {', '.join(MFA_MODES)}, got {mfa!r}")
     realm["passwordPolicy"] = PASSWORD_POLICY
@@ -217,6 +299,8 @@ def harden(realm: dict, mfa: str = "admins") -> dict:
     realm["authenticationFlows"] = flows  # Keycloak adds its own flows around these
     realm["authenticatorConfig"] = configs
     realm["browserFlow"] = FLOW
+    if webauthn_uv:
+        realm.update(WEBAUTHN_POLICY)
     if mfa == "admins":
         roles = realm.setdefault("roles", {}).setdefault("realm", [])
         roles.append(
@@ -279,8 +363,18 @@ def public_origin(origin: str) -> str:
     return f"https://{parts.netloc}"
 
 
+def audit_event_types(realm_text: str | None = None) -> list[str]:
+    """The event types the realm file records for audit (`enabledEventTypes`), in file order."""
+    text = realm_text if realm_text is not None else REALM.read_text(encoding="utf-8")
+    return [str(name) for name in json.loads(text)["enabledEventTypes"]]
+
+
 def render(
-    realm_text: str, origin: str, mfa: str = "admins", smtp: dict[str, str] | None = None
+    realm_text: str,
+    origin: str,
+    mfa: str = DEFAULT_MFA,
+    smtp: dict[str, str] | None = None,
+    webauthn_uv: bool = False,
 ) -> str:
     """Return the realm JSON text with the local origin replaced by `origin`, the sign-in of a
     deployed environment hardened (`harden`), and its mail server (`smtp_server`, #795): with one,
@@ -291,7 +385,8 @@ def render(
         raise ValueError(
             "the realm still references localhost after rendering; update LOCAL_ORIGIN handling"
         )
-    realm = harden(json.loads(rendered), mfa)
+    realm = harden(json.loads(rendered), mfa, webauthn_uv)
+    realm["loginTheme"] = LOGIN_THEME  # compose mounts the theme; the realm must select it (DIG-14)
     realm["resetPasswordAllowed"] = bool(realm.get("resetPasswordAllowed")) and smtp is not None
     if smtp is not None:
         realm["smtpServer"] = dict(smtp)
@@ -314,13 +409,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--mfa",
         choices=MFA_MODES,
-        default="admins",
-        help="who signs in with a second factor: admins (default), all users, or nobody",
+        default=DEFAULT_MFA,
+        help="who signs in with a second factor: all users (default), admins only, or nobody",
+    )
+    parser.add_argument(
+        "--webauthn-uv",
+        action="store_true",
+        help="opt in: require user verification for WebAuthn keys and name the RP 'BuLLM' "
+        "(keys without a PIN or biometric stop working; see the MFA runbook)",
     )
     args = parser.parse_args(argv)
     try:
         smtp = smtp_server()
-        text = render(REALM.read_text(encoding="utf-8"), args.origin, args.mfa, smtp)
+        text = render(
+            REALM.read_text(encoding="utf-8"), args.origin, args.mfa, smtp, args.webauthn_uv
+        )
     except ValueError as exc:
         print(f"render_realm: {exc}", file=sys.stderr)
         return 2

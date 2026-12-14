@@ -1,6 +1,14 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Auth.js is wrapped around the handler; the session it resolves is controlled per test (A-04).
+const session = vi.hoisted(() => ({ value: { accessToken: "session-token" } as unknown }));
+vi.mock("@/auth", () => ({
+  auth:
+    (handler: (req: unknown, ctx: unknown) => Promise<Response>) => (req: object, ctx: unknown) =>
+      handler(Object.assign(req, { auth: session.value }), ctx),
+}));
+
 import { signedFileUpstream } from "@/lib/proxy-path";
 
 import { GET } from "./route";
@@ -21,6 +29,9 @@ function call(path: string, headers: Record<string, string> = {}) {
 describe("signed downloads (#398)", () => {
   beforeEach(() => {
     vi.stubEnv("SBAM_API_URL", "http://sbam-api:8000");
+    vi.stubEnv("AUTH_SECRET", "x".repeat(32));
+    vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/sbam");
+    session.value = { accessToken: "session-token" };
     vi.stubGlobal("fetch", upstream);
     upstream.mockReset();
     upstream.mockResolvedValue(
@@ -47,12 +58,12 @@ describe("signed downloads (#398)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/zip");
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="okf.zip"');
-    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("cache-control")).toMatch(/no-store/);
     expect(await res.text()).toBe("zip-bytes");
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 
-  it("e5_398_t02 never sends the browser's cookie or token to the API", async () => {
+  it("a04_t01 attaches the session's access token, never the browser's own cookie or token", async () => {
     await call(`${KEY}?exp=1893456000&sig=${SIG}`, {
       cookie: "authjs.session-token=secret",
       authorization: "Bearer browser-token",
@@ -60,8 +71,17 @@ describe("signed downloads (#398)", () => {
     const init = upstream.mock.calls[0]![1];
     const sent = [...new Headers(init?.headers).keys()];
     expect(sent).not.toContain("cookie");
-    expect(sent).not.toContain("authorization");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer session-token");
+    expect(JSON.stringify(init)).not.toMatch(/browser-token|authjs\.session-token/);
     expect(init?.redirect).toBe("manual");
+  });
+
+  it("a04_t02 without a session answers 401 and never contacts the API", async () => {
+    session.value = null;
+    const res = await call(`${KEY}?exp=1893456000&sig=${SIG}`);
+    expect(res.status).toBe(401);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(res.headers.get("cache-control")).toMatch(/no-store/);
   });
 
   it("e5_398_t03 answers what the API answers for an invalid or expired signature", async () => {

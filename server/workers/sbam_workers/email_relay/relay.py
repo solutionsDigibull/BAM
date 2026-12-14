@@ -22,18 +22,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from temporalio import activity, workflow
-from temporalio.client import (
-    Client,
-    Schedule,
-    ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
-    ScheduleIntervalSpec,
-    ScheduleOverlapPolicy,
-    SchedulePolicy,
-    ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
-)
+from temporalio.client import Client, Schedule
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
@@ -56,6 +45,7 @@ with workflow.unsafe.imports_passed_through():
         TransientSmtpError,
     )
     from sbam_workers.registry import activity_for, startup_for, workflow_for
+    from sbam_workers.schedules import ensure_schedule, interval_schedule
     from sbam_workers.settings import WorkerSettings
 
 RELAY_WORKFLOW = "RelayEmailOutbox"
@@ -139,32 +129,12 @@ class RelayEmailOutbox:
 
 
 def relay_schedule() -> Schedule:
-    return Schedule(
-        action=ScheduleActionStartWorkflow(
-            RELAY_WORKFLOW, id=RELAY_SCHEDULE_ID, task_queue=TaskQueue.INGEST.value
-        ),
-        spec=ScheduleSpec(intervals=[ScheduleIntervalSpec(every=RELAY_EVERY)]),
-        policy=SchedulePolicy(
-            overlap=ScheduleOverlapPolicy.SKIP,  # a slow run is never doubled
-            catchup_window=timedelta(minutes=5),  # after an outage, one run, not a backlog
-        ),
-    )
+    return interval_schedule(RELAY_WORKFLOW, RELAY_SCHEDULE_ID, TaskQueue.INGEST.value, RELAY_EVERY)
 
 
 @startup_for(TaskQueue.INGEST)
 async def ensure_relay_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition (idempotent)."""
     wanted = relay_schedule()
-    try:
-        await client.create_schedule(RELAY_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, RELAY_SCHEDULE_ID, wanted):
         log.info("created schedule %s (every %s)", RELAY_SCHEDULE_ID, RELAY_EVERY)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(RELAY_SCHEDULE_ID).update(converge)

@@ -125,7 +125,7 @@ def test_assur_t03_new_token_issuance_does_not_refresh_active_authentication(rea
         require_assurance(user, minimum=2, max_age=300, now=NOW)
     assert error.value.headers == {
         "WWW-Authenticate": (
-            'Bearer error="insufficient_user_authentication", ' 'acr_values="2", max_age="300"'
+            'Bearer error="insufficient_user_authentication", acr_values="2", max_age="300"'
         )
     }
 

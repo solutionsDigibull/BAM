@@ -274,6 +274,9 @@ export function UsersScreen() {
           <span>
             {filtered.length} of {rows.length} {NOUN}
           </span>
+          <button type="button" className="adm-btn primary" onClick={() => setInviting(true)}>
+            Invite user
+          </button>
           {(cursors.length > 0 || nextCursor) && (
             <>
               <button
@@ -297,7 +300,8 @@ export function UsersScreen() {
         </div>
         <div className="table-note">
           <span>
-            ✎ Double-click Role or Status to edit · Click ▸ by a User ID for the detail panel
+            ✎ Double-click Role or Status to edit · Click ▸ by a User ID for the detail panel ·
+            Invite user adds an FDE or an Admin
           </span>
           <span>{COLUMNS.length} fixed columns</span>
         </div>
@@ -318,7 +322,7 @@ export function UsersScreen() {
             overlayNoRowsTemplate={
               words.length
                 ? `No matching ${NOUN} - try different words, or clear the search to see everything.`
-                : `No ${NOUN} yet. ${SUMMARY} Right-click the table and choose "Add row" to invite the first one.`
+                : `No ${NOUN} yet. ${SUMMARY} Use "Invite user" above to invite the first one.`
             }
           />
         </div>

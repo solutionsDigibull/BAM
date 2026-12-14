@@ -5,7 +5,7 @@ import { projectIdOfPath } from '../lib/evidence'
 import { knowledgeFailure } from './stop-cause'
 import { Banner, Copy, Empty, ErrorState, Icon, Kpis, Pane, Section, Skeleton, StatusPill, Time, shortHash } from '../components/ui'
 
-// Context readiness (2.4, Part of #825): is the newest knowledge version ready to write a SOW from. Everything comes from
+// Readiness (2.4, Part of #825; was "Context readiness"): is the newest knowledge version ready to write a SOW from. Everything comes from
 // `GET /projects/{p}/knowledge` (E5.6): the graph (entities, relations, the models that built it), retrieval (chunks
 // and the anchor check: how many identifiers written in the documents became entities), each document's coverage and
 // the OKF bundle. Schema readiness and the Verify questions (2.3) have no backend yet (#825); they are not shown.
@@ -86,7 +86,7 @@ export function ContextReadiness() {
   else if (v.status !== 'READY') body = <Banner tone="info" icon="refresh"><strong>Version {v.version} is building.</strong> Readiness shows once it is ready.</Banner>
   else body = <Ready v={v} projectId={projectId} />
   return (
-    <Pane id="center-title" kicker="Context" title="Context readiness" className="center"
+    <Pane id="center-title" kicker="Context" title="Readiness" className="center"
       actions={v ? <span className="mono xs muted">version {v.version}{v.finished_at && <> · <Time iso={v.finished_at} /></>}</span> : undefined}>
       {body}
     </Pane>

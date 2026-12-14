@@ -21,7 +21,7 @@ from sbam_api.core.settings import Settings
 from sbam_api.db.session import app_sessions
 from sbam_api.projects.guard import active_project
 from sbam_api.sandbox import service
-from sbam_api.storage.signing import signed_url
+from sbam_api.storage.signing import link_holder, signed_url
 
 router = APIRouter(tags=["sandbox"])
 
@@ -60,5 +60,11 @@ def run_logs(
         raise
     settings: Settings = request.app.state.settings
     secret = settings.storage_signing_key
-    url = signed_url(secret.get_secret_value() if secret else None, key, ctx, LOGS_URL_TTL)
+    url = signed_url(
+        secret.get_secret_value() if secret else None,
+        key,
+        ctx,
+        LOGS_URL_TTL,
+        holder=link_holder(user.user_id, user.session_id),
+    )
     return RedirectResponse(url, status_code=302)

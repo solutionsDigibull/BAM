@@ -9,15 +9,13 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
 )
 
 from sbam_workers.registry import startup_for
+from sbam_workers.schedules import ensure_schedule
 
 log = logging.getLogger("sbam_workers.purge")
 
@@ -42,16 +40,5 @@ async def ensure_purge_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition. Idempotent: every
     ingest worker calls it on start. An operator's pause is kept."""
     wanted = purge_schedule()
-    try:
-        await client.create_schedule(PURGE_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, PURGE_SCHEDULE_ID, wanted):
         log.info("created schedule %s (%s UTC)", PURGE_SCHEDULE_ID, PURGE_CRON)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(PURGE_SCHEDULE_ID).update(converge)

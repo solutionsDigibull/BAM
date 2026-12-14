@@ -24,6 +24,7 @@
 
 data/
 storage/
+.workspace/
 spikes/
 docs/
 .claude/

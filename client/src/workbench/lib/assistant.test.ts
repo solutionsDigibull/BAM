@@ -35,9 +35,9 @@ describe("the Enterprise Assistant answers from the project state only (#711)", 
     const ready = upload({});
     const std = { id: "1.8", label: "Standardize", stage: "Ingestion" };
     const rev = { id: "1.4", label: "Review", stage: "Ingestion" };
-    expect(screenNote(facts(snapOf([ready]), { screen: std }))).toContain("Start ingestion when you are ready");
+    expect(screenNote(facts(snapOf([ready]), { screen: std }))).toContain("Approve when you are ready");
     expect(screenNote(facts(snapOf([]), { screen: std }))).toContain("Nothing to standardize yet");
-    expect(screenNote(facts(snapOf([ready]), { screen: rev }))).toContain("Start ingestion in Standardize");
+    expect(screenNote(facts(snapOf([ready]), { screen: rev }))).toContain("Approve the files in Standardize");
     expect(screenNote(facts(snapOf([ready], { ingestion: { runId: "r", fileIds: ["u"] } as Snapshot["ingestion"] }), { screen: rev }))).toContain("not SOW approval");
   });
 

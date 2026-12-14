@@ -18,7 +18,6 @@ from sqlalchemy.orm.exc import StaleDataError
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.db.base import ProjectOwned, TenantOwned, utcnow
 from sbam_api.db.frozen import FROZEN_SQLSTATE
-from sbam_api.db.tenant_guc import bind_tenant
 
 
 @dataclass(frozen=True)
@@ -62,7 +61,7 @@ class TenantScopedRepository[M: TenantOwned]:
     def __init__(self, session: Session, ctx: TenantContext | None) -> None:
         if ctx is None or not ctx.tenant_id:
             raise TenantContextMissing(f"{type(self).__name__} needs a TenantContext")
-        bind_tenant(session, ctx.tenant_id)  # #440: RLS reads it; a second tenant here is a bug
+        session.info.setdefault("tenant_id", ctx.tenant_id)  # bookkeeping only; the DB decides
         self.session = session
         self.ctx = ctx
 

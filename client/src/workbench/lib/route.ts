@@ -44,7 +44,7 @@ export function activeScreen(snap: Snapshot): string {
 // ---- follow the work (#1461) ---------------------------------------------------------------------------------------
 /** The order the backend's work moves through its screens (Snapshot.work). */
 const WORK_ORDER = ['2.1', STEP_SCREEN[1], STEP_SCREEN[2], STEP_SCREEN[3], STEP_SCREEN[4]]
-/** The screens where a person is watching each piece of work: Index and Context readiness both show the knowledge
+/** The screens where a person is watching each piece of work: Index and Readiness both show the knowledge
  *  build, and Template and Translate both show the build. */
 const WATCHING: Readonly<Record<string, readonly string[]>> = { '2.1': ['2.1', '2.4'], [STEP_SCREEN[3]]: [STEP_SCREEN[3], '4.3'] }
 

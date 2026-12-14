@@ -23,6 +23,12 @@ class ProjectRepository(StatefulRepository):
             query = query.where(Project.id != exclude)
         return self.session.scalars(query.limit(1)).first() is not None
 
+    def get_shared(self, project_id: uuid.UUID) -> Project | None:
+        """The project, row locked FOR SHARE to the end of the transaction: an archive (which takes
+        the row FOR UPDATE) waits for in-flight writers, and a later writer sees ARCHIVED."""
+        query = self._scoped().where(Project.id == project_id).with_for_update(read=True)
+        return self.session.scalars(query).one_or_none()
+
     def page(self, after: uuid.UUID | None, limit: int) -> list[Project]:
         """The tenant's projects, oldest first, after the previous page's last id; `limit + 1`
         rows say another page exists."""
@@ -51,6 +57,15 @@ class MemberRepository(TenantScopedRepository[ProjectMember]):
     def user_ids(self, project_id: uuid.UUID) -> set[uuid.UUID]:
         query = self._scoped().where(ProjectMember.project_id == project_id)
         return {m.user_id for m in self.session.scalars(query)}
+
+    def assigned_locked(self, project_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        """Is this user a member right now? Row locked FOR SHARE to the end of the transaction."""
+        query = (
+            self._scoped()
+            .where(ProjectMember.project_id == project_id, ProjectMember.user_id == user_id)
+            .with_for_update(read=True)
+        )
+        return self.session.scalars(query).first() is not None
 
     def projects_of(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]:
         query = select(ProjectMember.project_id).where(

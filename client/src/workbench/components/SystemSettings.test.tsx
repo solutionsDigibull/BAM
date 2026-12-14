@@ -61,6 +61,7 @@ describe("System settings (#826): engines and model usage, read only", () => {
     install({ getPreflight: async () => preflight([]), getLlmUsage: async () => usage() });
     wrap();
     const table = await screen.findByRole("table", { name: "Model usage by engine" });
+    expect(within(table).getByRole("columnheader", { name: "Recorded cost (USD)" })).toBeTruthy();
     expect(table.textContent).toContain("SOW");
     expect(table.textContent).toContain("0.1300");
     expect(screen.getByText(/No checks reported/)).toBeTruthy();

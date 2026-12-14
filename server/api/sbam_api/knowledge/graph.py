@@ -46,6 +46,7 @@ from sbam_contracts.state_machines import KnowledgeVersionState
 from sqlalchemy.orm import Session
 
 from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.core.ratelimit import MAX_KEYS
 from sbam_api.db.repository import TenantContext
 from sbam_api.ingest.models import Document
 from sbam_api.ingest.repository import DocumentRepository, DocumentVersionRepository
@@ -490,20 +491,33 @@ def store_zip(storage: StorageBackend, ctx: TenantContext, data: bytes) -> str:
 class RateLimiter:
     """At most `rate` requests per second per user, in this process (E5.4: 20/s -> 429)."""
 
-    def __init__(self, rate: int = RATE_PER_SECOND) -> None:
+    def __init__(self, rate: int = RATE_PER_SECOND, max_keys: int = MAX_KEYS) -> None:
         self.rate = rate
+        self.max_keys = max_keys
         self._hits: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
 
     def check(self, user_id: str, now: float | None = None) -> None:
         current = time.monotonic() if now is None else now
         with self._lock:
-            hits = self._hits.setdefault(user_id, deque())
+            hits = self._hits.get(user_id)
+            if hits is None:
+                if len(self._hits) >= self.max_keys:
+                    self._evict(current)
+                hits = self._hits[user_id] = deque()
             while hits and hits[0] <= current - 1.0:
                 hits.popleft()
             if len(hits) >= self.rate:
                 raise ApiError(429, ErrorCode.RATE_LIMITED, "Too many requests")
             hits.append(current)
+
+    def _evict(self, current: float) -> None:
+        """Table full: drop users idle for a second (they have no hits to count), then, if it is
+        still full of live callers, the oldest-inserted (as `core.ratelimit.SlidingWindow`)."""
+        for user in [u for u, h in self._hits.items() if not h or h[-1] <= current - 1.0]:
+            del self._hits[user]
+        while len(self._hits) >= self.max_keys:
+            del self._hits[next(iter(self._hits))]
 
 
 limiter = RateLimiter()  # the knowledge read routes' (sbam_api.knowledge.router.limited)

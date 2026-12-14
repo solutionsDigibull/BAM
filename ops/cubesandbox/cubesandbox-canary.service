@@ -1,0 +1,10 @@
+[Unit]
+Description=CubeSandbox end-to-end canary (probing sandbox + egress evidence)
+After=cubesandbox-gateway.service cubesandbox-egress.service
+
+[Service]
+Type=oneshot
+User=@SERVICE_USER@
+EnvironmentFile=/etc/digibull/cubesandbox.env
+ExecStart=/bin/sh -c 'CUBE_TEMPLATE_ALIAS=$(sed -n "s/^ALIAS=//p" "$CUBE_HOST_ROOT/state/template.env") exec @INSTALL_ROOT@/venv/bin/python -W ignore @INSTALL_ROOT@/current/compose/sandbox-host/canary.py'
+NoNewPrivileges=true

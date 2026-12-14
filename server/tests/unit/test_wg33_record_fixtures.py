@@ -1,7 +1,7 @@
 # ruff: noqa: E501
 """WG-33 (#914): recording tooling for the mock fixtures, and the fixtures themselves.
 
-The recording proxy (`scripts/llm_record_proxy.py`) writes what the workers and Bifrost exchanged as mock fixtures.
+The recording proxy (`scripts/dev/llm_record_proxy.py`) writes what the workers and Bifrost exchanged as mock fixtures.
 These tests need no network and no model: they feed the proxy's recorder a made-up exchange for every stage of the
 build chain and check the mock then answers it, and they check the committed fixtures as a whole.
 """
@@ -41,7 +41,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 
 srv = load("llm_mock_server_wg33", REPO / "compose/docker/llm-mock/server.py")
-rec = load("llm_record_proxy_wg33", REPO / "scripts/llm_record_proxy.py")
+rec = load("llm_record_proxy_wg33", REPO / "scripts/dev/llm_record_proxy.py")
 
 
 def exchange(alias: str, prompt_id: str, turns: int = 0) -> tuple[dict[str, Any], dict[str, Any]]:

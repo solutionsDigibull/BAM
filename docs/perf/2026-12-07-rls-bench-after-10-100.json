@@ -1,0 +1,106 @@
+{
+ "loadavg": [
+  0.80029296875,
+  0.90673828125,
+  0.6591796875
+ ],
+ "cpus": 16,
+ "runs": [
+  {
+   "represented": 10,
+   "active": 4,
+   "rows_per_active": 2000,
+   "A": {
+    "p50_ms": 1.493,
+    "p95_ms_per_repeat": [
+     1.878,
+     1.656,
+     1.605,
+     1.729,
+     1.611
+    ],
+    "p95_ms_median": 1.656,
+    "p95_spread_ms": 0.273,
+    "p99_ms_median": 2.254,
+    "samples_per_repeat": 1200
+   },
+   "B": {
+    "p50_ms": 1.503,
+    "p95_ms_per_repeat": [
+     1.724,
+     1.662,
+     1.665,
+     1.662,
+     1.654
+    ],
+    "p95_ms_median": 1.662,
+    "p95_spread_ms": 0.07,
+    "p99_ms_median": 2.375,
+    "samples_per_repeat": 1200
+   },
+   "C": {
+    "p50_ms": 0.396,
+    "p95_ms_per_repeat": [
+     0.427,
+     0.445,
+     0.509,
+     0.501,
+     0.464
+    ],
+    "p95_ms_median": 0.464,
+    "p95_spread_ms": 0.083,
+    "p99_ms_median": 0.816,
+    "samples_per_repeat": 1200
+   },
+   "plan_A": "Limit (actual time=2.014..2.019 rows=50 loops=1)\n  Buffers: shared hit=98\n  InitPlan 1 (returns $0)\n    ->  Function Scan on tenant_binding b (actual time=1.082..1.082 rows=1 loops=1)\n          Buffers: shared hit=33\n  InitPlan 2 (returns $1)\n    ->  Function Scan on tenant_binding (actual time=0.508..0.508 rows=1 loops=1)\n          Buffers: shared hit=33\n  ->  Sort (actual time=2.014..2.015 rows=50 loops=1)\n        Sort Key: projects.name\n        Sort Method: top-N heapsort  Memory: 28kB\n        Buffers: shared hit=98\n        ->  Bitmap Heap Scan on projects (actual time=1.628..1.799 rows=2000 loops=1)\n              Recheck Cond: ((tenant_id IS NOT NULL) AND (tenant_id = $0))\n              Filter: $1\n              Heap Blocks: exact=29\n              Buffers: shared hit=98\n              ->  Bitmap Index Scan on ix_projects_tenant_id (actual time=1.114..1.115 rows=2000 loops=1)\n                    Index Cond: ((tenant_id IS NOT NULL) AND (tenant_id = $0))\n                    Buffers: shared hit=36\nPlanning Time: 0.123 ms\nExecution Time: 2.091 ms"
+  },
+  {
+   "represented": 100,
+   "active": 4,
+   "rows_per_active": 2000,
+   "A": {
+    "p50_ms": 1.522,
+    "p95_ms_per_repeat": [
+     1.614,
+     1.631,
+     1.77,
+     1.648,
+     1.648
+    ],
+    "p95_ms_median": 1.648,
+    "p95_spread_ms": 0.157,
+    "p99_ms_median": 2.239,
+    "samples_per_repeat": 1200
+   },
+   "B": {
+    "p50_ms": 1.546,
+    "p95_ms_per_repeat": [
+     1.63,
+     1.673,
+     1.779,
+     1.942,
+     1.696
+    ],
+    "p95_ms_median": 1.696,
+    "p95_spread_ms": 0.312,
+    "p99_ms_median": 2.314,
+    "samples_per_repeat": 1200
+   },
+   "C": {
+    "p50_ms": 0.399,
+    "p95_ms_per_repeat": [
+     0.423,
+     0.452,
+     0.462,
+     0.465,
+     0.428
+    ],
+    "p95_ms_median": 0.452,
+    "p95_spread_ms": 0.043,
+    "p99_ms_median": 0.649,
+    "samples_per_repeat": 1200
+   },
+   "plan_A": "Limit (actual time=2.087..2.091 rows=50 loops=1)\n  Buffers: shared hit=84\n  InitPlan 1 (returns $0)\n    ->  Function Scan on tenant_binding b (actual time=1.146..1.146 rows=1 loops=1)\n          Buffers: shared hit=26\n  InitPlan 2 (returns $1)\n    ->  Function Scan on tenant_binding (actual time=0.516..0.516 rows=1 loops=1)\n          Buffers: shared hit=26\n  ->  Sort (actual time=2.086..2.088 rows=50 loops=1)\n        Sort Key: projects.name\n        Sort Method: top-N heapsort  Memory: 28kB\n        Buffers: shared hit=84\n        ->  Bitmap Heap Scan on projects (actual time=1.701..1.872 rows=2000 loops=1)\n              Recheck Cond: ((tenant_id IS NOT NULL) AND (tenant_id = $0))\n              Filter: $1\n              Heap Blocks: exact=29\n              Buffers: shared hit=84\n              ->  Bitmap Index Scan on ix_projects_tenant_id (actual time=1.179..1.179 rows=2000 loops=1)\n                    Index Cond: ((tenant_id IS NOT NULL) AND (tenant_id = $0))\n                    Buffers: shared hit=29\nPlanning Time: 0.126 ms\nExecution Time: 2.171 ms"
+  }
+ ]
+}

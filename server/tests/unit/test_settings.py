@@ -8,7 +8,8 @@ import pytest
 from sbam_api.core.settings import SettingsError, load_settings
 
 VALID = {
-    "DATABASE_URL": "postgresql://sbam:s3cret@db:5432/sbam",
+    "DATABASE_URL": "postgresql://sbam:s3cret@db:5432/sbam"
+    "?sslmode=verify-full&sslrootcert=/etc/sbam/postgres-ca.pem",
     "STORAGE_ROOT": "/data/storage",
     "TEMPORAL_HOST": "temporal:7233",
     "KEYCLOAK_ISSUER": "http://keycloak:8080/realms/sbam",

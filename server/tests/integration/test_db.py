@@ -36,8 +36,15 @@ SCRATCH = f"t_e15_{uuid.uuid4().hex[:10]}"
 TENANT_A, TENANT_B, PROJECT = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 
 
+PASSWORD_VARS = {
+    "postgres": "POSTGRES_PASSWORD",
+    "sbam": "SBAM_DB_PASSWORD",
+    "sbam_app": "SBAM_APP_DB_PASSWORD",  # the DML-only runtime role of the API and workers (#433)
+}
+
+
 def url(user: str = "sbam", database: str = "sbam") -> str:
-    password = env_value("POSTGRES_PASSWORD" if user == "postgres" else "SBAM_DB_PASSWORD")
+    password = env_value(PASSWORD_VARS[user])
     return f"postgresql://{user}:{password}@127.0.0.1:{port('POSTGRES_PORT', 5432)}/{database}"
 
 

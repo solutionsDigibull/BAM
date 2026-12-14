@@ -4,10 +4,17 @@ version = "0.1.0"
 description = "SBAM server workspace: api, workers, contracts"
 requires-python = "==3.12.*"
 # The dev/CI environment carries the knowledge extra (Cognee) so every test runs; images pick their own extras.
-dependencies = ["sbam-api", "sbam-workers[knowledge]", "sbam-contracts"]
+dependencies = [
+    "sbam-api",
+    "sbam-workers[knowledge]",
+    "sbam-contracts",
+]
 
 [tool.uv]
 package = false
+# Transitive orjson requirements are redirected by meteorjson's compatibility extra below.
+# Remove this exclusion with that bridge after dependents migrate; maintenance ends 2027-05-31.
+exclude-dependencies = ["orjson"]
 # ponytail: pillow 12.x has CRITICAL CVE-2026-112393/112403/112900 (fixed in 13.0.0), but
 # cognee -> fastembed caps it below 13. Nothing of ours uses fastembed's image paths (embeddings go
 # through Bifrost). Drop this once a fastembed that cognee accepts allows pillow 13 (#273).
@@ -54,6 +61,10 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "N", "RUF", "TID"]
 "tests/**" = ["S101", "TID251"]
 # Queries live only in the db layer, migrations and repositories (TD §7.1, E1.5).
 "api/sbam_api/db/**" = ["TID251"]
+# The lock-mode fragment is one of two constants (FOR SHARE / FOR NO KEY UPDATE), never input.
+"api/sbam_api/db/write_guard.py" = ["TID251", "S608"]
+# The only SQL is one fixed catalog read and the reviewed C0 function call (constants, no input).
+"api/sbam_api/tenancy/credential_receipt.py" = ["TID251"]
 "api/sbam_api/migrations/**" = ["TID251"]
 "**/repository.py" = ["TID251"]
 "**/repositories/**" = ["TID251"]

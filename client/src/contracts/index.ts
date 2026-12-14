@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:96cbeac57d7b68e3583e6c121ef0ed08414f6cd3477ccbbc34a62d03bc2b9b3c
+// source-sha256:45cd7ed8ecbf8ccb2347bcfcb9b7a0f4a94442643ae3cc319927e08f14a38697
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -945,6 +945,7 @@ export interface SbamContracts {
   WorkflowCodeTree?: WorkflowCodeTree;
   WorkflowFileView?: WorkflowFileView;
   SowNewVersionRequest?: SowNewVersionRequest;
+  SowRevertRequest?: SowRevertRequest;
   SowImpact?: SowImpact;
   Run?: Run;
   RunAccepted?: RunAccepted;
@@ -5153,6 +5154,17 @@ export interface WorkflowFileView {
  */
 export interface SowNewVersionRequest {
   reason: string;
+}
+/**
+ * `POST P/sow/revert`: drop the open draft and go back to the approved version. The draft
+ * becomes SUPERSEDED (it stays in the history), the project returns to WORKFLOW_CREATED and the
+ * current version is the approved one again. The answer is the approved `SowVersionSummary`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "SowRevertRequest".
+ */
+export interface SowRevertRequest {
+  reason?: string | null;
 }
 /**
  * `GET P/sow/versions/{v}/impact` (E7.2): what approving draft `version` would invalidate in

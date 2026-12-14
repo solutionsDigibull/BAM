@@ -22,9 +22,24 @@ from sbam_api.storage.base import (
 
 
 class S3Backend:
-    def __init__(self, bucket: str, client: Any) -> None:
+    """`sse` is the server-side encryption every write asks for (audit R4): "AES256" (S3-managed
+    keys) or "aws:kms" (with `kms_key_id`, else the bucket's default KMS key); None = the bucket's
+    own default. A deployed environment never runs with None (see Settings)."""
+
+    def __init__(
+        self,
+        bucket: str,
+        client: Any,
+        sse: str | None = "AES256",
+        kms_key_id: str | None = None,
+    ) -> None:
         self.bucket = bucket
         self.s3 = client
+        self._write_args: dict[str, str] = {}
+        if sse:
+            self._write_args["ServerSideEncryption"] = sse
+            if sse == "aws:kms" and kms_key_id:
+                self._write_args["SSEKMSKeyId"] = kms_key_id
 
     def put(
         self,
@@ -41,13 +56,16 @@ class S3Backend:
             try:
                 if not self.exists(key):
                     spool.seek(0)
-                    self.s3.upload_fileobj(spool, self.bucket, key)
+                    self.s3.upload_fileobj(
+                        spool, self.bucket, key, ExtraArgs=dict(self._write_args) or None
+                    )
                 else:  # in use again: refresh LastModified so the unreferenced-file sweep skips it
                     self.s3.copy_object(
                         Bucket=self.bucket,
                         Key=key,
                         CopySource={"Bucket": self.bucket, "Key": key},
                         MetadataDirective="REPLACE",
+                        **self._write_args,
                     )
             except (BotoCoreError, ClientError):
                 raise StorageUnavailable() from None

@@ -8,7 +8,7 @@ a model output or a document content, only names, codes, counts, tokens and mone
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from sbam_api.audit.repository import entity_history
 from sbam_api.builds.models import CodeAttempt, CodeAttemptStatus
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.clock import aware
 from sbam_api.core.conventions import not_found
 from sbam_api.db.repository import TenantContext, TenantScopedRepository
 from sbam_api.isatvon.models import SubSkill
@@ -119,7 +120,7 @@ def _stage_timings(
     out: list[StageTiming] = []
     built: dict[tuple[int, int], datetime] = {}
     for att in attempts:  # the newest attempt of a (cycle, attempt) wins
-        built[(att.cycle, att.attempt)] = _aware(att.created_at)
+        built[(att.cycle, att.attempt)] = aware(att.created_at)
     keys = sorted({(g.cycle or 0, g.attempt or 0) for g in gates})
     last_end: dict[tuple[int, int], datetime] = {}
     for key in keys:
@@ -128,8 +129,8 @@ def _stage_timings(
             rows = [g for g in gates if (g.cycle or 0, g.attempt or 0) == key and g.gate in names]
             if not rows:
                 continue
-            ended = max(_aware(g.created_at) for g in rows)
-            began = begun if begun is not None else min(_aware(g.created_at) for g in rows)
+            ended = max(aware(g.created_at) for g in rows)
+            began = begun if begun is not None else min(aware(g.created_at) for g in rows)
             out.append(
                 StageTiming(
                     stage=stage,
@@ -150,7 +151,7 @@ def _stage_timings(
     starts = sorted(tests_started)
     for run in tests:
         found = by_id.get(run.code_attempt_id)
-        done = _aware(run.created_at)
+        done = aware(run.created_at)
         before = [t for t in starts if t <= done]
         key = (found.cycle, found.attempt) if found is not None else (0, 0)
         began = before[-1] if before else last_end.get(key, done)
@@ -182,10 +183,6 @@ def _stage_timings(
 
 def money(value: Decimal | int) -> str:
     return f"{Decimal(value):.4f}"
-
-
-def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _findings(gate: GateName, raw: list[dict[str, Any]] | None) -> list[TimelineFinding]:
@@ -255,7 +252,7 @@ def _sub_timeline(
     attempts = [a for a in all_attempts if a.build_no == build_no]
     gates = _Gates(session, ctx).of_build(sub.id, build_no) if build_no else []
     calls = LlmCallRepository(session, ctx).of_build(build_id) if build_id else []
-    began = _aware(run.created_at) if run is not None else None
+    began = aware(run.created_at) if run is not None else None
 
     raw: list[dict[str, Any]] = []
     by_activity: dict[str, list[Any]] = {}
@@ -264,7 +261,7 @@ def _sub_timeline(
     for activity, group in by_activity.items():
         raw.append(
             _step(
-                _aware(group[0].created_at),
+                aware(group[0].created_at),
                 StepKind.MODEL,
                 activity,
                 StepStatus.FAILED if group[-1].status != "SUCCEEDED" else StepStatus.OK,
@@ -279,7 +276,7 @@ def _sub_timeline(
         failed = att.status in _FAILED_ATTEMPT
         raw.append(
             _step(
-                _aware(att.created_at),
+                aware(att.created_at),
                 StepKind.CODE_ATTEMPT,
                 att.status,
                 StepStatus.FAILED if failed else StepStatus.OK,
@@ -292,7 +289,7 @@ def _sub_timeline(
         if gate.status == "FAILED":  # a passed gate is the absence of a failure (the grid shows it)
             raw.append(
                 _step(
-                    _aware(gate.created_at),
+                    aware(gate.created_at),
                     StepKind.GATE,
                     gate.gate,
                     StepStatus.FAILED,
@@ -303,7 +300,7 @@ def _sub_timeline(
             )
     transitions = []
     for row in entity_history(session, ctx.tenant_id, MachineName.SUB_SKILL.value, str(sub.id)):
-        at = _aware(row.at)
+        at = aware(row.at)
         if began is not None and at < began:
             continue
         to_state = _state((row.after or {}).get("state"))

@@ -32,6 +32,7 @@ def _settings() -> WorkerSettings:
     return WorkerSettings()  # type: ignore[call-arg]  # values come from the environment
 
 
+@lru_cache(maxsize=1)
 def _storage() -> StorageBackend:
     return make_backend(_settings())
 

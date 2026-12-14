@@ -139,7 +139,7 @@ def test_exec_t03_parent_exit_first_pipes_held(tmp_path: Path) -> None:
 def test_exec_t02_dual_stream_flood() -> None:
     with pytest.raises(command.CommandError, match=r"^command_output_limit$") as error:
         run(
-            "import os; " "[(os.write(1,b'x'*4096),os.write(2,b'y'*4096)) for _ in range(10000)]",
+            "import os; [(os.write(1,b'x'*4096),os.write(2,b'y'*4096)) for _ in range(10000)]",
             output_limit=8192,
         )
     assert error.value.cleanup_complete

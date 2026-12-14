@@ -313,7 +313,9 @@ def test_e5_4_okf_download_is_a_signed_zip_of_the_six_parts(h: Harness) -> None:
     url = urlsplit(res.headers["location"])
     params = parse_qs(url.query)
     assert int(params["exp"][0]) - time.time() <= 300
-    download = h.client.get(f"{url.path}?{url.query}")
+    download = h.client.get(
+        f"{url.path}?{url.query}", headers={"authorization": f"Bearer {h.fde()}"}
+    )
     assert download.status_code == 200
     archive = zipfile.ZipFile(io.BytesIO(download.content))
     names = sorted(archive.namelist())
@@ -404,7 +406,9 @@ def test_e5_402_the_okf_bundle_is_saved_as_a_named_zip(h: Harness) -> None:
     params = parse_qs(url.query)
     assert re.fullmatch(r"okf-bundle-v\d+-[0-9a-f]{8}\.zip", params["name"][0])
     assert params["type"] == ["application/zip"]
-    download = h.client.get(f"{url.path}?{url.query}")
+    download = h.client.get(
+        f"{url.path}?{url.query}", headers={"authorization": f"Bearer {h.fde()}"}
+    )
     assert download.headers["content-type"] == "application/zip"
     assert download.headers["content-disposition"] == content_disposition(params["name"][0])
     assert f'filename="{params["name"][0]}"' in download.headers["content-disposition"]

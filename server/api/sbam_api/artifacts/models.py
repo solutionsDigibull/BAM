@@ -6,7 +6,7 @@ one row: re-storing a bundle finds the row instead of adding a second one (E11.3
 
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, Boolean, String, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, ForeignKeyConstraint, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.db.base import Base, ProjectOwned, status_check
@@ -26,6 +26,13 @@ class Artifact(ProjectOwned, Base):
     __table_args__ = (
         status_check(ArtifactKind, column="kind"),
         UniqueConstraint("tenant_id", "storage_key"),
+        UniqueConstraint("tenant_id", "project_id", "id"),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"],
+            ["projects.tenant_id", "projects.id"],
+            name="fk_artifacts_tenant_project",
+            ondelete="RESTRICT",
+        ),
     )
 
     kind: Mapped[str] = mapped_column(String(30))

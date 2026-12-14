@@ -60,6 +60,7 @@ from sbam_api.core.conventions import (
     etag,
     validate_idempotency_key,
 )
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.masters import (
@@ -259,8 +260,16 @@ def create_entry(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterEntry:
-    return _out(*service.create_entry(session, user, master_type, body), response)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return _out(*service.create_entry(session, user, master_type, body), response)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    done = joined.create_entry_via_runtime(runtime, user, master_type, body, idempotency_key)
+    return _out(*service.get_entry(session, user, master_type, done), response)
 
 
 @router.get("/admin/masters/{master_type}")
@@ -303,10 +312,20 @@ def create_version(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterEntry:
-    entry, version = service.new_version(session, user, master_type, entry_id, body, if_match)
-    return _out(entry, version, response)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        entry, version = service.new_version(session, user, master_type, entry_id, body, if_match)
+        return _out(entry, version, response)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    done = joined.new_version_via_runtime(
+        runtime, user, master_type, entry_id, body, if_match, idempotency_key
+    )
+    return _out(*service.get_entry(session, user, master_type, done), response)
 
 
 @router.post("/admin/masters/{master_type}/{entry_id}/retire")
@@ -316,11 +335,21 @@ def retire_entry(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterEntry:
     """Retire is the only delete: status RETIRED, every version kept (#782)."""
-    entry, version = service.retire_entry(session, user, master_type, entry_id, if_match)
-    return _out(entry, version, response)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        entry, version = service.retire_entry(session, user, master_type, entry_id, if_match)
+        return _out(entry, version, response)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    done = joined.retire_via_runtime(
+        runtime, user, master_type, entry_id, if_match, idempotency_key
+    )
+    return _out(*service.get_entry(session, user, master_type, done), response)
 
 
 # --- Rules workspace lifecycle (#1351) ------------------------------------------------------
@@ -346,11 +375,19 @@ def approve_rule(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterEntry:
     """Draft -> Active: a new version, audited (409 INVALID_TRANSITION otherwise)."""
-    entry, version = rules_service.approve(session, user, entry_id, if_match)
-    return _out(entry, version, response)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        entry, version = rules_service.approve(session, user, entry_id, if_match)
+        return _out(entry, version, response)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    done = joined.approve_via_runtime(runtime, user, entry_id, if_match, idempotency_key)
+    return _out(*service.get_entry(session, user, MasterType.RULES, done), response)
 
 
 @router.post("/admin/rules/{entry_id}/reject")
@@ -360,11 +397,21 @@ def reject_rule(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterEntry:
     """Draft or Active -> Retired with the reason kept on the rule: a new version, audited."""
-    entry, version = rules_service.reject(session, user, entry_id, body.reason, if_match)
-    return _out(entry, version, response)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        entry, version = rules_service.reject(session, user, entry_id, body.reason, if_match)
+        return _out(entry, version, response)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    done = joined.reject_via_runtime(
+        runtime, user, entry_id, body.reason, if_match, idempotency_key
+    )
+    return _out(*service.get_entry(session, user, MasterType.RULES, done), response)
 
 
 @router.get("/admin/rules/review")
@@ -388,9 +435,21 @@ def rules_counts(user: Admin, session: Db, project_id: uuid.UUID | None = None) 
 
 
 @router.post("/admin/rules/duplicates/dismiss", status_code=204)
-def dismiss_duplicate(body: DuplicateDismissRequest, user: Admin, session: Db) -> Response:
+def dismiss_duplicate(
+    body: DuplicateDismissRequest,
+    user: Admin,
+    session: Db,
+    request: Request,
+    idempotency_key: IdempotencyKey = None,
+) -> Response:
     """Keep both rules of a near-duplicate pair (#1352)."""
-    rules_hygiene.dismiss(session, user, body.a, body.b)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        rules_hygiene.dismiss(session, user, body.a, body.b)
+    else:
+        from sbam_api.masters import joined  # lazy: import cycle
+
+        joined.dismiss_via_runtime(runtime, user, body.a, body.b, idempotency_key)
     return Response(status_code=204)
 
 
@@ -401,11 +460,19 @@ def merge_rule(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterEntry:
     """Retire a draft as merged into another live rule: a new version, audited (#1352)."""
-    entry, version = rules_hygiene.merge(session, user, entry_id, body.into, if_match)
-    return _out(entry, version, response)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        entry, version = rules_hygiene.merge(session, user, entry_id, body.into, if_match)
+        return _out(entry, version, response)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    done = joined.merge_via_runtime(runtime, user, entry_id, body.into, if_match, idempotency_key)
+    return _out(*service.get_entry(session, user, MasterType.RULES, done), response)
 
 
 @router.get("/admin/rules/{entry_id}/history")
@@ -448,10 +515,20 @@ def put_master_list(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterList:
     """Replace the whole list; `If-Match: "0"` for its first save."""
-    saved, row_version = lists.put_list(session, user, key, body, if_match)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        saved, row_version = lists.put_list(session, user, key, body, if_match)
+    else:
+        from sbam_api.masters import joined  # lazy: import cycle
+
+        saved, row_version = joined.put_list_via_runtime(
+            runtime, user, key, body, if_match, idempotency_key
+        )
     response.headers["ETag"] = etag(row_version)
     return saved
 
@@ -475,10 +552,20 @@ def put_rule_setting(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> RuleSettingDoc:
     """Replace the whole document; `If-Match: "0"` for its first save."""
-    saved, row_version = rule_settings.put_setting(session, user, key, body, if_match)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        saved, row_version = rule_settings.put_setting(session, user, key, body, if_match)
+    else:
+        from sbam_api.masters import joined  # lazy: import cycle
+
+        saved, row_version = joined.put_setting_via_runtime(
+            runtime, user, key, body, if_match, idempotency_key
+        )
     response.headers["ETag"] = etag(row_version)
     return saved
 

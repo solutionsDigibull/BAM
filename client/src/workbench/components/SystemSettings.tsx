@@ -62,7 +62,7 @@ function Usage() {
   if (data.calls === 0) return <Empty icon="info" title="No model calls yet">This project has not used an engine yet.</Empty>
   return (
     <table className="table" aria-label="Model usage by engine">
-      <thead><tr><th scope="col">Engine</th><th scope="col">Calls</th><th scope="col">Failed</th><th scope="col">Tokens in / out</th><th scope="col">Cost (USD)</th></tr></thead>
+      <thead><tr><th scope="col">Engine</th><th scope="col">Calls</th><th scope="col">Failed</th><th scope="col">Tokens in / out</th><th scope="col">Recorded cost (USD)</th></tr></thead>
       <tbody>
         {data.stages.map(s => (
           <tr key={s.alias}>

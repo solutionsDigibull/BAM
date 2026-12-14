@@ -18,20 +18,17 @@ Nothing here logs file names or content.
 import logging
 import os
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
 
 import sbam_api.ingest.models  # noqa: F401 - registers DocumentVersion for the state machine
-from sbam_api.audit.outbox import LogSink, dispatch_pending
 from sbam_api.audit.repository import record
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantContext
 from sbam_api.ingest.models import DocumentVersion
 from sbam_api.ingest.repository import DocumentVersionRepository
-from sbam_api.state_machine import TransitionCommand, apply_transition
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope
 from sbam_api.storage.factory import make_backend
@@ -39,7 +36,6 @@ from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import MAX_FILE_BYTES, ScanOutcome, ScanStatus
 from sbam_contracts.pipeline import StageRef
 from sbam_contracts.runs import TaskQueue
-from sbam_contracts.state_machines import Actor
 from sbam_contracts.state_machines import DocumentVersionState as S
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
@@ -54,12 +50,12 @@ from sbam_workers.ingest.clamd import (
     signature_age,
     stale_reason,
 )
+from sbam_workers.ingest.stage_support import NOT_FOUND, dispatch, load_version, transition
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 
 log = logging.getLogger("sbam_workers.ingest.scan")
 
-NOT_FOUND = "NotFound"  # the version or its file is gone: retrying cannot help
 NOT_SCANNABLE = "NotScannable"  # the version is in a state that cannot be scanned
 PERMANENT = frozenset({NOT_FOUND, NOT_SCANNABLE})
 
@@ -76,7 +72,7 @@ class ScanDeps:
 def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
     ctx = TenantContext(inp.tenant_id, inp.project_id)
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         # A verdict only counts once the version has moved past scanning: a restored document keeps
         # its old verdict in state UPLOADED, and trusting that skipped `scan_clean` for good.
         scanned = version.state not in (S.UPLOADED.value, S.SCANNING.value)
@@ -85,7 +81,7 @@ def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
                 _remove_original(deps, ctx, version)  # a retry after the move: finish the cleanup
             return _outcome(version)  # already scanned (an activity retry): same answer
         if version.state == S.UPLOADED.value:
-            _transition(session, ctx, inp, version.id, "scan_started")
+            transition(session, ctx, inp, version.id, "scan_started")
             session.commit()
         elif version.state != S.SCANNING.value:
             raise ApplicationError(
@@ -119,11 +115,11 @@ def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
         quarantine_key = stored.storage_key
 
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
-        _transition(
+        version = load_version(session, ctx, inp.ref_id)
+        transition(
             session, ctx, inp, version.id, "malware_detected" if verdict.infected else "scan_clean"
         )
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         version.scan_signature_version = signature.raw[:100]
         version.scanned_at = deps.clock()
         if verdict.infected and quarantine_key is not None:
@@ -146,7 +142,7 @@ def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
             original = key
         session.commit()
         outcome = _outcome(version)
-    _dispatch(deps.sessions)
+    dispatch(deps.sessions)
     if verdict.infected:
         _remove_original(deps, ctx, version, original_key=original)
     return outcome
@@ -183,7 +179,7 @@ def mark_failed(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
     version that was scanned in the meantime."""
     ctx = TenantContext(inp.tenant_id, inp.project_id)
     with deps.sessions() as session:
-        version = _load(session, ctx, inp.ref_id)
+        version = load_version(session, ctx, inp.ref_id)
         if version.scan_status in (ScanStatus.CLEAN.value, ScanStatus.INFECTED.value):
             return _outcome(version)
         # DF-15: a retry after this activity already committed finds the version SCAN_FAILED: the
@@ -198,41 +194,15 @@ def mark_failed(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
                 non_retryable=True,
             )
         if version.state == S.UPLOADED.value:  # never got as far as `scan_started`
-            _transition(session, ctx, inp, version.id, "scan_started")
-        _transition(session, ctx, inp, version.id, "scan_unavailable")
-        version = _load(session, ctx, inp.ref_id)
+            transition(session, ctx, inp, version.id, "scan_started")
+        transition(session, ctx, inp, version.id, "scan_unavailable")
+        version = load_version(session, ctx, inp.ref_id)
         version.scan_status = ScanStatus.SCAN_FAILED.value
         version.scanned_at = deps.clock()
         session.commit()
         outcome = _outcome(version)
-    _dispatch(deps.sessions)
+    dispatch(deps.sessions)
     return outcome
-
-
-def _load(session: Session, ctx: TenantContext, version_id: uuid.UUID) -> DocumentVersion:
-    session.expire_all()
-    version: DocumentVersion | None = DocumentVersionRepository(session, ctx).get(version_id)
-    if version is None:
-        raise ApplicationError("document version not found", type=NOT_FOUND, non_retryable=True)
-    return version
-
-
-def _transition(
-    session: Session, ctx: TenantContext, inp: StageRef, version_id: uuid.UUID, event: str
-) -> None:
-    apply_transition(
-        session,
-        ctx,
-        TransitionCommand(
-            model=DocumentVersion,
-            entity_id=version_id,
-            event=event,
-            actor=Actor.SYSTEM,
-            actor_id=SYSTEM_ACTOR_ID,
-            correlation_id=inp.correlation_id,
-            idempotency_key=f"{inp.run_id}:{event}",
-        ),
-    )
 
 
 def _outcome(version: DocumentVersion) -> ScanOutcome:
@@ -259,14 +229,6 @@ def _remove_original(
         log.warning(
             "could not remove the original of a quarantined file", extra={"exc": type(exc).__name__}
         )
-
-
-def _dispatch(sessions: sessionmaker[Session]) -> None:
-    """After commit only; a failed dispatch leaves the notification pending."""
-    try:
-        dispatch_pending(sessions, LogSink())
-    except Exception as exc:
-        log.warning("notification dispatch failed", extra={"exc_type": type(exc).__name__})
 
 
 @lru_cache(maxsize=1)

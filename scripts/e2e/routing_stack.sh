@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Disposable ROUTING-ON real stack (owned, local only): real Keycloak 26.8, PostgreSQL 16 with TCP
+# scram password auth, the full fixed-LOGIN routing substrate (central authority + restrictive RLS +
+# per-tenant READ/COMMAND/PRIVATE restricted LOGIN principals), and the BAM API running with
+# DB_ROUTING=on and SESSION_ENFORCEMENT=on. Synthetic users/tenants/credentials. Nothing published.
+#
+#   scripts/e2e/routing_stack.sh up      start pg + provision + keycloak + seed + api (routing on)
+#   scripts/e2e/routing_stack.sh token USER   print an access token (auth-code+PKCE, carries auth_time)
+#   scripts/e2e/routing_stack.sh down    stop and remove everything it started
+#
+# Resource limits: pg 1.5G/3cpu, keycloak 1.4G/2cpu. Reuses the pulled quay.io keycloak image and the
+# postgres:16.15-alpine image. The Auth.js/Next.js BFF is a separate layer (see real_stack.sh); this
+# proves the API<->central-authority<->restricted-LOGIN<->PostgreSQL routing-ON path with real tokens.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+STATE="${ROUTING_STATE:-/tmp/bam-routing}"
+PG_NAME=bam-routing-pg KC_NAME=bam-routing-kc
+PG_PORT="${PG_PORT:-15432}" KC_PORT="${KC_PORT:-18080}" API_PORT="${API_PORT:-18000}" WEB_PORT="${WEB_PORT:-3917}"
+PG_PW="${PG_PW:-ownerpw}"
+KC_IMAGE="quay.io/keycloak/keycloak:26.8.0"
+PG_IMAGE="postgres:16.15-alpine"
+TENANT_A=6a1f3e2c-0b7d-4c55-9a51-1c2f0a7e4b11 TENANT_B=8d2b9c4e-5f60-4a18-b3c7-2e9d4f1a6c22
+ISSUER="http://localhost:$KC_PORT/realms/bullm"
+VENV="$ROOT/server/.venv/bin/python"
+die(){ echo "routing_stack: $*" >&2; exit 1; }
+listener(){ ss -ltnp 2>/dev/null | grep ":$1 " | sed -E 's/.*pid=([0-9]+).*/\1/' | head -1; }
+
+kcadm(){ docker exec -e KCPW="$KC_PW" "$KC_NAME" bash -c "/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password \"\$KCPW\" >/dev/null 2>&1; /opt/keycloak/bin/kcadm.sh $*"; }
+
+up(){
+  command -v docker >/dev/null || die "docker required"
+  mkdir -p "$STATE"; chmod 700 "$STATE"
+  [ -f "$STATE/env" ] || printf 'KC_PW=%s\nSEED_PW=%s\nAUTH_SECRET=%s\nWS_KEY=%s\n' \
+    "$(openssl rand -hex 12)" "Aa1!$(openssl rand -hex 10)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >"$STATE/env"
+  # shellcheck disable=SC1091
+  . "$STATE/env"; KC_PW="$KC_PW"
+
+  # --- PostgreSQL 16, TCP + scram (restricted logins authenticate by password) ---
+  docker rm -f "$PG_NAME" >/dev/null 2>&1 || true
+  docker run -d --name "$PG_NAME" --memory 1500m --cpus 3 -p "127.0.0.1:$PG_PORT:5432" \
+    -e POSTGRES_USER=harness_owner -e POSTGRES_DB=labcontrol -e POSTGRES_PASSWORD="$PG_PW" \
+    -e POSTGRES_HOST_AUTH_METHOD=scram-sha-256 -e POSTGRES_INITDB_ARGS="--auth-host=scram-sha-256" \
+    "$PG_IMAGE" -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=200 >/dev/null
+  for _ in $(seq 1 30); do docker exec "$PG_NAME" pg_isready -q -U harness_owner -d labcontrol && break; sleep 1; done
+  docker exec "$PG_NAME" pg_isready -q -U harness_owner -d labcontrol || die "pg did not start"
+
+  # --- central authority + RLS + per-tenant restricted principals + routing.json ---
+  ( cd "$ROOT/server" && PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
+      "$VENV" -I "$ROOT/scripts/e2e/provision_routing.py" --host 127.0.0.1 --port "$PG_PORT" \
+      --password "$PG_PW" --db routing_ws --issuer "$ISSUER" --out "$STATE" --tenants "$TENANT_A,$TENANT_B" )
+
+  # --- Keycloak 26.8 with the project realm + seed ---
+  local kc="$ROOT/compose/keycloak"
+  docker rm -f "$KC_NAME" >/dev/null 2>&1 || true
+  docker run -d --name "$KC_NAME" --memory 1400m --cpus 2 -p "127.0.0.1:$KC_PORT:8080" \
+    -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_PW" \
+    -e KC_HEALTH_ENABLED=true -e "KC_HOSTNAME=http://localhost:$KC_PORT" \
+    -e KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true -e SEED_USER_PASSWORD="$SEED_PW" -e "WEB_PORT=$WEB_PORT" \
+    -v "$kc/realm-bullm.json:/opt/keycloak/data/import/realm-bullm.json:ro" \
+    -v "$kc/themes/bullm:/opt/keycloak/themes/bullm:ro" -v "$kc/seed.sh:/seed.sh:ro" \
+    "$KC_IMAGE" start-dev --import-realm >/dev/null
+  for _ in $(seq 1 90); do curl -fs "http://127.0.0.1:$KC_PORT/realms/bullm/.well-known/openid-configuration" >/dev/null 2>&1 && break; sleep 2; done
+  curl -fs "http://127.0.0.1:$KC_PORT/realms/bullm/.well-known/openid-configuration" >/dev/null || die "keycloak realm not up"
+  docker exec -e KC_URL=http://localhost:8080 -e KEYCLOAK_ADMIN_PASSWORD="$KC_PW" \
+    -e SEED_USER_PASSWORD="$SEED_PW" -e "WEB_PORT=$WEB_PORT" -e "API_PORT=$API_PORT" "$KC_NAME" bash /seed.sh >/dev/null
+
+  # the swagger client: enable auth-code with PKCE + emit auth_time in the access token (session note)
+  local sid; sid=$(kcadm "get clients -r bullm -q clientId=sbam-swagger --fields id --format csv --noquotes" | tr -d '\r')
+  kcadm "get clients/$sid/protocol-mappers/models -r bullm --fields name --format csv --noquotes" 2>/dev/null | grep -qx auth_time || \
+    kcadm "create clients/$sid/protocol-mappers/models -r bullm -b '{\"name\":\"auth_time\",\"protocol\":\"openid-connect\",\"protocolMapper\":\"oidc-usersessionmodel-note-mapper\",\"config\":{\"user.session.note\":\"AUTH_TIME\",\"claim.name\":\"auth_time\",\"jsonType.label\":\"long\",\"id.token.claim\":\"true\",\"access.token.claim\":\"true\"}}'" >/dev/null
+
+  # --- BAM users (id MUST equal the Keycloak sub) ---
+  : >"$STATE/ids.txt"
+  for u in admin-a fde-a1 admin-b fde-b1; do
+    echo "$u $(kcadm "get users -r bullm -q username=$u -q exact=true --fields id --format csv --noquotes" | tr -d '\r')" >>"$STATE/ids.txt"
+  done
+  "$VENV" -I - "$STATE/ids.txt" "$PG_PORT" "$PG_PW" "$TENANT_A" "$TENANT_B" <<'PY'
+import sys, psycopg
+ids=dict(l.split() for l in open(sys.argv[1]) if len(l.split())==2)
+port,pw,A,B=int(sys.argv[2]),sys.argv[3],sys.argv[4],sys.argv[5]
+rows=[(A,'admin-a',['sbam-admin']),(A,'fde-a1',['sbam-fde']),(B,'admin-b',['sbam-admin']),(B,'fde-b1',['sbam-fde'])]
+with psycopg.connect(host='127.0.0.1',port=port,user='harness_owner',password=pw,dbname='routing_ws',autocommit=True) as c:
+    c.execute("DELETE FROM sbam.users")
+    for t,u,roles in rows:
+        c.execute("INSERT INTO sbam.users(id,tenant_id,keycloak_sub,email,portal_roles,status,row_version) VALUES(%s,%s,%s,%s,%s,'ACTIVE',1)",(ids[u],t,ids[u],f"{u}@sbam.test",roles))
+PY
+
+  # --- BAM API: DB_ROUTING=on, SESSION_ENFORCEMENT=on ---
+  [ -n "$(listener "$API_PORT")" ] && kill "$(listener "$API_PORT")" 2>/dev/null || true
+  mkdir -p "$STATE/storage"
+  ( cd "$ROOT/server" && DATABASE_URL="postgresql+psycopg://harness_owner:$PG_PW@127.0.0.1:$PG_PORT/routing_ws" \
+    DB_ROUTING=on DB_ROUTING_CONFIG="$STATE/routing.json" \
+    KEYCLOAK_ISSUER="$ISSUER" KEYCLOAK_AUDIENCE=sbam-api \
+    SESSION_ENFORCEMENT=on SBAM_ENV=development STORAGE_ROOT="$STATE/storage" \
+    TEMPORAL_HOST=127.0.0.1:1 WORKSPACE_CONTEXT_KEY="$WS_KEY" \
+    PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
+    setsid nohup uv run --offline python -m uvicorn sbam_api.main:create_app --factory \
+      --host 127.0.0.1 --port "$API_PORT" >"$STATE/api.log" 2>&1 </dev/null & disown )
+  # /me needs auth; any HTTP response (incl. 401) means the API is serving.
+  for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$API_PORT/api/v1/me")" != 000 ] && break; sleep 1; done
+  echo "routing stack up: api :$API_PORT (DB_ROUTING=on)  keycloak :$KC_PORT  pg :$PG_PORT  ($STATE)"
+}
+
+token(){
+  local user="${1:?usage: token USER}"
+  # shellcheck disable=SC1091
+  . "$STATE/env"
+  "$VENV" -I "$ROOT/scripts/e2e/kc_authcode.py" --kc "http://localhost:$KC_PORT" --user "$user" --password "$SEED_PW"
+}
+
+down(){
+  [ -n "$(listener "$API_PORT")" ] && kill "$(listener "$API_PORT")" 2>/dev/null || true
+  docker rm -f "$KC_NAME" "$PG_NAME" >/dev/null 2>&1 || true
+  rm -rf "$STATE"
+  echo "routing stack down"
+}
+
+case "${1:-}" in
+  up) up ;;
+  token) shift; token "$@" ;;
+  down) down ;;
+  *) echo "usage: $0 up|token USER|down" >&2; exit 2 ;;
+esac

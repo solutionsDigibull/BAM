@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pipeline_db import pipeline_sessions
@@ -21,6 +21,7 @@ from sbam_api.core.ids import uuid7
 from sbam_api.db.repository import TenantContext
 from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.manifests.models import WorkflowManifestRow
+from sbam_api.storage.base import StorageBackend
 from sbam_api.workflows.models import Workflow
 from sbam_contracts.canonical import sha256_of
 from sbam_contracts.manifest import WorkflowManifest
@@ -280,7 +281,9 @@ class World:
 
     def stages(self) -> WorkflowCertification:
         return WorkflowCertification(
-            self.sessions, SqlFacts(self.storage), clock=lambda: NOW  # type: ignore[arg-type]
+            self.sessions,
+            SqlFacts(cast(StorageBackend, self.storage)),
+            clock=lambda: NOW,
         )
 
     def certify_macros(self) -> list[uuid.UUID]:

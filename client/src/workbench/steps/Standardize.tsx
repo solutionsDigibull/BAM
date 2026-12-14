@@ -69,7 +69,7 @@ export function StandardizeView({ snap }: { snap: Snapshot }) {
   )
 }
 
-// ---- footer: one primary action, Start ingestion -----------------------------------------------------------------
+// ---- footer: one primary action, Approve (starts ingestion) -----------------------------------------------------------------
 export function StandardizeFooter({ snap }: { snap: Snapshot }) {
   const list = useStandardize(snap)
   const { start, block, starting } = useIngestStart(snap)
@@ -84,8 +84,8 @@ export function StandardizeFooter({ snap }: { snap: Snapshot }) {
   const hint = started ? null : lowRelevanceHint(lowRelevanceCount(ok.map(f => f.u.relevance)))
   return <Foot title={title} line={started ? 'Parse shows the extraction that follows' : hint ?? 'One start: ingestion, then the knowledge build, then the SOW'}>
     {started
-      ? <button className="btn btn-primary" onClick={() => goScreen('1.9')}>Open Parse</button>
-      : <GateButton icon="tb-player-play" {...t} reason={reason} busy={starting} onClick={() => { void start(ok.map(f => f.u.id)) }}>{starting ? 'Starting…' : 'Start ingestion'}</GateButton>}
+      ? <button className="btn btn-primary" onClick={() => goScreen('1.9')}><Icon name="tb-check" />Approve</button>
+      : <GateButton icon="tb-check" {...t} reason={reason} busy={starting} onClick={() => { void start(ok.map(f => f.u.id)) }}>{starting ? 'Approving…' : 'Approve'}</GateButton>}
   </Foot>
 }
 

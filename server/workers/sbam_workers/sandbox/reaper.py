@@ -28,13 +28,10 @@ from temporalio.client import (
     Client,
     Schedule,
     ScheduleActionStartWorkflow,
-    ScheduleAlreadyRunningError,
     ScheduleIntervalSpec,
     ScheduleOverlapPolicy,
     SchedulePolicy,
     ScheduleSpec,
-    ScheduleUpdate,
-    ScheduleUpdateInput,
 )
 from temporalio.common import RetryPolicy
 
@@ -45,6 +42,7 @@ with workflow.unsafe.imports_passed_through():
     from sbam_workers.registry import activity_for, startup_for, workflow_for
     from sbam_workers.sandbox.backend import SandboxBackend, VmInfo
     from sbam_workers.sandbox.factory import make_sandbox
+    from sbam_workers.schedules import ensure_schedule
     from sbam_workers.settings import WorkerSettings
 
 REAP_WORKFLOW: Final = "ReapSandboxVms"
@@ -159,16 +157,5 @@ def reap_schedule() -> Schedule:
 async def ensure_reap_schedule(client: Client) -> None:
     """Create the schedule, or bring an existing one back to this definition (idempotent)."""
     wanted = reap_schedule()
-    try:
-        await client.create_schedule(REAP_SCHEDULE_ID, wanted)
+    if await ensure_schedule(client, REAP_SCHEDULE_ID, wanted):
         log.info("created schedule %s (every %s)", REAP_SCHEDULE_ID, REAP_EVERY)
-    except ScheduleAlreadyRunningError:
-
-        def converge(current: ScheduleUpdateInput) -> ScheduleUpdate:
-            schedule = current.description.schedule
-            schedule.action = wanted.action
-            schedule.spec = wanted.spec
-            schedule.policy = wanted.policy
-            return ScheduleUpdate(schedule=schedule)
-
-        await client.get_schedule_handle(REAP_SCHEDULE_ID).update(converge)

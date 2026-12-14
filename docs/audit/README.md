@@ -13,6 +13,12 @@ GitHub issues filed). Read in this order.
 | `06-flows-and-design-review.md` | Components, execution flow, 19 design choices questioned, open questions | design-level review |
 | `poc/` | Scripts and raw scanner output (`poc/README.md` explains the harness) | to reproduce anything |
 
+## Later dated reviews (same directory)
+| Path | What it is |
+|---|---|
+| `2026-11-23-issue-closeout.md` | Evidence for seven issues closed against code and tests |
+| `2026-12-01-engineering-review.md` | Repo audit, CI fixes, image slimming, sandbox migration plan, governance review |
+
 ## Headline results
 - **Deploy blocker found in round 3:** the shipped Caddyfile is invalid for the pinned Caddy, so the only public service would not start (F-25); the repo's own validation test fails but is skipped in CI.
 - **Round 3 also found:** purge and knowledge rebuild leave deleted documents' data behind (F-26, F-27), a 532 KB PNG needs 2.3 GB (F-28), archived projects stay editable (F-29), the mock-LLM guard is a deny-list (F-30).

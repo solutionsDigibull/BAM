@@ -540,6 +540,102 @@ def test_e4_9_same_content_uploaded_again_keeps_its_file_when_the_old_copy_is_pu
     assert h.version_state(new) == "UPLOADED"
 
 
+# --- derived-data lineage: no model answer outlives its source ---------------------------------
+
+
+def _seed_answers(h: Harness, version_a: uuid.UUID, version_b: uuid.UUID) -> None:
+    from sbam_api.db.repository import TenantContext
+    from sbam_api.llm.models import (
+        SOURCE_DOCUMENT_VERSION,
+        SOURCE_PROJECT_DOCUMENTS,
+        LlmDerivative,
+        LlmDerivativeSource,
+        LlmSourceEpoch,
+    )
+    from sbam_api.llm.repository import LlmDerivativeRepository
+
+    bind = h.sessions.kw["bind"]
+    for table in (LlmDerivative, LlmDerivativeSource, LlmSourceEpoch):
+        table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
+    project = uuid.UUID(h.project)
+    with h.sessions() as s:
+        repo = LlmDerivativeRepository(s, TenantContext(TENANT_A, None))
+        for key, sources in (
+            ("a" * 64, ((SOURCE_DOCUMENT_VERSION, str(version_a)),)),
+            ("b" * 64, ((SOURCE_DOCUMENT_VERSION, str(version_b)),)),
+            ("c" * 64, None),  # undeclared: depends on the project's documents as a whole
+        ):
+            assert repo.put(
+                {
+                    "cache_key": key,
+                    "project_id": project,
+                    "alias": "sbam-sow",
+                    "prompt_id": "p",
+                    "prompt_version": "1",
+                    "output": {"k": key[0]},
+                },
+                sources=sources,
+            )
+        s.commit()
+    assert SOURCE_PROJECT_DOCUMENTS
+
+
+def _answers(h: Harness) -> set[str]:
+    from sbam_api.llm.models import LlmDerivative
+
+    with h.sessions() as s:
+        return {k[0] for k in s.scalars(select(LlmDerivative.cache_key))}
+
+
+def _versions(h: Harness, *document_ids: uuid.UUID) -> list[uuid.UUID]:
+    with h.sessions() as s:
+        return [
+            s.scalars(select(DocumentVersion.id).where(DocumentVersion.document_id == d)).one()
+            for d in document_ids
+        ]
+
+
+def test_lineage_deleting_one_document_removes_its_answers_and_the_undeclared_ones_only(
+    h: Harness,
+) -> None:
+    first = h.uploaded("one.pdf", PDF)
+    second = h.uploaded("two.pdf", OTHER_PDF)
+    version_a, version_b = _versions(h, first, second)
+    _seed_answers(h, version_a, version_b)
+    assert _answers(h) == {"a", "b", "c"}
+    assert h.delete(first).status_code == 204
+    assert _answers(h) == {"b"}  # the other document's own answer is kept, not the whole project
+
+
+def test_lineage_restore_and_purge_also_retire_so_in_flight_answers_cannot_publish(
+    h: Harness,
+) -> None:
+    from sbam_api.llm.models import LlmSourceEpoch
+
+    first = h.uploaded("one.pdf", PDF)
+    second = h.uploaded("two.pdf", OTHER_PDF)
+    version_a, version_b = _versions(h, first, second)
+    _seed_answers(h, version_a, version_b)
+    assert h.delete(first).status_code == 204
+    assert h.restore(first).status_code == 200
+    with h.sessions() as s:
+        epochs = {e.source_id: e.epoch for e in s.scalars(select(LlmSourceEpoch))}
+    assert epochs[str(version_a)] == 2  # deleted (1) then restored (2)
+    assert epochs[h.project] == 2
+    assert str(version_b) not in epochs  # an untouched document's epoch never moved
+
+
+def test_lineage_a_cross_tenant_or_other_project_document_delete_leaves_answers_alone(
+    h: Harness,
+) -> None:
+    first = h.uploaded("one.pdf", PDF)
+    second = h.uploaded("two.pdf", OTHER_PDF)
+    version_a, version_b = _versions(h, first, second)
+    _seed_answers(h, version_a, version_b)
+    assert h.delete(uuid.uuid4()).status_code == 404  # nothing was deleted: nothing retired
+    assert _answers(h) == {"a", "b", "c"}
+
+
 # --- DF-18: a document that feeds a frozen Workflow version is never purged -----------------------
 
 

@@ -15,6 +15,7 @@ ones. Keep only Claude-specific mechanics here. Personal preferences go in CLAUD
 - **One worktree per issue.** If this session is in the main checkout, use the EnterWorktree tool
   named `<issue>-<slug>`, or ask the user to restart with `claude --worktree <issue>-<slug>`.
   Worktrees live in `.claude/worktrees/`. `.worktreeinclude` copies the local `.env` files into them.
+  `.claude/hooks/guard-workspace.mjs` blocks `git clean -x`, worktrees outside the sanctioned roots, and second BAM clones (see AGENTS.md "Workspace boundary").
 - Use plan mode for any issue that touches more than one `area:` or a hot file.
 - Path-scoped rules load automatically when you open matching files:
   - `.claude/rules/shared-files.md`: hot files, lockfiles, migrations, CI.

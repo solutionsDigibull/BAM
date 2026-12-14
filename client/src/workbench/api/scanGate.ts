@@ -12,6 +12,12 @@ export const isReleased = (u: UploadRecord) =>
   !u.scanError &&
   u.clamavVerdict !== 'threat'
 
+/** Existing stored uploads that still consume the server's active-file and intake-byte limits. */
+export function batchUsageOf(uploads: readonly UploadRecord[]): { count: number; bytes: number } {
+  const active = uploads.filter(u => u.status === 'stored' && u.scan !== 'blocked' && u.clamavVerdict !== 'threat')
+  return { count: active.length, bytes: active.reduce((total, u) => total + u.size, 0) }
+}
+
 export interface GateContext {
   /** Files still uploading in the browser (not yet staged). */
   uploading?: number
@@ -60,7 +66,7 @@ export function scanView(u: UploadRecord): ScanView {
 // ---- intake selection: staged triage ---------------------------------------------------------------
 // 1. Compatibility filter: system, unsupported, empty and over-size files are excluded (never fatal).
 // 2. The usable files are what remains; files over CHUNK_BYTES are sent as named 10 MB chunks.
-// 3. The chosen files must fit the batch (25 files, 250 MB with what is already in it) before upload is allowed.
+// 3. The chosen files must fit the current per-batch file and byte limits with what is already in it.
 const SYSTEM = /^(\..*|~\$.*|thumbs\.db|desktop\.ini|icon\r)$/i
 export const isSystemFile = (name: string) => SYSTEM.test(name.split('/').pop() ?? name)
 /** The one wording for a system file (.DS_Store, Thumbs.db…) in the review dialog and Upload's table: never uploaded, so never "failed". */

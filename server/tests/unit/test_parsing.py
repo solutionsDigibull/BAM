@@ -25,13 +25,13 @@ from sbam_contracts.api import ErrorCode
 from sbam_contracts.documents import ParsedDocument
 from sbam_contracts.pipeline import StageRef
 from sbam_workers.ingest.parsing import (
-    NOT_FOUND,
     NOT_PARSEABLE,
     ParseDeps,
     ParseFailure,
     mark_failed,
     parse_version,
 )
+from sbam_workers.ingest.stage_support import NOT_FOUND
 from sqlalchemy import Engine, pool, select
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio.exceptions import ApplicationError

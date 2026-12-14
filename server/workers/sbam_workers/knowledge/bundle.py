@@ -168,17 +168,24 @@ def _finish(
         session.commit()
 
 
-async def build_bundle(deps: BuildDeps, inp: StageRef) -> uuid.UUID:
-    correlation_id_var.set(inp.correlation_id)  # adapter log lines carry it (#351)
-    loaded = await asyncio.to_thread(_load, deps, inp)
-    if loaded.state == KnowledgeVersionState.READY.value:
-        return inp.ref_id
-    if loaded.state != KnowledgeVersionState.BUILDING.value:
-        raise ApplicationError(
-            "the knowledge build failed", type=KNOWLEDGE_FAILED, non_retryable=True
-        )
-    scope = ProjectScope(tenant_id=inp.tenant_id, project_id=inp.project_id)
-    nodes, edges = await _graph(deps, scope)
+@dataclass(frozen=True)
+class _Assembled:
+    bundle: bytes
+    parts: dict[str, bytes]
+    problems: list[str]
+    coverage: KnowledgeCoverage
+    counts: dict[str, int]
+
+
+def _assemble(
+    inp: StageRef,
+    loaded: _Inputs,
+    nodes: list[GraphNode],
+    edges: list[GraphEdge],
+) -> _Assembled:
+    """`okf.build_parts`/`manifest`/`validate`/`anchor_check`: CPU-bound over every document,
+    chunk and entity, so this whole step (unlike the DB/storage calls around it) is its own
+    `to_thread` call rather than running inline on the event loop."""
     built = okf.build_parts(loaded.docs, loaded.outcomes, nodes, edges, loaded.masters)
     where = StorageScope(inp.tenant_id, inp.project_id)
     refs = {
@@ -205,18 +212,37 @@ async def build_bundle(deps: BuildDeps, inp: StageRef) -> uuid.UUID:
             "chunks": built.counts["chunks"],
         }
     )
-    if problems:
-        await asyncio.to_thread(_finish, deps, inp, coverage, bundle=None, error=BUNDLE_INVALID)
+    return _Assembled(bundle, built.parts, problems, coverage, built.counts)
+
+
+async def build_bundle(deps: BuildDeps, inp: StageRef) -> uuid.UUID:
+    correlation_id_var.set(inp.correlation_id)  # adapter log lines carry it (#351)
+    loaded = await asyncio.to_thread(_load, deps, inp)
+    if loaded.state == KnowledgeVersionState.READY.value:
+        return inp.ref_id
+    if loaded.state != KnowledgeVersionState.BUILDING.value:
+        raise ApplicationError(
+            "the knowledge build failed", type=KNOWLEDGE_FAILED, non_retryable=True
+        )
+    scope = ProjectScope(tenant_id=inp.tenant_id, project_id=inp.project_id)
+    nodes, edges = await _graph(deps, scope)
+    assembled = await asyncio.to_thread(_assemble, inp, loaded, nodes, edges)
+    if assembled.problems:
+        await asyncio.to_thread(
+            _finish, deps, inp, assembled.coverage, bundle=None, error=BUNDLE_INVALID
+        )
         log.warning(
             "OKF bundle invalid",
-            extra={"project_id": str(inp.project_id), "problems": problems[:20]},
+            extra={"project_id": str(inp.project_id), "problems": assembled.problems[:20]},
         )
-        raise ApplicationError("; ".join(problems[:20]), type=BUNDLE_INVALID, non_retryable=True)
-    written = await asyncio.to_thread(_write, deps, inp, built.parts, bundle)
-    await asyncio.to_thread(_finish, deps, inp, coverage, bundle=written, error=None)
+        raise ApplicationError(
+            "; ".join(assembled.problems[:20]), type=BUNDLE_INVALID, non_retryable=True
+        )
+    written = await asyncio.to_thread(_write, deps, inp, assembled.parts, assembled.bundle)
+    await asyncio.to_thread(_finish, deps, inp, assembled.coverage, bundle=written, error=None)
     log.info(
         "OKF bundle ready",
-        extra={"project_id": str(inp.project_id), "version": loaded.number, **built.counts},
+        extra={"project_id": str(inp.project_id), "version": loaded.number, **assembled.counts},
     )
     return inp.ref_id
 

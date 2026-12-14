@@ -338,9 +338,11 @@ def stage(
         SqlRunStore(world.sessions, storage),
         world.isatvon_of,
         settings,
-        sandbox_factory=lambda _: sandbox
-        or Sandbox(
-            SandboxMode.LOCAL_DOCKER_NONCERT, LocalDockerBackend(net.agents[agent], TOKEN), None
+        sandbox_factory=lambda _: (
+            sandbox
+            or Sandbox(
+                SandboxMode.LOCAL_DOCKER_NONCERT, LocalDockerBackend(net.agents[agent], TOKEN), None
+            )
         ),
         mock=MockApiClient(
             net.mock_url, CONTROL_TOKEN
