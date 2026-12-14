@@ -95,3 +95,6 @@ class NotificationOutbox(Base):
     dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     last_error: Mapped[str | None] = mapped_column(String(500))
+    # A claim's lease: set when a dispatcher takes the row. Lets `dispatch_pending` commit the
+    # claim before sending (external_effect_saga, migration 0121).
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
