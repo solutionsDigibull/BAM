@@ -3,6 +3,8 @@
 // when its layout redirects or renders Forbidden. The layouts keep their guards as defence in depth.
 import { NextResponse, type NextRequest } from "next/server";
 
+import { canonicalRedirect } from "@/lib/canonical-origin";
+
 import {
   isPrivateResponse,
   isProtectedPage,
@@ -22,6 +24,8 @@ import { contextHint, cookieName } from "@/lib/tenant-workspace";
 const DEV_UPLOAD_URL = process.env.TUSD_PUBLIC_URL || "http://localhost:1080/files/";
 
 export async function proxy(req: NextRequest) {
+  const canonical = canonicalRedirect(process.env.AUTH_URL, req.url, req.method);
+  if (canonical) return NextResponse.redirect(canonical, 307);
   const nonce = newNonce();
   const csp = buildCsp(nonce, process.env.NODE_ENV === "development", DEV_UPLOAD_URL);
   const res = await route(req, nonce, csp);
