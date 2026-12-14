@@ -255,7 +255,7 @@ class FinanceGateway[T]:
                     )
                 )
             except FinanceRefused:
-                await self._release_unclaimed(request, currency)
+                await self.release(request)
                 return ClaimReceipt(fp, ClaimStatus.DENIED)
         except Exception:
             return ClaimReceipt(fp, ClaimStatus.UNKNOWN)
@@ -271,25 +271,41 @@ class FinanceGateway[T]:
             admission.reservation_id,
         )
 
-    async def _release_unclaimed(self, request: DispatchRequest, currency: str) -> None:
-        """A refused claim leaves the hold: free it only if still unclaimed HELD (best effort)."""
-        try:
-            state = await self._state(request, currency)
-            if state.reservation_state == "HELD" and state.reservation_revision is not None:
+    async def release(self, request: DispatchRequest) -> bool:
+        """Best-effort HELD->RELEASED, for a caller that stops at admission (no claim, no publish)
+        or a refused claim leaving an unclaimed hold (see `claim`). Never raises: the caller runs
+        this after its own send/claim attempt and must not have that outcome masked. True = released
+        or already not HELD (nothing to do); False = could not release — the hold stays (fail
+        closed; a known, named limitation, see module docstring: no hold expiry, reconciled later).
+
+        Currency is always derived from `hold_policy`, never taken from the caller, so nothing can
+        release against a different currency than the hold itself. One bounded retry against a
+        freshly re-read budget revision (the "revision-race" named limitation): the CANCEL operation
+        id is distinct per attempt, so a retry is never mistaken for a replay of the first one."""
+        currency = self.hold_policy(request).currency
+        for label in ("cancel-op", "cancel-op-retry"):
+            try:
+                state = await self._state(request, currency)
+                if state.reservation_state != "HELD" or state.reservation_revision is None:
+                    return True
                 await self.executor.transition(
                     TransitionCall(
                         self._account(request),
                         currency,
                         self._reservation_id(request),
-                        self._id(request, "cancel-op"),
+                        self._id(request, label),
                         state.reservation_revision,
                         state.budget_revision,
                         "CANCEL",
                         None,
                     )
                 )
-        except Exception:  # noqa: S110 - unknown: the hold stays (fail closed), reconciled later
-            pass
+                return True
+            except FinanceRefused:
+                continue  # budget revision likely moved under us; re-read and retry once
+            except Exception:
+                return False
+        return False
 
     async def publish(
         self, request: DispatchRequest, claim: ClaimReceipt, completion: ProviderCompletion[T]

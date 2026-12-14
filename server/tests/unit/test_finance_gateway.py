@@ -43,6 +43,7 @@ from sbam_workers.llm.finance_gateway import (
     RoutineResult,
     TransitionCall,
 )
+from sbam_workers.settings import WorkerSettings
 
 NOW = datetime(2026, 12, 15, tzinfo=UTC)
 H, OTHER = "sha256:" + "a" * 64, "sha256:" + "b" * 64
@@ -427,6 +428,75 @@ async def test_uncertain_is_idempotent_and_needs_the_requests_own_claim() -> Non
         await gw.uncertain(replace(REQUEST, request_sha256=OTHER), claim, "x")
 
 
+@sync
+async def test_release_frees_a_held_reservation() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    assert await gw.release(REQUEST) is True
+    assert ex.held == 0 and next(iter(ex.reservations.values())).state == "RELEASED"
+
+
+@sync
+async def test_release_is_a_noop_true_for_a_claimed_reservation() -> None:
+    ex, gw, _ = make()
+    admission = await gw.admit(REQUEST)
+    await gw.claim(REQUEST, admission)
+    assert await gw.release(REQUEST) is True
+    assert next(iter(ex.reservations.values())).state == "CLAIMED"  # untouched, not cancelled
+
+
+@sync
+async def test_release_is_idempotent() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    assert await gw.release(REQUEST) is True
+    assert await gw.release(REQUEST) is True  # already RELEASED: a no-op, still True
+    assert ex.held == 0
+
+
+@sync
+async def test_release_never_raises_and_reports_failure() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    ex.fail.add("transition:CANCEL")
+    assert await gw.release(REQUEST) is False  # the hold stays; caller must log this
+    assert next(iter(ex.reservations.values())).state == "HELD"
+
+
+@sync
+async def test_release_retries_once_against_a_fresh_revision_then_succeeds() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    calls = {"n": 0}
+    original = ex.transition
+
+    async def flaky(call: TransitionCall) -> RoutineResult:
+        if call.kind == "CANCEL" and calls["n"] == 0:
+            calls["n"] += 1
+            raise FinanceRefused  # first attempt: stale budget revision, as if raced
+        return await original(call)
+
+    ex.transition = flaky  # type: ignore[method-assign]
+    assert await gw.release(REQUEST) is True
+    assert ex.held == 0 and next(iter(ex.reservations.values())).state == "RELEASED"
+
+
+@sync
+async def test_release_gives_up_after_one_retry() -> None:
+    ex, gw, _ = make()
+    await gw.admit(REQUEST)
+    original = ex.transition
+
+    async def always_refuse(call: TransitionCall) -> RoutineResult:
+        if call.kind == "CANCEL":
+            raise FinanceRefused
+        return await original(call)
+
+    ex.transition = always_refuse  # type: ignore[method-assign]
+    assert await gw.release(REQUEST) is False
+    assert next(iter(ex.reservations.values())).state == "HELD"
+
+
 def test_claim_ttl_is_bounded_by_the_adapter_contract() -> None:
     with pytest.raises(ValueError):
         FinanceGateway(FakeExecutor(), hold_policy, clock=Clock(), claim_ttl=timedelta(seconds=61))
@@ -441,11 +511,31 @@ def test_call_dataclasses_match_the_routine_signatures() -> None:
     assert len(TransitionCall.__dataclass_fields__) == arity(routines.TRANSITION_SIGNATURE)
 
 
-def test_the_gateway_is_not_wired_into_the_live_path() -> None:
+def test_only_the_reviewed_slice_a_wiring_references_the_gateway() -> None:
+    """`client.py:run()` is now the one approved caller (`finance-authority-contract.md` §10's
+    slice (a), reviewer-accepted 2026-12-15), `finance_request.py` builds what it needs, and
+    `finance_executor.py` is the sibling executor (no caller of its own). Anything else in
+    `workers/sbam_workers/llm/` mentioning either name would be a SECOND, un-reviewed caller —
+    still a real thing to catch, just not what this guard checked before the wiring landed."""
     workers = Path(finance_gateway.__file__).parent
+    allowed = {"finance_gateway.py", "finance_executor.py", "finance_request.py", "client.py"}
     offenders = [
         p.name
         for p in workers.glob("*.py")
-        if p.name not in ("finance_gateway.py",) and "finance_gateway" in p.read_text("utf-8")
+        if p.name not in allowed
+        and (
+            "finance_gateway" in p.read_text("utf-8") or "finance_executor" in p.read_text("utf-8")
+        )
     ]
-    assert offenders == []  # no caller, no default gateway: activation is a separate RED step
+    assert offenders == []
+
+
+def test_the_gateway_is_off_and_unconfigured_by_default() -> None:
+    """The real activation gate, now that `client.py` wires a caller: both must be explicitly set
+    for anything to happen (`finance-authority-contract.md` §10's two named, blocking
+    preconditions mean this must stay true until they are resolved)."""
+    conf = WorkerSettings(  # type: ignore[call-arg]
+        _env_file=None, temporal_host="temporal:7233", database_url="sqlite://"
+    )
+    assert conf.finance_gateway_enabled is False
+    assert conf.finance_account_id is None
