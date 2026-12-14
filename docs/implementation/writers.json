@@ -9,12 +9,12 @@
    "external_effect_saga": 3,
    "joined": 55,
    "restricted_identity": 5,
-   "unmigrated": 22
+   "unmigrated": 23
   },
   "derived_publication": {
    "exempt": 8,
    "restricted_identity": 6,
-   "unmigrated": 52
+   "unmigrated": 57
   },
   "financial": {
    "exempt": 3,
@@ -43,7 +43,7 @@
   "tenant_job": {
    "exempt": 59,
    "restricted_identity": 51,
-   "unmigrated": 46
+   "unmigrated": 55
   }
  },
  "contracts": {
@@ -841,7 +841,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 193,
+   "line": 197,
    "note": "provider HTTP to Keycloak, no DB write",
    "status": "exempt"
   },
@@ -852,7 +852,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 264,
+   "line": 270,
    "note": "provider HTTP DELETE to Keycloak, no DB write",
    "status": "exempt"
   },
@@ -1326,7 +1326,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 175,
+   "line": 238,
    "note": "post-start sweep bookkeeping on the iterated tenant's JOB login (worker_tenant_scope, per-tenant RLS); PG ing14-15",
    "status": "restricted_identity"
   },
@@ -1337,9 +1337,20 @@
     "commit"
    ],
    "layer": "api",
-   "line": 86,
+   "line": 149,
    "note": "post-registration bookkeeping on the derived tenant's JOB login (worker_tenant_scope); idempotent; PG ing14-15",
    "status": "restricted_identity"
+  },
+  "server/api/sbam_api/ingest/ingestion.py::_mint_start_grant": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 116,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/api/sbam_api/ingest/repository.py::delete_reservations": {
    "category": "primitive",
@@ -1796,7 +1807,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 413,
+   "line": 419,
    "note": "",
    "status": "unmigrated"
   },
@@ -1807,7 +1818,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 565,
+   "line": 571,
    "note": "",
    "status": "unmigrated"
   },
@@ -1818,7 +1829,7 @@
     "update"
    ],
    "layer": "api",
-   "line": 434,
+   "line": 440,
    "note": "",
    "status": "unmigrated"
   },
@@ -1863,7 +1874,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 708,
+   "line": 714,
    "note": "",
    "status": "unmigrated"
   },
@@ -1874,7 +1885,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 696,
+   "line": 702,
    "note": "",
    "status": "unmigrated"
   },
@@ -1885,7 +1896,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 682,
+   "line": 688,
    "note": "",
    "status": "unmigrated"
   },
@@ -1908,7 +1919,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 629,
+   "line": 635,
    "note": "",
    "status": "unmigrated"
   },
@@ -1919,7 +1930,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 553,
+   "line": 559,
    "note": "",
    "status": "unmigrated"
   },
@@ -1930,7 +1941,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 486,
+   "line": 492,
    "note": "",
    "status": "unmigrated"
   },
@@ -1942,7 +1953,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 337,
+   "line": 343,
    "note": "",
    "status": "unmigrated"
   },
@@ -4255,7 +4266,18 @@
     "flush"
    ],
    "layer": "worker",
-   "line": 132,
+   "line": 135,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/attachments.py::apply": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 257,
    "note": "",
    "status": "unmigrated"
   },
@@ -4266,7 +4288,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 236,
+   "line": 251,
    "note": "",
    "status": "unmigrated"
   },
@@ -4288,7 +4310,40 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 179,
+   "line": 197,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/master_documents.py::apply": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 200,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/master_documents.py::begin": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 98,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/master_documents.py::finish": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 154,
    "note": "",
    "status": "unmigrated"
   },
@@ -4299,7 +4354,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 91,
+   "line": 92,
    "note": "",
    "status": "unmigrated"
   },
@@ -4310,7 +4365,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 123,
+   "line": 131,
    "note": "",
    "status": "unmigrated"
   },
@@ -4343,7 +4398,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 188,
+   "line": 199,
    "note": "",
    "status": "unmigrated"
   },
@@ -4354,7 +4409,7 @@
     "delete"
    ],
    "layer": "worker",
-   "line": 246,
+   "line": 267,
    "note": "",
    "status": "unmigrated"
   },
@@ -4365,7 +4420,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 264,
+   "line": 285,
    "note": "",
    "status": "unmigrated"
   },
@@ -4376,7 +4431,18 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 169,
+   "line": 170,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/parsing.py::apply": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 288,
    "note": "",
    "status": "unmigrated"
   },
@@ -4387,7 +4453,18 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 198,
+   "line": 199,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/relevance.py::apply": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 200,
    "note": "",
    "status": "unmigrated"
   },
@@ -4398,9 +4475,42 @@
     "delete"
    ],
    "layer": "worker",
-   "line": 216,
+   "line": 253,
    "note": "external HTTP/object-store delete, not DB",
    "status": "exempt"
+  },
+  "server/workers/sbam_workers/ingest/scan.py::begin": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 77,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/scan.py::finish": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 132,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/scan.py::mark": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 214,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/ingest/scan.py::mark_failed": {
    "category": "tenant_job",
@@ -4409,7 +4519,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 177,
+   "line": 209,
    "note": "",
    "status": "unmigrated"
   },
@@ -4420,7 +4530,18 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 72,
+   "line": 74,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/ingest/type_detection.py::apply": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 85,
    "note": "",
    "status": "unmigrated"
   },
@@ -4431,7 +4552,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 57,
+   "line": 58,
    "note": "",
    "status": "unmigrated"
   },
@@ -4597,7 +4718,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 477,
+   "line": 530,
    "note": "",
    "status": "unmigrated"
   },
@@ -4608,7 +4729,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 460,
+   "line": 513,
    "note": "",
    "status": "unmigrated"
   },
@@ -4619,7 +4740,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 139,
+   "line": 140,
    "note": "",
    "status": "unmigrated"
   },
@@ -4630,7 +4751,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 299,
+   "line": 334,
    "note": "",
    "status": "unmigrated"
   },
@@ -4641,7 +4762,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 190,
+   "line": 210,
    "note": "",
    "status": "unmigrated"
   },
@@ -4652,7 +4773,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 283,
+   "line": 309,
    "note": "",
    "status": "unmigrated"
   },
@@ -4663,7 +4784,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 324,
+   "line": 368,
    "note": "",
    "status": "unmigrated"
   },
@@ -4674,7 +4795,29 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 181,
+   "line": 192,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/knowledge/build.py::apply": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 217,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/knowledge/build.py::business": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 371,
    "note": "",
    "status": "unmigrated"
   },
@@ -4685,7 +4828,18 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 147,
+   "line": 148,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/knowledge/bundle.py::business": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 156,
    "note": "",
    "status": "unmigrated"
   },
@@ -4795,7 +4949,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 146,
+   "line": 168,
    "note": "",
    "status": "unmigrated"
   },
@@ -4806,7 +4960,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 297,
+   "line": 319,
    "note": "",
    "status": "unmigrated"
   },
@@ -4817,7 +4971,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 209,
+   "line": 231,
    "note": "",
    "status": "unmigrated"
   },
@@ -4828,7 +4982,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 164,
+   "line": 186,
    "note": "",
    "status": "unmigrated"
   },
@@ -4839,7 +4993,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 217,
+   "line": 239,
    "note": "",
    "status": "unmigrated"
   },
@@ -4850,7 +5004,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 174,
+   "line": 196,
    "note": "",
    "status": "unmigrated"
   },
@@ -4861,7 +5015,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 225,
+   "line": 247,
    "note": "",
    "status": "unmigrated"
   },
@@ -4872,7 +5026,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 266,
+   "line": 288,
    "note": "",
    "status": "unmigrated"
   },
@@ -4883,7 +5037,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 239,
+   "line": 261,
    "note": "",
    "status": "unmigrated"
   },
@@ -5313,7 +5467,18 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 259,
+   "line": 260,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/sow/generate.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 261,
    "note": "",
    "status": "unmigrated"
   },
