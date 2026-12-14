@@ -762,6 +762,8 @@ def install_provisioning_mirror(connection: Connection) -> None:
     """
     from sbam_api.db.auth_provisioning_sql import provisioning_ddl, provisioning_grants
 
+    # the source/approval authority checks call `bam_auth.email_policy_eligible_v1`: it must exist first
+    _install_auth_email_policy(connection)
     for statement in provisioning_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     group = runtime_group(PrincipalPurpose.JOB)
