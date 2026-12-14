@@ -133,7 +133,10 @@ def main() -> int:
         with os.fdopen(fd, "w") as handle:
             json.dump(body, handle)
     if args.seed_dev_users:
-        seed_dev_users(args.issuer, os.environ["KEYCLOAK_ADMIN_CLIENT_SECRET"], dsn, tenants)
+        # Development data only: the seeded users are mirrored as the cluster superuser (the RLS-confined owner cannot
+        # write them, by design); a real deployment creates users through invitations/provisioning, never this path.
+        super_dsn = f"postgresql://postgres:{os.environ['POSTGRES_PASSWORD']}@{args.host}:{args.port}/{args.db}"
+        seed_dev_users(args.issuer, os.environ["KEYCLOAK_ADMIN_CLIENT_SECRET"], super_dsn, tenants)
     marker.write_text("ok\n")
     print(f"routing init complete: {len(tenants)} tenants")
     return 0

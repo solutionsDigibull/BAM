@@ -128,23 +128,24 @@ def main() -> None:
         install_account_authority(conn, login="bam_ws_rt")  # no-workspace accounts: the workspace LOGIN admits them
         install_invitation_accept(conn, login="bam_acc_rt", password=pw)
         install_membership_accept(conn, login="bam_ws_rt")  # existing accounts joining another tenant
-        # register the Keycloak realm issuer (an operator action in production)
-        aud = uuid.uuid4()
-        conn.execute(
-            text(
-                "INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,correlation_id) "
-                "VALUES(:a,'provision','ISSUER_REGISTERED','issuer','bootstrap')"
-            ),
-            {"a": aud},
-        )
-        conn.execute(
-            text(
-                "INSERT INTO sbam.identity_issuers(issuer_id,issuer_uri,config_version,"
-                "client_policy_ref,lifecycle,audit_id,created_at,updated_at,row_version) "
-                "VALUES(gen_random_uuid(),:u,1,'default','ACTIVE',:a,now(),now(),1)"
-            ),
-            {"u": args.issuer, "a": aud},
-        )
+        if not args.in_place:  # the focused harness (owner is a superuser): direct rows
+            # register the Keycloak realm issuer (an operator action in production)
+            aud = uuid.uuid4()
+            conn.execute(
+                text(
+                    "INSERT INTO sbam.audit_log(id,actor_id,action,entity_type,correlation_id) "
+                    "VALUES(:a,'provision','ISSUER_REGISTERED','issuer','bootstrap')"
+                ),
+                {"a": aud},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO sbam.identity_issuers(issuer_id,issuer_uri,config_version,"
+                    "client_policy_ref,lifecycle,audit_id,created_at,updated_at,row_version) "
+                    "VALUES(gen_random_uuid(),:u,1,'default','ACTIVE',:a,now(),now(),1)"
+                ),
+                {"u": args.issuer, "a": aud},
+            )
         for t in tenants:
             for purpose in (
                 PrincipalPurpose.READ,
@@ -172,6 +173,15 @@ def main() -> None:
         install_admission_capture(conn)
         install_joined_command_interface(conn)  # also installs + grants the JOB authority routines to the JOB group
         install_provisioning_mirror(conn)  # bam_auth.apply_provisioning_*: the invitation provisioning leg
+    if args.in_place:
+        # Production shape: the issuer is registered by the OPERATOR authority's audited routine, never by a direct
+        # INSERT as the (RLS-confined) owner. The operator LOGIN exists only after the install transaction committed.
+        with psycopg.connect(
+            host=args.host, port=args.port, user="bam_op_rt", password=pw, dbname=args.db, autocommit=True
+        ) as operator:
+            operator.execute(
+                "SELECT bam_platform.operator_register_issuer_v1(%s, 'default', 'provision')", (args.issuer,)
+            )
     engine.dispose()
 
     out = Path(args.out)
