@@ -310,7 +310,7 @@ def test_e5_3_identical_copy_without_entities_names_the_copy_that_has_them() -> 
 
 
 def test_e5_3_empty_text_table_block_does_not_collapse_the_chunks() -> None:
-    text = "# Routing\n\n| Op | Time |\n| --- | --- |\n| Cut | 5 |\n" "# Packing\n\nBox it.\n"
+    text = "# Routing\n\n| Op | Time |\n| --- | --- |\n| Cut | 5 |\n# Packing\n\nBox it.\n"
     blocks = [
         {"type": "heading", "text": "# Routing"},
         {"type": "table", "text": ""},  # the table itself; its rows are the blocks after it
@@ -322,6 +322,24 @@ def test_e5_3_empty_text_table_block_does_not_collapse_the_chunks() -> None:
     doc = okf.Doc(uuid.uuid4(), text, hashlib.sha256(text.encode()).hexdigest(), blocks)
     chunks, warnings = okf.build_chunks(doc)
     assert warnings == [] and len(chunks) == 2  # one per heading section, not one fallback chunk
+    assert "".join(c.text for c in chunks) == text
+
+
+def test_e5_3_empty_text_table_block_never_heads_a_chunk_or_lends_its_location() -> None:
+    """With prose grouping an empty block no longer makes an extra chunk, so the old count check
+    cannot see it. It must still be skipped: kept, it would head the page-2 chunk and give it the
+    table block's location (no line) instead of the first row's."""
+    text = "intro\n| Op |\n| Cut |\n"
+    blocks = [
+        {"type": "paragraph", "text": "intro", "page": 1, "line": 1},
+        {"type": "table", "text": "", "page": 2},  # no text, no line
+        {"type": "row", "text": "| Op |", "page": 2, "line": 7},
+        {"type": "row", "text": "| Cut |", "page": 2, "line": 8},
+    ]
+    doc = okf.Doc(uuid.uuid4(), text, hashlib.sha256(text.encode()).hexdigest(), blocks)
+    chunks, warnings = okf.build_chunks(doc)
+    assert warnings == [] and len(chunks) == 2
+    assert (chunks[1].location.page, chunks[1].location.line) == (2, 7)
     assert "".join(c.text for c in chunks) == text
 
 
