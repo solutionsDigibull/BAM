@@ -20,6 +20,7 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel
+    from sbam_api.db.routing import RoutedSessions
     from sbam_api.sow.approve import redeliver_pending
     from sbam_contracts.runs import TaskQueue
 
@@ -36,6 +37,7 @@ log = logging.getLogger("sbam_workers.sow.approval_relay")
 class RelayResult(BaseModel):
     sent: int = 0
     failed: int = 0
+    skipped: str | None = None
 
 
 @activity_for(TaskQueue.LLM)
@@ -44,7 +46,15 @@ async def relay_sow_approvals(as_of: datetime) -> RelayResult:
     async def get_client() -> Client:  # the worker's own connection, not a new one per run
         return activity.client()
 
-    sent, failed = await redeliver_pending(mirror.sessions(), get_client, as_of)
+    sessions = mirror.sessions()
+    if isinstance(sessions, RoutedSessions):
+        # Routing ON: this sweep reads every tenant's approvals through one unrouted session, which a tenant principal
+        # cannot do ("tenant-scoped database access requires a verified tenant"), and its writes (signal marker, run
+        # mirror) need a fenced per-tenant run. Not migrated yet: the approve request itself delivers the signal and
+        # the caller can approve again to resend. Said loudly, never a silent fallback to an unscoped session.
+        log.warning("sow approvals not relayed: the routed per-tenant sweep is not implemented (derived_sweep backlog)")
+        return RelayResult(skipped="routed sweep not implemented")
+    sent, failed = await redeliver_pending(sessions, get_client, as_of)
     if sent or failed:
         log.info("sow approvals relayed: sent=%s failed=%s", sent, failed)
     return RelayResult(sent=sent, failed=failed)

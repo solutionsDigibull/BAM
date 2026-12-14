@@ -266,7 +266,7 @@ class LlmDerivativeRepository(TenantScopedRepository[LlmDerivative]):
             with self.session.begin_nested():
                 self.session.add(row)
                 self.session.flush()
-                self._record_sources(row, declared)
+                self._record_sources(row, declared, fresh=True)
         except IntegrityError:
             return False
         return True
@@ -314,13 +314,19 @@ class LlmDerivativeRepository(TenantScopedRepository[LlmDerivative]):
         current = self.epochs(declared)
         return all(current.get(pair, 0) == epochs.get(pair, 0) for pair in declared)
 
-    def _record_sources(self, row: LlmDerivative, declared: Sequence[tuple[str, str]]) -> None:
-        self.session.execute(
-            delete(LlmDerivativeSource).where(
-                LlmDerivativeSource.tenant_id == self.ctx.tenant_id,
-                LlmDerivativeSource.derivative_id == row.id,
+    def _record_sources(
+        self, row: LlmDerivative, declared: Sequence[tuple[str, str]], *, fresh: bool = False
+    ) -> None:
+        """Replace the derivative's lineage. A brand-new row has none, so no DELETE is issued for it: the JOB
+        principal holds no DELETE on lineage and the common put must not need one. Re-putting an existing row
+        (`replace=True`) still rewrites its lineage."""
+        if not fresh:
+            self.session.execute(
+                delete(LlmDerivativeSource).where(
+                    LlmDerivativeSource.tenant_id == self.ctx.tenant_id,
+                    LlmDerivativeSource.derivative_id == row.id,
+                )
             )
-        )
         for kind, source_id in dict.fromkeys(declared):
             self.session.add(
                 LlmDerivativeSource(
