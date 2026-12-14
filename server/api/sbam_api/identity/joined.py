@@ -21,6 +21,7 @@ from sbam_api.core.auth import CurrentUser, UserAdmin
 from sbam_api.core.conventions import ApiError, guard_privileged_grant, not_found
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.workspace import Workspace
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity import repository, service
 from sbam_api.identity.idp_sync import converge_user
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
@@ -95,6 +96,7 @@ def invite_via_runtime(
     def request(session: Session) -> None:
         if repository.email_in_tenant(session, tenant_id, body.email):
             raise user_exists()
+        email_policy.routed_check_invite(session, body.email)  # tenant email-domain policy, before any provider effect
         _invite_audit(
             session,
             actor,

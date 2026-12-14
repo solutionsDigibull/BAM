@@ -66,6 +66,7 @@ BEGIN
   UPDATE sbam.users x SET status='ACTIVE', updated_at=nowts, row_version=x.row_version+1
    WHERE x.id=u.id AND x.tenant_id=t AND x.status='INVITED' AND x.deleted_at IS NULL
     AND p_email_verified AND p_email IS NOT NULL AND lower(x.email)=lower(p_email)
+    AND bam_auth.email_policy_eligible_v1(t, x.email)  -- tenant email-domain policy at FINAL activation
     AND (EXISTS (SELECT 1 FROM sbam.invitations i
                   WHERE i.tenant_id=t AND lower(i.email)=lower(x.email) AND i.deleted_at IS NULL
                    AND (i.state='ACCEPTED' OR (i.state='PENDING' AND i.expires_at > nowts)))

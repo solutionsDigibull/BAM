@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:email_policy/impact:0.1.0",
+  "$defs": {
+    "EmailPolicyImpactItem": {
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "email": {
+          "title": "Email",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "email",
+        "state"
+      ],
+      "title": "EmailPolicyImpactItem",
+      "type": "object"
+    }
+  },
+  "description": "Who the CURRENT policy would no longer admit. Listing only: nothing is revoked or deleted.",
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/EmailPolicyImpactItem"
+      },
+      "title": "Items",
+      "type": "array"
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "title": "EmailPolicyImpact",
+  "type": "object"
+}
