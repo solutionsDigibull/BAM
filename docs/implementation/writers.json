@@ -13,8 +13,9 @@
   },
   "derived_publication": {
    "exempt": 8,
+   "joined": 1,
    "restricted_identity": 6,
-   "unmigrated": 57
+   "unmigrated": 56
   },
   "financial": {
    "exempt": 3,
@@ -1875,8 +1876,8 @@
    ],
    "layer": "api",
    "line": 205,
-   "note": "",
-   "status": "unmigrated"
+   "note": "ADMIN role, tenant-context lease, via llm/joined.py::invalidate_via_runtime -> run_joined(command=\"llm_cache_invalidate\"). Dual-path router.py legacy branch is provably dead in any deployed env (core/settings.py::Settings._joined_commands_required_when_deployed, same guarantee as isatvon's). Positive/negative/concurrency PG evidence: test_llm_cache_joined_postgres.py llm01-llm04. 62cbbc, 2026-12-15.",
+   "status": "joined"
   },
   "server/api/sbam_api/llm/repository.py::purge_owner": {
    "category": "derived_publication",
