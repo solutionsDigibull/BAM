@@ -51,6 +51,7 @@ from sbam_api.db.repository import TenantContext
 from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.isatvon.repository import MacroSkillRepository, SubSkillRepository
 from sbam_api.isatvon.service import require_approved_sow
+from sbam_api.knowledge.models import KnowledgeVersion
 from sbam_api.llm.models import LlmCall
 from sbam_api.state_machine import TransitionCommand, apply_create, apply_transition
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
@@ -62,11 +63,14 @@ from sbam_contracts.isatvon14 import (
     DEFAULT_LIBRARY_REGISTRY,
     FRAMEWORK_VERSION,
     MACRO_CATEGORY,
+    RULE_REF,
     SECRET_NAME,
     SECRET_VALUE,
+    SKILL_REF,
     validate_sub_skill,
 )
 from sbam_contracts.isatvon_macros import SubSkillExtraction
+from sbam_contracts.masters import MasterType
 from sbam_contracts.pipeline import IdsResult, MacroRef
 from sbam_contracts.runs import TaskQueue
 from sbam_contracts.sow import FeatureItem, SowDocument, breakdown_hints
@@ -77,6 +81,7 @@ from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
 from sbam_workers.isatvon import feedback
+from sbam_workers.isatvon.macros import pinned_masters
 from sbam_workers.llm.client import (
     ContextTooLarge,
     LlmClient,
@@ -132,6 +137,8 @@ class Source:
     features: list[FeatureItem]
     hints: dict[str, dict[str, Any]]  # feature id -> breakdown hint
     rework: list["Rework"] = field(default_factory=list)  # E7.2: DRAFT rows to extract again
+    # the pinned Skills / Rules / Tooling masters: master type -> stable_id -> one-line summary
+    masters: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -201,6 +208,59 @@ def check_rules(
         if out:
             left[0] -= 1
         return tuple(out)
+
+    return check
+
+
+# One line per master entry, as the model reads it; a payload's long fields are cut.
+_SUMMARY: Final = {
+    MasterType.SKILLS: ("skill", "instruction", "tech_stack", "outcome"),
+    MasterType.RULES: ("rule_type_description", "mapping_enforcement"),
+    MasterType.TOOLING: ("tool_name", "category", "record_type", "bullm_badge"),
+}
+
+
+def _masters(
+    session: Session, ctx: TenantContext, kv: KnowledgeVersion | None
+) -> dict[str, dict[str, str]]:
+    """The Skills, Rules and Tooling masters the knowledge version pinned, filtered like pass 1's
+    Agents, as `type -> id -> summary`. Pass 2 used none of them before: `skill_ref` and
+    `rule_refs` were guessed ids and `action_tool` free text."""
+    patterns = {MasterType.SKILLS: SKILL_REF, MasterType.RULES: RULE_REF, MasterType.TOOLING: None}
+    out: dict[str, dict[str, str]] = {}
+    for kind, pattern in patterns.items():
+        entries = pinned_masters(session, ctx, kv, kind, pattern)
+        if entries:
+            out[kind.value] = {
+                sid: "; ".join(
+                    f"{k}: {' '.join(str(p[k]).split())[:160]}" for k in _SUMMARY[kind] if p.get(k)
+                )
+                for sid, p in entries.items()
+            }
+    return out
+
+
+def check_master_refs(src: "Source") -> Callable[[SubSkillExtraction], tuple[str, ...]]:
+    """`skill_ref` and every `rule_refs` id name an entry of the `masters` block (or are empty):
+    an id that is not there is an invented reference, re-asked with the ids that exist."""
+    skills = set(src.masters.get(MasterType.SKILLS.value, {}))
+    rules = set(src.masters.get(MasterType.RULES.value, {}))
+
+    def check(answer: SubSkillExtraction) -> tuple[str, ...]:
+        errors: list[str] = []
+        for i, proposal in enumerate(answer.sub_skills):
+            meta = proposal.sub_skill.skill_metadata
+            path = f"sub_skills.{i}.sub_skill.skill_metadata"
+            if meta.skill_ref is not None and meta.skill_ref not in skills:
+                known = ", ".join(sorted(skills)) or "none: leave skill_ref null"
+                errors.append(f"{path}.skill_ref: UNKNOWN_SKILL_REF (Skills master ids: {known})")
+            for j, ref in enumerate(meta.rule_refs):
+                if ref not in rules:
+                    known = ", ".join(sorted(rules)) or "none: leave rule_refs []"
+                    errors.append(
+                        f"{path}.rule_refs.{j}: UNKNOWN_RULE_REF (Rules master ids: {known})"
+                    )
+        return tuple(dict.fromkeys(errors))
 
     return check
 
@@ -311,6 +371,8 @@ def _load(deps: SowDeps, inp: MacroRef, reuse_stored: bool = True) -> Source | l
         siblings = macros.of_workflow(workflow.id)
         later = [m for m in siblings if m.order > macro.order]
         hints = {h["feature_id"]: h for m in breakdown_hints(sow) for h in m["sub_skills"]}
+        kv = session.get(KnowledgeVersion, version.knowledge_version_id)
+        masters = _masters(session, ctx, kv)
         return Source(
             macro.id,
             workflow.id,
@@ -321,6 +383,7 @@ def _load(deps: SowDeps, inp: MacroRef, reuse_stored: bool = True) -> Source | l
             _features(sow, list(macro.sow_refs)),
             hints,
             rework,
+            masters,
         )
 
 
@@ -344,6 +407,12 @@ def _blocks(src: Source) -> dict[str, str]:
         "features": json.dumps(features, sort_keys=True),
         "next_macro": src.next_macro or "none",
         "libraries": "\n".join(sorted(DEFAULT_LIBRARY_REGISTRY)),
+        "masters": "\n".join(
+            f"{kind} {sid}: {line}"
+            for kind, entries in sorted(src.masters.items())
+            for sid, line in sorted(entries.items())
+        )
+        or "(none)",
     }
 
 
@@ -455,9 +524,10 @@ async def ask_sub_skills(
     (as `what`, default the Macro Skill) and raised non-retryable (see the docstring)."""
     what = what or src.macro_category
     coverage, rules = check_coverage(src.features, one=one), check_rules(src)
+    refs = check_master_refs(src)
 
     def validate(answer: SubSkillExtraction) -> tuple[str, ...]:
-        return coverage(answer) or rules(answer)
+        return coverage(answer) or refs(answer) or rules(answer)
 
     try:
         return await deps.llm.run(
