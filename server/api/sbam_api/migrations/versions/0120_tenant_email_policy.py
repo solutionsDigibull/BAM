@@ -14,7 +14,7 @@ their grants and the activation re-check live in `db/platform_email_policy_sql.p
 by `tenancy.provisioning.install_email_policy_authority` (migrations own tables, not routines).
 
 Default for every existing tenant: NO row = mode `any` (no lock-out). `platform_email_policy` ships
-EMPTY. NUMBER IS PROVISIONAL: renumber and re-point down_revision at merge time.
+EMPTY and is readable by tenant principals (domain and reason): keep `reason` generic. NUMBER IS PROVISIONAL: renumber and re-point down_revision at merge time.
 """
 
 from collections.abc import Sequence
