@@ -5,6 +5,8 @@ Skipped unless a scratch cluster is provided (tester-run gate, like test_email_p
 
 import pytest
 from sbam_api.tenancy.provisioning import install_email_policy_authority
+from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
 from test_central_authority_postgres import A, World, w  # noqa: F401
 from test_provisioning_mirror_postgres import Op, jw  # noqa: F401
 
@@ -27,8 +29,16 @@ def allow_only(world: World, domain: str) -> None:
 
 @pytest.fixture
 def pw(jw):  # type: ignore[no-untyped-def]  # noqa: F811
-    with jw.root() as c:
-        install_email_policy_authority(c)
+    engine = create_engine(
+        jw.db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
+    )
+    try:
+        with (
+            engine.begin() as conn
+        ):  # the installer needs a SQLAlchemy connection, not World.root()
+            install_email_policy_authority(conn)
+    finally:
+        engine.dispose()
     return jw
 
 
