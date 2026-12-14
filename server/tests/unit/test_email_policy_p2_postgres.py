@@ -18,11 +18,11 @@ def allow_only(world: World, domain: str) -> None:
         c.execute("DELETE FROM sbam.tenant_email_domain WHERE tenant_id=%s", (A,))
         c.execute("DELETE FROM sbam.tenant_email_policy WHERE tenant_id=%s", (A,))
         c.execute(
-            "INSERT INTO sbam.tenant_email_policy(tenant_id,mode,row_version) VALUES(%s,'allowlist',1)",
+            "INSERT INTO sbam.tenant_email_policy(id,tenant_id,mode,row_version) VALUES(gen_random_uuid(),%s,'allowlist',1)",
             (A,),
         )
         c.execute(
-            "INSERT INTO sbam.tenant_email_domain(tenant_id,domain,kind) VALUES(%s,%s,'company')",
+            "INSERT INTO sbam.tenant_email_domain(id,tenant_id,domain,kind) VALUES(gen_random_uuid(),%s,%s,'company')",
             (A, domain),
         )
 
