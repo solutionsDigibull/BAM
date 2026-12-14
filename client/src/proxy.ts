@@ -24,7 +24,11 @@ import { contextHint, cookieName } from "@/lib/tenant-workspace";
 const DEV_UPLOAD_URL = process.env.TUSD_PUBLIC_URL || "http://localhost:1080/files/";
 
 export async function proxy(req: NextRequest) {
-  const canonical = canonicalRedirect(process.env.AUTH_URL, req.url, req.method);
+  const canonical = canonicalRedirect(
+    process.env.AUTH_URL,
+    `${req.nextUrl.protocol}//${req.headers.get("host") ?? req.nextUrl.host}${req.nextUrl.pathname}${req.nextUrl.search}`,
+    req.method,
+  );
   if (canonical) return NextResponse.redirect(canonical, 307);
   const nonce = newNonce();
   const csp = buildCsp(nonce, process.env.NODE_ENV === "development", DEV_UPLOAD_URL);
