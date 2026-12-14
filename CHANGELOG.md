@@ -306,6 +306,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
   measured; not done here. `docs/runbooks/postgres-connection-budget.md` updated.
 
 ### API
+- #1544: `POST /projects/{id}/pipeline/start` (and the knowledge rebuild and SOW regenerate starts) no longer answer 409 "Another change
+  to this resource is in progress" after the run has begun. `ProjectRepository.get_for_update` takes the project row `FOR NO KEY UPDATE`,
+  not `FOR UPDATE`: since the lineage foreign keys (0090) the `temporal_runs` INSERT on the request's session needs `FOR KEY SHARE` on that
+  row, which the route's own `FOR UPDATE` blocked until `lock_timeout`. A retry out of `KNOWLEDGE_FAILED` left the project `KNOWLEDGE_FAILED`
+  (the run then failed with `INVALID_TRANSITION`). A second start and an archive still wait for the lock.
 - Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject
   (`builds/router.py`), the repo-answer pending-question read, the SOW approval relay/redelivery reads and the storage readiness probe now
   run in worker threads; the request-scoped sessions of the Temporal-calling routes are closed in a thread too (`core/offload.py`).
