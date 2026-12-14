@@ -28,7 +28,8 @@
   "platform_maintenance": {
    "exempt": 2,
    "restricted_identity": 7,
-   "unmigrated": 17
+   "unmigrated": 11,
+   "external_effect_saga": 6
   },
   "primitive": {
    "exempt": 6,
@@ -183,8 +184,8 @@
    ],
    "layer": "api",
    "line": 49,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: claim-batch-commit / send outside lock / finalize-per-row via notification_outbox.claimed_at lease (migration 0121), same shape as email/dispatch.py's _claim/_deliver. Fixes the dispatch-crash double-send gap (crash after send, before the batch commit, re-sent on retry). b62049, reviewer-approved AMBER (additive, no new grant/RLS), PG positive/negative/concurrency evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/audit/outbox.py::work": {
    "category": "platform_maintenance",
@@ -194,8 +195,8 @@
    ],
    "layer": "api",
    "line": 58,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: claim-batch-commit / send outside lock / finalize-per-row via notification_outbox.claimed_at lease (migration 0121), same shape as email/dispatch.py's _claim/_deliver. Fixes the dispatch-crash double-send gap (crash after send, before the batch commit, re-sent on retry). b62049, reviewer-approved AMBER (additive, no new grant/RLS), PG positive/negative/concurrency evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/audit/repository.py::enqueue": {
    "category": "platform_maintenance",
@@ -527,8 +528,8 @@
    ],
    "layer": "api",
    "line": 157,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: already conformed as-is (claim batch via UPDATE+lease+commit, send outside the lock, finalize per-row with an optimistic still-claimed check). Evidence-only, no code change. b62049, PG positive/negative/concurrency evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/email/dispatch.py::_deliver": {
    "category": "platform_maintenance",
@@ -538,8 +539,8 @@
    ],
    "layer": "api",
    "line": 186,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: already conformed as-is (claim batch via UPDATE+lease+commit, send outside the lock, finalize per-row with an optimistic still-claimed check). Evidence-only, no code change. b62049, PG positive/negative/concurrency evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/email/repositories/outbox_retention.py::purge_finished": {
    "category": "platform_maintenance",
@@ -1529,8 +1530,8 @@
    ],
    "layer": "api",
    "line": 32,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: idempotent add, dedup by idempotency_key, caller commits. Conforms as-is, evidence-only. b62049, PG evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/invitations/repository.py::accept_by_hash": {
    "category": "privileged_admin",
@@ -2481,8 +2482,8 @@
    ],
    "layer": "api",
    "line": 103,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: idempotent at its own layer, dedup by outbox_id via service.notify_project's source key. Conforms as-is, evidence-only. b62049, PG evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/pipeline/service.py::_commit_start": {
    "category": "customer_command",
