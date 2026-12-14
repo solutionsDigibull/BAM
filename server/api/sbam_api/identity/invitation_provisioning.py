@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_mirror_repository import (
     LeaseFaultError,
@@ -77,6 +78,9 @@ def _source(session: Session, ctx: TenantContext, row: ProvisioningOperation) ->
             or actor.idp_sync_pending_at is not None
             or tenant.keycloak_org_id is None
         ):
+            raise ExecutionRefusedError()
+        # tenant email-domain policy, re-checked at every stage (an ineligible address never activates)
+        if not email_policy.activation_allowed(session, ctx.tenant_id, invitation.email):
             raise ExecutionRefusedError()
         return ProvisioningTarget(
             row.ownership_marker,

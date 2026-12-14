@@ -43,7 +43,7 @@ _REFUSE = "RAISE EXCEPTION 'authority refused' USING ERRCODE='SBAUT'"
 
 ROUTINES_SQL = rf"""
 CREATE FUNCTION bam_auth.provisioning_source_ok_v1(p_operation uuid, p_tenant uuid)
-RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE op sbam.identity_provisioning_operations%ROWTYPE; src sbam.invitations%ROWTYPE; mail text;
 BEGIN
  SELECT * INTO op FROM sbam.identity_provisioning_operations o WHERE o.id = p_operation AND o.tenant_id = p_tenant AND o.deleted_at IS NULL;
@@ -56,11 +56,12 @@ BEGIN
   AND lower(src.email) = mail AND src.roles = ARRAY['sbam-fde']::varchar[] AND src.created_by = op.created_by
   AND EXISTS (SELECT 1 FROM sbam.tenants x WHERE x.id = p_tenant AND x.status = 'ACTIVE' AND x.keycloak_org_id IS NOT NULL)
   AND EXISTS (SELECT 1 FROM sbam.users a WHERE a.tenant_id = p_tenant AND a.id::text = op.created_by AND a.keycloak_sub = op.created_by
-              AND a.status = 'ACTIVE' AND a.deleted_at IS NULL AND 'sbam-admin' = ANY(a.portal_roles));
+              AND a.status = 'ACTIVE' AND a.deleted_at IS NULL AND 'sbam-admin' = ANY(a.portal_roles))
+  AND bam_auth.email_policy_eligible_v1(p_tenant, mail);  -- tenant email-domain policy, re-checked at every step
 END $$;
 
 CREATE FUNCTION bam_auth.provisioning_approval_ok_v1(p_operation uuid, p_tenant uuid)
-RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE op sbam.identity_provisioning_operations%ROWTYPE; snap jsonb; purpose text; mail text; target uuid;
  a_state text; a_actor uuid; a_snap jsonb; inv sbam.invitations%ROWTYPE; tgt_ok boolean;
 BEGIN
@@ -82,17 +83,18 @@ BEGIN
   -- the target's OWN mailbox-proof invitation: operation-owned (deterministic id), mailbox proof only
   SELECT * INTO inv FROM sbam.invitations i WHERE i.id = md5('approval-invitation:' || op.source_id::text)::uuid AND i.tenant_id = p_tenant AND i.deleted_at IS NULL;
   RETURN FOUND AND inv.state = 'ACCEPTED' AND inv.accepted_at IS NOT NULL AND inv.membership = false
-   AND lower(inv.email) = mail AND inv.roles = ARRAY['sbam-admin']::varchar[] AND inv.created_by = op.created_by;
+   AND lower(inv.email) = mail AND inv.roles = ARRAY['sbam-admin']::varchar[] AND inv.created_by = op.created_by
+   AND bam_auth.email_policy_eligible_v1(p_tenant, mail);
  END IF;
  target := (snap->>'target_user_id')::uuid;
  IF target IS NULL THEN RETURN false; END IF;
  SELECT EXISTS (SELECT 1 FROM sbam.users u WHERE u.tenant_id = p_tenant AND u.id = target AND lower(u.email) = mail
                 AND u.deleted_at IS NULL AND u.status = 'ACTIVE') INTO tgt_ok;
- RETURN tgt_ok;
+ RETURN tgt_ok AND bam_auth.email_policy_eligible_v1(p_tenant, mail);
 END $$;
 
 CREATE FUNCTION bam_auth.apply_provisioning_authorize_v1(p_operation uuid, p_owner uuid, p_fence integer)
-RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid; nowts timestamptz := clock_timestamp(); op sbam.identity_provisioning_operations%ROWTYPE;
 BEGIN
  IF p_operation IS NULL OR p_owner IS NULL OR p_fence IS NULL OR p_fence < 1 THEN {_REFUSE}; END IF;

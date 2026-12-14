@@ -356,3 +356,29 @@ def test_appr13_confirm_issues_the_targets_own_mailbox_proof_invitation_exactly_
         assert (
             s.scalar(select(func.count()).select_from(Invitation)) == before + 1
         )  # a replay sends nothing new
+
+
+
+def test_appr12_email_policy_refuses_an_ineligible_target_at_request_and_at_confirm(
+    world: World,
+) -> None:
+    # at request: nothing issued, nothing mailed
+    world.allow_only("elsewhere.example")
+    box = Mailbox()
+    assert issue(world, box).outcome is Outcome.REFUSED and box.sent == []
+    assert count(world, AccountApproval) == 0
+    # at confirm: issued while open, then the policy tightens: consumes nothing, charges nothing
+    with world.sessions() as s:
+        from sbam_api.email_policy.models import TenantEmailDomain, TenantEmailPolicy
+
+        s.execute(delete(TenantEmailDomain))
+        s.execute(delete(TenantEmailPolicy))
+        s.commit()
+    res = issue(world, box)
+    assert res.outcome is Outcome.ISSUED
+    world.allow_only("another.example")
+    assert do_confirm(world, res.approval_id, box.sent[0][1]).outcome is Outcome.REFUSED
+    assert count(world, ProvisioningOperation) == 0
+    with world.sessions() as s:
+        row = s.get(AccountApproval, res.approval_id)
+        assert row is not None and row.state == "PENDING" and row.attempts == 0
