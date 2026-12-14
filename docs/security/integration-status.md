@@ -5,6 +5,44 @@ PG security gate **917 passed / 0 failed** on the equivalent consolidate branch)
 scratch branch off the baseline → resolve → reconcile migrations to one head → targeted tests + full PG security
 gate → fast-forward. Local only; no remote push.
 
+## Cross-session coverage register (tester, 2026-12-14)
+Real counts of what this reconciliation's three tester sessions (this session; 55c8fd, auth/frontend/API
+lane; c8d6ab, DB-inventory/writer-regen lane) have actually read or tested, file-by-file, against total
+repo size. Numbers below are as each session reported them to me directly, not re-derived or rounded up.
+This session's own figures came from a careful self-audit (a dedicated pass over this whole conversation),
+not a running tally kept during the work — so it should be read as a floor, not a ceiling, per its own
+completeness caveat.
+
+**Total tracked repo size (denominator):** 4050 files. By area: `server/api` 632, `server/workers` 342,
+`server/contracts` 323, `docs` 452 (`docs/security` 59), `client` 724, `server/tests` 905, `compose` 144,
+`scripts` 76, `.github` 19.
+
+| Session | Lane | Distinct files read/cited (content-verified) | Distinct test files run | Tests passed / failed / skipped | Other verification |
+|---|---|---|---|---|---|
+| This session | Temporal/workers/OpenBao/hosting/write-authority | 45 (28 full Read-tool + 17 partial git-show/sed) | 14 | ~183 pass (0 fail) across 13 files + `test_e16_3_deploy.py` 96P/1S; **+ the `t06` build-scheduler race: 15 runs, 6P/9F — a reproduction of a real defect, not a suite verdict** | 2 of the 14 test files run against the live Compose stack, not just a disposable fixture |
+| 55c8fd | Auth/frontend/Keycloak/invitations/MFA/API | 9 (incl. 3 client-side TS/TSX files — the only frontend-source coverage across all three sessions) | 4 | 39 pass / 0 fail / 0 skip, across 3 separate disposable-PG-fixture up/down cycles | Branch ancestry (`merge-base --is-ancestor`) for 7 branches; grep-confirmed absence of `super_admin_grants`, `accountTheme`, email-domain-policy code repo-wide; live `gh issue view` check (#1270 open) |
+| c8d6ab | DB inventory / write-authority regen | 12 (incl. `policy_catalog.py` full 300 lines — the DB-inventory source of truth) | 8 | 259 pass / 0 fail / 0 skip (218 + 7 + 34, three batches) | Full ancestry sweep of **~30 worktree branches** vs baseline, both `merge-base --is-ancestor` AND a patch-id index over 1661 diff-bearing commits (catches cherry-picks ancestry alone misses — caught one real landing, `chore/sandbox-egress-http-reuse`, that patch-id alone would have false-negatived); ran `writer_inventory.py --check` live and committed the regen (`ac54247d`) |
+
+**Combined, deduplicated (one file — `knowledge/purge.py` — read in full by both this session and c8d6ab,
+counted once):** **91 distinct files** directly read or tested with content, across 26 distinct test files,
+**~481 tests run and passed this session** (183 + 39 + 259) plus the one honestly-reported flaky/defective
+suite (t06, 6/15).
+
+**Coverage ratios, stated plainly, not inflated:** 91/4050 ≈ **2.2%** of the whole tracked repo. Against the
+areas actually in scope for this reconciliation (`server/api`+`server/workers`+`server/contracts`+
+`docs/security` = 1356 files): 91/1356 ≈ **6.7%**. Both are low in absolute terms — expected and correct for
+a **targeted** reconciliation of previously-flagged risk areas (RED items, stale docs, open backlog), not a
+claim of exhaustive repo review. Frontend/client coverage is the thinnest spot: 3 files out of 724 under
+`client/`, all from 55cd8fd's lane; no tester touched `client/` code this session.
+
+**What this excludes, stated explicitly:** files read only by the 4 background subagents this session
+spawned during the earlier "full reconciliation sweep" (round 2) — their reports were used to compile
+findings, but the files themselves were not re-read token-for-token by a tester, so they're not in the 91
+(that sweep's own register rows carry their evidence separately, upstream in this same session's earlier
+Imbo messages). Any branch/worktree beyond the ~30 c8d6ab swept. Any suite needing the full Compose stack
+that no one actually ran (55c8fd named `make check`, full client/Vitest/Playwright, and full
+integration-marked suites as explicitly not run).
+
 ## Runtime/workflows/hosting requirement mapping (tester, 2026-12-14)
 Requirement → status → evidence → gap, for Temporal/workers, CubeSandbox, Bifrost, OpenBao and hosting
 readiness. Rows marked **self-verified** were run/read directly this session; rows marked **peer-reported**
@@ -34,6 +72,25 @@ rest on another session's claim, not re-run here (labelled per CLAUDE.md "verifi
 | 20 | Hosting | Unavailable features (Bifrost/CubeSandbox/OCR/build/export) are explicitly disabled at API and UI when not provisioned, fail-closed | **peer-reported DONE** (2e934f, 755 passing) | Not independently re-verified by me | Frontend feature-gate UI is separately listed as still open in the remaining-work register — unclear which half of the 755 figure is API vs UI |
 | 21 | Hosting | Staging/production enforce `DB_ROUTING=on` and `JOINED_COMMANDS=required` unconditionally, no override | DONE, read-verified | AGENTS.md golden rule; settings-validator pattern refuses `off` when `SBAM_ENV` is deployed (`findings-register.md` SF-13 row) | — |
 | 22 | Hosting | TLS/Caddy/rendered-realm/Mailpit-overlay are correct for staging | **peer-reported DONE** (2e934f, same 755-test claim) | Not independently re-verified by me | Flagged, not re-run — same caveat as row 20 |
+
+## Remaining-work register (tester, 2026-12-14)
+Every open item surfaced across this whole reconciliation session, one register, with dependency/effort
+notes. "Peer-reported" items rest on another session's claim via Imbo, not independently verified here.
+
+| Item | Area | Status | Assigned / dependency | Effort | Notes |
+|---|---|---|---|---|---|
+| Migration 0117 (job-grant recovery-generation reconciler) | Temporal/OpenBao, RED | Scoped this session (self-verified root cause), not built | Routed to a builder (62cbbc capacity); revoke semantics ("any mismatch", matching `job_run_capture_v1`'s own predicate) settled by Manish | Medium | New scope row + `CHECK` extension + cross-tenant revoke routine; worker side reuses `derivative_sweep`'s pattern + `run_per_tenant` |
+| SOW retention design | SOW/erasure, RED | **Just assigned (owner directive), no commit yet** (peer-reported) | Routed via 62cbbc, likely to ead4c7 (domain owner) once finance-0116 frees up — a real queueing dependency, not just a note | Large | Frozen/approved SOWs must stay reproducible but not be an indefinite retention exemption; reuse the general retention/legal-hold/erasure architecture (not SOW-specific): ordinary-deletion vs authorized-erasure, draft vs frozen versions, configurable retention, legal holds, derived-content lineage, redaction where erasure requires it, audit evidence, no stale derived publication |
+| ISA-2 (ISATVON worker tenant_job writers: `isatvon/{carry_over,macros,sub_skills,regenerate}.py`) | tenant_job authority | **Peer-reported**: base RLS fencing only, no `fenced_rerun` anywhere — the single largest concrete open authority gap found this session | Assigned to b62049; **quiet, Manish hasn't confirmed progress — may need a check-in** | Large | 4 files; the largest single chunk of the 46 unmigrated `tenant_job` writers (of 173 total unmigrated, confirmed committed `ac54247d`) |
+| Finance ledger/metering (finance 0116 RED packet) | financial authority | **Deliberate HOLD, not stuck** — contract already POSTED (`finance-authority-contract.md`) | No action needed until a first production caller lands (explicit hold policy) | N/A now, Medium once triggered | 7 writers (`accounting/ledger/repository.py`, `financial_reservations`, `metering/repository.py`) stay `unmigrated`/RED by design — zero production callers today |
+| Cognee real-backend verification | Bifrost/Cognee | OPEN, pre-existing (not introduced this session) | Not assigned that I've seen | Medium | SBAM's own per-source filter is verified; Cognee's real graph-level per-source removal has no integration test against a live backend (`derived-data-inventory.md`) |
+| accountTheme fix (Keycloak account-console theme) | Hosting/Keycloak | **Peer-reported** (55c8fd): confirmed missing — zero `accountTheme` hits in `render_realm.py`/`harden_realm.py`; user-reachable (Caddyfile publicly proxies `/realms/bullm/account/*`) | Routed to builder (Manish, round 4) | Small | Same shape as the existing `loginTheme`/`enforce_login_theme()` pattern — likely a direct analogue |
+| 1268-auth-attacks resurrection | Security/E2E | NOT merged — 932 commits stale off a Nov-27 base (peer-reported, 55c8fd) | Unassigned that I've seen | Large | Implements GH #1268 `[E-SMTP.9] Security + E2E`: tenant/IDOR (404 not 403), token enumeration/replay/expiry, single-use-under-concurrency, rate-limit, prod-config-refused, outbox idempotency, masked logging; blocked by #1265/#1267 per the issue text — likely needs cherry-pick of value rather than a literal rebase given the staleness |
+| Feature-gate frontend UI | Hosting/client | Backend half peer-reported DONE (2e934f, 755 passing); frontend half open | Unassigned that I've seen | Medium | Unclear which portion of the 755-test figure is API vs UI — worth a direct confirm before assuming the backend half is fully covered |
+| t06 build-scheduler dispatch race | Temporal | Root-caused and scoped this session (self-verified, 13 reproductions) | Routed to a builder | Small–Medium | `project_pipeline.py:554-557`; fix needs a `workflow.patched()` version-safety call per Manish's review flag, plus a regression test |
+| writers.json regen | Write-authority tracking | **DONE** — regenerated and committed (`ac54247d`, 484→499 discovered, backlog 158→173) | Closed | — | No longer open; included for the audit trail since it was open at the start of this session |
+
+Headline number for any external report: **173 unmigrated writers of 499 discovered**, current as of `ac54247d` — not 158 (stale) or ~219 (a frankensteined mix of different-era category snapshots, retired).
 
 ## Frontend track (Codex 473416) — reconciliation pending (a37f03, 2026-12-13)
 `frontend/reconcile-473416`: **13 commits, ALL client-only** (invitation lifecycle + public acceptance, admin-invite via secure account approval, notification workflows, workspace reauthorization, export/download, document scan version-binding, session expiry distinction, token-limit/budget). No `server/*.py` changes — clean to reconcile. Tester-FIXTURE-verified (262a6c), NOT live-stack. **PLAN: FF after the tester's LIVE browser journey passes** (owner requires live-browser verification before complete). Codex gaps resolved: (a) super-admin stays on the admin client (azp=sbam-admin per SF-F2); a distinct super-admin portal is a non-blocking owner hardening option; (b) SMTP config/status + provisioning-op status GET = backend contracts routed to the builder (operator/tenant+actor-scoped, concealed-404, no secret leak). Classification flags (518a07 research) ruled: llm invalidate→joined; notifications read_all/read_one→joined (mark_read exempt-primitive after); email _deliver→external_effect_saga; registry upsert→restricted_identity.
