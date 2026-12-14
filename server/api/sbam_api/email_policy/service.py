@@ -202,10 +202,13 @@ def impact(session: Session, user: CurrentUser) -> EmailPolicyImpact:
             )
     members = live_members(session, ctx.tenant_id)
     for member in members:
-        if not eligible(member.email, mode, allowed, denied):
+        address = (
+            member.email or ""
+        )  # a member with no address cannot be admitted: listed, never hidden
+        if not eligible(address, mode, allowed, denied):
             items.append(
                 EmailPolicyImpactItem(
-                    kind="member", id=member.id, email=member.email, state=member.status
+                    kind="member", id=member.id, email=address, state=member.status
                 )
             )
     return EmailPolicyImpact(

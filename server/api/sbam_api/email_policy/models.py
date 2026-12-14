@@ -54,7 +54,9 @@ class PlatformEmailPolicy(Base):
     """Denied domains for every tenant. No tenant column; edited by operators only (none ship)."""
 
     __tablename__ = "platform_email_policy"
-    __table_args__ = (CheckConstraint(DOMAIN_CHECK, name="domain_shape").ddl_if(dialect="postgresql"),)
+    __table_args__ = (
+        CheckConstraint(DOMAIN_CHECK, name="domain_shape").ddl_if(dialect="postgresql"),
+    )
 
     domain: Mapped[str] = mapped_column(String(253), primary_key=True)
     reason: Mapped[str | None] = mapped_column(String(255))
