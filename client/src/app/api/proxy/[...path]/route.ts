@@ -10,7 +10,7 @@ import { admit } from "@/lib/admit";
 
 import { apiSessionHeaders } from "@/lib/api-session-headers";
 import { privateResponse } from "@/lib/auth-browser-policy";
-import { upstreamPath } from "@/lib/proxy-path";
+import { isSuperAdminRoute, upstreamPath } from "@/lib/proxy-path";
 import { sameOrigin } from "@/lib/same-origin";
 import { EXPECTED_HEADER, cookieName } from "@/lib/tenant-workspace";
 
@@ -52,8 +52,11 @@ async function forward(
   req: NextRequest & { auth?: { accessToken?: string; appLease?: string } | null },
   ctx: Ctx,
 ) {
-  const path = upstreamPath((await ctx.params).path);
+  const segments = (await ctx.params).path;
+  const path = upstreamPath(segments);
   if (!path) return problem(400, "Bad Request", "Proxy only forwards /api/v1/ paths.");
+  // ADR 0049: super-admin routes are never reachable from the browser, whatever the session holds.
+  if (isSuperAdminRoute(segments)) return problem(404, "Not Found");
 
   // CSRF: the session cookie is SameSite=Lax; writes must also come from this origin. Compare with the
   // Host the browser used: in a container nextUrl.origin is the bind address (0.0.0.0), not the site.
