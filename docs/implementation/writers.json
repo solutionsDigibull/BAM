@@ -5,11 +5,11 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 22,
+   "exempt": 24,
    "external_effect_saga": 3,
    "joined": 58,
-   "restricted_identity": 5,
-   "unmigrated": 10
+   "restricted_identity": 7,
+   "unmigrated": 4
   },
   "derived_publication": {
    "exempt": 19,
@@ -26,7 +26,7 @@
    "exempt": 9
   },
   "platform_maintenance": {
-   "exempt": 2,
+   "exempt": 4,
    "external_effect_saga": 7,
    "restricted_identity": 7,
    "unmigrated": 11
@@ -330,8 +330,8 @@
    ],
    "layer": "api",
    "line": 38,
-   "note": "",
-   "status": "unmigrated"
+   "note": "protected transitively: sole production caller staging/runtime.py::DeployerStagingRuntime._start's business closure (already restricted_identity, big-3 fencing fix 62316c1c). No route calls resolve_env directly (module docstring); the write (CONNECTION_SECRET_USED audit rows + commit) happens on the same session inside that fenced closure.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/connections/rekey.py::rekey": {
    "category": "platform_maintenance",
@@ -489,26 +489,26 @@
    "status": "exempt"
   },
   "server/api/sbam_api/core/ratelimit.py::SharedBudget.hit": {
-   "category": "customer_command",
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
    "line": 151,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a tenant/customer-authority write: db/rate_windows.py's own module docstring says it plainly (\"Not a tenant table and not a TenantScopedRepository\"), bucket is <kind>:<user id>, rows live minutes, UNLOGGED table (a crash loses counts, by design, no WAL). Pure platform rate-limiting infra with no tenant/project/customer business data and no audit trail requirement - the customer_command authority model does not apply.",
+   "status": "exempt"
   },
   "server/api/sbam_api/db/rate_windows.py::sweep": {
-   "category": "customer_command",
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
    ],
    "layer": "api",
    "line": 49,
-   "note": "",
-   "status": "unmigrated"
+   "note": "same as SharedBudget.hit: not tenant-scoped, pure platform rate-limiting housekeeping, sole caller is SharedBudget.hit's own degraded-mode branch.",
+   "status": "exempt"
   },
   "server/api/sbam_api/db/repository.py::TenantScopedRepository._flush": {
    "category": "primitive",
@@ -576,8 +576,8 @@
    ],
    "layer": "api",
    "line": 99,
-   "note": "",
-   "status": "unmigrated"
+   "note": "dead code in any deployed environment: sole caller is put (above), same dead-when-deployed branch.",
+   "status": "exempt"
   },
   "server/api/sbam_api/email_policy/service.py::put": {
    "category": "customer_command",
@@ -587,8 +587,8 @@
    ],
    "layer": "api",
    "line": 87,
-   "note": "",
-   "status": "unmigrated"
+   "note": "dead code in any deployed environment, same shape as llm/router.py::invalidate and schema_sql/router.py::set_schema_sql_source. router.py::put_policy's plain-session branch (runtime is None), unreachable when deployed: core/joined_mode.py::runtime_for never returns None when joined_mode==\"required\", and Settings._joined_commands_required_when_deployed forces \"required\" whenever deployed (test_routing_required_when_deployed.py, existing, cited not re-proven). The real deployed path is routed_put -> routed_update (reviewed bam_auth SQL routine, a distinct function, not this one) via email_policy/joined.py::put_via_runtime (run_joined).",
+   "status": "exempt"
   },
   "server/api/sbam_api/evals/repository.py::EvalRunRepository.latest_per_sub_skill": {
    "category": "primitive",
@@ -2821,8 +2821,8 @@
    ],
    "layer": "api",
    "line": 138,
-   "note": "",
-   "status": "unmigrated"
+   "note": "no-commit helper, protected by its migrated caller: sole production caller is request_change/joined.py::request_change_via_runtime's commit closure, passed to run_joined (command=\"request_change_note\", role=FDE).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/sandbox/repository.py::SandboxRunRepository.claim": {
    "category": "primitive",
