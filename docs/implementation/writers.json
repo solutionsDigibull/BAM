@@ -30,10 +30,10 @@
    "restricted_identity": 10
   },
   "primitive": {
-   "exempt": 14,
+   "exempt": 16,
    "external_effect_saga": 2,
    "restricted_identity": 3,
-   "unmigrated": 10
+   "unmigrated": 8
   },
   "privileged_admin": {
    "exempt": 26,
@@ -2528,8 +2528,8 @@
    ],
    "layer": "api",
    "line": 23,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; 2 callers, both inside already-governed functions and both gated so it only runs under authority: workers/sbam_workers/exports/activities.py::ExportSteps._export (restricted_identity/tenant_job - called only when fenced=True, i.e. only from _run_fenced's run_job_activity-authorized business closure) and workers/sbam_workers/llm/store.py::SqlCallStore.alert (restricted_identity/derived_publication). Grepped api/ and workers/: no other caller.",
+   "status": "exempt"
   },
   "server/api/sbam_api/notifications/repository.py::NotificationRepository.mark_read": {
    "category": "primitive",
@@ -2539,8 +2539,8 @@
    ],
    "layer": "api",
    "line": 106,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole callers are notifications/router.py::read_all/read_one (restricted_identity, already classified - private_scoped PRIVATE login, tenant from ctx, ownership-checked by user_id). Grepped api/ and workers/: no other caller.",
+   "status": "exempt"
   },
   "server/api/sbam_api/notifications/router.py::read_all": {
    "category": "customer_command",
