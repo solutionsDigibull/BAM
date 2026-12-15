@@ -215,6 +215,9 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     _p("job_operations", _S),
     _p("job_run_lineage", _S),
     _p("tenants", _S, tenant="id"),
+    # Super-admin route allow-list (0123, ADR 0049): empty by default, fail closed; sbam_app is
+    # SELECT-only, the API cannot grant itself a row.
+    _p("super_admin_grants", _S, tenant=None),
     _p("rate_windows", _S, tenant=None),
     _p("revoked_sessions", _S, tenant=None),
     # Immutable audit: nullable tenant_id is an explicit platform branch, not a wildcard.
