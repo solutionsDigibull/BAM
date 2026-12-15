@@ -87,6 +87,41 @@ def _sqlstate(exc: DBAPIError) -> str | None:
     return getattr(getattr(exc, "orig", None), "sqlstate", None)
 
 
+def assert_job_run_live(sessions: Any, ref: JobRunRef) -> None:
+    """Refuse (`JobRefusedError`) unless the run's authority is live NOW: the read-only twin of
+    `run_job_activity`'s steps 1-2 (C0 receipt, recovery permit, `bam_auth.job_run_capture_v1`), for a caller
+    about to make an EXTERNAL effect that no rollback can undo (a Cognee write). It writes nothing: no journal
+    slot, no audit row, and the transaction is rolled back, which also releases the SHARE locks the capture took.
+    It is a point-in-time check, not a lock held across the external call: a revocation after it still lets that
+    ONE call through, so gate every external call rather than a whole loop. No new routine or grant: the JOB
+    login already holds `job_run_capture_v1`."""
+    session: Session = sessions.for_tenant(ref.tenant_id, PrincipalPurpose.JOB)
+    try:
+        fixed = session.info.get("fixed_principal_binding")
+        if fixed is None:
+            raise JobRefusedError
+        session.connection()
+        acquire_credential_receipt(session, fixed)
+        generation, deployment, until = recovery_args(
+            ref.tenant_id, f"job:{ref.workflow_id}/{ref.run_id}"
+        )
+        session.execute(
+            text("SELECT * FROM bam_auth.job_run_capture_v1(:w, :r, :g, :d, :u)"),
+            {"w": ref.workflow_id, "r": ref.run_id, "g": generation, "d": deployment, "u": until},
+        ).one()
+        session.rollback()
+    except DBAPIError as exc:
+        session.rollback()
+        if _sqlstate(exc) == SBAUT:
+            raise JobRefusedError from None
+        raise
+    except BaseException:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
 def run_job_activity[T](
     sessions: Any,
     ref: JobRunRef,
