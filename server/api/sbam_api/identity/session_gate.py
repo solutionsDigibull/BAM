@@ -94,7 +94,8 @@ class CentralSessionGate:
 
     def _admit_account(self, user: CurrentUser, request: Request) -> SessionState:
         """A no-tenant account: admitted through the ACCOUNT authority on the platform channel
-        (`bam_platform.account_admit_v1`), so a revoked / logged-out-everywhere session is a 401 here too."""
+        (`bam_platform.account_admit_v1`), so a revoked / logged-out-everywhere session is a 401 here too.
+        """
         if self.account_sessions is None:
             raise session_expired("no account session authority")
         if not user.session_id:
