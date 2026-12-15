@@ -12,6 +12,7 @@ from typing import Any
 
 from sbam_api.audit.models import AuditLog, NotificationOutbox
 from sbam_api.core.ids import uuid7
+from sbam_api.knowledge.models import KnowledgeVersion
 from sbam_api.notifications.models import Notification
 from sbam_api.projects.models import Project
 from sbam_api.sow.models import Sow, SowVersion
@@ -57,7 +58,16 @@ def workflow_sessions() -> sessionmaker[Session]:
         connect_args={"check_same_thread": False, "timeout": 30},
         execution_options={"schema_translate_map": {"sbam": None}},
     )
-    tables = (Project, Sow, SowVersion, Workflow, TemporalRun, AuditLog, NotificationOutbox)
+    tables = (
+        Project,
+        Sow,
+        SowVersion,
+        Workflow,
+        TemporalRun,
+        AuditLog,
+        NotificationOutbox,
+        KnowledgeVersion,
+    )
     for model in (*tables, Notification):
         model.__table__.create(engine, checkfirst=True)  # type: ignore[attr-defined]
     return sessionmaker(engine, expire_on_commit=False)
