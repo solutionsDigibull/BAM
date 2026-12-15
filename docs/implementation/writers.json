@@ -17,9 +17,6 @@
    "restricted_identity": 25,
    "unmigrated": 40
   },
-  "external_effect_saga": {
-   "exempt": 2
-  },
   "financial": {
    "exempt": 3,
    "joined": 5,
@@ -35,7 +32,7 @@
    "unmigrated": 11
   },
   "primitive": {
-   "exempt": 8,
+   "exempt": 10,
    "external_effect_saga": 2,
    "unmigrated": 9
   },
@@ -5064,25 +5061,25 @@
    "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/build.py::_add_masters": {
-   "category": "external_effect_saga",
+   "category": "primitive",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
    ],
    "layer": "worker",
    "line": 530,
-   "note": "External effect on Cognee (adapter.add), not a relational DB write - generator matched WRITE_ATTRS' 'add' on the Cognee adapter object, not a SQLAlchemy session. Covered by the existing register finding 'Cognee external-effect saga' (docs/security/integration-status.md): adapter.add skips any item whose key <source_id>_<sha256> is already stored, so a retry after a crash is idempotent today - no demonstrated duplicate or lost write. Exempt until a real case is shown, per that finding; not independently re-verified here.",
+   "note": "External effect on Cognee (adapter.add), not a relational DB write - generator matched WRITE_ATTRS' 'add' on the Cognee adapter object, not a SQLAlchemy session. Reviewer ruled no saga is needed (adapter.add is idempotent by item key, a retry after a crash skips what was already written - named follow-up only, docs/security/integration-status.md). Now also gated on live run authority before each call (fenced.assert_run_live, merged 6b3e2647). Plain exempt per dd2ca9/reviewer, not external_effect_saga.",
    "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/build.py::_add_one": {
-   "category": "external_effect_saga",
+   "category": "primitive",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
    ],
    "layer": "worker",
    "line": 513,
-   "note": "External effect on Cognee (adapter.add), not a relational DB write - generator matched WRITE_ATTRS' 'add' on the Cognee adapter object, not a SQLAlchemy session. Covered by the existing register finding 'Cognee external-effect saga' (docs/security/integration-status.md): adapter.add skips any item whose key <source_id>_<sha256> is already stored, so a retry after a crash is idempotent today - no demonstrated duplicate or lost write. Exempt until a real case is shown, per that finding; not independently re-verified here.",
+   "note": "External effect on Cognee (adapter.add), not a relational DB write - generator matched WRITE_ATTRS' 'add' on the Cognee adapter object, not a SQLAlchemy session. Reviewer ruled no saga is needed (adapter.add is idempotent by item key, a retry after a crash skips what was already written - named follow-up only, docs/security/integration-status.md). Now also gated on live run authority before each call (fenced.assert_run_live, merged 6b3e2647). Plain exempt per dd2ca9/reviewer, not external_effect_saga.",
    "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/build.py::_allocate": {
