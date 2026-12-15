@@ -8,6 +8,7 @@ import dataclasses
 import json
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,8 @@ from rbac_world import (
 )
 from sbam_api.core.ids import uuid7
 from sbam_api.db.base import Base
+from sbam_api.email.smtp_status import publish as publish_mail_status
+from sbam_contracts.mail_status import MailConfigurationSnapshot
 
 MATRIX = load_matrix()
 CASES = [pytest.param(op, role, id=f"{op}-{role}") for op in MATRIX for role in ROLES]
@@ -40,7 +43,19 @@ ID_PARAMS = ("tenant_id", "user_id", "project_id", "run_id", "doc_id")
 
 
 @pytest.fixture
-def world(tmp_path: Path) -> Iterator[World]:
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
+    # smtp_status_api_v1_admin_smtp_status_get expects super_admin: 200 -- that route now requires
+    # the ingest worker's own validated projection (no more API-side env-var fallback, 2e730bf6), so
+    # the matrix needs a realistic "worker evidence present" snapshot, exactly like a correctly
+    # running deployment would publish, not a loosening of the fail-closed 503-when-absent path.
+    path = tmp_path / "rbac-matrix-mail-status.json"
+    monkeypatch.setenv("SBAM_SMTP_STATUS_PATH", str(path))
+    publish_mail_status(
+        path,
+        MailConfigurationSnapshot(
+            host_set=True, from_set=True, configured=True, observed_at=datetime.now(UTC)
+        ),
+    )
     w = World(tmp_path)
     yield w
     w.client.close()
