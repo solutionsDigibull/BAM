@@ -241,7 +241,7 @@ def prepare_customer_session(
     """
     if (
         not isinstance(required_role, SessionRole)
-        or required_role not in (SessionRole.FDE, SessionRole.ADMIN)
+        or required_role not in (SessionRole.FDE, SessionRole.ADMIN, SessionRole.ANY)
         or user.tenant_id is None
         or str(user.user_id) != context.actor_id
         or str(user.tenant_id) != context.tenant_id
@@ -249,7 +249,11 @@ def prepare_customer_session(
         or binding.subject != user.keycloak_sub
         or binding.keycloak_sid != user.session_id
         or binding.client_id != user.client_id
-        or required_role.value not in user.roles
+        or (
+            not (SessionRole.FDE.value in user.roles or SessionRole.ADMIN.value in user.roles)
+            if required_role is SessionRole.ANY
+            else required_role.value not in user.roles
+        )
         or type(tenant_binding_revision) is not int
         or tenant_binding_revision < 1
         or permit.context != context

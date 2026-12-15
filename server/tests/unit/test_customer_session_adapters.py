@@ -291,3 +291,56 @@ def test_prepare_assembles_guards_in_order_without_new_root(
     assert ports.reader is reader and ports.authority is w.authority
     w.mock.begin.assert_not_called()
     w.mock.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "role,roles,expected_minimum",
+    [
+        (SessionRole.FDE, frozenset({"sbam-fde"}), 1),
+        (SessionRole.ADMIN, frozenset({"sbam-admin"}), 2),
+        (SessionRole.ANY, frozenset({"sbam-fde"}), 1),
+        (SessionRole.ANY, frozenset({"sbam-admin"}), 1),
+    ],
+)
+def test_any_role_never_forces_admins_stronger_assurance_bar(
+    monkeypatch: pytest.MonkeyPatch,
+    role: SessionRole,
+    roles: frozenset[str],
+    expected_minimum: int,
+) -> None:
+    """ANY resolves to whichever of FDE/ADMIN the caller holds, but must never silently upgrade
+    the assurance bar: an admin-held token going through required_role=ANY stays at minimum=1,
+    same as an FDE-held one, never ADMIN's minimum=2 (request_adapters.py only raises it for
+    `is SessionRole.ADMIN` exactly)."""
+    w = EnrollmentWorld()
+    captured: list[int] = []
+
+    def assurance(user: Any, *, minimum: int, max_age: Any = None, now: Any = None) -> Any:
+        captured.append(minimum)
+        return user
+
+    monkeypatch.setattr("sbam_api.identity.request_adapters.require_assurance", assurance)
+    monkeypatch.setattr(
+        "sbam_api.identity.request_adapters.CentralIdentityGuard", lambda *a, **kw: object()
+    )
+    monkeypatch.setattr(
+        "sbam_api.identity.request_adapters.CustomerAuthorityGuard", lambda *a, **kw: w.authority
+    )
+    monkeypatch.setattr(
+        "sbam_api.identity.request_adapters.GuardedSessionReader",
+        lambda *a: Mock(spec=GuardedSessionReader),
+    )
+    prepare_customer_session(
+        cast(Session, w.mock),
+        user=replace(w.proof.user, roles=roles),
+        context=w.proof.context,
+        binding=w.proof.binding,
+        capture=w.capture,
+        tenant_binding_revision=1,
+        required_role=role,
+        permit=w.permit,
+        assert_execution_boundary_held=lambda *_: None,
+        assert_credential_held=lambda *_: None,
+        clock=lambda: w.now,
+    )
+    assert captured == [expected_minimum]
