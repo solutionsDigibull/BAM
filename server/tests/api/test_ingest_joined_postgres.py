@@ -623,7 +623,7 @@ def test_ing11_forged_expired_or_foreign_capabilities_touch_nothing(world: World
             world,
             "post-finish",
             {"ID": slot, "Size": 1, "Offset": 1, "MetaData": meta},
-            secret="nope",
+            secret="nope",  # noqa: S106 - deliberately wrong hook secret
         ).status_code
         == 401
     )
@@ -778,8 +778,8 @@ def test_ing15_the_stale_waiting_sweep_visits_each_tenant_on_its_own_job_login(
     from sbam_api.ingest.ingestion import start_stale_waiting
     from test_pipeline_start_joined_postgres import FakeTemporal
 
-    fde, pid = seed_fde_project(world, "Ing15")
-    doc, ver = _seed_document(world, pid, "UPLOADED")
+    _fde, pid = seed_fde_project(world, "Ing15")
+    _doc, ver = _seed_document(world, pid, "UPLOADED")
     with world.root() as root:
         root.execute(
             "UPDATE sbam.document_versions SET updated_at=now()-interval '2 hours' WHERE id=%s",
@@ -801,7 +801,7 @@ def test_ing15_the_stale_waiting_sweep_visits_each_tenant_on_its_own_job_login(
     )
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE project_id=%s", (pid,)) == 1
     # a rejected start is deferred, never started twice
-    doc2, ver2 = _seed_document(world, pid, "UPLOADED")
+    _doc2, ver2 = _seed_document(world, pid, "UPLOADED")
     with world.root() as root:
         root.execute(
             "UPDATE sbam.document_versions SET updated_at=now()-interval '2 hours' WHERE id=%s",
@@ -839,8 +839,8 @@ def test_ing16_the_ingest_start_is_backed_by_one_idempotent_recovery_fenced_syst
     from test_db_routing_on_postgres import TENANT_A
     from test_pipeline_start_joined_postgres import FakeTemporal
 
-    fde, pid = seed_fde_project(world, "Ing16")
-    doc, ver = _seed_document(world, pid, "UPLOADED")
+    _fde, pid = seed_fde_project(world, "Ing16")
+    _doc, ver = _seed_document(world, pid, "UPLOADED")
     sessions = app_sessions(world.gated_app.state)
     ctx = TenantContext(TENANT_A, uuid.UUID(pid))
 
@@ -885,7 +885,7 @@ def test_ing16_the_ingest_start_is_backed_by_one_idempotent_recovery_fenced_syst
         == 2
     )
     # refusals start nothing
-    doc2, ver2 = _seed_document(world, pid, "UPLOADED")
+    _doc2, ver2 = _seed_document(world, pid, "UPLOADED")
     t = FakeTemporal()
     job_command.set_recovery_fence(None)  # no fence: fail closed
     assert start(t, ver2) is None and t.started == {}

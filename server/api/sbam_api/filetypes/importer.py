@@ -94,9 +94,8 @@ def import_filetypes(
     ):  # the platform channel: no tenant session exists for a tenant-less super-admin
         stored = merge_payloads(authority.current())
     else:
-        assert (
-            session is not None
-        )  # development without the platform channel keeps the legacy session
+        if session is None:  # development without the platform channel keeps the legacy session
+            raise RuntimeError("an import needs the platform channel or a session")
         stored = current_payloads(session)
     current = {label(i): (i, payload) for i, payload in enumerate(stored)}
     changed = [
@@ -125,7 +124,8 @@ def import_filetypes(
         ]
         authority(sha256, version_label, rows, before, [])
     elif write and changed:
-        assert session is not None
+        if session is None:
+            raise RuntimeError("an import write needs the platform channel or a session")
         try:
             _write(session, user, sha256, version_label, changed)
             session.commit()

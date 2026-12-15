@@ -207,7 +207,7 @@ def invite_user(
 
 DIRECT_INVITE_TTL = timedelta(days=7)
 DIRECT_TOKEN_PREFIX = (
-    "kc-direct:"  # never 64 hex: no presented token hash can ever equal it (not redeemable)
+    "kc-direct:"  # noqa: S105 - a prefix, not a secret: never 64 hex, so never a token hash
 )
 
 

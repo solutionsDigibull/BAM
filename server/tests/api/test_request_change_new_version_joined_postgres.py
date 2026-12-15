@@ -143,7 +143,7 @@ def _audit(world: World, action: str, run_id: str) -> int:
     )
 
 
-def test_nv01_commit_first_then_ONE_replace_call_ends_the_waiting_pipeline(world: World) -> None:
+def test_nv01_commit_first_then_one_replace_call_ends_the_waiting_pipeline(world: World) -> None:
     fde, pid, token, wf, sub = _frozen(world, "Nv01")
     fake = FakePipelineTemporal(live_stage=PipelineStage.WAIT_GENERATE)
     fake.seed_live(pid)

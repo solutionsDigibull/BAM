@@ -30,9 +30,7 @@ def _seed_invited(
             (sub, TENANT_A, str(sub), email, roles),
         )
         if invitation is not None:
-            expires = datetime.now(UTC) + (
-                timedelta(days=1) if invitation == "PENDING" else timedelta(days=1)
-            )
+            expires = datetime.now(UTC) + timedelta(days=1)
             root.execute(
                 "INSERT INTO sbam.invitations(id,tenant_id,email,roles,membership,state,token_hash,expires_at,resend_count,row_version) "
                 "VALUES(%s,%s,%s,%s,false,%s,%s,%s,0,1)",

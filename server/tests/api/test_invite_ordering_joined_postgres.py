@@ -130,7 +130,7 @@ def test_iv01_the_provider_effect_runs_only_after_the_intent_is_authorized_and_a
         _teardown(app, original)
 
 
-def test_iv02_an_acr_1_admin_is_refused_with_the_step_up_401_and_NOTHING_reaches_the_provider(
+def test_iv02_an_acr_1_admin_is_refused_with_the_step_up_401_and_nothing_reaches_the_provider(
     world: World,
 ) -> None:
     app, fake, original = _setup(world)
@@ -189,18 +189,18 @@ def _owner_session(world: World) -> Session:
 def _reconcile(world: World, fake: OwnedUsers) -> tuple[int, int]:
     done = left = 0
     with _owner_session(world) as session:
-        d, l = idp_sync.reconcile_invite_intents(
+        d, lft = idp_sync.reconcile_invite_intents(
             session,
             None,
             fake,
             datetime.now(UTC) + timedelta(minutes=1),
             close=idp_sync._close_intent,
         )
-        done, left = done + d, left + l
+        done, left = done + d, left + lft
     return done, left
 
 
-def test_iv05_an_ambiguous_failure_is_reconciled_only_against_a_PROVEN_account(
+def test_iv05_an_ambiguous_failure_is_reconciled_only_against_a_proven_account(
     world: World,
 ) -> None:
     app, fake, original = _setup(world)

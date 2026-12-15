@@ -277,13 +277,19 @@ def _server() -> McpServerEntry:
         image_digest=DIGEST,
         tools=[
             McpToolEntry(
-                name="MS01_1__action", skill_id="MS01.1_Test", role="action",
-                input_schema={}, output_schema={},
-            ),  # fmt: skip
+                name="MS01_1__action",
+                skill_id="MS01.1_Test",
+                role="action",
+                input_schema={},
+                output_schema={},
+            ),
             McpToolEntry(
-                name="MS01_1__check", skill_id="MS01.1_Test", role="check",
-                input_schema={}, output_schema={},
-            ),  # fmt: skip
+                name="MS01_1__check",
+                skill_id="MS01.1_Test",
+                role="check",
+                input_schema={},
+                output_schema={},
+            ),
         ],
     )
 

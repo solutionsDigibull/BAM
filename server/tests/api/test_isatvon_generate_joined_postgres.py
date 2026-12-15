@@ -238,7 +238,7 @@ def _generate(world: World, token: str, pid: str, wf: uuid.UUID, k: str):  # typ
 
 
 def test_gen01_commit_first_then_signal_with_the_audited_key(world: World) -> None:
-    fde, pid, token, wf, subs = _seed(world, "Gen01")
+    _fde, pid, token, wf, subs = _seed(world, "Gen01")
     fake = FakePipeline(pid=pid)
     world.gated_app.state.temporal = fake
     with joined(world):
@@ -260,7 +260,7 @@ def test_gen02_a_delivered_signal_is_never_rolled_back_even_if_the_sweep_races(
 ) -> None:
     """The dangerous case: the signal WAS applied, but the API call failed after delivery. The workflow's outcome
     says applied => no compensation, no DB(VALID)/workflow(building) split."""
-    fde, pid, token, wf, subs = _seed(world, "Gen02")
+    _fde, pid, token, wf, subs = _seed(world, "Gen02")
     fake = FakePipeline(pid=pid)
     world.gated_app.state.temporal = fake
     with joined(world):
@@ -283,7 +283,7 @@ def test_gen02_a_delivered_signal_is_never_rolled_back_even_if_the_sweep_races(
 
 
 def test_gen03_lost_signal_is_resent_with_the_same_key_once_applied(world: World) -> None:
-    fde, pid, token, wf, subs = _seed(world, "Gen03")
+    _fde, pid, token, wf, subs = _seed(world, "Gen03")
     lossy = FakePipeline(
         deliver=False, pid=pid
     )  # the signal is lost in transit (or the process died before sending)
@@ -336,7 +336,7 @@ def test_gen04_a_signal_the_workflow_never_took_is_compensated_only_after_it_wit
 
 
 def test_gen05_unreachable_temporal_is_unknown_never_compensated(world: World) -> None:
-    fde, pid, token, wf, subs = _seed(world, "Gen05")
+    _fde, pid, token, wf, subs = _seed(world, "Gen05")
     down = FakePipeline(unreachable=True, pid=pid)
     world.gated_app.state.temporal = down
     with joined(world):
@@ -365,7 +365,7 @@ _REVIEW = ("NEEDS_FDE_REVIEW", "DEPENDENCY_FAILED")
 
 
 def test_reb01_rebuild_commits_first_then_signals_with_the_audited_key(world: World) -> None:
-    fde, pid, token, wf, subs = _seed(world, "Reb01", "NEEDS_FDE_REVIEW", _REVIEW)
+    _fde, pid, token, wf, subs = _seed(world, "Reb01", "NEEDS_FDE_REVIEW", _REVIEW)
     fake = FakePipeline(pid=pid, stage="WAIT_REBUILD")
     world.gated_app.state.temporal = fake
     with joined(world):
@@ -385,7 +385,7 @@ def test_reb01_rebuild_commits_first_then_signals_with_the_audited_key(world: Wo
 def test_reb02_a_withdrawn_rebuild_returns_each_sub_skill_to_the_state_it_left(
     world: World,
 ) -> None:
-    fde, pid, token, wf, subs = _seed(world, "Reb02", "NEEDS_FDE_REVIEW", _REVIEW)
+    _fde, pid, token, wf, subs = _seed(world, "Reb02", "NEEDS_FDE_REVIEW", _REVIEW)
     lossy = FakePipeline(deliver=False, pid=pid, stage="WAIT_REBUILD")
     world.gated_app.state.temporal = lossy
     with joined(world):
@@ -407,7 +407,7 @@ def test_reb02_a_withdrawn_rebuild_returns_each_sub_skill_to_the_state_it_left(
 
 
 def test_reb03_a_rebuild_the_workflow_took_is_not_rolled_back_by_the_sweep(world: World) -> None:
-    fde, pid, token, wf, subs = _seed(world, "Reb03", "NEEDS_FDE_REVIEW", _REVIEW)
+    _fde, pid, token, wf, subs = _seed(world, "Reb03", "NEEDS_FDE_REVIEW", _REVIEW)
     fake = FakePipeline(pid=pid, stage="WAIT_REBUILD")
     world.gated_app.state.temporal = fake
     with joined(world):
