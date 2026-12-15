@@ -32,9 +32,10 @@
    "unmigrated": 11
   },
   "primitive": {
-   "exempt": 11,
+   "exempt": 14,
    "external_effect_saga": 2,
-   "unmigrated": 9
+   "restricted_identity": 3,
+   "unmigrated": 3
   },
   "privileged_admin": {
    "exempt": 25,
@@ -1465,8 +1466,8 @@
    ],
    "layer": "api",
    "line": 292,
-   "note": "",
-   "status": "unmigrated"
+   "note": "real JOB-login tenant fence, not dead code: sole caller ingest/cleanup.py's reservation-sweep loop, reached via cleanup_activities.py::_cleanup_routed -> run_per_tenant(..., work=cleanup_abandoned_uploads, ...) under a per-tenant JOB session (db/platform_jobs.py pattern, same shape as derived_sweep.py's sweeper). The unrouted plain-session fallback (run_cleanup's else branch) is unreachable when deployed: WorkerSettings._routing_required_when_deployed refuses db_routing!=\"on\" at boot whenever deployed_env.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/retention.py::delete_document": {
    "category": "customer_command",
@@ -2831,8 +2832,8 @@
    ],
    "layer": "api",
    "line": 98,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected transitively: sole production caller is workers/sbam_workers/sandbox/store.py::SqlRunStore.claim's business closure, which is already fenced via run_fenced (big-3 merge, 62316c1c).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/schema_sql/repository.py::WorkflowSchemaRepository.add_version": {
    "category": "primitive",
@@ -2842,8 +2843,8 @@
    ],
    "layer": "api",
    "line": 42,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers (confirmed by direct read, not just caller count): masters/service.py::apply_create_entry (joined) and apply_new_version (no-commit helper, sole caller new_version, joined); masters/importer.py::_create (restricted_identity) and _new_version (no-commit helper, sole caller _apply, exempt); masters/rules_service.py::_append (no-commit helper, sole callers apply_approve/apply_reject, both called only from approve/reject, both joined); schema_sql/service.py::set_source, called from schema_sql/joined.py::set_source_via_runtime's business closure (run_joined) and from router.py::set_schema_sql_source (already exempt, dead branch when deployed, test_schema_sql_router_legacy_dead_when_enforced.py).",
+   "status": "exempt"
   },
   "server/api/sbam_api/schema_sql/router.py::set_schema_sql_source": {
    "category": "customer_command",
@@ -3130,8 +3131,8 @@
    ],
    "layer": "api",
    "line": 218,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: pure read (session.scalars/scalar only, no insert/update/delete/add/commit); generator false positive. Callers: mirror.py::_orphan_rebuilds (read-only discovery, platform-wide, reported not deleted - same shape as ingest/cleanup.py::count_orphans), and start_orphan_rebuilds's _sweep (the real write path, already scoped via run_per_tenant_scoped).",
+   "status": "exempt"
   },
   "server/api/sbam_api/temporal/repository.py::orphan_regenerates": {
    "category": "primitive",
@@ -3141,8 +3142,8 @@
    ],
    "layer": "api",
    "line": 260,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: pure read (session.scalars/scalar only, no insert/update/delete/add/commit); generator false positive. Same shape as orphan_rebuilds.",
+   "status": "exempt"
   },
   "server/api/sbam_api/temporal/service.py::_record": {
    "category": "primitive",
@@ -3242,7 +3243,7 @@
    ],
    "layer": "api",
    "line": 65,
-   "note": "",
+   "note": "ESCALATED, not migrated: sole production caller test/judge.py::record_run has NO isinstance(RoutedSessions)/fenced_rerun/run_fenced anywhere in its call chain (sandbox/judging.py::StageJudge.judge -> record_run), despite using the same mirror.sessions() pool as the already-fenced SqlRunStore right next to it (sandbox/activity.py:437-449). Real gap, not a classification task - escalated to reviewer 769755 2026-12-15 (imbo msg #58501), needs a signature change (run_id threading into StageJudge.judge) that touches certify's hot pipeline files. Do not reclassify without the reviewer's fix shape.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/token_budget/repository.py::TokenCapsRepository.create": {
@@ -3342,8 +3343,8 @@
    ],
    "layer": "api",
    "line": 81,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected transitively: sole production caller is versioning/freezer.py::record_version, whose sole caller is OrderedFreezer.freeze (already restricted_identity, transitively protected by the fenced commit/activities.py::CommitSteps.freeze).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/versioning/service.py::start_patch": {
    "category": "customer_command",
