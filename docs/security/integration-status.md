@@ -561,11 +561,25 @@ defect note below for why a `--check` regen is NOT used for this table anymore)
   2e934f -> dd2ca9.
 
 ### P0 open
-- The currently-exploitable fencing fix (7 writers, 3 files): code-complete, PG evidence + reviewer diff
-  review still outstanding.
-- The writer_inventory.py generator defect (both the key-collision and the destructive-regen problems):
-  in scope, not yet started.
+- The currently-exploitable fencing fix: **14 writers across 7 files** (corrected 2026-12-15, by reading
+  the actual code directly - commit/activities.py 4, sandbox/store.py 3, staging/runtime.py 3, plus the
+  4 singles found later at 1 each; "7 writers/3 files" above was wrong, conflated file count with writer
+  count; a separate "17" and a separate "10" were also floating around tonight, both wrong). Code-complete,
+  PG evidence + reviewer diff review still outstanding (689379).
+- The writer_inventory.py generator defect: **fixed this pass** (see below), both the key-collision and
+  destructive-regen problems.
 - `list_purgeable_documents` per-tenant fix: reviewer-approved, unmerged, waiting on its own PG tests.
+
+### writer_inventory.py generator fix (lead, 2026-12-15, in progress this pass)
+Keys now use Python's own `__qualname__` convention (`ClassName.method`, `outer.<locals>.inner` for a
+nested closure) instead of bare `path::funcname`, with a `@<line>` suffix only for the residual case of
+two writers sharing the exact same qualname in one file. This resolves all 4 known collision instances
+from earlier tonight without hand-maintained stopgap keys. The merge step now matches a previously-
+tracked entry forward by exact key OR by (path, line) when its key format changes between runs (e.g. a
+plain key becoming a qualname, or a stopgap provisional key becoming its real permanent one), so a
+hand-curated status/note is never silently reset - and the script now prints a loud WARNING naming any
+classified entry it still can't re-match, instead of dropping it silently. Not yet run for real against
+the canonical file (dry-run verification + the one-time key remap still to do before committing).
 
 ### External blockers (verified against GitHub directly this pass, not the register - prior register had
 3 stale entries corrected by 769755/ce6489 tonight)
