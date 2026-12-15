@@ -1208,6 +1208,15 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "409 NOT_IN_REVIEW"  # project A's pipeline never reached the SOW
 
+  sow_clarifications_api_v1_projects__project_id__sow_clarifications_get:
+    request:
+      method: GET
+      path: /api/v1/projects/{project_id}/sow/clarifications
+      params: {project_id: "@project_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "409 KNOWLEDGE_NOT_READY"  # project A has no READY knowledge version
+
   start_ping_api_v1_projects__project_id__runs_ping_post:
     request:
       method: POST
