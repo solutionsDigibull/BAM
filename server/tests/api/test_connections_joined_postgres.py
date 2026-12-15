@@ -16,7 +16,7 @@ import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
 from sbam_api.connections import joined as cn_joined
-from sbam_api.connections import service
+from sbam_api.connections import service, ssrf
 from sbam_api.connections.keys import keyring_from_settings
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.joined_command import run_joined
@@ -24,6 +24,7 @@ from sbam_api.core.logging import operation_correlation
 from sbam_api.identity.session_policy import SessionRole
 from sbam_api.projects.joined import require_fde_active
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
+from sbam_contracts.connections import ConnectionTestOutcome
 from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
     TENANT_A,
     World,
@@ -418,3 +419,69 @@ def test_c05_command_first_holds_authority_so_revocation_waits_then_wins_afterwa
         if_match='"1"',
     )
     assert late.status_code == 401
+
+
+def _test_row(world: World, pid: str, name: str) -> tuple[Any, ...] | None:
+    with world.root() as root:
+        return root.execute(
+            "SELECT last_test_code, tested_value_version FROM sbam.project_connections "
+            "WHERE tenant_id=%s AND project_id=%s AND name=%s",
+            (TENANT_A, pid, name),
+        ).fetchone()
+
+
+def test_c06_revoked_mid_probe_refuses_and_stores_no_test_result(joined: World) -> None:
+    """record_test's write is a joined command too (#customer_command): the probe itself holds no
+    lock (`probe_connection` releases it before the SSRF-guarded call), so a revocation that lands
+    WHILE the probe is out must still be caught when the write is attempted afterwards — the plain
+    FastAPI auth dependency only guards entry to the route, not what happens after a slow call."""
+    world = joined
+    fde = _new_fde(world)
+    pid = _project(world, "c06", assign=fde)
+    token = _enroll_fde(world, fde, "c06f")
+    app = _app(world)
+    name = "C06_API_KEY"
+    assert (
+        _send(
+            world,
+            token,
+            "PUT",
+            _url(pid, name, "/value"),
+            json={"value": SECRET_A},
+            key="key-c06-set",
+            if_match='"0"',
+        ).status_code
+        == 200
+    )
+    cfg = {"url": "https://c06.example.com/ping", "method": "GET", "auth": "BEARER"}
+    upd = _send(
+        world,
+        token,
+        "PUT",
+        _url(pid, name),
+        json={"test_mode": "HTTP", "test_config": cfg},
+        key="key-c06-upd",
+        if_match='"1"',
+    )
+    assert upd.status_code == 200, upd.text
+    baseline = _send(world, token, "POST", _url(pid, name, "/test"), key="key-c06-test-1")
+    assert baseline.status_code == 200, baseline.text
+    assert baseline.json()["outcome"] == "OK"
+    good_row = _test_row(world, pid, name)
+    assert good_row is not None and good_row[0] == "OK" and good_row[1] == 1
+
+    def revoke_mid_flight(config: Any, value: str) -> ssrf.ProbeResult:
+        # The probe is out; the row lock is already released (`probe_connection`). A revocation
+        # landing right now must still be caught when the command tries to write its result.
+        assert _gated(world, "POST", "/auth/logout-all", token).status_code == 204
+        return ssrf.ProbeResult(outcome=ConnectionTestOutcome.OK, http_status_class=2)
+
+    app.state.connection_probe = revoke_mid_flight
+    try:
+        denied = _send(world, token, "POST", _url(pid, name, "/test"), key="key-c06-test-2")
+    finally:
+        app.state.connection_probe = None
+    assert denied.status_code == 401, denied.text
+    after = _test_row(world, pid, name)
+    assert after == good_row  # the revoked attempt stored nothing
+    assert _audit(world, "CONNECTION_TESTED", "key-c06-test-2") == 0
