@@ -301,9 +301,11 @@ def test_e15_3_t01_cross_tenant_fde_denial_writes_an_audit_entry(
 import time  # noqa: E402
 import uuid  # noqa: E402
 
-from test_account_approval_routes import (  # noqa: E402 - mid-file by design (section above)
+from test_account_approval_routes import (  # noqa: E402 - mid-file; w, fake_joined: fixtures by name
+    fake_joined,
     fresh,
     post,
+    w,
 )
 from test_auth import TENANT_B  # noqa: E402
 from test_projects import ADMIN, ADMIN_B  # noqa: E402

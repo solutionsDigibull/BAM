@@ -174,3 +174,19 @@ def test_an_empty_local_part_is_never_eligible() -> None:
     assert m.ELIGIBLE_SQL.index("p_email !~ '^.+@[^@]*$'") < m.ELIGIBLE_SQL.index(
         "platform_email_policy"
     )
+
+
+def test_routed_check_no_ops_on_sqlite_instead_of_calling_the_postgres_routine() -> None:
+    """`routed_check` is Postgres only (bam_auth.email_policy_check_v1 does not exist elsewhere):
+    same shape as `lock_tenant`'s existing dialect guard in the same file. The routine's own default
+    (no policy row, or `any` mode) is admit, so the non-Postgres no-op must agree with that, not
+    raise trying the real routine (regression: this previously crashed every joined-router caller
+    under SQLite with `sqlite3.OperationalError: near "(": syntax error`)."""
+    from sbam_api.email_policy.repository import routed_check
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    engine = create_engine("sqlite://")
+    with Session(engine) as session:
+        assert routed_check(session, "someone@example.test") is True
+    engine.dispose()
