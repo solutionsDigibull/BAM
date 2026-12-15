@@ -97,6 +97,7 @@ from sbam_contracts.knowledge import (
     KnowledgeDiff,
     KnowledgeGraphPage,
     KnowledgeNodeDetail,
+    KnowledgeVerifyOut,
     KnowledgeVersionList,
 )
 from sbam_contracts.llm_cache import LlmCacheInvalidate, LlmCacheInvalidated
@@ -433,6 +434,7 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("knowledge/graph_page", KnowledgeGraphPage),
     ("knowledge/node_detail", KnowledgeNodeDetail),
     ("knowledge/diff", KnowledgeDiff),
+    ("knowledge/verify", KnowledgeVerifyOut),
     ("mocks/mock_definition", MockDefinition),
     ("mocks/mock_run_setup", MockRunSetup),
     ("mocks/mock_journal", MockJournal),

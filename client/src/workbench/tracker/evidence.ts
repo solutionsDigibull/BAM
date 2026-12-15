@@ -59,11 +59,12 @@ export function evidenceStatuses(snap: Snapshot, rag: RagState, approvals: StepA
     '1.6': 'not_started',
     // Quarantine: clear once no file in the batch is held (held files are removed from the batch, never released).
     '1.7': !uploads ? 'not_started' : scanning ? 'in_progress' : held ? 'needs_review' : 'done',
-    // Context follows the knowledge build; readiness (2.4) is the built version; schema drafts and context testing have no backend.
+    // Context follows the knowledge build; readiness (2.4) is the built version and Verify (2.3, #1487) asks about it;
+    // schema drafts have no backend.
     '2.5': graph,
     '2.1': graph,
     '2.2': 'not_started',
-    '2.3': 'not_started',
+    '2.3': graph,
     '2.4': graph,
     '3.1': sow?.status === 'approved' ? 'done'
       : gen.some(s => s.status === 'failed') ? 'blocked'

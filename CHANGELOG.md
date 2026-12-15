@@ -311,6 +311,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
   measured; not done here. `docs/runbooks/postgres-connection-budget.md` updated.
 
 ### API
+- Context > Verify (#1487): `POST|GET /projects/{p}/knowledge/{kv_id}/verify`. The worker asks the LLM (`sbam-verify`,
+  prompt `verify-knowledge`) for up to five question/answer pairs written from the newest readable knowledge graph and
+  stores them on the version (migration 0108, `knowledge_versions.verification`); the screen shows them as a chat.
 - #1544: `POST /projects/{id}/pipeline/start` (and the knowledge rebuild and SOW regenerate starts) no longer answer 409 "Another change
   to this resource is in progress" after the run has begun. `ProjectRepository.get_for_update` takes the project row `FOR NO KEY UPDATE`,
   not `FOR UPDATE`: since the lineage foreign keys (0090) the `temporal_runs` INSERT on the request's session needs `FOR KEY SHARE` on that

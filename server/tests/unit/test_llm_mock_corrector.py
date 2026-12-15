@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from llm_db import make_client, scope
 from sbam_contracts.documents import RELEVANCE_BANDS, RelevanceAnswer, RelevanceLevel
+from sbam_contracts.knowledge import KnowledgeVerifyAnswer
 from sbam_contracts.repo_catalog import CatalogCandidate, RepoScoutAnswer
 from sbam_contracts.repo_decision import RepoSource
 from sbam_contracts.review import ReviewAnswer, ReviewVerdict
@@ -60,6 +61,7 @@ def test_wg33_t40_the_three_aliases_are_marked() -> None:
         "sbam-reviewer": "reviewer",
         "sbam-relevance": "relevance",
         "sbam-repo-scout": "repo-scout",
+        "sbam-verify": "verify",  # #1487
     }
 
 
@@ -126,6 +128,24 @@ def test_wg33_t43_relevance_follows_the_goals_words_inside_its_band(
     assert low <= answer.score <= high
     again = ask(mock, "sbam-relevance", "score-relevance", RelevanceAnswer, context)
     assert again == answer  # deterministic
+
+
+def test_1487_verify_mock_writes_five_grounded_pairs(mock: Any) -> None:
+    """#1487: the mock answers `verify-knowledge` with up to five pairs from the material sent."""
+    # six blocks: only five pairs come back
+    entities = "\n".join(f"Machine: Press {n}\n  -[RUNS]-> Line {n}" for n in range(1, 7))
+    context = {"goal": "", "entities": entities, "passages": "Shift A starts at 6."}
+    answer = ask(mock, "sbam-verify", "verify-knowledge", KnowledgeVerifyAnswer, context)
+    assert len(answer.pairs) == 5
+    assert answer.pairs[0].question == "What is Press 1?"
+    assert "Press 1 -[RUNS]-> Line 1" in answer.pairs[0].answer
+    assert ask(mock, "sbam-verify", "verify-knowledge", KnowledgeVerifyAnswer, context) == answer
+
+
+def test_1487_verify_mock_falls_back_to_passages(mock: Any) -> None:
+    context = {"goal": "", "entities": "", "passages": "Shift A starts at 6.\n---\nShift B at 14."}
+    answer = ask(mock, "sbam-verify", "verify-knowledge", KnowledgeVerifyAnswer, context)
+    assert [p.answer for p in answer.pairs] == ["Shift A starts at 6.", "Shift B at 14."]
 
 
 def test_wg33_t44_no_data_or_a_prompt_off_the_default_path_still_needs_a_fixture(
