@@ -131,14 +131,16 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     enforcing = session_enforcement_required(settings) or settings.session_enforcement == "on"
     if session_enforcement_required(settings) and settings.session_enforcement == "off":
         raise RuntimeError(
-            "session_enforcement=off is refused when db_routing=on, joined_commands=required or the "
+            "session_enforcement=off is refused when db_routing=on"
+            ", joined_commands=required or the "
             "environment is deployed: revocation, epoch and operator-grant enforcement must be on"
         )
     if settings.db_routing == "on" and settings.workspace_context_key is None:
         logging.getLogger(
             __name__
         ).error(  # tenancy comes only from the BAM-signed workspace context
-            "routing is ON but workspace_context_key is unset: no request can resolve a tenant (all denied)"
+            "routing is ON but workspace_context_key is unset"
+            ": no request can resolve a tenant (all denied)"
         )
     operator_sessions = None
     if enforcing and settings.operator_config is not None:
@@ -174,7 +176,8 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         logging.getLogger(
             __name__
         ).error(  # loud at boot: an account without a workspace cannot be admitted
-            "routing is ON but workspace_config is unset: no-workspace account requests will fail closed"
+            "routing is ON but workspace_config is unset"
+            ": no-workspace account requests will fail closed"
         )
     central = (
         CentralSessionGate(

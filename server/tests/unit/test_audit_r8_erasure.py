@@ -130,7 +130,7 @@ def test_a_legal_held_outbox_row_is_never_scrubbed_by_erasure(session: Session) 
     u = member(session, t, "sub-1")
     seed_traces(session, t)
     held = EmailOutbox(
-        tenant_id=t, kind=EmailKind.INVITATION.value, to_email=EMAIL, subject="Held", template="invitation",
+        tenant_id=t, kind=EmailKind.INVITATION.value, to_email=EMAIL, subject="Held", template="invitation",  # noqa: E501
         context={"x": "y"}, rendered_body="held body", state="SENT", legal_hold=True,
         idempotency_key=f"k-{uuid.uuid4()}",
     )  # fmt: skip

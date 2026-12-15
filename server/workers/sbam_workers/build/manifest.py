@@ -502,7 +502,7 @@ class SqlManifestStore:
             return found
 
         out: uuid.UUID | None = run_fenced(
-            self.sessions, inp.tenant_id, inp.run_id, "manifest_gate_failed:" + key, [key], business, replay
+            self.sessions, inp.tenant_id, inp.run_id, "manifest_gate_failed:" + key, [key], business, replay  # noqa: E501
         )  # fmt: skip
         if out is None:
             raise RuntimeError("the gate failure was not recorded")

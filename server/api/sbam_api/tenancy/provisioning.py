@@ -593,7 +593,8 @@ def install_platform_interface(
     from sbam_api.db.platform_sql import OWNER, SIGNATURES, execute_grants, platform_ddl
 
     existing = connection.exec_driver_sql(
-        "SELECT rolbypassrls, rolsuper, rolcanlogin, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname=%s",
+        "SELECT rolbypassrls, rolsuper, rolcanlogin, rolcreaterole, rolcreatedb "
+        "FROM pg_roles WHERE rolname=%s",
         (OWNER,),
     ).first()
     if existing is None:

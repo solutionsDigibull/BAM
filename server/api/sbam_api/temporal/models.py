@@ -100,7 +100,8 @@ class JobRunGrant(ProjectOwned, Base):
         ),
         CheckConstraint("revision >= 1", name="revision_positive"),
         CheckConstraint(
-            "(recovery_generation IS NULL) = (deployment_id IS NULL) AND (recovery_generation IS NULL OR recovery_generation >= 0)",
+            "(recovery_generation IS NULL) = (deployment_id IS NULL) AND "
+            "(recovery_generation IS NULL OR recovery_generation >= 0)",
             name="recovery_pair",
         ),
         CheckConstraint(

@@ -32,7 +32,8 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint(
-            "(revoked AND terminal_reason IS NOT NULL) OR (NOT revoked AND terminal_reason IS NULL)",
+            "(revoked AND terminal_reason IS NOT NULL) OR "
+            "(NOT revoked AND terminal_reason IS NULL)",
             name="ck_account_sessions_terminal",
         ),
         sa.ForeignKeyConstraint(

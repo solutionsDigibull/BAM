@@ -434,7 +434,7 @@ class WorkflowCertification:
             return certified
 
         certified = fenced_rerun(
-            self.sessions, inp.tenant_id, inp.run_id, f"certify_macros:{inp.workflow_id}", [str(inp.workflow_id)], business
+            self.sessions, inp.tenant_id, inp.run_id, f"certify_macros:{inp.workflow_id}", [str(inp.workflow_id)], business  # noqa: E501
         )  # fmt: skip
         self._dispatch()
         return certified
@@ -527,7 +527,7 @@ class WorkflowCertification:
             return facts.manifest_id
 
         outcome = fenced_rerun(
-            self.sessions, inp.tenant_id, inp.run_id, f"validate_workflow:{inp.workflow_id}", [str(inp.workflow_id)], business
+            self.sessions, inp.tenant_id, inp.run_id, f"validate_workflow:{inp.workflow_id}", [str(inp.workflow_id)], business  # noqa: E501
         )  # fmt: skip
         if isinstance(outcome, tuple):
             raise validation_failed(outcome)

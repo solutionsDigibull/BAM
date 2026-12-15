@@ -56,7 +56,7 @@ BEGIN
  invitation_id := r.id; tenant_id := r.tenant_id; roles := r.roles;
  RETURN NEXT;
 END $$;
-"""
+"""  # noqa: E501 - reviewed routine source, digest-pinned (routine_registry); never rewrap
 
 _OWNERSHIP = tuple(f"ALTER FUNCTION {s} OWNER TO {OWNER}" for s in ACCEPT_SIGNATURES) + tuple(
     f"REVOKE ALL ON FUNCTION {s} FROM PUBLIC" for s in ACCEPT_SIGNATURES
@@ -67,7 +67,8 @@ def accept_ddl() -> tuple[str, ...]:
     """Maintenance recipe, run after `platform_ddl()`: the owner's column privileges, routine, no
     PUBLIC."""
     return (
-        f"GRANT SELECT(id,tenant_id,email,roles,membership,state,token_hash,expires_at,deleted_at,row_version),"
+        f"GRANT SELECT(id,tenant_id,email,roles,membership,state,"
+        f"token_hash,expires_at,deleted_at,row_version),"
         f"UPDATE(state,accepted_at,updated_at,row_version) ON sbam.invitations TO {OWNER}",
         f"GRANT SELECT(tenant_id,email,status,row_version),UPDATE(status,updated_at,row_version) "
         f"ON sbam.users TO {OWNER}",

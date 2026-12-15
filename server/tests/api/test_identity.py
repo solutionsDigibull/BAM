@@ -211,7 +211,7 @@ def test_e2_3_unknown_tenant_is_refused(h: Harness) -> None:
 def test_e2_3_email_change_is_mirrored_and_audited(h: Harness) -> None:
     h.call(
         "GET", "/me",
-        h.realm.token(FDE_A1, email="old@sbam.test", email_verified=True, preferred_username="fde-a1"),
+        h.realm.token(FDE_A1, email="old@sbam.test", email_verified=True, preferred_username="fde-a1"),  # noqa: E501
     )  # fmt: skip
     assert h.users()[0].display_name == "fde-a1"  # Keycloak sends no `name` without a full name
     h.call("GET", "/me", h.realm.token(FDE_A1, email="evil@sbam.test", email_verified=False))

@@ -219,7 +219,7 @@ class SqlChangeSubjects:
         return cast(
             ChangeNoteStatus,
             run_fenced(
-                self.sessions, inp.tenant_id, inp.run_id, "change_note_settle:" + key, [key, status.value, reason], business,
+                self.sessions, inp.tenant_id, inp.run_id, "change_note_settle:" + key, [key, status.value, reason], business,  # noqa: E501
                 lambda _s: status,
             ),
         )  # fmt: skip
