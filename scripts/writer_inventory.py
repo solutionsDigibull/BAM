@@ -138,6 +138,12 @@ CATEGORIES: dict[str, str] = {
 }
 _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
+        # A helper that appends to the CALLER's session and has no authority of its own: its only callers are
+        # worker activities that hold a run lease (exports/activities.py, llm/store.py). Not maintenance.
+        "primitive",
+        ("notifications/intent",),
+    ),
+    (
         "operator_tool",
         OPERATOR_TOOL_FILES := (
             "identity/tenant_admin.py",
@@ -192,7 +198,7 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "dispatch",
             "schedule",
             "email/",
-            "notifications/",
+            "notifications/sink",  # the outbox dispatcher's in-app sink (a restricted JOB), not a user route
             "posthog",
             "audit/",
         ),
@@ -245,7 +251,18 @@ RESTRICTED_JOB_FILES = (
 )
 
 
+# One function in a file whose siblings belong elsewhere: the key (path::name) decides, not the path.
+_FUNCTION_RULES: dict[str, str] = {
+    # The audit appender writes on the CALLER's session and has no authority of its own: its 12 production
+    # callers are customer-session repositories (step_up, enrollment), run-lease build activities and the
+    # per-tenant outbox sweep. The audit tree's other writers stay platform_maintenance.
+    "server/api/sbam_api/audit/repository.py::record": "primitive",
+}
+
+
 def classify(key: str, layer: str) -> str:
+    if key in _FUNCTION_RULES:
+        return _FUNCTION_RULES[key]
     path = key.split("::")[0]
     for category, needles in _RULES:
         if any(n in path for n in needles):

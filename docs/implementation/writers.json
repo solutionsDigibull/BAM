@@ -9,7 +9,7 @@
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 12,
-   "unmigrated": 4
+   "unmigrated": 6
   },
   "derived_publication": {
    "exempt": 22,
@@ -29,13 +29,13 @@
    "exempt": 2,
    "external_effect_saga": 7,
    "restricted_identity": 7,
-   "unmigrated": 11
+   "unmigrated": 6
   },
   "primitive": {
    "exempt": 9,
    "external_effect_saga": 2,
    "restricted_identity": 3,
-   "unmigrated": 3
+   "unmigrated": 6
   },
   "privileged_admin": {
    "exempt": 25,
@@ -219,11 +219,11 @@
    ],
    "layer": "api",
    "line": 107,
-   "note": "",
+   "note": "No production caller found by grep (79b8dc 2026-12-15). Flagged dead-for-removal; not deleted under this task. Stays platform_maintenance until removed.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/repository.py::record": {
-   "category": "platform_maintenance",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -231,7 +231,7 @@
    ],
    "layer": "api",
    "line": 13,
-   "note": "",
+   "note": "Call-site traced (79b8dc 2026-12-15): 12 production callers, all inside an authority holder (step_up, enrollment, build run-lease activities, outbox sweep). Appends on the caller session. Audit schema/append-only untouched (RED).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/security.py::AuditLogSecurityAudit.denied": {
@@ -242,7 +242,7 @@
    ],
    "layer": "api",
    "line": 33,
-   "note": "",
+   "note": "Opens its own session via app_sessions (best-effort, throttled; denied from core/auth.py, sandbox/router.py, identity/service.py). Stays platform_maintenance; any change is RED (audit tree).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/security.py::AuditLogSecurityAudit.event": {
@@ -253,7 +253,7 @@
    ],
    "layer": "api",
    "line": 53,
-   "note": "",
+   "note": "Opens its own session via app_sessions (best-effort, throttled; denied from core/auth.py, sandbox/router.py, identity/service.py). Stays platform_maintenance; any change is RED (audit tree).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/builds/repository.py::CodeAttemptRepository.record": {
@@ -574,7 +574,7 @@
    ],
    "layer": "api",
    "line": 25,
-   "note": "",
+   "note": "Legacy un-routed fallback (housekeeping.py run_per_tenant). The routed path is the reviewed bam_platform.purge_email_outbox_v1, which is the target contract; no new routine needed. legal_hold survival pinned by test_audit_r19_housekeeping.py::test_r19_pending_sending_retrying_and_held_records_are_never_deleted.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/email_policy/service.py::apply_put": {
@@ -982,7 +982,7 @@
    ],
    "layer": "api",
    "line": 280,
-   "note": "",
+   "note": "Legacy un-routed fallback (workers/identity/keycloak_events.py:84, used only when db_routing is not on); the routed twin import_keycloak_events_platform is the contract path (79b8dc trace 2026-12-15).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/keycloak_events.py::import_keycloak_events_platform": {
@@ -993,7 +993,7 @@
    ],
    "layer": "api",
    "line": 214,
-   "note": "",
+   "note": "Routed path (db_routing=on): cross-tenant facts come only from the registered bam_platform.last_audit_written_v1 / import_audit_events_v1 routines (platform_sql.py registry); no cross-tenant DB identity. Already the reviewed-routine contract; no new routine needed (79b8dc trace 2026-12-15).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/provisioning_driver.py::drive_tenant": {
@@ -2523,7 +2523,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/intent.py::append_intent": {
-   "category": "platform_maintenance",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2535,7 +2535,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/repository.py::NotificationRepository.mark_read": {
-   "category": "platform_maintenance",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -2546,7 +2546,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/router.py::read_all": {
-   "category": "platform_maintenance",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2557,7 +2557,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/router.py::read_one": {
-   "category": "platform_maintenance",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
