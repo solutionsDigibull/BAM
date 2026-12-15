@@ -97,7 +97,8 @@ class Settings(BaseSettings):
     cursor_secret: SecretStr = Field(default_factory=lambda: SecretStr(secrets.token_hex(32)))
     sbam_api_replicas: int = Field(default=1, ge=1)
     max_body_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
-    # Operations this deployment does not run yet (core/features.py): answered 503 FEATURE_UNAVAILABLE, hidden in the UI.
+    # Operations this deployment does not run yet (core/features.py): answered 503
+    # FEATURE_UNAVAILABLE, hidden in the UI.
     disabled_features: str = ""
     # Per-user request budgets (A-08, core/ratelimit.py), per minute, per API process; 0 = off.
     rate_limit_writes_per_minute: int = Field(default=120, ge=0)
@@ -137,7 +138,8 @@ class Settings(BaseSettings):
     operator_config: Path | None = (
         None  # trusted JSON (0600) for the operator-authority LOGIN (ADR 0049)
     )
-    # BFF attestation key (shared with the BFF only). Set: an app lease counts only with a fresh BFF HMAC.
+    # BFF attestation key (shared with the BFF only). Set: an app lease counts only with a fresh
+    # BFF HMAC.
     bff_attestation_key: SecretStr | None = None
     # Workspace selection (one account, several tenants). The context key signs the server-issued
     # workspace context; unset = the feature is off and only the single-tenant claim path exists.

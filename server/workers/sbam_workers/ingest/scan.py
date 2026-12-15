@@ -95,7 +95,8 @@ def scan_version(deps: ScanDeps, inp: StageRef) -> ScanOutcome:
             )
         return ("go", (version.storage_key, version.sha256, version.mime))
 
-    # Bar 2: the state moves under the run's grant (the replay re-reads, so a retry gets the same answer)
+    # Bar 2: the state moves under the run's grant (the replay re-reads, so a retry gets the same
+    # answer)
     kind, payload = fenced_rerun(
         deps.sessions, inp.tenant_id, inp.run_id, "scan_begin", [str(inp.ref_id)], begin
     )

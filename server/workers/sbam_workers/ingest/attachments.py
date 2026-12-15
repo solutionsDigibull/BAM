@@ -244,7 +244,8 @@ def _register(
         session.commit()
         return IdsResult(ids=ids)
 
-    # Bar 2: the children commit under the run's grant; a replay finds them by their deterministic ids (the `existing` branch)
+    # Bar 2: the children commit under the run's grant; a replay finds them by their deterministic
+    # ids (the `existing` branch)
     return fenced_rerun(
         deps.sessions, inp.tenant_id, inp.run_id, "attachments_register", [str(inp.ref_id)], apply
     )

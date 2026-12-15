@@ -65,7 +65,8 @@ def not_found() -> ApiError:
     return ApiError(404, ErrorCode.NOT_FOUND, "Not found")
 
 
-# SF-13: the admin role is granted only through the approval flow; no generic route grants/elevates it.
+# SF-13: the admin role is granted only through the approval flow; no generic route grants/elevates
+# it.
 _ADMIN_ROLE = "sbam-admin"
 
 

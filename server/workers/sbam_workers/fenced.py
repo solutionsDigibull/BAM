@@ -42,8 +42,8 @@ def run_fenced[T](
     """`on_replay(session)` rebuilds the return value of an activity whose effect already committed (a
     Temporal retry): it runs on a plain READ session, never writes, and is rolled back."""
     if not isinstance(pool, RoutedSessions):
-        # Only dev/test may run the unfenced business path; a deployed process without routing refuses (defence in depth
-        # behind the WorkerSettings boot refusal).
+        # Only dev/test may run the unfenced business path; a deployed process without routing
+        # refuses (defence in depth behind the WorkerSettings boot refusal).
         if deployed_env(os.environ.get("SBAM_ENV", "development")):
             raise ApplicationError("run fence unavailable", type=REFUSED, non_retryable=True)
         with pool() as session:

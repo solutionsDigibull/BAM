@@ -36,8 +36,9 @@ _FUNCTION = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(bam_(?:auth|platform))\.(\w+)\s*\(.*?AS\s+\$\$(.*?)\$\$\s*;",
     re.S | re.I,
 )
-# `auth_admission_sql` is deliberately NOT a source: it is the disabled read-admission variant (no installer,
-# no grants) and overloads the name `admit_session_v1` with a different signature than the installed routine.
+# `auth_admission_sql` is deliberately NOT a source: it is the disabled read-admission variant (no
+# installer, no grants) and overloads the name `admit_session_v1` with a different signature than
+# the installed routine.
 _SOURCES = (
     auth_write_sql.ROUTINES_SQL,
     auth_capture_sql.CAPTURE_SQL,

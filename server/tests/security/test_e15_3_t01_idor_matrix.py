@@ -147,9 +147,10 @@ SCOPED = sorted(
 FDE_ROUTES = [(op, m, p) for op, m, p, s in SCOPED if s == "fde" and op in MATRIX]
 
 
-# Documented step-up exemption (approved 262a6c ruling). The confirm route resolves fresh acr-2 assurance BEFORE
-# the object, so an acr-less cross-tenant probe can only see the uniform 401; the concealment 404 is proven by the
-# explicit (b) cases (test_t01_confirm_assured_*). Keep this list to step-up-anchored routes only.
+# Documented step-up exemption (approved 262a6c ruling). The confirm route resolves fresh acr-2
+# assurance BEFORE the object, so an acr-less cross-tenant probe can only see the uniform 401; the
+# concealment 404 is proven by the explicit (b) cases (test_t01_confirm_assured_*). Keep this list
+# to step-up-anchored routes only.
 STEP_UP_EXEMPT = {"confirm_approval_api_v1_admin_account_approvals__approval_id__confirm_post"}
 
 

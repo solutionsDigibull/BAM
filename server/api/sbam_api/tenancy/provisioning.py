@@ -388,9 +388,10 @@ def install_joined_command_interface(
     # NO direct DML: the lease and the journal change only through the reviewed routine above.
     if purpose is PrincipalPurpose.COMMAND:
         install_mirror_login(connection)  # the first-request users-mirror routine (item B)
-        # The JOB authority routines are part of the same install (migration 0106 supplies their tables):
-        # created once here, EXECUTE-granted to the JOB/COMMAND groups that already exist; a group created
-        # later is granted by `grant_job_authority` and proven by `activate_routing`.
+        # The JOB authority routines are part of the same install (migration 0106 supplies their
+        # tables): created once here, EXECUTE-granted to the JOB/COMMAND groups that already exist;
+        # a group created later is granted by `grant_job_authority` and proven by
+        # `activate_routing`.
         install_job_authority(connection)
 
 
@@ -604,8 +605,9 @@ def install_platform_interface(
             .as_string()
         )
     elif tuple(existing) != (True, False, False, False, False):
-        # Pre-created by the cluster superuser (the installing login cannot hold BYPASSRLS itself): accepted only
-        # with exactly the reviewed attributes; anything else is refused, never adjusted.
+        # Pre-created by the cluster superuser (the installing login cannot hold BYPASSRLS itself):
+        # accepted only with exactly the reviewed attributes; anything else is refused, never
+        # adjusted.
         raise RuntimeError(f"role {OWNER} exists with unexpected attributes")
     connection.exec_driver_sql(
         sql.SQL(
@@ -793,7 +795,8 @@ def install_provisioning_mirror(connection: Connection) -> None:
     """
     from sbam_api.db.auth_provisioning_sql import provisioning_ddl, provisioning_grants
 
-    # the source/approval authority checks call `bam_auth.email_policy_eligible_v1`: it must exist first
+    # the source/approval authority checks call `bam_auth.email_policy_eligible_v1`: it must exist
+    # first
     _install_auth_email_policy(connection)
     for statement in provisioning_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})

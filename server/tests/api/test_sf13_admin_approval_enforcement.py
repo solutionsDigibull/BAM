@@ -124,8 +124,9 @@ def test_sf13a2_user_invite_with_admin_is_refused_before_any_provider_call_when_
 
 
 def test_sf13g_secure_default_is_auto_off_in_dev_enforced_when_deployed(w: InvitationWorld) -> None:
-    # `auto` default: resolves OFF in dev/test (SBAM_ENV=development) so the baseline stays additive,
-    # and ON automatically in a deployed environment (secure production default, not an optional switch).
+    # `auto` default: resolves OFF in dev/test (SBAM_ENV=development) so the baseline stays
+    # additive, and ON automatically in a deployed environment (secure production default, not an
+    # optional switch).
     from types import SimpleNamespace
 
     s = w.client.app.state.settings  # type: ignore[attr-defined]

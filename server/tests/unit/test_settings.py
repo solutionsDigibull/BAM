@@ -192,7 +192,8 @@ def test_a14_t03_the_two_secrets_are_independent_when_deployed(env: pytest.Monke
     assert settings.upload_token_secret() != settings.tusd_hook_secret.get_secret_value()  # type: ignore[union-attr]
 
 
-# SF-13: a deployed environment cannot silently disable mandatory admin approval via config override.
+# SF-13: a deployed environment cannot silently disable mandatory admin approval via config
+# override.
 def test_sf13_deployed_refuses_require_admin_approval_off(env: pytest.MonkeyPatch) -> None:
     _deployed(env, upload_token_key="token-" + "b" * 40, require_admin_approval="off")
     with pytest.raises(SettingsError, match="REQUIRE_ADMIN_APPROVAL=off is not allowed"):

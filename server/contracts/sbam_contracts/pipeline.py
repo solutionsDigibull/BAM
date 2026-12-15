@@ -256,9 +256,9 @@ class TransitionRequest(_Dto):
     correlation_id: str
     idempotency_key: str
     create: bool = False  # creation event (e.g. sow_approved creates the Workflow)
-    # The calling workflow's server-minted run id (the key of its job run grant). NOT an authority: the activity
-    # names its own workflow from Temporal and the database judges (workflow, run) against the grant tree on every
-    # call. Absent under routing => refused (fail closed).
+    # The calling workflow's server-minted run id (the key of its job run grant). NOT an authority:
+    # the activity names its own workflow from Temporal and the database judges (workflow, run)
+    # against the grant tree on every call. Absent under routing => refused (fail closed).
     run_id: UUID | None = None
 
 

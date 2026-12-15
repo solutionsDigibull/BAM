@@ -123,7 +123,8 @@ class JobRunGrant(ProjectOwned, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoke_reason: Mapped[str | None] = mapped_column(String(24))
     revision: Mapped[int] = mapped_column(Integer, default=1)
-    # The recovery permit stamped at mint (RF1/RF2); NULL = minted before the fence: capture refuses it.
+    # The recovery permit stamped at mint (RF1/RF2); NULL = minted before the fence: capture
+    # refuses it.
     recovery_generation: Mapped[int | None] = mapped_column(BigInteger)
     deployment_id: Mapped[str | None] = mapped_column(Text)
 
@@ -158,7 +159,8 @@ class JobSpawnPolicy(Base):
 
     __tablename__ = "job_spawn_policy"
     __table_args__ = (
-        # `~` is PostgreSQL-only: the SQLite test fixtures build metadata with create_all (the migration enforces it).
+        # `~` is PostgreSQL-only: the SQLite test fixtures build metadata with create_all (the
+        # migration enforces it).
         CheckConstraint(
             "parent_scope ~ '^[a-z][a-z_]{0,47}$' AND child_scope ~ '^[a-z][a-z_]{0,47}$'",
             name="scope_shape",

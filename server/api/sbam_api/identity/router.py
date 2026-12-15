@@ -109,9 +109,10 @@ def invite_user(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> TenantUser:
     if request.app.state.settings.db_routing == "on":
-        # Under routing the ONLY invitation lifecycle is the durable one (invitation -> discovery -> provisioning ->
-        # server-side activation -> first sign-in), exactly like `/admin/invitations`: a directly created INVITED row
-        # would be refused at central admission forever. The legacy direct-Keycloak invite below is dev-only.
+        # Under routing the ONLY invitation lifecycle is the durable one (invitation -> discovery
+        # -> provisioning -> server-side activation -> first sign-in), exactly like
+        # `/admin/invitations`: a directly created INVITED row would be refused at central
+        # admission forever. The legacy direct-Keycloak invite below is dev-only.
         return _invite_via_lifecycle(body, user, session, request, response, idempotency_key)
     runtime = runtime_for(request.app.state)
     if runtime is not None:

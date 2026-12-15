@@ -29,8 +29,8 @@ def test_runtime_for_required_mode_with_a_mounted_runtime_returns_it() -> None:
 
 
 def test_runtime_for_non_required_mode_can_return_none() -> None:
-    # This is the only state under which set_schema_sql_source's legacy branch is reachable at all -
-    # and the settings validator (test_routing_required_when_deployed.py) proves it cannot occur in any
-    # deployed environment, so the branch this unlocks is dead there, not merely untested.
+    # This is the only state under which set_schema_sql_source's legacy branch is reachable at all
+    # - and the settings validator (test_routing_required_when_deployed.py) proves it cannot occur
+    # in any deployed environment, so the branch this unlocks is dead there, not merely untested.
     state = SimpleNamespace(joined_commands=None, joined_mode="off")
     assert runtime_for(state) is None

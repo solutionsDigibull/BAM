@@ -36,8 +36,9 @@ class ProvisioningRepository(IdentityRepository[ProvisioningOperation]):
             self.session.scalars(
                 self._scoped()
                 .where(
-                    # approval-issued admin creations are driven like invitations (`step` refuses an APPROVAL row
-                    # unless the routed mirror is present, so a non-routed driver leaves them alone)
+                    # approval-issued admin creations are driven like invitations (`step` refuses
+                    # an APPROVAL row unless the routed mirror is present, so a non-routed driver
+                    # leaves them alone)
                     ProvisioningOperation.source_kind.in_(("INVITATION", "APPROVAL")),
                     ProvisioningOperation.state.in_(tuple(NEXT)),
                     ProvisioningOperation.attempts < 10,

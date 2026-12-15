@@ -22,9 +22,10 @@ from sbam_api.core.bulkhead import KEYCLOAK_ADMIN, BulkheadFullError
 from sbam_api.core.conventions import ApiError
 
 TIMEOUT_SECONDS = 5
-# Keycloak sends the invitation mail inside this one call, through the real SMTP relay (TLS + auth + a
-# remote handshake): it routinely takes longer than 5 s. A shorter limit made the API give up, delete the
-# account it had just created and report IDP_UNAVAILABLE while the mail was already delivered.
+# Keycloak sends the invitation mail inside this one call, through the real SMTP relay (TLS + auth
+# + a remote handshake): it routinely takes longer than 5 s. A shorter limit made the API give up,
+# delete the account it had just created and report IDP_UNAVAILABLE while the mail was already
+# delivered.
 MAIL_TIMEOUT_SECONDS = 30
 log = logging.getLogger("sbam_api.identity")
 

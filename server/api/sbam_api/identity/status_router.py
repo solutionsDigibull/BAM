@@ -45,9 +45,10 @@ def provisioning_operation_status(
     response.headers["Cache-Control"] = "no-store"
     with request_scoped(app_sessions(request.app.state), settle=False) as session:
         op = ProvisioningRepository(session, user.context()).get(operation_id)
-        # A2 (owner decision): the CURRENT authorization is a same-tenant admin (the `admin()` guard + the tenant-scoped
-        # repository). `created_by` is deliberately not consulted: it holds a user id for some sources and a Keycloak
-        # subject for others, and a non-admin initiator cannot reach this route anyway.
+        # A2 (owner decision): the CURRENT authorization is a same-tenant admin (the `admin()`
+        # guard + the tenant-scoped repository). `created_by` is deliberately not consulted: it
+        # holds a user id for some sources and a Keycloak subject for others, and a non-admin
+        # initiator cannot reach this route anyway.
         if op is None or op.tenant_id != user.tenant_id:
             raise not_found()
         email: str | None = None
