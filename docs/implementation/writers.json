@@ -45,8 +45,8 @@
   },
   "tenant_job": {
    "exempt": 67,
-   "restricted_identity": 89,
-   "unmigrated": 41
+   "restricted_identity": 106,
+   "unmigrated": 24
   }
  },
  "contracts": {
@@ -4604,8 +4604,8 @@
    ],
    "layer": "worker",
    "line": 135,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `apply` closure (activity key \"attachments_register\", a replay finds the children by their deterministic ids); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged 79420cdb -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/attachments.py::_register.<locals>.apply": {
    "category": "tenant_job",
@@ -4628,8 +4628,8 @@
    ],
    "layer": "worker",
    "line": 254,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `apply` closure (activity key \"attachments_finish\", idempotent report rewrite); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged b696a33c -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/attachments.py::finish_attachments_for.<locals>.apply": {
    "category": "tenant_job",
@@ -4661,8 +4661,8 @@
    ],
    "layer": "worker",
    "line": 197,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `apply` closure (activity key \"master_fail\", the FAILED commit); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged 79420cdb -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/master_documents.py::_fail.<locals>.apply": {
    "category": "tenant_job",
@@ -4683,8 +4683,8 @@
    ],
    "layer": "worker",
    "line": 92,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `begin` closure (activity key \"master_parse_begin\", the PARSING flip and an early-done check); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged 79420cdb -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/master_documents.py::parse_master_document_for.<locals>.begin": {
    "category": "tenant_job",
@@ -4705,8 +4705,8 @@
    ],
    "layer": "worker",
    "line": 131,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `finish` closure (activity key \"master_finish\", the PARSED/derivatives commit); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged 79420cdb -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/master_documents.py::store_and_finish.<locals>.finish": {
    "category": "tenant_job",
@@ -4870,8 +4870,8 @@
    ],
    "layer": "worker",
    "line": 210,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `mark` closure (activity key \"scan_mark_failed\"); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged 158d7622 -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/scan.py::mark_failed.<locals>.mark": {
    "category": "tenant_job",
@@ -4892,8 +4892,8 @@
    ],
    "layer": "worker",
    "line": 74,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `begin/finish` closure (activity keys \"scan_begin\" (run_fenced via fenced_rerun) and \"scan_finish\" (run_fenced, with its own replayed() reader)); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged 158d7622 -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/scan.py::scan_version.<locals>.begin": {
    "category": "tenant_job",
@@ -4925,8 +4925,8 @@
    ],
    "layer": "worker",
    "line": 58,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `apply` closure (activity key \"type_detect\", idempotent by detected_type); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged 158d7622 -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/type_detection.py::detect_version.<locals>.apply": {
    "category": "tenant_job",
@@ -4947,8 +4947,8 @@
    ],
    "layer": "worker",
    "line": 144,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `business` closure (activity key \"carry_over_workflow:<workflow_id>\"); same ISA-2 cluster already closed in docs/security/integration-status.md (row 86): \"all 4 files now commit only inside a business closure passed to fenced_rerun\", verified by direct read + git merge-base --is-ancestor, cad63efe -> integration/local-20261211. Outer function was left stale unmigrated after that closure landed; fixing the register to match.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/carry_over.py::carry_over.<locals>.business": {
    "category": "tenant_job",
@@ -4969,8 +4969,8 @@
    ],
    "layer": "worker",
    "line": 313,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `business` closure (activity key \"extract_macro_skills_failed:<workflow_id>\"); same ISA-2 cluster already closed in docs/security/integration-status.md (row 86): \"all 4 files now commit only inside a business closure passed to fenced_rerun\", verified by direct read + git merge-base --is-ancestor, cad63efe -> integration/local-20261211. Outer function was left stale unmigrated after that closure landed; fixing the register to match.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/macros.py::_failed.<locals>.business": {
    "category": "tenant_job",
@@ -4991,8 +4991,8 @@
    ],
    "layer": "worker",
    "line": 266,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `business` closure (activity key \"extract_macro_skills:<workflow_id>\"); same ISA-2 cluster already closed in docs/security/integration-status.md (row 86): \"all 4 files now commit only inside a business closure passed to fenced_rerun\", verified by direct read + git merge-base --is-ancestor, cad63efe -> integration/local-20261211. Outer function was left stale unmigrated after that closure landed; fixing the register to match.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/macros.py::_store.<locals>.business": {
    "category": "tenant_job",
@@ -5047,8 +5047,8 @@
    ],
    "layer": "worker",
    "line": 136,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Not its own Bar-2 boundary: an internal helper that takes an already-open Session as a parameter and is called only from _store's `business` closure (lines 277, 296), itself wrapped in fenced_rerun (\"regenerate_skills:...\"). Never opens its own session or has an independent call site, so it inherits _store's fencing entirely - confirmed by direct read (both call sites traced). Same ISA-2 cluster, cad63efe -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/regenerate.py::_store": {
    "category": "tenant_job",
@@ -5058,8 +5058,8 @@
    ],
    "layer": "worker",
    "line": 257,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `business` closure (activity key \"regenerate_skills:<macro_skill_id>:<sub_skill_id-or-all>\"); same ISA-2 cluster already closed in docs/security/integration-status.md (row 86): \"all 4 files now commit only inside a business closure passed to fenced_rerun\", verified by direct read + git merge-base --is-ancestor, cad63efe -> integration/local-20261211. Outer function was left stale unmigrated after that closure landed; fixing the register to match.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/regenerate.py::_store.<locals>.business": {
    "category": "tenant_job",
@@ -5091,8 +5091,8 @@
    ],
    "layer": "worker",
    "line": 505,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `business` closure (activity key \"extract_sub_skills_failed:<macro_skill_id>\"); same ISA-2 cluster already closed in docs/security/integration-status.md (row 86): \"all 4 files now commit only inside a business closure passed to fenced_rerun\", verified by direct read + git merge-base --is-ancestor, cad63efe -> integration/local-20261211. Outer function was left stale unmigrated after that closure landed; fixing the register to match.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::_failed.<locals>.business": {
    "category": "tenant_job",
@@ -5113,8 +5113,8 @@
    ],
    "layer": "worker",
    "line": 420,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `business` closure (activity key \"extract_sub_skills:...\"); same ISA-2 cluster already closed in docs/security/integration-status.md (row 86): \"all 4 files now commit only inside a business closure passed to fenced_rerun\", verified by direct read + git merge-base --is-ancestor, cad63efe -> integration/local-20261211. Outer function was left stale unmigrated after that closure landed; fixing the register to match.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::_store.<locals>.business": {
    "category": "tenant_job",
@@ -5135,8 +5135,8 @@
    ],
    "layer": "worker",
    "line": 580,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `business` closure (activity key \"rework:<macro_skill_id>:<sub_skill_id>\"); same ISA-2 cluster already closed in docs/security/integration-status.md (row 86): \"all 4 files now commit only inside a business closure passed to fenced_rerun\", verified by direct read + git merge-base --is-ancestor, cad63efe -> integration/local-20261211. Outer function was left stale unmigrated after that closure landed; fixing the register to match.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/sub_skills.py::_store_rework.<locals>.business": {
    "category": "tenant_job",
@@ -6050,8 +6050,8 @@
    ],
    "layer": "worker",
    "line": 261,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the write via its own `business` closure (activity key \"sow_record:<run_id>\"); confirmed by direct read (2e934f's finding re-confirmed on current integration tip), reviewed and accepted by 769755. Merged 61074996 -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/sow/generate.py::_record.<locals>.business": {
    "category": "tenant_job",
