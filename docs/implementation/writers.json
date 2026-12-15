@@ -12,10 +12,10 @@
    "unmigrated": 10
   },
   "derived_publication": {
-   "exempt": 18,
+   "exempt": 19,
    "joined": 1,
-   "restricted_identity": 35,
-   "unmigrated": 24
+   "restricted_identity": 36,
+   "unmigrated": 21
   },
   "financial": {
    "exempt": 3,
@@ -32,7 +32,7 @@
    "unmigrated": 11
   },
   "primitive": {
-   "exempt": 10,
+   "exempt": 11,
    "external_effect_saga": 2,
    "unmigrated": 9
   },
@@ -1421,8 +1421,8 @@
    ],
    "layer": "api",
    "line": 54,
-   "note": "",
-   "status": "unmigrated"
+   "note": "already conforming, no code change. Single reachability path: Temporal Schedule (daily 04:00 UTC) -> SweepDerivedFiles workflow -> sweep_derived activity -> this function, invoked per-tenant through run_per_tenant/for_each_tenant (db/platform_jobs.py:30-45), which opens sessions.for_tenant(tenant, PrincipalPurpose.JOB) per tenant - the real restricted JOB LOGIN, verified directly in code. No human actor, no HTTP route. Safety: GRACE=24h, MAX_DELETES=5000/run, reference re-checked before each delete, one audit_log row per run. PG evidence (re-run green 2026-12-15): test_platform_jobs_on_postgres.py::test_job04_derived_sweep_never_judges_another_tenants_files, test_principal_pools_postgres.py::test_pool_pg06_retired_registry_binding_stops_warm_socket_at_next_transaction. ASSUMED NOT VERIFIED: no PG concurrency test specific to two overlapping sweep_derived_files runs - flagged as a gap, not claimed as covered. Builder: 5b56e6, evidence .workspace/evidence/derived-pub-remainder-f45bafca/",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/ingestion.py::_defer": {
    "category": "customer_command",
@@ -2081,8 +2081,8 @@
    ],
    "layer": "api",
    "line": 42,
-   "note": "",
-   "status": "unmigrated"
+   "note": "dead code in any deployed environment, same shape as identity/revocation.py::SqlSessionRevocations.revoke's existing exempt precedent. This is the plain-session branch of POST /admin/llm-cache/invalidate; its sibling llm/joined.py::invalidate_via_runtime -> run_joined is the one that runs deployed and is already migrated (llm/repository.py::LlmDerivativeRepository.invalidate, status=joined). core/joined_mode.py::runtime_for never returns None when joined_mode==\"required\"; Settings._joined_commands_required_when_deployed forces \"required\" whenever deployed (test_routing_required_when_deployed.py, existing, cited not re-proven). New test: test_llm_router_invalidate_legacy_dead_when_enforced.py (3/3, pure unit, ruff/black/mypy clean). Builder: 5b56e6, evidence .workspace/evidence/derived-pub-remainder-f45bafca/",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm_admission/finance_ports.py::TerminalRequest.__post_init__": {
    "category": "financial",
@@ -2688,7 +2688,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/registry/repository.py::upsert_registry": {
-   "category": "derived_publication",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2698,8 +2698,8 @@
    ],
    "layer": "api",
    "line": 24,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive; its only caller (registry/sync.py::sync, line 42) is already classified operator_tool/exempt (\"operator CLI, not a request writer... NEVER reachable from an API route or a worker\"). Platform-wide by design (no tenant scope - models.py), so derived_publication's source-epoch/lineage requirement does not apply. Idempotency already in the writer: SYNC_LOCK_KEY advisory xact lock serializes concurrent syncs; same-digest+same-content = no-op; same-digest+different-content = RegistryConflictError. Single production call site confirmed by grep + direct read. Builder: 5b56e6, evidence .workspace/evidence/derived-pub-remainder-f45bafca/",
+   "status": "exempt"
   },
   "server/api/sbam_api/registry/sync.py::sync": {
    "category": "operator_tool",
