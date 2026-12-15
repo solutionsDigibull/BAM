@@ -589,6 +589,16 @@ hand-curated status/note is never silently reset - and the script now prints a l
 classified entry it still can't re-match, instead of dropping it silently. Not yet run for real against
 the canonical file (dry-run verification + the one-time key remap still to do before committing).
 
+### candidate/a6-lineage closed, not merged (2e934f, 2026-12-15)
+candidate/a6-lineage superseded, not stale — the JOB run lineage feature it built (job_run_lineage +
+job_spawn_policy tables, create_root_lineage/register_child_intent/bind_child_run, wired into
+pipeline_state.py and pipeline/joined.py's start path) was independently and separately merged into
+integration under the same migration name (0114_job_run_lineage) with a newer down_revision chain, plus
+recovery-generation fencing (0115) that a6's copy predates and does not carry (its calls lack the
+generation/deployment/until params). A real `git merge` (not just a merge-tree dry run, which falsely
+reported 0 conflicts) produced 11 genuine conflicts; merging or force-resolving toward a6's side would
+have silently regressed the fencing. Closed without merging 2026-12-15, do not resurrect.
+
 ### External blockers (verified against GitHub directly this pass, not the register - prior register had
 3 stale entries corrected by 769755/ce6489 tonight)
 - #1346 (Vault delivery gate): open, assigned to the owner himself, multi-week external-infra plan - not ours.
