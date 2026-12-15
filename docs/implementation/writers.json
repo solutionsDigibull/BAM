@@ -44,9 +44,9 @@
    "unmigrated": 6
   },
   "tenant_job": {
-   "exempt": 59,
+   "exempt": 60,
    "restricted_identity": 81,
-   "unmigrated": 55
+   "unmigrated": 54
   }
  },
  "contracts": {
