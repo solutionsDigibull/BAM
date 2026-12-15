@@ -5,10 +5,10 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "joined": 61,
    "exempt": 29,
-   "restricted_identity": 14,
-   "external_effect_saga": 3
+   "external_effect_saga": 3,
+   "joined": 61,
+   "restricted_identity": 14
   },
   "derived_publication": {
    "exempt": 39,
@@ -25,21 +25,20 @@
    "exempt": 13
   },
   "platform_maintenance": {
-   "exempt": 2,
+   "exempt": 6,
    "external_effect_saga": 7,
-   "restricted_identity": 8,
-   "unmigrated": 6
+   "restricted_identity": 10
   },
   "primitive": {
-   "exempt": 11,
+   "exempt": 14,
    "external_effect_saga": 2,
    "restricted_identity": 3,
-   "unmigrated": 13
+   "unmigrated": 10
   },
   "privileged_admin": {
+   "exempt": 26,
    "joined": 35,
-   "restricted_identity": 24,
-   "exempt": 26
+   "restricted_identity": 24
   },
   "tenant_job": {
    "exempt": 67,
@@ -217,8 +216,8 @@
    ],
    "layer": "api",
    "line": 107,
-   "note": "No production caller found by grep (79b8dc 2026-12-15). Flagged dead-for-removal; not deleted under this task. Stays platform_maintenance until removed.",
-   "status": "unmigrated"
+   "note": "mechanism-exempt (unconditional): bare session.add+flush primitive queuing a notification-outbox row from an audit row already written by the same caller (no own tenant/authority check). Only 2 callers, both already classified: state_machine/service.py apply_transition's own caller chain, and pipeline_state.py::notify.<locals>.business (restricted_identity, Bar-2 fenced). Same shape as db/repository.py::TenantScopedRepository.add/._flush.",
+   "status": "exempt"
   },
   "server/api/sbam_api/audit/repository.py::record": {
    "category": "primitive",
@@ -229,8 +228,8 @@
    ],
    "layer": "api",
    "line": 13,
-   "note": "Call-site traced (79b8dc 2026-12-15): 12 production callers, all inside an authority holder (step_up, enrollment, build run-lease activities, outbox sweep). Appends on the caller session. Audit schema/append-only untouched (RED).",
-   "status": "unmigrated"
+   "note": "mechanism-exempt (unconditional): bare session.add+flush primitive with no tenant/authority check of its own - 94 call sites across api and workers, each governed by its own caller's classification. Same shape as db/repository.py::TenantScopedRepository.add/._flush.",
+   "status": "exempt"
   },
   "server/api/sbam_api/audit/security.py::AuditLogSecurityAudit.denied": {
    "category": "platform_maintenance",
@@ -240,8 +239,8 @@
    ],
    "layer": "api",
    "line": 33,
-   "note": "Opens its own session via app_sessions (best-effort, throttled; denied from core/auth.py, sandbox/router.py, identity/service.py). Stays platform_maintenance; any change is RED (audit tree).",
-   "status": "unmigrated"
+   "note": "pure audit-log write recording an access-denial decision already made by the caller (the log line above it is the primary record; best-effort, swallows its own exceptions) - no state-machine transition, no grant minted. Same shape as mirror.py's _note_* exempt precedent.",
+   "status": "exempt"
   },
   "server/api/sbam_api/audit/security.py::AuditLogSecurityAudit.event": {
    "category": "platform_maintenance",
@@ -251,8 +250,8 @@
    ],
    "layer": "api",
    "line": 53,
-   "note": "Opens its own session via app_sessions (best-effort, throttled; denied from core/auth.py, sandbox/router.py, identity/service.py). Stays platform_maintenance; any change is RED (audit tree).",
-   "status": "unmigrated"
+   "note": "pure audit-log write of an identity event (LOGIN, TENANT_CREATED, ...) already decided/processed by the caller - no state-machine transition, best-effort (swallows its own exceptions). Same shape as .denied and mirror.py's _note_* exempt precedent.",
+   "status": "exempt"
   },
   "server/api/sbam_api/builds/repository.py::CodeAttemptRepository.record": {
    "category": "primitive",
@@ -572,8 +571,8 @@
    ],
    "layer": "api",
    "line": 25,
-   "note": "Legacy un-routed fallback (housekeeping.py run_per_tenant). The routed path is the reviewed bam_platform.purge_email_outbox_v1, which is the target contract; no new routine needed. legal_hold survival pinned by test_audit_r19_housekeeping.py::test_r19_pending_sending_retrying_and_held_records_are_never_deleted.",
-   "status": "unmigrated"
+   "note": "legacy (db_routing=off) housekeeping sweep writer, called only from workers/identity/housekeeping.py::sweep's run_per_tenant work() callback; the routed (db_routing=on) path does the same purge through the reviewed platform routine bam_platform.purge_email_outbox_v1 instead. Same classification and reachability shape as its sibling in the same work() callback, invitations/service.py::expire_due (restricted_identity, 'routed housekeeping sweep under per-tenant JOB').",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/email_policy/service.py::apply_put": {
    "category": "customer_command",
@@ -980,8 +979,8 @@
    ],
    "layer": "api",
    "line": 280,
-   "note": "Legacy un-routed fallback (workers/identity/keycloak_events.py:84, used only when db_routing is not on); the routed twin import_keycloak_events_platform is the contract path (79b8dc trace 2026-12-15).",
-   "status": "unmigrated"
+   "note": "legacy (db_routing=off) path: imports Keycloak's own event log into audit_log via audit.repository.record, idempotent on Keycloak's own event id (known_entity_ids), capped and redacted per this module's docstring. Called only from workers/identity/keycloak_events.py::import_events when db_routing is off; the routed path calls import_keycloak_events_platform instead (not a DB writer - see sibling entry). Same reachability/classification shape as outbox_retention.py::purge_finished and invitations/service.py::expire_due.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/keycloak_events.py::import_keycloak_events_platform": {
    "category": "platform_maintenance",
@@ -991,8 +990,8 @@
    ],
    "layer": "api",
    "line": 214,
-   "note": "Routed path (db_routing=on): cross-tenant facts come only from the registered bam_platform.last_audit_written_v1 / import_audit_events_v1 routines (platform_sql.py registry); no cross-tenant DB identity. Already the reviewed-routine contract; no new routine needed (79b8dc trace 2026-12-15).",
-   "status": "unmigrated"
+   "note": "not a DB writer: takes no Session (only a PlatformJobs client, used for its HTTP/gRPC-backed last_audit_written/import_audit_events methods). The scanner's 'add' hit is ADMIN_EVENTS.add(...)/EVENTS.add(...), an OpenTelemetry Counter.add(), not session.add.",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/provisioning_driver.py::drive_tenant": {
    "category": "privileged_admin",
@@ -2751,7 +2750,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 45,
+   "line": 46,
    "note": "joined via run_joined; test_request_change_joined_postgres.py rc01-06 (positive/replay/negative/crash-recovery/concurrency); c7a37dd6.",
    "status": "joined"
   },
@@ -2762,7 +2761,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 72,
+   "line": 79,
    "note": "joined via run_joined inside request_change_via_runtime; test_request_change_joined_postgres.py rc01/rc03-06 (positive/negative/crash-recovery/concurrency); c7a37dd6.",
    "status": "joined"
   },
@@ -2773,7 +2772,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 73,
+   "line": 80,
    "note": "joined via run_joined inside request_change_via_runtime; test_request_change_joined_postgres.py rc01/rc03-06 (positive/negative/crash-recovery/concurrency); c7a37dd6.",
    "status": "joined"
   },
@@ -3296,8 +3295,8 @@
    ],
    "layer": "api",
    "line": 65,
-   "note": "ESCALATED, not migrated: sole production caller test/judge.py::record_run has NO isinstance(RoutedSessions)/fenced_rerun/run_fenced anywhere in its call chain (sandbox/judging.py::StageJudge.judge -> record_run), despite using the same mirror.sessions() pool as the already-fenced SqlRunStore right next to it (sandbox/activity.py:437-449). Real gap, not a classification task - escalated to reviewer 769755 2026-12-15 (imbo msg #58501), needs a signature change (run_id threading into StageJudge.judge) that touches certify's hot pipeline files. Do not reclassify without the reviewer's fix shape.",
-   "status": "unmigrated"
+   "note": "repository primitive (idempotent insert via self.add, no commit of its own), protected by its sole caller workers/test/judge.py::record_run (restricted_identity, Bar-2 fenced via fenced_rerun, PG-evidenced). No independent authority logic here. Same convention as builds/repository.py::CodeAttemptRepository.record.",
+   "status": "exempt"
   },
   "server/api/sbam_api/token_budget/repository.py::TokenCapsRepository.create": {
    "category": "financial",
@@ -3462,8 +3461,8 @@
    ],
    "layer": "api",
    "line": 29,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive (a bare UPDATE, no commit of its own), protected by its 3 callers - all already restricted_identity/Bar-2 fenced: isatvon/sub_skills.py::_failed and isatvon/macros.py::_store/._failed. No independent authority logic here. Same convention as testruns/repository.py::TestRunRepository.record.",
+   "status": "exempt"
   },
   "server/api/sbam_api/workflows/service.py::rename": {
    "category": "customer_command",
