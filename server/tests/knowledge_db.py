@@ -11,7 +11,7 @@ from typing import Any
 
 import sbam_api.ingest.models
 import sbam_api.knowledge.models
-import sbam_api.projects.models  # noqa: F401 - registers Project
+import sbam_api.projects.models
 from cognee_fake import FakeCognee
 from sbam_api.audit.models import AuditLog, NotificationOutbox
 from sbam_api.core.ids import uuid7

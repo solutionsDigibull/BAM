@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """SOW edit-save and new-version on the joined command (real PostgreSQL).
 
 Both are single-commit writers (`versions.save`, `new_version.start_new_version`) run under `commit_as_flush`:
@@ -24,7 +24,7 @@ from joined_pg_harness import (
     key,
     scalar,
     seed_fde_project,
-    world,  # noqa: F401
+    world,
 )
 from sbam_api.core.ids import uuid7
 from sbam_api.db.repository import TenantContext

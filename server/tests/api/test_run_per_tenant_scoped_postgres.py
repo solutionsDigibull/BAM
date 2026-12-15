@@ -22,11 +22,11 @@ import pytest
 from sbam_api.db.platform_jobs import run_per_tenant_scoped
 from sbam_api.projects.models import Project
 from sqlalchemy import select
-from test_platform_jobs_on_postgres import A, B, World, world  # noqa: F401
+from test_platform_jobs_on_postgres import A, B, World, world
 
 
 def test_tsw01_every_bound_tenant_is_swept_and_sees_only_its_own_project(
-    world: World,  # noqa: F811
+    world: World,
 ) -> None:
     """The candidate query side of the gap: each tenant's own call must see exactly its own
     project row (RLS), and the sweep's total must count every tenant's row, not just one."""
@@ -46,7 +46,7 @@ def test_tsw01_every_bound_tenant_is_swept_and_sees_only_its_own_project(
 
 
 def test_tsw02_one_tenants_failure_does_not_stop_the_others_but_the_sweep_still_raises(
-    world: World,  # noqa: F811
+    world: World,
 ) -> None:
     """The compensation side of the gap: a synthetic failure while processing tenant A's
     candidate must not prevent tenant B's candidate from being swept in the same pass, but the

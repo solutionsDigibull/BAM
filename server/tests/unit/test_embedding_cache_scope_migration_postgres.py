@@ -1,4 +1,4 @@
-# ruff: noqa: E501, F811, F401
+# ruff: noqa: E501
 """Migration 0112: the cache is cleared (it carries no project), the scope CHECKs and the two partial unique indexes hold,
 and the downgrade restores the old tenant-wide key."""
 

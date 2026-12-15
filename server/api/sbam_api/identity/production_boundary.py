@@ -120,7 +120,7 @@ class DatabaseExecutionBoundary:
         if legacy_open:
             raise _refuse("legacy sbam_app can still write authority tables (run activate_routing)")
         try:  # EVERY authority routine IS the reviewed source (registry; one batched query, once per root)
-            from sqlalchemy import text
+            from sqlalchemy import text  # noqa: TID251 - fixed catalog query, no input
 
             from sbam_api.db.routine_registry import DRIFT_QUERY, drift_from_rows
 
@@ -130,13 +130,12 @@ class DatabaseExecutionBoundary:
             raise _refuse("routine registry probe failed") from None
         if drift.changed or drift.unexpected:
             raise _refuse(
-                "authority routine drift: changed=%s unexpected=%s"
-                % (drift.changed, drift.unexpected)
+                f"authority routine drift: changed={drift.changed} unexpected={drift.unexpected}"
             )
         required = {"bam_auth.apply_lease_mutation_v1", "bam_auth.admission_capture_v1"}
         if required & set(drift.missing):
             raise _refuse(
-                "required authority routine missing: %s" % sorted(required & set(drift.missing))
+                f"required authority routine missing: {sorted(required & set(drift.missing))}"
             )
         try:  # R-F1-003: the running lease routine BODY also matches the reviewed source (in addition to the
             # registry drift above; keeps both drift checks from the two merged lines)

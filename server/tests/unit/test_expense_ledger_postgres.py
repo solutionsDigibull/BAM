@@ -17,7 +17,7 @@ from sbam_api.db.session import make_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from test_expense_ledger import ACCOUNT, FACT, ingest, prepare, statement, submit
-from test_metering_ingestion_postgres import configuration, database  # noqa: F401
+from test_metering_ingestion_postgres import configuration, database
 
 CURRENT_HEAD = ScriptDirectory.from_config(_alembic_config()).get_current_head()
 
@@ -34,7 +34,7 @@ def seeded(url: str) -> None:
         engine.dispose()
 
 
-def test_expense_pg01_actual_private_role_and_atomic_meaning(database: str) -> None:  # noqa: F811
+def test_expense_pg01_actual_private_role_and_atomic_meaning(database: str) -> None:
     seeded(database)
     with psycopg.connect(database) as conn:
         for table in (
@@ -69,7 +69,7 @@ def test_expense_pg01_actual_private_role_and_atomic_meaning(database: str) -> N
     ],
 )
 def test_expense_pg02_meaning_and_history_cannot_mutate(
-    database: str,  # noqa: F811 - imported fixture is registered from sibling test module
+    database: str,
     sql: str,
 ) -> None:
     seeded(database)
@@ -77,7 +77,7 @@ def test_expense_pg02_meaning_and_history_cannot_mutate(
         conn.execute(sql)
 
 
-def test_expense_pg03_projection_cannot_commit_without_posting(database: str) -> None:  # noqa: F811
+def test_expense_pg03_projection_cannot_commit_without_posting(database: str) -> None:
     seeded(database)
     with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(database) as conn:
         conn.execute(
@@ -86,7 +86,7 @@ def test_expense_pg03_projection_cannot_commit_without_posting(database: str) ->
 
 
 def test_expense_pg04_bare_posting_requires_transactional_outbox(
-    database: str,  # noqa: F811
+    database: str,
 ) -> None:
     engine = make_engine(database, poolclass=NullPool)
     try:
@@ -130,7 +130,7 @@ def test_expense_pg04_bare_posting_requires_transactional_outbox(
 
 
 def test_expense_pg05_concurrent_same_economic_report_posts_once(
-    database: str,  # noqa: F811
+    database: str,
 ) -> None:
     engine = make_engine(database, poolclass=NullPool)
     waiter_engine = make_engine(
@@ -182,7 +182,7 @@ def test_expense_pg05_concurrent_same_economic_report_posts_once(
 
 
 def test_expense_pg06_signed_correction_preserves_wide_exact_delta(
-    database: str,  # noqa: F811
+    database: str,
 ) -> None:
     engine = make_engine(database, poolclass=NullPool)
     try:
@@ -212,7 +212,7 @@ def test_expense_pg06_signed_correction_preserves_wide_exact_delta(
         engine.dispose()
 
 
-def test_expense_pg07_metadata_and_empty_rollback(database: str) -> None:  # noqa: F811
+def test_expense_pg07_metadata_and_empty_rollback(database: str) -> None:
     cfg = configuration(database)
     command.check(cfg)
     command.downgrade(cfg, "0088_price_catalog")
@@ -221,7 +221,7 @@ def test_expense_pg07_metadata_and_empty_rollback(database: str) -> None:  # noq
 
 
 def test_expense_pg08_nonempty_rollback_retains_economic_identity(
-    database: str,  # noqa: F811
+    database: str,
 ) -> None:
     seeded(database)
     with pytest.raises(RuntimeError, match="nonempty expenses"):
@@ -234,7 +234,7 @@ def test_expense_pg08_nonempty_rollback_retains_economic_identity(
 
 
 def test_expense_pg09_quarantine_commits_canonical_statement_and_replays_once(
-    database: str,  # noqa: F811
+    database: str,
 ) -> None:
     engine = make_engine(database, poolclass=NullPool)
     try:

@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, RUF059
+# ruff: noqa: E501, RUF059
 """Workflow Commit request on the joined command (real PostgreSQL). The eligibility evaluation has its own tests
 (`checks`); here it is stubbed so the invariants under test are the command's: approval committed FIRST with the
 request key, the start outside the lock, same-key completion without a second approval, a stale hash refused.

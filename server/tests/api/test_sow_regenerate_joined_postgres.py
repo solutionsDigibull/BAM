@@ -49,7 +49,7 @@ def _regen(world: World, token: str, pid: str, k: str):  # type: ignore[no-untyp
 def test_sr01_resumed_regeneration_commits_first_then_starts_with_the_committed_run_id(
     world: World,
 ) -> None:
-    fde, pid, token = _setup(world, "Sr01")
+    _fde, pid, token = _setup(world, "Sr01")
     fake = FakeTemporal()
     world.gated_app.state.temporal = fake
     with joined(world):
@@ -64,7 +64,7 @@ def test_sr01_resumed_regeneration_commits_first_then_starts_with_the_committed_
 
 
 def test_sr02_rejected_start_returns_to_the_retryable_failed_state(world: World) -> None:
-    fde, pid, token = _setup(world, "Sr02")
+    _fde, pid, token = _setup(world, "Sr02")
     world.gated_app.state.temporal = FakeTemporal(reject=True)
     with joined(world):
         assert _regen(world, token, pid, key("op-sr02")).status_code == 503
@@ -79,13 +79,13 @@ def test_sr02_rejected_start_returns_to_the_retryable_failed_state(world: World)
 
 
 def test_sr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> None:
-    fde, pid, token = _setup(world, "Sr03", "SOW_GENERATING")
+    fde, pid, _token = _setup(world, "Sr03", "SOW_GENERATING")
     run_id = uuid.uuid4()
     with world.root() as root:
         root.execute(
             "INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,correlation_id,at) "
             "VALUES(%s,(SELECT tenant_id FROM sbam.projects WHERE id=%s),%s,'SOW_REGENERATE_STARTED','project',%s,%s::jsonb,'seed',now() - interval '1 hour')",
-            (uuid.uuid4(), pid, str(fde), pid, '{"run_id": "%s", "resumed": true}' % run_id),
+            (uuid.uuid4(), pid, str(fde), pid, f'{{"run_id": "{run_id}", "resumed": true}}'),
         )
     mirror.configure(_owner_sessions(world))
     fake = FakeTemporal()
@@ -99,7 +99,7 @@ def test_sr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
         root.execute(
             "INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,correlation_id,at) "
             "VALUES(%s,(SELECT tenant_id FROM sbam.projects WHERE id=%s),%s,'SOW_REGENERATE_STARTED','project',%s,%s::jsonb,'seed',now() - interval '1 hour')",
-            (uuid.uuid4(), pid2, str(fde2), pid2, '{"run_id": "%s", "resumed": true}' % run2),
+            (uuid.uuid4(), pid2, str(fde2), pid2, f'{{"run_id": "{run2}", "resumed": true}}'),
         )
     rejecting = FakeTemporal(reject=True)
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):

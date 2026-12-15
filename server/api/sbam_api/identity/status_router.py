@@ -17,7 +17,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select  # noqa: TID251 - SuperAdmin dev-only platform SMTP health read
 
 from sbam_api.core.auth import CurrentUser, admin, authenticated, super_admin
 from sbam_api.core.conventions import not_found
@@ -129,7 +129,7 @@ def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
                 session.rollback()
             if seen is not None:
                 last = LastSend(ok=seen[0], at=seen[1], error_class=seen[2])
-        except Exception:
+        except Exception:  # noqa: S110 - best-effort probe: no row means unknown
             pass
     elif (
         getattr(request.app.state.settings, "db_routing", "off") != "on"
@@ -153,7 +153,7 @@ def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
                         at=row.sent_at or row.updated_at,
                         error_class=None if row.state == "SENT" else _error_class(row.last_error),
                     )
-        except Exception:
+        except Exception:  # noqa: S110 - best-effort probe: no row means unknown
             pass
     return SmtpStatus(configured=configured, host_set=host, from_set=sender, last_send=last)
 

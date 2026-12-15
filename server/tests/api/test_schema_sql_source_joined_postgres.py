@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501
+# ruff: noqa: E501
 """Schema SQL source (`PUT W/schema-sql/source`) on the joined command (real PostgreSQL).
 
 `service.set_source` reads the uploaded .sql (read-only storage access) and writes the schema version + the

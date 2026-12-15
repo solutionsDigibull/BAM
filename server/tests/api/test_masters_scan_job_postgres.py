@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501
+# ruff: noqa: E501
 """C1-S/W on the routing-ON world: the masters scan activity under the run's job grant (real central authority,
 restricted tenant JOB logins, real clamd socket fake, real local storage). Authorize first (journaled), scan with a
 persisted verdict, parse + write + DONE in one fenced activity. Revoked between request and scan => the activity

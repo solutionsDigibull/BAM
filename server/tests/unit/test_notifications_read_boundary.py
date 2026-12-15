@@ -10,7 +10,7 @@ from notifications_db import (
     add_user,
     notification_sessions,
 )
-import sbam_api.workflows.models  # noqa: F401  (registers the tables notifications references)
+import sbam_api.workflows.models
 from sbam_api.db.repository import TenantContext
 from sbam_api.notifications.repository import NotificationRepository
 from sbam_api.projects.models import ProjectMember

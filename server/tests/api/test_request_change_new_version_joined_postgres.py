@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, RUF059
+# ruff: noqa: E501, RUF059
 """COMMIT-FIRST IRREVERSIBLE-DECISION, replace-start sub-case, on real PostgreSQL: request-change NEW-VERSION.
 
 Opening the PATCH version moves the Workflow / Sub-Skills out of FROZEN (nothing reverses it), so it is never rolled back.
@@ -143,7 +143,7 @@ def _audit(world: World, action: str, run_id: str) -> int:
     )
 
 
-def test_nv01_commit_first_then_ONE_replace_call_ends_the_waiting_pipeline(world: World) -> None:
+def test_nv01_commit_first_then_one_replace_call_ends_the_waiting_pipeline(world: World) -> None:
     fde, pid, token, wf, sub = _frozen(world, "Nv01")
     fake = FakePipelineTemporal(live_stage=PipelineStage.WAIT_GENERATE)
     fake.seed_live(pid)

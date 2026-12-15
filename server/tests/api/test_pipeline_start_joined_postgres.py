@@ -87,7 +87,7 @@ def _setup(world: World, name: str):  # type: ignore[no-untyped-def]
 
 
 def test_pip01_commit_first_then_start_outside_the_lock(world: World) -> None:
-    fde, pid, token = _setup(world, "Pip01")
+    _fde, pid, token = _setup(world, "Pip01")
     fake = FakeTemporal()
     world.gated_app.state.temporal = fake
     with joined(world):
@@ -112,7 +112,7 @@ def test_pip01_commit_first_then_start_outside_the_lock(world: World) -> None:
 
 
 def test_pip02_rejected_start_is_compensated_to_a_retryable_failed_state(world: World) -> None:
-    fde, pid, token = _setup(world, "Pip02")
+    _fde, pid, token = _setup(world, "Pip02")
     world.gated_app.state.temporal = FakeTemporal(reject=True)
     with joined(world):
         res = _start(world, token, pid, key("op-pip02"))
@@ -131,11 +131,11 @@ def test_pip02_rejected_start_is_compensated_to_a_retryable_failed_state(world: 
 def test_pip03_committed_but_unstarted_is_swept_started_once_and_not_restarted(
     world: World,
 ) -> None:
-    from sbam_api.identity.joined_runtime import JoinedCommandRuntime  # noqa: F401
+    from sbam_api.identity.joined_runtime import JoinedCommandRuntime
     from sbam_api.pipeline.joined import commit_start
     from test_joined_route_postgres import _runtime
 
-    fde, pid, token = _setup(world, "Pip03")
+    fde, pid, _token = _setup(world, "Pip03")
     from sbam_api.core.auth import CurrentUser
 
     user = CurrentUser(
@@ -183,7 +183,7 @@ def test_pip04_a_permanently_rejected_start_is_bounded_then_compensated(world: W
     from sbam_api.pipeline.joined import commit_start
     from test_joined_route_postgres import _runtime
 
-    fde, pid, token = _setup(world, "Pip04")
+    fde, pid, _token = _setup(world, "Pip04")
     user = CurrentUser(
         user_id=fde,
         keycloak_sub=str(fde),
@@ -230,7 +230,7 @@ def test_pip05_a_sweep_racing_the_inline_start_fails_harmlessly(world: World) ->
     from sbam_api.pipeline.joined import commit_start
     from test_joined_route_postgres import _runtime
 
-    fde, pid, token = _setup(world, "Pip05")
+    fde, pid, _token = _setup(world, "Pip05")
     user = CurrentUser(
         user_id=fde,
         keycloak_sub=str(fde),
@@ -264,7 +264,7 @@ def test_pip06_started_but_unrecorded_execution_is_linked_not_restarted(world: W
     from sbam_api.pipeline.joined import commit_start
     from test_joined_route_postgres import _runtime
 
-    fde, pid, token = _setup(world, "Pip06")
+    fde, pid, _token = _setup(world, "Pip06")
     user = CurrentUser(
         user_id=fde,
         keycloak_sub=str(fde),
@@ -339,7 +339,7 @@ def test_pip07_unassigned_or_revoked_callers_commit_nothing_and_start_nothing(wo
 def test_pip08_a_committed_start_mints_the_run_grant_and_root_lineage_atomically(
     world: World,
 ) -> None:
-    fde, pid, token = _setup(world, "Pip08")
+    _fde, pid, token = _setup(world, "Pip08")
     world.gated_app.state.temporal = FakeTemporal()
     with joined(world):
         res = _start(world, token, pid, key("op-pip08"))

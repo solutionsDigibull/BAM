@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501
+# ruff: noqa: E501
 """C3 on the routing-ON world: the export request is a joined command (frozen check + job grant + intent BEFORE any
 run), the activity runs under the run's grant (authorize first, then one fenced export). Collection and packaging are
 stubbed (their content is proven elsewhere); everything about AUTHORITY is real: central authority, restricted logins,

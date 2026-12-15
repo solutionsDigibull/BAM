@@ -35,7 +35,7 @@ from sbam_workers.build.gates.compliance import verdicts_of
 from sbam_workers.certify.checklist import REQUIRED_GATES, evaluate
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.sandbox.load import OPTIONAL_GATES
-from test_codegen_bodies import edge_check, template  # noqa: F401
+from test_codegen_bodies import edge_check, template
 from test_codegen_correction import (
     attempt_row,
     build,
@@ -46,7 +46,7 @@ from test_codegen_correction import (
     run,
     seed_failed_attempt,
 )
-from test_codegen_correction import template as correction_template  # noqa: F401
+from test_codegen_correction import template as correction_template
 from test_e12_3_ast_rules import codes, in_action, in_helpers, only_failed, rules
 from test_e12_3_ast_rules import good as good
 from test_e14_1_checklist import evidence, gate
@@ -65,7 +65,7 @@ STDLIB = ("datetime", "decimal", "re", "math", "collections", "itertools", "stat
 
 @pytest.mark.parametrize("module", STDLIB)
 def test_imp_t01_a_standard_library_import_passes_the_pre_check(
-    template: LoadedTemplate,  # noqa: F811 - imported fixture is registered from sibling test module
+    template: LoadedTemplate,
     module: str,
 ) -> None:
     source = f"import {module}\nreturn {{}}"
@@ -74,7 +74,7 @@ def test_imp_t01_a_standard_library_import_passes_the_pre_check(
 
 
 def test_imp_t01_datetime_is_not_in_the_suggested_list_and_still_passes(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
 ) -> None:
     """The live-run failure: `'datetime' is not an allowed import`."""
     assert "datetime" not in import_allowlist(template.base_imports, ())
@@ -84,7 +84,7 @@ def test_imp_t01_datetime_is_not_in_the_suggested_list_and_still_passes(
 
 
 def test_imp_t01_the_ast_gate_agrees(
-    template: LoadedTemplate,  # noqa: F811 - imported fixture is registered from sibling test module
+    template: LoadedTemplate,
     good: dict[str, bytes],
 ) -> None:
     files = in_helpers(good, "import datetime\nimport decimal\nimport re\n")
@@ -93,7 +93,7 @@ def test_imp_t01_the_ast_gate_agrees(
 
 
 def test_imp_t01_a_third_party_import_that_is_not_suggested_passes_too(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
 ) -> None:
     assert edge_check(template, action_body="import dateutil\nreturn {}") == set()
 
@@ -107,7 +107,7 @@ def test_imp_t01_a_third_party_import_that_is_not_suggested_passes_too(
      "multiprocessing", "urllib.request", "http.client"],
 )  # fmt: skip
 def test_imp_t02_a_denied_module_still_fails_the_pre_check(
-    template: LoadedTemplate,  # noqa: F811 - imported fixture is registered from sibling test module
+    template: LoadedTemplate,
     module: str,
 ) -> None:
     assert BodyFindingCode.FORBIDDEN_IMPORT in edge_check(
@@ -120,7 +120,7 @@ def test_imp_t02_a_denied_module_still_fails_the_pre_check(
 
 @pytest.mark.parametrize("module", ["subprocess", "os", "socket", "pickle", "urllib.request"])
 def test_imp_t02_a_denied_module_still_fails_the_ast_gate(
-    template: LoadedTemplate,  # noqa: F811 - imported fixture is registered from sibling test module
+    template: LoadedTemplate,
     good: dict[str, bytes],
     module: str,
 ) -> None:
@@ -142,7 +142,7 @@ def test_imp_t02_free_neighbours_of_denied_names_stay_free() -> None:
 
 
 def test_imp_t03_an_undeclared_import_is_not_resolved_and_adds_no_dependency(
-    template: LoadedTemplate,  # noqa: F811 - imported fixture is registered from sibling test module
+    template: LoadedTemplate,
     good: dict[str, bytes],
 ) -> None:
     before = import_allowlist(template.base_imports, ())
@@ -153,7 +153,7 @@ def test_imp_t03_an_undeclared_import_is_not_resolved_and_adds_no_dependency(
 
 
 def test_imp_t04_an_unresolvable_import_does_not_block_certification(
-    template: LoadedTemplate,  # noqa: F811 - imported fixture is registered from sibling test module
+    template: LoadedTemplate,
     good: dict[str, bytes],
 ) -> None:
     files = in_helpers(good, "import a_package_that_does_not_exist\n")
@@ -193,11 +193,11 @@ def test_imp_t05_a_declared_repository_still_gets_licence_and_vulnerability_evid
 
 
 def test_imp_t06_the_corrector_does_not_loop_on_an_unsuggested_import(
-    correction_template: LoadedTemplate,  # noqa: F811
+    correction_template: LoadedTemplate,
 ) -> None:
     from codegen_cases import ms01_bodies
     from sbam_api.builds.models import CodeAttemptStatus
-    from sbam_contracts.build import GATE_FAILED  # noqa: F401
+    from sbam_contracts.build import GATE_FAILED
 
     sessions = db()
     inp = correction_input(attempt=0, failed_gate="AST_CONFORMANCE")
@@ -228,7 +228,7 @@ def test_imp_t07_the_prompts_call_the_list_a_suggestion_and_older_versions_are_u
 
 
 def test_imp_t07_the_suggested_list_is_still_given_to_the_model(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
 ) -> None:
     from sbam_workers.build.codegen.bodies import request_context
     from test_codegen_bodies import build as build_case

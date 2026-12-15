@@ -144,7 +144,7 @@ def test_e6_4_temporal_down_is_503(h: Harness) -> None:
 
 def weasyprint_available() -> bool:
     try:
-        import weasyprint  # noqa: F401
+        import weasyprint
     except (ImportError, OSError):
         return False
     return True

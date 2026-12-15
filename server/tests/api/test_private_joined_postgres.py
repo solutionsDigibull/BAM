@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """PRIVATE_ACTOR: private stores (assistant threads) written ATOMICALLY with the caller's current
 session authority, on the PRIVATE-purpose root, through the joined customer command.
 
@@ -25,7 +25,7 @@ from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_contracts.projects import AssistantMessage, AssistantRole, AssistantThreadPut
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     TENANT_A,
     World,
     _gated,

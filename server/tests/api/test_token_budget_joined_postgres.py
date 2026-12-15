@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Batch 3: token caps (`PUT /admin/projects/{id}/token-caps`) and the raise-once rule
 (`POST /admin/projects/{id}/token-budget/raise` Admin, `POST /projects/{id}/token-budget/raise` FDE)
 through the JOINED customer command, on real restricted COMMAND logins.
@@ -22,7 +22,7 @@ from sbam_api.identity.session_policy import SessionRole
 from sbam_api.token_budget import joined as tb_joined
 from sbam_api.token_budget import service
 from sbam_contracts.budget import BudgetCaps, RaiseCap
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     TENANT_A,
     World,
     _gated,

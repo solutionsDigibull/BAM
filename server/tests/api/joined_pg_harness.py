@@ -15,14 +15,14 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from test_db_routing_on_postgres import (  # noqa: F401  (re-exported fixtures + helpers)
+from test_db_routing_on_postgres import (
     ADMIN_A,
     TENANT_A,
     World,
     _gated,
     world,
 )
-from test_joined_route_postgres import _runtime, _token  # noqa: F401
+from test_joined_route_postgres import _runtime, _token
 
 
 def seed_fde_project(w: World, name: str, *, assigned: bool = True) -> tuple[uuid.UUID, str]:

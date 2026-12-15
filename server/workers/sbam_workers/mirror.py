@@ -196,7 +196,7 @@ async def start_orphans(client: Client, older_than: timedelta = timedelta(minute
                         spec = pipeline.pipeline_spec(pipeline_input)
                         await asyncio.to_thread(_record, sessions(), spec, temporal_run_id)
                         driven += 1
-                    except Exception:
+                    except Exception:  # noqa: S110 - one record failed: next round retries
                         pass  # next round
                 continue
             if orphan.attempts >= MAX_START_ATTEMPTS:
@@ -211,7 +211,7 @@ async def start_orphans(client: Client, older_than: timedelta = timedelta(minute
                 driven += 1
             except PipelineRunning:
                 continue  # lost the race to the inline start: harmless
-            except Exception:  # transient (Temporal/DB down): counted, retried next round, bounded
+            except Exception:  # noqa: S112 - transient (Temporal/DB down): retried next round
                 continue
         return driven
 
@@ -353,7 +353,7 @@ async def start_orphan_rebuilds(
                     try:
                         await asyncio.to_thread(_record, sessions(), spec, temporal_run_id)
                         driven += 1
-                    except Exception:
+                    except Exception:  # noqa: S110 - one record failed: next round retries
                         pass
                 continue
             if orphan.attempts >= MAX_START_ATTEMPTS:
@@ -371,7 +371,7 @@ async def start_orphan_rebuilds(
                 driven += 1
             except PipelineRunning:
                 continue
-            except Exception:
+            except Exception:  # noqa: S112 - transient: retried next round
                 continue
         return driven
 
@@ -445,7 +445,7 @@ async def start_orphan_regenerates(
         driven = 0
         for orphan in candidates:
 
-            def build_spec() -> Any:
+            def build_spec(orphan: Any = orphan) -> Any:  # bound now: it runs within this iteration
                 ctx = TenantContext(orphan.tenant_id, orphan.project_id)
                 with sessions()() as session:
                     project = ProjectRepository(session, TenantContext(orphan.tenant_id)).get(
@@ -487,7 +487,7 @@ async def start_orphan_regenerates(
                     try:
                         await asyncio.to_thread(_record, sessions(), spec, temporal_run_id)
                         driven += 1
-                    except Exception:
+                    except Exception:  # noqa: S110 - one record failed: next round retries
                         pass
                 continue
             if orphan.attempts >= MAX_START_ATTEMPTS:
@@ -505,7 +505,7 @@ async def start_orphan_regenerates(
                 driven += 1
             except PipelineRunning:
                 continue
-            except Exception:
+            except Exception:  # noqa: S112 - transient: retried next round
                 continue
         return driven
 

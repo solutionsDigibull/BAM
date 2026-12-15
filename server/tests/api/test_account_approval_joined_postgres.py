@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Account-approval ROUTES through the REAL joined command adapter, real central authority and real restricted
 tenant COMMAND logins (routing ON, no fake adapter): intent writes the digest, queues the code and journals; confirm
 consumes under the lock and creates one operation; a refused attempt still COMMITS its charge; a revoked session or a
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from sbam_api.identity.approval_otp import ApprovalKeyring
-from test_db_routing_on_postgres import (  # noqa: F401
+from test_db_routing_on_postgres import (
     ADMIN_A,
     ADMIN_B,
     TENANT_A,

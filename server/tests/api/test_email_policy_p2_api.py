@@ -12,7 +12,7 @@ from sbam_api.identity import tenant_admin
 from sbam_api.invitations.config import InvitationConfig
 from sqlalchemy import update
 from test_auth import FDE_A1, TENANT_A, problem
-from test_email_policy_api import put, w  # noqa: F401  (the fixture)
+from test_email_policy_api import put, w
 
 
 def etag_of(res: Any) -> dict[str, str]:
@@ -20,7 +20,7 @@ def etag_of(res: Any) -> dict[str, str]:
 
 
 def test_p2_a01_resend_does_not_mail_an_address_the_policy_no_longer_admits(
-    w: InvitationWorld,  # noqa: F811
+    w: InvitationWorld,
 ) -> None:
     inv = w.invite("late@acme.example")
     with w.sessions() as s:
@@ -41,7 +41,7 @@ def test_p2_a01_resend_does_not_mail_an_address_the_policy_no_longer_admits(
 
 
 def test_p2_a02_the_first_admin_invite_obeys_the_platform_denylist_and_a_fresh_tenant_is_open(
-    w: InvitationWorld,  # noqa: F811
+    w: InvitationWorld,
 ) -> None:
     config = InvitationConfig()
     with w.sessions() as s:
@@ -61,7 +61,7 @@ def test_p2_a02_the_first_admin_invite_obeys_the_platform_denylist_and_a_fresh_t
 
 
 def test_p2_a03_a_verified_email_change_is_mirrored_and_surfaced_never_a_silent_lockout(
-    w: InvitationWorld,  # noqa: F811
+    w: InvitationWorld,
 ) -> None:
     assert put(w, "allowlist", [("sbam.test", "company")]).status_code == 200
     ok = w.call("GET", "/me", w.realm.token(FDE_A1, email="old@sbam.test", email_verified=True))

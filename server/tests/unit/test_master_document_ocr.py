@@ -16,13 +16,13 @@ from sbam_workers.llm.client import LlmRequestRejected
 from temporalio.exceptions import ApplicationError
 from test_master_document_parse import PROJECT, ZERO, Harness, docs
 from test_ocr import RUN, FakeReader
-from test_parsing import root  # noqa: F401 - the short-path fixture
+from test_parsing import root
 
 LONG = "Costing standard line with the parts and the prices"
 
 
 @pytest.fixture
-def h(root: Path) -> Harness:  # noqa: F811 - the imported fixture
+def h(root: Path) -> Harness:
     return Harness(root)
 
 

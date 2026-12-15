@@ -1,8 +1,8 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Routine drift in BOTH directions on the real routing-ON fixture: nothing installed differs from the reviewed
 source; a tampered body and a planted extra routine in an authority schema are both detected."""
 
-from joined_pg_harness import World, world  # noqa: F401
+from joined_pg_harness import World, world
 from sbam_api.db.routine_registry import routine_drift
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
@@ -76,7 +76,7 @@ def test_drift03_real_boundary_refuses_a_command_after_a_planted_authority_routi
     import uuid
 
     import pytest
-    from joined_pg_harness import _token  # noqa: F401
+    from joined_pg_harness import _token
     from sbam_api.core.conventions import ApiError
     from sbam_api.identity.joined_runtime import IsolatedRecoveryFence, JoinedCommandRuntime
     from sbam_api.identity.production_boundary import DatabaseExecutionBoundary

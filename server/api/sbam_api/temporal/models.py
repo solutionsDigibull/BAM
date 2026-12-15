@@ -22,7 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
-    text,
+    text,  # noqa: TID251 - constant partial-index DDL fragments, not a query
 )
 from sqlalchemy.orm import Mapped, mapped_column
 

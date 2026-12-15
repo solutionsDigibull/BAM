@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Objective #3: the first REAL business mutation through JoinedCustomerCommand on actual restricted
 tenant COMMAND logins, real central authority, real admission/lease rows (no synthetic authority).
 
@@ -29,7 +29,7 @@ from sbam_api.projects.joined import create_via_runtime
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_contracts.projects import ProjectCreate
 from test_auth import ISSUER
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     ADMIN_A,
     TENANT_A,
     World,

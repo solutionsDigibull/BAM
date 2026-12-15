@@ -22,7 +22,7 @@ from sbam_contracts.canonical import sha256_of
 from sbam_contracts.runs import build_workflow_id
 from sbam_contracts.state_machines import SubSkillState
 from sqlalchemy import select
-from sqlalchemy.exc import OperationalError  # noqa: F401 - kept with the edit tests' imports
+from sqlalchemy.exc import OperationalError
 from temporalio.service import RPCError, RPCStatusCode
 from test_auth import FDE_A1, TENANT_A, TENANT_B, problem
 from test_isatvon_validate_api import IDEF, sample

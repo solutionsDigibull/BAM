@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """SOW revert (drop the open draft, back to the approved version) on the joined command (real PostgreSQL).
 
 One commit: the draft's SUPERSEDED transition, the project back to WORKFLOW_CREATED, the pointer move, the
@@ -17,7 +17,7 @@ from joined_pg_harness import (
     key,
     revoke_all,
     scalar,
-    world,  # noqa: F401
+    world,
 )
 from test_sow_versions_joined_postgres import _new_version, _setup, _versions
 

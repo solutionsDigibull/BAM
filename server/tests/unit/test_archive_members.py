@@ -17,11 +17,11 @@ from sbam_workers.ingest.parsing import parse_version
 from sqlalchemy import select
 from test_attachments import children, deps, fill_project, set_child
 from test_loaders_archive import make_zip, targz
-from test_parsing import Harness, root  # noqa: F401 - root: the short-path fixture
+from test_parsing import Harness, root
 
 
 @pytest.fixture
-def h(root: Path) -> Harness:  # noqa: F811 - the imported fixture
+def h(root: Path) -> Harness:
     return Harness(root)
 
 

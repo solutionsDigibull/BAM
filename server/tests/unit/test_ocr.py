@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (the fixtures `h` and `root` come from test_parsing.py by import)
 """E4.8: the `ocr_document` step against SQLite, a temp-dir storage and a fake vision model.
 
 The model is a fake `Reader` here; the real wrapper (re-ask, replay cache, llm_calls rows) is used
@@ -32,7 +31,7 @@ from sbam_workers.llm.reask import Attempt, SchemaInvalidAfterRetries
 from sbam_workers.llm.store import LlmScope
 from sqlalchemy import select
 from temporalio.exceptions import ApplicationError
-from test_parsing import Harness, derived, h, root  # noqa: F401 - their fixtures
+from test_parsing import Harness, derived, h, root
 
 PDF_ROW = {"detected": "pdf", "filetype_row_label": "Filetype #21"}
 IMG_ROW = {"detected": "jpg", "filetype_row_label": "Filetype #31"}

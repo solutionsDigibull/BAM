@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """`bam_auth.mirror_login_v1` (item B, RED-approved): the first-request users-mirror on the routed COMMAND login.
 
 Real PostgreSQL through the gated app. R1 activation needs a VERIFIED mailbox equal to the invited address AND an
@@ -13,7 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from joined_pg_harness import World, _gated, key, scalar, world  # noqa: F401
+from joined_pg_harness import World, _gated, key, scalar, world
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from test_auth import TENANT_B
 from test_db_routing_on_postgres import TENANT_A
@@ -30,9 +30,7 @@ def _seed_invited(
             (sub, TENANT_A, str(sub), email, roles),
         )
         if invitation is not None:
-            expires = datetime.now(UTC) + (
-                timedelta(days=1) if invitation == "PENDING" else timedelta(days=1)
-            )
+            expires = datetime.now(UTC) + timedelta(days=1)
             root.execute(
                 "INSERT INTO sbam.invitations(id,tenant_id,email,roles,membership,state,token_hash,expires_at,resend_count,row_version) "
                 "VALUES(%s,%s,%s,%s,false,%s,%s,%s,0,1)",
