@@ -120,9 +120,9 @@ class DatabaseExecutionBoundary:
         if legacy_open:
             raise _refuse("legacy sbam_app can still write authority tables (run activate_routing)")
         try:  # EVERY authority routine IS the reviewed source (registry; one batched query, once per root)
-            from sbam_api.db.routine_registry import DRIFT_QUERY, drift_from_rows
-
             from sqlalchemy import text
+
+            from sbam_api.db.routine_registry import DRIFT_QUERY, drift_from_rows
 
             rows = [tuple(r) for r in session.execute(text(DRIFT_QUERY)).all()]
             drift = drift_from_rows(rows)  # type: ignore[arg-type]

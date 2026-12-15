@@ -474,7 +474,9 @@ def verified_identity(request: Request) -> CurrentUser:
     account = CurrentUser(**{**user.__dict__, "tenant_id": None})
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()
-    request.state.session_state = auth.sessions.admit(account, request)  # the account authority: revoked => 401
+    request.state.session_state = auth.sessions.admit(
+        account, request
+    )  # the account authority: revoked => 401
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:
         limiter.check(str(user.user_id), request.method, request.url.path, privileged=False)

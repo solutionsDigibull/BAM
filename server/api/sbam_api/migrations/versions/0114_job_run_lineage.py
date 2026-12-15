@@ -23,7 +23,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE sbam.job_run_grants ADD CONSTRAINT uq_job_run_grants_tenant_id_id UNIQUE (tenant_id, id)")
+    op.execute(
+        "ALTER TABLE sbam.job_run_grants ADD CONSTRAINT uq_job_run_grants_tenant_id_id UNIQUE (tenant_id, id)"
+    )
     op.execute("""
 CREATE TABLE sbam.job_spawn_policy (
 	parent_scope VARCHAR(48) NOT NULL,
@@ -65,9 +67,15 @@ CREATE TABLE sbam.job_run_lineage (
 )
 """)
     op.execute("CREATE INDEX ix_job_run_lineage_tenant_id ON sbam.job_run_lineage (tenant_id)")
-    op.execute("CREATE INDEX ix_job_run_lineage_grant_id ON sbam.job_run_lineage (tenant_id, grant_id)")
-    op.execute("CREATE UNIQUE INDEX uq_job_run_lineage_run ON sbam.job_run_lineage (tenant_id, workflow_id, run_id) WHERE run_id IS NOT NULL")
-    op.execute("CREATE UNIQUE INDEX uq_job_run_lineage_intent ON sbam.job_run_lineage (tenant_id, workflow_id) WHERE state = 'INTENT'")
+    op.execute(
+        "CREATE INDEX ix_job_run_lineage_grant_id ON sbam.job_run_lineage (tenant_id, grant_id)"
+    )
+    op.execute(
+        "CREATE UNIQUE INDEX uq_job_run_lineage_run ON sbam.job_run_lineage (tenant_id, workflow_id, run_id) WHERE run_id IS NOT NULL"
+    )
+    op.execute(
+        "CREATE UNIQUE INDEX uq_job_run_lineage_intent ON sbam.job_run_lineage (tenant_id, workflow_id) WHERE state = 'INTENT'"
+    )
 
 
 def downgrade() -> None:

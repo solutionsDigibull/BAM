@@ -2,7 +2,8 @@
 
 Sets the cancel request once (a repeat is a no-op, a repeated key answers the version as it is now); the build
 worker's heartbeat ends the build, never this. The service's own rollback-and-retry on a lost race with the
-worker is not allowed inside a command, so a lost race is an explicit 409 retry. Not mounted by default."""
+worker is not allowed inside a command, so a lost race is an explicit 409 retry. Not mounted by default.
+"""
 
 import uuid
 from typing import Any
@@ -79,6 +80,7 @@ async def rebuild_via_runtime(
     import asyncio
 
     from sbam_contracts.state_machines import Actor
+    from temporalio.common import WorkflowIDConflictPolicy
 
     from sbam_api.core.ids import uuid7
     from sbam_api.core.logging import correlation_id_var
@@ -87,13 +89,14 @@ async def rebuild_via_runtime(
     from sbam_api.state_machine import TransitionCommand, apply_transition
     from sbam_api.temporal.client import OrchestratorUnavailable
     from sbam_api.temporal.service import PipelineRunning, start_run
-    from temporalio.common import WorkflowIDConflictPolicy
 
     ctx = user.context(project_id)
     correlation_id = correlation_id_var.get() or str(uuid7())
     if idempotency_key:
         async with session_scope(sessions) as look:
-            replay = await asyncio.to_thread(service._prior_rebuild, look, user, project_id, idempotency_key)
+            replay = await asyncio.to_thread(
+                service._prior_rebuild, look, user, project_id, idempotency_key
+            )
         if replay is not None:
             return replay
     run_id = uuid7()
@@ -122,6 +125,7 @@ async def rebuild_via_runtime(
     except PipelineRunning:
         raise KnowledgeBuilding() from None  # another start owns the id: harmless
     except OrchestratorUnavailable:
+
         def compensate(session: Session) -> None:
             with operation_correlation(operation):
                 row = service.KnowledgeVersionRepository(session, ctx).by_run(run_id)

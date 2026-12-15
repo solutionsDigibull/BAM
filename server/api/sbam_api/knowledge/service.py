@@ -14,11 +14,10 @@
 import asyncio
 import logging
 import uuid
-
-from pydantic import BaseModel
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
+from pydantic import BaseModel
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.knowledge import (
     KNOWLEDGE_REBUILD,

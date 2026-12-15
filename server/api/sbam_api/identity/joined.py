@@ -96,7 +96,9 @@ def invite_via_runtime(
     def request(session: Session) -> None:
         if repository.email_in_tenant(session, tenant_id, body.email):
             raise user_exists()
-        email_policy.routed_check_invite(session, body.email)  # tenant email-domain policy, before any provider effect
+        email_policy.routed_check_invite(
+            session, body.email
+        )  # tenant email-domain policy, before any provider effect
         _invite_audit(
             session,
             actor,

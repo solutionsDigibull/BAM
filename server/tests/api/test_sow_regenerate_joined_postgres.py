@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Commit-first SOW regeneration resumed from SOW_GENERATION_FAILED on the joined command (real PostgreSQL)."""
 
 import asyncio
@@ -16,11 +16,9 @@ from joined_pg_harness import (
     key,
     scalar,
     seed_fde_project,
-    world,
 )
-from test_pipeline_start_joined_postgres import FakeTemporal, _owner_sessions
-
 from sbam_workers import mirror
+from test_pipeline_start_joined_postgres import FakeTemporal, _owner_sessions
 
 
 def _setup(world: World, name: str, state: str = "SOW_GENERATION_FAILED"):  # type: ignore[no-untyped-def]
@@ -38,10 +36,19 @@ def _setup(world: World, name: str, state: str = "SOW_GENERATION_FAILED"):  # ty
 
 
 def _regen(world: World, token: str, pid: str, k: str):  # type: ignore[no-untyped-def]
-    return _gated(world, "POST", f"/projects/{pid}/sow/regenerate", token, json={}, headers={"Idempotency-Key": k})
+    return _gated(
+        world,
+        "POST",
+        f"/projects/{pid}/sow/regenerate",
+        token,
+        json={},
+        headers={"Idempotency-Key": k},
+    )
 
 
-def test_sr01_resumed_regeneration_commits_first_then_starts_with_the_committed_run_id(world: World) -> None:
+def test_sr01_resumed_regeneration_commits_first_then_starts_with_the_committed_run_id(
+    world: World,
+) -> None:
     fde, pid, token = _setup(world, "Sr01")
     fake = FakeTemporal()
     world.gated_app.state.temporal = fake
@@ -61,7 +68,10 @@ def test_sr02_rejected_start_returns_to_the_retryable_failed_state(world: World)
     world.gated_app.state.temporal = FakeTemporal(reject=True)
     with joined(world):
         assert _regen(world, token, pid, key("op-sr02")).status_code == 503
-    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "SOW_GENERATION_FAILED"
+    assert (
+        scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,))
+        == "SOW_GENERATION_FAILED"
+    )
     world.gated_app.state.temporal = FakeTemporal()
     time.sleep(0.1)
     with joined(world):
@@ -94,5 +104,15 @@ def test_sr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
     rejecting = FakeTemporal(reject=True)
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
         asyncio.run(mirror.start_orphan_regenerates(rejecting, older_than=timedelta(0)))
-    assert scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid2,)) == "SOW_GENERATION_FAILED"
-    assert scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='SOW_REGENERATE_ABANDONED' AND after->>'run_id'=%s", (str(run2),)) == 1
+    assert (
+        scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid2,))
+        == "SOW_GENERATION_FAILED"
+    )
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='SOW_REGENERATE_ABANDONED' AND after->>'run_id'=%s",
+            (str(run2),),
+        )
+        == 1
+    )

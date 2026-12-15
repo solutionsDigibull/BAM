@@ -1,13 +1,12 @@
 """UI status endpoints: provisioning-operation status (concealed 404, owner-or-admin) and SMTP status (no secret ever)."""
 
 import uuid
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from sbam_api.db.repository import TenantContext
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
-from sbam_api.db.repository import TenantContext
 from test_auth import ADMIN_A, TENANT_A
 from test_rbac import ADMIN, FDE, Harness  # noqa: F401
 

@@ -72,7 +72,9 @@ async def start_rescore(
     """Start `RelevanceRescore`; see the module docstring. The caller checked `has_goal`."""
     ctx = user.context(project_id)
     client = await get_client()  # OrchestratorUnavailable -> 503
-    spec = rescore_spec(ctx.tenant_id, project_id, uuid7(), correlation_id_var.get() or str(uuid7()))
+    spec = rescore_spec(
+        ctx.tenant_id, project_id, uuid7(), correlation_id_var.get() or str(uuid7())
+    )
     return await start_run(
         client,
         sessions,

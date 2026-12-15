@@ -5,7 +5,8 @@ per-tenant lock and the privilege boundary.
 
 NOT RUN where no owned scratch PostgreSQL exists (skip-gated like its siblings). The `bam_auth` routines
 (`email_policy_update_v1`, `_read_v1`, `_impact_v1`, `_check_v1`, `mirror_login_v1`'s re-check, the membership
-accept re-check) need the central-authority fixture and are listed in the hand-off as still UNVERIFIED."""
+accept re-check) need the central-authority fixture and are listed in the hand-off as still UNVERIFIED.
+"""
 
 import hashlib
 import uuid
@@ -55,9 +56,9 @@ def accept_db() -> Iterator[str]:
             "SELECT rolname FROM pg_roles WHERE rolname=ANY(%s)",
             ([JOB, WS, ACC, "bam_platform_owner"],),
         ).fetchall()
-        assert not clash, (
-            f"platform roles already exist in this cluster: {clash}; run in a fresh cluster"
-        )
+        assert (
+            not clash
+        ), f"platform roles already exist in this cluster: {clash}; run in a fresh cluster"
         admin.execute(f'CREATE DATABASE "{name}"')
     url = make_url(DSN).set(database=name).render_as_string(hide_password=False)
     migrate(url, "upgrade", "head")

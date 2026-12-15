@@ -103,7 +103,9 @@ def edit_macro_skill_via_runtime(
     key: str | None,
 ) -> tuple[MacroSkillOut, int]:
     def work(session: Session) -> tuple[MacroSkillOut, int]:
-        macro = edits.edit_macro_skill(session, user, project_id, workflow_id, macro_id, body, if_match)
+        macro = edits.edit_macro_skill(
+            session, user, project_id, workflow_id, macro_id, body, if_match
+        )
         return MacroSkillOut.model_validate(macro, from_attributes=True), macro.row_version
 
     return _run(
@@ -146,7 +148,8 @@ async def _signal_command(
     journal. AFTER it, with no lock held, the signal goes to the waiting pipeline. A signal that cannot be
     delivered is settled by the WORKFLOW (`pipeline.signals.settle`): applied => the command stands; not applied
     => the Sub-Skills return to their prior state by a compensating command; unreachable => left committed for
-    `sbam_workers.mirror.resend_orphan_signals` (idempotent re-send on the same key, bounded, then withdraw)."""
+    `sbam_workers.mirror.resend_orphan_signals` (idempotent re-send on the same key, bounded, then withdraw).
+    """
     import asyncio
 
     from sbam_contracts.state_machines import Actor
@@ -165,7 +168,9 @@ async def _signal_command(
     correlation_id = correlation_id_var.get() or str(uuid7())
     if key:
         async with session_scope(sessions) as look:
-            replay = await asyncio.to_thread(module._prior, look, user, project_id, workflow_id, key)
+            replay = await asyncio.to_thread(
+                module._prior, look, user, project_id, workflow_id, key
+            )
         if replay is not None:
             return replay
     signal_key = str(uuid7())
@@ -203,7 +208,9 @@ async def _signal_command(
         command=command, payload=[str(project_id), str(workflow_id), [str(i) for i in sub_skill_ids]],
         key=operation, role=SessionRole.FDE,
     )  # fmt: skip
-    signal = signal_model(sub_skill_ids=wanted, idempotency_key=signal_key, actor_id=str(user.user_id))
+    signal = signal_model(
+        sub_skill_ids=wanted, idempotency_key=signal_key, actor_id=str(user.user_id)
+    )
     try:
         client = await get_client()
         await signal_pipeline(client, project_id, signal_name, signal, expect_stage=expect_stage)
@@ -301,7 +308,9 @@ async def regenerate_via_runtime(
     hint = clean_hint(hint)
     if key:
         async with session_scope(sessions) as look:
-            replay = await asyncio.to_thread(rg._prior, look, user, project_id, workflow_id, entity_id, key, is_sub=is_sub)
+            replay = await asyncio.to_thread(
+                rg._prior, look, user, project_id, workflow_id, entity_id, key, is_sub=is_sub
+            )
         if replay is not None:
             return replay
     operation = key or "op-" + uuid.uuid4().hex
@@ -310,9 +319,19 @@ async def regenerate_via_runtime(
     def commit(session: Session) -> Any:
         require_fde_active(session, user, project_id)
         with operation_correlation(operation):
-            macro_id, sub_id, tenant_id = rg._check(session, user, project_id, workflow_id, entity_id, is_sub)
+            macro_id, sub_id, tenant_id = rg._check(
+                session, user, project_id, workflow_id, entity_id, is_sub
+            )
             spec = rg.regenerate_spec(
-                tenant_id, project_id, workflow_id, macro_id, sub_id, hint, correlation_id, str(user.user_id), run_id
+                tenant_id,
+                project_id,
+                workflow_id,
+                macro_id,
+                sub_id,
+                hint,
+                correlation_id,
+                str(user.user_id),
+                run_id,
             )
 
             pending = PendingRun(id=run_id, temporal_workflow_id=spec.workflow_id)

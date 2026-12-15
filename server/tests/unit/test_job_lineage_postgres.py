@@ -1,7 +1,8 @@
 # ruff: noqa: S106, S608, E501, RUF100, F811, F401
 """JOB run lineage (RED candidate): a run tree acts under ONE grant; descendants are registered, bound and re-judged on
 EVERY call. Real PostgreSQL, real tenant JOB / COMMAND logins. Covers: happy tree, spawn policy, bearer negatives
-(an unrelated or unregistered identity is refused with 0 writes), revocation / archive / lease cascades, replay."""
+(an unrelated or unregistered identity is refused with 0 writes), revocation / archive / lease cascades, replay.
+"""
 
 import uuid
 from typing import Any

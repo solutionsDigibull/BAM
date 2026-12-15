@@ -548,10 +548,10 @@ def _seed_answers(h: Harness, version_a: uuid.UUID, version_b: uuid.UUID) -> Non
     from sbam_api.llm.models import (
         SOURCE_DOCUMENT_VERSION,
         SOURCE_PROJECT_DOCUMENTS,
+        EmbeddingCacheEntry,
         LlmDerivative,
         LlmDerivativeSource,
         LlmSourceEpoch,
-        EmbeddingCacheEntry,
     )
     from sbam_api.llm.repository import LlmDerivativeRepository
 

@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Reusable harness for HTTP-level PostgreSQL acceptance of writers migrated to the joined command.
 
 One place for: seeding an FDE + assigned project, minting FDE/ADMIN tokens, mounting the joined runtime on the
@@ -83,7 +83,9 @@ def enroll(w: World, token: str, path: str = "/projects") -> None:
 
 def revoke_all(w: World, token: str) -> None:
     assert _gated(w, "POST", "/auth/logout-all", token).status_code == 204
-    time.sleep(1.2)  # the authentication horizon advances to this second; later tokens must be newer
+    time.sleep(
+        1.2
+    )  # the authentication horizon advances to this second; later tokens must be newer
 
 
 def key(prefix: str) -> str:
@@ -107,7 +109,11 @@ def assert_command_evidence(w: World, command: str, op_key: str) -> None:
         )
         == 1
     ), f"no {command.upper()}_COMMAND audit row for {op_key}"
-    fp = scalar(w, "SELECT fingerprint FROM sbam.customer_session_operations WHERE operation_id=%s", (op_key,))
+    fp = scalar(
+        w,
+        "SELECT fingerprint FROM sbam.customer_session_operations WHERE operation_id=%s",
+        (op_key,),
+    )
     assert isinstance(fp, str) and len(fp) == 64, f"no journal row for {op_key}"
 
 

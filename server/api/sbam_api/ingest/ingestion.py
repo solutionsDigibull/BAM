@@ -117,7 +117,8 @@ def _mint_start_grant(
     sessions: sessionmaker[Session], ctx: TenantContext, version_id: uuid.UUID, run_id: uuid.UUID
 ) -> bool:
     """Routed only: the system-start grant (`mint_system_job_grant_v1`, scope `ingest_version`, recovery-fenced) for this start.
-    Not routed (development) there are no grants. A refusal (revoked/expired project, tenant suspended, no fence) starts nothing."""
+    Not routed (development) there are no grants. A refusal (revoked/expired project, tenant suspended, no fence) starts nothing.
+    """
     if not isinstance(sessions, RoutedSessions):
         return True
     from sqlalchemy.exc import DBAPIError

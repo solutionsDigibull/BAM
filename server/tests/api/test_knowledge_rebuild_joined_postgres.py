@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Commit-first knowledge rebuild on the joined command (same template as the pipeline start) on real PostgreSQL."""
 
 import asyncio
@@ -16,11 +16,9 @@ from joined_pg_harness import (
     key,
     scalar,
     seed_fde_project,
-    world,
 )
-from test_pipeline_start_joined_postgres import FakeTemporal, _owner_sessions
-
 from sbam_workers import mirror
+from test_pipeline_start_joined_postgres import FakeTemporal, _owner_sessions
 
 
 def _setup(world: World, name: str):  # type: ignore[no-untyped-def]
@@ -31,11 +29,20 @@ def _setup(world: World, name: str):  # type: ignore[no-untyped-def]
 
 
 def _rebuild(world: World, token: str, pid: str, k: str):  # type: ignore[no-untyped-def]
-    return _gated(world, "POST", f"/projects/{pid}/knowledge/rebuild", token, headers={"Idempotency-Key": k})
+    return _gated(
+        world, "POST", f"/projects/{pid}/knowledge/rebuild", token, headers={"Idempotency-Key": k}
+    )
 
 
 def _versions(world: World, pid: str, state: str) -> int:
-    return int(scalar(world, "SELECT count(*) FROM sbam.knowledge_versions WHERE project_id=%s AND state=%s", (pid, state)) or 0)
+    return int(
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.knowledge_versions WHERE project_id=%s AND state=%s",
+            (pid, state),
+        )
+        or 0
+    )
 
 
 def test_kr01_commit_first_then_start_with_the_committed_run_id(world: World) -> None:
@@ -49,7 +56,10 @@ def test_kr01_commit_first_then_start_with_the_committed_run_id(world: World) ->
     run_id = res.json()["run"]["id"]
     assert_command_evidence(world, "knowledge_rebuild", k)
     assert _versions(world, pid, "BUILDING") == 1
-    assert scalar(world, "SELECT count(*) FROM sbam.knowledge_versions WHERE run_id=%s", (run_id,)) == 1  # the committed version carries the workflow's run id
+    assert (
+        scalar(world, "SELECT count(*) FROM sbam.knowledge_versions WHERE run_id=%s", (run_id,))
+        == 1
+    )  # the committed version carries the workflow's run id
     assert fake.started[f"knowledge-{pid}"].run_id == uuid.UUID(run_id)
 
 
@@ -62,7 +72,9 @@ def test_kr02_rejected_start_marks_the_version_failed_not_stuck_building(world: 
     world.gated_app.state.temporal = FakeTemporal()
     time.sleep(0.1)
     with joined(world):
-        assert _rebuild(world, token, pid, key("op-kr02b")).status_code == 202  # not blocked by a stuck BUILDING
+        assert (
+            _rebuild(world, token, pid, key("op-kr02b")).status_code == 202
+        )  # not blocked by a stuck BUILDING
 
 
 def test_kr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> None:
@@ -103,4 +115,11 @@ def test_kr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
         asyncio.run(mirror.start_orphan_rebuilds(rejecting, older_than=timedelta(0)))
     assert _versions(world, pid2, "FAILED") == 1 and _versions(world, pid2, "BUILDING") == 0
-    assert scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='KNOWLEDGE_REBUILD_ABANDONED' AND after->>'run_id'=%s", (str(run2),)) == 1
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='KNOWLEDGE_REBUILD_ABANDONED' AND after->>'run_id'=%s",
+            (str(run2),),
+        )
+        == 1
+    )

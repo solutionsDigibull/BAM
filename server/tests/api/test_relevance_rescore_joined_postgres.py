@@ -4,7 +4,16 @@
 import uuid
 
 from joined_pg_harness import (
-    World, _gated, assert_command_evidence, enroll, fde_token, joined, key, scalar, seed_fde_project, world,
+    World,
+    _gated,
+    assert_command_evidence,
+    enroll,
+    fde_token,
+    joined,
+    key,
+    scalar,
+    seed_fde_project,
+    world,
 )  # fmt: skip
 from sbam_contracts.pipeline import PipelineStage
 from temporalio.common import WorkflowIDConflictPolicy
@@ -21,7 +30,13 @@ def _setup(world: World, name: str, goal: str | None = "Reach the goal"):  # typ
 
 
 def _rescore(world: World, token: str, pid: str, k: str):  # type: ignore[no-untyped-def]
-    return _gated(world, "POST", f"/projects/{pid}/documents/relevance/rescore", token, headers={"Idempotency-Key": k})
+    return _gated(
+        world,
+        "POST",
+        f"/projects/{pid}/documents/relevance/rescore",
+        token,
+        headers={"Idempotency-Key": k},
+    )
 
 
 def test_rs01_commit_first_then_one_terminate_existing_start(world: World) -> None:
@@ -35,9 +50,18 @@ def test_rs01_commit_first_then_one_terminate_existing_start(world: World) -> No
         assert res.status_code == 202, res.text
     run_id = res.json()["run"]["id"]
     assert_command_evidence(world, "documents_relevance_rescore", k)
-    assert fake.starts[0][2] == WorkflowIDConflictPolicy.TERMINATE_EXISTING and fake.replaced == ["old"]
+    assert fake.starts[0][2] == WorkflowIDConflictPolicy.TERMINATE_EXISTING and fake.replaced == [
+        "old"
+    ]
     assert fake.starts[0][1].run_id == uuid.UUID(run_id)
-    assert scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='RELEVANCE_RESCORE_REQUESTED' AND after->>'run_id'=%s", (run_id,)) == 1
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='RELEVANCE_RESCORE_REQUESTED' AND after->>'run_id'=%s",
+            (run_id,),
+        )
+        == 1
+    )
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (run_id,)) == 1
 
 
@@ -58,4 +82,6 @@ def test_rs03_a_refused_start_is_a_503_and_leaves_only_the_audit(world: World) -
     with joined(world):
         assert _rescore(world, token, pid, key("op-rs03")).status_code == 503
         fake.reject = False
-        assert _rescore(world, token, pid, key("op-rs03b")).status_code == 202  # press again (a new key)
+        assert (
+            _rescore(world, token, pid, key("op-rs03b")).status_code == 202
+        )  # press again (a new key)

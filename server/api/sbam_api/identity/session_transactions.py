@@ -460,9 +460,7 @@ class Coordinator:
             reason = (
                 "revoked"
                 if request.operation == Operation.REVOKE_LEASE
-                else str(decision.denial)
-                if decision.denial
-                else "allowed"
+                else str(decision.denial) if decision.denial else "allowed"
             )
         allowed = reason == "allowed"
         lease = replace(

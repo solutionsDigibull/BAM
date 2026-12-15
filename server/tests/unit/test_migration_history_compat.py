@@ -9,7 +9,6 @@ docs/security/migration-compatibility.md).
 from pathlib import Path
 
 from alembic.script import ScriptDirectory
-
 from sbam_api.db.migrate import config
 
 PUBLISHED_UPSTREAM_TAIL = (
@@ -27,7 +26,10 @@ def test_single_head_and_upstream_history_is_an_ancestor_of_it() -> None:
     ancestry = [r.revision for r in script.walk_revisions(base="base", head=heads[0])]
     for revision in PUBLISHED_UPSTREAM_TAIL:
         assert revision in ancestry, f"published revision {revision} must stay in the history"
-    assert script.get_revision("0107_code_attempt_manifest_fk").down_revision == "0106_job_run_authority"
+    assert (
+        script.get_revision("0107_code_attempt_manifest_fk").down_revision
+        == "0106_job_run_authority"
+    )
 
 
 def test_revision_number_matches_file_number() -> None:

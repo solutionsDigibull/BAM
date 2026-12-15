@@ -221,8 +221,8 @@ def test_sff4_a_tenantless_super_admin_imports_through_the_platform_channel_with
     h: FiletypeHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """SF-F4: with the operator channel configured the route never opens a tenant-scoped session (a tenant-less
-    super-admin has none): reads, the write and the quarantine evidence all go through the reviewed platform routines."""
-    from contextlib import contextmanager
+    super-admin has none): reads, the write and the quarantine evidence all go through the reviewed platform routines.
+    """
 
     import importlib
 

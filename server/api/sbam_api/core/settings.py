@@ -134,7 +134,9 @@ class Settings(BaseSettings):
     require_admin_approval: Literal["auto", "on", "off"] = "auto"
     recovery_lease_path: Path | None = None
     invitation_accept_config: Path | None = None  # trusted JSON (0600): the invitation-accept LOGIN
-    operator_config: Path | None = None  # trusted JSON (0600) for the operator-authority LOGIN (ADR 0049)
+    operator_config: Path | None = (
+        None  # trusted JSON (0600) for the operator-authority LOGIN (ADR 0049)
+    )
     # BFF attestation key (shared with the BFF only). Set: an app lease counts only with a fresh BFF HMAC.
     bff_attestation_key: SecretStr | None = None
     # Workspace selection (one account, several tenants). The context key signs the server-issued
@@ -271,7 +273,8 @@ class Settings(BaseSettings):
     def _routing_required_when_deployed(self) -> "Settings":
         """Per-tenant fixed-LOGIN routing (RLS barrier) is mandatory in a deployed environment (owner decision
         2026-12-13, A3). `off` is the legacy shared-engine path and `shadow` still serves requests from it, so
-        neither may run deployed; there is no override. Development and CI keep `off` (dev-only compatibility)."""
+        neither may run deployed; there is no override. Development and CI keep `off` (dev-only compatibility).
+        """
         if self.db_routing != "on" and deployed_env(self.sbam_env):
             raise SettingsError(
                 f"DB_ROUTING={self.db_routing} is not allowed in a deployed environment "
@@ -293,7 +296,8 @@ class Settings(BaseSettings):
     def _joined_commands_required_when_deployed(self) -> "Settings":
         """Every migrated writer route runs ONLY through the joined command in a deployed environment (owner decision
         2026-12-14): `off` keeps the legacy mutating branches reachable, so it may not run deployed. The joined
-        runtime itself refuses to start without fixed-LOGIN routing and the recovery lease. There is no override."""
+        runtime itself refuses to start without fixed-LOGIN routing and the recovery lease. There is no override.
+        """
         if self.joined_commands != "required" and deployed_env(self.sbam_env):
             raise SettingsError(
                 f"JOINED_COMMANDS={self.joined_commands} is not allowed in a deployed environment "

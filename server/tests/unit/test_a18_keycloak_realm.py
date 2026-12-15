@@ -110,7 +110,10 @@ def test_a18_t03_admins_mode_gates_the_second_factor_on_the_marker_role() -> Non
     level2 = by_name(steps["browser-mfa level 2"])
     assert level2["browser-mfa admins"]["requirement"] == "CONDITIONAL"
     assert level2["browser-mfa super-admin key"]["requirement"] == "CONDITIONAL"
-    assert by_name(steps["browser-mfa level 1"])["auth-username-password-form"]["requirement"] == "REQUIRED"
+    assert (
+        by_name(steps["browser-mfa level 1"])["auth-username-password-form"]["requirement"]
+        == "REQUIRED"
+    )
     assert {c["alias"] for c in r["authenticatorConfig"]} == {
         "browser-mfa-loa-1",
         "browser-mfa-loa-2",
@@ -360,12 +363,18 @@ def test_adr0055_acr_comes_from_the_flow_never_a_static_claim() -> None:
                 mapper["config"].get("claim.name") != "acr"
             )
     steps = executions(r)
-    assert by_name(steps["browser-mfa level 1"])["conditional-level-of-authentication"][
-        "authenticatorConfig"
-    ] == "browser-mfa-loa-1"
-    assert by_name(steps["browser-mfa level 2"])["conditional-level-of-authentication"][
-        "authenticatorConfig"
-    ] == "browser-mfa-loa-2"
+    assert (
+        by_name(steps["browser-mfa level 1"])["conditional-level-of-authentication"][
+            "authenticatorConfig"
+        ]
+        == "browser-mfa-loa-1"
+    )
+    assert (
+        by_name(steps["browser-mfa level 2"])["conditional-level-of-authentication"][
+            "authenticatorConfig"
+        ]
+        == "browser-mfa-loa-2"
+    )
 
 
 @pytest.mark.parametrize("mode", ["admins", "all"])

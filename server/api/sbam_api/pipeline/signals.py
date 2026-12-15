@@ -9,17 +9,18 @@ again. `applied` => never compensate (the build runs, the command stands). `with
 import enum
 import uuid
 
+from sbam_contracts.runs import pipeline_workflow_id
 from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
-
-from sbam_contracts.runs import pipeline_workflow_id
 
 from sbam_api.temporal.client import RPC_TIMEOUT
 
 
 class Fate(enum.Enum):
     APPLIED = "applied"
-    NOT_APPLIED = "not_applied"  # withdrawn / ignored / the workflow is gone: nothing will ever apply it
+    NOT_APPLIED = (
+        "not_applied"  # withdrawn / ignored / the workflow is gone: nothing will ever apply it
+    )
     UNKNOWN = "unknown"  # Temporal unreachable
 
 

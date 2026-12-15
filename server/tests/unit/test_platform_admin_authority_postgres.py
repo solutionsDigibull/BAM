@@ -394,7 +394,9 @@ def test_fa08_the_new_routines_are_executable_by_the_operator_session_login_alon
 SMTP = "SELECT ok, at, error_class FROM bam_platform.smtp_health_v1(%s,%s,%s)"
 
 
-def _outbox(w: World, state: str, last_error: str | None, to: str = "secret.person@example.test") -> None:
+def _outbox(
+    w: World, state: str, last_error: str | None, to: str = "secret.person@example.test"
+) -> None:
     with w.root() as c:
         c.execute(
             "INSERT INTO sbam.email_outbox(id,tenant_id,kind,to_email,subject,template,state,last_error,sent_at,idempotency_key,attempt_count,legal_hold,row_version) "
@@ -403,10 +405,14 @@ def _outbox(w: World, state: str, last_error: str | None, to: str = "secret.pers
         )
 
 
-def test_fa09_smtp_health_is_operator_only_sanitized_and_unknown_without_evidence(adm: World) -> None:
+def test_fa09_smtp_health_is_operator_only_sanitized_and_unknown_without_evidence(
+    adm: World,
+) -> None:
     _admit_operator(adm, "op-sid-9")
     with as_login(adm, OPS) as s:
-        assert s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchall() == []  # no finished delivery: unknown (no row)
+        assert (
+            s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchall() == []
+        )  # no finished delivery: unknown (no row)
     _outbox(adm, "SENT", None)
     with as_login(adm, OPS) as s:
         ok, at, cls = s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchone()
@@ -414,8 +420,12 @@ def test_fa09_smtp_health_is_operator_only_sanitized_and_unknown_without_evidenc
     _outbox(adm, "DEAD", "permanent:rejected:550")
     with as_login(adm, OPS) as s:
         row = s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchone()
-    assert row[0] is False and row[2] == "permanent:rejected"  # reduced to kind:reason, the status code dropped
-    _outbox(adm, "DEAD", "550 5.1.1 <secret.person@example.test> user unknown")  # raw provider text with an address
+    assert (
+        row[0] is False and row[2] == "permanent:rejected"
+    )  # reduced to kind:reason, the status code dropped
+    _outbox(
+        adm, "DEAD", "550 5.1.1 <secret.person@example.test> user unknown"
+    )  # raw provider text with an address
     with as_login(adm, OPS) as s:
         row = s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchone()
     assert row[2] == "other" and "secret" not in str(row)  # never arbitrary text
@@ -430,13 +440,39 @@ def test_fa09_smtp_health_is_operator_only_sanitized_and_unknown_without_evidenc
         s.execute(SMTP, (ISSUER, OP_SUB, "op-sid-9")).fetchall()
 
 
-def test_fa10_smtp_health_execute_is_the_operator_session_login_only_and_columns_are_narrow(adm: World) -> None:
+def test_fa10_smtp_health_execute_is_the_operator_session_login_only_and_columns_are_narrow(
+    adm: World,
+) -> None:
     for login in ("a_cmd", OP, PJ):
         ctx = adm.as_(login) if login == "a_cmd" else as_login(adm, login)
         with ctx as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute(SMTP, (ISSUER, OP_SUB, "s")).fetchall()
-    assert _count(adm, "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='bam_platform' AND p.proname='smtp_health_v1' AND has_function_privilege('public',p.oid,'EXECUTE')") == 0
+    assert (
+        _count(
+            adm,
+            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='bam_platform' AND p.proname='smtp_health_v1' AND has_function_privilege('public',p.oid,'EXECUTE')",
+        )
+        == 0
+    )
     with adm.root() as c:
-        for column, expected in (("last_error", True), ("state", True), ("to_email", False), ("subject", False), ("rendered_body", False), ("context", False)):
-            assert c.execute("SELECT has_column_privilege('bam_platform_owner','sbam.email_outbox',%s,'SELECT')", (column,)).fetchone()[0] is expected, column
-        assert c.execute(f"SELECT has_table_privilege('{OPS}','sbam.email_outbox','SELECT')").fetchone()[0] is False
+        for column, expected in (
+            ("last_error", True),
+            ("state", True),
+            ("to_email", False),
+            ("subject", False),
+            ("rendered_body", False),
+            ("context", False),
+        ):
+            assert (
+                c.execute(
+                    "SELECT has_column_privilege('bam_platform_owner','sbam.email_outbox',%s,'SELECT')",
+                    (column,),
+                ).fetchone()[0]
+                is expected
+            ), column
+        assert (
+            c.execute(
+                f"SELECT has_table_privilege('{OPS}','sbam.email_outbox','SELECT')"
+            ).fetchone()[0]
+            is False
+        )

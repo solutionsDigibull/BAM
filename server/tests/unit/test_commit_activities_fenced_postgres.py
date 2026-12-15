@@ -33,7 +33,11 @@ from sbam_api.workflow_registry import service as registry_service
 from sbam_api.workflow_registry.bifrost import RegistryEntry
 from sbam_api.workflows.models import Workflow
 from sbam_contracts.manifest import McpServerEntry, McpToolEntry
-from sbam_contracts.workflow_commit import StagingStartResult, StagingStartStatus, WorkflowCommitInput
+from sbam_contracts.workflow_commit import (
+    StagingStartResult,
+    StagingStartStatus,
+    WorkflowCommitInput,
+)
 from sbam_workers import fenced
 from sbam_workers.commit import activities
 from sqlalchemy import create_engine
@@ -245,7 +249,9 @@ def test_ca03_an_authorized_run_freezes_once_and_a_retry_is_a_replay(
 # though (`scoped_fk(..., "certifications")`), so the one row that FK needs is real, not stubbed.
 
 
-def _registrable_workflow(seed: sessionmaker[Session], project: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
+def _registrable_workflow(
+    seed: sessionmaker[Session], project: uuid.UUID
+) -> tuple[uuid.UUID, uuid.UUID]:
     version, _ = _seeded_sow_version(seed, project)
     with seed() as s:
         wf = Workflow(
@@ -299,7 +305,9 @@ class _FakeBifrost:
         self.disabled.append(entry_id)
 
 
-def _patch_resolve(monkeypatch: pytest.MonkeyPatch, workflow_id: uuid.UUID, cert_id: uuid.UUID) -> None:
+def _patch_resolve(
+    monkeypatch: pytest.MonkeyPatch, workflow_id: uuid.UUID, cert_id: uuid.UUID
+) -> None:
     def fake_resolve(session: Any, ctx: Any, wf_id: uuid.UUID, version: str | None) -> Any:
         return registry_service._Resolved(
             workflow=session.get(Workflow, wf_id),
@@ -408,9 +416,15 @@ def test_ca06_an_authorized_run_starts_staging_once_and_a_retry_is_a_replay(
         wf, run = _tree_for(w, project, "ca06")
         holder["wf"] = wf
         result = steps.start_staging(_req(project, workflow_id, run))
-        assert result.staging.status == StagingStartStatus.STARTED and _staging_count(w, workflow_id) == 1
+        assert (
+            result.staging.status == StagingStartStatus.STARTED
+            and _staging_count(w, workflow_id) == 1
+        )
         again = steps.start_staging(_req(project, workflow_id, run))  # same activity id: a replay
-        assert again.staging.status == StagingStartStatus.STARTED and _staging_count(w, workflow_id) == 1
+        assert (
+            again.staging.status == StagingStartStatus.STARTED
+            and _staging_count(w, workflow_id) == 1
+        )
     finally:
         engine.dispose()
 

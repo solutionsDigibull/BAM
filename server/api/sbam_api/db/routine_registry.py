@@ -90,7 +90,13 @@ class Drift:
 def drift_from_rows(rows: list[tuple[str, str, str]]) -> Drift:
     reviewed = reviewed_routines()
     installed = {(r[0], r[1]): digest(r[2]) for r in rows}
-    changed = tuple(sorted(f"{s}.{n}" for (s, n), d in installed.items() if (s, n) in reviewed and reviewed[(s, n)] != d))
+    changed = tuple(
+        sorted(
+            f"{s}.{n}"
+            for (s, n), d in installed.items()
+            if (s, n) in reviewed and reviewed[(s, n)] != d
+        )
+    )
     unexpected = tuple(sorted(f"{s}.{n}" for (s, n) in installed if (s, n) not in reviewed))
     missing = tuple(sorted(f"{s}.{n}" for (s, n) in reviewed if (s, n) not in installed))
     return Drift(missing=missing, changed=changed, unexpected=unexpected)
@@ -104,6 +110,7 @@ DRIFT_QUERY = (
 
 def routine_drift(connection: object) -> Drift:
     """Compare an installed database with the reviewed source. `missing` is informational for optional
-    installs (job, operator, accept, housekeeping): the caller decides which families it installed."""
+    installs (job, operator, accept, housekeeping): the caller decides which families it installed.
+    """
     rows = connection.exec_driver_sql(DRIFT_QUERY).all()  # type: ignore[attr-defined]
     return drift_from_rows([(r[0], r[1], r[2]) for r in rows])

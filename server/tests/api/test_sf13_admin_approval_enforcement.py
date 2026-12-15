@@ -74,7 +74,9 @@ def test_sf13_error_is_a_single_forbidden_pointing_at_the_approval_flow() -> Non
 # --- the real invitation vectors (legacy create + membership create) ---------------------------
 
 
-def test_sf13a_invitation_with_admin_is_refused_when_on_allowed_when_off(w: InvitationWorld) -> None:
+def test_sf13a_invitation_with_admin_is_refused_when_on_allowed_when_off(
+    w: InvitationWorld,
+) -> None:
     _flag(w, True)
     res = _create(w, ["sbam-admin"])
     assert res.status_code == 403
@@ -83,9 +85,15 @@ def test_sf13a_invitation_with_admin_is_refused_when_on_allowed_when_off(w: Invi
     assert _create(w, ["sbam-fde"], path="/admin/invitations").status_code == 201
     # off: the legacy additive path still creates the admin invitation
     _flag(w, False)
-    assert w.call(
-        "POST", "/admin/invitations", w.admin_a(), json={"email": "a2@example.com", "roles": ["sbam-admin"]}
-    ).status_code == 201
+    assert (
+        w.call(
+            "POST",
+            "/admin/invitations",
+            w.admin_a(),
+            json={"email": "a2@example.com", "roles": ["sbam-admin"]},
+        ).status_code
+        == 201
+    )
 
 
 def test_sf13b_membership_invitation_with_admin_is_refused_when_on(w: InvitationWorld) -> None:
@@ -119,9 +127,29 @@ def test_sf13g_secure_default_is_auto_off_in_dev_enforced_when_deployed(w: Invit
     from types import SimpleNamespace
 
     s = w.client.app.state.settings  # type: ignore[attr-defined]
-    assert s.require_admin_approval == "auto" and s.sbam_env in ("development", "dev", "test", "local")
+    assert s.require_admin_approval == "auto" and s.sbam_env in (
+        "development",
+        "dev",
+        "test",
+        "local",
+    )
     assert admin_approval_required(s) is False  # development => off, baseline additive
     # the resolver (pure): `auto` is enforced in a deployed environment; `on` always; `off` never.
-    assert admin_approval_required(SimpleNamespace(require_admin_approval="auto", sbam_env="production")) is True
-    assert admin_approval_required(SimpleNamespace(require_admin_approval="on", sbam_env="development")) is True
-    assert admin_approval_required(SimpleNamespace(require_admin_approval="off", sbam_env="production")) is False
+    assert (
+        admin_approval_required(
+            SimpleNamespace(require_admin_approval="auto", sbam_env="production")
+        )
+        is True
+    )
+    assert (
+        admin_approval_required(
+            SimpleNamespace(require_admin_approval="on", sbam_env="development")
+        )
+        is True
+    )
+    assert (
+        admin_approval_required(
+            SimpleNamespace(require_admin_approval="off", sbam_env="production")
+        )
+        is False
+    )

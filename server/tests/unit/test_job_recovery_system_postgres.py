@@ -2,7 +2,8 @@
 """Recovery-generation fence + system-start grants for jobs (RED-approved shape), real PostgreSQL, real JOB / COMMAND logins.
 Covers: mint positive + replay + audit, bounded negatives, no re-mint of a revoked / differing / user-attributed run, privilege
 (EXECUTE JOB-only, owner has NO UPDATE on the recovery stamp), the fence (stale generation, changed deployment, NULL legacy stamp,
-descendant of a stale root, generation bump mid-run => refused with 0 writes), cross-tenant, concurrency, missing / stale permit."""
+descendant of a stale root, generation bump mid-run => refused with 0 writes), cross-tenant, concurrency, missing / stale permit.
+"""
 
 import json
 import os

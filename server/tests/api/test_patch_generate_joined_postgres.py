@@ -9,6 +9,7 @@ from datetime import timedelta
 
 from joined_pg_harness import World, _gated, assert_command_evidence, joined, key, scalar, world
 from sbam_contracts.pipeline import PipelineStage
+from sbam_workers import mirror
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -16,8 +17,6 @@ from temporalio.common import WorkflowIDConflictPolicy
 from test_isatvon_generate_joined_postgres import _seed
 from test_pipeline_start_joined_postgres import _owner_sessions
 from test_request_change_new_version_joined_postgres import FakePipelineTemporal
-
-from sbam_workers import mirror
 
 
 def _open_patch(world: World, name: str, sub_state: str = "VALID"):  # type: ignore[no-untyped-def]
@@ -34,7 +33,13 @@ def _open_patch(world: World, name: str, sub_state: str = "VALID"):  # type: ign
 
 
 def _generate(world: World, token: str, pid: str, wf: uuid.UUID, k: str):  # type: ignore[no-untyped-def]
-    return _gated(world, "POST", f"/projects/{pid}/workflows/{wf}/patch/generate", token, headers={"Idempotency-Key": k})
+    return _gated(
+        world,
+        "POST",
+        f"/projects/{pid}/workflows/{wf}/patch/generate",
+        token,
+        headers={"Idempotency-Key": k},
+    )
 
 
 def _sub(world: World, sub: uuid.UUID) -> str:
@@ -42,7 +47,13 @@ def _sub(world: World, sub: uuid.UUID) -> str:
 
 
 def _run_id(world: World, wf: uuid.UUID) -> str:
-    return str(scalar(world, "SELECT after->>'run_id' FROM sbam.audit_log WHERE action='WORKFLOW_PATCH_GENERATED' AND entity_id=%s", (str(wf),)))
+    return str(
+        scalar(
+            world,
+            "SELECT after->>'run_id' FROM sbam.audit_log WHERE action='WORKFLOW_PATCH_GENERATED' AND entity_id=%s",
+            (str(wf),),
+        )
+    )
 
 
 def test_pg01_commit_first_then_one_replace_call(world: World) -> None:
@@ -57,12 +68,18 @@ def test_pg01_commit_first_then_one_replace_call(world: World) -> None:
     run_id = res.json()["run"]["id"]
     assert_command_evidence(world, "workflow_patch_generate", k)
     assert _sub(world, sub) == "BUILDING"
-    assert len(fake.starts) == 1 and fake.starts[0][2] == WorkflowIDConflictPolicy.TERMINATE_EXISTING and fake.replaced == ["r1"]
+    assert (
+        len(fake.starts) == 1
+        and fake.starts[0][2] == WorkflowIDConflictPolicy.TERMINATE_EXISTING
+        and fake.replaced == ["r1"]
+    )
     assert fake.starts[0][1].run_id == uuid.UUID(run_id) == uuid.UUID(_run_id(world, wf))
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (run_id,)) == 1
 
 
-def test_pg02_refused_start_keeps_the_patch_then_the_sweep_redrives_and_bounded_abandon_frees_it(world: World) -> None:
+def test_pg02_refused_start_keeps_the_patch_then_the_sweep_redrives_and_bounded_abandon_frees_it(
+    world: World,
+) -> None:
     fde, pid, token, wf, sub = _open_patch(world, "Pg02")
     fake = FakePipelineTemporal(live_stage=PipelineStage.WAIT_GENERATE)
     fake.seed_live(pid)
@@ -75,7 +92,14 @@ def test_pg02_refused_start_keeps_the_patch_then_the_sweep_redrives_and_bounded_
     mirror.configure(_owner_sessions(world))
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
         asyncio.run(mirror.redrive_orphan_new_versions(fake, older_than=timedelta(0)))
-    assert scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='WORKFLOW_PATCH_GENERATED_ABANDONED' AND after->>'run_id'=%s", (run_id,)) == 1
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='WORKFLOW_PATCH_GENERATED_ABANDONED' AND after->>'run_id'=%s",
+            (run_id,),
+        )
+        == 1
+    )
     assert _sub(world, sub) == "VALID"  # generatable again through the open-patch flow
     fake.reject = False
     with joined(world):

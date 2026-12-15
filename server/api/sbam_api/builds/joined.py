@@ -8,7 +8,8 @@ with no lock held, the existing `retry` goes to the build workflow on the SAME k
 A decision is NEVER compensated: accept changes content later builds stand on. A signal that cannot be confirmed is
 settled by asking the BUILD workflow (`retry_keys`): applied => stands; otherwise the decision stays committed and
 `sbam_workers.mirror.resend_orphan_decisions` re-sends on the same key (bounded), then audits
-`SIGNAL_ABANDONED`. The FDE re-pressing the button re-enters idempotently (same key dedupes commit and signal)."""
+`SIGNAL_ABANDONED`. The FDE re-pressing the button re-enters idempotently (same key dedupes commit and signal).
+"""
 
 import asyncio
 import uuid
@@ -68,16 +69,24 @@ async def decide_via_runtime(
         seen = await asyncio.to_thread(seen_before, look)
     if not seen:
         await ensure_waiting(
-            client, tenant_id=tenant_id, project_id=project_id, workflow_id=workflow_id, sub_skill_id=sub_id
+            client,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            workflow_id=workflow_id,
+            sub_skill_id=sub_id,
         )
 
         def commit(session: Session) -> None:
             require_fde_active(session, user, project_id)
             with operation_correlation(key):
                 if decision == "ACCEPTED":
-                    patch_decision.accept(session, user, project_id, workflow_id, sub_id, if_match, key, body.reason)
+                    patch_decision.accept(
+                        session, user, project_id, workflow_id, sub_id, if_match, key, body.reason
+                    )
                 else:
-                    patch_decision.reject(session, user, project_id, workflow_id, sub_id, key, body.reason)
+                    patch_decision.reject(
+                        session, user, project_id, workflow_id, sub_id, key, body.reason
+                    )
 
         await asyncio.to_thread(
             run_joined, runtime, user, commit,
@@ -86,17 +95,26 @@ async def decide_via_runtime(
             key=key, role=SessionRole.FDE,
         )  # fmt: skip
     retry = SubSkillRetry(
-        reason=body.reason or f"ISATVON patch {decision.lower()}", idempotency_key=key, actor_id=str(user.user_id)
+        reason=body.reason or f"ISATVON patch {decision.lower()}",
+        idempotency_key=key,
+        actor_id=str(user.user_id),
     )
     try:
         accepted = await retry_build(
-            client, tenant_id=tenant_id, project_id=project_id, workflow_id=workflow_id, sub_skill_id=sub_id, retry=retry
+            client,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            workflow_id=workflow_id,
+            sub_skill_id=sub_id,
+            retry=retry,
         )
     except (NotInReview, OrchestratorUnavailable) as failure:
         applied = await was_applied(client, sub_id, key)
         if applied:  # the workflow took it after all: the decision stands and so does the signal
             status = await build_status(client, await latest_build_id(client, sub_id) or "")
-            return PatchDecided(sub_skill_id=sub_id, build_no=status.build_no if status else 0, decision=decision)
+            return PatchDecided(
+                sub_skill_id=sub_id, build_no=status.build_no if status else 0, decision=decision
+            )
         # not applied / unknown: NEVER rolled back; the sweep re-sends the same key, the FDE may press again.
         if isinstance(failure, OrchestratorUnavailable):
             raise TemporalUnavailable() from None

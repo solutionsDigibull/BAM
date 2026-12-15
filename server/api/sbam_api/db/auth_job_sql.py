@@ -48,9 +48,7 @@ SUPERSEDED_SIGNATURES = (
 )
 ROOT_LINEAGE_SIGNATURE = "bam_auth.create_job_root_lineage_v1(text,text,text)"
 _INTERNAL = ("bam_auth.job_root_v1(uuid,text,text)",)
-CREATE_SIGNATURE = (
-    "bam_auth.create_job_run_grant_v1(uuid,text,text,text,uuid,uuid,integer,bigint,text,timestamptz)"
-)
+CREATE_SIGNATURE = "bam_auth.create_job_run_grant_v1(uuid,text,text,text,uuid,uuid,integer,bigint,text,timestamptz)"
 REVOKE_SIGNATURE = "bam_auth.revoke_job_run_v1(uuid,text,text,text)"
 REVOKE_PROJECT_SIGNATURE = "bam_auth.revoke_project_job_runs_v1(uuid,text)"
 

@@ -31,7 +31,10 @@ def test_the_legacy_denylist_exists_only_when_enforcement_is_off(tmp_path: Path)
 
 @pytest.mark.parametrize(
     "overrides",
-    [{"db_routing": "on"}, {"joined_commands": "required"}],  # a deployed env: test_session_enforcement_required
+    [
+        {"db_routing": "on"},
+        {"joined_commands": "required"},
+    ],  # a deployed env: test_session_enforcement_required
 )
 def test_boot_refuses_enforcement_off_where_the_denylist_would_be_live(
     tmp_path: Path, overrides: dict[str, object]

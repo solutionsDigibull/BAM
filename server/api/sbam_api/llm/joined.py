@@ -28,7 +28,9 @@ def invalidate_via_runtime(
         ctx = user.context()
         with operation_correlation(operation):
             count = LlmDerivativeRepository(session, ctx).invalidate(
-                cache_key=body.cache_key, prompt_id=body.prompt_id, prompt_version=body.prompt_version
+                cache_key=body.cache_key,
+                prompt_id=body.prompt_id,
+                prompt_version=body.prompt_version,
             )
             if body.cache_key is not None and count == 0:
                 raise not_found()

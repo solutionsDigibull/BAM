@@ -295,7 +295,11 @@ def test_e15_3_t01_cross_tenant_fde_denial_writes_an_audit_entry(
 # concealed 404; plus a same-tenant control (a real object, wrong code) that is NOT 404.
 import time  # noqa: E402
 import uuid  # noqa: E402
-from test_account_approval_routes import fake_joined, fresh, post, w  # noqa: E402,F401  (fixtures + helpers)
+
+from test_account_approval_routes import (
+    fresh,
+    post,
+)
 from test_auth import TENANT_B  # noqa: E402
 from test_projects import ADMIN, ADMIN_B  # noqa: E402
 
@@ -304,8 +308,14 @@ CONFIRM_ROUTE = "/admin/account-approvals/{}/confirm"
 
 def _other_admin(world, *, acr):
     return world.realm.token(
-        ADMIN_B, tenant_id=[str(TENANT_B)], acr=acr, auth_time=int(time.time()),
-        email="b@example.test", email_verified=True, sid="sid-b", **ADMIN,
+        ADMIN_B,
+        tenant_id=[str(TENANT_B)],
+        acr=acr,
+        auth_time=int(time.time()),
+        email="b@example.test",
+        email_verified=True,
+        sid="sid-b",
+        **ADMIN,
     )
 
 
@@ -340,7 +350,9 @@ def test_t01_confirm_insufficient_assurance_is_one_uniform_401(w, fake_joined, t
     res = post(w, caller, {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
     assert res.status_code == 401, res.text
     assert "insufficient_user_authentication" in res.headers["www-authenticate"]
-    assert not any(c["command"] == "account_approval_confirm" for c in fake_joined)  # no confirm command opened
+    assert not any(
+        c["command"] == "account_approval_confirm" for c in fake_joined
+    )  # no confirm command opened
 
 
 def test_t01_confirm_insufficient_assurance_body_does_not_depend_on_the_object(w, fake_joined):
@@ -361,7 +373,13 @@ def test_t01_confirm_insufficient_assurance_body_does_not_depend_on_the_object(w
 def test_t01_confirm_assured_unauthorized_is_one_uniform_concealed_404(w, monkeypatch, target):
     _run_real(monkeypatch, w)
     approval = str(uuid.uuid4()) if target == "nonexistent" else _real_intent(w)
-    res = post(w, _other_admin(w, acr="2"), {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+    res = post(
+        w,
+        _other_admin(w, acr="2"),
+        {"code": "000000"},
+        path=CONFIRM_ROUTE.format(approval),
+        key=None,
+    )
     assert res.status_code == 404, res.text
     assert res.json()["code"] == "NOT_FOUND"
 
@@ -370,7 +388,13 @@ def test_t01_confirm_assured_unauthorized_body_does_not_depend_on_the_object(w, 
     _run_real(monkeypatch, w)
     bodies = []
     for approval in (_real_intent(w), str(uuid.uuid4())):
-        res = post(w, _other_admin(w, acr="2"), {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+        res = post(
+            w,
+            _other_admin(w, acr="2"),
+            {"code": "000000"},
+            path=CONFIRM_ROUTE.format(approval),
+            key=None,
+        )
         assert res.status_code == 404, res.text
         bodies.append(_body(res))
     assert bodies[0] == bodies[1], bodies

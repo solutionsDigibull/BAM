@@ -45,7 +45,14 @@ def load_samples(
     """Upsert every sample master for the caller's tenant (tenant-level, not a project's)."""
     rows = sample_rows()
     reports = [
-        bulk_rows(session, user, mt, MasterBulkRequest(mode="upsert", rows=rows[mt]), None, in_command=in_command)
+        bulk_rows(
+            session,
+            user,
+            mt,
+            MasterBulkRequest(mode="upsert", rows=rows[mt]),
+            None,
+            in_command=in_command,
+        )
         for mt in ORDER
     ]
     record(

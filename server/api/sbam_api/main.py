@@ -5,9 +5,9 @@ discovered and mounted under /api/v1.
 """
 
 import importlib
+import logging
 import pkgutil
 from collections.abc import AsyncIterator, Mapping
-import logging
 from contextlib import asynccontextmanager
 from types import ModuleType
 
@@ -134,7 +134,9 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
             "environment is deployed: revocation, epoch and operator-grant enforcement must be on"
         )
     if settings.db_routing == "on" and settings.workspace_context_key is None:
-        logging.getLogger(__name__).error(  # tenancy comes only from the BAM-signed workspace context
+        logging.getLogger(
+            __name__
+        ).error(  # tenancy comes only from the BAM-signed workspace context
             "routing is ON but workspace_context_key is unset: no request can resolve a tenant (all denied)"
         )
     operator_sessions = None
@@ -151,10 +153,14 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         app.state.platform_clients = [*getattr(app.state, "platform_clients", []), invitations]
         app.state.platform_invitations = invitations
     if enforcing and settings.db_routing == "on" and operator_sessions is None:
-        logging.getLogger(__name__).error(  # loud at boot: operator (super-admin) sessions cannot be admitted
+        logging.getLogger(
+            __name__
+        ).error(  # loud at boot: operator (super-admin) sessions cannot be admitted
             "routing is ON but operator_config is unset: super-admin requests will fail closed"
         )
-    app.state.operator_sessions = operator_sessions  # the platform admin-write channel (filetype import)
+    app.state.operator_sessions = (
+        operator_sessions  # the platform admin-write channel (filetype import)
+    )
     account_sessions = None
     if enforcing and settings.workspace_config is not None:
         from sbam_api.db.platform_access import PlatformAccounts
@@ -164,7 +170,9 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         app.state.platform_clients = [*getattr(app.state, "platform_clients", []), accounts]
         account_sessions = accounts.sessions
     if enforcing and settings.db_routing == "on" and account_sessions is None:
-        logging.getLogger(__name__).error(  # loud at boot: an account without a workspace cannot be admitted
+        logging.getLogger(
+            __name__
+        ).error(  # loud at boot: an account without a workspace cannot be admitted
             "routing is ON but workspace_config is unset: no-workspace account requests will fail closed"
         )
     central = (
@@ -187,7 +195,10 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     workspaces: WorkspaceDirectory
     if settings.workspace_config is not None:
         platform = PlatformWorkspaces.from_config(settings.workspace_config)
-        app.state.platform_clients = [*getattr(app.state, "platform_clients", []), platform]  # disposed at shutdown (core.lifecycle)
+        app.state.platform_clients = [
+            *getattr(app.state, "platform_clients", []),
+            platform,
+        ]  # disposed at shutdown (core.lifecycle)
         workspaces = PlatformWorkspaceDirectory(platform)
     elif settings.db_routing == "on":
         workspaces = (
@@ -230,7 +241,8 @@ def session_enforcement_required(settings: Settings) -> bool:
     return (
         settings.db_routing == "on"
         or settings.joined_commands == "required"
-        or settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
+        or (settings.session_enforcement == "auto"
+        and deployed_env(settings.sbam_env))
         or deployed_env(settings.sbam_env)
     )
 
@@ -273,7 +285,9 @@ def create_app(
         from sbam_api.identity.joined_runtime import build_required_runtime
 
         app.state.joined_commands = build_required_runtime(app.state, settings)
-    if settings.recovery_lease_path is not None:  # job grants are stamped / fenced by the same externally leased permit
+    if (
+        settings.recovery_lease_path is not None
+    ):  # job grants are stamped / fenced by the same externally leased permit
         from sbam_api.core.job_command import set_recovery_fence
         from sbam_api.identity.production_boundary import FileLeaseRecoveryFence
 

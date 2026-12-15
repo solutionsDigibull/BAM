@@ -165,7 +165,9 @@ class OrphanStart:
     attempts: int  # sweep re-drives so far
 
 
-def orphan_starts(session: Session, committed_before: datetime, limit: int = 50) -> list[OrphanStart]:
+def orphan_starts(
+    session: Session, committed_before: datetime, limit: int = 50
+) -> list[OrphanStart]:
     """System job only (reconciler): committed starts of every tenant whose run row is absent and whose project
     is still in the state the start entered. Latest start per project; oldest first."""
     from sbam_api.audit.models import AuditLog
@@ -173,7 +175,11 @@ def orphan_starts(session: Session, committed_before: datetime, limit: int = 50)
 
     started = session.scalars(
         select(AuditLog)
-        .join(Project, (Project.id == cast(AuditLog.entity_id, Project.id.type)) & (Project.tenant_id == AuditLog.tenant_id))
+        .join(
+            Project,
+            (Project.id == cast(AuditLog.entity_id, Project.id.type))
+            & (Project.tenant_id == AuditLog.tenant_id),
+        )
         .where(
             AuditLog.action == "PIPELINE_STARTED",
             AuditLog.entity_type == "project",
@@ -193,7 +199,9 @@ def orphan_starts(session: Session, committed_before: datetime, limit: int = 50)
         if session.get(TemporalRun, run_id) is not None:
             continue
         attempts = session.scalar(
-            select(func.count()).select_from(AuditLog).where(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
                 AuditLog.action == "PIPELINE_START_SWEPT",
                 AuditLog.entity_id == entity_id,
                 AuditLog.tenant_id == row.tenant_id,
@@ -215,9 +223,12 @@ def orphan_starts(session: Session, committed_before: datetime, limit: int = 50)
     return out
 
 
-def orphan_rebuilds(session: Session, committed_before: datetime, limit: int = 50) -> list[OrphanStart]:
+def orphan_rebuilds(
+    session: Session, committed_before: datetime, limit: int = 50
+) -> list[OrphanStart]:
     """System job only: knowledge rebuilds that COMMITTED (BUILDING version for a run id, `KNOWLEDGE_REBUILD_STARTED`
-    audit) but have no run row. Same shape as `orphan_starts`; `before` carries no state (the version is the state)."""
+    audit) but have no run row. Same shape as `orphan_starts`; `before` carries no state (the version is the state).
+    """
     from sbam_api.audit.models import AuditLog
     from sbam_api.knowledge.models import KnowledgeVersion
 
@@ -239,12 +250,20 @@ def orphan_rebuilds(session: Session, committed_before: datetime, limit: int = 5
         seen.add(row.entity_id)
         run_id = uuid.UUID((row.after or {})["run_id"])
         version = session.scalar(
-            select(KnowledgeVersion).where(KnowledgeVersion.run_id == run_id, KnowledgeVersion.tenant_id == row.tenant_id)
+            select(KnowledgeVersion).where(
+                KnowledgeVersion.run_id == run_id, KnowledgeVersion.tenant_id == row.tenant_id
+            )
         )
-        if version is None or version.state != "BUILDING" or session.get(TemporalRun, run_id) is not None:
+        if (
+            version is None
+            or version.state != "BUILDING"
+            or session.get(TemporalRun, run_id) is not None
+        ):
             continue
         attempts = session.scalar(
-            select(func.count()).select_from(AuditLog).where(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
                 AuditLog.action == "KNOWLEDGE_REBUILD_SWEPT",
                 AuditLog.entity_id == row.entity_id,
                 AuditLog.tenant_id == row.tenant_id,
@@ -257,7 +276,9 @@ def orphan_rebuilds(session: Session, committed_before: datetime, limit: int = 5
     return out
 
 
-def orphan_regenerates(session: Session, committed_before: datetime, limit: int = 50) -> list[OrphanStart]:
+def orphan_regenerates(
+    session: Session, committed_before: datetime, limit: int = 50
+) -> list[OrphanStart]:
     """System job only: SOW regenerations RESUMED from SOW_GENERATION_FAILED that committed (project now
     SOW_GENERATING, `SOW_REGENERATE_STARTED` audit with resumed=true) but have no run row."""
     from sbam_api.audit.models import AuditLog
@@ -265,7 +286,11 @@ def orphan_regenerates(session: Session, committed_before: datetime, limit: int 
 
     rows = session.scalars(
         select(AuditLog)
-        .join(Project, (Project.id == cast(AuditLog.entity_id, Project.id.type)) & (Project.tenant_id == AuditLog.tenant_id))
+        .join(
+            Project,
+            (Project.id == cast(AuditLog.entity_id, Project.id.type))
+            & (Project.tenant_id == AuditLog.tenant_id),
+        )
         .where(
             AuditLog.action == "SOW_REGENERATE_STARTED",
             AuditLog.entity_type == "project",
@@ -288,7 +313,9 @@ def orphan_regenerates(session: Session, committed_before: datetime, limit: int 
         if session.get(TemporalRun, run_id) is not None:
             continue
         attempts = session.scalar(
-            select(func.count()).select_from(AuditLog).where(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
                 AuditLog.action == "SOW_REGENERATE_SWEPT",
                 AuditLog.entity_id == row.entity_id,
                 AuditLog.tenant_id == row.tenant_id,
@@ -318,7 +345,8 @@ def orphan_signals(
     session: Session, action: str, committed_before: datetime, window: timedelta, limit: int = 50
 ) -> list[OrphanSignal]:
     """System job only: committed signal commands (`action` audit carrying `signal_key`) that were never settled
-    (no `<action>_SETTLED` audit) inside the recent window. The workflow's own outcome query stays the authority."""
+    (no `<action>_SETTLED` audit) inside the recent window. The workflow's own outcome query stays the authority.
+    """
     from sbam_api.audit.models import AuditLog
 
     rows = session.scalars(
@@ -338,7 +366,9 @@ def orphan_signals(
         if not key or row.tenant_id is None:
             continue
         settled = session.scalar(
-            select(func.count()).select_from(AuditLog).where(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
                 AuditLog.action == action + "_SETTLED",
                 AuditLog.tenant_id == row.tenant_id,
                 AuditLog.after["signal_key"].as_string() == key,
@@ -347,7 +377,9 @@ def orphan_signals(
         if settled:
             continue
         attempts = session.scalar(
-            select(func.count()).select_from(AuditLog).where(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
                 AuditLog.action == action + "_SWEPT",
                 AuditLog.tenant_id == row.tenant_id,
                 AuditLog.after["signal_key"].as_string() == key,
@@ -452,10 +484,14 @@ class OrphanRegen:
 
 
 def orphan_isatvon_regenerates(
-    session: Session, committed_before: datetime, window: timedelta = timedelta(days=2), limit: int = 50
+    session: Session,
+    committed_before: datetime,
+    window: timedelta = timedelta(days=2),
+    limit: int = 50,
 ) -> list[OrphanRegen]:
     """System job only: ISATVON regenerations that COMMITTED (`ISATVON_REGENERATE_STARTED` audit carrying the run
-    id) but have no run row and no `_START_FAILED` / `_ABANDONED` marker (a crash between commit and start)."""
+    id) but have no run row and no `_START_FAILED` / `_ABANDONED` marker (a crash between commit and start).
+    """
     from sbam_api.audit.models import AuditLog
 
     def marked(row: AuditLog, action: str, run_id: str) -> int:
@@ -573,7 +609,9 @@ def orphan_notes(
 
 @dataclass(frozen=True)
 class OrphanNewVersion:
-    action: str  # the committed audit action (REQUEST_CHANGE_NEW_VERSION or WORKFLOW_PATCH_GENERATED)
+    action: (
+        str  # the committed audit action (REQUEST_CHANGE_NEW_VERSION or WORKFLOW_PATCH_GENERATED)
+    )
     tenant_id: uuid.UUID
     project_id: uuid.UUID
     workflow_id: uuid.UUID

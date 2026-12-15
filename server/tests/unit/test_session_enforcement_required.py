@@ -1,13 +1,17 @@
 """R-F2-001: routing-ON / required joined commands / deployed envs always enforce sessions; `off` refuses to start."""
 
-
 from types import SimpleNamespace
 
 from sbam_api.main import session_enforcement_required
 
 
 def _s(**kw):
-    base = {"db_routing": "off", "joined_commands": "off", "session_enforcement": "auto", "sbam_env": "development"}
+    base = {
+        "db_routing": "off",
+        "joined_commands": "off",
+        "session_enforcement": "auto",
+        "sbam_env": "development",
+    }
     return SimpleNamespace(**{**base, **kw})
 
 

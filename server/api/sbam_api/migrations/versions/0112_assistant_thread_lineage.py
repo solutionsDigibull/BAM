@@ -29,7 +29,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE sbam.assistant_threads ADD COLUMN visibility varchar(16) NOT NULL DEFAULT 'PRIVATE'")
+    op.execute(
+        "ALTER TABLE sbam.assistant_threads ADD COLUMN visibility varchar(16) NOT NULL DEFAULT 'PRIVATE'"
+    )
     op.execute("ALTER TABLE sbam.assistant_threads ADD COLUMN owner_user_id uuid")
     op.execute("UPDATE sbam.assistant_threads SET owner_user_id = user_id")
     op.execute("ALTER TABLE sbam.assistant_threads ALTER COLUMN owner_user_id SET NOT NULL")
@@ -48,14 +50,22 @@ def upgrade() -> None:
         "ALTER TABLE sbam.assistant_threads ADD CONSTRAINT fk_assistant_threads_membership_id_project_members "
         "FOREIGN KEY (membership_id) REFERENCES sbam.project_members (id) ON DELETE SET NULL"
     )
-    op.execute("CREATE INDEX ix_assistant_threads_membership_id ON sbam.assistant_threads (membership_id)")
+    op.execute(
+        "CREATE INDEX ix_assistant_threads_membership_id ON sbam.assistant_threads (membership_id)"
+    )
 
 
 def downgrade() -> None:
     op.execute("DROP INDEX sbam.ix_assistant_threads_membership_id")
-    op.execute("ALTER TABLE sbam.assistant_threads DROP CONSTRAINT fk_assistant_threads_membership_id_project_members")
-    op.execute("ALTER TABLE sbam.assistant_threads DROP CONSTRAINT ck_assistant_threads_owner_is_user")
-    op.execute("ALTER TABLE sbam.assistant_threads DROP CONSTRAINT ck_assistant_threads_visibility_private")
+    op.execute(
+        "ALTER TABLE sbam.assistant_threads DROP CONSTRAINT fk_assistant_threads_membership_id_project_members"
+    )
+    op.execute(
+        "ALTER TABLE sbam.assistant_threads DROP CONSTRAINT ck_assistant_threads_owner_is_user"
+    )
+    op.execute(
+        "ALTER TABLE sbam.assistant_threads DROP CONSTRAINT ck_assistant_threads_visibility_private"
+    )
     op.execute("ALTER TABLE sbam.assistant_threads DROP COLUMN membership_id")
     op.execute("ALTER TABLE sbam.assistant_threads DROP COLUMN owner_user_id")
     op.execute("ALTER TABLE sbam.assistant_threads DROP COLUMN visibility")

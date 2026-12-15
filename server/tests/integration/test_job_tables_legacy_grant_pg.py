@@ -27,7 +27,13 @@ from .test_central_identity_security_pg import (
 )
 
 pytest_plugins = ("test_project_tenant_root_postgres",)
-JOB_TABLES = ("job_run_grants", "job_operations", "job_run_lineage", "job_spawn_policy", "job_system_scopes")
+JOB_TABLES = (
+    "job_run_grants",
+    "job_operations",
+    "job_run_lineage",
+    "job_spawn_policy",
+    "job_system_scopes",
+)
 DML = ("INSERT", "UPDATE", "DELETE")
 
 

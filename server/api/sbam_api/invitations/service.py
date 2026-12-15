@@ -142,7 +142,12 @@ def create(
     require_admin_approval: bool = False,
 ) -> Invitation:
     row = apply_create(
-        session, actor, body, config, membership=membership, require_admin_approval=require_admin_approval
+        session,
+        actor,
+        body,
+        config,
+        membership=membership,
+        require_admin_approval=require_admin_approval,
     )
     session.commit()
     return row
@@ -416,7 +421,9 @@ def accept_membership(
         or tenant is None
         or tenant.status != "ACTIVE"
         or already is not None
-        or not email_policy.activation_allowed(session, hit["tenant_id"], email)  # re-check at FINAL activation
+        or not email_policy.activation_allowed(
+            session, hit["tenant_id"], email
+        )  # re-check at FINAL activation
     ):
         session.rollback()  # the token is not consumed for a membership that cannot be created
         raise not_found()

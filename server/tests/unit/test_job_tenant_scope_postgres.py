@@ -10,6 +10,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from job_permit import permit
 from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_api.tenancy.provisioning import (
@@ -19,7 +20,6 @@ from sbam_api.tenancy.provisioning import (
 )
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
-from job_permit import permit
 from test_central_authority_postgres import SUB_A, UA, A, World, w
 from test_job_command_postgres import Checkout, _write, _written
 from test_project_tenant_root_postgres import migrate
@@ -148,7 +148,9 @@ def test_ts04_a_suspended_tenant_refuses_a_tenant_scope_run_and_revocation_works
         ).fetchone() == (1,)
         assert c.execute(
             "SELECT bam_auth.revoke_job_run_v1(NULL,%s,%s,'cancelled')", (WF, other)
-        ).fetchone() == (0,)  # idempotent
+        ).fetchone() == (
+            0,
+        )  # idempotent
     with pytest.raises(JobRefusedError):
         run_job_activity(checkout, _ref(other), "scan", _write("r1"), payload=[])
     with w.root() as c:

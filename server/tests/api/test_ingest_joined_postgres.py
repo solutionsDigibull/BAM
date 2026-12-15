@@ -1,8 +1,9 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Joined-command acceptance for the ingest document writers: delete, restore, retry (+ its compensation).
 
 Real PostgreSQL, restricted COMMAND logins, real central authority (the `world` fixture). Seeds through the
-owner connection; every request goes over HTTP through the gated app with the joined runtime mounted."""
+owner connection; every request goes over HTTP through the gated app with the joined runtime mounted.
+"""
 
 import threading
 import time
@@ -20,7 +21,6 @@ from joined_pg_harness import (
     revoke_all,
     scalar,
     seed_fde_project,
-    world,
 )
 from pydantic import SecretStr
 from test_db_routing_on_postgres import ADMIN_A, TENANT_A
@@ -454,9 +454,10 @@ def test_ing09_parallel_delete_of_one_document_deletes_once(world: World) -> Non
             t.start()
         for t in threads:
             t.join(90)
-    assert sorted(codes) == [204, 404], (
-        codes
-    )  # the second sees the committed delete (row lock), no deadlock
+    assert sorted(codes) == [
+        204,
+        404,
+    ], codes  # the second sees the committed delete (row lock), no deadlock
     # the business effect happens once: one DOCUMENT_DELETED audit (the 404 loser only journals its refusal)
     assert (
         scalar(
@@ -571,8 +572,8 @@ def test_ing11_forged_expired_or_foreign_capabilities_touch_nothing(world: World
 
     from sbam_api.ingest import tokens
     from sbam_api.ingest.service import utcnow  # noqa: F401
-    from test_db_routing_on_postgres import TENANT_A
     from test_auth import TENANT_B
+    from test_db_routing_on_postgres import TENANT_A
 
     _hooks_world(world)
     fde, pid = seed_fde_project(world, "Ing11")
@@ -637,11 +638,11 @@ def test_ing12_parallel_post_finish_registers_once(world: World) -> None:
     row lock serializes them, so one registers and the rest see FINISHED (no second version).
     Drives the registration step the hook route runs (the route's TestClient cannot be shared by
     threads: its event loop is per call)."""
+    import importlib
     from pathlib import Path
     from uuid import UUID
 
     from sbam_api.db.session import app_sessions
-    import importlib
 
     ingest_router = importlib.import_module("sbam_api.ingest.router")
     from sbam_api.ingest import service
@@ -768,7 +769,8 @@ def test_ing15_the_stale_waiting_sweep_visits_each_tenant_on_its_own_job_login(
     world: World,
 ) -> None:
     """Routed, there is no cross-tenant identity: the sweep iterates the bound tenants, so a stale UPLOADED
-    version is started and marked on ITS tenant's JOB login, and a failing start is deferred (touched)."""
+    version is started and marked on ITS tenant's JOB login, and a failing start is deferred (touched).
+    """
     import asyncio
     from datetime import UTC, datetime, timedelta
 
@@ -824,7 +826,8 @@ def test_ing16_the_ingest_start_is_backed_by_one_idempotent_recovery_fenced_syst
     world: World,
 ) -> None:
     """A retry of the same logical start reuses the grant (never a fresh one for an unknown outcome); a stale recovery
-    generation, an archived project or no fence starts NOTHING; revoked work is never revived as system authority."""
+    generation, an archived project or no fence starts NOTHING; revoked work is never revived as system authority.
+    """
     import asyncio
     from datetime import timedelta
 
