@@ -14,8 +14,8 @@
   "derived_publication": {
    "exempt": 12,
    "joined": 1,
-   "restricted_identity": 7,
-   "unmigrated": 60
+   "restricted_identity": 13,
+   "unmigrated": 54
   },
   "financial": {
    "exempt": 3,
@@ -4649,8 +4649,8 @@
    ],
    "layer": "worker",
    "line": 199,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback as defense in depth. Verified by direct read.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_complete.<locals>.apply": {
    "category": "derived_publication",
@@ -4660,8 +4660,8 @@
    ],
    "layer": "worker",
    "line": 211,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback as defense in depth. Verified by direct read.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_drop_superseded": {
    "category": "derived_publication",
@@ -4682,8 +4682,8 @@
    ],
    "layer": "worker",
    "line": 285,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback as defense in depth. Verified by direct read.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_fail.<locals>.apply": {
    "category": "derived_publication",
@@ -4693,8 +4693,8 @@
    ],
    "layer": "worker",
    "line": 288,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback as defense in depth. Verified by direct read.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_pending_ocr": {
    "category": "derived_publication",
@@ -4704,8 +4704,8 @@
    ],
    "layer": "worker",
    "line": 170,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback as defense in depth. Verified by direct read.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_pending_ocr.<locals>.apply": {
    "category": "derived_publication",
@@ -4715,8 +4715,8 @@
    ],
    "layer": "worker",
    "line": 178,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback as defense in depth. Verified by direct read.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/relevance.py::_store": {
    "category": "derived_publication",
