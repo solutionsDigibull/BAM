@@ -256,6 +256,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
   their secret files once: `docs/runbooks/deploy.md`. Not verified here: a full release (only postgres, db-roles and api-migrate ran).
 
 ### Tests
+- `client/e2e/stack/e00-upload-smoke.spec.ts` (DIG-45 follow-up): the first real-stack acceptance check. One small
+  upload goes the way a browser sends it. It fails, naming the cause, when the API hands out this machine's address or
+  when `/files/` answers with an HTML page instead of the file service. It passes only when the stored file comes
+  back byte for byte.
 - `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
   PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
   tests failed in setup. Test-only change: `a_sow` creates its tenant and the sandbox-run fixtures build real lineage. The temporary
