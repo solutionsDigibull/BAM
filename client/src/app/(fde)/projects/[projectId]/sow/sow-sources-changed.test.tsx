@@ -1,10 +1,15 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { fakeApi, project, renderWithRefine } from "@/app/(admin)/admin/projects/test-harness";
+import {
+  fakeApi,
+  problem,
+  project,
+  renderWithRefine,
+} from "@/app/(admin)/admin/projects/test-harness";
 
 import fixture from "../../../../../../e2e/fixtures/sow-ms01.json";
-import { sourcesChangedWarning } from "./sow-api";
+import { approvePath, sourcesChangedWarning } from "./sow-api";
 import { SowScreen } from "./sow-screen";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -76,12 +81,20 @@ describe("SOW sources_changed warning", () => {
     expect(banner.textContent).toContain("Approval will be refused until this is resolved");
   });
 
-  test("the warning clears when a reload returns an empty list", async () => {
-    fakeApi(routes([uuid(1)]));
+  test("the warning clears when the Reload after a SOW_STALE refusal returns an empty list", async () => {
+    const r = routes([uuid(1)]);
+    const overview = `GET /projects/${ID}/sow`;
+    const first = r[overview] as { body: Record<string, unknown> };
+    fakeApi({
+      ...r,
+      [overview]: [first, { body: { ...first.body, sources_changed: [] } }],
+      [`POST /${approvePath(ID, 1)}`]: problem(409, "SOW_STALE", "A source document was removed"),
+    });
     renderWithRefine(<SowScreen projectId={ID} />);
     await screen.findByTestId("sow-sources-changed", {}, { timeout: 5000 });
-    fakeApi(routes([]));
-    window.dispatchEvent(new Event("focus")); // react-query refetch-on-focus
+    fireEvent.click(await screen.findByRole("button", { name: /Approve/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm approval" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reload" }));
     await waitFor(() => expect(screen.queryByTestId("sow-sources-changed")).toBeNull(), {
       timeout: 5000,
     });
