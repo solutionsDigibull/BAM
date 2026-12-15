@@ -12,7 +12,12 @@ import uuid
 from collections.abc import Callable
 from typing import Any, cast
 
-from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
+from sbam_api.core.job_command import (
+    JobRefusedError,
+    JobRunRef,
+    assert_job_run_live,
+    run_job_activity,
+)
 from sbam_api.core.joined_command import JoinedBusinessSession
 from sbam_api.core.settings import deployed_env
 from sbam_api.db.routing import RoutedSessions
@@ -82,3 +87,24 @@ def fenced_rerun[T](
         return business(JoinedBusinessSession(read))  # type: ignore[arg-type]
 
     return cast(T, run_fenced(pool, tenant_id, run_id, activity_id, payload, business, rerun))
+
+
+def assert_run_live(pool: Any, tenant_id: uuid.UUID, run_id: uuid.UUID | str | None) -> None:
+    """Refuse (non-retryable `RunRefused`) unless the run's authority is live now.
+
+    Call it IMMEDIATELY BEFORE an external effect no rollback can undo (a Cognee write). Same rules
+    as `run_fenced`: unrouted dev/test passes (no run authority exists to check), an unrouted
+    deployed process refuses, a missing identity refuses. Writes nothing."""
+    if not isinstance(pool, RoutedSessions):
+        if deployed_env(os.environ.get("SBAM_ENV", "development")):
+            raise ApplicationError("run fence unavailable", type=REFUSED, non_retryable=True)
+        return
+    workflow_id = activity.info().workflow_id
+    if run_id is None or not workflow_id:
+        raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+    try:
+        assert_job_run_live(pool, JobRunRef(tenant_id, workflow_id, str(run_id)))
+    except JobRefusedError:
+        raise ApplicationError(
+            "the run is no longer authorized", type=REFUSED, non_retryable=True
+        ) from None
