@@ -263,6 +263,12 @@ RESTRICTED_JOB_FILES = (
     "api/sbam_api/notifications/outbox.py",
 )
 
+# Routine-gated finance writers: each call is its own transaction under the dedicated FINANCE principal with no
+# tenant COMMAND credential, so the finance-principal grant is already an independent authority boundary
+# (reviewer 769755 decision, 2026-12-15). Not a claim the gateway is production-ready: activation stays OFF and
+# the ledger/metering path is unbuilt. Not part of the nine platform jobs above, so a separate tuple.
+RESTRICTED_FINANCE_FILES = ("api/sbam_api/financial_reservations/repositories/routines.py",)
+
 
 # One function in a file whose siblings belong elsewhere: the key (path::name) decides, not the path.
 _FUNCTION_RULES: dict[str, str] = {
@@ -371,7 +377,10 @@ def main() -> int:
             "category": classify(key, "api" if api else "worker"),
             "status": (
                 "restricted_identity"
-                if any(key.split("::")[0].endswith(f) for f in RESTRICTED_JOB_FILES)
+                if any(
+                    key.split("::")[0].endswith(f)
+                    for f in (*RESTRICTED_JOB_FILES, *RESTRICTED_FINANCE_FILES)
+                )
                 and prev.get("status", "unmigrated") == "unmigrated"
                 else prev.get("status", "unmigrated")
             ),

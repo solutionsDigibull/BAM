@@ -20,7 +20,7 @@
   "financial": {
    "exempt": 3,
    "joined": 5,
-   "unmigrated": 2
+   "restricted_identity": 2
   },
   "operator_tool": {
    "exempt": 11
@@ -665,8 +665,8 @@
    ],
    "layer": "api",
    "line": 89,
-   "note": "Real finance-gateway path (79b8dc trace 2026-12-15): called only by workers/llm/finance_executor.py (SqlFinanceExecutor) against the bam_finance routines, one short transaction on a finance principal, no tenant COMMAND credential. Stays unmigrated: the routine path alone is not the finance-gateway contract without a deliberate migration decision (reviewer 769755, 2026-12-15).",
-   "status": "unmigrated"
+   "note": "restricted_identity (reviewer 769755 decision 2026-12-15): each call is its own short transaction under the dedicated FINANCE principal (bam_finance.reserve_v1/transition_v1/settle_v1/state_v1), no tenant COMMAND credential; the finance-principal grant is itself an independent authority boundary, the same shape as the other routine-gated writers classified restricted_identity. Sole production caller workers/llm/finance_executor.py (SqlFinanceExecutor). NOT a claim the gateway is production-ready: finance activation stays OFF, no finance principal/EXECUTE grants exist yet, and the ledger/metering path is unbuilt.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/financial_reservations/repositories/routines.py::state": {
    "category": "financial",
@@ -676,8 +676,8 @@
    ],
    "layer": "api",
    "line": 60,
-   "note": "Real finance-gateway path (79b8dc trace 2026-12-15): called only by workers/llm/finance_executor.py (SqlFinanceExecutor) against the bam_finance routines, one short transaction on a finance principal, no tenant COMMAND credential. Stays unmigrated: the routine path alone is not the finance-gateway contract without a deliberate migration decision (reviewer 769755, 2026-12-15).",
-   "status": "unmigrated"
+   "note": "restricted_identity (reviewer 769755 decision 2026-12-15): each call is its own short transaction under the dedicated FINANCE principal (bam_finance.reserve_v1/transition_v1/settle_v1/state_v1), no tenant COMMAND credential; the finance-principal grant is itself an independent authority boundary, the same shape as the other routine-gated writers classified restricted_identity. Sole production caller workers/llm/finance_executor.py (SqlFinanceExecutor). NOT a claim the gateway is production-ready: finance activation stays OFF, no finance principal/EXECUTE grants exist yet, and the ledger/metering path is unbuilt.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/financial_reservations/repository.py::FinancialExposureRepository._append": {
    "category": "primitive",
