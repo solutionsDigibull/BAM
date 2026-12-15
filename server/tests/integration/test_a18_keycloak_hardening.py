@@ -136,13 +136,29 @@ class Keycloak:
         step = http.post(
             action, data={"username": username, "password": password}, headers=headers()
         )
-        for _ in range(6):  # follow Keycloak's own redirects (a required action, the next step)
+        asked_password = False
+        for _ in range(8):  # follow Keycloak's own redirects (a required action, the next step)
             where = step.headers.get("location", "")
             if step.status_code == 302 and where.startswith(redirect):
                 return "code" if "code=" in where else "denied"
-            if step.status_code != 302:
-                break
-            step = http.get(where, headers=headers())
+            if step.status_code == 302:
+                step = http.get(where, headers=headers())
+                continue
+            # DIG-8: identity-first sign-in (Keycloak's Organization step) asks for the password on
+            # a second page, after the username; answer it once
+            if (
+                not asked_password
+                and 'name="password"' in step.text
+                and 'name="username"' not in step.text
+            ):
+                asked_password = True
+                found = re.search(r'action="([^"]+)"', step.text)
+                assert found, "no form on the password page"
+                step = http.post(
+                    html.unescape(found.group(1)), data={"password": password}, headers=headers()
+                )
+                continue
+            break
         text = re.sub(r"<script.*?</script>", " ", step.text, flags=re.S).lower()
         if step.status_code == 200 and re.search(r"totp|authenticator|one-time|otp", text):
             return "otp"

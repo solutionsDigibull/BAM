@@ -86,11 +86,15 @@ class Browser:
             return "webauthn"
         if 'name="username"' in text:
             return "login"
+        if 'name="password"' in text:
+            return "password"  # identity-first: the password page after the username page (DIG-8)
         return "other"
 
     def login(self, username: str, password: str) -> str:
         self.start()
         self.post({"username": username, "password": password})
+        if self.kind() == "password":  # DIG-8: identity-first sign-in, the password on its own page
+            self.post({"password": password})
         return self.kind()
 
     def enrol(self) -> bytes:

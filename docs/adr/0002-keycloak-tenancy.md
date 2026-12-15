@@ -45,6 +45,11 @@ safely.
 - Login is identity-first when Organizations are on (username page, then password page). E2E tests (#135) must expect it.
 - Two-org users need an org picker: #51 should request `organization` interactively (Keycloak shows its org selection)
   or pass `organization:<alias>`; until then such users have no tenant and see only non-tenant pages.
+  **Done (DIG-8):** the FDE portal requests `organization`, and both the deployed `browser-mfa` flow and the local
+  realm keep Keycloak's "Organization Identity-First Login" step ahead of the password. Keycloak 26.8 asks for the
+  organisation only from that step (identity-first: username page, organisation choice for a two-org member, then
+  password page), and runs it only when the client asks for `organization` (the FDE portal; the admin portal keeps
+  one form). After a username-and-password form it refuses the sign-in, so the FDE sign-in cannot be one form.
 - Unknown-`kid` refetch is not rate-limited in the spike; #48 adds a cooldown so forged `kid`s cannot hammer Keycloak.
 - No token refresh and no RP-initiated Keycloak logout in the spike; #51 adds both.
 - `directAccessGrantsEnabled` is on in the spike realm for scripted tests only; the real realm (#47) turns it off.
