@@ -557,7 +557,13 @@ defect note below for why a `--check` regen is NOT used for this table anymore)
   not reuse) held for reviewer sign-off.
 - **ead4c7:** finance-activation thread fully merged (`fdd1053f`) and reviewer-accepted; stays inert by
   design pending 2 named external preconditions + owner's Q7. Between tasks, offered open-backlog items.
-- **79b8dc:** email-policy P2 - make check done (47min), one light non-PG baseline run still going.
+- **79b8dc:** email-policy P2 - **correction (was wrongly reported "passed" earlier): make check is RED**,
+  not passed (lint 565 vs 554 baseline, 113 pytest failed/23 errored, ~73 unclassified against baseline,
+  contracts-check unverified - node_modules missing in their worktree). Root cause found: branch was 22
+  commits behind integration, missing workflow-ui 1.0.1 (explains the wg20_ui_stage/wg20_ui_bundle
+  failures specifically). Merged integration in, re-running scoped sets now. ead4c7's finance-reserve
+  partial-mitigation table row above also credits 79b8dc jointly on `feat/finance-reserve-cutover` -
+  unaffected by this correction, separate branch/work.
 - **17cdc1:** now owns the heavy-test queue for the whole team per the execution order (one heavy
   PG/full-suite/Playwright job at a time, per-worktree DB name/schema prefix). Current order: 689379 ->
   2e934f -> dd2ca9.
