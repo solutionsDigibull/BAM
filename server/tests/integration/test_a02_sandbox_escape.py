@@ -30,7 +30,7 @@ from sbam_workers.sandbox.factory import make_sandbox, problem
 from sbam_workers.settings import WorkerSettings
 
 from .test_e13_2_forgery import attack, one_case, reported
-from .test_e13_2_runner_container import (  # noqa: F401 - agent_url is a fixture
+from .test_e13_2_runner_container import (
     agent_url,
     run,
     run_input,

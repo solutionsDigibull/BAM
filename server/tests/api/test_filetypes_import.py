@@ -196,7 +196,7 @@ def test_e3_13_infected_workbook_is_quarantined_under_the_platform_scope(
     assert h.versions() == []
 
 
-def test_e3_13_t_authz_first_an_unauthorized_import_is_refused_before_ANY_scan_or_quarantine(
+def test_e3_13_t_authz_first_an_unauthorized_import_is_refused_before_any_scan_or_quarantine(
     h: FiletypeHarness, clamd: FakeClamd
 ) -> None:
     """Authorization precedes the ClamAV scan and the storage quarantine (the

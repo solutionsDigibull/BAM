@@ -98,7 +98,7 @@ INGEST_MAX_SECONDS = 6 * 3600  # the `ingest_version` scope maximum (job_system_
 def _start_intent_run_id(
     sessions: sessionmaker[Session], ctx: TenantContext, version_id: uuid.UUID
 ) -> uuid.UUID:
-    from sqlalchemy import func, select
+    from sqlalchemy import func, select  # noqa: TID251 - tenant-pinned count (ctx.tenant_id)
 
     from sbam_api.temporal.models import TemporalRun
 

@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, RUF059
+# ruff: noqa: E501, RUF059
 """COMMIT-FIRST IRREVERSIBLE-DECISION on real PostgreSQL: FDE accept / reject of a held ISATVON patch.
 
 The decision commits atomically (audit + content + edit log + lease + journal) -> `retry` signalled outside the lock

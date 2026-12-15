@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, RUF059
+# ruff: noqa: E501, RUF059
 """START template on real PostgreSQL: the relevance rescore (advice only) on the joined command."""
 
 import uuid

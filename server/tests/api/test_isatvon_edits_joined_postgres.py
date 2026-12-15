@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501
+# ruff: noqa: E501
 """ISATVON breakdown edits on the joined command (real PostgreSQL): Macro Skill edit, Sub-Skill reorder, Sub-Skill delete.
 
 Each is a single-commit writer run by `isatvon/joined.py::_run` (FDE role): the business rows, the ISATVON_EDIT /

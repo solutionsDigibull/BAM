@@ -46,7 +46,7 @@ def _versions(world: World, pid: str, state: str) -> int:
 
 
 def test_kr01_commit_first_then_start_with_the_committed_run_id(world: World) -> None:
-    fde, pid, token = _setup(world, "Kr01")
+    _fde, pid, token = _setup(world, "Kr01")
     fake = FakeTemporal()
     world.gated_app.state.temporal = fake
     with joined(world):
@@ -64,7 +64,7 @@ def test_kr01_commit_first_then_start_with_the_committed_run_id(world: World) ->
 
 
 def test_kr02_rejected_start_marks_the_version_failed_not_stuck_building(world: World) -> None:
-    fde, pid, token = _setup(world, "Kr02")
+    _fde, pid, token = _setup(world, "Kr02")
     world.gated_app.state.temporal = FakeTemporal(reject=True)
     with joined(world):
         assert _rebuild(world, token, pid, key("op-kr02")).status_code == 503
@@ -78,7 +78,7 @@ def test_kr02_rejected_start_marks_the_version_failed_not_stuck_building(world: 
 
 
 def test_kr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> None:
-    fde, pid, token = _setup(world, "Kr03")
+    fde, pid, _token = _setup(world, "Kr03")
     # simulate the crash: the version + audit are committed, the start never happened, no compensation ran
     run_id = uuid.uuid4()
     with world.root() as root:
@@ -90,7 +90,7 @@ def test_kr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
         root.execute(
             "INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,correlation_id,at) "
             "VALUES(%s,(SELECT tenant_id FROM sbam.projects WHERE id=%s),%s,'KNOWLEDGE_REBUILD_STARTED','project',%s,%s::jsonb,'seed',now() - interval '1 hour')",
-            (uuid.uuid4(), pid, str(fde), pid, '{"run_id": "%s"}' % run_id),
+            (uuid.uuid4(), pid, str(fde), pid, f'{{"run_id": "{run_id}"}}'),
         )
     mirror.configure(_owner_sessions(world))
     fake = FakeTemporal()
@@ -109,7 +109,7 @@ def test_kr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
         root.execute(
             "INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,correlation_id,at) "
             "VALUES(%s,(SELECT tenant_id FROM sbam.projects WHERE id=%s),%s,'KNOWLEDGE_REBUILD_STARTED','project',%s,%s::jsonb,'seed',now() - interval '1 hour')",
-            (uuid.uuid4(), pid2, str(fde2), pid2, '{"run_id": "%s"}' % run2),
+            (uuid.uuid4(), pid2, str(fde2), pid2, f'{{"run_id": "{run2}"}}'),
         )
     rejecting = FakeTemporal(reject=True)
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):

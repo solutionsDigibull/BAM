@@ -79,7 +79,7 @@ from sbam_contracts.pipeline import IdResult
 from sbam_contracts.repo_overlay import RepoOverlay
 from sbam_contracts.runs import TaskQueue
 from sbam_contracts.state_machines import MANIFEST_STATUS, SubSkillState
-from sqlalchemy import select
+from sqlalchemy import select  # noqa: TID251 - replay read; Sub-Skill ids checked in-stage
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError

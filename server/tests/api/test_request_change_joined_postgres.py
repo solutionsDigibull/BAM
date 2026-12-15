@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, RUF059
+# ruff: noqa: E501, RUF059
 """START template (conditional start) on real PostgreSQL: the Request-change note on the joined command.
 
 The note commits first (audit with the request key, 10-note limit and replay decided inside the command, lease,

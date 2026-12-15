@@ -1,4 +1,4 @@
-# ruff: noqa: F811, S608
+# ruff: noqa: S608
 """Batch 2: the admin singleton PUTs (licences, system settings, SRIM defaults) and the SRIM reset
 through the JOINED customer command, on real restricted COMMAND logins.
 
@@ -19,7 +19,7 @@ from sbam_api.core.joined_command import run_joined
 from sbam_contracts.admin_licenses import DEFAULT_LICENSES, Licenses
 from sbam_contracts.admin_settings import DEFAULT_SYSTEM_SETTINGS
 from sbam_contracts.manifest import TEMPORAL_ROUTER
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     TENANT_A,
     World,
     _gated,

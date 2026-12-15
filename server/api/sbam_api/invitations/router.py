@@ -225,7 +225,8 @@ async def accept_invitation(request: Request, session: AcceptDb) -> InvitationAc
             tokens.matches(body.token, tokens.DUMMY_HASH)  # same work as a hit: no timing oracle
             raise not_found()
         return InvitationAccepted(state=InvitationState.ACCEPTED, continue_url=None)
-    assert session is not None  # the legacy single-database path
+    if session is None:  # the legacy single-database path needs a session
+        raise RuntimeError("invitation accept needs the platform channel or a session")
     await anyio.to_thread.run_sync(service.accept, session, body)
     return InvitationAccepted(state=InvitationState.ACCEPTED, continue_url=None)
 

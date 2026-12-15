@@ -38,10 +38,9 @@
    "unmigrated": 13
   },
   "privileged_admin": {
-   "exempt": 25,
    "joined": 35,
-   "restricted_identity": 19,
-   "unmigrated": 6
+   "restricted_identity": 24,
+   "exempt": 26
   },
   "tenant_job": {
    "exempt": 67,
@@ -643,8 +642,8 @@
    ],
    "layer": "api",
    "line": 95,
-   "note": "",
-   "status": "unmigrated"
+   "note": "super-admin PLATFORM write via the reviewed routine bam_platform.filetype_import_v1 (operator authority re-verified inside SQL, rows + ONE platform audit + ONE journal row in one tx, idempotent on the request key); __call__ passes the request key (or a content-derived one) and commits. Same as filetypes/importer.py::_write. Legacy path only when the platform channel is not configured (development). Tests: test_platform_admin_authority_postgres.py fa01-fa05, tests/api/test_filetypes_import.py.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/filetypes/router.py::_PlatformFiletypes.quarantine": {
    "category": "privileged_admin",
@@ -654,8 +653,8 @@
    ],
    "layer": "api",
    "line": 87,
-   "note": "",
-   "status": "unmigrated"
+   "note": "super-admin PLATFORM write via the reviewed routine bam_platform.filetype_quarantine_v1 (operator authority re-verified inside SQL; ONE LOGIN, no tenant session, no table privilege); this method only calls it and commits. Same channel and routine family as the already-restricted_identity filetypes/importer.py::_write (filetype_import_v1). Legacy path kept only when the platform channel is not configured (development: _platform_write returns None). Tests: tests/unit/test_platform_admin_authority_postgres.py, tests/api/test_filetypes_import.py (existing, not run by the classifier).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/financial_reservations/repositories/routines.py::_run": {
    "category": "financial",
@@ -1015,8 +1014,8 @@
    ],
    "layer": "api",
    "line": 34,
-   "note": "RED-adjacent, pending reviewer scoping (769755, 2026-12-15, docs/security/writer-batch-assignment.md \u00a72).",
-   "status": "unmigrated"
+   "note": "RED-reviewed and approved as restricted_identity by reviewer 769755, 2026-12-15: periodic per-tenant sweep (workers/identity/recovery_reconcile.py via run_per_tenant, daily 06:00 UTC) that calls the REVIEWED routine bam_auth.revoke_stale_recovery_grants_v1 (migration 0117; identical RF1-RF2 predicate as job_run_capture_v1, so it can revoke only what capture already refuses) under the per-tenant JOB principal, then writes ONE idempotent evidence audit row (system_run_recorded, DF-15) and commits. Classification adds no routine, grant or RLS. Without a tenant (unrouted) it is a no-op. Same shape as sweep_llm_derivatives (restricted_identity). PG evidence, WRITTEN BUT NOT YET RUN by the classifier (for the full PG pass): tests/unit/test_job_recovery_reconcile_postgres.py rr01-rr09 (current stamp survives, stale generation / deployment / null stamp revoked, already revoked not double counted, cross-tenant never touched, bounded negatives, EXECUTE job-only, run_per_tenant + one evidence row, no tenant = no-op).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/repositories/enrollment.py::_GuardedEnrollment._stage_lineage": {
    "category": "authority",
@@ -1137,8 +1136,8 @@
    ],
    "layer": "api",
    "line": 118,
-   "note": "",
-   "status": "unmigrated"
+   "note": "single-use spend of the PENDING invitation (PENDING -> ACCEPTED) in the SAME transaction as the gated activation; its only caller is the legacy (non-routed) activation in identity/service.py (~line 701), the twin of mirror_login_v1, which does this spend inside the routine under routing. Scoped by the caller's tenant_id and the verified mailbox. Same classification as _refresh/update_user_if. PG mirror01-08.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/repository.py::sweep_revoked_sessions": {
    "category": "privileged_admin",
@@ -1215,8 +1214,8 @@
    ],
    "layer": "api",
    "line": 579,
-   "note": "",
-   "status": "unmigrated"
+   "note": "under routing the whole login mirror is ONE reviewed routine (bam_auth.mirror_login_v1: tenant from the authenticated principal, activation gated on a verified mailbox AND an eligible invitation/provisioning state in one conditional UPDATE, audit rows inside, roles returned only for an ACTIVE row); this method only calls it and commits. Request-path row creation is refused (R4). Same classification as the siblings _insert, _refresh and repository.update_user_if (gated mirror). PG tests/api/test_mirror_login_postgres.py mirror01-08 (existing).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/identity/service.py::SqlUserDirectory._refresh": {
    "category": "privileged_admin",
@@ -1238,8 +1237,8 @@
    ],
    "layer": "api",
    "line": 214,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive under a joined caller: its only caller is identity/service.py::invite_user (line 197), which is `joined` via identity/joined.py::invite_via_runtime (authorize + intent + provider effect). The router's service.invite_user branch runs only when runtime_for() is None, the dev fallback, unreachable when deployed (Settings._joined_commands_required_when_deployed; tests/unit/test_routing_required_when_deployed.py). Writes the PENDING non-redeemable invitation (marker token, 7-day expiry) in the same transaction as the user.",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/service.py::_skipped_invite": {
    "category": "privileged_admin",

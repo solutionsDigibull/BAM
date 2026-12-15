@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """Actual restricted-LOGIN proof of the principal-keyed pool manager (M3)."""
 
 import uuid
@@ -22,7 +21,7 @@ from sbam_api.tenancy.principal_sessions import (
 )
 from sqlalchemy import URL, text
 from sqlalchemy.engine import make_url
-from test_fixed_login_security_postgres import A, B, World, world  # noqa: F401
+from test_fixed_login_security_postgres import A, B, World, world
 
 pytestmark = pytest.mark.filterwarnings("ignore::ResourceWarning")
 

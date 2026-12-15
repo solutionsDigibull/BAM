@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, RUF059
+# ruff: noqa: E501, RUF059
 """Patch generate (`POST W/patch/generate`, #990) on the joined command: COMMIT-FIRST IRREVERSIBLE-DECISION,
 replace-start sub-case (same variant and sweep as request-change new-version)."""
 

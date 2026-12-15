@@ -10,7 +10,7 @@ from sbam_api.db.repository import TenantContext
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from test_auth import ADMIN_A, TENANT_A
-from test_rbac import ADMIN, FDE, Harness  # noqa: F401
+from test_rbac import ADMIN, FDE, Harness
 
 SECRET = "s3cret-password-value"  # noqa: S105 - a synthetic test value
 

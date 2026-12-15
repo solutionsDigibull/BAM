@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501
+# ruff: noqa: E501
 """C1-R on the routing-ON world (real joined adapter, central authority, restricted logins): the masters scan request is
 authorized FULLY before any byte is stored, any clamd call or any workflow start. Refusal => 0 bytes, 0 grants, 0 rows,
 no workflow; success => grant + intent + bytes + one workflow start; a repeat of the key adds nothing.

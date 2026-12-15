@@ -181,7 +181,7 @@ def test_rec03_a_revoked_or_differing_existing_run_is_never_re_minted_as_durable
 def test_rec04_privileges_execute_is_job_only_and_the_owner_cannot_update_the_recovery_stamp(
     rig: Any,
 ) -> None:
-    w, checkout, project = rig
+    w, _checkout, project = rig
     gen, dep, until = permit()
     args = ("ingest_version", project, "ingest-rec04", "r1", 3600, gen, dep, until)
     with (
@@ -405,7 +405,7 @@ def test_rec09_a_missing_or_stale_permit_refuses_every_job_call(rig: Any, tmp_pa
             }
         )
     )
-    os.chmod(lease, 0o666)  # group/world writable: refused by the fence itself
+    os.chmod(lease, 0o666)  # noqa: S103 - group/world writable on purpose: the fence refuses it
     assert _act(checkout, parent, run, "rec09-perm") == "REFUSED" and _written(w, "rec09-perm") == 0
     os.chmod(lease, 0o600)  # a valid owner-only lease (capped to 30 s by the fence) works
     assert _act(checkout, parent, run, "rec09-ok", "ok") == "ok" and _written(w, "rec09-ok") == 1

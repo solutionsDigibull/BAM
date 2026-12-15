@@ -70,7 +70,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 from test_codegen_assemble import stage_input
-from test_e12_2_ast_gate_stage import assembled, db, gate_stage, results, template  # noqa: F401
+from test_e12_2_ast_gate_stage import assembled, db, gate_stage, results, template
 from test_e14_1_checklist import evidence, gate
 
 DIGEST = "sha256:" + "ab" * 32
@@ -448,7 +448,7 @@ def bundle_sha(sessions: sessionmaker[Session], inp: BuildStageInput) -> str:
 
 
 def passed_ast_and_static(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     sessions: sessionmaker[Session],
     storage: LocalDiskBackend,
     inp: BuildStageInput,
@@ -469,7 +469,7 @@ def import_gate(
 
 
 def test_wg13_t01_the_import_verdict_is_a_gate_row_on_the_bundle_hash(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Any,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -483,7 +483,7 @@ def test_wg13_t01_the_import_verdict_is_a_gate_row_on_the_bundle_hash(
 
 
 def test_wg13_t02_an_import_side_effect_fails_the_gate(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Any,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -512,7 +512,7 @@ def compliance(
 
 
 def import_passed(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     sessions: sessionmaker[Session],
     storage: LocalDiskBackend,
     inp: BuildStageInput,
@@ -522,7 +522,7 @@ def import_passed(
 
 
 def test_wg13_the_compliance_stage_records_three_rows_on_the_bundle_hash(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Any,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -536,7 +536,7 @@ def test_wg13_the_compliance_stage_records_three_rows_on_the_bundle_hash(
 
 
 def test_wg13_a_failing_row_is_gate_failed_and_the_others_are_still_recorded(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Any,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()
@@ -553,7 +553,7 @@ def test_wg13_a_failing_row_is_gate_failed_and_the_others_are_still_recorded(
 
 
 def test_wg13_the_compliance_stage_no_longer_waits_for_an_import_gate_row(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Any,
 ) -> None:
     """#922 (ADR 0040, replaces `..._does_not_run_before_the_import_gate_passed`): SBAM no longer
@@ -568,7 +568,7 @@ def test_wg13_the_compliance_stage_no_longer_waits_for_an_import_gate_row(
 
 
 def test_wg13_a_retried_compliance_stage_writes_no_second_row(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
     tmp_path: Any,
 ) -> None:
     sessions, storage, inp = db(), LocalDiskBackend(tmp_path), stage_input()

@@ -1,4 +1,4 @@
-# ruff: noqa: E501, F811, F401
+# ruff: noqa: E501
 """Migration 0111: existing assistant threads are backfilled (owner = user; bound to the user's current assignment, or stale
 when there is none), the CHECKs and the retiring FK hold, and the downgrade restores the old shape.
 """

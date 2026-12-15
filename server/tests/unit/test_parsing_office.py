@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (the fixtures `h` and `root` come from test_parsing.py by import)
 """E4.5: PDF, DOCX and XLSX through the `parse_document` step (storage, state machine, report).
 
 The loaders alone are in test_loaders_office.py; the harness is the one of test_parsing.py.
@@ -15,7 +14,7 @@ from openpyxl import Workbook
 from pdfs import encrypted, make_pdf
 from sbam_contracts.api import ErrorCode
 from sbam_workers.ingest import parsing
-from test_parsing import Harness, derived, h, root  # noqa: F401 - their fixtures
+from test_parsing import Harness, derived, h, root
 
 PDF_ROW = {"detected": "pdf", "filetype_row_label": "Filetype #21"}
 DOCX_ROW = {"detected": "docx", "filetype_row_label": "Filetype #19"}

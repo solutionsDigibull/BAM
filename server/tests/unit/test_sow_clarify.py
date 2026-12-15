@@ -17,7 +17,7 @@ from sbam_contracts.sow_clarify import (
 from sbam_workers.sow import grounding
 from sbam_workers.sow.clarify import ask_clarifications
 from sbam_workers.sow.generate import generate_version
-from test_sow_generate import Gen, g  # noqa: F401  (g is the fixture)
+from test_sow_generate import Gen, g
 
 
 def question(n: int, **change: object) -> dict[str, object]:
@@ -31,7 +31,7 @@ def question(n: int, **change: object) -> dict[str, object]:
     return {**q, **change}
 
 
-def test_clarify_returns_the_questions_for_the_fde(g: Gen) -> None:  # noqa: F811
+def test_clarify_returns_the_questions_for_the_fde(g: Gen) -> None:
     bifrost = FakeBifrost([completion(json.dumps({"questions": [question(1), question(2)]}))])
     out = asyncio.run(ask_clarifications(g.deps(bifrost), g.ref, g.scope()))
     assert [q.id for q in out.questions] == ["Q1", "Q2"]
@@ -39,13 +39,13 @@ def test_clarify_returns_the_questions_for_the_fde(g: Gen) -> None:  # noqa: F81
     assert '<data name="chunks">' in user
 
 
-def test_clarify_with_nothing_missing_is_an_empty_list(g: Gen) -> None:  # noqa: F811
+def test_clarify_with_nothing_missing_is_an_empty_list(g: Gen) -> None:
     bifrost = FakeBifrost([completion(json.dumps({"questions": []}))])
     out = asyncio.run(ask_clarifications(g.deps(bifrost), g.ref, g.scope()))
     assert out.questions == []
 
 
-def test_clarify_two_argument_embed_for_gets_tenant_and_project(g: Gen) -> None:  # noqa: F811
+def test_clarify_two_argument_embed_for_gets_tenant_and_project(g: Gen) -> None:
     seen: list[tuple[uuid.UUID, uuid.UUID]] = []
 
     async def embed(texts: list[str]) -> list[list[float]]:
@@ -82,7 +82,7 @@ def test_answers_block_is_one_pair_per_question() -> None:
     assert block == "Q1: Margin?\nFDE: 12 percent\nQ2: Sign-off?\nFDE: Not decided yet"
 
 
-def test_generate_sends_answers_as_a_data_block_and_without_them_none(g: Gen) -> None:  # noqa: F811
+def test_generate_sends_answers_as_a_data_block_and_without_them_none(g: Gen) -> None:
     with_answers = FakeBifrost([completion(g.answer())])
     asyncio.run(generate_version(g.deps(with_answers), g.ref, g.scope(), answers="Q1: x?\nFDE: 7"))
     assert '<data name="answers">\nQ1: x?\nFDE: 7\n</data>' in (
@@ -90,7 +90,7 @@ def test_generate_sends_answers_as_a_data_block_and_without_them_none(g: Gen) ->
     )
 
 
-def test_generate_without_answers_has_no_answers_block(g: Gen) -> None:  # noqa: F811
+def test_generate_without_answers_has_no_answers_block(g: Gen) -> None:
     plain = FakeBifrost([completion(g.answer())])
     g.run(plain)
     assert 'name="answers"' not in plain.requests[0]["messages"][1]["content"]
