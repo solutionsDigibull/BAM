@@ -167,6 +167,7 @@ class SowVersionDetail(SowVersionSummary):
 
 
 MAX_CITATION_PASSAGE: Final = 4000
+MAX_SOURCES_CHANGED: Final = 50
 
 
 class SowCitationDetail(_Dto):
@@ -202,6 +203,11 @@ class SowOverview(_Dto):
     current: SowVersionSummary | None = None
     approved: SowVersionSummary | None = None
     etag: str  # the If-Match a save must send
+    # Documents the CURRENT version was grounded on that are deleted or purged now (at most
+    # MAX_SOURCES_CHANGED ids). Informational: approval refuses with SOW_STALE for the same reason.
+    sources_changed: Annotated[list[UUID], Field(max_length=MAX_SOURCES_CHANGED)] = Field(
+        default_factory=list
+    )
 
 
 class SowSaveRequest(_Dto):
