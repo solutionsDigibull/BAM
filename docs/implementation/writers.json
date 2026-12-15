@@ -971,7 +971,7 @@
    ],
    "layer": "api",
    "line": 280,
-   "note": "",
+   "note": "Legacy un-routed fallback (workers/identity/keycloak_events.py:84, used only when db_routing is not on); the routed twin import_keycloak_events_platform is the contract path (79b8dc trace 2026-12-15).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/keycloak_events.py::import_keycloak_events_platform": {
@@ -982,7 +982,7 @@
    ],
    "layer": "api",
    "line": 214,
-   "note": "",
+   "note": "Routed path (db_routing=on): cross-tenant facts come only from the registered bam_platform.last_audit_written_v1 / import_audit_events_v1 routines (platform_sql.py registry); no cross-tenant DB identity. Already the reviewed-routine contract; no new routine needed (79b8dc trace 2026-12-15).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/identity/provisioning_driver.py::drive_tenant": {
