@@ -11,7 +11,7 @@ What is proven
 - epc01/02: the lock really blocks across connections, in both directions, by `pg_locks`.
 - epc03 (a): across rounds that each start with NO policy row, activations racing policy updaters never
   commit against a stale policy. Each activation, still inside its transaction (it holds the shared
-  lock), reads the committed policy twice, 3 ms apart: the two reads must be identical (no policy
+  lock), reads the committed policy twice, 20 ms apart: the two reads must be identical (no policy
   change can commit while it holds the lock) and the activation may be ACTIVE only if its mailbox was
   eligible under that policy.
 - epc04 (b): N updaters all try the FIRST save (expected version 0) at once: exactly one wins (version
@@ -23,6 +23,7 @@ What is proven
   shown to FAIL. The reviewed lock is never touched outside that scratch database.
 """
 
+import random
 import re
 import threading
 import time
@@ -49,6 +50,8 @@ ROUNDS = 5  # each round starts with no policy row: the case only the advisory l
 UPDATERS = 6
 ACTIVATORS = 4
 ACTIVATIONS_PER_ROUND = 8
+HOLD = 0.02  # seconds an activation keeps its transaction (and shared lock) open
+JITTER = 0.04  # updaters start up to this much later, so the interleavings differ per round
 CHAIN_STEPS = 6  # policy changes each updater makes after the first-save race
 POLICIES: list[tuple[str, list[str], list[str]]] = [
     ("allowlist", ["example.test"], ["company"]),
@@ -164,6 +167,7 @@ class FirstSave:
 
     def target(self, i: int) -> Any:
         def go() -> None:
+            time.sleep(random.uniform(0, JITTER))  # noqa: S311 - test jitter
             policy = ("allowlist", [f"first{i}.example"], ["company"])
             try:
                 version = update(self.world, policy, 0)
@@ -233,7 +237,7 @@ class Activations:
                     # still inside the transaction: the shared lock is held, so no policy change
                     # can commit between these two reads of the committed policy
                     first = snapshot(self.world)
-                    time.sleep(0.003)
+                    time.sleep(HOLD)
                     second = snapshot(self.world)
                     c.commit()
                     with self._lock:
@@ -257,7 +261,10 @@ class Activations:
                 )
             if not eligible(op.email, first):
                 out.append(f"{op.email}: activated against a policy that excludes it: {first}")
-        db_active = {u[0] for op in self.ops for u in op.users() if u[1] == "ACTIVE"}
+        mine = {
+            op.subject for op in self.ops
+        }  # Op.users() lists the whole tenant: keep this round's
+        db_active = {u[0] for u in self.ops[0].users() if u[1] == "ACTIVE" and u[0] in mine}
         if db_active != active_reported:
             out.append(
                 f"ACTIVE in the database {len(db_active)} != reported {len(active_reported)}"
