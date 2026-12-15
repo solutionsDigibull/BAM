@@ -15,6 +15,7 @@ import re
 from collections.abc import Iterable
 from typing import Final
 
+from sbam_contracts.api import ErrorCode
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from sbam_api.core.conventions import ApiError
@@ -88,7 +89,5 @@ class FeatureGateMiddleware:
         await self.app(scope, receive, send)
 
 
-def _code():  # type: ignore[no-untyped-def]
-    from sbam_contracts.api import ErrorCode
-
+def _code() -> ErrorCode:
     return ErrorCode.FEATURE_UNAVAILABLE
