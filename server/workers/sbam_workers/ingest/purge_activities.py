@@ -83,7 +83,8 @@ def _mint_purge_grant(tenant_id: UUID, round: int) -> None:
     refusal here (tenant suspended, no fence) is not raised: the tenant's documents simply find no
     grant later and refuse there, with 0 writes - the same outcome as a genuinely revoked run."""
     sessions = mirror.sessions()
-    if not isinstance(sessions, RoutedSessions):
+    workflow_id = activity.info().workflow_id
+    if not isinstance(sessions, RoutedSessions) or not workflow_id:
         return
     session = sessions.for_tenant(tenant_id, PrincipalPurpose.JOB)
     try:
@@ -92,7 +93,7 @@ def _mint_purge_grant(tenant_id: UUID, round: int) -> None:
             tenant_id,
             "purge_deleted",
             None,
-            activity.info().workflow_id,
+            workflow_id,
             str(purge_round_run_id(tenant_id, round)),
             PURGE_MAX_SECONDS,
         )
