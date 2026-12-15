@@ -7,24 +7,32 @@ AMBER, no new routine/grant).
   secret or other tenant's data.
 * `GET /admin/smtp/status`: super-admin (admin-portal client); presence flags and the relay's
   last-attempt health. NEVER a password,
-  user name, host value or connection string, and never an SMTP error body.
+  user name, host value or connection string, and never an SMTP error body. Configuration is the
+  ingest worker's own validated projection (`sbam_api.email.smtp_status`): the API never reads
+  `SBAM_SMTP_*` itself, so a stray API-process env var can't be mistaken for a working relay.
 """
 
+import logging
 import os
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import select  # noqa: TID251 - SuperAdmin dev-only platform SMTP health read
+from sbam_contracts.api import ErrorCode
 
 from sbam_api.core.auth import CurrentUser, admin, authenticated, super_admin
-from sbam_api.core.conventions import not_found
+from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
-from sbam_api.email.models import EmailOutbox
+from sbam_api.email.repositories.smtp_status import development_last_delivery
+from sbam_api.email.smtp_status import MailStatusUnavailableError
+from sbam_api.email.smtp_status import read as read_mail_status
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
+
+_log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["identity-status"])
 Admin = Annotated[CurrentUser, Depends(admin)]
@@ -86,20 +94,6 @@ class SmtpStatus(BaseModel):
     last_send: LastSend
 
 
-def _env(name: str) -> str:
-    return os.environ.get(name, "").strip()
-
-
-def smtp_flags() -> tuple[bool, bool, bool]:
-    """(host set, from set, configured) from the worker SMTP env names only; values are never read
-    out."""
-    host, sender = bool(_env("SBAM_SMTP_HOST")), bool(_env("SBAM_SMTP_FROM"))
-    user, password = bool(_env("SBAM_SMTP_USER")), bool(_env("SBAM_SMTP_PASSWORD"))
-    relay = _env("SBAM_SMTP_RELAY").lower() == "true"
-    creds = (user and password) or relay
-    return host, sender, host and sender and creds
-
-
 def _error_class(last_error: str | None) -> str | None:
     """The masked class only (`permanent:rejected:550` -> `permanent:rejected`); never a provider
     message."""
@@ -109,8 +103,27 @@ def _error_class(last_error: str | None) -> str | None:
 
 
 @router.get("/admin/smtp/status")
-def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
-    host, sender, configured = smtp_flags()
+def smtp_status(user: SuperAdmin, request: Request, response: Response) -> SmtpStatus:
+    response.headers["Cache-Control"] = "no-store"
+    path = os.environ.get("SBAM_SMTP_STATUS_PATH", "").strip()
+    if path:
+        try:
+            snapshot = read_mail_status(Path(path))
+            host, sender, configured = snapshot.host_set, snapshot.from_set, snapshot.configured
+        except MailStatusUnavailableError:
+            raise ApiError(
+                503,
+                ErrorCode.SERVICE_UNAVAILABLE,
+                "SMTP configuration status unavailable",
+                headers={"Cache-Control": "no-store"},
+            ) from None
+    else:
+        raise ApiError(
+            503,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            "SMTP configuration status unavailable",
+            headers={"Cache-Control": "no-store"},
+        )
     last = LastSend(ok=None, at=None, error_class=None)
     sessions = getattr(request.app.state, "operator_sessions", None)
     if (
@@ -129,32 +142,23 @@ def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
                 session.rollback()
             if seen is not None:
                 last = LastSend(ok=seen[0], at=seen[1], error_class=seen[2])
-        except Exception:  # noqa: S110 - best-effort probe: no row means unknown
-            pass
+        except Exception:
+            _log.warning("SMTP delivery health unavailable")
     elif (
         getattr(request.app.state.settings, "db_routing", "off") != "on"
     ):  # development: the shared session may read the outbox
         try:
             with request_scoped(app_sessions(request.app.state), settle=False) as session:
-                row = session.execute(
-                    select(
-                        EmailOutbox.state,
-                        EmailOutbox.sent_at,
-                        EmailOutbox.updated_at,
-                        EmailOutbox.last_error,
-                    )
-                    .where(EmailOutbox.state.in_(("SENT", "DEAD")))
-                    .order_by(EmailOutbox.updated_at.desc())
-                    .limit(1)
-                ).first()
+                row = development_last_delivery(session)
                 if row is not None:
+                    state, sent_at, updated_at, last_error = row
                     last = LastSend(
-                        ok=row.state == "SENT",
-                        at=row.sent_at or row.updated_at,
-                        error_class=None if row.state == "SENT" else _error_class(row.last_error),
+                        ok=state == "SENT",
+                        at=sent_at or updated_at,
+                        error_class=None if state == "SENT" else _error_class(last_error),
                     )
-        except Exception:  # noqa: S110 - best-effort probe: no row means unknown
-            pass
+        except Exception:
+            _log.warning("SMTP delivery health unavailable")
     return SmtpStatus(configured=configured, host_set=host, from_set=sender, last_send=last)
 
 

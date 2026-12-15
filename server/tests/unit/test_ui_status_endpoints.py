@@ -77,10 +77,34 @@ def test_ps_02_another_tenants_admin_gets_the_identical_concealed_404(h: Harness
     assert "x@acme.com" not in other.text
 
 
-def test_ps_03_smtp_status_reports_flags_and_never_a_secret(
-    h: Harness, monkeypatch: pytest.MonkeyPatch
+def test_ps_03_smtp_status_reports_worker_flags_and_never_a_secret(
+    h: Harness, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    from datetime import UTC, datetime
+
+    from sbam_api.email.smtp_status import publish
+    from sbam_contracts.mail_status import MailConfigurationSnapshot
+
     root = h.realm.token(tenant_id=None, realm_access={"roles": ["super-admin"]})
+    path = tmp_path / "mail-status.json"
+    monkeypatch.setenv("SBAM_SMTP_STATUS_PATH", str(path))
+    # Incidental API environment settings must never override the worker's validated snapshot.
+    for name, value in {
+        "SBAM_SMTP_HOST": "mail.internal.example",
+        "SBAM_SMTP_FROM": "noreply@example.test",
+        "SBAM_SMTP_USER": "mailer-user",
+        "SBAM_SMTP_PASSWORD": SECRET,
+    }.items():
+        monkeypatch.setenv(name, value)
+    publish(
+        path,
+        MailConfigurationSnapshot(
+            host_set=False, from_set=False, configured=False, observed_at=datetime.now(UTC)
+        ),
+    )
+    off = h.call("GET", "/admin/smtp/status", root)
+    assert off.status_code == 200
+    assert off.json()["configured"] is False and off.json()["host_set"] is False
     for name in (
         "SBAM_SMTP_HOST",
         "SBAM_SMTP_FROM",
@@ -89,24 +113,19 @@ def test_ps_03_smtp_status_reports_flags_and_never_a_secret(
         "SBAM_SMTP_RELAY",
     ):
         monkeypatch.delenv(name, raising=False)
-    off = h.call("GET", "/admin/smtp/status", root)
-    assert (
-        off.status_code == 200
-        and off.json()["configured"] is False
-        and off.json()["host_set"] is False
+    publish(
+        path,
+        MailConfigurationSnapshot(
+            host_set=True, from_set=True, configured=True, observed_at=datetime.now(UTC)
+        ),
     )
-    monkeypatch.setenv("SBAM_SMTP_HOST", "mail.internal.example")
-    monkeypatch.setenv("SBAM_SMTP_FROM", "noreply@example.test")
-    monkeypatch.setenv("SBAM_SMTP_USER", "mailer-user")
-    monkeypatch.setenv("SBAM_SMTP_PASSWORD", SECRET)
     on = h.call("GET", "/admin/smtp/status", root)
     assert (
         on.status_code == 200 and on.json()["configured"] is True and on.json()["from_set"] is True
     )
     for leaked in (SECRET, "mailer-user", "mail.internal.example", "noreply@example.test"):
-        assert leaked not in on.text  # flags only: no value of any SMTP setting is ever returned
+        assert leaked not in on.text
     assert set(on.json()) == {"configured", "host_set", "from_set", "last_send"}
-    # a tenant admin is the wrong portal for a platform surface
     assert h.call("GET", "/admin/smtp/status", h.admin_a()).status_code == 403
 
 
