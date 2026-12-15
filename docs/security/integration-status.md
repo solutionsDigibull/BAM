@@ -573,6 +573,7 @@ defect note below for why a `--check` regen is NOT used for this table anymore)
   failures specifically). Merged integration in, re-running scoped sets now. ead4c7's finance-reserve
   partial-mitigation table row above also credits 79b8dc jointly on `feat/finance-reserve-cutover` -
   unaffected by this correction, separate branch/work.
+- **79b8dc:** eval-repo (BAM_input_eval) 3-way diff vs vendor baseline b3ac7a0f, 2026-12-15: NOTHING TO PORT. Vendor edits to agent_stage.py (AGENT_PACK `pack_files`), macros.py (`pinned_masters`), sub_skills.py (`_masters`, `check_master_refs`), masters/service.py + snapshot.py + projects/models.py (domain_tags filter), masters_workbook.py (optional trailing Tags header) and masters_v03.py (`tags`, `fits_domain`) are all already on HEAD via fork bundles A/B/agent-pack and 33a9c0fa. HEAD is ahead where they differ: sub_skills uses `fenced_rerun` (vendor lacks it), masters_v03 has `documents`/`artifacts` descriptions and a shared `_TAGS_DESC`. template.xlsx differs from HEAD only in the Tags header description wording (vendor "Optional column." vs HEAD "Optional.") and lacks HEAD's Organization documents/artifacts descriptions. Not ported: wording only, and the released fixture pins HEAD's. Bundles A/B/agent-pack merge commits confirmed ancestors of HEAD (c91847d3, 885cd446, bd45dbcd).
 - **17cdc1:** now owns the heavy-test queue for the whole team per the execution order (one heavy
   PG/full-suite/Playwright job at a time, per-worktree DB name/schema prefix). Current order: 689379 ->
   2e934f -> dd2ca9.
