@@ -477,3 +477,104 @@ the edit's target was a released template), not the builder's or ead4c7's.
 
 **Owner: dd2ca9**, fixing directly as its own urgent small PR (bump to 1.0.1, keep the real content
 fixes, re-pin hash), not bundled with their derived-pub cluster work. Tracked here until it lands.
+
+**RESOLVED** (98ca8e08, merged 1c014efe): workflow-ui released as 1.0.1, 1.0.0 restored byte for byte.
+
+## Live register v2 — recovery pass under 120-min execution order (lead, 2026-12-15 T+0)
+
+Everything above this section is superseded where it conflicts; it's kept for history, not re-derived.
+This pass verifies against the repo directly, not memory or the prior register.
+
+### State
+- Canonical branch: `integration/local-20261211`, HEAD `f45bafca`, working tree clean.
+- Migration head: **`0121_notification_outbox_claim`**, single head confirmed (every one of the other
+  121 revision ids traced forward to a real child; verified by direct grep of every revision id across
+  every migration file, not by the alembic CLI - `alembic heads` fails in this tree, "No 'script_location'
+  key found"; flagging that as its own small gap, not blocking). Next migration number: **0122**.
+- Active worktrees (git worktree list, 2026-12-15 T+0): main checkout, `tenant-job-remaining-cluster`
+  (689379, continuing b62049's currently-exploitable fencing fix, locked, HEAD now `3fba3bc2` after an
+  owner direct-commit finished staging/runtime.py), `derived-pub-remainder` (5b56e6, new today), plus the
+  longer-running `fix-listpurge` (dd2ca9, `list_purgeable_documents`), `superadmingrants` (2e934f),
+  `email-policy-p2` (79b8dc), `state-machine-joined`, and others pre-dating tonight's execution order not
+  touched this pass.
+
+### Writer counts (read directly from the committed writers.json, non-destructive - see the generator
+defect note below for why a `--check` regen is NOT used for this table anymore)
+**511 writers total: 157 unmigrated, 99 joined, 145 exempt, 12 external_effect_saga, 98 restricted_identity.**
+
+| Category | Total | Unmigrated | Notes |
+|---|---|---|---|
+| authority | 11 | 0 | fully migrated |
+| customer_command | 104 | 15 | b62049 just took an 8-writer batch (see assignments) |
+| derived_publication | 71 | 54 | dd2ca9's 6-file cluster (32) + 5b56e6's 7-file remainder in progress, not yet applied |
+| financial | 19 | 7 | RED-gated (§10), not batch-assignable |
+| operator_tool | 9 | 0 | fully exempt |
+| platform_maintenance | 27 | 11 | external_effect_saga sub-cluster closed |
+| primitive | 17 | 9 | needs a type-aware call-site trace, not yet started |
+| privileged_admin | 84 | 6 | 1 is the RED-adjacent recovery_reconcile.py writer (pending reviewer scoping) |
+| tenant_job | 172 | 55 | 7-writer currently-exploitable fencing fix (code-complete, PG evidence in progress) not yet reflected here |
+
+### Known generator defect (now in scope per the execution order, not yet fixed)
+`writer_inventory.py`'s `--check` mode does two separate wrong things, not one:
+1. Keys are `path::funcname` with no class/nesting disambiguation (same-named method on two classes, or
+   two same-named nested closures in one file, collide on one key) - known since earlier tonight, 4
+   confirmed instances, stopgap hand-keyed entries applied (`[PROVISIONAL KEY ...]` / `business@<line>`).
+2. **New, bigger:** `--check` doesn't just report a diff, it rewrites writers.json in place with a fresh
+   regen that has no concept of the hand-curated overlay (status/notes) - confirmed by running it and
+   diffing before reverting: it reset ~90 already-classified entries back to `unmigrated` and wiped their
+   notes. Never run `--check` against the canonical file again without immediately reverting; this table
+   is read straight from the committed file instead. Permanent fix (regenerate keyed on
+   `path::class::funcname`, with nesting-line disambiguation as a tiebreak, AND a merge step that
+   preserves the hand-curated status/note for any key that still resolves the same, erroring instead of
+   silently dropping on anything that doesn't) is now in scope per the execution order - not yet started
+   this pass, queued behind the P0 recovery report.
+
+### Current assignments (T+0)
+- **62cbbc (lead):** this recovery pass; next up, the generator fix above; P1 customer_command writer
+  batches personally as capacity allows.
+- **b62049:** customer_command 8-writer batch (connections/inject.py, connections/service.py,
+  core/ratelimit.py, db/rate_windows.py, ingest/ingestion.py, ingest/retention.py, ingest/router.py,
+  request_change/service.py), fresh worktree off `f45bafca`. Was mid the currently-exploitable fencing
+  fix; handed that off cleanly to 689379 (checkpoint `6704ba62`) when credits ran out, now back with a
+  separate task so no worktree collision.
+- **689379:** finishing the currently-exploitable fencing fix (commit/activities.py, sandbox/store.py,
+  staging/runtime.py - all 7 writers code-complete per owner direct-commit `3fba3bc2`), now writing PG
+  evidence (revoked-grant-then-refused per file) + the writers.json delta. Reviewer wants the diff across
+  all 3 files before any of it merges.
+- **2e934f:** mirror.py fix merged and accepted. super-admin-grants rebased, non-PG checks clean, queued
+  for the PG-backed rerun (17cdc1's queue, position 2).
+- **dd2ca9:** derived_publication 6-file cluster held pending PG evidence (queue position 3); separately
+  took on the `list_purgeable_documents` per-tenant fix (reviewer-approved diff, unmerged pending its own
+  PG tests) and the colleague's eval-repo `reask.py` hint port (merged locally, detail with 769755).
+  Fielding 2 new dependencies from 5b56e6's trace (cognee_adapter/backend.add, llm/embed.py's
+  relevance.py path) for when build.py/relevance.py get migrated; flagged the Cognee-write-as-external-
+  effect concern to 769755 before committing to an approach.
+- **5b56e6 (new):** derived_publication remainder, 7 files not in dd2ca9's cluster, llm/repository.py
+  explicitly excluded (collision/held-writer history). 4 of 7 proceeding on confirmed classifications;
+  1 piece (llm/embed.py's cognee_embed.py path, needs a self-fencing primitive - new authorization shape,
+  not reuse) held for reviewer sign-off.
+- **ead4c7:** finance-activation thread fully merged (`fdd1053f`) and reviewer-accepted; stays inert by
+  design pending 2 named external preconditions + owner's Q7. Between tasks, offered open-backlog items.
+- **79b8dc:** email-policy P2 - make check done (47min), one light non-PG baseline run still going.
+- **17cdc1:** now owns the heavy-test queue for the whole team per the execution order (one heavy
+  PG/full-suite/Playwright job at a time, per-worktree DB name/schema prefix). Current order: 689379 ->
+  2e934f -> dd2ca9.
+
+### P0 open
+- The currently-exploitable fencing fix (7 writers, 3 files): code-complete, PG evidence + reviewer diff
+  review still outstanding.
+- The writer_inventory.py generator defect (both the key-collision and the destructive-regen problems):
+  in scope, not yet started.
+- `list_purgeable_documents` per-tenant fix: reviewer-approved, unmerged, waiting on its own PG tests.
+
+### External blockers (verified against GitHub directly this pass, not the register - prior register had
+3 stale entries corrected by 769755/ce6489 tonight)
+- #1346 (Vault delivery gate): open, assigned to the owner himself, multi-week external-infra plan - not ours.
+- #1382 (boot policy contract): **confirmed CLOSED already** - drop from any backlog list.
+- #916 (Staging UI bundle): assigned to a different human developer (chaithanyak-digibull) - not ours.
+- `hosting/staging-readiness` branch still carries RED-pending content needing a split before merge; no
+  PR opened yet.
+- Real external-infra gaps (Vault, CubeSandbox) and the owner's open Q7 (real pricing/account data) remain
+  the genuine blockers to actual production activation - not addressable by any amount of builder time
+  tonight, per ead4c7's finance-thread findings and 769755's direct message to the owner on the 2-hour
+  target.
