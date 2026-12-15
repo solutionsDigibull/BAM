@@ -441,18 +441,16 @@ def test_c06_revoked_mid_probe_refuses_and_stores_no_test_result(joined: World) 
     token = _enroll_fde(world, fde, "c06f")
     app = _app(world)
     name = "C06_API_KEY"
-    assert (
-        _send(
-            world,
-            token,
-            "PUT",
-            _url(pid, name, "/value"),
-            json={"value": SECRET_A},
-            key="key-c06-set",
-            if_match='"0"',
-        ).status_code
-        == 200
+    set_resp = _send(
+        world,
+        token,
+        "PUT",
+        _url(pid, name, "/value"),
+        json={"value": SECRET_A},
+        key="key-c06-set",
+        if_match='"0"',
     )
+    assert set_resp.status_code == 200, set_resp.text
     cfg = {"url": "https://c06.example.com/ping", "method": "GET", "auth": "BEARER"}
     upd = _send(
         world,
@@ -461,14 +459,12 @@ def test_c06_revoked_mid_probe_refuses_and_stores_no_test_result(joined: World) 
         _url(pid, name),
         json={"test_mode": "HTTP", "test_config": cfg},
         key="key-c06-upd",
-        if_match='"1"',
+        if_match=set_resp.headers["etag"],
     )
     assert upd.status_code == 200, upd.text
-    baseline = _send(world, token, "POST", _url(pid, name, "/test"), key="key-c06-test-1")
-    assert baseline.status_code == 200, baseline.text
-    assert baseline.json()["outcome"] == "OK"
-    good_row = _test_row(world, pid, name)
-    assert good_row is not None and good_row[0] == "OK" and good_row[1] == 1
+
+    def always_ok(config: Any, value: str) -> ssrf.ProbeResult:
+        return ssrf.ProbeResult(outcome=ConnectionTestOutcome.OK, http_status_class=2)
 
     def revoke_mid_flight(config: Any, value: str) -> ssrf.ProbeResult:
         # The probe is out; the row lock is already released (`probe_connection`). A revocation
@@ -476,8 +472,15 @@ def test_c06_revoked_mid_probe_refuses_and_stores_no_test_result(joined: World) 
         assert _gated(world, "POST", "/auth/logout-all", token).status_code == 204
         return ssrf.ProbeResult(outcome=ConnectionTestOutcome.OK, http_status_class=2)
 
-    app.state.connection_probe = revoke_mid_flight
     try:
+        app.state.connection_probe = always_ok
+        baseline = _send(world, token, "POST", _url(pid, name, "/test"), key="key-c06-test-1")
+        assert baseline.status_code == 200, baseline.text
+        assert baseline.json()["outcome"] == "OK"
+        good_row = _test_row(world, pid, name)
+        assert good_row is not None and good_row[0] == "OK" and good_row[1] == 1
+
+        app.state.connection_probe = revoke_mid_flight
         denied = _send(world, token, "POST", _url(pid, name, "/test"), key="key-c06-test-2")
     finally:
         app.state.connection_probe = None
