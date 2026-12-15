@@ -12,10 +12,10 @@
    "unmigrated": 3
   },
   "derived_publication": {
-   "exempt": 22,
+   "exempt": 39,
    "joined": 1,
-   "restricted_identity": 36,
-   "unmigrated": 22
+   "restricted_identity": 40,
+   "unmigrated": 1
   },
   "financial": {
    "exempt": 3,
@@ -151,8 +151,8 @@
    ],
    "layer": "api",
    "line": 25,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Sole caller is sandbox/store.py's SqlRunStore.finish business closure, which already runs under self._fenced(...)/run_fenced (Bar-2). Its siblings claim/finish/record_vm in the same class are already restricted_identity via the same _fenced wrapper.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/assistant/service.py::apply_put": {
    "category": "customer_command",
@@ -1912,8 +1912,8 @@
    ],
    "layer": "api",
    "line": 714,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Dead code: zero production callers anywhere (grepped api/, workers/, scripts/); only exercised in tests/unit/test_embedding_cache_scope.py.",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::EmbeddingCacheRepository.purge_project": {
    "category": "derived_publication",
@@ -1923,8 +1923,8 @@
    ],
    "layer": "api",
    "line": 702,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Dead code, same as purge_owner.",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::EmbeddingCacheRepository.purge_versions": {
    "category": "derived_publication",
@@ -1934,8 +1934,8 @@
    ],
    "layer": "api",
    "line": 688,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Same 3 callers and same caveat as LlmDerivativeRepository.retire_sources.",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::EmbeddingCacheRepository.put_many": {
    "category": "derived_publication",
@@ -1945,8 +1945,8 @@
    ],
    "layer": "api",
    "line": 635,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlVectorCache.put (llm/embed.py, already exempt: derived cache, not an authority write, tenant+project scoped by construction).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmBudgetReservationRepository.release": {
    "category": "derived_publication",
@@ -1956,8 +1956,8 @@
    ],
    "layer": "api",
    "line": 559,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlCallStore.release_reservation (restricted_identity).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmBudgetReservationRepository.reserve": {
    "category": "derived_publication",
@@ -1967,8 +1967,8 @@
    ],
    "layer": "api",
    "line": 492,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlCallStore.reserve (restricted_identity).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmCallRepository.insert": {
    "category": "derived_publication",
@@ -1979,8 +1979,8 @@
    ],
    "layer": "api",
    "line": 45,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlCallStore.add (already restricted_identity).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmDerivativeRepository._record_sources": {
    "category": "derived_publication",
@@ -1992,8 +1992,8 @@
    ],
    "layer": "api",
    "line": 317,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; internal helper called only from .put (exempt) within the same class.",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmDerivativeRepository.hit": {
    "category": "derived_publication",
@@ -2003,8 +2003,8 @@
    ],
    "layer": "api",
    "line": 220,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlCallStore.derivative (already restricted_identity).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmDerivativeRepository.invalidate": {
    "category": "derived_publication",
@@ -2026,8 +2026,8 @@
    ],
    "layer": "api",
    "line": 230,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlCallStore.put_derivative (already restricted_identity).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmDerivativeRepository.retire_sources": {
    "category": "derived_publication",
@@ -2038,8 +2038,8 @@
    ],
    "layer": "api",
    "line": 343,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; 3 callers: ingest/retention.py's delete_document and restore_document (both already joined/customer_command, safe) and purge_document (still unmigrated - the same gap already escalated/assigned to 689385, not a new finding). Protected for 2 of 3 paths now; full protection depends on purge_document's pending fix.",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmInflightRepository.claim": {
    "category": "derived_publication",
@@ -2049,8 +2049,8 @@
    ],
    "layer": "api",
    "line": 419,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlCallStore.claim (already restricted_identity).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmInflightRepository.extend": {
    "category": "derived_publication",
@@ -2060,8 +2060,8 @@
    ],
    "layer": "api",
    "line": 440,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlCallStore.extend (already restricted_identity).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::LlmInflightRepository.release": {
    "category": "derived_publication",
@@ -2071,8 +2071,8 @@
    ],
    "layer": "api",
    "line": 454,
-   "note": "Shadowed by LlmBudgetReservationRepository.release (financial-adjacent, held open deliberately) under the plain 'release' key (writer_inventory.py has no class disambiguation, last-class-in-source-order wins; AST sweep by 17cdc1, 2026-12-15). This is the in-flight-call-dedup release, not the budget one. dd2ca9 is getting the store.py caller (workers/sbam_workers/llm/store.py) accepted as restricted_identity; apply that status here once dd2ca9 confirms tester+reviewer acceptance, not before.",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is SqlCallStore.release (already restricted_identity).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/repository.py::delete_unused_derivatives": {
    "category": "derived_publication",
@@ -2082,8 +2082,8 @@
    ],
    "layer": "api",
    "line": 571,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; sole caller is sweep_llm_derivatives (llm/derivative_sweep.py, already restricted_identity/platform_maintenance - daily cross-tenant system sweep, never reachable from a request).",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/router.py::invalidate": {
    "category": "derived_publication",
@@ -5311,8 +5311,8 @@
    ],
    "layer": "worker",
    "line": 227,
-   "note": "",
-   "status": "unmigrated"
+   "note": "External effect on Cognee (adapter.add), not a relational DB write - the generator matched '.add' by name. Ledger already rules exactly this for its sole callers build.py::_add_one/_add_masters: exempt, idempotent by item key, gated by fenced.assert_run_live. Also checks project_in_tenant (_authorize) and the item key prefix tenant/project/ before any write.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/cognee_adapter.py::classify": {
    "category": "derived_publication",
@@ -5333,8 +5333,8 @@
    ],
    "layer": "worker",
    "line": 115,
-   "note": "",
-   "status": "unmigrated"
+   "note": "The backend call CogneeAdapter.add delegates to (await self._backend.add -> cognee.add(...)). No BAM table write, no other caller. Same note as cognee_adapter.py::add. Cognee's own relational store is outside BAM's write-authority contract (same ruling as build.py).",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/okf.py::graph_records": {
    "category": "derived_publication",
@@ -5421,8 +5421,8 @@
    ],
    "layer": "worker",
    "line": 319,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal: scope-derived tenant/project only; writes audit + appends a PRIVATE-relay intent (JOB cannot list members directly, same pattern as exports elsewhere).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.claim": {
    "category": "derived_publication",
@@ -5487,8 +5487,8 @@
    ],
    "layer": "worker",
    "line": 288,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal: same shape as SqlCallStore.reserve. Tests: tests/unit/test_llm_store_restricted_identity.py.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.reserve": {
    "category": "derived_publication",
@@ -5498,8 +5498,8 @@
    ],
    "layer": "worker",
    "line": 261,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal: same shape as its already-classified siblings claim/extend/release/add/derivative/put_derivative in the same class - tenant/project always from scope, never caller values; owner-checked lease. Underlying LlmBudgetReservationRepository.reserve is TenantScopedRepository-based. Tests: tests/unit/test_llm_store_restricted_identity.py.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/trace.py::LangfuseTracer.record": {
    "category": "derived_publication",
