@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from sbam_contracts.runs import RunInput
+from sbam_contracts.sow_clarify import MAX_QUESTIONS, ClarifyAnswer
 from sbam_contracts.state_machines import Actor, MachineName
 
 PROJECT_PIPELINE: Final = "ProjectPipeline"  # workflow type name
@@ -176,6 +177,9 @@ class SowGenerateInput(StageRef):
 
     hint: Annotated[str | None, Field(max_length=2000)] = None
     fresh: bool = False
+    # The FDE's replies to the pre-SOW clarification questions (sow/clarify.py), if they answered
+    # any. Their own words, never document content. At most one per question.
+    answers: Annotated[list[ClarifyAnswer] | None, Field(max_length=MAX_QUESTIONS)] = None
 
 
 class WorkflowRef(RunInput):
