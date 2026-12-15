@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from fastapi.dependencies.models import Dependant
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from sbam_api.main import discover_routers
 from sbam_api.projects.guard import active_project
 from sbam_api.projects.models import Project
@@ -25,22 +25,26 @@ READ_ONLY_POSTS = {
 }
 
 
-def has_guard(dependant: Dependant) -> bool:
+def has_guard(dependant: Dependant | None) -> bool:
+    if dependant is None:
+        return False
     return any(d.call is active_project or has_guard(d) for d in dependant.dependencies)
 
 
-def project_writes() -> list[tuple[str, str, APIRoute]]:
+def project_writes() -> list[tuple[str, str, Dependant]]:
     """Every write route on `/projects/{project_id}/...`, read from the routers before mounting
-    (as `main.unguarded_routes` does: the mounted app keeps them behind a private wrapper)."""
+    (as `main.unguarded_routes` does, resolving nested `include_router` sub-routers through
+    `iter_route_contexts` rather than a flat `router.routes` walk)."""
     found = []
     for router in discover_routers():
-        for route in router.routes:
-            if not isinstance(route, APIRoute) or not route.path.startswith(
+        for context in iter_route_contexts(router.routes):
+            path = context.path or ""
+            if not isinstance(context.original_route, APIRoute) or not path.startswith(
                 "/projects/{project_id}"
             ):
                 continue  # the admin's own routes (archive, rename, members) are not FDE writes
-            for method in sorted((route.methods or set()) & WRITES):
-                found.append((method, route.path, route))
+            for method in sorted((context.methods or set()) & WRITES):
+                found.append((method, path, context.dependant))
     return found
 
 
@@ -49,9 +53,8 @@ def test_a26_t01_every_project_scoped_write_route_has_the_archive_guard() -> Non
     assert len(writes) >= 15, "the route walk found too few writes; the filter is wrong"
     missing = [
         f"{method} {path}"
-        for method, path, route in writes
-        if not has_guard(route.dependant)
-        and not any(path.endswith(suffix) for suffix in READ_ONLY_POSTS)
+        for method, path, dependant in writes
+        if not has_guard(dependant) and not any(path.endswith(suffix) for suffix in READ_ONLY_POSTS)
     ]
     assert missing == [], (
         "project-scoped write routes without `active_project` (use the `Project` type of "

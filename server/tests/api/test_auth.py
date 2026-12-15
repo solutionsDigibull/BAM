@@ -439,6 +439,28 @@ def test_e2_2_t10_route_without_a_policy_fails_startup(
         create_app(make_settings(tmp_path), ALL_OK)
 
 
+def test_e2_2_t11_unpolicied_route_nested_a_level_down_fails_startup_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A route a feature module nests via `router.include_router(sub)` (`identity.router` does this
+    for its workspace/approval/status sub-routers) must be just as visible to the startup guard as a
+    top-level one: FastAPI holds a nested router as a private `_IncludedRouter` wrapper, not a flat
+    list, so a naive `router.routes` walk would miss it silently."""
+    import sbam_api.main as main
+
+    sub = APIRouter()
+
+    @sub.get("/unguarded-nested")
+    def unguarded_nested() -> None: ...
+
+    parent = APIRouter()
+    parent.include_router(sub)
+
+    monkeypatch.setattr(main, "discover_routers", lambda: [parent])
+    with pytest.raises(RuntimeError, match="/api/v1/unguarded-nested"):
+        create_app(make_settings(tmp_path), ALL_OK)
+
+
 def test_e2_2_tokens_never_reach_the_logs(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
     from sbam_api.core.logging import configure_logging
 
