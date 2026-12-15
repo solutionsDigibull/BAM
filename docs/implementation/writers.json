@@ -5,17 +5,17 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 24,
+   "exempt": 28,
    "external_effect_saga": 3,
    "joined": 58,
-   "restricted_identity": 8,
-   "unmigrated": 3
+   "restricted_identity": 12,
+   "unmigrated": 4
   },
   "derived_publication": {
-   "exempt": 19,
+   "exempt": 22,
    "joined": 1,
    "restricted_identity": 36,
-   "unmigrated": 21
+   "unmigrated": 22
   },
   "financial": {
    "exempt": 3,
@@ -26,13 +26,13 @@
    "exempt": 9
   },
   "platform_maintenance": {
-   "exempt": 4,
+   "exempt": 2,
    "external_effect_saga": 7,
    "restricted_identity": 7,
    "unmigrated": 11
   },
   "primitive": {
-   "exempt": 14,
+   "exempt": 9,
    "external_effect_saga": 2,
    "restricted_identity": 3,
    "unmigrated": 3
@@ -45,8 +45,8 @@
   },
   "tenant_job": {
    "exempt": 59,
-   "restricted_identity": 85,
-   "unmigrated": 42
+   "restricted_identity": 81,
+   "unmigrated": 55
   }
  },
  "contracts": {
@@ -377,6 +377,17 @@
    "note": "no-commit apply path (PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
    "status": "joined"
   },
+  "server/api/sbam_api/connections/service.py::apply_record_test": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 449,
+   "note": "",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/connections/service.py::apply_set_value": {
    "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
@@ -462,7 +473,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 90,
+   "line": 125,
    "note": "the JOB command adapter itself (C0/capture/journal); not a customer of the authority",
    "status": "exempt"
   },
@@ -489,7 +500,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/core/ratelimit.py::SharedBudget.hit": {
-   "category": "platform_maintenance",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -500,7 +511,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/db/rate_windows.py::sweep": {
-   "category": "platform_maintenance",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
@@ -756,7 +767,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 232,
+   "line": 249,
    "note": "run via run_joined; consumes OTP, creates one operation",
    "status": "joined"
   },
@@ -767,7 +778,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 144,
+   "line": 158,
    "note": "run via run_joined in approval_router",
    "status": "joined"
   },
@@ -869,7 +880,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 181,
+   "line": 185,
    "note": "primitive under drive_tenant executor",
    "status": "exempt"
   },
@@ -880,7 +891,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 105,
+   "line": 109,
    "note": "primitive under drive_tenant executor",
    "status": "exempt"
   },
@@ -891,7 +902,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 324,
+   "line": 328,
    "note": "primitive under drive_tenant executor",
    "status": "exempt"
   },
@@ -1284,7 +1295,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 93,
+   "line": 95,
    "note": "bam_platform.account_admit_v1 (0107). Tests: test_account_authority_postgres + test_account_session_gate",
    "status": "restricted_identity"
   },
@@ -1295,7 +1306,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 127,
+   "line": 130,
    "note": "bam_platform.operator_admit_v1. Tests: op01-03",
    "status": "restricted_identity"
   },
@@ -1306,7 +1317,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 57,
+   "line": 59,
    "note": "runs bam_auth.admit_session_v1 on the caller's fixed LOGIN, commits ALLOW and DENY. Tests: test_central_authority_postgres pg01-14",
    "status": "restricted_identity"
   },
@@ -1317,7 +1328,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 177,
+   "line": 180,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -1328,7 +1339,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 156,
+   "line": 159,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -1532,7 +1543,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 255,
+   "line": 268,
    "note": "route dispatches to joined.delete_document_via_runtime when the runtime is mounted; the default path is unchanged",
    "status": "joined"
   },
@@ -1543,7 +1554,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 181,
+   "line": 182,
    "note": "",
    "status": "unmigrated"
   },
@@ -1655,7 +1666,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 336,
+   "line": 345,
    "note": "routed via accept_invitation_v1; legacy session path routing-off only",
    "status": "restricted_identity"
   },
@@ -1666,7 +1677,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 376,
+   "line": 385,
    "note": "bam_platform.accept_membership_v1 (account authority)",
    "status": "restricted_identity"
   },
@@ -1699,7 +1710,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 447,
+   "line": 456,
    "note": "routed housekeeping sweep under per-tenant JOB",
    "status": "restricted_identity"
   },
@@ -1721,7 +1732,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 301,
+   "line": 310,
    "note": "POST /admin/invitations/{id}/revoke via apply_revoke + invitations/joined.py::revoke_via_runtime; tests/api/test_joined_route_postgres.py j14",
    "status": "joined"
   },
@@ -2607,7 +2618,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 84,
+   "line": 98,
    "note": "repository primitive, protected by its joined-command caller (projects/service.py::apply_set_members = joined); typed caller map 2026-12-13",
    "status": "exempt"
   },
@@ -2689,7 +2700,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/registry/repository.py::upsert_registry": {
-   "category": "primitive",
+   "category": "derived_publication",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2979,7 +2990,7 @@
    "status": "joined"
   },
   "server/api/sbam_api/sow/service.py::record_generation": {
-   "category": "tenant_job",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -3113,7 +3124,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/storage/local.py::LocalDiskBackend.put": {
-   "category": "primitive",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -3146,7 +3157,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/temporal/service.py::_record": {
-   "category": "primitive",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -3302,7 +3313,7 @@
    "status": "joined"
   },
   "server/api/sbam_api/versioning/freezer.py::OrderedFreezer.freeze": {
-   "category": "tenant_job",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -3369,7 +3380,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/workflow_commit/ports.py::StateMachineFreezer.freeze": {
-   "category": "tenant_job",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
@@ -3391,7 +3402,7 @@
    "status": "joined"
   },
   "server/api/sbam_api/workflow_registry/service.py::register": {
-   "category": "tenant_job",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
@@ -4413,9 +4424,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 176,
+   "line": 198,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/commit/activities.py::CommitSteps._abandon.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 204,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/commit/activities.py::CommitSteps.freeze": {
    "category": "tenant_job",
@@ -4424,9 +4446,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 113,
+   "line": 133,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/commit/activities.py::CommitSteps.freeze.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 134,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/commit/activities.py::CommitSteps.register": {
    "category": "tenant_job",
@@ -4435,9 +4468,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 130,
+   "line": 151,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/commit/activities.py::CommitSteps.register.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 156,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/commit/activities.py::CommitSteps.start_staging": {
    "category": "tenant_job",
@@ -4446,9 +4490,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 196,
+   "line": 223,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/commit/activities.py::CommitSteps.start_staging.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 234,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/evals/golden.py::_repeats": {
    "category": "tenant_job",
@@ -5062,24 +5117,24 @@
    "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/build.py::_add_masters": {
-   "category": "primitive",
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
    ],
    "layer": "worker",
-   "line": 530,
+   "line": 550,
    "note": "External effect on Cognee (adapter.add), not a relational DB write - generator matched WRITE_ATTRS' 'add' on the Cognee adapter object, not a SQLAlchemy session. Reviewer ruled no saga is needed (adapter.add is idempotent by item key, a retry after a crash skips what was already written - named follow-up only, docs/security/integration-status.md). Now also gated on live run authority before each call (fenced.assert_run_live, merged 6b3e2647). Plain exempt per dd2ca9/reviewer, not external_effect_saga.",
    "status": "exempt"
   },
   "server/workers/sbam_workers/knowledge/build.py::_add_one": {
-   "category": "primitive",
+   "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
    "kinds": [
     "add"
    ],
    "layer": "worker",
-   "line": 513,
+   "line": 533,
    "note": "External effect on Cognee (adapter.add), not a relational DB write - generator matched WRITE_ATTRS' 'add' on the Cognee adapter object, not a SQLAlchemy session. Reviewer ruled no saga is needed (adapter.add is idempotent by item key, a retry after a crash skips what was already written - named follow-up only, docs/security/integration-status.md). Now also gated on live run authority before each call (fenced.assert_run_live, merged 6b3e2647). Plain exempt per dd2ca9/reviewer, not external_effect_saga.",
    "status": "exempt"
   },
@@ -5090,7 +5145,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 140,
+   "line": 148,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5101,7 +5156,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 144,
+   "line": 152,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5112,7 +5167,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 334,
+   "line": 344,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5123,7 +5178,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 341,
+   "line": 351,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5134,7 +5189,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 210,
+   "line": 218,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5145,7 +5200,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 217,
+   "line": 225,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5156,7 +5211,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 309,
+   "line": 319,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5167,7 +5222,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 316,
+   "line": 326,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5178,7 +5233,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 368,
+   "line": 378,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5189,7 +5244,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 371,
+   "line": 381,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5200,7 +5255,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 192,
+   "line": 200,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5211,7 +5266,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 193,
+   "line": 201,
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback. Same shape verified across ingest/parsing.py.",
    "status": "restricted_identity"
   },
@@ -5288,9 +5343,20 @@
     "add"
    ],
    "layer": "worker",
-   "line": 222,
+   "line": 244,
    "note": "local sets: not a DB writer",
    "status": "exempt"
+  },
+  "server/workers/sbam_workers/knowledge/verify.py::_store": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 140,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/budget.py::Budget.note": {
    "category": "financial",
@@ -5706,7 +5772,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 51,
+   "line": 52,
    "note": "Bar 2: business step of the apply_pipeline_transition activity under run_job_activity + the run grant; descendants resolve to the root grant via job_run_lineage; PG ps01-05",
    "status": "restricted_identity"
   },
@@ -5717,7 +5783,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 183,
+   "line": 187,
    "note": "runs the reviewed bam_auth.bind_job_child_run_v1 under the JOB login (binds the parent-authorized child run id); committed intent + parent live-authority is the authority; PG ps05",
    "status": "restricted_identity"
   },
@@ -5728,9 +5794,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 210,
+   "line": 215,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/pipeline_state.py::notify.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 218,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/registry.py::run_preflight": {
    "category": "tenant_job",
@@ -5783,9 +5860,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 68,
+   "line": 95,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/sandbox/store.py::SqlRunStore.claim.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 105,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/sandbox/store.py::SqlRunStore.finish": {
    "category": "tenant_job",
@@ -5794,9 +5882,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 106,
+   "line": 159,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/sandbox/store.py::SqlRunStore.finish.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 185,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/sandbox/store.py::SqlRunStore.record_vm": {
    "category": "tenant_job",
@@ -5805,9 +5904,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 94,
+   "line": 145,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/sandbox/store.py::SqlRunStore.record_vm.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 146,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/context.py::_assemble": {
    "category": "tenant_job",
@@ -5850,9 +5960,21 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 95,
+   "line": 98,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/sow/export/activity.py::export_version.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add",
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 111,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/sow/generate.py::_record": {
    "category": "tenant_job",
@@ -5916,9 +6038,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 147,
+   "line": 177,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/staging/runtime.py::DeployerStagingRuntime._failed.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 180,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/staging/runtime.py::DeployerStagingRuntime._start": {
    "category": "tenant_job",
@@ -5927,9 +6060,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 209,
+   "line": 242,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/staging/runtime.py::DeployerStagingRuntime._start.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 245,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/staging/runtime.py::DeployerStagingRuntime._supersede": {
    "category": "tenant_job",
@@ -5938,7 +6082,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 331,
+   "line": 371,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
   },
@@ -5949,7 +6093,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 168,
+   "line": 201,
    "note": "local set add: not a DB writer",
    "status": "exempt"
   },
@@ -5994,9 +6138,21 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 487,
+   "line": 489,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/test/testgen.py::SqlDatasetStore._write.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "add",
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 500,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/workflows/create.py::create_for_approval": {
    "category": "tenant_job",
@@ -6005,9 +6161,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 119,
+   "line": 122,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/workflows/create.py::create_for_approval.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 125,
+   "note": "",
+   "status": "unmigrated"
   }
  }
 }
