@@ -404,9 +404,8 @@ def install_mirror_login(connection: Connection) -> None:
     READ/PRIVATE/JOB). Requires the central authority (`bam_auth_owner`, `caller_tenant_v1`)."""
     from sbam_api.db.auth_mirror_sql import execute_grants, mirror_ddl
 
-    _install_auth_email_policy(
-        connection
-    )  # mirror_login_v1 calls its eligibility routine at activation
+    # mirror_login_v1 calls its eligibility routine at activation
+    _install_auth_email_policy(connection)
     for statement in mirror_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     group = runtime_group(PrincipalPurpose.COMMAND)
@@ -762,9 +761,8 @@ def install_invitation_accept(connection: Connection, *, login: str, password: s
         .format(sql.Identifier(login), sql.Literal(password))
         .as_string()
     )
-    _install_platform_eligibility(
-        connection
-    )  # accept_invitation_v1 re-checks the tenant email policy
+    # accept_invitation_v1 re-checks the tenant email policy
+    _install_platform_eligibility(connection)
     for statement in accept_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in execute_grants(sql.Identifier(login).as_string(), ACCEPT_SIGNATURES):
@@ -781,9 +779,8 @@ def install_membership_accept(connection: Connection, *, login: str) -> None:
     legacy runtime role."""
     from sbam_api.db.platform_membership_sql import membership_ddl, membership_grants
 
-    _install_platform_eligibility(
-        connection
-    )  # accept_membership_v1 re-checks the tenant email policy
+    # accept_membership_v1 re-checks the tenant email policy
+    _install_platform_eligibility(connection)
     for statement in membership_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in membership_grants(login):
