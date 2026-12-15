@@ -54,6 +54,7 @@ def _settings(tmp_path: Path, **kw: object) -> Settings:
         "temporal_host": "127.0.0.1:1",
         "keycloak_issuer": "http://127.0.0.1:1/realms/sbam",
         "keycloak_audience": "sbam-api",
+        "tusd_public_url": "https://portal.example.com/files/",  # DIG-5: never localhost deployed
     }
     base.update(kw)
     return load_settings(_env_file=None, **base)  # only the TLS rule may complain here
