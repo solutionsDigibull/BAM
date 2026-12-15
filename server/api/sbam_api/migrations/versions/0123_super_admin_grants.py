@@ -1,13 +1,14 @@
 """super_admin_grants: the allow-list of subjects that may use super-admin routes (ADR 0049)
 
-Revision ID: 0122_super_admin_grants
-Revises: 0121_notification_outbox_claim
+Revision ID: 0123_super_admin_grants
+Revises: 0122_merge_dev_reconciliation
 Create Date: 2026-12-15
 
 Rules (.claude/rules/shared-files.md): one revision per PR, generated after rebasing on dev;
 touch only your module's tables; downgrade() undoes exactly this revision and nothing older.
-Renumbered 0118 -> 0122 at merge time (0121_notification_outbox_claim merged into integration
-first and took the head); content is unchanged.
+Renumbered 0118 -> 0122 -> 0123 at merge time (0121_notification_outbox_claim, then
+0122_merge_dev_reconciliation, each merged into integration first and took the head); content
+is unchanged.
 
 The table starts EMPTY: with no row, every super-admin is refused (fail closed). The first operator
 is added with direct database access, following the runbook; no subject is hardcoded here. The
@@ -24,8 +25,8 @@ from alembic import op
 
 log = logging.getLogger("alembic.runtime.migration")
 
-revision: str = "0122_super_admin_grants"
-down_revision: str | Sequence[str] | None = "0121_notification_outbox_claim"
+revision: str = "0123_super_admin_grants"
+down_revision: str | Sequence[str] | None = "0122_merge_dev_reconciliation"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

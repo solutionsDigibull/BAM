@@ -9,13 +9,13 @@
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 5,
-   "unmigrated": 17
+   "unmigrated": 18
   },
   "derived_publication": {
    "exempt": 12,
    "joined": 1,
    "restricted_identity": 6,
-   "unmigrated": 61
+   "unmigrated": 62
   },
   "financial": {
    "exempt": 3,
@@ -58,9 +58,7 @@
   "privileged_admin": "Joined customer command + current admin role in THIS tenant + privileged workspace assurance policy; business, audit and outbox in one transaction; last-admin and revocation rules.",
   "tenant_job": "Tenant background job: JOB principal bound to the workflow run; authority is the run lease, not a human session; revalidates tenant/project state at commit; idempotent activity writes; publication of derived output fenced."
  },
- "removed_since_last": [
-  "server/workers/sbam_workers/knowledge/build.py::business"
- ],
+ "removed_since_last": [],
  "writers": {
   "server/api/sbam_api/accounting/ledger/repository.py::ExpenseRepository._conflict": {
    "category": "financial",
@@ -376,6 +374,17 @@
    "line": 325,
    "note": "no-commit apply path (PRIVATE root); tests/api/test_connections_joined_postgres.py c01",
    "status": "joined"
+  },
+  "server/api/sbam_api/connections/service.py::apply_record_test": {
+   "category": "customer_command",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "flush"
+   ],
+   "layer": "api",
+   "line": 449,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/api/sbam_api/connections/service.py::apply_set_value": {
    "category": "customer_command",
@@ -1284,7 +1293,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 93,
+   "line": 95,
    "note": "bam_platform.account_admit_v1 (0107). Tests: test_account_authority_postgres + test_account_session_gate",
    "status": "restricted_identity"
   },
@@ -1295,7 +1304,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 127,
+   "line": 130,
    "note": "bam_platform.operator_admit_v1. Tests: op01-03",
    "status": "restricted_identity"
   },
@@ -1306,7 +1315,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 57,
+   "line": 59,
    "note": "runs bam_auth.admit_session_v1 on the caller's fixed LOGIN, commits ALLOW and DENY. Tests: test_central_authority_postgres pg01-14",
    "status": "restricted_identity"
   },
@@ -1317,7 +1326,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 177,
+   "line": 180,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -1328,7 +1337,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 156,
+   "line": 159,
    "note": "interim session authority (0092), retired at central cutover",
    "status": "exempt"
   },
@@ -1532,7 +1541,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 255,
+   "line": 268,
    "note": "route dispatches to joined.delete_document_via_runtime when the runtime is mounted; the default path is unchanged",
    "status": "joined"
   },
@@ -1543,7 +1552,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 181,
+   "line": 182,
    "note": "",
    "status": "unmigrated"
   },
@@ -2607,7 +2616,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 84,
+   "line": 98,
    "note": "repository primitive, protected by its joined-command caller (projects/service.py::apply_set_members = joined); typed caller map 2026-12-13",
    "status": "exempt"
   },
@@ -5379,6 +5388,17 @@
    "line": 244,
    "note": "local sets: not a DB writer",
    "status": "exempt"
+  },
+  "server/workers/sbam_workers/knowledge/verify.py::_store": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 140,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/budget.py::Budget.note": {
    "category": "financial",
