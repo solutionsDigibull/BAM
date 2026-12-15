@@ -51,6 +51,7 @@ from sbam_contracts.pipeline import IdResult, SowGenerateInput, StageRef
 from sbam_contracts.runs import TaskQueue
 from sbam_contracts.sow import SECTIONS, AnyCitation, FdeCitation, SowDocument
 from sbam_contracts.sow_api import SowVerification
+from sbam_contracts.sow_clarify import answers_block
 from sbam_contracts.state_machines import KnowledgeVersionState, SowVersionState
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
@@ -429,12 +430,10 @@ def _deps() -> SowDeps:
     )
 
 
-@activity_for(TaskQueue.LLM)
-@activity.defn(name="generate_sow")
-async def generate_sow(inp: SowGenerateInput) -> IdResult:
-    """The SOW version id. Non-retryable failure type: SchemaInvalidAfterRetries."""
+def _activity_scope(inp: StageRef) -> LlmScope:
+    """The LLM scope of the running activity (shared by `generate_sow` and `clarify_sow`)."""
     info = activity.info()
-    scope = LlmScope(
+    return LlmScope(
         tenant_id=inp.tenant_id,
         project_id=inp.project_id,
         correlation_id=inp.correlation_id,
@@ -444,7 +443,19 @@ async def generate_sow(inp: SowGenerateInput) -> IdResult:
         activity_id=f"{info.workflow_run_id}:{info.activity_id}",
         attempt=info.attempt,
     )
-    ref = StageRef(**inp.model_dump(exclude={"hint", "fresh"}))
+
+
+@activity_for(TaskQueue.LLM)
+@activity.defn(name="generate_sow")
+async def generate_sow(inp: SowGenerateInput) -> IdResult:
+    """The SOW version id. Non-retryable failure type: SchemaInvalidAfterRetries."""
+    scope = _activity_scope(inp)
+    ref = StageRef(**inp.model_dump(exclude={"hint", "fresh", "answers"}))
+    answers = answers_block(inp.answers) if inp.answers else None
     deps = _deps()
     with metered(EmbedMeter.of(deps.llm, scope)):  # #1124: ranking embeddings are recorded
-        return IdResult(id=await generate_version(deps, ref, scope, hint=inp.hint, fresh=inp.fresh))
+        return IdResult(
+            id=await generate_version(
+                deps, ref, scope, hint=inp.hint, fresh=inp.fresh, answers=answers
+            )
+        )
