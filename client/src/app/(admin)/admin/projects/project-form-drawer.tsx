@@ -11,6 +11,7 @@ import {
   Input,
   List,
   Segmented,
+  Select,
   Space,
   Tag,
   Typography,
@@ -25,10 +26,12 @@ import { MarkdownPreview } from "./markdown-preview";
 import { CONTEXT_NOTES_TEMPLATE, INTAKE_RULES, MASTER_GUIDE } from "./master-guide";
 import {
   ARCHIVED_MESSAGE,
+  DOMAIN_TAG_LIMITS,
   DUPLICATE_NAME_MESSAGE,
   LIMITS,
   RESOURCE,
   problemCode,
+  sameTags,
   statusOf,
   toBody,
   toForm,
@@ -37,7 +40,7 @@ import {
 
 const NO_CONTROL = /^[^\x00-\x1f\x7f-\x9f]*$/; // same rule as the contract
 const FIELD_NAMES = ["name", "client_name", "description", "context_notes"] as const;
-const FIELDS = new Set<string>(FIELD_NAMES);
+const FIELDS = new Set<string>([...FIELD_NAMES, "domain_tags"]);
 
 /** README §7 of the admin masters workbook: what the FDE should bring for each master. */
 function MasterGuidePanel() {
@@ -163,7 +166,8 @@ export function ProjectFormDrawer({
     showForm &&
     !archived &&
     baseline.current !== null &&
-    FIELD_NAMES.some((f) => (form.getFieldValue(f) ?? "") !== (baseline.current?.[f] ?? ""));
+    (FIELD_NAMES.some((f) => (form.getFieldValue(f) ?? "") !== (baseline.current?.[f] ?? "")) ||
+      !sameTags(form.getFieldValue("domain_tags"), baseline.current?.domain_tags));
   // One close for Cancel, Escape, the × and the mask. Saving closes through `onSaved`, never here.
   const close = () =>
     dirty()
@@ -221,7 +225,7 @@ export function ProjectFormDrawer({
           requiredMark="optional"
           onFinish={submit}
           disabled={archived || saving}
-          initialValues={current ? toForm(current) : undefined}
+          initialValues={current ? toForm(current) : { domain_tags: [] }}
         >
           <Form.Item
             name="name"
@@ -318,6 +322,39 @@ export function ProjectFormDrawer({
               <MarkdownPreview source={notes} />
             </div>
           )}
+          <Form.Item
+            name="domain_tags"
+            label="Domain tags"
+            tooltip="Which slice of the platform masters catalog this project's snapshot pins (untagged and General entries always fit). Empty: the whole catalog."
+            rules={[
+              {
+                max: DOMAIN_TAG_LIMITS.tags,
+                type: "array",
+                message: `At most ${DOMAIN_TAG_LIMITS.tags} tags.`,
+              },
+              {
+                validator: (_, value: string[] | undefined) => {
+                  const tags = value ?? [];
+                  const tooLong = tags.find((t) => t.length > DOMAIN_TAG_LIMITS.tag);
+                  if (tooLong) {
+                    return Promise.reject(
+                      new Error(`"${tooLong}" is over ${DOMAIN_TAG_LIMITS.tag} characters.`),
+                    );
+                  }
+                  if (tags.some((t) => !NO_CONTROL.test(t))) {
+                    return Promise.reject(new Error("Remove control characters."));
+                  }
+                  const lower = tags.map((t) => t.trim().toLowerCase());
+                  if (new Set(lower).size !== lower.length) {
+                    return Promise.reject(new Error("Tags must be unique."));
+                  }
+                  return Promise.resolve();
+                },
+              },
+            ]}
+          >
+            <Select mode="tags" tokenSeparators={[","]} placeholder="e.g. Education, CRM" />
+          </Form.Item>
           <Collapse
             size="small"
             style={{ marginTop: 16 }}

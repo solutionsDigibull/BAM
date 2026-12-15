@@ -87,6 +87,22 @@ ProjectGoal = Annotated[
         strip_whitespace=True, min_length=1, max_length=GOAL_MAX, pattern=_NO_CONTROL
     ),
 ]
+# domain_tags: which slice of the platform masters catalog a project's snapshot pins (masters_v03.
+# fits_domain: untagged and General entries always fit; empty keeps the whole catalog).
+DOMAIN_TAG_MAX: Final = 60
+DOMAIN_TAGS_MAX: Final = 20
+DomainTag = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=DOMAIN_TAG_MAX, pattern=_NO_CONTROL
+    ),
+]
+
+
+def _unique_tags(value: list[str]) -> list[str]:
+    if len({t.lower() for t in value}) != len(value):
+        raise ValueError("domain_tags must be unique (case-insensitive)")
+    return value
 
 
 class ProjectStatus(StrEnum):
@@ -103,6 +119,12 @@ class ProjectCreate(_Request):
     client_name: ClientName | None = None
     description: Description | None = None
     context_notes: ContextNotes | None = None
+    domain_tags: list[DomainTag] = Field(default_factory=list, max_length=DOMAIN_TAGS_MAX)
+
+    @field_validator("domain_tags")
+    @classmethod
+    def _tags_unique(cls, value: list[str]) -> list[str]:
+        return _unique_tags(value)
 
 
 class ProjectPatch(_Request):
@@ -114,6 +136,8 @@ class ProjectPatch(_Request):
     context_notes: ContextNotes | None = None
     # E3.6: let Restricted master entries into this project's knowledge context (default false).
     allow_restricted: bool | None = None
+    # Not nullable in the database (default []): send [] to clear, omit to leave unchanged.
+    domain_tags: list[DomainTag] | None = Field(default=None, max_length=DOMAIN_TAGS_MAX)
 
     @field_validator("name")
     @classmethod
@@ -129,6 +153,13 @@ class ProjectPatch(_Request):
             raise ValueError("allow_restricted cannot be null")
         return value
 
+    @field_validator("domain_tags")
+    @classmethod
+    def _tags_not_null(cls, value: list[str] | None) -> list[str]:
+        if value is None:
+            raise ValueError("domain_tags cannot be null")
+        return _unique_tags(value)
+
 
 class Project(BaseModel):
     id: UUID
@@ -138,6 +169,7 @@ class Project(BaseModel):
     description: str | None
     context_notes: str | None
     allow_restricted: bool = False
+    domain_tags: list[str] = Field(default_factory=list)
     goal: str | None = None  # the FDE's goal (#720)
     status: ProjectStatus
     pipeline_state: ProjectPipelineState

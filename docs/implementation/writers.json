@@ -5,17 +5,17 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 22,
+   "exempt": 24,
    "external_effect_saga": 3,
    "joined": 58,
-   "restricted_identity": 5,
-   "unmigrated": 10
+   "restricted_identity": 8,
+   "unmigrated": 3
   },
   "derived_publication": {
-   "exempt": 12,
+   "exempt": 19,
    "joined": 1,
-   "restricted_identity": 25,
-   "unmigrated": 40
+   "restricted_identity": 36,
+   "unmigrated": 21
   },
   "financial": {
    "exempt": 3,
@@ -26,15 +26,16 @@
    "exempt": 9
   },
   "platform_maintenance": {
-   "exempt": 2,
+   "exempt": 4,
    "external_effect_saga": 7,
    "restricted_identity": 7,
    "unmigrated": 11
   },
   "primitive": {
-   "exempt": 10,
+   "exempt": 14,
    "external_effect_saga": 2,
-   "unmigrated": 9
+   "restricted_identity": 3,
+   "unmigrated": 3
   },
   "privileged_admin": {
    "exempt": 25,
@@ -329,8 +330,8 @@
    ],
    "layer": "api",
    "line": 38,
-   "note": "",
-   "status": "unmigrated"
+   "note": "protected transitively: sole production caller staging/runtime.py::DeployerStagingRuntime._start's business closure (already restricted_identity, big-3 fencing fix 62316c1c). No route calls resolve_env directly (module docstring); the write (CONNECTION_SECRET_USED audit rows + commit) happens on the same session inside that fenced closure.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/connections/rekey.py::rekey": {
    "category": "platform_maintenance",
@@ -488,26 +489,26 @@
    "status": "exempt"
   },
   "server/api/sbam_api/core/ratelimit.py::SharedBudget.hit": {
-   "category": "customer_command",
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
    ],
    "layer": "api",
    "line": 151,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a tenant/customer-authority write: db/rate_windows.py's own module docstring says it plainly (\"Not a tenant table and not a TenantScopedRepository\"), bucket is <kind>:<user id>, rows live minutes, UNLOGGED table (a crash loses counts, by design, no WAL). Pure platform rate-limiting infra with no tenant/project/customer business data and no audit trail requirement - the customer_command authority model does not apply.",
+   "status": "exempt"
   },
   "server/api/sbam_api/db/rate_windows.py::sweep": {
-   "category": "customer_command",
+   "category": "platform_maintenance",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "delete"
    ],
    "layer": "api",
    "line": 49,
-   "note": "",
-   "status": "unmigrated"
+   "note": "same as SharedBudget.hit: not tenant-scoped, pure platform rate-limiting housekeeping, sole caller is SharedBudget.hit's own degraded-mode branch.",
+   "status": "exempt"
   },
   "server/api/sbam_api/db/repository.py::TenantScopedRepository._flush": {
    "category": "primitive",
@@ -575,8 +576,8 @@
    ],
    "layer": "api",
    "line": 99,
-   "note": "",
-   "status": "unmigrated"
+   "note": "dead code in any deployed environment: sole caller is put (above), same dead-when-deployed branch.",
+   "status": "exempt"
   },
   "server/api/sbam_api/email_policy/service.py::put": {
    "category": "customer_command",
@@ -586,8 +587,8 @@
    ],
    "layer": "api",
    "line": 87,
-   "note": "",
-   "status": "unmigrated"
+   "note": "dead code in any deployed environment, same shape as llm/router.py::invalidate and schema_sql/router.py::set_schema_sql_source. router.py::put_policy's plain-session branch (runtime is None), unreachable when deployed: core/joined_mode.py::runtime_for never returns None when joined_mode==\"required\", and Settings._joined_commands_required_when_deployed forces \"required\" whenever deployed (test_routing_required_when_deployed.py, existing, cited not re-proven). The real deployed path is routed_put -> routed_update (reviewed bam_auth SQL routine, a distinct function, not this one) via email_policy/joined.py::put_via_runtime (run_joined).",
+   "status": "exempt"
   },
   "server/api/sbam_api/evals/repository.py::EvalRunRepository.latest_per_sub_skill": {
    "category": "primitive",
@@ -1421,8 +1422,8 @@
    ],
    "layer": "api",
    "line": 54,
-   "note": "",
-   "status": "unmigrated"
+   "note": "already conforming, no code change. Single reachability path: Temporal Schedule (daily 04:00 UTC) -> SweepDerivedFiles workflow -> sweep_derived activity -> this function, invoked per-tenant through run_per_tenant/for_each_tenant (db/platform_jobs.py:30-45), which opens sessions.for_tenant(tenant, PrincipalPurpose.JOB) per tenant - the real restricted JOB LOGIN, verified directly in code. No human actor, no HTTP route. Safety: GRACE=24h, MAX_DELETES=5000/run, reference re-checked before each delete, one audit_log row per run. PG evidence (re-run green 2026-12-15): test_platform_jobs_on_postgres.py::test_job04_derived_sweep_never_judges_another_tenants_files, test_principal_pools_postgres.py::test_pool_pg06_retired_registry_binding_stops_warm_socket_at_next_transaction. ASSUMED NOT VERIFIED: no PG concurrency test specific to two overlapping sweep_derived_files runs - flagged as a gap, not claimed as covered. Builder: 5b56e6, evidence .workspace/evidence/derived-pub-remainder-f45bafca/",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/ingestion.py::_defer": {
    "category": "customer_command",
@@ -1454,8 +1455,8 @@
    ],
    "layer": "api",
    "line": 116,
-   "note": "",
-   "status": "unmigrated"
+   "note": "AMBER, reviewer-ruled 2026-12-15 (769755, imbo msg #57939): reuse, not new authority. Calls job_grants.mint_system_grant -> bam_auth.mint_system_job_grant_v1, the same already-RED-approved routine from the recovery-generation work (migration 0115, candidate/job-recovery-system-start, merged). \"ingest_version\" is already in sbam.job_system_scopes (21600s), matching ingestion.py's INGEST_MAX_SECONDS exactly - no new scope, no new routine, just the first real caller of an already-accepted mechanism. isinstance(RoutedSessions) check present, fail-closed on refusal (DBAPIError/JobRefusedError -> rollback, return False, nothing started), dev-fallback returns True with no mint (not routed = no grants by design). Evidence: already covered by the existing test_ing16_the_ingest_start_is_backed_by_one_idempotent_recovery_fenced_system_grant (tests/api/test_ingest_joined_postgres.py) - idempotent replay reuses one grant row, a genuine new execution gets a new grant, no-fence and archived-project refusals start nothing and write zero grant rows. No new test needed.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/repository.py::delete_reservations": {
    "category": "primitive",
@@ -1465,8 +1466,8 @@
    ],
    "layer": "api",
    "line": 292,
-   "note": "",
-   "status": "unmigrated"
+   "note": "real JOB-login tenant fence, not dead code: sole caller ingest/cleanup.py's reservation-sweep loop, reached via cleanup_activities.py::_cleanup_routed -> run_per_tenant(..., work=cleanup_abandoned_uploads, ...) under a per-tenant JOB session (db/platform_jobs.py pattern, same shape as derived_sweep.py's sweeper). The unrouted plain-session fallback (run_cleanup's else branch) is unreachable when deployed: WorkerSettings._routing_required_when_deployed refuses db_routing!=\"on\" at boot whenever deployed_env.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/retention.py::delete_document": {
    "category": "customer_command",
@@ -1844,8 +1845,8 @@
    ],
    "layer": "api",
    "line": 263,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers: called by knowledge/joined.py::rebuild_via_runtime (run_joined, FDE); other caller is the router's dev-only fallback, unreachable when SBAM_ENV is deployed (Settings._joined_commands_required_when_deployed, test_routing_required_when_deployed.py 8 passed)",
+   "status": "exempt"
   },
   "server/api/sbam_api/knowledge/service.py::_request_cancel_once": {
    "category": "derived_publication",
@@ -1855,8 +1856,8 @@
    ],
    "layer": "api",
    "line": 390,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers: called by knowledge/joined.py::cancel_via_runtime (run_joined, FDE) and request_cancel (router dev-only fallback, same deployed-env refusal)",
+   "status": "exempt"
   },
   "server/api/sbam_api/knowledge/service.py::finish_version": {
    "category": "derived_publication",
@@ -1866,8 +1867,8 @@
    ],
    "layer": "api",
    "line": 151,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers: no-commit helper, only callers workers/knowledge/build.py::_finish and bundle.py::_finish business closures (fenced)",
+   "status": "exempt"
   },
   "server/api/sbam_api/knowledge/service.py::record_source": {
    "category": "derived_publication",
@@ -1878,8 +1879,8 @@
    ],
    "layer": "api",
    "line": 126,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers: no-commit helper, only caller workers/knowledge/build.py::_record business closure (fenced)",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/derivative_sweep.py::sweep_llm_derivatives": {
    "category": "platform_maintenance",
@@ -2081,8 +2082,8 @@
    ],
    "layer": "api",
    "line": 42,
-   "note": "",
-   "status": "unmigrated"
+   "note": "dead code in any deployed environment, same shape as identity/revocation.py::SqlSessionRevocations.revoke's existing exempt precedent. This is the plain-session branch of POST /admin/llm-cache/invalidate; its sibling llm/joined.py::invalidate_via_runtime -> run_joined is the one that runs deployed and is already migrated (llm/repository.py::LlmDerivativeRepository.invalidate, status=joined). core/joined_mode.py::runtime_for never returns None when joined_mode==\"required\"; Settings._joined_commands_required_when_deployed forces \"required\" whenever deployed (test_routing_required_when_deployed.py, existing, cited not re-proven). New test: test_llm_router_invalidate_legacy_dead_when_enforced.py (3/3, pure unit, ruff/black/mypy clean). Builder: 5b56e6, evidence .workspace/evidence/derived-pub-remainder-f45bafca/",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm_admission/finance_ports.py::TerminalRequest.__post_init__": {
    "category": "financial",
@@ -2688,7 +2689,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/registry/repository.py::upsert_registry": {
-   "category": "derived_publication",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2698,8 +2699,8 @@
    ],
    "layer": "api",
    "line": 24,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive; its only caller (registry/sync.py::sync, line 42) is already classified operator_tool/exempt (\"operator CLI, not a request writer... NEVER reachable from an API route or a worker\"). Platform-wide by design (no tenant scope - models.py), so derived_publication's source-epoch/lineage requirement does not apply. Idempotency already in the writer: SYNC_LOCK_KEY advisory xact lock serializes concurrent syncs; same-digest+same-content = no-op; same-digest+different-content = RegistryConflictError. Single production call site confirmed by grep + direct read. Builder: 5b56e6, evidence .workspace/evidence/derived-pub-remainder-f45bafca/",
+   "status": "exempt"
   },
   "server/api/sbam_api/registry/sync.py::sync": {
    "category": "operator_tool",
@@ -2820,8 +2821,8 @@
    ],
    "layer": "api",
    "line": 138,
-   "note": "",
-   "status": "unmigrated"
+   "note": "no-commit helper, protected by its migrated caller: sole production caller is request_change/joined.py::request_change_via_runtime's commit closure, passed to run_joined (command=\"request_change_note\", role=FDE).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/sandbox/repository.py::SandboxRunRepository.claim": {
    "category": "primitive",
@@ -2831,8 +2832,8 @@
    ],
    "layer": "api",
    "line": 98,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected transitively: sole production caller is workers/sbam_workers/sandbox/store.py::SqlRunStore.claim's business closure, which is already fenced via run_fenced (big-3 merge, 62316c1c).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/schema_sql/repository.py::WorkflowSchemaRepository.add_version": {
    "category": "primitive",
@@ -2842,8 +2843,8 @@
    ],
    "layer": "api",
    "line": 42,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers (confirmed by direct read, not just caller count): masters/service.py::apply_create_entry (joined) and apply_new_version (no-commit helper, sole caller new_version, joined); masters/importer.py::_create (restricted_identity) and _new_version (no-commit helper, sole caller _apply, exempt); masters/rules_service.py::_append (no-commit helper, sole callers apply_approve/apply_reject, both called only from approve/reject, both joined); schema_sql/service.py::set_source, called from schema_sql/joined.py::set_source_via_runtime's business closure (run_joined) and from router.py::set_schema_sql_source (already exempt, dead branch when deployed, test_schema_sql_router_legacy_dead_when_enforced.py).",
+   "status": "exempt"
   },
   "server/api/sbam_api/schema_sql/router.py::set_schema_sql_source": {
    "category": "customer_command",
@@ -3130,8 +3131,8 @@
    ],
    "layer": "api",
    "line": 218,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: pure read (session.scalars/scalar only, no insert/update/delete/add/commit); generator false positive. Callers: mirror.py::_orphan_rebuilds (read-only discovery, platform-wide, reported not deleted - same shape as ingest/cleanup.py::count_orphans), and start_orphan_rebuilds's _sweep (the real write path, already scoped via run_per_tenant_scoped).",
+   "status": "exempt"
   },
   "server/api/sbam_api/temporal/repository.py::orphan_regenerates": {
    "category": "primitive",
@@ -3141,8 +3142,8 @@
    ],
    "layer": "api",
    "line": 260,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: pure read (session.scalars/scalar only, no insert/update/delete/add/commit); generator false positive. Same shape as orphan_rebuilds.",
+   "status": "exempt"
   },
   "server/api/sbam_api/temporal/service.py::_record": {
    "category": "primitive",
@@ -3242,7 +3243,7 @@
    ],
    "layer": "api",
    "line": 65,
-   "note": "",
+   "note": "ESCALATED, not migrated: sole production caller test/judge.py::record_run has NO isinstance(RoutedSessions)/fenced_rerun/run_fenced anywhere in its call chain (sandbox/judging.py::StageJudge.judge -> record_run), despite using the same mirror.sessions() pool as the already-fenced SqlRunStore right next to it (sandbox/activity.py:437-449). Real gap, not a classification task - escalated to reviewer 769755 2026-12-15 (imbo msg #58501), needs a signature change (run_id threading into StageJudge.judge) that touches certify's hot pipeline files. Do not reclassify without the reviewer's fix shape.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/token_budget/repository.py::TokenCapsRepository.create": {
@@ -3342,8 +3343,8 @@
    ],
    "layer": "api",
    "line": 81,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected transitively: sole production caller is versioning/freezer.py::record_version, whose sole caller is OrderedFreezer.freeze (already restricted_identity, transitively protected by the fenced commit/activities.py::CommitSteps.freeze).",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/versioning/service.py::start_patch": {
    "category": "customer_command",
@@ -4671,8 +4672,8 @@
    ],
    "layer": "worker",
    "line": 267,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: StorageBackend.delete of derived files AFTER the fenced parse commit, read-only DB session; best-effort, content-named, idempotent; never raises into the activity",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_fail": {
    "category": "derived_publication",
@@ -4726,8 +4727,8 @@
    ],
    "layer": "worker",
    "line": 199,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); verified by AST (closure passed to fenced_rerun) at integration/local-20261211; PG rf01-04 + stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/relevance.py::_store.<locals>.apply": {
    "category": "derived_publication",
@@ -4737,8 +4738,8 @@
    ],
    "layer": "worker",
    "line": 200,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); verified by AST (closure passed to fenced_rerun) at integration/local-20261211; PG rf01-04 + stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/scan.py::_remove_original": {
    "category": "tenant_job",
@@ -5222,8 +5223,8 @@
    ],
    "layer": "worker",
    "line": 148,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); verified by AST (closure passed to fenced_rerun) and direct read at integration/local-20261211; PG rf01-04 + stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/knowledge/bundle.py::_finish.<locals>.business": {
    "category": "derived_publication",
@@ -5233,8 +5234,8 @@
    ],
    "layer": "worker",
    "line": 156,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); verified by AST (closure passed to fenced_rerun) and direct read at integration/local-20261211; PG rf01-04 + stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/knowledge/cognee_adapter.py::CogneeAdapter._check_items": {
    "category": "derived_publication",
@@ -5310,8 +5311,8 @@
    ],
    "layer": "worker",
    "line": 232,
-   "note": "",
-   "status": "unmigrated"
+   "note": "derived cache, not an authority write: tenant+project scoped by construction (EmbeddingCacheRepository on TenantContext(tenant, project) from the cache's constructor; test_1016_a_second_project_of_the_tenant_never_reuses_the_vectors), and deletion-fenced in the DB (put_many stores a version's vector only while the version is LIVE, read FOR SHARE in the same transaction, so a late writer cannot publish a vector of a deleted/purged document). Callers: ingest/relevance.py::score_by_embedding via embedder_for, sow/generate.py:413, knowledge/cognee_embed.py:104 (self-fencing, 5b56e6). Reviewer 769755 approved exempt 2026-12-15.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/llm/embed.py::_embed_answered": {
    "category": "derived_publication",
@@ -5343,8 +5344,8 @@
    ],
    "layer": "worker",
    "line": 168,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.alert": {
    "category": "derived_publication",
@@ -5365,8 +5366,8 @@
    ],
    "layer": "worker",
    "line": 231,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.derivative": {
    "category": "derived_publication",
@@ -5376,8 +5377,8 @@
    ],
    "layer": "worker",
    "line": 186,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.extend": {
    "category": "derived_publication",
@@ -5387,8 +5388,8 @@
    ],
    "layer": "worker",
    "line": 239,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.put_derivative": {
    "category": "derived_publication",
@@ -5398,8 +5399,8 @@
    ],
    "layer": "worker",
    "line": 196,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.release": {
    "category": "derived_publication",
@@ -5409,8 +5410,8 @@
    ],
    "layer": "worker",
    "line": 247,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.release_reservation": {
    "category": "derived_publication",

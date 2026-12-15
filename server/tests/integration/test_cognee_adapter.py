@@ -4,9 +4,9 @@ A driver runs inside worker-knowledge (`docker compose exec`), so Cognee uses it
 the cognee_data volume and the internal network. Its scope guard allows the two test projects:
 the database check (T03) is covered by the unit tests.
 
-T02 (graph), T05, T06 and T07 need Cognee's two Bifrost aliases (`sbam-knowledge`, `sbam-embed`).
-Until Bifrost and the mock serve them they skip, saying so; T04 and the dataset-level part of T02
-need no LLM and always run. The aliases arrive with #259 (E5.7).
+T02 (graph), T05, T06, T07 and T09 need Cognee's two Bifrost aliases (`sbam-knowledge`,
+`sbam-embed`). Until Bifrost and the mock serve them they skip, saying so; T04 and the
+dataset-level part of T02 need no LLM and always run. The aliases arrive with #259 (E5.7).
 """
 
 import json
@@ -63,6 +63,8 @@ async def main():
             )
             out["add"] = (await adapter.add(scope, [item])).model_dump()
             await adapter.cognify(scope)
+        elif op == "remove":
+            out["removed"] = await adapter.remove_sources(scope, {uuid.UUID(sys.argv[4])})
         elif op == "search":
             out["hits"] = [h.text for h in await adapter.search(scope, sys.argv[4], 10)]
         elif op == "totals":
@@ -183,6 +185,30 @@ def test_e5_1_t07_bifrost_down_is_retryable(compose: Compose) -> None:
         assert drive(compose, "cognify", *a, timeout=900) == {"error": "CogneeUnavailable"}
     finally:
         compose("start", "bifrost")
+    drive(compose, "delete", *a)
+
+
+@pytest.mark.usefixtures("cognee_aliases")
+def test_e5_1_t09_remove_sources_removes_only_that_sources_graph(compose: Compose) -> None:
+    """The verification gap in docs/security/derived-data-inventory.md: `remove_sources` filters
+    by item name (unit-tested), but whether Cognee's own `datasets.delete_data` actually drops only
+    the nodes/edges that source alone contributed - not SBAM's own claim - is only true if proven
+    against the real backend. Two sources in the same dataset, remove one, check the real graph
+    totals and node text for both: the removed source's graph is gone, the other's is untouched."""
+    a = ids()
+    built = drive(compose, "build", *a, "Supplier Mouser quoted ZANZIBAR-9921 for the PCBA run.")
+    drive(compose, "build", *a, "Supplier Arrow quoted cable harnesses for TANGERINE-4420.")
+    source_a = built["add"]["added"][0].split("_", 1)[0]
+    before = drive(compose, "totals", *a)
+    assert before["totals"][0] > 0
+    assert any("ZANZIBAR-9921" in n for n in before["nodes"])
+    assert any("TANGERINE-4420" in n for n in before["nodes"])
+    removed = drive(compose, "remove", *a, source_a)["removed"]
+    assert removed, "remove_sources reported nothing removed"
+    after = drive(compose, "totals", *a)
+    assert after["totals"][0] < before["totals"][0], "the real node count did not drop"
+    assert not any("ZANZIBAR-9921" in n for n in after["nodes"])
+    assert any("TANGERINE-4420" in n for n in after["nodes"])
     drive(compose, "delete", *a)
 
 
