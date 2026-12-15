@@ -5,11 +5,11 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 21,
+   "exempt": 22,
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 5,
-   "unmigrated": 17
+   "unmigrated": 16
   },
   "derived_publication": {
    "exempt": 12,
@@ -2853,8 +2853,8 @@
    ],
    "layer": "api",
    "line": 59,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Legacy direct-service branch is dead code in any deployed environment: runtime_for() (core/joined_mode.py) never returns falsy in joined_mode=='required' - it either returns the runtime or raises 503 - and Settings._joined_commands_required_when_deployed forces joined_commands=='required' whenever SBAM_ENV is deployed, no override. Same proof shape as identity/revocation.py::SqlSessionRevocations.revoke and llm/router.py::invalidate. Pinned by test_schema_sql_router_legacy_dead_when_enforced.py (runtime_for half) + test_routing_required_when_deployed.py (settings half, not re-proven here).",
+   "status": "exempt"
   },
   "server/api/sbam_api/sow/approve.py::_claim": {
    "category": "customer_command",
