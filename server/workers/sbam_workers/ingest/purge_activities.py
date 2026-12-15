@@ -14,6 +14,7 @@ import threading
 from datetime import datetime
 from uuid import UUID
 
+from sbam_api.db.routing import worker_tenant_scope
 from sbam_api.ingest import retention
 from sbam_api.ingest.repository import due_for_purge
 from sbam_api.storage.base import StorageBackend
@@ -82,5 +83,7 @@ def purge_document(req: PurgeRequest) -> PurgeOutcome:
         correlation_id=f"purge-{info.workflow_run_id}",
         usage=FrozenDocumentUsage(),
     )
-    with mirror.sessions()() as session:
+    # The tenant is nested under `target`, so TenantScopeInterceptor (flat `tenant_id` attributes
+    # only) sets no scope for this activity: open it here from the verified request tenant.
+    with worker_tenant_scope(req.target.tenant_id), mirror.sessions()() as session:
         return retention.purge_document(session, req.target, req.as_of, purge)

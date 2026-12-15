@@ -98,7 +98,12 @@ notes. "Peer-reported" items rest on another session's claim via Imbo, not indep
 | SOW `answers` in staged / map_reduce modes | SOW | Open follow-on, **hard precondition before wiring clarify into any staged/map_reduce call site** | `generate_version(answers=...)` currently refuses non-single modes with non-retryable `ANSWERS_UNSUPPORTED` before any model call (refuse loudly, never drop silently). A stored version is returned as is: a new run is needed to incorporate new answers, `fresh=True` alone is not enough | Medium | Implement answers in `staged.py` / `mapreduce.py`, or keep the refusal |
 | v1.6.0 split rule vs the 12-feature module cap | SOW | Open, **gated on the golden-RFQ run** (reviewer: accept the risk, no speculative change) | v1.6.0 says every in_scope item is its own feature; `OutlineModule.covers` allows 50 items but `ModuleFeatures.features` is capped at 12, so a module with more than 12 items fails schema validation and may end in `SchemaInvalidAfterRetries`. No boundary test in `test_sow_staged.py` | Small | Once the run shows how often modules exceed 12: cap `covers`, split in the outline prompt, or accept |
 | Clarify contract hygiene | SOW | Deferred until clarify becomes a real API surface | `ClarifyAnswer.id/question/answer` have no length cap (`ClarifyQuestion` caps at 400); role grounding counts every masters line, broader than its docstring; "5pct" with no space is not read as 5%. All fork-faithful | Small | Add caps when clarify is wired to an API body |
-| Baseline test failures (24) — must be resolved before production acceptance | Contracts/masters, AMBER | **Open, pre-existing**: fail identically on `7034ce52`, before the OKF/SOW merges (measured 2026-12-15 with selection `okf/chunk/sow/prompt/manifest/llm/grounding/isatvon/contract`) | 14 masters: `test_masters_contract.py` (9), `test_mui_1_masters_v03.py` (4), `test_masters_tooling.py` (1). 10 `test_contracts_gen.py` drift: `client/src/contracts/index.ts` + `masters_v03/{agents,rules,skills,tooling}.schema.json` (nothing for `sow_clarify`). Also two modules fail at collection (`test_routing_required_when_deployed.py`, `test_ui_status_endpoints.py`: `ModuleNotFoundError: test_core_app`). The 10 gen failures are matched to the base by drift output, not test-by-test | Small–Medium | Owner: whoever lands masters v03 (bundle A); run `make contracts` and commit, then re-run the 24. Fix the two collection errors separately. Not yet assigned |
+| Baseline test failures (24) — must be resolved before production acceptance | Contracts/masters, AMBER | **Open, pre-existing**: fail identically on `7034ce52`, before the OKF/SOW merges (measured 2026-12-15 with selection `okf/chunk/sow/prompt/manifest/llm/grounding/isatvon/contract`) | 14 masters: `test_masters_contract.py` (9), `test_mui_1_masters_v03.py` (4), `test_masters_tooling.py` (1). 10 `test_contracts_gen.py` drift: `client/src/contracts/index.ts` + `masters_v03/{agents,rules,skills,tooling}.schema.json` (nothing for `sow_clarify`). Also two modules fail at collection even in a full run (`test_routing_required_when_deployed.py`, `test_ui_status_endpoints.py`: `ModuleNotFoundError: test_core_app`); they collect and pass with `PYTHONPATH=tests/api` (routing_required: 8 passed), so the import path, not the tests, is broken. 7 more fail on the base too: `test_rbac_matrix` (3), `test_storage_source_catalog`, `test_operator_tools_unreachable`, `test_audit_db_transport_and_role`, `test_e2_2c_swagger_auth`, `test_core_app` (1 each). The 10 gen failures are matched to the base by drift output, not test-by-test. Sweep coverage was partial (memory reaper killed the shards): known-affected, not complete | Small–Medium | Owner: whoever lands masters v03 (bundle A); run `make contracts` and commit, then re-run the 24. Fix the two collection errors separately. Not yet assigned |
+| **Relevance evidence can cite the wrong text** (OKF prose chunking, 3b02dd74) | Knowledge/relevance, AMBER | **OPEN, prioritized follow-up** (reviewer, 2026-12-15). Chunking itself stays shipped. `test_1016_t01` pins the degraded behaviour, with the reason in its comment | **Do not treat the shown snippet as proof of what matched.** A chunk's location is its FIRST block's, and the evidence snippet is cut from the chunk start, so a citation can show unrelated text at the chunk-start location instead of the passage that actually matched. Location AND content are both approximate. test_1016: the matching row is line 501 (`PFMEA row`), the citation reads `line 489 (similarity 1.00): Sales lead 488...`. Anyone using the citation for exact-text verification, audit or FDE review is misled about what matched, not just where. The earlier full-suite check found no other chunking-caused failure, but it was partial | Small–Medium | Fix soon, by whoever next touches `ingest/relevance.py`: report the best-matching block's location AND snippet instead of the chunk's (scoped design pass first). Not indefinite backlog |
+| Colleague eval repo (BAM_input_eval vendor/) 3-way diff vs its baseline b3ac7a0f, knowledge/SOW share | SOW/knowledge, AMBER | **Dispositioned 2026-12-15** (dd2ca9). `okf.py` (prose chunking), `grounding.py` (masters + answers as sources, percent spellings) and `generate.py` (`answers`): the SAME edits already merged tonight (3b02dd74, f3a13265); current BAM is equal or a superset (`generate.py` also refuses `answers` outside single mode with a non-retryable error; vendor's missing `BundleInvalid` class is dead code removed upstream in #1506, not a regression). `reask.py`: the one real delta, ported (the UNGROUNDED_ROLE hint now says masters count, matching `grounding._role_text`). `masking.py` NOT ported (rejected unwired PII masking) | Consistency fix only: **no quality-improvement claim**, no eval evidence run here (the colleague's ragas/langfuse scores were not reproduced) | Closed | Further vendor edits: diff against the vendor baseline first, as done here |
+| workflow-ui 1.0.0 edited in place (c4a3e7a4) | Build/templates, AMBER | **FIXED and merged** (`1c014efe`; tester 4a8eab PASS). 1.0.0 restored byte for byte (hash 23cb7861... = released pin); the two theme fixes ship as 1.0.1, pinned; `ui_bundle.TEMPLATE_VERSION` = 1.0.1 | Broke ~108 tests and any UI bundle build (TEMPLATE_HASH_MISMATCH). Review gap: a released, hash-pinned template was reviewed as ordinary CSS. `test_wg20_template_is_released_and_its_hash_is_checked` now tampers with the default version and asserts 1.0.0 still loads | Closed | Rule for reviewers: any edit under `server/templates/*/<version>/` is a release, never a small change |
+| `erase_user` route has no RBAC/IDOR matrix row | Identity/erasure | **Open, tracked gap** (confirmed by 79b8dc as the same route as the RBAC-matrix gap they flagged; 79b8dc is cleared to take ERASURE-R8, not started): `POST /admin/users/{id}/erase` (identity/router.py, added in 90837e41; fails closed 501 under DB routing) | `test_e15_3_t01_idor_matrix` fails: "tenant-scoped route has no entry in rbac_matrix.yaml". Resolves when ERASURE-R8's router wiring lands with its matrix rows | Small | No new owner (79b8dc) |
+| `test_122_template_build_hash` (sandbox build hash) | Sandbox | **Fixed upstream** (`a5804260`) after a merge changed `contracts/sbam_contracts/api.py`, which is in the in-VM harness closure, without updating `TEMPLATE_BUILD_HASH` | Any hash change also makes existing sandbox host templates stale until rebuilt (`scripts/sandbox-template.sh`) | Closed in code | Host rebuild is an ops step for the template's owner |
 | Finance gateway (`llm/finance_gateway.py`, merged 2026-12-15) | financial authority, RED-adjacent | **Admit/claim cutover WIRED and reviewer-accepted** (`client.py:run()`, reviewer 769755, 2026-12-15) | `finance_gateway_enabled`/`finance_account_id` both default off/unset in `WorkerSettings`, so this is inert until both are explicitly set — no finance principal/EXECUTE grants exist either (DB-level safety net). Activation (flag + grants + real data) stays a separate, owner-gated step | Medium | `settle_v1` (terminal-settlement routine `FinanceExecutor.publish` needs) exists and is RED-accepted (merged 2026-12-15, `financial_reservations/settle_security_sql.py`, 3/3 PG) — `publish` has a real backing, but is `VERIFIED_ZERO`-only (ledger/metering unwired — §10's first named, blocking precondition). A second was found while building the admit/claim wiring: `reserve_v1` hard-requires a `dispatch_price_bindings` row nothing in `workers/` ever writes, so activating today would refuse every real call (§10, second precondition). `publish`/`settle` for real traffic stays deferred on both; this row covers the now-complete admit-only slice (reserve/release, no claim/publish) |
 | Finance gateway named limitations (resolve before production activation, not before merge) | financial authority | Open, flagged to ead4c7 | Design question for the routine owner | Small-Medium | (1) `reserve_v1`/`transition_v1` take the budget's expected revision, so a concurrent reserve on one budget makes the next call an opaque 28000 indistinguishable from over-cap: spurious DENIED, fail-closed, throughput-hostile (no retry by design). (2) **Partially mitigated 2026-12-15** (79b8dc + builder, `feat/finance-reserve-cutover`): a refused claim/admit-only-slice release now does ONE bounded retry against a freshly re-read budget revision via a new public `FinanceGateway.release()` (distinct op id per attempt, so a retry is never mistaken for replay); still no hold expiry or background reconciliation for a hold neither retry frees. (3) Fake executor omits currency/policy in its replay key, `net_expense`, the negative-held guard and the clock-regression guard: not PG-parity-verified |
 | Tenant email-domain policy P1 (merged 2026-12-15 as `abca5973` + `001fbe69`, migration 0120 final, single head) | tenant isolation / identity, RED | **MERGED, reviewer-approved.** Tables + 6 reviewed routines + final-activation re-check in `accept_invitation_v1`, `accept_membership_v1`, `mirror_login_v1` and the direct accept paths + invite-time 422 + `/admin/org/email-policy` GET/PUT/impact. Direct path verified on SQLite. **Postgres-verified by tester 17cdc1 over 3 rounds on `147db84d`** (found + fixed: IP-literal/numeric-TLD domain, `read_v1` varchar/text, empty local part, missing tenant exposure; final: 13 email-policy PG + 13 db-routing + 5 catalog + 12 scaling passed, routine drift clean, migration 0120 down/up round-trips, `mirror_login_v1` and `accept_membership_v1` re-checks exercised). `update_v1` concurrency under real parallel clients and `check_v1` from a live joined command remain covered only by hand exercise. Platform denylist domain+reason is READ-visible to tenant principals (PLATFORM_CATALOG): keep `reason` generic. Reviewer-approved | Follow-ups 1 and 2 below; P2/P3 | Medium | builder 79b8dc |
@@ -328,23 +333,26 @@ register (their ask, this round), not duplicated here. Summary of what this sess
   removal against a live backend (pre-existing open item, not newly checked); any branch/worktree beyond the ~30
   already swept; the frontend consumption of `GET /features` (confirmed absent via grep, not a runtime check).
 
-## Central migration numbering (lead, 2026-12-15)
-Authoritative head on `integration/local-20261211` is `0119_project_domain_tags` (down_revision
-`0117_job_recovery_reconciler`), single head, no new migration landed since.
+## Central migration numbering (lead, 2026-12-15, updated again after 0120 landed for real)
+Authoritative head on `integration/local-20261211` is now `0120_tenant_email_policy` (79b8dc's
+tenant-email-domain-policy P1, landed for real — single head confirmed by 2e934f while rebasing).
 
 **`0118` assigned to `candidate/super-admin-grants`** (2e934f, reviewer-accepted, e8b110-verified,
-already rebased onto 0119 and mid-merge as of this update — generate the real revision right before
-merge, per AGENTS.md). The other two earlier drafts that once also wanted 0118 (`legal_holds`,
-`temporal_runs_tenant_scope`) remain unmerged and will take the next free number in turn, not 0118.
+re-rebased onto the new 0120 head, single head reconfirmed, committed `0c450aed` — generate the real
+revision right before merge, per AGENTS.md). Not yet landed as a real file. The other two earlier
+drafts that once also wanted 0118 (`legal_holds`, `temporal_runs_tenant_scope`) remain unmerged and
+will take the next free number in turn, not 0118.
 
-**`0120` assigned to `notification_outbox`'s `claimed_at` lease column** (b62049, AMBER, additive —
-fixes the dispatch-crash double-send gap in audit/outbox.py). Briefly conflicted with 0118 (both
-assigned independently within minutes of each other); resolved in 2e934f's favor since that branch was
-further along, b62049 moved to 0120.
+**`0121` assigned to `notification_outbox`'s `claimed_at` lease column** (b62049, AMBER, additive —
+fixes the dispatch-crash double-send gap in audit/outbox.py). This is its SECOND reassignment: first
+0118 (conflicted with super-admin-grants, moved to 0120), then 0120 itself landed for real under
+79b8dc's branch before b62049 generated a real revision, so moved again to 0121. Not yet landed as a
+real file either, so no actual collision occurred either time — only the assignment, caught and moved
+both times before either side generated a real revision.
 
 Track the next-free number here going forward instead of re-deriving it per request; update this
-section the moment a new migration is assigned, not just when one merges, so two assignments in flight
-at once don't collide again.
+section the moment a new migration is assigned OR lands for real, not just when asked — two
+reassignments in one evening shows this needs checking more eagerly, not less.
 
 Known doc defect, not fixed: `0119_project_domain_tags.py`'s own docstring still says "NUMBER IS
 PROVISIONAL: assign the real next number... at merge time" even though it already merged as final at
@@ -411,6 +419,25 @@ crash-recovery path doesn't work under routing. Fix (`worker_tenant_scope` per t
 iteration, matching `tenant_scope.py`'s own documented pattern) reassigned to 2e934f, build-in-isolation,
 reviewer packet before merge. Flagged to 769755 directly given the hosting-readiness relevance.
 
+## Currently-exploitable finding — distinct from every availability gap above (2026-12-15)
+
+Everything above this line in tonight's tenant-scope findings (mirror.py, purge_document,
+list_purgeable_documents) fails CLOSED: broken by omission, not a security hole, the worst case is a
+feature not working under `db_routing=on`. This one does not. b62049 found 10 writers across
+`commit/activities.py` (4: freeze/register/start_staging/_abandon), `sandbox/store.py` (3:
+claim/record_vm/finish) and `staging/runtime.py` (3: _failed/_start/_supersede) that open a plain
+`with self.sessions() as session` with no `run_fenced`/`fenced_rerun`/`run_job_activity` anywhere — no
+Bar-2 grant check at all. **A revoked/expired run can write right now.** Confirmed by reading the code,
+not inferred from file location.
+
+Reviewer's ruling: the fix mechanism is AMBER (reuses existing `run_fenced`/`fenced_rerun`, no new
+grant/SECURITY DEFINER, no fresh design kickoff) — but the finding itself gets RED-level attention
+before merge, not tester-PASS-sufficient treatment, specifically because it fails open, not closed.
+Given priority over b62049's other queued work. Evidence bar: a real PG test per file proving a
+revoked/expired run's write is actually refused post-fix (not just that the body is now wrapped).
+Diff to 769755 before merge, all 3 files, may be split into separate PRs but all three reviewed before
+any lands. Not merged yet, not fixed yet — in progress.
+
 ### Production/hosting blockers (unchanged from §5 of writer-batch-assignment.md, not re-derived)
 - `hosting/staging-readiness` carries RED-pending content (`64b188e7`) that needs splitting out before
   the rest can merge; no PR opened yet.
@@ -456,3 +483,104 @@ the edit's target was a released template), not the builder's or ead4c7's.
 
 **Owner: dd2ca9**, fixing directly as its own urgent small PR (bump to 1.0.1, keep the real content
 fixes, re-pin hash), not bundled with their derived-pub cluster work. Tracked here until it lands.
+
+**RESOLVED** (98ca8e08, merged 1c014efe): workflow-ui released as 1.0.1, 1.0.0 restored byte for byte.
+
+## Live register v2 — recovery pass under 120-min execution order (lead, 2026-12-15 T+0)
+
+Everything above this section is superseded where it conflicts; it's kept for history, not re-derived.
+This pass verifies against the repo directly, not memory or the prior register.
+
+### State
+- Canonical branch: `integration/local-20261211`, HEAD `f45bafca`, working tree clean.
+- Migration head: **`0121_notification_outbox_claim`**, single head confirmed (every one of the other
+  121 revision ids traced forward to a real child; verified by direct grep of every revision id across
+  every migration file, not by the alembic CLI - `alembic heads` fails in this tree, "No 'script_location'
+  key found"; flagging that as its own small gap, not blocking). Next migration number: **0122**.
+- Active worktrees (git worktree list, 2026-12-15 T+0): main checkout, `tenant-job-remaining-cluster`
+  (689379, continuing b62049's currently-exploitable fencing fix, locked, HEAD now `3fba3bc2` after an
+  owner direct-commit finished staging/runtime.py), `derived-pub-remainder` (5b56e6, new today), plus the
+  longer-running `fix-listpurge` (dd2ca9, `list_purgeable_documents`), `superadmingrants` (2e934f),
+  `email-policy-p2` (79b8dc), `state-machine-joined`, and others pre-dating tonight's execution order not
+  touched this pass.
+
+### Writer counts (read directly from the committed writers.json, non-destructive - see the generator
+defect note below for why a `--check` regen is NOT used for this table anymore)
+**511 writers total: 157 unmigrated, 99 joined, 145 exempt, 12 external_effect_saga, 98 restricted_identity.**
+
+| Category | Total | Unmigrated | Notes |
+|---|---|---|---|
+| authority | 11 | 0 | fully migrated |
+| customer_command | 104 | 15 | b62049 just took an 8-writer batch (see assignments) |
+| derived_publication | 71 | 54 | dd2ca9's 6-file cluster (32) + 5b56e6's 7-file remainder in progress, not yet applied |
+| financial | 19 | 7 | RED-gated (§10), not batch-assignable |
+| operator_tool | 9 | 0 | fully exempt |
+| platform_maintenance | 27 | 11 | external_effect_saga sub-cluster closed |
+| primitive | 17 | 9 | needs a type-aware call-site trace, not yet started |
+| privileged_admin | 84 | 6 | 1 is the RED-adjacent recovery_reconcile.py writer (pending reviewer scoping) |
+| tenant_job | 172 | 55 | 7-writer currently-exploitable fencing fix (code-complete, PG evidence in progress) not yet reflected here |
+
+### Known generator defect (now in scope per the execution order, not yet fixed)
+`writer_inventory.py`'s `--check` mode does two separate wrong things, not one:
+1. Keys are `path::funcname` with no class/nesting disambiguation (same-named method on two classes, or
+   two same-named nested closures in one file, collide on one key) - known since earlier tonight, 4
+   confirmed instances, stopgap hand-keyed entries applied (`[PROVISIONAL KEY ...]` / `business@<line>`).
+2. **New, bigger:** `--check` doesn't just report a diff, it rewrites writers.json in place with a fresh
+   regen that has no concept of the hand-curated overlay (status/notes) - confirmed by running it and
+   diffing before reverting: it reset ~90 already-classified entries back to `unmigrated` and wiped their
+   notes. Never run `--check` against the canonical file again without immediately reverting; this table
+   is read straight from the committed file instead. Permanent fix (regenerate keyed on
+   `path::class::funcname`, with nesting-line disambiguation as a tiebreak, AND a merge step that
+   preserves the hand-curated status/note for any key that still resolves the same, erroring instead of
+   silently dropping on anything that doesn't) is now in scope per the execution order - not yet started
+   this pass, queued behind the P0 recovery report.
+
+### Current assignments (T+0)
+- **62cbbc (lead):** this recovery pass; next up, the generator fix above; P1 customer_command writer
+  batches personally as capacity allows.
+- **b62049:** customer_command 8-writer batch (connections/inject.py, connections/service.py,
+  core/ratelimit.py, db/rate_windows.py, ingest/ingestion.py, ingest/retention.py, ingest/router.py,
+  request_change/service.py), fresh worktree off `f45bafca`. Was mid the currently-exploitable fencing
+  fix; handed that off cleanly to 689379 (checkpoint `6704ba62`) when credits ran out, now back with a
+  separate task so no worktree collision.
+- **689379:** finishing the currently-exploitable fencing fix (commit/activities.py, sandbox/store.py,
+  staging/runtime.py - all 7 writers code-complete per owner direct-commit `3fba3bc2`), now writing PG
+  evidence (revoked-grant-then-refused per file) + the writers.json delta. Reviewer wants the diff across
+  all 3 files before any of it merges.
+- **2e934f:** mirror.py fix merged and accepted. super-admin-grants rebased, non-PG checks clean, queued
+  for the PG-backed rerun (17cdc1's queue, position 2).
+- **dd2ca9:** derived_publication 6-file cluster held pending PG evidence (queue position 3); separately
+  took on the `list_purgeable_documents` per-tenant fix (reviewer-approved diff, unmerged pending its own
+  PG tests) and the colleague's eval-repo `reask.py` hint port (merged locally, detail with 769755).
+  Fielding 2 new dependencies from 5b56e6's trace (cognee_adapter/backend.add, llm/embed.py's
+  relevance.py path) for when build.py/relevance.py get migrated; flagged the Cognee-write-as-external-
+  effect concern to 769755 before committing to an approach.
+- **5b56e6 (new):** derived_publication remainder, 7 files not in dd2ca9's cluster, llm/repository.py
+  explicitly excluded (collision/held-writer history). 4 of 7 proceeding on confirmed classifications;
+  1 piece (llm/embed.py's cognee_embed.py path, needs a self-fencing primitive - new authorization shape,
+  not reuse) held for reviewer sign-off.
+- **ead4c7:** finance-activation thread fully merged (`fdd1053f`) and reviewer-accepted; stays inert by
+  design pending 2 named external preconditions + owner's Q7. Between tasks, offered open-backlog items.
+- **79b8dc:** email-policy P2 - make check done (47min), one light non-PG baseline run still going.
+- **17cdc1:** now owns the heavy-test queue for the whole team per the execution order (one heavy
+  PG/full-suite/Playwright job at a time, per-worktree DB name/schema prefix). Current order: 689379 ->
+  2e934f -> dd2ca9.
+
+### P0 open
+- The currently-exploitable fencing fix (7 writers, 3 files): code-complete, PG evidence + reviewer diff
+  review still outstanding.
+- The writer_inventory.py generator defect (both the key-collision and the destructive-regen problems):
+  in scope, not yet started.
+- `list_purgeable_documents` per-tenant fix: reviewer-approved, unmerged, waiting on its own PG tests.
+
+### External blockers (verified against GitHub directly this pass, not the register - prior register had
+3 stale entries corrected by 769755/ce6489 tonight)
+- #1346 (Vault delivery gate): open, assigned to the owner himself, multi-week external-infra plan - not ours.
+- #1382 (boot policy contract): **confirmed CLOSED already** - drop from any backlog list.
+- #916 (Staging UI bundle): assigned to a different human developer (chaithanyak-digibull) - not ours.
+- `hosting/staging-readiness` branch still carries RED-pending content needing a split before merge; no
+  PR opened yet.
+- Real external-infra gaps (Vault, CubeSandbox) and the owner's open Q7 (real pricing/account data) remain
+  the genuine blockers to actual production activation - not addressable by any amount of builder time
+  tonight, per ead4c7's finance-thread findings and 769755's direct message to the owner on the 2-hour
+  target.

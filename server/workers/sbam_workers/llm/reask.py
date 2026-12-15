@@ -141,7 +141,8 @@ CODE_HINTS: dict[str, str] = {
         "remove it and add an open point that asks for it"
     ),
     "UNGROUNDED_ROLE": (
-        "this role is not named in the documents; use the role name as the documents write it"
+        "this role is not named in the documents or the masters; use a role name as they write it "
+        "(e.g. the Organization master's employees_roles)"
     ),
     "UNCOVERED_SCOPE": (
         "this in-scope item is covered by no module; add it to the covers of the module that "

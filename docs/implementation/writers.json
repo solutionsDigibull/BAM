@@ -28,7 +28,8 @@
   "platform_maintenance": {
    "exempt": 2,
    "restricted_identity": 7,
-   "unmigrated": 17
+   "unmigrated": 11,
+   "external_effect_saga": 7
   },
   "primitive": {
    "exempt": 6,
@@ -43,7 +44,7 @@
   },
   "tenant_job": {
    "exempt": 59,
-   "restricted_identity": 51,
+   "restricted_identity": 58,
    "unmigrated": 55
   }
  },
@@ -183,8 +184,8 @@
    ],
    "layer": "api",
    "line": 49,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: claim-batch-commit / send outside lock / finalize-per-row via notification_outbox.claimed_at lease (migration 0121), same shape as email/dispatch.py's _claim/_deliver. Fixes the dispatch-crash double-send gap (crash after send, before the batch commit, re-sent on retry). b62049, reviewer-approved AMBER (additive, no new grant/RLS), PG positive/negative/concurrency evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/audit/outbox.py::work": {
    "category": "platform_maintenance",
@@ -194,8 +195,19 @@
    ],
    "layer": "api",
    "line": 58,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: claim-batch-commit / send outside lock / finalize-per-row via notification_outbox.claimed_at lease (migration 0121), same shape as email/dispatch.py's _claim/_deliver. Fixes the dispatch-crash double-send gap (crash after send, before the batch commit, re-sent on retry). b62049, reviewer-approved AMBER (additive, no new grant/RLS), PG positive/negative/concurrency evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
+  },
+  "server/api/sbam_api/audit/outbox.py::_dispatch_one": {
+   "category": "platform_maintenance",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 87,
+   "note": "New top-level function from the claim/finalize restructure (31f98dff), only appears once writer_inventory.py is re-run on the new code. Only caller is work()/dispatch_pending()'s batch loop, same external_effect_saga classification as its caller. b62049, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/audit/repository.py::enqueue": {
    "category": "platform_maintenance",
@@ -527,8 +539,8 @@
    ],
    "layer": "api",
    "line": 157,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: already conformed as-is (claim batch via UPDATE+lease+commit, send outside the lock, finalize per-row with an optimistic still-claimed check). Evidence-only, no code change. b62049, PG positive/negative/concurrency evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/email/dispatch.py::_deliver": {
    "category": "platform_maintenance",
@@ -538,8 +550,8 @@
    ],
    "layer": "api",
    "line": 186,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: already conformed as-is (claim batch via UPDATE+lease+commit, send outside the lock, finalize per-row with an optimistic still-claimed check). Evidence-only, no code change. b62049, PG positive/negative/concurrency evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/email/repositories/outbox_retention.py::purge_finished": {
    "category": "platform_maintenance",
@@ -1529,8 +1541,8 @@
    ],
    "layer": "api",
    "line": 32,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: idempotent add, dedup by idempotency_key, caller commits. Conforms as-is, evidence-only. b62049, PG evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/invitations/repository.py::accept_by_hash": {
    "category": "privileged_admin",
@@ -2481,8 +2493,8 @@
    ],
    "layer": "api",
    "line": 103,
-   "note": "",
-   "status": "unmigrated"
+   "note": "external_effect_saga: idempotent at its own layer, dedup by outbox_id via service.notify_project's source key. Conforms as-is, evidence-only. b62049, PG evidence verified by 17cdc1, merged 31f98dff, 2026-12-15.",
+   "status": "external_effect_saga"
   },
   "server/api/sbam_api/pipeline/service.py::_commit_start": {
    "category": "customer_command",
@@ -4611,6 +4623,83 @@
    "line": 143,
    "note": "",
    "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/isatvon/carry_over.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 150,
+   "note": "Only appears once writer_inventory.py is re-run on the ISA-2 fencing merge (6275e0ca) - not in the committed snapshot before. Nested closure passed directly to fenced_rerun (confirmed, line 181). restricted_identity, b62049, 2026-12-15.",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/isatvon/macros.py::business@271": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 271,
+   "note": "PROVISIONAL KEY (line-disambiguated, see docs/security/integration-status.md) - macros.py defines TWO separate `business` closures (271 and 314); writer_inventory.py's flat path::funcname key would only track one, silently shadowing the other - same collision class as the 3 already found tonight, just at nested-function level instead of class-method level (17cdc1 notified, widens the backlog generator-fix scope). Passed to fenced_rerun at line 303. restricted_identity, b62049, 2026-12-15.",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/isatvon/macros.py::business@314": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 314,
+   "note": "PROVISIONAL KEY (line-disambiguated) - the second of macros.py's two `business` closures, see business@271's note for the collision context. Passed to fenced_rerun at line 318. restricted_identity, b62049, 2026-12-15.",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/isatvon/regenerate.py::business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 264,
+   "note": "Only appears once writer_inventory.py is re-run on the ISA-2 fencing merge (6275e0ca). Nested closure passed directly to fenced_rerun (confirmed, line 319). restricted_identity, b62049, 2026-12-15.",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/isatvon/sub_skills.py::business@430": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 430,
+   "note": "PROVISIONAL KEY (line-disambiguated) - sub_skills.py defines THREE separate `business` closures (430, 506, 601); same nested-function collision class as macros.py's two, see that entry's note. Passed to fenced_rerun at line 481. restricted_identity, b62049, 2026-12-15.",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/isatvon/sub_skills.py::business@506": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 506,
+   "note": "PROVISIONAL KEY (line-disambiguated) - second of sub_skills.py's three `business` closures, see business@430's note. Passed to fenced_rerun at line 510. restricted_identity, b62049, 2026-12-15.",
+   "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/isatvon/sub_skills.py::business@601": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 601,
+   "note": "PROVISIONAL KEY (line-disambiguated) - third of sub_skills.py's three `business` closures, see business@430's note. Passed to fenced_rerun at line 626. restricted_identity, b62049, 2026-12-15.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/isatvon/macros.py::_failed": {
    "category": "tenant_job",
