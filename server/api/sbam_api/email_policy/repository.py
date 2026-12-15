@@ -107,4 +107,8 @@ def routed_impact(session: Session) -> Sequence[Row[Any]]:
 
 
 def routed_check(session: Session, email: str) -> object:
+    """Postgres only: the routine admits by default (no policy row or `any` mode), so a non-Postgres
+    caller (tests, dev without routing) gets the same no-op admit `lock_tenant` gives for its lock."""
+    if session.get_bind().dialect.name != "postgresql":
+        return True
     return session.execute(text("SELECT bam_auth.email_policy_check_v1(:e)"), {"e": email}).scalar()
