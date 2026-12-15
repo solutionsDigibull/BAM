@@ -17,7 +17,7 @@ Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md
   `record_run`, per-round `PurgeDeleted`, document downloads, every Cognee write). `purge_document` stays inactive.
 - Migrations: head is `0123_super_admin_grants`. `0108_knowledge_verification` (upstream) and the local `0121` chain are
   joined by the no-op merge revision `0122_merge_dev_reconciliation`. Details in `docs/security/migration-compatibility.md`.
-- Tooling: the writers register now has 557 entries (35 still `unmigrated`; see the release doc); `ruff check .` and
+- Tooling: the writers register now has 557 entries (35 still `unmigrated`, including 2 known-accepted legacy-path-only `customer_command` entries; see the release doc); `ruff check .` and
   `black --check .` pass repo-wide, and `tests/**` ignores `F401`/`F811` in `pyproject.toml`.
 
 ### Uploads
