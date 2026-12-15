@@ -9,7 +9,7 @@
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 5,
-   "unmigrated": 12
+   "unmigrated": 10
   },
   "derived_publication": {
    "exempt": 12,
@@ -44,8 +44,8 @@
   },
   "tenant_job": {
    "exempt": 59,
-   "restricted_identity": 68,
-   "unmigrated": 57
+   "restricted_identity": 85,
+   "unmigrated": 42
   }
  },
  "contracts": {
@@ -3301,15 +3301,15 @@
    "status": "joined"
   },
   "server/api/sbam_api/versioning/freezer.py::OrderedFreezer.freeze": {
-   "category": "customer_command",
+   "category": "tenant_job",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
    ],
    "layer": "api",
    "line": 105,
-   "note": "FOLLOW-UP reclassify customer_command->tenant_job: only caller is workers/sbam_workers/commit/activities.py (commit_freeze/WorkflowFreezer.freeze); worker activity, not a customer command. Route-level Commit decision already joined (d2c15234).",
-   "status": "unmigrated"
+   "note": "Reclassified tenant_job/restricted_identity: protected transitively now that commit/activities.py::CommitSteps.freeze/register is fenced (62316c1c) - sole caller, no independent authority of its own.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/versioning/patch_generate.py::_commit": {
    "category": "customer_command",
@@ -3368,15 +3368,15 @@
    "status": "exempt"
   },
   "server/api/sbam_api/workflow_commit/ports.py::StateMachineFreezer.freeze": {
-   "category": "customer_command",
+   "category": "tenant_job",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
    ],
    "layer": "api",
    "line": 98,
-   "note": "FOLLOW-UP reclassify customer_command->tenant_job: the freeze port invoked by the worker activity; not a customer command.",
-   "status": "unmigrated"
+   "note": "Reclassified tenant_job/restricted_identity: protected transitively now that commit/activities.py::CommitSteps.freeze/register is fenced (62316c1c) - sole caller, no independent authority of its own.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/workflow_commit/service.py::_approve": {
    "category": "customer_command",
@@ -3397,8 +3397,8 @@
    ],
    "layer": "api",
    "line": 206,
-   "note": "Reclassify customer_command->tenant_job, same shape as the sibling FOLLOW-UP notes on ports.py::StateMachineFreezer.freeze and versioning/freezer.py::OrderedFreezer.freeze: zero callers in server/api (verified by grep), only caller is workers/sbam_workers/commit/activities.py::CommitSteps.register (line 136), itself one of the currently-exploitable big-3 fencing gap's own 4 writers in that file. STILL UNMIGRATED, not restricted_identity yet - exposed to the exact same live gap until CommitSteps.register is fenced (in progress, 4a8eab). Widens that gap's true blast radius by 3 writers in other files (this one, plus the 2 freeze ports) that inherit protection transitively once it lands.",
-   "status": "unmigrated"
+   "note": "Reclassified tenant_job/restricted_identity: protected transitively now that commit/activities.py::CommitSteps.freeze/register is fenced (62316c1c) - sole caller, no independent authority of its own.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/workflows/repository.py::WorkflowRepository.set_error_reason": {
    "category": "primitive",
@@ -4413,8 +4413,8 @@
    ],
    "layer": "worker",
    "line": 176,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/commit/activities.py::CommitSteps.freeze": {
    "category": "tenant_job",
@@ -4424,8 +4424,8 @@
    ],
    "layer": "worker",
    "line": 113,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/commit/activities.py::CommitSteps.register": {
    "category": "tenant_job",
@@ -4435,8 +4435,8 @@
    ],
    "layer": "worker",
    "line": 130,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/commit/activities.py::CommitSteps.start_staging": {
    "category": "tenant_job",
@@ -4446,8 +4446,8 @@
    ],
    "layer": "worker",
    "line": 196,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/evals/golden.py::_repeats": {
    "category": "tenant_job",
@@ -5728,8 +5728,8 @@
    ],
    "layer": "worker",
    "line": 210,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/registry.py::run_preflight": {
    "category": "tenant_job",
@@ -5783,8 +5783,8 @@
    ],
    "layer": "worker",
    "line": 68,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/sandbox/store.py::SqlRunStore.finish": {
    "category": "tenant_job",
@@ -5794,8 +5794,8 @@
    ],
    "layer": "worker",
    "line": 106,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/sandbox/store.py::SqlRunStore.record_vm": {
    "category": "tenant_job",
@@ -5805,8 +5805,8 @@
    ],
    "layer": "worker",
    "line": 94,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/sow/context.py::_assemble": {
    "category": "tenant_job",
@@ -5850,8 +5850,8 @@
    ],
    "layer": "worker",
    "line": 95,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/sow/generate.py::_record": {
    "category": "tenant_job",
@@ -5916,8 +5916,8 @@
    ],
    "layer": "worker",
    "line": 147,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/staging/runtime.py::DeployerStagingRuntime._start": {
    "category": "tenant_job",
@@ -5927,8 +5927,8 @@
    ],
    "layer": "worker",
    "line": 209,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/staging/runtime.py::DeployerStagingRuntime._supersede": {
    "category": "tenant_job",
@@ -5938,8 +5938,8 @@
    ],
    "layer": "worker",
    "line": 331,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/staging/runtime.py::DeployerStagingRuntime._verify": {
    "category": "tenant_job",
@@ -5994,8 +5994,8 @@
    ],
    "layer": "worker",
    "line": 487,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/workflows/create.py::create_for_approval": {
    "category": "tenant_job",
@@ -6005,8 +6005,8 @@
    ],
    "layer": "worker",
    "line": 119,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
+   "status": "restricted_identity"
   }
  }
 }
