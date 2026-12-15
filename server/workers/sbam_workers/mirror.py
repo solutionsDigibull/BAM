@@ -37,12 +37,17 @@ STATUS = {
 }
 
 _sessions: sessionmaker[Session] | None = None
+_configured = False  # set only by configure() itself, never by sessions()' own lazy build below:
+# _stale_rows' routing decision must not depend on whether something else already called
+# sessions() this process (e.g. start_orphans, every loop iteration, whether or not it finds
+# anything) and so incidentally populated _sessions.
 
 
 def configure(sessions: sessionmaker[Session]) -> None:
     """Use these sessions (tests, bootstrap). Otherwise built from DATABASE_URL on first use."""
-    global _sessions
+    global _sessions, _configured
     _sessions = sessions
+    _configured = True
 
 
 def sessions() -> sessionmaker[Session]:
@@ -147,8 +152,7 @@ async def reconcile(client: Client, older_than: timedelta = timedelta(minutes=1)
 
 
 def _stale_rows(cutoff: datetime) -> list[tuple[UUID, UUID, str, str, str | None]]:
-    global _sessions
-    if _sessions is None:
+    if not _configured:
         settings = WorkerSettings()  # type: ignore[call-arg]
         if settings.db_routing == "on":
             # Routing ON: a JOB principal has no cross-tenant session to list RUNNING rows of
