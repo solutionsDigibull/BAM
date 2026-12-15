@@ -5,6 +5,7 @@ Real PostgreSQL, restricted COMMAND logins, real central authority (the `world` 
 owner connection; every request goes over HTTP through the gated app with the joined runtime mounted."""
 
 import threading
+import time
 import uuid
 
 from joined_pg_harness import (
@@ -22,6 +23,7 @@ from joined_pg_harness import (
     world,
 )
 from pydantic import SecretStr
+from test_db_routing_on_postgres import ADMIN_A, TENANT_A
 
 
 def _seed_document(w: World, pid: str, state: str = "PARSED") -> tuple[str, str]:
@@ -149,6 +151,111 @@ def test_ing04_revoked_session_commits_nothing(world: World) -> None:
         scalar(world, "SELECT deleted_at IS NULL FROM sbam.documents WHERE id=%s", (doc,)) is True
     )
     assert_no_command_evidence(world, "document_delete", k)
+
+
+def test_ing17_document_download_audit_write_follows_the_link_holders_live_session(
+    world: World,
+) -> None:
+    """#895's consuming side (document_content): the DOCUMENT_DOWNLOADED audit row is a joined
+    command now too, same as issuing the link. A copied/replayed link cannot write it once the
+    issuing session is revoked, even though the link's own signature is still unexpired."""
+    fde, pid = seed_fde_project(world, "Ing17")
+    doc, ver = _seed_document(world, pid)
+    with world.root() as root:
+        root.execute("UPDATE sbam.document_versions SET scan_status='CLEAN' WHERE id=%s", (ver,))
+    token = fde_token(world, fde, "ing17")
+    enroll(world, token)
+    old_key = world.gated_app.state.settings.storage_signing_key
+    world.gated_app.state.settings.storage_signing_key = SecretStr("k" * 40)
+    try:
+        with joined(world):
+            access_res = _gated(world, "GET", f"/projects/{pid}/documents/{doc}/access", token)
+            assert access_res.status_code == 200, access_res.text
+            link = access_res.json()["url"].removeprefix("/api/v1")
+            content_res = _gated(world, "GET", link, token)
+            assert content_res.status_code != 401, content_res.text  # the live session may write
+            assert (
+                scalar(
+                    world,
+                    "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_DOWNLOADED' AND entity_id=%s",
+                    (doc,),
+                )
+                == 1
+            )
+            revoke_all(world, token)  # the SAME (now revoked) session replays the SAME link
+            replay_res = _gated(world, "GET", link, token)
+            assert replay_res.status_code in {401, 404}, replay_res.text
+            assert (
+                scalar(
+                    world,
+                    "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_DOWNLOADED' AND entity_id=%s",
+                    (doc,),
+                )
+                == 1
+            )  # unchanged: still exactly the one row the live session wrote
+    finally:
+        world.gated_app.state.settings.storage_signing_key = old_key
+
+
+def test_ing18_the_admin_bypass_download_binds_to_admin_role_not_fde(world: World) -> None:
+    """document_content's OTHER authorization path (sbam-admin/super-admin, no project assignment
+    needed) must bind to SessionRole.ADMIN, not FDE - run_joined hard-checks role.value in
+    user.roles, so the wrong one is a 503 (CustomerAdapterUnavailableError), not a silent downgrade.
+    No real endpoint currently issues an admin a signed link (document_access's dependency chain
+    requires the literal sbam-fde role), so there is no legitimate way to drive this branch through
+    the API end to end; the signature is computed directly here, the same way test_895's tampered-
+    link cases do, to exercise document_content's admin-bypass branch on its own terms."""
+    from sbam_api.ingest import access
+    from sbam_api.storage.signing import link_holder
+
+    _, pid = seed_fde_project(world, "Ing18", assigned=False)
+    doc, ver = _seed_document(world, pid)
+    with world.root() as root:
+        root.execute("UPDATE sbam.document_versions SET scan_status='CLEAN' WHERE id=%s", (ver,))
+    token = world.realm.token(
+        ADMIN_A,
+        tenant_id=[str(TENANT_A)],
+        sid="ing18",
+        auth_time=int(time.time()),
+        azp="sbam-admin",
+        acr="2",
+        email="a@example.test",
+        email_verified=True,
+        realm_access={"roles": ["sbam-admin"]},
+    )
+    assert _gated(world, "GET", "/admin/projects", token).status_code == 200  # enrolled
+    old_key = world.gated_app.state.settings.storage_signing_key
+    secret = "k" * 40
+    world.gated_app.state.settings.storage_signing_key = SecretStr(secret)
+    try:
+        with joined(world):
+            exp = int(time.time()) + access.ACCESS_TTL
+            holder = link_holder(str(ADMIN_A), "ing18")
+            sig = access.sign(secret, TENANT_A, uuid.UUID(pid), uuid.UUID(doc), exp, holder)
+            link = f"/document-access/{doc}?t={TENANT_A}&p={pid}&exp={exp}&sig={sig}"
+            res = _gated(world, "GET", link, token)
+            assert res.status_code != 401, res.text  # the live admin session may write
+            assert (
+                scalar(
+                    world,
+                    "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_DOWNLOADED' AND entity_id=%s",
+                    (doc,),
+                )
+                == 1
+            )
+            revoke_all(world, token)
+            replay = _gated(world, "GET", link, token)
+            assert replay.status_code in {401, 404}, replay.text
+            assert (
+                scalar(
+                    world,
+                    "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_DOWNLOADED' AND entity_id=%s",
+                    (doc,),
+                )
+                == 1
+            )  # unchanged
+    finally:
+        world.gated_app.state.settings.storage_signing_key = old_key
 
 
 def test_ing05_retry_without_temporal_compensates_through_its_own_command(world: World) -> None:

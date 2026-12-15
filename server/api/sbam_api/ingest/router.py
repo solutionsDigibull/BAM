@@ -52,6 +52,7 @@ from sbam_api.core.settings import Settings
 from sbam_api.db.repository import TenantContext
 from sbam_api.db.routing import RoutedSessions, worker_tenant_scope
 from sbam_api.db.session import app_sessions
+from sbam_api.identity.session_policy import SessionRole
 from sbam_api.ingest import access, relevance, retention, service, tusd
 from sbam_api.ingest.ingestion import start_ingestion_run, start_waiting
 from sbam_api.ingest.public_url import tus_endpoint_for
@@ -185,8 +186,8 @@ def document_content(
     exp: int,
     sig: str,
     request: Request,
-    session: Db,
     user: Annotated[CurrentUser, Depends(authenticated)],
+    session: Db,
 ) -> StreamingResponse:
     """The original, only for the account and session the link was issued to, while that session is
     live, and only while the document is still released (A-04). A copied URL is not a credential.
@@ -203,10 +204,8 @@ def document_content(
         raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
     # The link authorizes nothing by itself: the holder must STILL hold the project grant now (an
     # FDE removed from the project loses every previously issued link at once).
-    if project_id not in user.assigned_project_ids and not user.roles & {
-        "sbam-admin",
-        "super-admin",
-    }:
+    via_assignment = project_id in user.assigned_project_ids
+    if not via_assignment and not user.roles & {"sbam-admin", "super-admin"}:
         raise ApiError(403, ErrorCode.FORBIDDEN, "Download link is invalid or has expired")
     access.verify(
         secret.get_secret_value() if secret else None,
@@ -217,19 +216,33 @@ def document_content(
         sig,
         link_holder(user.user_id, user.session_id),
     )
-    ctx = TenantContext(tenant_id, project_id)
-    document, version = access.released_document(session, ctx, document_id)
-    record(
-        session,
-        tenant_id=tenant_id,
-        actor_id=str(user.user_id),
-        action="DOCUMENT_DOWNLOADED",
-        entity_type="document",
-        entity_id=str(document.id),
-        after={"project_id": str(project_id), "title": document.title},
-        correlation_id=correlation_id_var.get() or "unknown",
-    )
-    session.commit()
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.ingest import joined  # lazy: import cycle
+
+        document, version = joined.document_downloaded_via_runtime(
+            runtime,
+            user,
+            tenant_id,
+            project_id,
+            document_id,
+            SessionRole.FDE if via_assignment else SessionRole.ADMIN,
+            None,
+        )
+    else:
+        ctx = TenantContext(tenant_id, project_id)
+        document, version = access.released_document(session, ctx, document_id)
+        record(
+            session,
+            tenant_id=tenant_id,
+            actor_id=str(user.user_id),
+            action="DOCUMENT_DOWNLOADED",
+            entity_type="document",
+            entity_id=str(document.id),
+            after={"project_id": str(project_id), "title": document.title},
+            correlation_id=correlation_id_var.get() or "unknown",
+        )
+        session.commit()
     title, key = document.title, version.storage_key
     try:
         stream = backend(request).open(key)
