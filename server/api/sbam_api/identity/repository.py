@@ -82,10 +82,10 @@ def update_user_if(
 def activation_eligible(
     tenant_id: uuid.UUID, email: str, subject: str, now: datetime
 ) -> ColumnElement[bool]:
-    """The `WHEN` of the legacy `INVITED -> ACTIVE` UPDATE (twin of `bam_auth.mirror_login_v1`): the verified
-    mailbox equals the row's invited address AND a durable onboarding record exists: an ACCEPTED invitation, an
-    unexpired PENDING one, or an ACTIVE/COMPLETE provisioning operation of this subject. One statement: the check
-    and the flip cannot be separated (no TOCTOU)."""
+    """The `WHEN` of the legacy `INVITED -> ACTIVE` UPDATE (twin of `bam_auth.mirror_login_v1`): the
+    verified mailbox equals the row's invited address AND a durable onboarding record exists: an
+    ACCEPTED invitation, an unexpired PENDING one, or an ACTIVE/COMPLETE provisioning operation of
+    this subject. One statement: the check and the flip cannot be separated (no TOCTOU)."""
     invited = (
         select(Invitation.id)
         .where(
@@ -118,8 +118,9 @@ def activation_eligible(
 def consume_direct_invitation(
     session: Session, tenant_id: uuid.UUID, email: str, now: datetime
 ) -> bool:
-    """Single use: the activation that used a PENDING invitation spends it (PENDING -> ACCEPTED) in the SAME
-    transaction. A provisioning-backed activation has no PENDING row to spend (0 rows, fine)."""
+    """Single use: the activation that used a PENDING invitation spends it (PENDING -> ACCEPTED) in
+    the SAME transaction. A provisioning-backed activation has no PENDING row to spend (0 rows,
+    fine)."""
     stmt = (
         update(Invitation)
         .where(

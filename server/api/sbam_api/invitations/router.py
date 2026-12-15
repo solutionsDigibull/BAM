@@ -192,8 +192,9 @@ AcceptDb = Annotated[Session | None, Depends(accept_db)]
 
 
 def membership_db(request: Request) -> Iterator[Session | None]:
-    """No request session when the ACCOUNT authority serves the accept (routing ON): the signed-in account may have no
-    selected tenant, so a tenant principal cannot be opened for it (it would fail closed as a 503).
+    """No request session when the ACCOUNT authority serves the accept (routing ON): the signed-in
+    account may have no selected tenant, so a tenant principal cannot be opened for it (it would
+    fail closed as a 503).
     """
     if getattr(request.app.state, "platform_accounts", None) is not None:
         yield None

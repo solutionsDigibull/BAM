@@ -299,8 +299,9 @@ class WorkerSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _routing_required_when_deployed(self) -> "WorkerSettings":
-        """A3 on the worker side: a deployed worker must run on per-tenant JOB principals. Without routing every Bar-2
-        activity would run unfenced (no run grant, no recovery fence). No override; dev/test keep `off`.
+        """A3 on the worker side: a deployed worker must run on per-tenant JOB principals. Without
+        routing every Bar-2 activity would run unfenced (no run grant, no recovery fence). No
+        override; dev/test keep `off`.
         """
         if self.db_routing != "on" and deployed_env(self.sbam_env):
             raise ValueError(

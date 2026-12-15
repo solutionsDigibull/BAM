@@ -42,7 +42,6 @@ from sbam_api.request_change import notes, service
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.service import PipelineRunning, StartSpec, start_run
 
-
 async def request_change_via_runtime(
     runtime: JoinedCommandRuntime, sessions: Any, get_client: Any, user: CurrentUser,
     project_id: uuid.UUID, workflow_id: uuid.UUID, body: RequestChangeCreate, key: str,

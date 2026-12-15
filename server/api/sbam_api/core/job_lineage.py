@@ -26,7 +26,8 @@ def create_root_lineage(session: Session, workflow_id: str, run_id: str, scope: 
 def register_child_intent(
     session: Session, parent: JobRunRef, child: JobRunRef, child_scope: str
 ) -> str:
-    """'registered' or 'replay'; raises the database refusal (SBAUT) when the parent lacks authority or policy."""
+    """'registered' or 'replay'; raises the database refusal (SBAUT) when the parent lacks authority
+    or policy."""
     generation, deployment, until = recovery_args(parent.tenant_id, f"spawn:{child.workflow_id}")
     result: str = session.execute(
         text("SELECT bam_auth.register_job_child_intent_v1(:pw, :pr, :cw, :cr, :cs, :g, :d, :u)"),
@@ -45,7 +46,8 @@ def register_child_intent(
 
 
 def bind_child_run(session: Session, child: JobRunRef) -> str:
-    """'bound' or 'replay'; refused when no authorized intent exists or the parent's authority is gone."""
+    """'bound' or 'replay'; refused when no authorized intent exists or the parent's authority is
+    gone."""
     generation, deployment, until = recovery_args(child.tenant_id, f"bind:{child.workflow_id}")
     result: str = session.execute(
         text("SELECT bam_auth.bind_job_child_run_v1(:w, :r, :g, :d, :u)"),

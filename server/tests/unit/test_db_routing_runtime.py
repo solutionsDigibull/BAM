@@ -96,8 +96,8 @@ def test_exposure_read_purpose_never_writes_and_jobs_never_write_authority() -> 
 
 
 def test_private_may_only_mark_notification_intents_delivered() -> None:
-    """C4a: the PRIVATE relay's whole new grant is UPDATE of three delivery-state columns of `notification_outbox`;
-    never the intent's type, payload, audit id, tenant or creation time."""
+    """C4a: the PRIVATE relay's whole new grant is UPDATE of three delivery-state columns of
+    `notification_outbox`; never the intent's type, payload, audit id, tenant or creation time."""
     from sbam_api.tenancy.exposure_specs import PRIVATE_EXTRA_COLUMNS
 
     assert set(PRIVATE_EXTRA_COLUMNS) == {"notification_outbox"}

@@ -1,17 +1,20 @@
-"""Anonymous invitation accept under fixed-LOGIN routing (Group 2): `bam_platform.accept_invitation_v1`.
+"""Anonymous invitation accept under fixed-LOGIN routing (Group 2):
+`bam_platform.accept_invitation_v1`.
 
-The accept request carries only a one-time token, so the tenant is unknown until the token is looked up;
-no tenant-routed principal can serve it. This reviewed SECURITY DEFINER routine (owner
-`bam_platform_owner`, fixed search_path, PUBLIC revoked, EXECUTE to ONE dedicated LOGIN) does the whole
-single-use accept atomically: PENDING -> ACCEPTED only for a live, non-membership token (the 404 for every
-other case is the caller's, so nothing here distinguishes unknown/expired/consumed/revoked), the invited
-users-mirror row of that tenant becomes ACTIVE, and one tenant audit row is written. An expired PENDING
-row hit by its own token is flipped to EXPIRED with an audit row, exactly like the tenant-scoped path.
-Returns the accepted invitation (id, tenant, roles) or no row.
+The accept request carries only a one-time token, so the tenant is unknown until the token is
+looked up; no tenant-routed principal can serve it. This reviewed SECURITY DEFINER routine (owner
+`bam_platform_owner`, fixed search_path, PUBLIC revoked, EXECUTE to ONE dedicated LOGIN) does the
+whole single-use accept atomically: PENDING -> ACCEPTED only for a live, non-membership token (the
+404 for every other case is the caller's, so nothing here distinguishes
+unknown/expired/consumed/revoked), the invited users-mirror row of that tenant becomes ACTIVE, and
+one tenant audit row is written. An expired PENDING row hit by its own token is flipped to EXPIRED
+with an audit row, exactly like the tenant-scoped path. Returns the accepted invitation (id,
+tenant, roles) or no row.
 
-Note: the users-mirror UPDATE may affect 0 rows. The invite guarantees the INVITED mirror row and accept is
-single-use (a re-accept finds no PENDING row and returns before that UPDATE), so 0 rows is only a deleted-row
-edge for drift reconciliation, not an accept defect. The token hash (sha256 hex) is the only input.
+Note: the users-mirror UPDATE may affect 0 rows. The invite guarantees the INVITED mirror row and
+accept is single-use (a re-accept finds no PENDING row and returns before that UPDATE), so 0 rows
+is only a deleted-row edge for drift reconciliation, not an accept defect. The token hash (sha256
+hex) is the only input.
 """
 
 from sbam_api.db.platform_sql import OWNER
@@ -61,7 +64,8 @@ _OWNERSHIP = tuple(f"ALTER FUNCTION {s} OWNER TO {OWNER}" for s in ACCEPT_SIGNAT
 
 
 def accept_ddl() -> tuple[str, ...]:
-    """Maintenance recipe, run after `platform_ddl()`: the owner's column privileges, routine, no PUBLIC."""
+    """Maintenance recipe, run after `platform_ddl()`: the owner's column privileges, routine, no
+    PUBLIC."""
     return (
         f"GRANT SELECT(id,tenant_id,email,roles,membership,state,token_hash,expires_at,deleted_at,row_version),"
         f"UPDATE(state,accepted_at,updated_at,row_version) ON sbam.invitations TO {OWNER}",

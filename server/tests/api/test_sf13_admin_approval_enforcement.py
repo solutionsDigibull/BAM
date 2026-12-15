@@ -1,10 +1,12 @@
-"""SF-13: mandatory approval for the admin role (docs/security/sf-13-mandatory-admin-approval-enforcement-contract.md).
+"""SF-13: mandatory approval for the admin role
+(docs/security/sf-13-mandatory-admin-approval-enforcement-contract.md).
 
-When `REQUIRE_ADMIN_APPROVAL` is ON, no generic route may grant or elevate to `sbam-admin`; admins are
-created only through the approval flow. OFF (default) keeps the legacy additive behaviour. SQLite + the real
-app, no Docker. The invitation and membership-invitation vectors are exercised through the real endpoints; the
-guard that every vector shares (`guard_privileged_grant`) is proved exhaustively as a unit, since
-`invite_user`, `apply_update_user`, `apply_create` and the routed twins all call it identically.
+When `REQUIRE_ADMIN_APPROVAL` is ON, no generic route may grant or elevate to `sbam-admin`; admins
+are created only through the approval flow. OFF (default) keeps the legacy additive behaviour.
+SQLite + the real app, no Docker. The invitation and membership-invitation vectors are exercised
+through the real endpoints; the guard that every vector shares (`guard_privileged_grant`) is proved
+exhaustively as a unit, since `invite_user`, `apply_update_user`, `apply_create` and the routed
+twins all call it identically.
 """
 
 from collections.abc import Iterator

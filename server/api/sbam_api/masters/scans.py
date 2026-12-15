@@ -245,8 +245,9 @@ def _store(
 def _input_of(
     row: AuditLog, tenant_id: uuid.UUID, user: CurrentUser, filename: str
 ) -> MastersScanInput:
-    """The input of an accepted scan, read back from its audit row (a repeat of the key). The audit row holds
-    no file name: the repeat request carries the same file, so its name completes the input."""
+    """The input of an accepted scan, read back from its audit row (a repeat of the key). The audit
+    row holds no file name: the repeat request carries the same file, so its name completes the
+    input."""
     after = {k: v for k, v in (row.after or {}).items() if k != "extension"}
     return MastersScanInput.model_validate(
         {

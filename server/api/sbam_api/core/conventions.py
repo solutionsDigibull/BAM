@@ -83,8 +83,8 @@ def guard_privileged_grant(
 ) -> None:
     """SF-13 enforcement. When `enabled`, refuse any grant that ADDS `sbam-admin` to a user that does
     not already hold it (covers new invites, membership invitations and PATCH role elevation).
-    Demotion, no-op and non-privileged role changes pass. The approval executor's own writer is not a
-    generic route and never calls this."""
+    Demotion, no-op and non-privileged role changes pass. The approval executor's own writer is not
+    a generic route and never calls this."""
     if enabled and _ADMIN_ROLE in set(new_roles) and _ADMIN_ROLE not in set(current_roles):
         raise admin_requires_approval()
 

@@ -1,5 +1,6 @@
-"""Test helper: the recovery permit arguments the job routines take (generation, deployment, permit_until).
-Isolated-environment stand-in for the externally leased fence (same values as `IsolatedRecoveryFence`).
+"""Test helper: the recovery permit arguments the job routines take (generation, deployment,
+permit_until). Isolated-environment stand-in for the externally leased fence (same values as
+`IsolatedRecoveryFence`).
 """
 
 from datetime import UTC, datetime, timedelta

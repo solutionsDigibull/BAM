@@ -158,13 +158,14 @@ MAX_START_ATTEMPTS = (
 
 
 async def start_orphans(client: Client, older_than: timedelta = timedelta(minutes=2)) -> int:
-    """Re-drive pipeline starts that COMMITTED but never reached Temporal (the process died between the
-    commit and the start). NOT_FOUND on the deterministic id => start it with the committed run id (the
-    `conflict=FAIL` policy makes a race with the inline start or another sweeper harmless); a CLOSED or still
-    RUNNING execution is left to `reconcile` and never restarted. A start Temporal keeps rejecting is
-    compensated to the retryable failed state once `MAX_START_ATTEMPTS` is reached. Returns starts driven.
-    Swept tenant by tenant under routing (`run_per_tenant_scoped`): the candidate query and every
-    compensation below run inside that tenant's `worker_tenant_scope`."""
+    """Re-drive pipeline starts that COMMITTED but never reached Temporal (the process died between
+    the commit and the start). NOT_FOUND on the deterministic id => start it with the committed run
+    id (the `conflict=FAIL` policy makes a race with the inline start or another sweeper harmless);
+    a CLOSED or still RUNNING execution is left to `reconcile` and never restarted. A start
+    Temporal keeps rejecting is compensated to the retryable failed state once `MAX_START_ATTEMPTS`
+    is reached. Returns starts driven. Swept tenant by tenant under routing
+    (`run_per_tenant_scoped`): the candidate query and every compensation below run inside that
+    tenant's `worker_tenant_scope`."""
     from sbam_api.pipeline import service as pipeline
     from sbam_api.temporal.service import PipelineRunning
     from sbam_contracts.runs import pipeline_workflow_id
@@ -242,7 +243,8 @@ def _note_attempt(orphan: Any) -> None:
 
 
 def _rebuild_input(orphan: Any) -> Any:
-    """The same input the committed start would have sent: documents from the database, resume per state."""
+    """The same input the committed start would have sent: documents from the database, resume per
+    state."""
     from sbam_api.ingest.repository import DocumentVersionRepository
     from sbam_api.pipeline import service as pipeline
     from sbam_contracts.pipeline import PipelineInput
@@ -279,8 +281,8 @@ class _User:
 
 
 def _abandon(orphan: Any) -> None:
-    """Bounded: the start never reached Temporal in MAX_START_ATTEMPTS re-drives. The project returns to the
-    retryable failed state (the FDE can start again) and the abandonment is audited once."""
+    """Bounded: the start never reached Temporal in MAX_START_ATTEMPTS re-drives. The project returns
+    to the retryable failed state (the FDE can start again) and the abandonment is audited once."""
     from sbam_api.audit.repository import record
     from sbam_api.pipeline.joined import failed_event
     from sbam_api.projects.models import Project
@@ -320,10 +322,10 @@ def _abandon(orphan: Any) -> None:
 async def start_orphan_rebuilds(
     client: Client, older_than: timedelta = timedelta(minutes=2)
 ) -> int:
-    """`start_orphans` for `KnowledgeRebuild`: a committed BUILDING version whose execution was never started
-    (NOT_FOUND on `knowledge-<project>`) is started with the committed run id; an existing execution without a
-    run row is linked; bounded, then the version is compensated to FAILED. Swept tenant by tenant
-    under routing (`run_per_tenant_scoped`)."""
+    """`start_orphans` for `KnowledgeRebuild`: a committed BUILDING version whose execution was never
+    started (NOT_FOUND on `knowledge-<project>`) is started with the committed run id; an existing
+    execution without a run row is linked; bounded, then the version is compensated to FAILED.
+    Swept tenant by tenant under routing (`run_per_tenant_scoped`)."""
     from sbam_api.knowledge.service import rebuild_spec
     from sbam_api.temporal.service import PipelineRunning, _record, start_run
     from sbam_contracts.knowledge import knowledge_workflow_id
@@ -570,12 +572,13 @@ def _signal_kinds() -> dict[str, tuple[str, Any]]:
 async def resend_orphan_signals(
     client: Client, older_than: timedelta = timedelta(minutes=2)
 ) -> int:
-    """SIGNAL template sweep (isatvon generate / rebuild): a committed `*_REQUESTED` whose signal may never have
-    arrived. The WORKFLOW decides: outcome `applied` => settled, nothing to do; `unseen` => re-send the SAME key
-    (idempotent: the workflow dedupes on it), bounded by `MAX_START_ATTEMPTS`, then withdraw; `withdrawn` /
-    `ignored` / gone => return the Sub-Skills still BUILDING to the state they left and settle. Never
-    compensates on a guess: only after the workflow itself reports the signal had no effect. Swept
-    tenant by tenant under routing (`run_per_tenant_scoped`)."""
+    """SIGNAL template sweep (isatvon generate / rebuild): a committed `*_REQUESTED` whose signal may
+    never have arrived. The WORKFLOW decides: outcome `applied` => settled, nothing to do; `unseen`
+    => re-send the SAME key (idempotent: the workflow dedupes on it), bounded by
+    `MAX_START_ATTEMPTS`, then withdraw; `withdrawn` / `ignored` / gone => return the Sub-Skills
+    still BUILDING to the state they left and settle. Never compensates on a guess: only after the
+    workflow itself reports the signal had no effect. Swept tenant by tenant under routing
+    (`run_per_tenant_scoped`)."""
     from sbam_api.pipeline import signals
     from sbam_contracts.runs import pipeline_workflow_id
 
@@ -653,7 +656,8 @@ def _settle_signal(orphan: Any, outcome: str) -> None:
 
 
 def _compensate_signal(orphan: Any) -> None:
-    """The workflow reported the signal had no effect: the Sub-Skills it moved to BUILDING return to VALID."""
+    """The workflow reported the signal had no effect: the Sub-Skills it moved to BUILDING return to
+    VALID."""
     from sbam_api.isatvon.joined import RETURN_EVENT
     from sbam_api.isatvon.models import SubSkill
     from sbam_api.isatvon.repository import SubSkillRepository

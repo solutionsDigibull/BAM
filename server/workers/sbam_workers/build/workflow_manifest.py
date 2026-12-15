@@ -227,7 +227,8 @@ class SqlWorkflowManifestStore:
             )
 
     def _reject_fenced(self, inp: WorkflowRef, sub_skill_ids: list[uuid.UUID]) -> None:
-        """The rejection audit row (idempotency-keyed) commits under the run's grant, then the caller raises."""
+        """The rejection audit row (idempotency-keyed) commits under the run's grant, then the caller
+        raises."""
         fenced_rerun(
             self.sessions, inp.tenant_id, inp.run_id, f"wfmanifest_reject:{inp.workflow_id}", [inp.workflow_id],
             lambda s: self._reject(s, inp, sub_skill_ids),

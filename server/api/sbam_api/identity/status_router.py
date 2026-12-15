@@ -86,7 +86,8 @@ def _env(name: str) -> str:
 
 
 def smtp_flags() -> tuple[bool, bool, bool]:
-    """(host set, from set, configured) from the worker SMTP env names only; values are never read out."""
+    """(host set, from set, configured) from the worker SMTP env names only; values are never read
+    out."""
     host, sender = bool(_env("SBAM_SMTP_HOST")), bool(_env("SBAM_SMTP_FROM"))
     user, password = bool(_env("SBAM_SMTP_USER")), bool(_env("SBAM_SMTP_PASSWORD"))
     relay = _env("SBAM_SMTP_RELAY").lower() == "true"
@@ -95,7 +96,8 @@ def smtp_flags() -> tuple[bool, bool, bool]:
 
 
 def _error_class(last_error: str | None) -> str | None:
-    """The masked class only (`permanent:rejected:550` -> `permanent:rejected`); never a provider message."""
+    """The masked class only (`permanent:rejected:550` -> `permanent:rejected`); never a provider
+    message."""
     if not last_error:
         return None
     return ":".join(last_error.split(":")[:2])[:64]
@@ -122,9 +124,7 @@ def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
                 session.rollback()
             if seen is not None:
                 last = LastSend(ok=seen[0], at=seen[1], error_class=seen[2])
-        except (
-            Exception
-        ):
+        except Exception:
             pass
     elif (
         getattr(request.app.state.settings, "db_routing", "off") != "on"

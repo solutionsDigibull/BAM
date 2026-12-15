@@ -44,7 +44,8 @@ def has_goal(sessions: sessionmaker[Session], user: CurrentUser, project_id: uui
 def rescore_spec(
     tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID, correlation_id: str
 ) -> StartSpec:
-    """The `RelevanceRescore` start; `run_id` is chosen by the caller so a command can commit it first."""
+    """The `RelevanceRescore` start; `run_id` is chosen by the caller so a command can commit it
+    first."""
     return StartSpec(
         workflow=RELEVANCE_RESCORE,
         workflow_id=relevance_workflow_id(project_id),

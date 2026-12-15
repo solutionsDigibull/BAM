@@ -1,11 +1,13 @@
-"""Operations a deployment does not offer yet: explicitly unavailable, fail closed, at the API and the UI.
+"""Operations a deployment does not offer yet: explicitly unavailable, fail closed, at the API and the
+UI.
 
-`DISABLED_FEATURES` (comma separated names from `FEATURES`) lists what this deployment does not run, for example
-while Bifrost, CubeSandbox or OCR are not connected. A request for a disabled operation is answered 503
-`FEATURE_UNAVAILABLE` before it reaches any router, so nothing is started, queued or written. An unknown name in the setting
-refuses startup (a typo must not silently leave a feature on). Reads are never gated: only the operations that start work.
-Disabling is security-neutral: it only removes capability, it never widens access. `GET /features` tells the UI what to
-hide or disable.
+`DISABLED_FEATURES` (comma separated names from `FEATURES`) lists what this deployment does not
+run, for example while Bifrost, CubeSandbox or OCR are not connected. A request for a disabled
+operation is answered 503 `FEATURE_UNAVAILABLE` before it reaches any router, so nothing is
+started, queued or written. An unknown name in the setting refuses startup (a typo must not
+silently leave a feature on). Reads are never gated: only the operations that start work. Disabling
+is security-neutral: it only removes capability, it never widens access. `GET /features` tells the
+UI what to hide or disable.
 """
 
 import re

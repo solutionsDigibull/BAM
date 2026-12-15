@@ -53,8 +53,9 @@ def db_if_tenant(
     request: Request, user: Annotated[CurrentUser, Depends(authenticated)]
 ) -> Iterator[Session | None]:
     """A session only when the account has a selected tenant. An account with several workspaces and
-    none selected has no tenant: `/me` answers from the verified token alone (under fixed-LOGIN routing a
-    tenant-less request must not open a tenant principal, which would fail closed as a 503)."""
+    none selected has no tenant: `/me` answers from the verified token alone (under fixed-LOGIN
+    routing a tenant-less request must not open a tenant principal, which would fail closed as a
+    503)."""
     if user.tenant_id is None:
         yield None
         return
@@ -144,9 +145,10 @@ def _invite_via_lifecycle(
     response: Response,
     idempotency_key: str | None,
 ) -> TenantUser:
-    """`/admin/users/invite` under routing: create the invitation through the joined invitation command (SF-13 guard,
-    audit, outbox mail with the accept link) and answer in the TenantUser shape. The person has no `users` row until the
-    provisioning executor activates them, so `id` is the INVITATION's id and `status` is INVITED."""
+    """`/admin/users/invite` under routing: create the invitation through the joined invitation
+    command (SF-13 guard, audit, outbox mail with the accept link) and answer in the TenantUser
+    shape. The person has no `users` row until the provisioning executor activates them, so `id` is
+    the INVITATION's id and `status` is INVITED."""
     from sbam_contracts.invitations import InvitationCreate
 
     from sbam_api.core.conventions import ApiError

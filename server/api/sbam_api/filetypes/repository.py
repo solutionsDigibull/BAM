@@ -34,7 +34,8 @@ def latest_versions(session: Session) -> dict[str, FiletypeRowVersion]:
 
 
 def merge_payloads(latest: Mapping[str, Any]) -> list[FiletypePayload]:
-    """The shipped rows, each replaced by its newest super-admin version when `latest` (label -> payload dict) has one."""
+    """The shipped rows, each replaced by its newest super-admin version when `latest` (label ->
+    payload dict) has one."""
     return [
         FiletypePayload.model_validate(latest[label(i)]) if label(i) in latest else row
         for i, row in enumerate(frozen_filetype())

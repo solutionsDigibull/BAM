@@ -1,6 +1,7 @@
-"""The safety rest of the signal template (commit first, signal outside the lock, sweep re-sends, bounded, compensate):
-`withdraw_signal` fixes a signal's fate in the workflow's single thread, so the API compensates ONLY after the
-workflow itself reports `withdrawn`. Real Temporal time-skipping server."""
+"""The safety rest of the signal template (commit first, signal outside the lock, sweep re-sends,
+bounded, compensate): `withdraw_signal` fixes a signal's fate in the workflow's single thread, so
+the API compensates ONLY after the workflow itself reports `withdrawn`. Real Temporal time-skipping
+server."""
 
 from datetime import timedelta
 
@@ -44,8 +45,9 @@ def test_sig01_a_withdrawn_signal_is_ignored_when_it_arrives_late() -> None:
 
 
 def test_sig02_withdrawing_an_applied_signal_never_unapplies_it_and_a_resend_is_a_no_op() -> None:
-    """The handlers are plain single-threaded state transitions, so the ordering guarantee is testable directly:
-    applied stays applied under a racing withdraw, and a re-send of the same key changes nothing."""
+    """The handlers are plain single-threaded state transitions, so the ordering guarantee is testable
+    directly: applied stays applied under a racing withdraw, and a re-send of the same key changes
+    nothing."""
     from sbam_workers.pipeline.project_pipeline import ProjectPipeline
 
     wf = ProjectPipeline()

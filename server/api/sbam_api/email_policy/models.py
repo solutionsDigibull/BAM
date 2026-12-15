@@ -53,8 +53,8 @@ class TenantEmailDomain(TenantOwned, Base):
 class PlatformEmailPolicy(Base):
     """Denied domains for every tenant. No tenant column; edited by operators only (none ship).
 
-    OPERATIONS: this is a read-only platform catalog, so `domain` AND `reason` are readable by every tenant
-    principal. Keep `reason` generic: no tenant or customer names, no ticket text."""
+    OPERATIONS: this is a read-only platform catalog, so `domain` AND `reason` are readable by
+    every tenant principal. Keep `reason` generic: no tenant or customer names, no ticket text."""
 
     __tablename__ = "platform_email_policy"
     __table_args__ = (

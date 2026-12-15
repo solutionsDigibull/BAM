@@ -381,8 +381,9 @@ def test_1016_the_score_orders_documents_as_the_cosine_does() -> None:
 
 
 def test_1016_a_second_project_of_the_tenant_never_reuses_the_vectors(w: World) -> None:
-    """C4b: a vector is scoped to the project that produced it. Identical text in another project of the same tenant is
-    embedded again and stored under that project, so one project's derived data is never served under another's authority.
+    """C4b: a vector is scoped to the project that produced it. Identical text in another project of
+    the same tenant is embedded again and stored under that project, so one project's derived data
+    is never served under another's authority.
     """
     second = add_project(w.sessions)
     set_goal(w, GOAL)

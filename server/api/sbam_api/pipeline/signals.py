@@ -1,10 +1,12 @@
-"""Safety half of the SIGNAL template (commit first, signal outside the lock, sweep re-sends, bounded, compensate).
+"""Safety half of the SIGNAL template (commit first, signal outside the lock, sweep re-sends, bounded,
+compensate).
 
-A committed-but-unsignalled command may only be compensated when the WORKFLOW itself says the signal had no
-effect. `settle()` asks it: query the outcome of the signal's idempotency key; if still `unseen`, send
-`withdraw_signal` (handled in order by the workflow's single thread, so the fate is fixed from then on) and query
-again. `applied` => never compensate (the build runs, the command stands). `withdrawn`/`ignored`/closed-and-unseen
-=> compensate. Unreachable Temporal => unknown: leave it to the next sweep round."""
+A committed-but-unsignalled command may only be compensated when the WORKFLOW itself says the
+signal had no effect. `settle()` asks it: query the outcome of the signal's idempotency key; if
+still `unseen`, send `withdraw_signal` (handled in order by the workflow's single thread, so the
+fate is fixed from then on) and query again. `applied` => never compensate (the build runs, the
+command stands). `withdrawn`/`ignored`/closed-and-unseen => compensate. Unreachable Temporal =>
+unknown: leave it to the next sweep round."""
 
 import enum
 import uuid

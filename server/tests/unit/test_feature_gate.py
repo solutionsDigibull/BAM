@@ -1,4 +1,5 @@
-"""Disabled features are refused 503 FEATURE_UNAVAILABLE before any router runs; reads stay open; typos refuse startup."""
+"""Disabled features are refused 503 FEATURE_UNAVAILABLE before any router runs; reads stay open;
+typos refuse startup."""
 
 import asyncio
 

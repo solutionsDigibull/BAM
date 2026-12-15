@@ -1,8 +1,10 @@
-"""Published migration ids are immutable: a database migrated by upstream `dev` must upgrade to our head.
+"""Published migration ids are immutable: a database migrated by upstream `dev` must upgrade to our
+head.
 
-Upstream `dev` ends at `0107_code_attempt_manifest_fk`; our local revisions chain on top of it (never beside it), so
-`alembic upgrade head` from an upstream-migrated database is a plain non-destructive upgrade. Verified on PostgreSQL
-(fresh install, upstream-at-0107 and old-baseline-at-0115 all converge to an identical schema; see
+Upstream `dev` ends at `0107_code_attempt_manifest_fk`; our local revisions chain on top of it
+(never beside it), so `alembic upgrade head` from an upstream-migrated database is a plain
+non-destructive upgrade. Verified on PostgreSQL (fresh install, upstream-at-0107 and
+old-baseline-at-0115 all converge to an identical schema; see
 docs/security/migration-compatibility.md).
 """
 

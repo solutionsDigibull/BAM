@@ -1,4 +1,5 @@
-"""UI status endpoints: provisioning-operation status (concealed 404, owner-or-admin) and SMTP status (no secret ever)."""
+"""UI status endpoints: provisioning-operation status (concealed 404, owner-or-admin) and SMTP status
+(no secret ever)."""
 
 import uuid
 from pathlib import Path

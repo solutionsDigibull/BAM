@@ -50,8 +50,9 @@ log = logging.getLogger("sbam_workers.pipeline_state")
 
 
 def _apply(session: Session, req: TransitionRequest, model: Any) -> TransitionOutcome:
-    """The transition itself (state-machine service: row lock, can_transition, audit, outbox). ENDS with `commit()`:
-    on the fenced path the session is the job command's `JoinedBusinessSession`, where that is a flush.
+    """The transition itself (state-machine service: row lock, can_transition, audit, outbox). ENDS
+    with `commit()`: on the fenced path the session is the job command's `JoinedBusinessSession`,
+    where that is a flush.
     """
     ctx = TenantContext(req.tenant_id, req.project_id)
     existing = session.get(model, req.entity_id) if req.create else None
@@ -127,9 +128,10 @@ def apply_pipeline_transition(req: TransitionRequest) -> TransitionOutcome:
 
 
 def _fenced(pool: RoutedSessions, req: TransitionRequest, model: Any) -> TransitionOutcome:
-    """ONE job activity under the run grant (`run_job_activity`): the identity is the activity's own Temporal workflow
-    id plus the run id its workflow minted; the database resolves it to the grant tree and re-judges the origin
-    authority, tenant, project, lease and revocation NOW. A revoked / expired / unregistered run writes nothing.
+    """ONE job activity under the run grant (`run_job_activity`): the identity is the activity's own
+    Temporal workflow id plus the run id its workflow minted; the database resolves it to the grant
+    tree and re-judges the origin authority, tenant, project, lease and revocation NOW. A revoked /
+    expired / unregistered run writes nothing.
     """
     if req.run_id is None:
         raise ApplicationError("run identity missing", type="TransitionRefused", non_retryable=True)
@@ -158,9 +160,10 @@ def _fenced(pool: RoutedSessions, req: TransitionRequest, model: Any) -> Transit
 @activity_for(*TaskQueue)
 @activity.defn(name="register_job_child")
 def register_job_child(req: RegisterChildRequest) -> None:
-    """In the PARENT's activity, BEFORE it starts the child: persist the authorized intent (one job activity under the
-    parent's grant: C0, live capture, journal slot, commit). No Temporal call happens while the locks are held; the
-    workflow starts the child after this commit. Refused (parent revoked / no spawn authority) => non-retryable.
+    """In the PARENT's activity, BEFORE it starts the child: persist the authorized intent (one job
+    activity under the parent's grant: C0, live capture, journal slot, commit). No Temporal call
+    happens while the locks are held; the workflow starts the child after this commit. Refused
+    (parent revoked / no spawn authority) => non-retryable.
     """
     pool = sessions()
     if not isinstance(pool, RoutedSessions):
@@ -185,8 +188,9 @@ def register_job_child(req: RegisterChildRequest) -> None:
 @activity_for(*TaskQueue)
 @activity.defn(name="bind_job_child")
 def bind_job_child(req: BindChildRequest) -> None:
-    """The child's first activity: bind its run id to the parent-registered intent (only the run id the parent authorized
-    binds; the parent's CURRENT authority is re-checked inside). Until this commits every business mutation of the child is refused.
+    """The child's first activity: bind its run id to the parent-registered intent (only the run id
+    the parent authorized binds; the parent's CURRENT authority is re-checked inside). Until this
+    commits every business mutation of the child is refused.
     """
     pool = sessions()
     if not isinstance(pool, RoutedSessions):

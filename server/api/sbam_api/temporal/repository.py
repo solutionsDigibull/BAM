@@ -155,7 +155,8 @@ def longest_idle_build_seconds(session: Session, now: datetime | None = None) ->
 
 @dataclass(frozen=True)
 class OrphanStart:
-    """A pipeline start that COMMITTED (state moved, `PIPELINE_STARTED` audit with its run id) but has no run row."""
+    """A pipeline start that COMMITTED (state moved, `PIPELINE_STARTED` audit with its run id) but has
+    no run row."""
 
     tenant_id: uuid.UUID
     project_id: uuid.UUID
@@ -168,8 +169,9 @@ class OrphanStart:
 def orphan_starts(
     session: Session, committed_before: datetime, limit: int = 50
 ) -> list[OrphanStart]:
-    """System job only (reconciler): committed starts of every tenant whose run row is absent and whose project
-    is still in the state the start entered. Latest start per project; oldest first."""
+    """System job only (reconciler): committed starts of every tenant whose run row is absent and
+    whose project is still in the state the start entered. Latest start per project; oldest first.
+    """
     from sbam_api.audit.models import AuditLog
     from sbam_api.projects.models import Project
 
@@ -226,8 +228,9 @@ def orphan_starts(
 def orphan_rebuilds(
     session: Session, committed_before: datetime, limit: int = 50
 ) -> list[OrphanStart]:
-    """System job only: knowledge rebuilds that COMMITTED (BUILDING version for a run id, `KNOWLEDGE_REBUILD_STARTED`
-    audit) but have no run row. Same shape as `orphan_starts`; `before` carries no state (the version is the state).
+    """System job only: knowledge rebuilds that COMMITTED (BUILDING version for a run id,
+    `KNOWLEDGE_REBUILD_STARTED` audit) but have no run row. Same shape as `orphan_starts`; `before`
+    carries no state (the version is the state).
     """
     from sbam_api.audit.models import AuditLog
     from sbam_api.knowledge.models import KnowledgeVersion
@@ -279,8 +282,8 @@ def orphan_rebuilds(
 def orphan_regenerates(
     session: Session, committed_before: datetime, limit: int = 50
 ) -> list[OrphanStart]:
-    """System job only: SOW regenerations RESUMED from SOW_GENERATION_FAILED that committed (project now
-    SOW_GENERATING, `SOW_REGENERATE_STARTED` audit with resumed=true) but have no run row."""
+    """System job only: SOW regenerations RESUMED from SOW_GENERATION_FAILED that committed (project
+    now SOW_GENERATING, `SOW_REGENERATE_STARTED` audit with resumed=true) but have no run row."""
     from sbam_api.audit.models import AuditLog
     from sbam_api.projects.models import Project
 
@@ -344,8 +347,9 @@ class OrphanSignal:
 def orphan_signals(
     session: Session, action: str, committed_before: datetime, window: timedelta, limit: int = 50
 ) -> list[OrphanSignal]:
-    """System job only: committed signal commands (`action` audit carrying `signal_key`) that were never settled
-    (no `<action>_SETTLED` audit) inside the recent window. The workflow's own outcome query stays the authority.
+    """System job only: committed signal commands (`action` audit carrying `signal_key`) that were
+    never settled (no `<action>_SETTLED` audit) inside the recent window. The workflow's own
+    outcome query stays the authority.
     """
     from sbam_api.audit.models import AuditLog
 
@@ -418,7 +422,8 @@ DECISION_ACTIONS = ("ISATVON_PATCH_ACCEPTED", "ISATVON_PATCH_REJECTED")
 def orphan_decisions(
     session: Session, committed_before: datetime, window: timedelta, limit: int = 50
 ) -> list[OrphanDecision]:
-    """System job only: committed held-patch decisions whose `retry` signal was never settled or abandoned."""
+    """System job only: committed held-patch decisions whose `retry` signal was never settled or
+    abandoned."""
     from sbam_api.audit.models import AuditLog
 
     def count(row: AuditLog, action: str) -> int:
@@ -489,8 +494,9 @@ def orphan_isatvon_regenerates(
     window: timedelta = timedelta(days=2),
     limit: int = 50,
 ) -> list[OrphanRegen]:
-    """System job only: ISATVON regenerations that COMMITTED (`ISATVON_REGENERATE_STARTED` audit carrying the run
-    id) but have no run row and no `_START_FAILED` / `_ABANDONED` marker (a crash between commit and start).
+    """System job only: ISATVON regenerations that COMMITTED (`ISATVON_REGENERATE_STARTED` audit
+    carrying the run id) but have no run row and no `_START_FAILED` / `_ABANDONED` marker (a crash
+    between commit and start).
     """
     from sbam_api.audit.models import AuditLog
 

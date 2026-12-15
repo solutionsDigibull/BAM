@@ -335,8 +335,8 @@ def _resume_generate(
 
 
 class PendingRun(BaseModel):
-    """A run committed BEFORE its execution exists (commit-first start): the id is server-generated and
-    shared with the workflow input, the workflow id is the deterministic per-project one."""
+    """A run committed BEFORE its execution exists (commit-first start): the id is server-generated
+    and shared with the workflow input, the workflow id is the deterministic per-project one."""
 
     id: UUID
     temporal_workflow_id: str

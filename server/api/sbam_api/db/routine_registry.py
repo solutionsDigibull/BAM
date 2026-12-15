@@ -1,8 +1,9 @@
-"""Reviewed-routine registry: every authority routine in `bam_auth` / `bam_platform` and the digest of its
-reviewed body, derived from the SAME SQL the installers run. Drift is checked in BOTH directions against an
-installed database: a reviewed routine that is missing or whose installed body differs, and an installed
-`*_v1` routine in those schemas that is not in the reviewed source (planted or stale). Owner/maintenance
-side (activation proof); the per-request boundary keeps its cheap lease-only check."""
+"""Reviewed-routine registry: every authority routine in `bam_auth` / `bam_platform` and the digest of
+its reviewed body, derived from the SAME SQL the installers run. Drift is checked in BOTH
+directions against an installed database: a reviewed routine that is missing or whose installed
+body differs, and an installed `*_v1` routine in those schemas that is not in the reviewed source
+(planted or stale). Owner/maintenance side (activation proof); the per-request boundary keeps its
+cheap lease-only check."""
 
 import hashlib
 import re

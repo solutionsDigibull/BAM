@@ -199,7 +199,8 @@ def test_e3_13_infected_workbook_is_quarantined_under_the_platform_scope(
 def test_e3_13_t_authz_first_an_unauthorized_import_is_refused_before_ANY_scan_or_quarantine(
     h: FiletypeHarness, clamd: FakeClamd
 ) -> None:
-    """Authorization precedes the ClamAV scan and the storage quarantine (the effect-before-authorization lesson)."""
+    """Authorization precedes the ClamAV scan and the storage quarantine (the
+    effect-before-authorization lesson)."""
     tenant_admin = h.realm.token(
         uuid.uuid4(),
         tenant_id=[str(test_projects.TENANT_A)],
@@ -220,8 +221,9 @@ def test_e3_13_t_authz_first_an_unauthorized_import_is_refused_before_ANY_scan_o
 def test_sff4_a_tenantless_super_admin_imports_through_the_platform_channel_with_no_tenant_session(
     h: FiletypeHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """SF-F4: with the operator channel configured the route never opens a tenant-scoped session (a tenant-less
-    super-admin has none): reads, the write and the quarantine evidence all go through the reviewed platform routines.
+    """SF-F4: with the operator channel configured the route never opens a tenant-scoped session (a
+    tenant-less super-admin has none): reads, the write and the quarantine evidence all go through
+    the reviewed platform routines.
     """
 
     import importlib

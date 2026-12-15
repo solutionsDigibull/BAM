@@ -153,7 +153,8 @@ class JobOperation(TenantOwned, Base):
 
 
 class JobSpawnPolicy(Base):
-    """`job_spawn_policy`: which parent scope may spawn which child scope (platform catalog, routine-read only)."""
+    """`job_spawn_policy`: which parent scope may spawn which child scope (platform catalog,
+    routine-read only)."""
 
     __tablename__ = "job_spawn_policy"
     __table_args__ = (
@@ -169,8 +170,9 @@ class JobSpawnPolicy(Base):
 
 
 class JobRunLineage(TenantOwned, Base):
-    """`job_run_lineage`: the run tree of one grant (ROOT/BOUND rows by run id, INTENT rows by workflow id).
-    Written ONLY by the reviewed `bam_auth` routines; a descendant acts under its grant only if BOUND here.
+    """`job_run_lineage`: the run tree of one grant (ROOT/BOUND rows by run id, INTENT rows by
+    workflow id). Written ONLY by the reviewed `bam_auth` routines; a descendant acts under its
+    grant only if BOUND here.
     """
 
     __tablename__ = "job_run_lineage"
@@ -227,7 +229,8 @@ class JobRunLineage(TenantOwned, Base):
 
 
 class JobSystemScope(Base):
-    """`job_system_scopes`: the system workloads that may self-start a TENANT_DURABLE run (migration-seeded, routine-read only)."""
+    """`job_system_scopes`: the system workloads that may self-start a TENANT_DURABLE run
+    (migration-seeded, routine-read only)."""
 
     __tablename__ = "job_system_scopes"
     __table_args__ = (

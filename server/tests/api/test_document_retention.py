@@ -658,8 +658,9 @@ def _store_vector(h: Harness, sha: str, version: uuid.UUID) -> None:
 def test_c4b_delete_restore_and_purge_retire_exactly_that_versions_cached_vectors(
     h: Harness,
 ) -> None:
-    """C4b end to end through the real entry points: a deleted version keeps no cached vector, a restore does not bring
-    them back (the next embedding writes fresh ones), an untouched document's vectors stay, and a purge leaves none.
+    """C4b end to end through the real entry points: a deleted version keeps no cached vector, a
+    restore does not bring them back (the next embedding writes fresh ones), an untouched
+    document's vectors stay, and a purge leaves none.
     """
     first = h.uploaded("one.pdf", PDF)
     second = h.uploaded("two.pdf", OTHER_PDF)

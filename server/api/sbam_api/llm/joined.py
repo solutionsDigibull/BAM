@@ -1,6 +1,6 @@
-"""LLM cache invalidation on the joined command (ADMIN role, tenant-context lease). Not mounted by default
-(`app.state.joined_commands`). The route keeps its 404 (unknown/other-tenant key) as a precise business refusal
-raised inside the command's savepoint."""
+"""LLM cache invalidation on the joined command (ADMIN role, tenant-context lease). Not mounted by
+default (`app.state.joined_commands`). The route keeps its 404 (unknown/other-tenant key) as a
+precise business refusal raised inside the command's savepoint."""
 
 import uuid
 

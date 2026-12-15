@@ -21,8 +21,8 @@ from sqlalchemy.orm import Session
 
 def activation_problems(connection: Any) -> list[str]:
     """Owner-side proof beyond the legacy-role revoke: no installed authority routine differs from the
-    reviewed source or is unreviewed, and every runtime group that exists holds EXECUTE on exactly the
-    routines it needs (JOB: the job routines; COMMAND: the create/revoke job-grant routines)."""
+    reviewed source or is unreviewed, and every runtime group that exists holds EXECUTE on exactly
+    the routines it needs (JOB: the job routines; COMMAND: the create/revoke job-grant routines)."""
     from sbam_api.db.auth_job_sql import COMMAND_SIGNATURES, JOB_SIGNATURES
     from sbam_api.db.routine_registry import routine_drift
     from sbam_api.tenancy.principal_sessions import PrincipalPurpose
@@ -60,8 +60,9 @@ def activation_problems(connection: Any) -> list[str]:
 def _grant_problems(
     connection: Any, label: str, signatures: tuple[str, ...], internal: tuple[str, ...] = ()
 ) -> list[str]:
-    """For reviewed authority routines: EXECUTE is granted to at least one role, never to PUBLIC, and the legacy
-    runtime role is denied. `internal` helpers must be callable by NO role but their owner."""
+    """For reviewed authority routines: EXECUTE is granted to at least one role, never to PUBLIC, and
+    the legacy runtime role is denied. `internal` helpers must be callable by NO role but their
+    owner."""
     out: list[str] = []
     legacy = connection.exec_driver_sql(
         "SELECT 1 FROM pg_roles WHERE rolname=%s", (_LEGACY_ROLE,)
@@ -96,8 +97,9 @@ def _grant_problems(
 
 
 def account_authority_problems(connection: Any) -> list[str]:
-    """The ACCOUNT session authority (no-workspace accounts, migration 0107) is installed and callable ONLY by
-    the dedicated workspace LOGIN. A missing routine is reported by the drift check; a missing table here.
+    """The ACCOUNT session authority (no-workspace accounts, migration 0107) is installed and callable
+    ONLY by the dedicated workspace LOGIN. A missing routine is reported by the drift check; a
+    missing table here.
     """
     from sbam_api.db.platform_account_sql import ACCOUNT_SIGNATURES
 
@@ -107,8 +109,9 @@ def account_authority_problems(connection: Any) -> list[str]:
 
 
 def platform_admin_authority_problems(connection: Any) -> list[str]:
-    """The platform ADMIN-WRITE authority (migration 0108): its journal table exists, the admin-write routines are
-    callable only by the operator-session LOGIN, the internal `operator_authorize_v1` by nobody else.
+    """The platform ADMIN-WRITE authority (migration 0108): its journal table exists, the admin-write
+    routines are callable only by the operator-session LOGIN, the internal `operator_authorize_v1`
+    by nobody else.
     """
     from sbam_api.db.platform_admin_sql import ADMIN_WRITE_SIGNATURES, INTERNAL
 
@@ -121,8 +124,9 @@ def platform_admin_authority_problems(connection: Any) -> list[str]:
 
 
 def membership_authority_problems(connection: Any) -> list[str]:
-    """The membership-accept routine (installed on demand, so absence is a drift matter, not a problem here): when
-    present it is callable by the account LOGIN only and its internal `account_authorize_v1` by nobody.
+    """The membership-accept routine (installed on demand, so absence is a drift matter, not a problem
+    here): when present it is callable by the account LOGIN only and its internal
+    `account_authorize_v1` by nobody.
     """
     from sbam_api.db.platform_membership_sql import INTERNAL, MEMBERSHIP_SIGNATURES
 
@@ -130,8 +134,9 @@ def membership_authority_problems(connection: Any) -> list[str]:
 
 
 def provisioning_authority_problems(connection: Any) -> list[str]:
-    """The provisioning-mirror routine (installed on demand): callable by the JOB runtime group ONLY. Any other
-    runtime group holding EXECUTE would let a COMMAND/READ/PRIVATE login change `users` through it.
+    """The provisioning-mirror routine (installed on demand): callable by the JOB runtime group ONLY.
+    Any other runtime group holding EXECUTE would let a COMMAND/READ/PRIVATE login change `users`
+    through it.
     """
     from sbam_api.db.auth_provisioning_sql import INTERNAL, MIRROR_SIGNATURES
     from sbam_api.tenancy.principal_sessions import PrincipalPurpose
@@ -160,7 +165,8 @@ def provisioning_authority_problems(connection: Any) -> list[str]:
 
 
 def approval_housekeeping_problems(connection: Any) -> list[str]:
-    """The approval-retention routine (installed on demand): callable by the platform-job LOGIN, never PUBLIC."""
+    """The approval-retention routine (installed on demand): callable by the platform-job LOGIN, never
+    PUBLIC."""
     from sbam_api.db.platform_approval_housekeeping_sql import APPROVAL_HOUSEKEEPING_SIGNATURES
 
     return _grant_problems(connection, "approval housekeeping", APPROVAL_HOUSEKEEPING_SIGNATURES)

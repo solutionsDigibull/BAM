@@ -235,14 +235,13 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
 
 
 def session_enforcement_required(settings: Settings) -> bool:
-    """R-F2-001: enforcement is coupled to the authority paths going live, not to an env guess. Routing-ON,
-    required joined commands or a deployed environment ALWAYS run the session gate (`auto` cannot fall to
-    NoSessionGate there and `off` is refused at startup)."""
+    """R-F2-001: enforcement is coupled to the authority paths going live, not to an env guess.
+    Routing-ON, required joined commands or a deployed environment ALWAYS run the session gate
+    (`auto` cannot fall to NoSessionGate there and `off` is refused at startup)."""
     return (
         settings.db_routing == "on"
         or settings.joined_commands == "required"
-        or (settings.session_enforcement == "auto"
-        and deployed_env(settings.sbam_env))
+        or (settings.session_enforcement == "auto" and deployed_env(settings.sbam_env))
         or deployed_env(settings.sbam_env)
     )
 

@@ -58,8 +58,8 @@ def bulk_rows(
     *,
     in_command: bool = False,
 ) -> MasterBulkReport:
-    """`in_command`: the joined command owns the transaction (no commit/rollback here); a lost race is the
-    same 409, raised inside its savepoint."""
+    """`in_command`: the joined command owns the transaction (no commit/rollback here); a lost race is
+    the same 409, raised inside its savepoint."""
     _editable(master_type)
     if project_id is not None:
         _active_project(session, user, project_id)

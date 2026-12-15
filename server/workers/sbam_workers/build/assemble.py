@@ -104,7 +104,8 @@ class SqlBundleStore:
     def assembled(
         self, inp: BuildStageInput, attempt_id: uuid.UUID, stored: StoredObject, bundle: Bundle
     ) -> None:
-        """Index the stored tar and mark the attempt ASSEMBLED, in one transaction (Bar 2: under the run's grant)."""
+        """Index the stored tar and mark the attempt ASSEMBLED, in one transaction (Bar 2: under the
+        run's grant)."""
 
         def business(session: Session) -> None:
             ArtifactRepository(session, self._ctx(inp)).index(

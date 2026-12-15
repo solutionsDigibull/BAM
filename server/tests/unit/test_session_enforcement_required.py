@@ -1,4 +1,5 @@
-"""R-F2-001: routing-ON / required joined commands / deployed envs always enforce sessions; `off` refuses to start."""
+"""R-F2-001: routing-ON / required joined commands / deployed envs always enforce sessions; `off`
+refuses to start."""
 
 from types import SimpleNamespace
 

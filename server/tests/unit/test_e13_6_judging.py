@@ -31,9 +31,7 @@ class Recorded:
 def rec(monkeypatch: pytest.MonkeyPatch) -> Recorded:
     recorded = Recorded()
 
-    async def record(
-        _sessions: Any, _ctx: Any, _run_id: Any, values: dict[str, Any]
-    ) -> uuid.UUID:
+    async def record(_sessions: Any, _ctx: Any, _run_id: Any, values: dict[str, Any]) -> uuid.UUID:
         recorded.rows.append(values)
         return uuid.uuid4()
 

@@ -350,7 +350,8 @@ class UserAdmin(Protocol):
     def invite_owned(
         self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
     ) -> str:
-        """`invite` with the provisioning marker, so `find_owned` can prove which intent created the account."""
+        """`invite` with the provisioning marker, so `find_owned` can prove which intent created the
+        account."""
         ...
 
     def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:

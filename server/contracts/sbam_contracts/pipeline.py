@@ -263,7 +263,8 @@ class TransitionRequest(_Dto):
 
 
 class RegisterChildRequest(_Dto):
-    """Persist the authorized intent to start a child workflow under the caller's run tree (`register_job_child`)."""
+    """Persist the authorized intent to start a child workflow under the caller's run tree
+    (`register_job_child`)."""
 
     tenant_id: UUID
     parent_run_id: UUID  # the calling (parent) workflow's server-minted run id; its workflow id comes from Temporal
@@ -273,7 +274,8 @@ class RegisterChildRequest(_Dto):
 
 
 class BindChildRequest(_Dto):
-    """The child's first activity binds its run id to the intent its parent registered (`bind_job_child`)."""
+    """The child's first activity binds its run id to the intent its parent registered
+    (`bind_job_child`)."""
 
     tenant_id: UUID
     run_id: UUID  # the child's own RunInput.run_id; its workflow id comes from Temporal

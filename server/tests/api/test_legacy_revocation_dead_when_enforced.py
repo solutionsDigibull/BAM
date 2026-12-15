@@ -1,7 +1,7 @@
-"""Authority writer `identity/revocation.py::SqlSessionRevocations.revoke` is EXEMPT because it is dead code in
-the enforced configuration: `default_auth` installs `NoRevocations` whenever the central session gate is on, and the
-boot refuses `session_enforcement=off` under db_routing=on / joined_commands=required / a deployed environment.
-This pins both halves of that precondition."""
+"""Authority writer `identity/revocation.py::SqlSessionRevocations.revoke` is EXEMPT because it is
+dead code in the enforced configuration: `default_auth` installs `NoRevocations` whenever the
+central session gate is on, and the boot refuses `session_enforcement=off` under db_routing=on /
+joined_commands=required / a deployed environment. This pins both halves of that precondition."""
 
 from pathlib import Path
 

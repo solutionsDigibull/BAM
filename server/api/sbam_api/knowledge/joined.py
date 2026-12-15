@@ -1,8 +1,9 @@
 """Knowledge build cancel on the joined command (FDE role, tenant-context lease).
 
-Sets the cancel request once (a repeat is a no-op, a repeated key answers the version as it is now); the build
-worker's heartbeat ends the build, never this. The service's own rollback-and-retry on a lost race with the
-worker is not allowed inside a command, so a lost race is an explicit 409 retry. Not mounted by default.
+Sets the cancel request once (a repeat is a no-op, a repeated key answers the version as it is
+now); the build worker's heartbeat ends the build, never this. The service's own rollback-and-retry
+on a lost race with the worker is not allowed inside a command, so a lost race is an explicit 409
+retry. Not mounted by default.
 """
 
 import uuid
@@ -72,10 +73,11 @@ async def rebuild_via_runtime(
     idempotency_key: str | None = None,
     with_search_attributes: bool = True,
 ) -> Any:
-    """Commit-first template: ONE joined command (BUILDING version allocated for a server-generated run id +
-    KNOWLEDGE_REBUILD_STARTED audit + lease + journal), then `KnowledgeRebuild` starts OUTSIDE the lock under
-    the deterministic id with `conflict=FAIL`. The workflow's own `allocate_version(run_id)` finds the committed
-    version. A rejected start is compensated (version -> FAILED); a crash in the gap is re-driven by
+    """Commit-first template: ONE joined command (BUILDING version allocated for a server-generated
+    run id + KNOWLEDGE_REBUILD_STARTED audit + lease + journal), then `KnowledgeRebuild` starts
+    OUTSIDE the lock under the deterministic id with `conflict=FAIL`. The workflow's own
+    `allocate_version(run_id)` finds the committed version. A rejected start is compensated
+    (version -> FAILED); a crash in the gap is re-driven by
     `sbam_workers.mirror.start_orphan_rebuilds`."""
     import asyncio
 

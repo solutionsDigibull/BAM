@@ -259,16 +259,18 @@ class ProjectPipeline:
 
     @workflow.signal(name="withdraw_signal")
     def on_withdraw(self, key: str) -> None:
-        """The API gave up on a committed signal (its re-sends are exhausted). Signals are handled in order by
-        this single thread, so after this runs the key's fate is FIXED: if it was already taken it stays
-        applied; otherwise it is marked seen, so a late delivery of it is ignored by `_first`."""
+        """The API gave up on a committed signal (its re-sends are exhausted). Signals are handled in
+        order by this single thread, so after this runs the key's fate is FIXED: if it was already
+        taken it stays applied; otherwise it is marked seen, so a late delivery of it is ignored by
+        `_first`."""
         if key not in self.seen_keys:
             self.seen_keys.add(key)
             self.withdrawn_keys.add(key)
 
     @workflow.query(name="signal_outcome")
     def signal_outcome(self, key: str) -> str:
-        """applied | withdrawn | ignored (seen, no effect: a different signal already filled the slot) | unseen."""
+        """applied | withdrawn | ignored (seen, no effect: a different signal already filled the slot)
+        | unseen."""
         if key in self.applied_keys:
             return "applied"
         if key in self.withdrawn_keys:
@@ -704,9 +706,9 @@ class ProjectPipeline:
         return f"{workflow.info().first_execution_run_id}:{step}"
 
     def _transition_key(self, machine: MachineName, event: str, nth: int) -> str:
-        """The START transition is keyed on the pre-known `inp.run_id` (generated server-side before the
-        start), so the API can commit it BEFORE the execution exists and this self-applied copy is the same
-        idempotent transition. Every other transition keeps the execution-run-id key."""
+        """The START transition is keyed on the pre-known `inp.run_id` (generated server-side before
+        the start), so the API can commit it BEFORE the execution exists and this self-applied copy
+        is the same idempotent transition. Every other transition keeps the execution-run-id key."""
         if machine is MachineName.PROJECT_PIPELINE and event == "start_processing" and nth == 0:
             return f"{self.inp.run_id}:{machine.value}:{event}:{nth}"
         return self._key(f"{machine.value}:{event}:{nth}")

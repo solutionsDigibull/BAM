@@ -322,7 +322,8 @@ class SqlUiStore:
         return self._fenced(inp, "ui_save", key, business)
 
     def _fenced(self, inp: WorkflowRef, label: str, key: str, business: Any) -> uuid.UUID:
-        """Bar 2: the write commits under the run's grant; a retry of a committed write finds its audit row by key."""
+        """Bar 2: the write commits under the run's grant; a retry of a committed write finds its
+        audit row by key."""
 
         def replay(session: Session) -> uuid.UUID:
             row = audit.find_by_key(session, inp.tenant_id, ENTITY, str(inp.workflow_id), key)

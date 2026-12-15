@@ -73,7 +73,8 @@ class SqlAttemptStore:
         return TenantContext(inp.tenant_id, inp.project_id)
 
     def _fenced(self, inp: BuildStageInput, label: str, business: Any) -> uuid.UUID | None:
-        """Bar 2: the attempt row commits under the run's grant; a retry of a committed write finds the row by its key."""
+        """Bar 2: the attempt row commits under the run's grant; a retry of a committed write finds
+        the row by its key."""
 
         def replay(session: Session) -> uuid.UUID | None:
             row = CodeAttemptRepository(session, self._ctx(inp)).find(

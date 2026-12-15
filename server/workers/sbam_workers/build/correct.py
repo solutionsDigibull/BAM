@@ -138,7 +138,8 @@ class SqlCorrectionStore:
         return TenantContext(inp.tenant_id, inp.project_id)
 
     def _fenced(self, inp: CorrectionInput, label: str, business: Any) -> uuid.UUID:
-        """Bar 2: the `attempt + 1` row commits under the run's grant; a retry of a committed write finds it by its key."""
+        """Bar 2: the `attempt + 1` row commits under the run's grant; a retry of a committed write
+        finds it by its key."""
 
         def replay(session: Session) -> uuid.UUID:
             row = CodeAttemptRepository(session, self._ctx(inp)).find(

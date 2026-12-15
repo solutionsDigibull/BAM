@@ -260,8 +260,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _admin_approval_not_disabled_when_deployed(self) -> "Settings":
         """SF-13: a deployed environment may not silently disable mandatory admin approval. `off` is a
-        development-only compatibility exception; deployed environments use `auto` (enforced) or `on`,
-        so a config override cannot turn the control off in production."""
+        development-only compatibility exception; deployed environments use `auto` (enforced) or
+        `on`, so a config override cannot turn the control off in production."""
         if self.require_admin_approval == "off" and deployed_env(self.sbam_env):
             raise SettingsError(
                 "REQUIRE_ADMIN_APPROVAL=off is not allowed in a deployed environment "
@@ -271,9 +271,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _routing_required_when_deployed(self) -> "Settings":
-        """Per-tenant fixed-LOGIN routing (RLS barrier) is mandatory in a deployed environment (owner decision
-        2026-12-13, A3). `off` is the legacy shared-engine path and `shadow` still serves requests from it, so
-        neither may run deployed; there is no override. Development and CI keep `off` (dev-only compatibility).
+        """Per-tenant fixed-LOGIN routing (RLS barrier) is mandatory in a deployed environment (owner
+        decision 2026-12-13, A3). `off` is the legacy shared-engine path and `shadow` still serves
+        requests from it, so neither may run deployed; there is no override. Development and CI
+        keep `off` (dev-only compatibility).
         """
         if self.db_routing != "on" and deployed_env(self.sbam_env):
             raise SettingsError(
@@ -294,9 +295,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _joined_commands_required_when_deployed(self) -> "Settings":
-        """Every migrated writer route runs ONLY through the joined command in a deployed environment (owner decision
-        2026-12-14): `off` keeps the legacy mutating branches reachable, so it may not run deployed. The joined
-        runtime itself refuses to start without fixed-LOGIN routing and the recovery lease. There is no override.
+        """Every migrated writer route runs ONLY through the joined command in a deployed environment
+        (owner decision 2026-12-14): `off` keeps the legacy mutating branches reachable, so it may
+        not run deployed. The joined runtime itself refuses to start without fixed-LOGIN routing
+        and the recovery lease. There is no override.
         """
         if self.joined_commands != "required" and deployed_env(self.sbam_env):
             raise SettingsError(
