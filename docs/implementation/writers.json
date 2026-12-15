@@ -23,19 +23,19 @@
    "restricted_identity": 2
   },
   "operator_tool": {
-   "exempt": 11
+   "exempt": 13
   },
   "platform_maintenance": {
    "exempt": 2,
    "external_effect_saga": 7,
    "restricted_identity": 7,
-   "unmigrated": 6
+   "unmigrated": 7
   },
   "primitive": {
    "exempt": 9,
    "external_effect_saga": 2,
    "restricted_identity": 3,
-   "unmigrated": 13
+   "unmigrated": 15
   },
   "privileged_admin": {
    "exempt": 25,
@@ -44,9 +44,9 @@
    "unmigrated": 6
   },
   "tenant_job": {
-   "exempt": 60,
-   "restricted_identity": 81,
-   "unmigrated": 54
+   "exempt": 67,
+   "restricted_identity": 88,
+   "unmigrated": 42
   }
  },
  "contracts": {
@@ -620,7 +620,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 135,
+   "line": 138,
    "note": "super-admin PLATFORM write via the reviewed routine bam_platform.filetype_import_v1 (db/platform_admin_sql.py, migration 0108 platform_operations): operator authority re-verified inside (operator_authorize_v1, internal), rows + ONE platform audit + ONE journal row in one tx, idempotent on the request key; EXECUTE only to the operator-session LOGIN; authorization (SuperAdmin + operator admit) precedes the ClamAV scan/quarantine; legacy session write kept only when the platform channel is not configured (development); tests/unit/test_platform_admin_authority_postgres.py fa01-fa05 + tests/api/test_filetypes_import.py authz-first",
    "status": "restricted_identity"
   },
@@ -631,7 +631,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 59,
+   "line": 62,
    "note": "super-admin PLATFORM write via the reviewed routine bam_platform.filetype_import_v1 (db/platform_admin_sql.py, migration 0108 platform_operations): operator authority re-verified inside (operator_authorize_v1, internal), rows + ONE platform audit + ONE journal row in one tx, idempotent on the request key; EXECUTE only to the operator-session LOGIN; authorization (SuperAdmin + operator admit) precedes the ClamAV scan/quarantine; legacy session write kept only when the platform channel is not configured (development); tests/unit/test_platform_admin_authority_postgres.py fa01-fa05 + tests/api/test_filetypes_import.py authz-first",
    "status": "restricted_identity"
   },
@@ -642,7 +642,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 94,
+   "line": 95,
    "note": "",
    "status": "unmigrated"
   },
@@ -653,7 +653,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 86,
+   "line": 87,
    "note": "",
    "status": "unmigrated"
   },
@@ -936,7 +936,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 133,
+   "line": 134,
    "note": "Shadowed by KeycloakUsers.delete under the plain 'delete' key (writer_inventory.py has no class disambiguation, last-class-in-source-order wins; AST sweep by 17cdc1, 2026-12-15). Structurally identical to KeycloakUsers.delete: httpx client.delete + try/except swallowing HTTPError/ApiError + log-and-continue (org cleanup, not user cleanup). Same reasoning transfers: provider HTTP DELETE to Keycloak, no DB write. 62cbbc hand-verified both bodies, 769755 approved the stopgap key, 2026-12-15.",
    "status": "exempt"
   },
@@ -947,7 +947,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 197,
+   "line": 198,
    "note": "provider HTTP to Keycloak, no DB write",
    "status": "exempt"
   },
@@ -958,7 +958,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 270,
+   "line": 271,
    "note": "provider HTTP DELETE to Keycloak, no DB write",
    "status": "exempt"
   },
@@ -1114,7 +1114,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 283,
+   "line": 284,
    "note": "legacy denylist primitive under revocation.revoke (D exemption)",
    "status": "exempt"
   },
@@ -1125,7 +1125,7 @@
     "update"
    ],
    "layer": "api",
-   "line": 165,
+   "line": 166,
    "note": "tenant JOB; only caller idp_sync.converge_user",
    "status": "restricted_identity"
   },
@@ -1147,7 +1147,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 279,
+   "line": 280,
    "note": "legacy denylist primitive under revocation.revoke (D exemption)",
    "status": "exempt"
   },
@@ -1158,7 +1158,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 254,
+   "line": 255,
    "note": "not a DB writer: 'add' is set.add into a local dict of sets; the only SQL is a SELECT",
    "status": "exempt"
   },
@@ -1203,7 +1203,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 613,
+   "line": 617,
    "note": "gated mirror; _insert refused under routing (row creation belongs to provisioning/invitation joined commands); routed path = bam_auth.mirror_login_v1; PG mirror01-08",
    "status": "restricted_identity"
   },
@@ -1214,7 +1214,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 577,
+   "line": 579,
    "note": "",
    "status": "unmigrated"
   },
@@ -1225,7 +1225,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 640,
+   "line": 646,
    "note": "gated legacy mirror (verified mailbox==invited address + durable invitation/provisioning record, single-use spend); routed path = bam_auth.mirror_login_v1; PG mirror01-08",
    "status": "restricted_identity"
   },
@@ -1248,7 +1248,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 279,
+   "line": 281,
    "note": "primitive under invite_via_runtime",
    "status": "exempt"
   },
@@ -1260,7 +1260,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 240,
+   "line": 242,
    "note": "invite via identity/joined.py::invite_via_runtime: AUTHORIZE+INTENT (user_invite_request, USER_INVITE_REQUESTED w/ server operation id) -> provider effect (invite_owned, provisioning markers) -> user_invite (USER_INVITED, same operation id); keys :request/:commit; definite failure -> USER_INVITE_FAILED; idp_sync.reconcile_invites closes/cleans only PROVEN-owned accounts, never re-drives; inline effect + sweep (no outbox: reviewed); tests/api/test_invite_ordering_joined_postgres.py iv01-iv05",
    "status": "joined"
   },
@@ -1284,7 +1284,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 320,
+   "line": 322,
    "note": "PATCH /admin/users/{id} via apply_update_user + identity/joined.py::update_via_runtime; tests/api/test_joined_route_postgres.py j13",
    "status": "joined"
   },
@@ -1443,7 +1443,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 238,
+   "line": 242,
    "note": "post-start sweep bookkeeping on the iterated tenant's JOB login (worker_tenant_scope, per-tenant RLS); PG ing14-15",
    "status": "restricted_identity"
   },
@@ -1454,7 +1454,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 149,
+   "line": 153,
    "note": "post-registration bookkeeping on the derived tenant's JOB login (worker_tenant_scope); idempotent; PG ing14-15",
    "status": "restricted_identity"
   },
@@ -1465,7 +1465,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 116,
+   "line": 118,
    "note": "AMBER, reviewer-ruled 2026-12-15 (769755, imbo msg #57939): reuse, not new authority. Calls job_grants.mint_system_grant -> bam_auth.mint_system_job_grant_v1, the same already-RED-approved routine from the recovery-generation work (migration 0115, candidate/job-recovery-system-start, merged). \"ingest_version\" is already in sbam.job_system_scopes (21600s), matching ingestion.py's INGEST_MAX_SECONDS exactly - no new scope, no new routine, just the first real caller of an already-accepted mechanism. isinstance(RoutedSessions) check present, fail-closed on refusal (DBAPIError/JobRefusedError -> rollback, return False, nothing started), dev-fallback returns True with no mint (not routed = no grants by design). Evidence: already covered by the existing test_ing16_the_ingest_start_is_backed_by_one_idempotent_recovery_fenced_system_grant (tests/api/test_ingest_joined_postgres.py) - idempotent replay reuses one grant row, a genuine new execution gets a new grant, no-fence and archived-project refusals start nothing and write zero grant rows. No new test needed.",
    "status": "restricted_identity"
   },
@@ -1666,7 +1666,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 345,
+   "line": 350,
    "note": "routed via accept_invitation_v1; legacy session path routing-off only",
    "status": "restricted_identity"
   },
@@ -1677,7 +1677,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 385,
+   "line": 391,
    "note": "bam_platform.accept_membership_v1 (account authority)",
    "status": "restricted_identity"
   },
@@ -1688,7 +1688,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 151,
+   "line": 156,
    "note": "tests/api/test_joined_route_postgres.py j02-j14",
    "status": "joined"
   },
@@ -1710,7 +1710,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 456,
+   "line": 464,
    "note": "routed housekeeping sweep under per-tenant JOB",
    "status": "restricted_identity"
   },
@@ -1721,7 +1721,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 234,
+   "line": 239,
    "note": "POST /admin/invitations/{id}/resend via apply_resend + invitations/joined.py::resend_via_runtime; tests/api/test_joined_route_postgres.py j14 (covers the expired-refusal branch only)",
    "status": "joined"
   },
@@ -1732,7 +1732,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 310,
+   "line": 315,
    "note": "POST /admin/invitations/{id}/revoke via apply_revoke + invitations/joined.py::revoke_via_runtime; tests/api/test_joined_route_postgres.py j14",
    "status": "joined"
   },
@@ -1877,7 +1877,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 151,
+   "line": 150,
    "note": "repository primitive, protected by its migrated callers: no-commit helper, only callers workers/knowledge/build.py::_finish and bundle.py::_finish business closures (fenced)",
    "status": "exempt"
   },
@@ -1889,7 +1889,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 126,
+   "line": 125,
    "note": "repository primitive, protected by its migrated callers: no-commit helper, only caller workers/knowledge/build.py::_record business closure (fenced)",
    "status": "exempt"
   },
@@ -1911,7 +1911,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 714,
+   "line": 715,
    "note": "Dead code: zero production callers anywhere (grepped api/, workers/, scripts/); only exercised in tests/unit/test_embedding_cache_scope.py.",
    "status": "exempt"
   },
@@ -1922,7 +1922,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 702,
+   "line": 703,
    "note": "Dead code, same as purge_owner.",
    "status": "exempt"
   },
@@ -1933,7 +1933,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 688,
+   "line": 689,
    "note": "Same 3 callers and same caveat as LlmDerivativeRepository.retire_sources.",
    "status": "exempt"
   },
@@ -1944,7 +1944,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 635,
+   "line": 636,
    "note": "primitive; sole caller is SqlVectorCache.put (llm/embed.py, already exempt: derived cache, not an authority write, tenant+project scoped by construction).",
    "status": "exempt"
   },
@@ -1955,7 +1955,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 559,
+   "line": 560,
    "note": "primitive; sole caller is SqlCallStore.release_reservation (restricted_identity).",
    "status": "exempt"
   },
@@ -1966,7 +1966,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 492,
+   "line": 493,
    "note": "primitive; sole caller is SqlCallStore.reserve (restricted_identity).",
    "status": "exempt"
   },
@@ -2037,7 +2037,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 343,
+   "line": 344,
    "note": "primitive; 3 callers: ingest/retention.py's delete_document and restore_document (both already joined/customer_command, safe) and purge_document (still unmigrated - the same gap already escalated/assigned to 689385, not a new finding). Protected for 2 of 3 paths now; full protection depends on purge_document's pending fix.",
    "status": "exempt"
   },
@@ -2048,7 +2048,7 @@
     "insert"
    ],
    "layer": "api",
-   "line": 419,
+   "line": 420,
    "note": "primitive; sole caller is SqlCallStore.claim (already restricted_identity).",
    "status": "exempt"
   },
@@ -2059,7 +2059,7 @@
     "update"
    ],
    "layer": "api",
-   "line": 440,
+   "line": 441,
    "note": "primitive; sole caller is SqlCallStore.extend (already restricted_identity).",
    "status": "exempt"
   },
@@ -2070,7 +2070,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 454,
+   "line": 455,
    "note": "primitive; sole caller is SqlCallStore.release (already restricted_identity).",
    "status": "exempt"
   },
@@ -2081,7 +2081,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 571,
+   "line": 572,
    "note": "primitive; sole caller is sweep_llm_derivatives (llm/derivative_sweep.py, already restricted_identity/platform_maintenance - daily cross-tenant system sweep, never reachable from a request).",
    "status": "exempt"
   },
@@ -2417,7 +2417,7 @@
     "delete"
    ],
    "layer": "api",
-   "line": 262,
+   "line": 264,
    "note": "job-fenced; Phase C upload contract",
    "status": "restricted_identity"
   },
@@ -2428,7 +2428,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 191,
+   "line": 192,
    "note": "job-fenced; Phase C upload contract",
    "status": "restricted_identity"
   },
@@ -2585,7 +2585,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 350,
+   "line": 351,
    "note": "business step of the joined pipeline_start command via pipeline/joined.py::commit_start; legacy path default when no runtime mounted; PG pip01-07",
    "status": "joined"
   },
@@ -2764,7 +2764,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 68,
+   "line": 72,
    "note": "joined via run_joined inside request_change_via_runtime; test_request_change_joined_postgres.py rc01/rc03-06 (positive/negative/crash-recovery/concurrency); c7a37dd6.",
    "status": "joined"
   },
@@ -2775,7 +2775,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 69,
+   "line": 73,
    "note": "joined via run_joined inside request_change_via_runtime; test_request_change_joined_postgres.py rc01/rc03-06 (positive/negative/crash-recovery/concurrency); c7a37dd6.",
    "status": "joined"
   },
@@ -2875,7 +2875,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 318,
+   "line": 351,
    "note": "post-commit signal delivery for the already-committed approval; Temporal signal is the external effect, sent after commit outside the lock; exactly-once via claim (ap01/ap04); not a joined transaction (WRITER-CLASSES: saga with external effect).",
    "status": "external_effect_saga"
   },
@@ -2886,7 +2886,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 331,
+   "line": 364,
    "note": "post-commit signal delivery for the already-committed approval; Temporal signal is the external effect, sent after commit outside the lock; exactly-once via claim (ap01/ap04); not a joined transaction (WRITER-CLASSES: saga with external effect).",
    "status": "external_effect_saga"
   },
@@ -2897,7 +2897,7 @@
     "flush"
    ],
    "layer": "api",
-   "line": 135,
+   "line": 158,
    "note": "decision inside joined sow_approve command (approve_via_runtime, 5d95cd7b); ap01-ap04 (commit-first; not-waiting 409 pre-commit; stale-sha 409 journal-only; lost-signal 503 then exactly-once redelivery); green at 8b6926cf.",
    "status": "joined"
   },
@@ -2908,7 +2908,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 325,
+   "line": 358,
    "note": "post-commit signal delivery for the already-committed approval; Temporal signal is the external effect, sent after commit outside the lock; exactly-once via claim (ap01/ap04); not a joined transaction (WRITER-CLASSES: saga with external effect).",
    "status": "external_effect_saga"
   },
@@ -2952,7 +2952,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 157,
+   "line": 194,
    "note": "joined via joined.py::regenerate_via_runtime (commit-first+compensation+sweep, e7834deb); sr01-sr03; green.",
    "status": "joined"
   },
@@ -3134,6 +3134,50 @@
    "note": "Generator false positive, not a real writer: WRITE_ATTRS matched sink.flush() where sink is a plain Python file handle (tmp.open('wb')), not a SQLAlchemy session - the AST heuristic can't tell session.flush() from file.flush() apart. This method is pure filesystem I/O through the project's approved StorageBackend abstraction (AGENTS.md: 'project files go only through StorageBackend'); it touches no database row and has no DB-authority surface to gate.",
    "status": "exempt"
   },
+  "server/api/sbam_api/super_admin/admin.py::grant": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 42,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
+  },
+  "server/api/sbam_api/super_admin/admin.py::revoke": {
+   "category": "operator_tool",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "api",
+   "line": 52,
+   "note": "operator tool (ADR 0049): audited, unreachable from request paths (tested)",
+   "status": "exempt"
+  },
+  "server/api/sbam_api/super_admin/repository.py::add_grant": {
+   "category": "primitive",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "add"
+   ],
+   "layer": "api",
+   "line": 20,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/api/sbam_api/super_admin/repository.py::delete_grant": {
+   "category": "primitive",
+   "interim_boundary": "request write_guard R2-R5",
+   "kinds": [
+    "delete"
+   ],
+   "layer": "api",
+   "line": 24,
+   "note": "",
+   "status": "unmigrated"
+  },
   "server/api/sbam_api/temporal/repository.py::orphan_rebuilds": {
    "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
@@ -3141,7 +3185,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 218,
+   "line": 229,
    "note": "not a DB writer: pure read (session.scalars/scalar only, no insert/update/delete/add/commit); generator false positive. Callers: mirror.py::_orphan_rebuilds (read-only discovery, platform-wide, reported not deleted - same shape as ingest/cleanup.py::count_orphans), and start_orphan_rebuilds's _sweep (the real write path, already scoped via run_per_tenant_scoped).",
    "status": "exempt"
   },
@@ -3152,7 +3196,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 260,
+   "line": 292,
    "note": "not a DB writer: pure read (session.scalars/scalar only, no insert/update/delete/add/commit); generator false positive. Same shape as orphan_rebuilds.",
    "status": "exempt"
   },
@@ -3164,7 +3208,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 120,
+   "line": 121,
    "note": "Private repository primitive (leading underscore) behind start_run, 'the' single entry point every long-running command goes through (module docstring); has no independent authority itself, same shape as other primitives tonight. Two call paths, both already protected elsewhere: (1) via start_run (line 117, asyncio.to_thread), reached only from already-authorized customer_command/joined callers across the codebase; (2) directly from workers/sbam_workers/mirror.py's crash-recovery sweep (5 call sites), which already runs under worker_tenant_scope (2e934f's fix tonight). No new gap: it is the mirror row insert for an already-started Temporal execution, idempotent on IntegrityError (duplicate start returns the existing row), not a decision point itself.",
    "status": "exempt"
   },
@@ -3441,7 +3485,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 190,
+   "line": 191,
    "note": "OTel counter add: not a DB writer",
    "status": "exempt"
   },
@@ -3463,7 +3507,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 109,
+   "line": 110,
    "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
    "status": "restricted_identity"
   },
@@ -3474,7 +3518,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 132,
+   "line": 133,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3485,7 +3529,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 135,
+   "line": 136,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3518,7 +3562,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 182,
+   "line": 183,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3529,7 +3573,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 185,
+   "line": 186,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3540,7 +3584,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 145,
+   "line": 146,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3551,7 +3595,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 150,
+   "line": 151,
    "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
    "status": "restricted_identity"
   },
@@ -3562,7 +3606,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 102,
+   "line": 103,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3573,7 +3617,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 111,
+   "line": 112,
    "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
    "status": "restricted_identity"
   },
@@ -3738,7 +3782,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 389,
+   "line": 390,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3749,7 +3793,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 399,
+   "line": 400,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3760,7 +3804,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 274,
+   "line": 275,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3771,7 +3815,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 286,
+   "line": 287,
    "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
    "status": "restricted_identity"
   },
@@ -3782,7 +3826,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 239,
+   "line": 240,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -3793,7 +3837,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 244,
+   "line": 245,
    "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
    "status": "restricted_identity"
   },
@@ -4182,7 +4226,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 384,
+   "line": 385,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -4193,7 +4237,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 387,
+   "line": 388,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -4226,7 +4270,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 358,
+   "line": 359,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -4237,7 +4281,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 364,
+   "line": 365,
    "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
    "status": "restricted_identity"
   },
@@ -4248,7 +4292,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 236,
+   "line": 238,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -4259,7 +4303,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 250,
+   "line": 252,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -4270,7 +4314,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 251,
+   "line": 253,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -4314,7 +4358,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 466,
+   "line": 468,
    "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); PG rf01-04 + existing stage suites",
    "status": "restricted_identity"
   },
@@ -4583,7 +4627,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 251,
+   "line": 254,
    "note": "",
    "status": "unmigrated"
   },
@@ -4594,7 +4638,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 257,
+   "line": 260,
    "note": "",
    "status": "unmigrated"
   },
@@ -4774,6 +4818,17 @@
    "note": "Already fully conforming, no code change: calls fenced_rerun unconditionally with no own isinstance guard, because fenced_rerun/run_fenced itself does the isinstance(pool, RoutedSessions) Bar-2 gate internally (workers/sbam_workers/fenced.py:37-43), plus a deployed-env boot-refusal fallback as defense in depth. Verified by direct read.",
    "status": "restricted_identity"
   },
+  "server/workers/sbam_workers/ingest/purge_activities.py::_mint_purge_grant": {
+   "category": "platform_maintenance",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 88,
+   "note": "",
+   "status": "unmigrated"
+  },
   "server/workers/sbam_workers/ingest/relevance.py::_store": {
    "category": "derived_publication",
    "interim_boundary": "tenant JOB principal",
@@ -4803,7 +4858,7 @@
     "delete"
    ],
    "layer": "worker",
-   "line": 253,
+   "line": 254,
    "note": "external HTTP/object-store delete, not DB",
    "status": "exempt"
   },
@@ -4814,7 +4869,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 209,
+   "line": 210,
    "note": "",
    "status": "unmigrated"
   },
@@ -4825,7 +4880,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 214,
+   "line": 215,
    "note": "",
    "status": "unmigrated"
   },
@@ -4858,7 +4913,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 132,
+   "line": 133,
    "note": "",
    "status": "unmigrated"
   },
@@ -5519,9 +5574,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 281,
-   "note": "",
-   "status": "unmigrated"
+   "line": 283,
+   "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): Project -> failed_event(before) (FAILED) + PIPELINE_START_ABANDONED audit. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.run_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/mirror.py::_abandon_new_version": {
    "category": "tenant_job",
@@ -5530,9 +5585,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 949,
-   "note": "",
-   "status": "unmigrated"
+   "line": 956,
+   "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): SubSkill(s) BUILDING->VALID (build_aborted) + audit. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.run_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/mirror.py::_abandon_rebuild": {
    "category": "tenant_job",
@@ -5541,9 +5596,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 396,
-   "note": "",
-   "status": "unmigrated"
+   "line": 400,
+   "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): KnowledgeVersion -> build_failed + KNOWLEDGE_REBUILD_ABANDONED audit. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.run_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/mirror.py::_abandon_regenerate": {
    "category": "tenant_job",
@@ -5552,9 +5607,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 535,
-   "note": "",
-   "status": "unmigrated"
+   "line": 539,
+   "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): Project -> sow_generation_failed + SOW_REGENERATE_ABANDONED audit. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.run_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/mirror.py::_apply": {
    "category": "tenant_job",
@@ -5574,9 +5629,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 655,
-   "note": "",
-   "status": "unmigrated"
+   "line": 661,
+   "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): SubSkill(s) BUILDING->prior state (RETURN_EVENT) + settles the signal. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.signal_key: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/mirror.py::_decision_note": {
    "category": "tenant_job",
@@ -5585,9 +5640,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 689,
-   "note": "",
-   "status": "unmigrated"
+   "line": 696,
+   "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (PATCH_DECISION_SWEPT / PATCH_DECISION_SETTLED / SIGNAL_ABANDONED) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_new_version_note": {
    "category": "tenant_job",
@@ -5596,9 +5651,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 920,
-   "note": "",
-   "status": "unmigrated"
+   "line": 927,
+   "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (<new-version sweep action>) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_note_attempt": {
    "category": "tenant_job",
@@ -5607,9 +5662,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 227,
-   "note": "",
-   "status": "unmigrated"
+   "line": 228,
+   "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (PIPELINE_START_SWEPT) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_note_rebuild_attempt": {
    "category": "tenant_job",
@@ -5618,9 +5673,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 384,
-   "note": "",
-   "status": "unmigrated"
+   "line": 388,
+   "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (KNOWLEDGE_REBUILD_SWEPT) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_note_regenerate_attempt": {
    "category": "tenant_job",
@@ -5629,9 +5684,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 523,
-   "note": "",
-   "status": "unmigrated"
+   "line": 527,
+   "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (SOW_REGENERATE_SWEPT) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_note_signal_attempt": {
    "category": "tenant_job",
@@ -5640,9 +5695,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 631,
-   "note": "",
-   "status": "unmigrated"
+   "line": 637,
+   "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (<signal>_SWEPT) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_park_note": {
    "category": "tenant_job",
@@ -5651,9 +5706,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 866,
-   "note": "",
-   "status": "unmigrated"
+   "line": 873,
+   "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): ChangeNoteStatus -> PARKED via notes.record_outcome (first-outcome-wins). interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.note_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/mirror.py::_regen_note": {
    "category": "tenant_job",
@@ -5662,9 +5717,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 774,
-   "note": "",
-   "status": "unmigrated"
+   "line": 781,
+   "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (ISATVON_REGENERATE_SWEPT / ISATVON_REGENERATE_ABANDONED) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_settle_signal": {
    "category": "tenant_job",
@@ -5673,9 +5728,9 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 643,
-   "note": "",
-   "status": "unmigrated"
+   "line": 649,
+   "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): records the signal's final disposition (applied/withdrawn) - the authoritative close of its lifecycle, not a re-derivable projection. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.signal_key: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/pipeline/build_scheduler.py::BuildScheduler.finished": {
    "category": "platform_maintenance",
@@ -5695,7 +5750,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 539,
+   "line": 543,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5706,7 +5761,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 286,
+   "line": 290,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5717,7 +5772,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 560,
+   "line": 564,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5728,7 +5783,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 594,
+   "line": 598,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5783,7 +5838,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 187,
+   "line": 190,
    "note": "runs the reviewed bam_auth.bind_job_child_run_v1 under the JOB login (binds the parent-authorized child run id); committed intent + parent live-authority is the authority; PG ps05",
    "status": "restricted_identity"
   },
@@ -5794,7 +5849,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 215,
+   "line": 219,
    "note": "Bar-2 fenced: run_fenced (run_fenced/fenced_rerun) wraps the write via CommitSteps._run / its own business closure; a revoked/expired/unregistered run's write is now refused, proven by PG evidence (test_commit_activities_fenced_postgres.py / test_sandbox_store_fenced_postgres.py / test_staging_runtime_fenced_postgres.py / test_pipeline_state_notify_fenced_postgres.py / test_create_workflow_fenced_postgres.py / test_testgen_fenced_postgres.py / test_sow_export_fenced_postgres.py), reviewed and accepted by 769755 (full diff). Merged 62316c1c (candidate/tenant-job-remaining-cluster -> integration/local-20261211).",
    "status": "restricted_identity"
   },
@@ -5805,7 +5860,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 218,
+   "line": 222,
    "note": "",
    "status": "unmigrated"
   },
@@ -5983,7 +6038,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 260,
+   "line": 261,
    "note": "",
    "status": "unmigrated"
   },
@@ -5994,7 +6049,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 261,
+   "line": 262,
    "note": "",
    "status": "unmigrated"
   },
@@ -6096,6 +6151,28 @@
    "line": 201,
    "note": "local set add: not a DB writer",
    "status": "exempt"
+  },
+  "server/workers/sbam_workers/test/judge.py::record_run": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 195,
+   "note": "",
+   "status": "unmigrated"
+  },
+  "server/workers/sbam_workers/test/judge.py::record_run.<locals>.business": {
+   "category": "tenant_job",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 207,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/test/mocks.py::MockApiClient.remove": {
    "category": "tenant_job",
