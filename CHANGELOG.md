@@ -242,6 +242,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
   changes behavior, unlike that pure refactor.
 
 ### Security
+- A deployed API (`SBAM_ENV` not development/test/ci) refuses to start when `TUSD_PUBLIC_URL`, the address browsers
+  upload to, points at this machine (`localhost`, any `127.x`, `::1`, `0.0.0.0`, `*.localhost`). That is the
+  misconfiguration behind DIG-5. Local development keeps the localhost default; `compose.deploy.yaml` already sets
+  the portal's `/files/`.
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
   `meteorjson` shim and removed the resolved `filelock` exception from the dependency audit allowlist.
   Plan to migrate off the temporary fork before its maintenance window ends on 2027-05-31.

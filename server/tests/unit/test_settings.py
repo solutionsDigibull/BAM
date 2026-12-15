@@ -14,6 +14,8 @@ VALID = {
     "TEMPORAL_HOST": "temporal:7233",
     "KEYCLOAK_ISSUER": "http://keycloak:8080/realms/sbam",
     "KEYCLOAK_AUDIENCE": "sbam-api",
+    # DIG-5: a deployed environment refuses a localhost upload address
+    "TUSD_PUBLIC_URL": "https://portal.example.com/files/",
 }
 
 
@@ -308,3 +310,42 @@ def test_wg16_the_env_example_key_is_the_development_key_and_the_compose_file_pa
     assert f"SECRETS_KEYS=*dev1:{DEV_KEY}" in example and "SECRETS_ACTIVE_KEY_ID" not in example
     compose = (repo / "compose" / "compose.yaml").read_text(encoding="utf-8")
     assert "SECRETS_KEYS: ${SECRETS_KEYS:-}" in compose and "SECRETS_ACTIVE_KEY_ID" not in compose
+
+
+# --- DIG-5: a deployed API never hands browsers a localhost upload address ----------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:1080/files/",  # the compose default
+        "http://127.0.0.1:1080/files/",
+        "http://127.0.0.2/files/",  # all of 127.0.0.0/8 is this machine
+        "http://[::1]:1080/files/",
+        "http://0.0.0.0:1080/files/",
+        "https://tusd.localhost/files/",
+        "not a url",
+    ],
+)
+def test_dig5_t10_deployed_api_refuses_a_local_upload_address(
+    env: pytest.MonkeyPatch, url: str
+) -> None:
+    env.setenv("SBAM_ENV", "production")
+    env.setenv("LLM_PROVIDER", "bifrost")
+    env.setenv("TUSD_PUBLIC_URL", url)
+    with pytest.raises(SettingsError, match="TUSD_PUBLIC_URL") as err:
+        load_settings()
+    assert url not in str(err.value) or url == "not a url"  # names the variable, not a host to copy
+
+
+def test_dig5_t11_a_public_address_starts_and_development_keeps_localhost(
+    env: pytest.MonkeyPatch,
+) -> None:
+    env.setenv("SBAM_ENV", "production")
+    env.setenv("LLM_PROVIDER", "bifrost")
+    env.setenv("UPLOAD_TOKEN_KEY", "k" * 40)  # required once deployed (A-14)
+    env.setenv("TUSD_PUBLIC_URL", "https://bam-test.example.com/files/")
+    assert load_settings().tusd_public_url == "https://bam-test.example.com/files/"
+    env.setenv("SBAM_ENV", "development")
+    env.setenv("TUSD_PUBLIC_URL", "http://localhost:1080/files/")
+    assert load_settings().tusd_public_url == "http://localhost:1080/files/"
