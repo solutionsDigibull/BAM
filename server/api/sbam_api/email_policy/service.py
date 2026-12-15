@@ -296,3 +296,8 @@ def routed_check_invite(session: Session, email: str) -> None:
     ok = routed_check(session, email)
     if ok is not True:
         raise refusal()
+
+
+def routed_allowed(session: Session, email: str) -> bool:
+    """Routed boolean check for callers that answer with their own refusal. Only a literal True admits."""
+    return routed_check(session, email) is True

@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.audit.repository import record
 from sbam_api.db.repository import TenantContext
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity.approval_invitation import create_target_invitation
 from sbam_api.identity.approval_models import AccountApproval
 from sbam_api.identity.approval_otp import (
@@ -95,6 +96,19 @@ class Result:
     operation_id: uuid.UUID | None = None
 
 
+PolicyCheck = Callable[[Session, str], bool]
+
+
+def _policy_admits(
+    session: Session, actor: ApprovalActor, email: str, policy_ok: PolicyCheck | None
+) -> bool:
+    """Tenant email-domain policy for the target address. The joined router passes the routed routine check;
+    the direct default reads the tables under the shared policy lock. Never raises into an admit."""
+    if policy_ok is not None:
+        return policy_ok(session, email)
+    return email_policy.activation_allowed(session, actor.tenant_id, email)
+
+
 def _grant_is_current(session: Session, actor: ApprovalActor) -> bool:
     """Tenant ACTIVE and the actor's own membership ACTIVE with the admin role, read under the caller's locks."""
     tenant = session.get(Tenant, actor.tenant_id)
@@ -150,12 +164,15 @@ def request_intent(
     *,
     idempotency_key: str,
     send: Callable[[uuid.UUID, str, SecretStr, datetime], None],
+    policy_ok: PolicyCheck | None = None,
 ) -> Result:
     if intent.tenant_id != actor.tenant_id or intent.target_role != "sbam-admin":
         return Result(Outcome.REFUSED)  # super-admin / other-tenant targets are not this channel
     session.get(Tenant, actor.tenant_id, with_for_update=True)  # tenant first (lock order)
     if not _grant_is_current(session, actor):
         return Result(Outcome.REFUSED)
+    if not _policy_admits(session, actor, intent.target_email, policy_ok):
+        return Result(Outcome.REFUSED)  # tenant email-domain policy: no approval is issued for it
     ctx = TenantContext(actor.tenant_id)
     repo = ApprovalRepository(session, ctx)
     fingerprint = _fingerprint(actor, intent)
@@ -237,6 +254,7 @@ def confirm(
     keyring: ApprovalKeyring,
     now: datetime,
     invitation_config: InvitationConfig | None = None,
+    policy_ok: PolicyCheck | None = None,
 ) -> Result:
     session.get(Tenant, actor.tenant_id, with_for_update=True)  # tenant, then the approval row
     row = ApprovalRepository(session, TenantContext(actor.tenant_id)).locked(
@@ -256,6 +274,10 @@ def confirm(
             Outcome.THROTTLED, row.id
         )  # spent budget: compare nothing, charge nothing, consume nothing
     intent = PrivilegedAccountIntent.model_validate(row.request_snapshot)
+    if not _policy_admits(session, actor, intent.target_email, policy_ok):
+        return Result(
+            Outcome.REFUSED, row.id
+        )  # policy tightened since the intent: nothing consumed or charged
     binding = ApprovalBinding(
         row.id, row.actor_sub, row.session_id, row.approval_email, intent, _utc(row.expires_at)
     )

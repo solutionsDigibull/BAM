@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from sbam_api.core.auth import CurrentUser, admin
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.joined_mode import runtime_for
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity.approval_keyring import ApprovalKeysUnavailableError, keyring_from_env
 from sbam_api.identity.approval_mail import code_sender
 from sbam_api.identity.approval_otp import TTL, ApprovalKeyring
@@ -159,7 +160,14 @@ def request_approval(
             created_by=user.keycloak_sub,
         )
         return request_intent(
-            session, actor, intent, keyring, datetime.now(UTC), idempotency_key=key, send=send
+            session,
+            actor,
+            intent,
+            keyring,
+            datetime.now(UTC),
+            idempotency_key=key,
+            send=send,
+            policy_ok=email_policy.routed_allowed,
         )
 
     result: Result = run_joined(
@@ -200,6 +208,7 @@ def confirm_approval(
             keyring,
             datetime.now(UTC),
             invitation_config(request),
+            policy_ok=email_policy.routed_allowed,
         )
 
     result: Result = run_joined(
