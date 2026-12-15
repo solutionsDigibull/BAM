@@ -14,7 +14,7 @@ Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md
   to 50 such documents, and the SOW screen shows a warning banner while the list is non-empty. Clarification questions are
   wired end to end and their answers survive a resumed regenerate.
 - Run authority: more worker writes run fenced under run-lease authority (`knowledge/verify.py::_store`, the judge's
-  `record_run`, per-round `PurgeDeleted`, document downloads, every Cognee write). `purge_document` stays inactive.
+  `record_run`, per-round `PurgeDeleted`, document downloads, every Cognee write). The ingest retention purge schedule is unchanged. The HTTP `erase_user` route stays unbuilt (CLI only).
 - Migrations: head is `0123_super_admin_grants`. `0108_knowledge_verification` (upstream) and the local `0121` chain are
   joined by the no-op merge revision `0122_merge_dev_reconciliation`. Details in `docs/security/migration-compatibility.md`.
 - Tooling: the writers register now has 557 entries (35 still `unmigrated`, including 2 known-accepted legacy-path-only `customer_command` entries; see the release doc); `ruff check .` and
