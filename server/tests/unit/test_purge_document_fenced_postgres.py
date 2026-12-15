@@ -49,7 +49,7 @@ def _seeded_deleted_document(seed: sessionmaker[Session], project: uuid.UUID) ->
         s.add(
             DocumentVersion(
                 tenant_id=A, project_id=project, document_id=document.id,
-                storage_key=f"{A}/{project}/uploads/{document.id}", sha256="a" * 64,
+                storage_key=f"{A}/{project}/uploads/{'a' * 64}", sha256="a" * 64,
                 size=10, mime="application/pdf", state="PARSED",
             )
         )  # fmt: skip
