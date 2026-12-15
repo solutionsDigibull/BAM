@@ -130,8 +130,9 @@ def authorize_request(
 
     def business(session: Session) -> None:
         _precheck(session, user, upload)
-        # a project-scoped run is fenced on its project; a tenant-wide one (no project) is a tenant-scope
-        # grant (migration 0110), which the routine only gives to an ACTIVE tenant admin
+        # a project-scoped run is fenced on its project; a tenant-wide one (no project) is a
+        # tenant-scope grant (migration 0110), which the routine only gives to an ACTIVE tenant
+        # admin
         create_user_attributed_grant(
             session, upload.project_id, workflow, run, user.user_id, GRANT_SECONDS
         )
@@ -245,8 +246,9 @@ def _store(
 def _input_of(
     row: AuditLog, tenant_id: uuid.UUID, user: CurrentUser, filename: str
 ) -> MastersScanInput:
-    """The input of an accepted scan, read back from its audit row (a repeat of the key). The audit row holds
-    no file name: the repeat request carries the same file, so its name completes the input."""
+    """The input of an accepted scan, read back from its audit row (a repeat of the key). The audit
+    row holds no file name: the repeat request carries the same file, so its name completes the
+    input."""
     after = {k: v for k, v in (row.after or {}).items() if k != "extension"}
     return MastersScanInput.model_validate(
         {

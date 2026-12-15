@@ -335,15 +335,16 @@ def _resume_generate(
 
 
 class PendingRun(BaseModel):
-    """A run committed BEFORE its execution exists (commit-first start): the id is server-generated and
-    shared with the workflow input, the workflow id is the deterministic per-project one."""
+    """A run committed BEFORE its execution exists (commit-first start): the id is server-generated
+    and shared with the workflow input, the workflow id is the deterministic per-project one."""
 
     id: UUID
     temporal_workflow_id: str
 
 
 def start_processing_key(run_id: UUID) -> str:
-    """The key of the START transition: the pre-known run id, shared with the workflow's own copy."""
+    """The key of the START transition: the pre-known run id, shared with the workflow's own
+    copy."""
     return f"{run_id}:{MachineName.PROJECT_PIPELINE.value}:start_processing:0"
 
 

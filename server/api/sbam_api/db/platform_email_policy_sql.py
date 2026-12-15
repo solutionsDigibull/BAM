@@ -220,7 +220,8 @@ def platform_eligibility_ddl() -> tuple[str, ...]:
 def email_policy_ddl() -> tuple[str, ...]:
     """Maintenance recipe for the `bam_auth` family (needs `bam_auth_owner` and `caller_tenant_v1`): exact
     column privileges (the share lock needs one UPDATE column on the policy table), the eligibility copy,
-    the tenant check and the update routine; no PUBLIC. EXECUTE grants are separate (`execute_grants`)."""
+    the tenant check and the update routine; no PUBLIC. EXECUTE grants are separate (`execute_grants`).
+    """
     return (
         f"GRANT USAGE ON SCHEMA sbam TO {AUTH_OWNER}",
         f"GRANT SELECT (domain) ON sbam.platform_email_policy TO {AUTH_OWNER}",

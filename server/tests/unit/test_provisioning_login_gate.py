@@ -147,7 +147,8 @@ def test_login_gate_t02_legacy_subjects_keep_existing_behavior(
 
 
 def test_login_gate_t02b_an_invited_subject_needs_a_durable_onboarding_record(world: World) -> None:
-    """RED item B: a verified mailbox alone never activates; an unexpired PENDING invitation does, once."""
+    """RED item B: a verified mailbox alone never activates; an unexpired PENDING invitation does,
+    once."""
     world.mirror("INVITED")
     assert world.directory.sync(world.identity) == frozenset()  # no record: stays INVITED, no roles
     assert world.status() == "INVITED"

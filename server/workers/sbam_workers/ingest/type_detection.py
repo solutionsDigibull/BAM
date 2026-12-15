@@ -107,7 +107,8 @@ def detect_version(deps: DetectDeps, inp: StageRef) -> IdsResult:
         session.commit()
         return None  # rejected: the caller dispatches after the commit
 
-    # Bar 2: the type / the rejection commits under the run's grant (a retry re-reads: the first branch is idempotent by `detected_type`)
+    # Bar 2: the type / the rejection commits under the run's grant (a retry re-reads: the first
+    # branch is idempotent by `detected_type`)
     done = fenced_rerun(
         deps.sessions, inp.tenant_id, inp.run_id, "type_detect", [str(inp.ref_id)], apply
     )

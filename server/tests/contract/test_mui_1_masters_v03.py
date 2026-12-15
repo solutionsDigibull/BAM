@@ -27,8 +27,9 @@ from sbam_contracts.masters_v03 import (
 )
 from sbam_contracts.registry import ROOTS
 
-# The approved workbook's headers (Admin_Masters/src/workbook.json, commit 40661cd), verbatim, plus the
-# optional trailing `Tags` column on Rules/Agents/Skills/Tooling (ADR 0029 amendment 2026-12-15, bundle A).
+# The approved workbook's headers (Admin_Masters/src/workbook.json, commit 40661cd), verbatim, plus
+# the optional trailing `Tags` column on Rules/Agents/Skills/Tooling (ADR 0029 amendment
+# 2026-12-15, bundle A).
 APPROVED_HEADERS = {
     MasterType.ORGANIZATION: [
         "Org ID", "Company / Type", "Brand Properties", "Location", "Certifications",

@@ -1,8 +1,10 @@
-"""Reviewed-routine registry: every authority routine in `bam_auth` / `bam_platform` and the digest of its
-reviewed body, derived from the SAME SQL the installers run. Drift is checked in BOTH directions against an
-installed database: a reviewed routine that is missing or whose installed body differs, and an installed
-`*_v1` routine in those schemas that is not in the reviewed source (planted or stale). Owner/maintenance
-side (activation proof); the per-request boundary keeps its cheap lease-only check."""
+"""Reviewed-routine registry: every authority routine in `bam_auth` / `bam_platform` and the digest
+of
+its reviewed body, derived from the SAME SQL the installers run. Drift is checked in BOTH
+directions against an installed database: a reviewed routine that is missing or whose installed
+body differs, and an installed `*_v1` routine in those schemas that is not in the reviewed source
+(planted or stale). Owner/maintenance side (activation proof); the per-request boundary keeps its
+cheap lease-only check."""
 
 import hashlib
 import re
@@ -35,8 +37,9 @@ _FUNCTION = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(bam_(?:auth|platform))\.(\w+)\s*\(.*?AS\s+\$\$(.*?)\$\$\s*;",
     re.S | re.I,
 )
-# `auth_admission_sql` is deliberately NOT a source: it is the disabled read-admission variant (no installer,
-# no grants) and overloads the name `admit_session_v1` with a different signature than the installed routine.
+# `auth_admission_sql` is deliberately NOT a source: it is the disabled read-admission variant (no
+# installer, no grants) and overloads the name `admit_session_v1` with a different signature than
+# the installed routine.
 _SOURCES = (
     auth_write_sql.ROUTINES_SQL,
     auth_capture_sql.CAPTURE_SQL,
@@ -90,7 +93,13 @@ class Drift:
 def drift_from_rows(rows: list[tuple[str, str, str]]) -> Drift:
     reviewed = reviewed_routines()
     installed = {(r[0], r[1]): digest(r[2]) for r in rows}
-    changed = tuple(sorted(f"{s}.{n}" for (s, n), d in installed.items() if (s, n) in reviewed and reviewed[(s, n)] != d))
+    changed = tuple(
+        sorted(
+            f"{s}.{n}"
+            for (s, n), d in installed.items()
+            if (s, n) in reviewed and reviewed[(s, n)] != d
+        )
+    )
     unexpected = tuple(sorted(f"{s}.{n}" for (s, n) in installed if (s, n) not in reviewed))
     missing = tuple(sorted(f"{s}.{n}" for (s, n) in reviewed if (s, n) not in installed))
     return Drift(missing=missing, changed=changed, unexpected=unexpected)
@@ -103,7 +112,9 @@ DRIFT_QUERY = (
 
 
 def routine_drift(connection: object) -> Drift:
-    """Compare an installed database with the reviewed source. `missing` is informational for optional
-    installs (job, operator, accept, housekeeping): the caller decides which families it installed."""
+    """Compare an installed database with the reviewed source. `missing` is informational for
+    optional
+    installs (job, operator, accept, housekeeping): the caller decides which families it installed.
+    """
     rows = connection.exec_driver_sql(DRIFT_QUERY).all()  # type: ignore[attr-defined]
     return drift_from_rows([(r[0], r[1], r[2]) for r in rows])

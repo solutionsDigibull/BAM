@@ -20,7 +20,9 @@ def test_a3_deployed_accepts_routing_on_and_development_keeps_off(tmp_path: Path
     make_settings(tmp_path, sbam_env="development", db_routing="shadow")
     try:
         make_settings(tmp_path, sbam_env="production", db_routing="on")
-    except SettingsError as exc:  # other deployed-only requirements may refuse; routing must not be the reason
+    except (
+        SettingsError
+    ) as exc:  # other deployed-only requirements may refuse; routing must not be the reason
         assert "DB_ROUTING" not in str(exc)
 
 
@@ -35,5 +37,7 @@ def test_joined_commands_off_stays_a_development_setting(tmp_path: Path) -> None
     make_settings(tmp_path, sbam_env="development", joined_commands="off")
     try:
         make_settings(tmp_path, sbam_env="production", db_routing="on", joined_commands="required")
-    except SettingsError as exc:  # other deployed-only requirements may refuse; joined_commands must not be the reason
+    except (
+        SettingsError
+    ) as exc:  # other deployed-only requirements may refuse; joined_commands must not be the reason
         assert "JOINED_COMMANDS" not in str(exc)

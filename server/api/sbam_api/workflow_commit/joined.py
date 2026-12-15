@@ -39,13 +39,26 @@ from sbam_api.temporal.service import StartSpec, start_run
 from sbam_api.workflow_commit import checks, service
 
 
-def _approved_before(session: Session, user: CurrentUser, project_id: uuid.UUID, workflow_id: uuid.UUID, manifest_hash: str, key: str) -> bool:
+def _approved_before(
+    session: Session,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    manifest_hash: str,
+    key: str,
+) -> bool:
     ctx = user.context(project_id)
-    prior = find_by_key(session, ctx.tenant_id, service.ENTITY, str(workflow_id), service.KEY_PREFIX + key)
+    prior = find_by_key(
+        session, ctx.tenant_id, service.ENTITY, str(workflow_id), service.KEY_PREFIX + key
+    )
     if prior is None:
         return False
     if (prior.after or {}).get("manifest_hash") != manifest_hash:
-        raise ApiError(422, ErrorCode.IDEMPOTENCY_KEY_REUSED, "Idempotency-Key already used with a different request")
+        raise ApiError(
+            422,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            "Idempotency-Key already used with a different request",
+        )
     return True
 
 
@@ -57,7 +70,9 @@ async def request_commit_via_runtime(
     correlation_id = correlation_id_var.get() or str(uuid7())
     ctx = user.context(project_id)
     async with session_scope(sessions) as look:
-        known = await asyncio.to_thread(_approved_before, look, user, project_id, workflow_id, manifest_hash, key)
+        known = await asyncio.to_thread(
+            _approved_before, look, user, project_id, workflow_id, manifest_hash, key
+        )
     if not known:
 
         def commit(session: Session) -> None:

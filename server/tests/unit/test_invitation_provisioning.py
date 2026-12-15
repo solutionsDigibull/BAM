@@ -225,8 +225,9 @@ def test_exec_t12_approval_and_unaccepted_operations_are_not_consumed(world: Wor
 
 
 def test_exec_t12b_an_approval_operation_is_due_for_the_driver(world: World) -> None:
-    """The driver must be handed APPROVAL operations too (step() itself refuses them without the routed mirror),
-    or a CONSUMED approval would stay PENDING forever and no admin would ever be created."""
+    """The driver must be handed APPROVAL operations too (step() itself refuses them without the
+    routed mirror), or a CONSUMED approval would stay PENDING forever and no admin would ever be
+    created."""
     with world.sessions() as s:
         operation = ProvisioningRepository(s, world.ctx).add(
             ProvisioningOperation(

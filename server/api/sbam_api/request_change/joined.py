@@ -8,7 +8,8 @@ no waiting build => QUEUED; a waiting build => `RequestChangeApply` starts under
 `conflict=FAIL`; a refused or unreachable start => PARKED (the FDE sends the note again). Each outcome is its
 own joined command (`REQUEST_CHANGE_OUTCOME`, first outcome wins). A crash between the commit and the outcome
 leaves the note PROCESSING; `sbam_workers.mirror.park_orphan_notes` parks it once the apply workflow is not
-running (nothing is started by the sweep: the start depends on the live build, so the FDE re-sends)."""
+running (nothing is started by the sweep: the start depends on the live build, so the FDE re-sends).
+"""
 
 import asyncio
 import uuid
@@ -41,21 +42,24 @@ from sbam_api.request_change import notes, service
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.service import PipelineRunning, StartSpec, start_run
 
-
 async def request_change_via_runtime(
     runtime: JoinedCommandRuntime, sessions: Any, get_client: Any, user: CurrentUser,
     project_id: uuid.UUID, workflow_id: uuid.UUID, body: RequestChangeCreate, key: str,
 ) -> RequestChangeAccepted:  # fmt: skip
     correlation_id = correlation_id_var.get() or str(uuid7())
     async with session_scope(sessions) as look:
-        replay = await asyncio.to_thread(service._replay, look, user, project_id, workflow_id, body, key)
+        replay = await asyncio.to_thread(
+            service._replay, look, user, project_id, workflow_id, body, key
+        )
     if replay is not None:
         return RequestChangeAccepted(note=replay)
 
     def commit(session: Session) -> tuple[ChangeNote, bool, uuid.UUID]:
         require_fde_active(session, user, project_id)
         with operation_correlation(key):
-            return service.store_note(session, user, project_id, workflow_id, body, key, correlation_id)
+            return service.store_note(
+                session, user, project_id, workflow_id, body, key, correlation_id
+            )
 
     note, is_new, tenant_id = await asyncio.to_thread(
         run_joined, runtime, user, commit,
@@ -69,11 +73,18 @@ async def request_change_via_runtime(
         def outcome(session: Session) -> ChangeNote:
             with operation_correlation(key):
                 notes.record_outcome(
-                    session, tenant_id=tenant_id, workflow_id=workflow_id, note_id=note.id,
-                    status=status, reason=reason, correlation_id=correlation_id,
+                    session,
+                    tenant_id=tenant_id,
+                    workflow_id=workflow_id,
+                    note_id=note.id,
+                    status=status,
+                    reason=reason,
+                    correlation_id=correlation_id,
                 )
                 session.flush()
-                found = notes.get_note(session, tenant_id, workflow_id, note.workflow_version, note.id)
+                found = notes.get_note(
+                    session, tenant_id, workflow_id, note.workflow_version, note.id
+                )
                 if found is None:
                     raise service.not_found()
                 return found
@@ -84,17 +95,25 @@ async def request_change_via_runtime(
             role=SessionRole.FDE,
         )  # fmt: skip
 
-    state = await asyncio.to_thread(service._sub_state, sessions, user, project_id, body.sub_skill_id)
+    state = await asyncio.to_thread(
+        service._sub_state, sessions, user, project_id, body.sub_skill_id
+    )
     if state != SubSkillState.NEEDS_FDE_REVIEW.value:
-        return RequestChangeAccepted(note=await settle(ChangeNoteStatus.QUEUED, service.NOT_WAITING))
+        return RequestChangeAccepted(
+            note=await settle(ChangeNoteStatus.QUEUED, service.NOT_WAITING)
+        )
     try:
         client = await get_client()
-        build_id = await service._waiting_build(client, tenant_id, project_id, workflow_id, body.sub_skill_id)
+        build_id = await service._waiting_build(
+            client, tenant_id, project_id, workflow_id, body.sub_skill_id
+        )
     except OrchestratorUnavailable:
         await settle(ChangeNoteStatus.PARKED, service.UNAVAILABLE)
         raise TemporalUnavailable() from None
     if build_id is None:
-        return RequestChangeAccepted(note=await settle(ChangeNoteStatus.QUEUED, service.NOT_WAITING))
+        return RequestChangeAccepted(
+            note=await settle(ChangeNoteStatus.QUEUED, service.NOT_WAITING)
+        )
     spec = StartSpec(
         workflow=REQUEST_CHANGE_APPLY,
         workflow_id=request_change_workflow_id(workflow_id),
@@ -160,7 +179,9 @@ async def new_version_via_runtime(
     def commit(session: Session) -> tuple[str, list[uuid.UUID], list[uuid.UUID]]:
         require_fde_active(session, user, project_id)
         with operation_correlation(key):
-            version, build, certified = nv._open(session, user, project_id, workflow_id, key, correlation_id)
+            version, build, certified = nv._open(
+                session, user, project_id, workflow_id, key, correlation_id
+            )
             pending = PendingRun(id=run_id, temporal_workflow_id=f"pipeline-{project_id}")
             nv._commit(session, user, project_id, workflow_id, pending, version, key, correlation_id, (build, certified), commit=False)  # type: ignore[arg-type]
             return version, build, certified
@@ -172,7 +193,17 @@ async def new_version_via_runtime(
     )  # fmt: skip
     ctx = user.context(project_id)
     spec = pipeline_spec(
-        nv.pipeline_input_for(ctx.tenant_id, project_id, workflow_id, run_id, correlation_id, str(user.user_id), key, build, certified)
+        nv.pipeline_input_for(
+            ctx.tenant_id,
+            project_id,
+            workflow_id,
+            run_id,
+            correlation_id,
+            str(user.user_id),
+            key,
+            build,
+            certified,
+        )
     )
     try:
         return await start_run(

@@ -208,7 +208,8 @@ def _store(deps: RelevanceDeps, inp: StageRef, relevance: DocumentRelevance) -> 
         version.relevance = relevance.model_dump(mode="json", exclude_defaults=True)
         session.commit()
 
-    # Bar 2: the score commits under the run's grant (a replay re-runs the same idempotent assignment on a rolled-back read)
+    # Bar 2: the score commits under the run's grant (a replay re-runs the same idempotent
+    # assignment on a rolled-back read)
     fenced_rerun(
         deps.sessions, inp.tenant_id, inp.run_id, "relevance_store", [str(inp.ref_id)], apply
     )

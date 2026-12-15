@@ -1,7 +1,8 @@
 # ruff: noqa: F811, F401, E501, RUF059
 """Workflow Commit request on the joined command (real PostgreSQL). The eligibility evaluation has its own tests
 (`checks`); here it is stubbed so the invariants under test are the command's: approval committed FIRST with the
-request key, the start outside the lock, same-key completion without a second approval, a stale hash refused."""
+request key, the start outside the lock, same-key completion without a second approval, a stale hash refused.
+"""
 
 import uuid
 from types import SimpleNamespace
@@ -25,11 +26,23 @@ def _evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _commit(world: World, token: str, pid: str, wf: uuid.UUID, k: str, etag: str = f'"{HASH}"'):  # type: ignore[no-untyped-def]
-    return _gated(world, "POST", f"/projects/{pid}/workflows/{wf}/commit", token, headers={"Idempotency-Key": k, "If-Match": etag})
+    return _gated(
+        world,
+        "POST",
+        f"/projects/{pid}/workflows/{wf}/commit",
+        token,
+        headers={"Idempotency-Key": k, "If-Match": etag},
+    )
 
 
 def _approvals(world: World, wf: uuid.UUID) -> int:
-    return int(scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='WORKFLOW_COMMIT_REQUESTED' AND entity_id=%s", (str(wf),)))
+    return int(
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='WORKFLOW_COMMIT_REQUESTED' AND entity_id=%s",
+            (str(wf),),
+        )
+    )
 
 
 def test_wc01_approval_commits_first_then_the_workflow_starts(world: World) -> None:
@@ -47,7 +60,9 @@ def test_wc01_approval_commits_first_then_the_workflow_starts(world: World) -> N
     assert res.json()["manifest_hash"] == HASH
 
 
-def test_wc02_a_lost_start_is_finished_by_pressing_commit_again_with_the_same_key(world: World) -> None:
+def test_wc02_a_lost_start_is_finished_by_pressing_commit_again_with_the_same_key(
+    world: World,
+) -> None:
     fde, pid, token, wf, subs = _seed(world, "Wc02", wf_state="FROZEN", sub_states=("FROZEN",))
     fake = FakeTemporal(reject=True)
     world.gated_app.state.temporal = fake
@@ -56,7 +71,9 @@ def test_wc02_a_lost_start_is_finished_by_pressing_commit_again_with_the_same_ke
         assert _commit(world, token, pid, wf, k).status_code == 503
         assert _approvals(world, wf) == 1  # the approval stands (a durable decision)
         fake.reject = False
-        again = _commit(world, token, pid, wf, k)  # SAME key: the command is skipped, only the start repeats
+        again = _commit(
+            world, token, pid, wf, k
+        )  # SAME key: the command is skipped, only the start repeats
         assert again.status_code == 202, again.text
     assert _approvals(world, wf) == 1 and len(fake.started) == 1
 

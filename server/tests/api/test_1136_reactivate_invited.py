@@ -56,7 +56,8 @@ def test_1136_t03_the_reactivated_invite_becomes_active_at_first_sign_in(h: Harn
     h.patch(new_id, {"active": False})
     h.patch(new_id, {"active": True}, version=2)
 
-    # an UNVERIFIED mailbox never activates (RED item B, legacy twin of mirror_login_v1): still INVITED
+    # an UNVERIFIED mailbox never activates (RED item B, legacy twin of mirror_login_v1): still
+    # INVITED
     h.call(
         "GET",
         "/me",

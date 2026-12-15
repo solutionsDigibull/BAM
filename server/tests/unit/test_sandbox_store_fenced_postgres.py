@@ -145,7 +145,9 @@ def test_ss01_an_authorized_run_claims_once_and_a_retry_is_a_replay(pool: Any) -
     w, checkout, project, holder, run_store, code_attempt_id, dataset_id = pool
     wf, run = _tree_for(w, project, "ss01")
     holder["wf"] = wf
-    identity = Identity(attempt_id=code_attempt_id, dataset_id=dataset_id, runtime_digest="sha256:" + "c" * 64)
+    identity = Identity(
+        attempt_id=code_attempt_id, dataset_id=dataset_id, runtime_digest="sha256:" + "c" * 64
+    )
     claimed = run_store.claim(
         _inp(project, run), identity, SandboxMode.LOCAL_DOCKER_NONCERT,
         workflow_id=wf, activity_id="a1", activity_attempt=1,
@@ -155,14 +157,18 @@ def test_ss01_an_authorized_run_claims_once_and_a_retry_is_a_replay(pool: Any) -
         _inp(project, run), identity, SandboxMode.LOCAL_DOCKER_NONCERT,
         workflow_id=wf, activity_id="a1", activity_attempt=1,
     )  # fmt: skip
-    assert again.replay is True and _claimed_count(w, code_attempt_id, dataset_id) == 1  # no 2nd INSERT
+    assert (
+        again.replay is True and _claimed_count(w, code_attempt_id, dataset_id) == 1
+    )  # no 2nd INSERT
 
 
 def test_ss02_revoked_and_unregistered_runs_write_nothing(pool: Any) -> None:
     w, checkout, project, holder, run_store, code_attempt_id, dataset_id = pool
     wf, run = _tree_for(w, project, "ss02")
     holder["wf"] = wf
-    identity = Identity(attempt_id=code_attempt_id, dataset_id=dataset_id, runtime_digest="sha256:" + "c" * 64)
+    identity = Identity(
+        attempt_id=code_attempt_id, dataset_id=dataset_id, runtime_digest="sha256:" + "c" * 64
+    )
     with pytest.raises(ApplicationError, match="no longer authorized"):
         run_store.claim(
             _inp(project, "run-not-a-grant"), identity, SandboxMode.LOCAL_DOCKER_NONCERT,

@@ -72,9 +72,10 @@ class _PlatformClient:
 
 
 class PlatformOperator(_PlatformClient):
-    """The operator-authority LOGIN (ADR 0049): EXECUTE on the `bam_platform.operator_*` routines only, no
-    table access, not a tenant principal. The session gate admits/revokes a NULL-tenant super-admin
-    session through it, never through a tenant-routed login (routing.py refuses a tenant-less request).
+    """The operator-authority LOGIN (ADR 0049): EXECUTE on the `bam_platform.operator_*` routines
+    only, no table access, not a tenant principal. The session gate admits/revokes a NULL-tenant
+    super-admin session through it, never through a tenant-routed login (routing.py refuses a
+    tenant-less request).
     """
 
     def sessions(self) -> sessionmaker[Session]:
@@ -121,9 +122,9 @@ class PlatformWorkspaces(_PlatformClient):
 
 
 class PlatformAccounts(PlatformOperator):
-    """The ACCOUNT session authority on the workspace-resolution LOGIN (the same trusted config): EXECUTE on the
-    `bam_platform.account_*` routines. `sessions()` is the platform channel the session gate admits a no-tenant
-    account through (`bam_platform.account_admit_v1`)."""
+    """The ACCOUNT session authority on the workspace-resolution LOGIN (the same trusted config):
+    EXECUTE on the `bam_platform.account_*` routines. `sessions()` is the platform channel the
+    session gate admits a no-tenant account through (`bam_platform.account_admit_v1`)."""
 
 
 class PlatformJobs(_PlatformClient):
@@ -171,8 +172,8 @@ class PlatformJobs(_PlatformClient):
                 return total
 
     def purge_account_approvals(self, now: datetime, retain_days: int, limit: int = 5000) -> int:
-        """Hard-delete unconsumed (PENDING/EXPIRED/LOCKED) approval intents past retention, in every tenant.
-        Never a consumed approval; the evidence is one count-only audit row per tenant."""
+        """Hard-delete unconsumed (PENDING/EXPIRED/LOCKED) approval intents past retention, in every
+        tenant. Never a consumed approval; the evidence is one count-only audit row per tenant."""
         total = 0
         while True:
             rows = self._call(

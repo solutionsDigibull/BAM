@@ -1,6 +1,7 @@
-"""Schema SQL source on the joined command (FDE role, tenant-context lease). Reads the uploaded .sql object
-(read-only storage access, no write effect outside the database) and writes the schema version + audit in the
-command's one commit. Not mounted by default (`app.state.joined_commands`)."""
+"""Schema SQL source on the joined command (FDE role, tenant-context lease). Reads the uploaded .sql
+object (read-only storage access, no write effect outside the database) and writes the schema
+version + audit in the command's one commit. Not mounted by default (`app.state.joined_commands`).
+"""
 
 import uuid
 

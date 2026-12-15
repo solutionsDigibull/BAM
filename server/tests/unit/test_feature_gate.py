@@ -1,4 +1,5 @@
-"""Disabled features are refused 503 FEATURE_UNAVAILABLE before any router runs; reads stay open; typos refuse startup."""
+"""Disabled features are refused 503 FEATURE_UNAVAILABLE before any router runs; reads stay open;
+typos refuse startup."""
 
 import asyncio
 
@@ -10,7 +11,7 @@ async def _call(app: FeatureGateMiddleware, method: str, path: str) -> tuple[int
     sent: list[dict] = []
     reached = False
 
-    async def inner(scope, receive, send):  # noqa: ANN001
+    async def inner(scope, receive, send):
         nonlocal reached
         reached = True
 
@@ -33,9 +34,13 @@ P = "11111111-1111-1111-1111-111111111111"
 
 def test_a_disabled_operation_is_refused_503_and_never_reaches_the_router() -> None:
     g = gate("export", "build")
-    status, reached = asyncio.run(_call(g, "POST", f"/api/v1/projects/{P}/workflows/{P}/versions/v1/export"))
+    status, reached = asyncio.run(
+        _call(g, "POST", f"/api/v1/projects/{P}/workflows/{P}/versions/v1/export")
+    )
     assert (status, reached) == (503, False)
-    status, reached = asyncio.run(_call(g, "POST", f"/api/v1/projects/{P}/workflows/{P}/sub-skills/{P}/retry"))
+    status, reached = asyncio.run(
+        _call(g, "POST", f"/api/v1/projects/{P}/workflows/{P}/sub-skills/{P}/retry")
+    )
     assert (status, reached) == (503, False)
 
 
@@ -43,7 +48,9 @@ def test_reads_other_features_and_an_empty_setting_pass_through() -> None:
     g = gate("export")
     assert asyncio.run(_call(g, "GET", f"/api/v1/projects/{P}/workflows/{P}/versions/v1/export"))[1]
     assert asyncio.run(_call(g, "POST", f"/api/v1/projects/{P}/pipeline/start"))[1]
-    assert asyncio.run(_call(gate(), "POST", f"/api/v1/projects/{P}/workflows/{P}/versions/v1/export"))[1]
+    assert asyncio.run(
+        _call(gate(), "POST", f"/api/v1/projects/{P}/workflows/{P}/versions/v1/export")
+    )[1]
 
 
 def test_unknown_names_refuse_startup_and_every_feature_has_routes() -> None:
@@ -69,4 +76,7 @@ def test_every_gated_pattern_matches_a_real_route() -> None:
     for feature, rules in FEATURES.items():
         for method, pattern in rules:
             rx = re.compile(re.escape(API_BASE) + pattern + r"/?$")
-            assert any(m == method and rx.match(re.sub(r"\{[^}]+\}", "abc", p)) for m, p in real), (feature, pattern)
+            assert any(m == method and rx.match(re.sub(r"\{[^}]+\}", "abc", p)) for m, p in real), (
+                feature,
+                pattern,
+            )

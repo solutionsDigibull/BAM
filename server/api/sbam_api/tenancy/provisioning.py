@@ -222,9 +222,7 @@ def install_finance_authority(connection: Connection) -> None:
     from sbam_api.financial_reservations.reserve_security_sql import OWNER, reserve_ddl
 
     connection.exec_driver_sql(
-        sql.SQL(
-            "CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS"
-        )
+        sql.SQL("CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
         .format(sql.Identifier(OWNER))
         .as_string()
     )
@@ -390,9 +388,10 @@ def install_joined_command_interface(
     # NO direct DML: the lease and the journal change only through the reviewed routine above.
     if purpose is PrincipalPurpose.COMMAND:
         install_mirror_login(connection)  # the first-request users-mirror routine (item B)
-        # The JOB authority routines are part of the same install (migration 0106 supplies their tables):
-        # created once here, EXECUTE-granted to the JOB/COMMAND groups that already exist; a group created
-        # later is granted by `grant_job_authority` and proven by `activate_routing`.
+        # The JOB authority routines are part of the same install (migration 0106 supplies their
+        # tables): created once here, EXECUTE-granted to the JOB/COMMAND groups that already exist;
+        # a group created later is granted by `grant_job_authority` and proven by
+        # `activate_routing`.
         install_job_authority(connection)
 
 
@@ -401,11 +400,13 @@ JOINED_PURPOSES = (PrincipalPurpose.COMMAND, PrincipalPurpose.PRIVATE)
 
 def install_mirror_login(connection: Connection) -> None:
     """Maintenance install of `bam_auth.mirror_login_v1` (db/auth_mirror_sql.py): the owner's column
-    privileges, the routine, and EXECUTE to the tenant COMMAND runtime group ONLY (not READ/PRIVATE/JOB).
-    Requires the central authority (`bam_auth_owner`, `caller_tenant_v1`)."""
+    privileges, the routine, and EXECUTE to the tenant COMMAND runtime group ONLY (not
+    READ/PRIVATE/JOB). Requires the central authority (`bam_auth_owner`, `caller_tenant_v1`)."""
     from sbam_api.db.auth_mirror_sql import execute_grants, mirror_ddl
 
-    _install_auth_email_policy(connection)  # mirror_login_v1 calls its eligibility routine at activation
+    _install_auth_email_policy(
+        connection
+    )  # mirror_login_v1 calls its eligibility routine at activation
     for statement in mirror_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     group = runtime_group(PrincipalPurpose.COMMAND)
@@ -597,13 +598,16 @@ def install_platform_interface(
     ).first()
     if existing is None:
         connection.exec_driver_sql(
-            sql.SQL("CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS")
+            sql.SQL(
+                "CREATE ROLE {} NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS"
+            )
             .format(sql.Identifier(OWNER))
             .as_string()
         )
     elif tuple(existing) != (True, False, False, False, False):
-        # Pre-created by the cluster superuser (the installing login cannot hold BYPASSRLS itself): accepted only
-        # with exactly the reviewed attributes; anything else is refused, never adjusted.
+        # Pre-created by the cluster superuser (the installing login cannot hold BYPASSRLS itself):
+        # accepted only with exactly the reviewed attributes; anything else is refused, never
+        # adjusted.
         raise RuntimeError(f"role {OWNER} exists with unexpected attributes")
     connection.exec_driver_sql(
         sql.SQL(
@@ -637,10 +641,12 @@ def install_platform_interface(
 
 
 def install_account_authority(connection: Connection, *, login: str) -> None:
-    """Maintenance install of the ACCOUNT session authority (`db/platform_account_sql.py`, migration 0107's
-    `account_sessions`), after `install_platform_interface` and `install_operator_authority` (the platform owner
-    role and the identity tables exist). EXECUTE goes to ONE existing LOGIN: the workspace-resolution LOGIN the API
-    already uses for a no-tenant account. Never a tenant principal, never the legacy runtime role."""
+    """Maintenance install of the ACCOUNT session authority (`db/platform_account_sql.py`, migration
+    0107's `account_sessions`), after `install_platform_interface` and `install_operator_authority`
+    (the platform owner role and the identity tables exist). EXECUTE goes to ONE existing LOGIN:
+    the workspace-resolution LOGIN the API already uses for a no-tenant account. Never a tenant
+    principal, never the legacy runtime role.
+    """
     from sbam_api.db.platform_account_sql import account_ddl, account_grants
 
     for statement in account_ddl():
@@ -650,10 +656,11 @@ def install_account_authority(connection: Connection, *, login: str) -> None:
 
 
 def install_platform_admin_authority(connection: Connection, *, login: str) -> None:
-    """Maintenance install of the platform ADMIN-WRITE authority (`db/platform_admin_sql.py`, migration 0108's
-    `platform_operations`), after `install_platform_interface` and `install_operator_authority`. EXECUTE on the
-    admin-write routines goes to ONE existing LOGIN: the operator-SESSION login the API already uses for operator
-    admission. The internal `operator_authorize_v1` is executable by nobody else. Never a tenant principal, never the
+    """Maintenance install of the platform ADMIN-WRITE authority (`db/platform_admin_sql.py`,
+    migration 0108's `platform_operations`), after `install_platform_interface` and
+    `install_operator_authority`. EXECUTE on the admin-write routines goes to ONE existing LOGIN:
+    the operator-SESSION login the API already uses for operator admission. The internal
+    `operator_authorize_v1` is executable by nobody else. Never a tenant principal, never the
     legacy runtime role."""
     from sbam_api.db.platform_admin_sql import admin_ddl, admin_grants
 
@@ -672,8 +679,9 @@ def _install_platform_eligibility(connection: Connection) -> None:
 
 
 def _install_auth_email_policy(connection: Connection) -> None:
-    """The `bam_auth` family of the tenant email policy (eligibility copy, tenant check, update routine)
-    and EXECUTE on the check and update routines to the tenant COMMAND runtime group ONLY."""
+    """The `bam_auth` family of the tenant email policy (eligibility copy, tenant check, update
+    routine) and EXECUTE on the check and update routines to the tenant COMMAND runtime group ONLY.
+    """
     from sbam_api.db.platform_email_policy_sql import email_policy_ddl, execute_grants
 
     for statement in email_policy_ddl():
@@ -685,46 +693,58 @@ def _install_auth_email_policy(connection: Connection) -> None:
 
 
 def install_email_policy_authority(connection: Connection) -> None:
-    """Maintenance (owner connection), for a database whose accept/mirror routines are ALREADY installed:
-    installs the tenant email-policy routines (needs migration 0120 and the central authority) and brings
-    the installed activation routines to their reviewed re-check bodies with CREATE OR REPLACE (owner,
-    ACL and grants preserved), including the five provisioning/approval authority routines (re-running
-    `install_provisioning_mirror` is NOT a maintenance path: it is a plain CREATE). A routine that is not
-    installed is left alone (its own installer installs
-    the reviewed body); the platform copy is installed only where the platform owner role exists."""
+    """Maintenance (owner connection), for a database whose accept/mirror routines are ALREADY
+    installed: installs the tenant email-policy routines (needs migration 0120 and the central
+    authority) and brings the installed activation routines to their reviewed re-check bodies with
+    CREATE OR REPLACE (owner, ACL and grants preserved), including the five provisioning/approval
+    authority routines (re-running `install_provisioning_mirror` is NOT a maintenance path: it is a
+    plain CREATE). A routine that is not installed is left alone (its own installer installs the
+    reviewed body); the platform copy is installed only where the platform owner role exists."""
     from sbam_api.db import platform_accept_sql, platform_membership_sql
     from sbam_api.db.platform_email_policy_sql import replace_sql
 
     _install_auth_email_policy(connection)
 
     def present(signature: str) -> bool:
-        return connection.exec_driver_sql("SELECT to_regprocedure(%s)", (signature,)).scalar() is not None
+        return (
+            connection.exec_driver_sql("SELECT to_regprocedure(%s)", (signature,)).scalar()
+            is not None
+        )
 
     from sbam_api.db.auth_mirror_sql import MIRROR_SQL
 
     if present("bam_auth.mirror_login_v1(text,text,text,text,boolean)"):
-        connection.exec_driver_sql(replace_sql(MIRROR_SQL), execution_options={"no_parameters": True})
+        connection.exec_driver_sql(
+            replace_sql(MIRROR_SQL), execution_options={"no_parameters": True}
+        )
     from sbam_api.db import auth_provisioning_sql
 
-    if present(auth_provisioning_sql.MIRROR_SIGNATURE):  # all five provisioning routines are installed together
+    if present(
+        auth_provisioning_sql.MIRROR_SIGNATURE
+    ):  # all five provisioning routines are installed together
         connection.exec_driver_sql(
-            replace_sql(auth_provisioning_sql.ROUTINES_SQL), execution_options={"no_parameters": True}
+            replace_sql(auth_provisioning_sql.ROUTINES_SQL),
+            execution_options={"no_parameters": True},
         )
-    if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='bam_platform_owner'").first():
+    if connection.exec_driver_sql(
+        "SELECT 1 FROM pg_roles WHERE rolname='bam_platform_owner'"
+    ).first():
         _install_platform_eligibility(connection)
         if present(platform_accept_sql.ACCEPT_SIGNATURE):
             connection.exec_driver_sql(
-                replace_sql(platform_accept_sql.ROUTINES_SQL), execution_options={"no_parameters": True}
+                replace_sql(platform_accept_sql.ROUTINES_SQL),
+                execution_options={"no_parameters": True},
             )
         if present(platform_membership_sql.MEMBERSHIP_SIGNATURE):
             connection.exec_driver_sql(
-                replace_sql(platform_membership_sql.ROUTINES_SQL), execution_options={"no_parameters": True}
+                replace_sql(platform_membership_sql.ROUTINES_SQL),
+                execution_options={"no_parameters": True},
             )
 
 
 def install_invitation_accept(connection: Connection, *, login: str, password: str) -> None:
-    """Maintenance install, ON TOP of `install_platform_interface` (the platform owner role exists): the
-    anonymous invitation-accept routine and ONE dedicated LOGIN with EXECUTE on it alone."""
+    """Maintenance install, ON TOP of `install_platform_interface` (the platform owner role exists):
+    the anonymous invitation-accept routine and ONE dedicated LOGIN with EXECUTE on it alone."""
     from sbam_api.db.platform_accept_sql import ACCEPT_SIGNATURES, accept_ddl
     from sbam_api.db.platform_sql import execute_grants
 
@@ -738,7 +758,9 @@ def install_invitation_accept(connection: Connection, *, login: str, password: s
         .format(sql.Identifier(login), sql.Literal(password))
         .as_string()
     )
-    _install_platform_eligibility(connection)  # accept_invitation_v1 re-checks the tenant email policy
+    _install_platform_eligibility(
+        connection
+    )  # accept_invitation_v1 re-checks the tenant email policy
     for statement in accept_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in execute_grants(sql.Identifier(login).as_string(), ACCEPT_SIGNATURES):
@@ -755,7 +777,9 @@ def install_membership_accept(connection: Connection, *, login: str) -> None:
     legacy runtime role."""
     from sbam_api.db.platform_membership_sql import membership_ddl, membership_grants
 
-    _install_platform_eligibility(connection)  # accept_membership_v1 re-checks the tenant email policy
+    _install_platform_eligibility(
+        connection
+    )  # accept_membership_v1 re-checks the tenant email policy
     for statement in membership_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     for statement in membership_grants(login):
@@ -763,14 +787,17 @@ def install_membership_accept(connection: Connection, *, login: str) -> None:
 
 
 def install_provisioning_mirror(connection: Connection) -> None:
-    """Maintenance install of `bam_auth.apply_provisioning_mirror_v1` (`db/auth_provisioning_sql.py`) ON TOP of an
-    installed central authority (it calls `caller_tenant_v1`) and migration 0106's operation table. EXECUTE goes to
-    the JOB runtime group ONLY (no COMMAND, READ or PRIVATE group, no tenant principal directly); the JOB
-    principals get no DML on `users` for this purpose, the routine is their only way to change the mirror.
+    """Maintenance install of `bam_auth.apply_provisioning_mirror_v1`
+    (`db/auth_provisioning_sql.py`)
+    ON TOP of an installed central authority (it calls `caller_tenant_v1`) and migration 0106's
+    operation table. EXECUTE goes to the JOB runtime group ONLY (no COMMAND, READ or PRIVATE group,
+    no tenant principal directly); the JOB principals get no DML on `users` for this purpose, the
+    routine is their only way to change the mirror.
     """
     from sbam_api.db.auth_provisioning_sql import provisioning_ddl, provisioning_grants
 
-    # the source/approval authority checks call `bam_auth.email_policy_eligible_v1`: it must exist first
+    # the source/approval authority checks call `bam_auth.email_policy_eligible_v1`: it must exist
+    # first
     _install_auth_email_policy(connection)
     for statement in provisioning_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
@@ -794,9 +821,10 @@ def grant_provisioning_mirror(connection: Connection) -> None:
 
 
 def install_approval_housekeeping(connection: Connection, *, login: str) -> None:
-    """Maintenance install of `bam_platform.purge_account_approvals_v1` (`db/platform_approval_housekeeping_sql.py`),
-    after `install_platform_interface`. EXECUTE goes to ONE existing LOGIN: the platform-job LOGIN, as for the
-    other housekeeping routines. Never a tenant principal, never the legacy runtime role."""
+    """Maintenance install of `bam_platform.purge_account_approvals_v1`
+    (`db/platform_approval_housekeeping_sql.py`), after `install_platform_interface`. EXECUTE goes
+    to ONE existing LOGIN: the platform-job LOGIN, as for the other housekeeping routines. Never a
+    tenant principal, never the legacy runtime role."""
     from sbam_api.db.platform_approval_housekeeping_sql import (
         APPROVAL_HOUSEKEEPING_SIGNATURES,
         approval_housekeeping_ddl,
@@ -805,6 +833,7 @@ def install_approval_housekeeping(connection: Connection, *, login: str) -> None
 
     for statement in approval_housekeeping_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
-    for statement in execute_grants(sql.Identifier(login).as_string(), APPROVAL_HOUSEKEEPING_SIGNATURES):
+    for statement in execute_grants(
+        sql.Identifier(login).as_string(), APPROVAL_HOUSEKEEPING_SIGNATURES
+    ):
         connection.exec_driver_sql(statement)
-

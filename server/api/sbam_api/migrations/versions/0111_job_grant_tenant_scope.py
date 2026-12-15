@@ -31,15 +31,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        """
+    op.execute("""
 DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM sbam.job_run_grants WHERE project_id IS NULL) THEN
   RAISE EXCEPTION 'downgrade refused: tenant-scope job run grants exist';
  END IF;
 END $$
-"""
-    )
+""")
     op.execute(
         "ALTER TABLE sbam.job_run_grants DROP CONSTRAINT ck_job_run_grants_session_bound_has_project"
     )

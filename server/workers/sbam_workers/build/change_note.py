@@ -213,8 +213,8 @@ class SqlChangeSubjects:
             session.commit()
             return recorded
 
-        # Bar 2: the outcome commits under the run's grant. `record_outcome` is the note's one transition, so a retry of a
-        # committed settle returns the status that was settled.
+        # Bar 2: the outcome commits under the run's grant. `record_outcome` is the note's one
+        # transition, so a retry of a committed settle returns the status that was settled.
         key = f"{inp.note_id}"
         return cast(
             ChangeNoteStatus,

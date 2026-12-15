@@ -178,8 +178,8 @@ def scan_workbook(
     scope: StorageScope,
     data: bytes,
 ) -> str:
-    """The scan phase alone (size check, clamd, quarantine of an infected file): the sha256 of the bytes.
-    Raises exactly what `read_workbook` raises for the same file."""
+    """The scan phase alone (size check, clamd, quarantine of an infected file): the sha256 of the
+    bytes. Raises exactly what `read_workbook` raises for the same file."""
     if len(data) > MAX_WORKBOOK_BYTES:
         raise ApiError(413, ErrorCode.FILE_TOO_LARGE, "The workbook is larger than 15 MB")
     sha256 = f"sha256:{hashlib.sha256(data).hexdigest()}"

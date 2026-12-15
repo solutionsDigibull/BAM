@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """`bam_finance.reserve_v1` / `transition_v1` on real PostgreSQL (owned scratch fixture).
 
 RED candidate (not reviewed, not installed anywhere else, zero EXECUTE grantees — see
@@ -50,7 +49,12 @@ class World:
             return row
 
     def reserve(
-        self, reservation_id: uuid.UUID, dispatch_id: uuid.UUID, amount: str, op: uuid.UUID, rev: int
+        self,
+        reservation_id: uuid.UUID,
+        dispatch_id: uuid.UUID,
+        amount: str,
+        op: uuid.UUID,
+        rev: int,
     ) -> tuple[str, uuid.UUID, int, int]:
         with self.root() as c:
             row = c.execute(
@@ -96,7 +100,15 @@ class World:
             c.execute(
                 "INSERT INTO sbam.usage_price_versions(id,financial_account_id,model,fingerprint,"
                 "currency,effective_from,effective_until,payload) VALUES(%s,%s,'m',%s,%s,%s,%s,%s)",
-                (price_id, self.account, fp, CCY, effective_from, effective_until, json.dumps(payload)),
+                (
+                    price_id,
+                    self.account,
+                    fp,
+                    CCY,
+                    effective_from,
+                    effective_until,
+                    json.dumps(payload),
+                ),
             )
             c.execute(
                 "INSERT INTO sbam.dispatch_price_bindings(attempt_id,tenant_id,price_version_id,"
@@ -155,8 +167,9 @@ def test_fin_pg01_zero_execute_grantees(w: World) -> None:
             """SELECT count(*) FROM pg_proc p
             WHERE p.pronamespace='bam_finance'::regnamespace
               AND p.proname IN ('reserve_v1','transition_v1')
-              AND p.proowner=%s::regrole AND p.prosecdef"""
-        , (OWNER,)).fetchone()
+              AND p.proowner=%s::regrole AND p.prosecdef""",
+            (OWNER,),
+        ).fetchone()
         assert owner == (2,)
 
 
@@ -266,7 +279,9 @@ def test_fin_pg08_concurrent_reserves_never_exceed_cap(w: World) -> None:
     t1.start(), t2.start()
     t1.join(), t2.join()
     succeeded = sum(1 for r in results if r is None)
-    assert succeeded == 1, "budget row lock must serialize concurrent reserves; cap must never be exceeded"
+    assert (
+        succeeded == 1
+    ), "budget row lock must serialize concurrent reserves; cap must never be exceeded"
     _, held, _ = w.budget_row()
     assert held == Decimal("600.00")
 

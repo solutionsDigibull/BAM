@@ -224,7 +224,9 @@ def _register(
                     correlation_id=inp.correlation_id,
                     after={"parent": str(parent.id), "size": stored.size},
                 )
-                if routed:  # Bar 2: the child's ingestion is backed by its own system grant, minted in the same commit
+                # Bar 2: the child's ingestion is backed by its own system grant, minted in the
+                # same commit
+                if routed:
                     mint_system_grant(
                         session, inp.tenant_id, "ingest_version", ctx.project_id,
                         ingest_workflow_id(vid), str(child_ingest_run_id(vid)), 6 * 3600,
@@ -242,7 +244,8 @@ def _register(
         session.commit()
         return IdsResult(ids=ids)
 
-    # Bar 2: the children commit under the run's grant; a replay finds them by their deterministic ids (the `existing` branch)
+    # Bar 2: the children commit under the run's grant; a replay finds them by their deterministic
+    # ids (the `existing` branch)
     return fenced_rerun(
         deps.sessions, inp.tenant_id, inp.run_id, "attachments_register", [str(inp.ref_id)], apply
     )

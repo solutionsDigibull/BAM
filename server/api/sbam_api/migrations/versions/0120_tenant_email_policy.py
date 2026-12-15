@@ -54,7 +54,9 @@ CREATE TABLE sbam.tenant_email_policy (
 	CONSTRAINT fk_tenant_email_policy_tenant_id_tenants FOREIGN KEY(tenant_id) REFERENCES sbam.tenants (id) ON DELETE RESTRICT
 )
 """)
-    op.execute("CREATE INDEX ix_tenant_email_policy_tenant_id ON sbam.tenant_email_policy (tenant_id)")
+    op.execute(
+        "CREATE INDEX ix_tenant_email_policy_tenant_id ON sbam.tenant_email_policy (tenant_id)"
+    )
     op.execute(f"""
 CREATE TABLE sbam.tenant_email_domain (
 	domain VARCHAR(253) NOT NULL,
@@ -67,7 +69,9 @@ CREATE TABLE sbam.tenant_email_domain (
 	CONSTRAINT fk_tenant_email_domain_tenant_id_tenants FOREIGN KEY(tenant_id) REFERENCES sbam.tenants (id) ON DELETE RESTRICT
 )
 """)
-    op.execute("CREATE INDEX ix_tenant_email_domain_tenant_id ON sbam.tenant_email_domain (tenant_id)")
+    op.execute(
+        "CREATE INDEX ix_tenant_email_domain_tenant_id ON sbam.tenant_email_domain (tenant_id)"
+    )
     op.execute(f"""
 CREATE TABLE sbam.platform_email_policy (
 	domain VARCHAR(253) NOT NULL,

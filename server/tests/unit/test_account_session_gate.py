@@ -1,4 +1,5 @@
-"""The request-path adapter for a NO-TENANT account (migration 0107): fail-closed, no database needed."""
+"""The request-path adapter for a NO-TENANT account (migration 0107): fail-closed, no database
+needed."""
 
 import uuid
 from contextlib import contextmanager
@@ -65,7 +66,9 @@ def test_an_allow_returns_the_state_and_a_deny_is_a_401(monkeypatch: pytest.Monk
     assert getattr(refused.value, "status", getattr(refused.value, "status_code", None)) == 401
 
 
-def test_an_unreachable_authority_is_a_401_not_an_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unreachable_authority_is_a_401_not_an_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def boom(*a: Any, **k: Any) -> Admission:
         raise RuntimeError("database down")
 

@@ -1,8 +1,12 @@
-"""Two read-only status surfaces for the invite/approval UI (docs/security/ui-backend-contracts.md; AMBER, no new routine/grant).
+"""Two read-only status surfaces for the invite/approval UI (docs/security/ui-backend-contracts.md;
+AMBER, no new routine/grant).
 
-* `GET /admin/provisioning-operations/{id}`: tenant-scoped, readable by a current same-tenant admin; wrong tenant,
-  non-owner and nonexistent are ONE concealed 404 (no oracle). Ids and state only: no token, lease secret or other tenant's data.
-* `GET /admin/smtp/status`: super-admin (admin-portal client); presence flags and the relay's last-attempt health. NEVER a password,
+* `GET /admin/provisioning-operations/{id}`: tenant-scoped, readable by a current same-tenant admin;
+  wrong tenant,
+  non-owner and nonexistent are ONE concealed 404 (no oracle). Ids and state only: no token, lease
+  secret or other tenant's data.
+* `GET /admin/smtp/status`: super-admin (admin-portal client); presence flags and the relay's
+  last-attempt health. NEVER a password,
   user name, host value or connection string, and never an SMTP error body.
 """
 
@@ -45,9 +49,10 @@ def provisioning_operation_status(
     response.headers["Cache-Control"] = "no-store"
     with request_scoped(app_sessions(request.app.state), settle=False) as session:
         op = ProvisioningRepository(session, user.context()).get(operation_id)
-        # A2 (owner decision): the CURRENT authorization is a same-tenant admin (the `admin()` guard + the tenant-scoped
-        # repository). `created_by` is deliberately not consulted: it holds a user id for some sources and a Keycloak
-        # subject for others, and a non-admin initiator cannot reach this route anyway.
+        # A2 (owner decision): the CURRENT authorization is a same-tenant admin (the `admin()`
+        # guard + the tenant-scoped repository). `created_by` is deliberately not consulted: it
+        # holds a user id for some sources and a Keycloak subject for others, and a non-admin
+        # initiator cannot reach this route anyway.
         if op is None or op.tenant_id != user.tenant_id:
             raise not_found()
         email: str | None = None
@@ -67,9 +72,9 @@ def provisioning_operation_status(
 
 
 class LastSend(BaseModel):
-    ok: (
-        bool | None
-    )  # None = unknown (no delivery attempt yet, or the health read is not available to this principal)
+    # None = unknown (no delivery attempt yet, or the health read is not available to this
+    # principal)
+    ok: bool | None
     at: datetime | None
     error_class: str | None
 
@@ -86,7 +91,8 @@ def _env(name: str) -> str:
 
 
 def smtp_flags() -> tuple[bool, bool, bool]:
-    """(host set, from set, configured) from the worker SMTP env names only; values are never read out."""
+    """(host set, from set, configured) from the worker SMTP env names only; values are never read
+    out."""
     host, sender = bool(_env("SBAM_SMTP_HOST")), bool(_env("SBAM_SMTP_FROM"))
     user, password = bool(_env("SBAM_SMTP_USER")), bool(_env("SBAM_SMTP_PASSWORD"))
     relay = _env("SBAM_SMTP_RELAY").lower() == "true"
@@ -95,7 +101,8 @@ def smtp_flags() -> tuple[bool, bool, bool]:
 
 
 def _error_class(last_error: str | None) -> str | None:
-    """The masked class only (`permanent:rejected:550` -> `permanent:rejected`); never a provider message."""
+    """The masked class only (`permanent:rejected:550` -> `permanent:rejected`); never a provider
+    message."""
     if not last_error:
         return None
     return ":".join(last_error.split(":")[:2])[:64]
@@ -122,7 +129,7 @@ def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
                 session.rollback()
             if seen is not None:
                 last = LastSend(ok=seen[0], at=seen[1], error_class=seen[2])
-        except Exception:  # noqa: BLE001 - health is advisory: unknown, never an error, never a leak
+        except Exception:
             pass
     elif (
         getattr(request.app.state.settings, "db_routing", "off") != "on"
@@ -146,7 +153,7 @@ def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
                         at=row.sent_at or row.updated_at,
                         error_class=None if row.state == "SENT" else _error_class(row.last_error),
                     )
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
     return SmtpStatus(configured=configured, host_set=host, from_set=sender, last_send=last)
 

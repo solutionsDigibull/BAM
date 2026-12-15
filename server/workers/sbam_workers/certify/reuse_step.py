@@ -459,7 +459,9 @@ class ReuseCertifications:
                 for s in SubSkillRepository(read, ctx).of_workflow(inp.workflow_id)
                 if s.reused_from_id is not None and s.state == SubSkillState.CERTIFIED.value
             ]
-        for sub_id in (
+        for (
+            sub_id
+        ) in (
             candidates
         ):  # one Sub-Skill at a time: each outcome is its own fenced activity and stands alone
 

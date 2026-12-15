@@ -28,15 +28,17 @@ class ProvisioningRepository(IdentityRepository[ProvisioningOperation]):
         )
 
     def due_ids(self, now: datetime, limit: int = 20) -> list[UUID]:
-        """Operations a worker may claim now (bounded, oldest first): unleased, not backed off, not spent."""
+        """Operations a worker may claim now (bounded, oldest first): unleased, not backed off, not
+        spent."""
         if now.utcoffset() is None or not 1 <= limit <= 100:
             raise ValueError("aware clock and bounded batch required")
         return list(
             self.session.scalars(
                 self._scoped()
                 .where(
-                    # approval-issued admin creations are driven like invitations (`step` refuses an APPROVAL row
-                    # unless the routed mirror is present, so a non-routed driver leaves them alone)
+                    # approval-issued admin creations are driven like invitations (`step` refuses
+                    # an APPROVAL row unless the routed mirror is present, so a non-routed driver
+                    # leaves them alone)
                     ProvisioningOperation.source_kind.in_(("INVITATION", "APPROVAL")),
                     ProvisioningOperation.state.in_(tuple(NEXT)),
                     ProvisioningOperation.attempts < 10,

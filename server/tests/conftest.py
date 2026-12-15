@@ -85,7 +85,9 @@ def restore_application_logging() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def job_recovery_fence() -> Iterator[None]:
-    """Isolated-environment recovery fence for the job routines (generation 1, deployment "local", 25 s permits)."""
+    """Isolated-environment recovery fence for the job routines (generation 1, deployment "local",
+    25
+    s permits)."""
     from datetime import timedelta
 
     from sbam_api.core.job_command import set_recovery_fence

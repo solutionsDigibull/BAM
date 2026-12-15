@@ -72,17 +72,27 @@ def bulk_rows_via_runtime(
 def export_via_runtime(
     runtime: JoinedCommandRuntime, user: CurrentUser, project_id: uuid.UUID | None, key: str | None
 ) -> Any:
-    """The masters export (egress) as a joined ADMIN command: authorization (acr 2, session, binding, lease) is
-    decided BEFORE any workbook is built, and the `MASTERS_EXPORTED` audit commits with the lease and journal."""
+    """The masters export (egress) as a joined ADMIN command: authorization (acr 2, session,
+    binding,
+    lease) is decided BEFORE any workbook is built, and the `MASTERS_EXPORTED` audit commits with
+    the lease and journal.
+    """
     return _run(
         runtime, user, "master_export", [str(project_id) if project_id else None], key,
         lambda s: exporter.export(s, user, project_id, in_command=True),
     )  # fmt: skip
 
 
-def load_samples_via_runtime(runtime: JoinedCommandRuntime, user: CurrentUser, key: str | None) -> Any:
+def load_samples_via_runtime(
+    runtime: JoinedCommandRuntime, user: CurrentUser, key: str | None
+) -> Any:
     return _run(
-        runtime, user, "master_samples_load", [], key, lambda s: samples.load_samples(s, user, in_command=True)
+        runtime,
+        user,
+        "master_samples_load",
+        [],
+        key,
+        lambda s: samples.load_samples(s, user, in_command=True),
     )
 
 
@@ -100,7 +110,9 @@ def reroute_document_via_runtime(
 
     def business(session: Session) -> Any:
         with operation_correlation(operation):
-            return documents.reroute(session, user, document_id, master_type, master_entry_id, if_match)
+            return documents.reroute(
+                session, user, document_id, master_type, master_entry_id, if_match
+            )
 
     return run_joined(
         runtime,

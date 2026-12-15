@@ -1,11 +1,13 @@
-"""Shared Bar-2 wrapper for worker activities that commit a run's business/derived state (job-authority.md, a6-lineage).
+"""Shared Bar-2 wrapper for worker activities that commit a run's business/derived state
+(job-authority.md, a6-lineage).
 
-`run_fenced(pool, tenant_id, run_id, activity_id, payload, business)` runs ONE journaled job activity under the run's
-CURRENT authority: C0, live capture (descendants resolve to the root grant through the lineage, judged against the
-recovery fence), journal slot, savepoint business step, one commit. The identity is the activity's own Temporal workflow id
-plus the run id its workflow minted (never a bearer). Not routed (dev) => `business` runs on a plain session unchanged.
-Business code that used to `commit()` runs on `JoinedBusinessSession` (commit is a flush). A revoked / expired / unregistered /
-fence-stale run raises non-retryable `RunRefused` with nothing written."""
+`run_fenced(pool, tenant_id, run_id, activity_id, payload, business)` runs ONE journaled job
+activity under the run's CURRENT authority: C0, live capture (descendants resolve to the root grant
+through the lineage, judged against the recovery fence), journal slot, savepoint business step, one
+commit. The identity is the activity's own Temporal workflow id plus the run id its workflow minted
+(never a bearer). Not routed (dev) => `business` runs on a plain session unchanged. Business code
+that used to `commit()` runs on `JoinedBusinessSession` (commit is a flush). A revoked / expired /
+unregistered / fence-stale run raises non-retryable `RunRefused` with nothing written."""
 
 import os
 import uuid
@@ -37,11 +39,12 @@ def run_fenced[T](
     business: Callable[[Session], T],
     on_replay: Callable[[Session], T] | None = None,
 ) -> T | None:
-    """`on_replay(session)` rebuilds the return value of an activity whose effect already committed (a Temporal retry): it
-    runs on a plain READ session, never writes, and is rolled back."""
+    """`on_replay(session)` rebuilds the return value of an activity whose effect already committed
+    (a
+    Temporal retry): it runs on a plain READ session, never writes, and is rolled back."""
     if not isinstance(pool, RoutedSessions):
-        # Only dev/test may run the unfenced business path; a deployed process without routing refuses (defence in depth
-        # behind the WorkerSettings boot refusal).
+        # Only dev/test may run the unfenced business path; a deployed process without routing
+        # refuses (defence in depth behind the WorkerSettings boot refusal).
         if deployed_env(os.environ.get("SBAM_ENV", "development")):
             raise ApplicationError("run fence unavailable", type=REFUSED, non_retryable=True)
         with pool() as session:
@@ -79,9 +82,10 @@ def fenced_rerun[T](
     payload: Any,
     business: Callable[[Session], T],
 ) -> T:
-    """`run_fenced` for a business step that is idempotent by its own natural key (it finds what it already wrote): a retry of
-    an activity that already committed re-runs the step on a plain session as a READ — `commit()` is a flush, the session is
-    rolled back, nothing persists — and returns what the committed rows say."""
+    """`run_fenced` for a business step that is idempotent by its own natural key (it finds what it
+    already wrote): a retry of an activity that already committed re-runs the step on a plain
+    session as a READ — `commit()` is a flush, the session is rolled back, nothing persists — and
+    returns what the committed rows say."""
 
     def rerun(read: Session) -> T:
         return business(JoinedBusinessSession(read))  # type: ignore[arg-type]

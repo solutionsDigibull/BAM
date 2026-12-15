@@ -15,19 +15,26 @@ from joined_pg_harness import World, _gated, assert_command_evidence, joined, ke
 from sbam_contracts.build import BuildStage, SubSkillBuildStatus
 from sbam_contracts.runs import build_workflow_id
 from sbam_contracts.state_machines import SubSkillState
+from sbam_workers import mirror
 from temporalio.client import WorkflowExecutionStatus
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
 from test_isatvon_generate_joined_postgres import _seed
 from test_pipeline_start_joined_postgres import _Handle, _owner_sessions
 
-from sbam_workers import mirror
-
 
 class FakeBuildAndApply:
     """A waiting SubSkillBuild (describe/query) and the deterministic-id RequestChangeApply start."""
 
-    def __init__(self, pid: str, wf: uuid.UUID, sub: uuid.UUID, tenant: Any, waiting: bool = True, reject: bool = False) -> None:
+    def __init__(
+        self,
+        pid: str,
+        wf: uuid.UUID,
+        sub: uuid.UUID,
+        tenant: Any,
+        waiting: bool = True,
+        reject: bool = False,
+    ) -> None:
         self.pid, self.wf, self.sub, self.tenant = pid, wf, sub, tenant
         self.waiting, self.reject = waiting, reject
         self.started: dict[str, Any] = {}
@@ -50,7 +57,11 @@ class FakeBuildAndApply:
         if self._id == build_workflow_id(self.sub, 1):
             return None
         if self._id in self.started:
-            status = WorkflowExecutionStatus.RUNNING if self._id in self.running else WorkflowExecutionStatus.COMPLETED
+            status = (
+                WorkflowExecutionStatus.RUNNING
+                if self._id in self.running
+                else WorkflowExecutionStatus.COMPLETED
+            )
             return type("D", (), {"run_id": "tmp-linked", "status": status})()
         raise RPCError("not found", RPCStatusCode.NOT_FOUND, b"")
 
@@ -70,11 +81,35 @@ def _setup(world: World, name: str, **fake_kw: Any):  # type: ignore[no-untyped-
 
 
 def _note(world: World, token: str, pid: str, wf: uuid.UUID, sub: uuid.UUID, k: str, text: str = "the generated code is slow"):  # type: ignore[no-untyped-def]
-    return _gated(world, "POST", f"/projects/{pid}/workflows/{wf}/request-change", token, json={"sub_skill_id": str(sub), "note": text}, headers={"Idempotency-Key": k})
+    return _gated(
+        world,
+        "POST",
+        f"/projects/{pid}/workflows/{wf}/request-change",
+        token,
+        json={"sub_skill_id": str(sub), "note": text},
+        headers={"Idempotency-Key": k},
+    )
 
 
 def _outcomes(world: World, wf: uuid.UUID) -> list[str]:
-    return [str(scalar(world, "SELECT after->>'status' FROM sbam.audit_log WHERE action='REQUEST_CHANGE_OUTCOME' AND entity_id=%s ORDER BY at, id LIMIT 1 OFFSET %s", (str(wf), i))) for i in range(int(scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action='REQUEST_CHANGE_OUTCOME' AND entity_id=%s", (str(wf),))))]
+    return [
+        str(
+            scalar(
+                world,
+                "SELECT after->>'status' FROM sbam.audit_log WHERE action='REQUEST_CHANGE_OUTCOME' AND entity_id=%s ORDER BY at, id LIMIT 1 OFFSET %s",
+                (str(wf), i),
+            )
+        )
+        for i in range(
+            int(
+                scalar(
+                    world,
+                    "SELECT count(*) FROM sbam.audit_log WHERE action='REQUEST_CHANGE_OUTCOME' AND entity_id=%s",
+                    (str(wf),),
+                )
+            )
+        )
+    ]
 
 
 def test_rc01_note_commits_first_then_the_apply_workflow_starts(world: World) -> None:
@@ -85,7 +120,14 @@ def test_rc01_note_commits_first_then_the_apply_workflow_starts(world: World) ->
         assert res.status_code == 202, res.text
     assert_command_evidence(world, "request_change_note", k)
     assert res.json()["run"] is not None and list(fake.started) == [f"request-change-{wf}"]
-    assert scalar(world, "SELECT after->>'project_id' FROM sbam.audit_log WHERE action='REQUEST_CHANGE_NOTE' AND entity_id=%s", (str(wf),)) == pid
+    assert (
+        scalar(
+            world,
+            "SELECT after->>'project_id' FROM sbam.audit_log WHERE action='REQUEST_CHANGE_NOTE' AND entity_id=%s",
+            (str(wf),),
+        )
+        == pid
+    )
 
 
 def test_rc02_same_key_replays_the_stored_note_without_a_second_start(world: World) -> None:
@@ -125,7 +167,7 @@ def test_rc06_concurrent_identical_key_notes_create_one_note_and_one_start(world
         try:
             barrier.wait(timeout=10)
             out.append(_note(world, token, pid, wf, sub, k))
-        except BaseException as exc:  # noqa: BLE001
+        except BaseException as exc:
             errors.append(exc)
 
     with joined(world):
@@ -141,23 +183,34 @@ def test_rc06_concurrent_identical_key_notes_create_one_note_and_one_start(world
         ), codes  # a losing duplicate may be told to retry (lock contention / fake's duplicate-start reject)
         note_ids = {r.json()["note"]["id"] for r in out if r.status_code == 202}
         assert len(note_ids) == 1
-        retried = _note(world, token, pid, wf, sub, k)  # the retry of a duplicate replays the same note
+        retried = _note(
+            world, token, pid, wf, sub, k
+        )  # the retry of a duplicate replays the same note
         assert retried.status_code == 202 and retried.json()["note"]["id"] in note_ids
     assert len(fake.started) == 1
     assert_command_evidence(world, "request_change_note", k)
 
 
-def test_rc05_a_crash_before_the_outcome_is_parked_by_the_sweep_unless_the_workflow_runs(world: World) -> None:
+def test_rc05_a_crash_before_the_outcome_is_parked_by_the_sweep_unless_the_workflow_runs(
+    world: World,
+) -> None:
     fde, pid, token, wf, sub, fake = _setup(world, "Rc05")
     with joined(world):
         assert _note(world, token, pid, wf, sub, key("op-rc05")).status_code == 202
     with world.root() as root:  # the apply workflow's outcome never arrived
-        root.execute("DELETE FROM sbam.audit_log WHERE action='REQUEST_CHANGE_OUTCOME' AND entity_id=%s", (str(wf),))
+        root.execute(
+            "DELETE FROM sbam.audit_log WHERE action='REQUEST_CHANGE_OUTCOME' AND entity_id=%s",
+            (str(wf),),
+        )
     mirror.configure(_owner_sessions(world))
-    asyncio.run(mirror.park_orphan_notes(fake, older_than=timedelta(0)))  # other tests' notes may be swept too
+    asyncio.run(
+        mirror.park_orphan_notes(fake, older_than=timedelta(0))
+    )  # other tests' notes may be swept too
     assert _outcomes(world, wf) == []  # its apply workflow is still running: left alone
     fake.running.clear()  # the workflow is gone and left no outcome
     asyncio.run(mirror.park_orphan_notes(fake, older_than=timedelta(0)))
     assert _outcomes(world, wf) == ["PARKED"]
-    asyncio.run(mirror.park_orphan_notes(fake, older_than=timedelta(0)))  # settled: no second outcome
+    asyncio.run(
+        mirror.park_orphan_notes(fake, older_than=timedelta(0))
+    )  # settled: no second outcome
     assert _outcomes(world, wf) == ["PARKED"]

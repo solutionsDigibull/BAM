@@ -3,7 +3,8 @@
 
 One commit: the draft's SUPERSEDED transition, the project back to WORKFLOW_CREATED, the pointer move, the
 SOW_REVERTED audit, the `SOW_REVERT_COMMAND` audit, the lease and the journal. Refusals (no draft, no approved
-SOW) answer their precise 409 and commit only the journal; an unassigned or revoked caller writes nothing."""
+SOW) answer their precise 409 and commit only the journal; an unassigned or revoked caller writes nothing.
+"""
 
 import threading
 
@@ -131,9 +132,10 @@ def test_rv04_parallel_reverts_supersede_once(world: World) -> None:
             t.start()
         for t in threads:
             t.join(90)
-    assert sorted(codes) == [200, 409], (
-        codes
-    )  # the sows row lock: the second finds nothing to revert
+    assert sorted(codes) == [
+        200,
+        409,
+    ], codes  # the sows row lock: the second finds nothing to revert
     assert (
         scalar(
             world,

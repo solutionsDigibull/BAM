@@ -124,7 +124,8 @@ def test_a_sole_membership_is_erased_and_the_account_deleted(session: Session) -
 
 
 def test_a_legal_held_outbox_row_is_never_scrubbed_by_erasure(session: Session) -> None:
-    """The erasure contract: a legal hold overrides erasure (and retention). The held row keeps its content."""
+    """The erasure contract: a legal hold overrides erasure (and retention). The held row keeps its
+    content."""
     t = tenant(session, "Acme")
     u = member(session, t, "sub-1")
     seed_traces(session, t)

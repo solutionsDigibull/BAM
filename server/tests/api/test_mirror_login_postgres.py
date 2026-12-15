@@ -14,9 +14,9 @@ from typing import Any
 import psycopg
 import pytest
 from joined_pg_harness import World, _gated, key, scalar, world  # noqa: F401
+from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from test_auth import TENANT_B
 from test_db_routing_on_postgres import TENANT_A
-from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 
 
 def _seed_invited(
@@ -155,9 +155,9 @@ def test_mirror02_verified_mailbox_with_eligible_state_activates_exactly_once(wo
         sub = _seed_invited(world, email, invitation=invitation)
         row = _mirror(world, sub, claimed or email, verified=True)
         assert row.status == "INVITED" and list(row.portal_roles) == [], label
-        assert _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0, (
-            label
-        )
+        assert (
+            _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0
+        ), label
     # a provisioning operation in an ACTIVE checkpoint is also eligible only with the right subject/checkpoint
     # (covered by the existing provisioning suites; the invitation legs above are the R1 states)
 
@@ -325,9 +325,9 @@ def test_mirror07_the_provisioning_leg_is_its_own_activation_authority(world: Wo
             _seed_provisioning(world, sub, checkpoint, deleted=deleted, subject=subject)
         row = _mirror(world, sub, email, verified=True)
         assert row.status == "INVITED" and list(row.portal_roles) == [], label
-        assert _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0, (
-            label
-        )
+        assert (
+            _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0
+        ), label
 
 
 def _inv_state(w: World, email: str) -> str:

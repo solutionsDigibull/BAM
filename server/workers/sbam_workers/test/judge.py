@@ -35,6 +35,7 @@ from sbam_contracts.promptfoo import (
 from sbam_contracts.sandbox import RunnerCaseResult, RunnerOutputs
 from sqlalchemy.orm import Session, sessionmaker
 
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.test.assertions import Context, Evidence, case_passed, judge_case
 
 GRADER_ATTEMPTS: Final = 3  # E13.6-T07: retried up to three times, then TESTING_BLOCKED
@@ -192,12 +193,30 @@ def row_values(
 
 
 async def record_run(
-    sessions: sessionmaker[Session], ctx: TenantContext, values: dict[str, Any]
+    sessions: sessionmaker[Session],
+    ctx: TenantContext,
+    run_id: uuid.UUID | None,
+    values: dict[str, Any],
 ) -> uuid.UUID:
-    """Insert the run (a retried activity finds the row an earlier attempt wrote)."""
+    """Insert the run (a retried activity finds the row an earlier attempt wrote). Bar 2: the run's
+    CURRENT authority gates the write, same as every other sandbox write (`SqlRunStore._fenced`).
+    The repository's own `record` is idempotent by `sandbox_run_id`, so a replay is a plain re-read
+    (`fenced_rerun`), never a second insert; unrouted (dev/test) runs unfenced, same as everywhere
+    else this pattern is used."""
+
+    def business(session: Session) -> uuid.UUID:
+        row_id = TestRunRepository(session, ctx).record(values).id
+        session.commit()  # fenced path: a flush (JoinedBusinessSession); a real commit unrouted
+        return row_id
 
     def write() -> uuid.UUID:
-        with sessions.begin() as session:
-            return TestRunRepository(session, ctx).record(values).id
+        return fenced_rerun(
+            sessions,
+            ctx.tenant_id,
+            run_id,
+            f"test_record_run:{values['sandbox_run_id']}"[:200],
+            [str(values["sandbox_run_id"])],
+            business,
+        )
 
     return await asyncio.to_thread(write)

@@ -190,9 +190,10 @@ def test_activation_cli_revokes_and_proves_on_the_owner_database(
             monkeypatch.setattr(
                 activate_routing, "make_engine", lambda _dsn: _SavepointEngine(connection)
             )
-            # This fixture installs a SYNTHETIC caller_tenant_v1 stub (not the reviewed routine), which the
-            # routine-drift proof correctly flags; drift has its own real-install test
-            # (tests/api/test_routine_drift_postgres.py), so this test isolates the legacy-role proof.
+            # This fixture installs a SYNTHETIC caller_tenant_v1 stub (not the reviewed routine),
+            # which the routine-drift proof correctly flags; drift has its own real-install test
+            # (tests/api/test_routine_drift_postgres.py), so this test isolates the legacy-role
+            # proof.
             monkeypatch.setattr(activate_routing, "activation_problems", lambda _c: [])
             assert activate_routing.main() == 0
             out = capsys.readouterr().out

@@ -138,6 +138,24 @@ CATEGORIES: dict[str, str] = {
 }
 _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
+        # A helper that appends to the CALLER's session and has no authority of its own: its only callers are
+        # worker activities that hold a run lease (exports/activities.py, llm/store.py). Not maintenance.
+        "primitive",
+        ("notifications/intent",),
+    ),
+    (
+        # PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace, 2026-12-15): these repositories are referenced only
+        # from tests. They hold no authority of their own, and the finance-gateway contract applies when the first
+        # production caller lands (finance activation is OFF, owner-gated). NOT a claim that the ledger/metering
+        # write path is built: it is not (see docs/security/integration-status.md, finance rows).
+        "primitive",
+        (
+            "accounting/ledger/repository.py",
+            "financial_reservations/repository.py",
+            "metering/repository.py",
+        ),
+    ),
+    (
         "operator_tool",
         OPERATOR_TOOL_FILES := (
             "identity/tenant_admin.py",
@@ -146,6 +164,7 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "identity/keycloak_erasure.py",
             "identity/repositories/tenant_admin.py",
             "identity/repositories/erasure.py",
+            "financial_reservations/terminal_admin.py",  # operator CLI, OWNER DSN, audit row in one txn
             "registry/sync.py",  # operator CLI that syncs the platform registry, not a request writer
             "super_admin/admin.py",  # ADR 0049: the only writer of super_admin_grants, owner-DSN only
         ),
@@ -193,7 +212,7 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "dispatch",
             "schedule",
             "email/",
-            "notifications/",
+            "notifications/sink",  # the outbox dispatcher's in-app sink (a restricted JOB), not a user route
             "posthog",
             "audit/",
         ),
@@ -245,8 +264,25 @@ RESTRICTED_JOB_FILES = (
     "api/sbam_api/notifications/outbox.py",
 )
 
+# Routine-gated finance writers: each call is its own transaction under the dedicated FINANCE principal with no
+# tenant COMMAND credential, so the finance-principal grant is already an independent authority boundary
+# (reviewer 769755 decision, 2026-12-15). Not a claim the gateway is production-ready: activation stays OFF and
+# the ledger/metering path is unbuilt. Not part of the nine platform jobs above, so a separate tuple.
+RESTRICTED_FINANCE_FILES = ("api/sbam_api/financial_reservations/repositories/routines.py",)
+
+
+# One function in a file whose siblings belong elsewhere: the key (path::name) decides, not the path.
+_FUNCTION_RULES: dict[str, str] = {
+    # The audit appender writes on the CALLER's session and has no authority of its own: its 12 production
+    # callers are customer-session repositories (step_up, enrollment), run-lease build activities and the
+    # per-tenant outbox sweep. The audit tree's other writers stay platform_maintenance.
+    "server/api/sbam_api/audit/repository.py::record": "primitive",
+}
+
 
 def classify(key: str, layer: str) -> str:
+    if key in _FUNCTION_RULES:
+        return _FUNCTION_RULES[key]
     path = key.split("::")[0]
     for category, needles in _RULES:
         if any(n in path for n in needles):
@@ -342,7 +378,10 @@ def main() -> int:
             "category": classify(key, "api" if api else "worker"),
             "status": (
                 "restricted_identity"
-                if any(key.split("::")[0].endswith(f) for f in RESTRICTED_JOB_FILES)
+                if any(
+                    key.split("::")[0].endswith(f)
+                    for f in (*RESTRICTED_JOB_FILES, *RESTRICTED_FINANCE_FILES)
+                )
                 and prev.get("status", "unmigrated") == "unmigrated"
                 else prev.get("status", "unmigrated")
             ),

@@ -115,7 +115,8 @@ def test_esmtp4_the_sandbox_blocks_template_code_from_reaching_python() -> None:
 def test_esmtp4_the_shipped_templates_never_turn_escaping_off() -> None:
     root = default_templates_dir() / "email"
     files = sorted(root.glob("*.j2"))
-    # every shipped file belongs to an allow-listed template and every allow-listed one ships both parts
+    # every shipped file belongs to an allow-listed template and every allow-listed one ships both
+    # parts
     expected = {f"{n}.{part}.j2" for n in EMAIL_TEMPLATES for part in ("txt", "html")}
     assert {f.name for f in files} == expected
     for file in files:

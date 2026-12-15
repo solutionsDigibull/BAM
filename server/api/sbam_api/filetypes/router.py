@@ -62,9 +62,10 @@ def list_filetypes(session: Db) -> list[FiletypeInfo]:
 
 
 class _PlatformFiletypes:
-    """The platform channel of the Filetype import: ONE operator-session LOGIN, reviewed `bam_platform` routines only
-    (`filetype_current_v1`, `filetype_quarantine_v1`, `filetype_import_v1`), each re-verifying the operator's current
-    authority inside SQL. No tenant session, no table privilege."""
+    """The platform channel of the Filetype import: ONE operator-session LOGIN, reviewed
+    `bam_platform` routines only (`filetype_current_v1`, `filetype_quarantine_v1`,
+    `filetype_import_v1`), each re-verifying the operator's current authority inside SQL. No tenant
+    session, no table privilege."""
 
     def __init__(self, request: Request, user: CurrentUser, idempotency_key: str | None) -> None:
         from sbam_api.identity.repositories import central_authority

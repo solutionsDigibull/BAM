@@ -65,7 +65,8 @@ def not_found() -> ApiError:
     return ApiError(404, ErrorCode.NOT_FOUND, "Not found")
 
 
-# SF-13: the admin role is granted only through the approval flow; no generic route grants/elevates it.
+# SF-13: the admin role is granted only through the approval flow; no generic route grants/elevates
+# it.
 _ADMIN_ROLE = "sbam-admin"
 
 
@@ -81,10 +82,11 @@ def admin_requires_approval() -> ApiError:
 def guard_privileged_grant(
     new_roles: Iterable[str], current_roles: Iterable[str] = (), *, enabled: bool
 ) -> None:
-    """SF-13 enforcement. When `enabled`, refuse any grant that ADDS `sbam-admin` to a user that does
+    """SF-13 enforcement. When `enabled`, refuse any grant that ADDS `sbam-admin` to a user that
+    does
     not already hold it (covers new invites, membership invitations and PATCH role elevation).
-    Demotion, no-op and non-privileged role changes pass. The approval executor's own writer is not a
-    generic route and never calls this."""
+    Demotion, no-op and non-privileged role changes pass. The approval executor's own writer is not
+    a generic route and never calls this."""
     if enabled and _ADMIN_ROLE in set(new_roles) and _ADMIN_ROLE not in set(current_roles):
         raise admin_requires_approval()
 

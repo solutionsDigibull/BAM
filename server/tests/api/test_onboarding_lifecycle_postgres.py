@@ -3,7 +3,8 @@
 invitation (accepted) -> discovery -> provisioning as the tenant JOB login (provider, mirror routine) -> the invited
 person signs in with a verified mailbox -> central admission ALLOWs the now-ACTIVE member -> the workspace answers.
 Before activation the same token is refused (no membership / INVITED is never admitted), and an unverified-mailbox
-token never activates anything. Keycloak is a fake provider; the accept step has its own suite (test_invitation_accept_*)."""
+token never activates anything. Keycloak is a fake provider; the accept step has its own suite (test_invitation_accept_*).
+"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -47,9 +48,11 @@ def test_onb01_an_accepted_invitation_provisions_one_member_who_then_signs_in_to
             (invitation, TENANT_A, email, uuid.uuid4().hex * 2, str(admin)),
         )
     admin_engine = create_engine(
-        world.dsn.replace("postgresql://", "postgresql+psycopg://", 1)
-        if "+psycopg" not in world.dsn
-        else world.dsn,
+        (
+            world.dsn.replace("postgresql://", "postgresql+psycopg://", 1)
+            if "+psycopg" not in world.dsn
+            else world.dsn
+        ),
         poolclass=NullPool,
     )
     with admin_engine.begin() as conn:
@@ -118,13 +121,16 @@ def test_onb02_under_routing_the_direct_admin_invite_creates_the_durable_invitat
     world: World,
 ) -> None:
     """The routed `/admin/users/invite` is the invitation lifecycle: one PENDING invitation (accept link mailed), NO users row
-    and NO Keycloak account yet, so nobody is left INVITED-but-unadmittable. Provisioning later activates server-side (onb01)."""
+    and NO Keycloak account yet, so nobody is left INVITED-but-unadmittable. Provisioning later activates server-side (onb01).
+    """
     from joined_pg_harness import joined, key
     from test_joined_route_postgres import _token as _admin_token
 
     email = f"onb02-{uuid.uuid4().hex[:8]}@example.test"
     token = _admin_token(world, "onb02")
-    world.gated_app.state.settings.db_routing = "on"  # this app instance stands for a routed deployment
+    world.gated_app.state.settings.db_routing = (
+        "on"  # this app instance stands for a routed deployment
+    )
     assert (
         _gated(world, "GET", "/admin/projects", token).status_code == 200
     )  # enrol the admin session
@@ -199,6 +205,13 @@ def test_onb03_post_admin_invitations_under_routing_returns_201(world: World) ->
     world.gated_app.state.settings.db_routing = "on"
     assert _gated(world, "GET", "/admin/projects", token).status_code == 200
     with joined(world):
-        res = _gated(world, "POST", "/admin/invitations", token, json={"email": email, "roles": ["sbam-fde"]}, headers={"Idempotency-Key": key("op-onb03")})
+        res = _gated(
+            world,
+            "POST",
+            "/admin/invitations",
+            token,
+            json={"email": email, "roles": ["sbam-fde"]},
+            headers={"Idempotency-Key": key("op-onb03")},
+        )
     world.gated_app.state.settings.db_routing = "off"
     assert res.status_code == 201, res.text

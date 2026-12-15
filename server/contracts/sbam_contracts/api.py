@@ -93,6 +93,7 @@ class ErrorCode(StrEnum):
     SOW_VERSION_CONFLICT = "SOW_VERSION_CONFLICT"
     SOW_GENERATING = "SOW_GENERATING"  # a SOW generation is already running
     EXPORT_TIMEOUT = "EXPORT_TIMEOUT"  # the renderer did not finish in time; retry
+    CLARIFY_TIMEOUT = "CLARIFY_TIMEOUT"  # the clarification questions are not ready yet; retry
     NO_APPROVED_SOW = "NO_APPROVED_SOW"
     NOT_IN_REVIEW = "NOT_IN_REVIEW"
     # Pipeline and orchestration

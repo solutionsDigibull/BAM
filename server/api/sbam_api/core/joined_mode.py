@@ -34,10 +34,14 @@ def attestation_message(lease: str, method: str, path: str, timestamp: str) -> b
 
 
 def sign_attestation(key: bytes, lease: str, method: str, path: str, timestamp: str) -> str:
-    return hmac.new(key, attestation_message(lease, method, path, timestamp), hashlib.sha256).hexdigest()
+    return hmac.new(
+        key, attestation_message(lease, method, path, timestamp), hashlib.sha256
+    ).hexdigest()
 
 
-def attestation_valid(key: bytes, lease: str, method: str, path: str, timestamp: str, signature: str, now: float) -> bool:
+def attestation_valid(
+    key: bytes, lease: str, method: str, path: str, timestamp: str, signature: str, now: float
+) -> bool:
     try:
         if abs(now - int(timestamp)) > ATTEST_SKEW_SECONDS:
             return False
@@ -75,8 +79,18 @@ class AppLeaseMiddleware:
                 ts = raw.decode("latin-1")[:20]
             elif name == APP_LEASE_SIG_HEADER:
                 sig = raw.decode("latin-1")[:64]
-        if value is not None and self.key is not None and not attestation_valid(
-            self.key, value, scope.get("method", ""), scope.get("raw_path", b"").decode("latin-1") or scope.get("path", ""), ts, sig, time.time()
+        if (
+            value is not None
+            and self.key is not None
+            and not attestation_valid(
+                self.key,
+                value,
+                scope.get("method", ""),
+                scope.get("raw_path", b"").decode("latin-1") or scope.get("path", ""),
+                ts,
+                sig,
+                time.time(),
+            )
         ):
             value = None
         token = app_lease_var.set(value)

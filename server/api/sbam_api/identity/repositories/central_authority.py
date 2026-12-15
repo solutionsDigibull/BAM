@@ -124,7 +124,8 @@ def filetype_import(
     warnings: list[str],
 ) -> int:
     """`bam_platform.filetype_import_v1`: the platform admin-write (operator authority re-verified inside, the
-    rows + one audit + one journal row in one transaction, idempotent on `key`). Returns the rows written."""
+    rows + one audit + one journal row in one transaction, idempotent on `key`). Returns the rows written.
+    """
     import json
 
     return int(
@@ -207,7 +208,8 @@ def account_admit(
     human: bool,
 ) -> Admission:
     """Account session admission (`bam_platform.account_admit_v1`): a verified account that has NOT selected a
-    workspace. Platform channel (the workspace-resolution LOGIN), fail-closed like the operator path."""
+    workspace. Platform channel (the workspace-resolution LOGIN), fail-closed like the operator path.
+    """
     row = session.execute(
         text(
             "SELECT outcome,reason,expires_at,idle_expires_at FROM bam_platform.account_admit_v1("

@@ -214,10 +214,12 @@ DIRECT_TOKEN_PREFIX = (
 def _record_direct_invitation(
     session: Session, actor: CurrentUser, tenant_id: uuid.UUID, email: str, roles: list[str]
 ) -> None:
-    """The durable onboarding record of a direct admin invite (Keycloak runs the account-setup actions, so
-    there is no SBAM accept link). It is an ordinary PENDING invitation with an EXPLICIT non-redeemable
-    marker instead of a token hash, an expiry, and the invitee's address; first sign-in with that verified
-    mailbox spends it (`repository.consume_direct_invitation`). Written in the same transaction as the user."""
+    """The durable onboarding record of a direct admin invite (Keycloak runs the account-setup
+    actions, so there is no SBAM accept link). It is an ordinary PENDING invitation with an
+    EXPLICIT non-redeemable marker instead of a token hash, an expiry, and the invitee's address;
+    first sign-in with that verified mailbox spends it (`repository.consume_direct_invitation`).
+    Written in the same transaction as the user.
+    """
     from sbam_api.invitations.models import Invitation
 
     session.add(
@@ -577,10 +579,12 @@ class SqlUserDirectory:
     def _mirror_routed(
         self, session: Session, user: CurrentUser, tenant: Tenant, row: User | None
     ) -> frozenset[str]:
-        """Under routing the whole mirror is ONE reviewed routine (`bam_auth.mirror_login_v1`, RED item B):
-        tenant from the authenticated principal, activation gated on a verified mailbox AND an eligible
-        invitation/provisioning state in one conditional UPDATE, audit rows inside, roles returned only
-        for an ACTIVE row. Request-path row creation is REFUSED here (R4), whatever `via_context` says."""
+        """Under routing the whole mirror is ONE reviewed routine (`bam_auth.mirror_login_v1`, RED
+        item B): tenant from the authenticated principal, activation gated on a verified mailbox
+        AND an eligible invitation/provisioning state in one conditional UPDATE, audit rows inside,
+        roles returned only for an ACTIVE row. Request-path row creation is REFUSED here (R4),
+        whatever `via_context` says.
+        """
         if row is None:  # R4: membership rows are created by the provisioning/invitation commands
             self._deny(user, "membership missing")
             raise unauthenticated()
@@ -613,8 +617,10 @@ class SqlUserDirectory:
     def _insert(self, session: Session, user: CurrentUser) -> bool:
         """Create the row if the subject is new; True when this request created it.
 
-        Self-registration from a token alone is a development/test-harness compatibility path ONLY: under
-        routing it is refused outright (fail-closed), whatever `via_context` says (RED item B, R4)."""
+        Self-registration from a token alone is a development/test-harness compatibility path ONLY:
+        under routing it is refused outright (fail-closed), whatever `via_context` says (RED item
+        B, R4).
+        """
         if self._routed():
             self._deny(user, "membership missing")
             raise unauthenticated()
@@ -643,11 +649,11 @@ class SqlUserDirectory:
         writes its audit event: one LOGIN per new session, one USER_EMAIL_CHANGED per change.
 
         Legacy (non-routed) twin of `bam_auth.mirror_login_v1` (RED item B): the email mirrors only
-        from a VERIFIED mailbox, and `INVITED -> ACTIVE` needs a verified mailbox equal to the row's
-        invited address AND a durable onboarding record (an unexpired PENDING or ACCEPTED invitation,
-        or an ACTIVE/COMPLETE provisioning operation), in one conditional UPDATE; a PENDING invitation
-        is spent (ACCEPTED) in the same transaction. Returns the row's status AFTER this request:
-        only an ACTIVE row is granted roles."""
+        from a VERIFIED mailbox, and `INVITED -> ACTIVE` needs a verified mailbox equal to the
+        row's invited address AND a durable onboarding record (an unexpired PENDING or ACCEPTED
+        invitation, or an ACTIVE/COMPLETE provisioning operation), in one conditional UPDATE; a
+        PENDING invitation is spent (ACCEPTED) in the same transaction. Returns the row's status
+        AFTER this request: only an ACTIVE row is granted roles."""
         old_email = row.email
         verified = user.email_verified is True
         mirrored = {"email": user.email, "display_name": user.display_name}
@@ -679,7 +685,9 @@ class SqlUserDirectory:
             invited
             and verified
             and user.email
-            and email_policy.activation_allowed(session, row.tenant_id, user.email)  # FINAL activation
+            and email_policy.activation_allowed(
+                session, row.tenant_id, user.email
+            )  # FINAL activation
         ):
             activated = repository.update_user_if(
                 session,

@@ -126,7 +126,9 @@ def test_720_t22_the_goal_block_is_context_never_a_citable_source() -> None:
 def test_720_t23_sow_generate_newest_documents_the_goal_block() -> None:
     registry = PromptRegistry()
     newest = registry.get("sow-generate")
-    assert newest.version == "1.7.0"  # 1.3.0 rule ids (WG37), 1.4.0 action vs check, 1.6.0 grounding, 1.7.0 answers
+    assert (
+        newest.version == "1.7.0"
+    )  # 1.3.0 rule ids (WG37), 1.4.0 action vs check, 1.6.0 grounding, 1.7.0 answers
     assert "no name in both" in newest.text and "`check`: other tools" in newest.text
     assert "Rule ids come in two kinds" in newest.text
     assert "- `goal`" in newest.text and "never cite it" in newest.text

@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:1693f7beda2d73a5c93c241d5aa9af1f4cd6cd11fd96a968b32f78b57cec0cd0
+// source-sha256:c1776be3761b58531bc3c7219c6c8a943c42f56edd32ac080d3a4e3b29210a82
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -78,6 +78,7 @@ export type ErrorCode =
   | "SOW_VERSION_CONFLICT"
   | "SOW_GENERATING"
   | "EXPORT_TIMEOUT"
+  | "CLARIFY_TIMEOUT"
   | "NO_APPROVED_SOW"
   | "NOT_IN_REVIEW"
   | "PIPELINE_RUNNING"
@@ -5043,6 +5044,85 @@ export interface SowDiffItem {
  */
 export interface SowRegenerateRequest {
   hint?: string | null;
+  answers?:
+    | []
+    | [ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ClarifyAnswer".
+ */
+export interface ClarifyAnswer {
+  id: string;
+  question: string;
+  answer: string;
 }
 /**
  * POST P/sow/versions/{v}/approve (E7.1): the hash of the version the FDE reviewed.
@@ -7550,12 +7630,17 @@ export interface PurgeTarget {
 /**
  * Input of the per-document purge activity; `as_of` is the workflow clock (workflow.now()).
  *
+ * `round` is the outer `PurgeDeleted` loop iteration this target was listed in (0 for callers
+ * outside the workflow, e.g. direct tests): it keys the Bar-2 run id (`purge_round_run_id`), so a
+ * retry of the same round replays under the same grant and a later round gets its own.
+ *
  * This interface was referenced by `SbamContracts`'s JSON-Schema
  * via the `definition` "PurgeRequest".
  */
 export interface PurgeRequest {
   target: PurgeTarget;
   as_of: string;
+  round?: number;
 }
 /**
  * What one `PurgeDeleted` run did. `failed` documents are retried by the next run.

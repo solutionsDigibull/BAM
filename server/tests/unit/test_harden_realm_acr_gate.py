@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_795_c_realm_tokens import KEYCLOAK, load  # noqa: E402
+from test_795_c_realm_tokens import KEYCLOAK, load
 
 harden_realm = load(KEYCLOAK / "harden_realm.py", "harden_realm_gate")
 render_realm = harden_realm.render_realm
@@ -26,7 +26,10 @@ class LiveRealm:
     def __init__(self, hardened: bool) -> None:
         self.realm: dict[str, Any] = {"realm": "bullm", "attributes": {}}
         self.scopes: list[dict[str, Any]] = []
-        self.clients = {c: {"id": f"id-{c}", "clientId": c, "attributes": {}, "defaultClientScopes": ["basic"]} for c in PORTALS}
+        self.clients = {
+            c: {"id": f"id-{c}", "clientId": c, "attributes": {}, "defaultClientScopes": ["basic"]}
+            for c in PORTALS
+        }
         self.writes: list[str] = []
         self.extra: list[dict[str, Any]] = []  # non-portal clients present in the realm
         if hardened:
@@ -36,7 +39,11 @@ class LiveRealm:
             self.realm["attributes"] = dict(scratch["attributes"])
             self.scopes = [{**scratch["clientScopes"][0], "id": "scope-acr"}]
             for c in self.clients.values():
-                c["attributes"] = {"acr.loa.map": render_realm.LOA_MAP, "default.acr.values": "2", "minimum.acr.value": "2"}
+                c["attributes"] = {
+                    "acr.loa.map": render_realm.LOA_MAP,
+                    "default.acr.values": "2",
+                    "minimum.acr.value": "2",
+                }
                 c["defaultClientScopes"].append("acr")
 
     def api(self, method: str, path: str, body: Any = None) -> Any:
@@ -70,14 +77,19 @@ class LiveRealm:
         raise AssertionError(f"unexpected call {method} {path}")
 
 
-def test_acr_gate_01_a_stock_realm_gets_the_loa_map_the_acr_scope_and_the_portal_clients_wired() -> None:
+def test_acr_gate_01_a_stock_realm_gets_the_loa_map_the_acr_scope_and_the_portal_clients_wired() -> (
+    None
+):
     kc = LiveRealm(hardened=False)
     plan = harden_realm.Plan(False)
     harden_realm.enforce_acr(kc, "all", plan)
     assert kc.realm["attributes"]["acr.loa.map"] == render_realm.LOA_MAP
     assert [s["name"] for s in kc.scopes] == ["acr"]
     for c in kc.clients.values():
-        assert c["attributes"]["default.acr.values"] == "2" and c["attributes"]["acr.loa.map"] == render_realm.LOA_MAP
+        assert (
+            c["attributes"]["default.acr.values"] == "2"
+            and c["attributes"]["acr.loa.map"] == render_realm.LOA_MAP
+        )
         assert "acr" in c["defaultClientScopes"]
     again = harden_realm.Plan(False)
     harden_realm.enforce_acr(kc, "all", again)
@@ -127,12 +139,18 @@ def test_acr_gate_04_verify_refuses_the_modes_that_are_not_hardened() -> None:
             harden_realm.main(["--url", "http://kc.test", "--verify", *extra])
 
 
-def test_acr_gate_05_mandatory_mfa_for_everyone_is_the_default_and_a_rendered_realm_emits_acr() -> None:
+def test_acr_gate_05_mandatory_mfa_for_everyone_is_the_default_and_a_rendered_realm_emits_acr() -> (
+    None
+):
     assert render_realm.DEFAULT_MFA == "all"  # DEC-MFA=all, ADR 0060: FDE included, not just admins
     realm = render_realm.harden(json.loads((KEYCLOAK / "realm-bullm.json").read_text()), "all")
     assert realm["attributes"]["acr.loa.map"] == render_realm.LOA_MAP
     assert realm["browserFlow"] == render_realm.FLOW
-    assert all(c["attributes"]["default.acr.values"] == "2" for c in realm["clients"] if c["clientId"] in PORTALS)
+    assert all(
+        c["attributes"]["default.acr.values"] == "2"
+        for c in realm["clients"]
+        if c["clientId"] in PORTALS
+    )
 
 
 def test_acr_gate_06_an_explicit_acr_1_request_is_raised_to_2_by_the_portal_clients() -> None:
@@ -164,9 +182,17 @@ def test_acr_gate_07_verify_names_a_non_portal_login_client_unless_a_local_rehea
         monkeypatch.setattr(harden_realm, name, lambda *a, **k: None)
     live = LiveRealm(hardened=True)
     live.extra = [
-        {"clientId": "sbam-swagger", "standardFlowEnabled": True, "directAccessGrantsEnabled": False},
+        {
+            "clientId": "sbam-swagger",
+            "standardFlowEnabled": True,
+            "directAccessGrantsEnabled": False,
+        },
         {"clientId": "realm-management", "standardFlowEnabled": True},  # Keycloak's own
-        {"clientId": "sbam-api-admin", "standardFlowEnabled": False, "serviceAccountsEnabled": True},  # no user login
+        {
+            "clientId": "sbam-api-admin",
+            "standardFlowEnabled": False,
+            "serviceAccountsEnabled": True,
+        },  # no user login
     ]
     monkeypatch.setattr(harden_realm, "Admin", lambda *a: live)
     argv = ["--url", "http://kc.test", "--mfa", "all", "--blacklist-mounted", "--verify"]
@@ -174,7 +200,9 @@ def test_acr_gate_07_verify_names_a_non_portal_login_client_unless_a_local_rehea
     assert "'sbam-swagger'" in capsys.readouterr().out
     assert harden_realm.main([*argv, "--allow-login-client", "sbam-swagger"]) == 0
     # a direct-grant (ROPC) client skips the browser flow entirely: flagged even when it is not "login capable" by redirect
-    live.extra = [{"clientId": "ropc-app", "standardFlowEnabled": False, "directAccessGrantsEnabled": True}]
+    live.extra = [
+        {"clientId": "ropc-app", "standardFlowEnabled": False, "directAccessGrantsEnabled": True}
+    ]
     assert harden_realm.main(argv) == 1 and "'ropc-app'" in capsys.readouterr().out
     # and a PORTAL client that enables a direct grant is just as bad
     live.extra = []

@@ -1,6 +1,7 @@
-"""The safety rest of the signal template (commit first, signal outside the lock, sweep re-sends, bounded, compensate):
-`withdraw_signal` fixes a signal's fate in the workflow's single thread, so the API compensates ONLY after the
-workflow itself reports `withdrawn`. Real Temporal time-skipping server."""
+"""The safety rest of the signal template (commit first, signal outside the lock, sweep re-sends,
+bounded, compensate): `withdraw_signal` fixes a signal's fate in the workflow's single thread, so
+the API compensates ONLY after the workflow itself reports `withdrawn`. Real Temporal time-skipping
+server."""
 
 from datetime import timedelta
 
@@ -30,7 +31,9 @@ def test_sig01_a_withdrawn_signal_is_ignored_when_it_arrives_late() -> None:
             assert await handle.query("signal_outcome", "k-late") == "unseen"
             await handle.signal("withdraw_signal", "k-late")
             assert await handle.query("signal_outcome", "k-late") == "withdrawn"
-            await handle.signal("generate", _generate("k-late"))  # the committed signal finally arrives
+            await handle.signal(
+                "generate", _generate("k-late")
+            )  # the committed signal finally arrives
             await env.sleep(timedelta(minutes=5))
             status = await until(handle, PipelineStage.WAIT_GENERATE)  # NOT consumed: still waiting
             assert status.waiting_for == "generate"
@@ -42,8 +45,10 @@ def test_sig01_a_withdrawn_signal_is_ignored_when_it_arrives_late() -> None:
 
 
 def test_sig02_withdrawing_an_applied_signal_never_unapplies_it_and_a_resend_is_a_no_op() -> None:
-    """The handlers are plain single-threaded state transitions, so the ordering guarantee is testable directly:
-    applied stays applied under a racing withdraw, and a re-send of the same key changes nothing."""
+    """The handlers are plain single-threaded state transitions, so the ordering guarantee is
+    testable
+    directly: applied stays applied under a racing withdraw, and a re-send of the same key changes
+    nothing."""
     from sbam_workers.pipeline.project_pipeline import ProjectPipeline
 
     wf = ProjectPipeline()
@@ -65,7 +70,9 @@ def test_sig03_a_second_generate_with_another_key_is_ignored_not_applied() -> No
             await handle.signal("generate", _generate("k-first"))
             await handle.signal("generate", _generate("k-second"))
             assert await handle.query("signal_outcome", "k-first") == "applied"
-            assert await handle.query("signal_outcome", "k-second") == "ignored"  # compensable: it had no effect
+            assert (
+                await handle.query("signal_outcome", "k-second") == "ignored"
+            )  # compensable: it had no effect
             await handle.signal("cancel", Cancel(reason="test done", actor_id=FDE))
             await finish(handle)
 

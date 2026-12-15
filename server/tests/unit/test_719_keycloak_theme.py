@@ -110,8 +110,18 @@ def test_1282_the_sign_in_password_input_is_required_and_only_field_ftl_is_overr
 
 
 BAM_PAGES = (
-    "login-otp", "login-config-totp", "webauthn-authenticate", "webauthn-error", "select-authenticator",
-    "error", "info", "login-page-expired", "login-verify-email", "field", "buttons", "password-commons",
+    "login-otp",
+    "login-config-totp",
+    "webauthn-authenticate",
+    "webauthn-error",
+    "select-authenticator",
+    "error",
+    "info",
+    "login-page-expired",
+    "login-verify-email",
+    "field",
+    "buttons",
+    "password-commons",
 )
 
 

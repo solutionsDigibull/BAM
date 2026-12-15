@@ -51,8 +51,8 @@ PORTAL_ROLE_SET = frozenset({ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_FDE})
 # The admin portal's Keycloak client (compose/keycloak/realm-bullm.json). Both portal clients put
 # `sbam-api` in `aud`; `azp` names the client, and its tokens are refused on the FDE API (E15.3).
 ADMIN_PORTAL_CLIENT = "sbam-admin"
-# The FDE portal's Keycloak client: symmetric to the admin one (SF-F2). Each portal's APIs accept only
-# its own client's tokens, even for a principal holding both roles.
+# The FDE portal's Keycloak client: symmetric to the admin one (SF-F2). Each portal's APIs accept
+# only its own client's tokens, even for a principal holding both roles.
 FDE_PORTAL_CLIENT = "sbam-fde"
 # The dev-only API docs client (compose/keycloak/seed.sh): allowed outside deployed envs (#795).
 DOCS_CLIENT = "sbam-swagger"
@@ -180,10 +180,11 @@ class TokenVerifier:
         require_azp: bool = True,
         trust_tenant_claim: bool = True,
     ) -> None:
-        # Isolation: Keycloak is the IdP (identity, credentials, MFA), never the source of tenancy. With
-        # `trust_tenant_claim=False` (fixed-LOGIN routing) the token's `tenant_id` claim is IGNORED: the tenant
-        # comes only from the BAM-signed, session-bound workspace context (`_apply_workspace`), resolved from
-        # BAM's own membership rows. Zero memberships therefore means no tenant: denied.
+        # Isolation: Keycloak is the IdP (identity, credentials, MFA), never the source of tenancy.
+        # With `trust_tenant_claim=False` (fixed-LOGIN routing) the token's `tenant_id` claim is
+        # IGNORED: the tenant comes only from the BAM-signed, session-bound workspace context
+        # (`_apply_workspace`), resolved from BAM's own membership rows. Zero memberships therefore
+        # means no tenant: denied.
         self.trust_tenant_claim = trust_tenant_claim
         self.issuer = issuer
         self.audience = audience
@@ -350,11 +351,13 @@ class UserAdmin(Protocol):
     def invite_owned(
         self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
     ) -> str:
-        """`invite` with the provisioning marker, so `find_owned` can prove which intent created the account."""
+        """`invite` with the provisioning marker, so `find_owned` can prove which intent created the
+        account."""
         ...
 
     def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
-        """The account created for exactly this intent (email, operation marker, tenant), else None."""
+        """The account created for exactly this intent (email, operation marker, tenant), else
+        None."""
         ...
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None: ...
@@ -488,7 +491,9 @@ def verified_identity(request: Request) -> CurrentUser:
     account = CurrentUser(**{**user.__dict__, "tenant_id": None})
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()
-    request.state.session_state = auth.sessions.admit(account, request)  # the account authority: revoked => 401
+    request.state.session_state = auth.sessions.admit(
+        account, request
+    )  # the account authority: revoked => 401
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:
         limiter.check(str(user.user_id), request.method, request.url.path, privileged=False)
@@ -538,10 +543,10 @@ def current_user(request: Request) -> CurrentUser:
         bind_request_tenant(user.tenant_id)
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()  # signed out: the token is good until `exp`, the session is not
-    # server-authoritative idle/absolute/revocation (M6): a tenant request through the tenant authority, a
-    # platform operator (super-admin, no tenant) through the operator authority (ADR 0049), and a verified
-    # account that has NOT selected a workspace through the ACCOUNT authority (fail-closed), so a revoked or
-    # logged-out-everywhere cookie is a 401 on `/me` too.
+    # server-authoritative idle/absolute/revocation (M6): a tenant request through the tenant
+    # authority, a platform operator (super-admin, no tenant) through the operator authority (ADR
+    # 0049), and a verified account that has NOT selected a workspace through the ACCOUNT authority
+    # (fail-closed), so a revoked or logged-out-everywhere cookie is a 401 on `/me` too.
     request.state.session_state = auth.sessions.admit(user, request)
     # after verify: a forged token spends nobody's budget
     limiter = getattr(request.app.state, "limiter", None)

@@ -39,6 +39,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sbam_contracts.api import ErrorCode
+from sbam_contracts.knowledge import SourceStatus
 from sbam_contracts.pipeline import PipelineInput, PipelineStage, ResumeState, SowApproved
 from sbam_contracts.sow_api import SowApproval, SowApproveRequest, SowVersionStatus
 from sbam_contracts.state_machines import SOW_VERSION, Actor, SowVersionState, WorkflowState
@@ -53,6 +54,8 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
 from sbam_api.db.base import utcnow
 from sbam_api.db.repository import TenantContext
+from sbam_api.ingest.repository import DocumentVersionRepository
+from sbam_api.knowledge.repository import KnowledgeSourceRepository
 from sbam_api.pipeline.service import (
     RESTARTABLE,
     PipelineBusy,
@@ -122,6 +125,26 @@ def _conflict(code: ErrorCode, title: str, detail: str) -> ApiError:
     return ApiError(409, code, title, detail)
 
 
+def _vanished_sources(
+    session: Session, ctx: TenantContext, knowledge_version_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """The documents the SOW's knowledge version was built from that are deleted or purged NOW.
+
+    Read at approval time under the `sows` lock, so a restore (state back to active) clears it and
+    a delete that commits after this read is caught by the next approval attempt, never by an
+    approval already made. Only sources that were ADDED to the knowledge version count: a document
+    that failed to be added never grounded anything."""
+    added = {
+        s.document_version_id
+        for s in KnowledgeSourceRepository(session, ctx).of_version(knowledge_version_id)
+        if s.status == SourceStatus.ADDED.value
+    }
+    if not added:
+        return []
+    live = set(DocumentVersionRepository(session, ctx).active_ids())
+    return sorted(added - live)
+
+
 @dataclass(frozen=True)
 class Prepared:
     approval: SowApproval
@@ -179,6 +202,16 @@ def _prepare(
             ErrorCode.SOW_STALE,
             "The SOW changed",
             "The version you reviewed is not the one stored; reload it before approving.",
+        )
+
+    gone = _vanished_sources(session, ctx, row.knowledge_version_id)
+    if gone:
+        raise _conflict(
+            ErrorCode.SOW_STALE,
+            "Its sources are gone",
+            f"{len(gone)} document(s) this SOW was written from have been deleted since. A "
+            "Workflow would be built from text that is no longer in the project: regenerate the "
+            "SOW from the current documents, then approve that version.",
         )
 
     scope_change = False

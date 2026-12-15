@@ -47,6 +47,8 @@ class Rig:
 
 @pytest.fixture
 def rig_for(monkeypatch: pytest.MonkeyPatch) -> Any:
+    # Not a real activity execution: activity.info() raises, so _mint_purge_grant's own Bar-2
+    # grant-minting (covered on real PG by test_purge_document_fenced_postgres.py) skips quietly.
     def install(rows: dict[uuid.UUID, list[Any]]) -> Rig:
         rig = Rig(rows)
         monkeypatch.setattr(platform_jobs, "for_each_tenant", rig.for_each)
@@ -116,10 +118,10 @@ def test_the_activity_lists_through_the_worker_sessions(monkeypatch: pytest.Monk
     marker = object()
     monkeypatch.setattr(mirror, "sessions", lambda: marker)
 
-    def fake(sessions: Any, as_of: Any, exclude: Any) -> list[PurgeTarget]:
-        seen.update(sessions=sessions, exclude=exclude)
+    def fake(sessions: Any, as_of: Any, exclude: Any, round: int) -> list[PurgeTarget]:
+        seen.update(sessions=sessions, exclude=exclude, round=round)
         return []
 
     monkeypatch.setattr(pa, "list_due_targets", fake)
-    assert pa.list_purgeable_documents(AS_OF, ["x"]) == []
-    assert seen == {"sessions": marker, "exclude": ["x"]}
+    assert pa.list_purgeable_documents(AS_OF, ["x"], 3) == []
+    assert seen == {"sessions": marker, "exclude": ["x"], "round": 3}

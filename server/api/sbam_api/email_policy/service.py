@@ -172,7 +172,8 @@ def check_invite(session: Session, user: CurrentUser, email: str) -> None:
 def activation_allowed(session: Session, tenant_id: uuid.UUID, email: str) -> bool:
     """Direct path, FINAL activation (invitation accept, membership accept, first login): is `email` still
     admitted by the tenant's CURRENT policy? Same rules as the routed routine. False leaves the invitation
-    PENDING (the caller rolls back and answers the usual single 404, no oracle); an error propagates."""
+    PENDING (the caller rolls back and answers the usual single 404, no oracle); an error propagates.
+    """
     ctx = TenantContext(tenant_id, None)
     lock_tenant(session, tenant_id, shared=True)
     row = PolicyRepository(session, ctx).row()

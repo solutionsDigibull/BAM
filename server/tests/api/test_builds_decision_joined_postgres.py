@@ -3,7 +3,8 @@
 
 The decision commits atomically (audit + content + edit log + lease + journal) -> `retry` signalled outside the lock
 on the SAME key -> never compensated; a signal that can't be confirmed is settled by asking the BUILD workflow
-(`retry_keys`); the sweep re-sends the same key (bounded), then audits SIGNAL_ABANDONED, never rolling back."""
+(`retry_keys`); the sweep re-sends the same key (bounded), then audits SIGNAL_ABANDONED, never rolling back.
+"""
 
 import asyncio
 import copy
@@ -34,7 +35,15 @@ class FakeBuild:
     """The SubSkillBuild at WAIT_RETRY: records `retry` keys like `on_retry` (waiting + dedupe on key).
     deliver=False drops the signal silently; unreachable=True fails every call."""
 
-    def __init__(self, pid: str, wf: uuid.UUID, sub: uuid.UUID, deliver: bool = True, unreachable: bool = False, signal_down: bool = False) -> None:
+    def __init__(
+        self,
+        pid: str,
+        wf: uuid.UUID,
+        sub: uuid.UUID,
+        deliver: bool = True,
+        unreachable: bool = False,
+        signal_down: bool = False,
+    ) -> None:
         self.pid, self.wf, self.sub = pid, wf, sub
         self.deliver, self.unreachable, self.signal_down = deliver, unreachable, signal_down
         self.keys: list[str] = []
@@ -112,11 +121,24 @@ def _decide(world: World, token: str, pid: str, wf: uuid.UUID, sub: uuid.UUID, w
     headers = {"Idempotency-Key": k}
     if etag:
         headers["If-Match"] = etag
-    return _gated(world, "POST", f"/projects/{pid}/workflows/{wf}/sub-skills/{sub}/held-patch/{what}", token, json={}, headers=headers)
+    return _gated(
+        world,
+        "POST",
+        f"/projects/{pid}/workflows/{wf}/sub-skills/{sub}/held-patch/{what}",
+        token,
+        json={},
+        headers=headers,
+    )
 
 
 def _count(world: World, action: str, k: str) -> int:
-    return int(scalar(world, "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND (idempotency_key=%s OR after->>'key'=%s)", (action, k, k)))
+    return int(
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action=%s AND (idempotency_key=%s OR after->>'key'=%s)",
+            (action, k, k),
+        )
+    )
 
 
 def test_bd01_reject_commits_first_then_signals_on_the_same_key(world: World) -> None:
@@ -135,9 +157,20 @@ def test_bd02_accept_is_one_atomic_transaction(world: World) -> None:
         res = _decide(world, token, pid, wf, sub, "accept", k, etag)
         assert res.status_code == 202, res.json()
     assert_command_evidence(world, "builds_patch_accepted", k)
-    assert PATCHED in str(scalar(world, "SELECT isatvon::text FROM sbam.sub_skills WHERE id=%s", (str(sub),)))
+    assert PATCHED in str(
+        scalar(world, "SELECT isatvon::text FROM sbam.sub_skills WHERE id=%s", (str(sub),))
+    )
     assert _count(world, "ISATVON_PATCH_ACCEPTED", k) == 1
-    assert int(scalar(world, "SELECT count(*) FROM sbam.sub_skill_edits WHERE sub_skill_id=%s", (str(sub),))) >= 1
+    assert (
+        int(
+            scalar(
+                world,
+                "SELECT count(*) FROM sbam.sub_skill_edits WHERE sub_skill_id=%s",
+                (str(sub),),
+            )
+        )
+        >= 1
+    )
     assert fake.keys == [k]
 
 
@@ -149,9 +182,13 @@ def test_bd03_unreachable_signal_never_rolls_back_and_a_repress_dedups(world: Wo
         assert _decide(world, token, pid, wf, sub, "accept", k, etag).status_code == 503
         assert _count(world, "ISATVON_PATCH_ACCEPTED", k) == 1  # committed, NOT compensated
         fake.signal_down = False
-        res = _decide(world, token, pid, wf, sub, "accept", k)  # re-press, same key (the ETag moved on)
+        res = _decide(
+            world, token, pid, wf, sub, "accept", k
+        )  # re-press, same key (the ETag moved on)
         assert res.status_code == 202, res.text
-    assert _count(world, "ISATVON_PATCH_ACCEPTED", k) == 1 and fake.keys == [k]  # one decision, one applied signal
+    assert _count(world, "ISATVON_PATCH_ACCEPTED", k) == 1 and fake.keys == [
+        k
+    ]  # one decision, one applied signal
 
 
 def test_bd04_a_lost_signal_is_resent_on_the_same_key(world: World) -> None:
@@ -165,7 +202,9 @@ def test_bd04_a_lost_signal_is_resent_on_the_same_key(world: World) -> None:
     mirror.configure(_owner_sessions(world))
     assert asyncio.run(mirror.resend_orphan_decisions(fake, older_than=timedelta(0))) >= 1
     assert fake.keys == [k] and fake.sent == [k, k]
-    asyncio.run(mirror.resend_orphan_decisions(fake, older_than=timedelta(0)))  # applied => settled, no re-send
+    asyncio.run(
+        mirror.resend_orphan_decisions(fake, older_than=timedelta(0))
+    )  # applied => settled, no re-send
     assert fake.sent == [k, k] and _count(world, "PATCH_DECISION_SETTLED", k) == 1
 
 

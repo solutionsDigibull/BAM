@@ -17,7 +17,6 @@ from sbam_contracts.sow_clarify import (
 from sbam_workers.sow import grounding
 from sbam_workers.sow.clarify import ask_clarifications
 from sbam_workers.sow.generate import generate_version
-from temporalio.exceptions import ApplicationError
 from test_sow_generate import Gen, g  # noqa: F401  (g is the fixture)
 
 
@@ -106,13 +105,3 @@ def test_an_answer_is_a_grounding_source_for_numbers_and_roles() -> None:
     assert grounding.role_errors([("roles.0", "Plant Director")], blocks) == []
     bare = {"chunks": "The plant makes brackets."}
     assert grounding.role_errors([("roles.0", "Plant Director")], bare)
-
-
-@pytest.mark.parametrize("mode", ["staged", "map_reduce"])
-def test_answers_are_refused_loudly_outside_single_mode(g: Gen, mode: str) -> None:  # noqa: F811
-    bifrost = FakeBifrost([])
-    deps = dataclasses.replace(g.deps(bifrost), mode=mode)  # type: ignore[arg-type]
-    with pytest.raises(ApplicationError) as err:
-        asyncio.run(generate_version(deps, g.ref, g.scope(), answers="Q1: x?\nFDE: 7"))
-    assert err.value.type == "ANSWERS_UNSUPPORTED" and err.value.non_retryable
-    assert bifrost.requests == []  # refused before any model call

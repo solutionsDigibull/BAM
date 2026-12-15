@@ -162,7 +162,8 @@ def test_the_policy_tables_are_read_only_exposures_for_tenant_principals() -> No
         grants = exposure_for(table).privileges
         assert set(grants[PrincipalPurpose.COMMAND]) == {"SELECT"}  # writes only via the routine
         assert set(grants[PrincipalPurpose.READ]) == {"SELECT"}
-    # the denylist is a read-only platform catalog (the direct path reads it); never writable by a tenant
+    # the denylist is a read-only platform catalog (the direct path reads it); never writable by a
+    # tenant
     denylist = exposure_for("platform_email_policy")
     for purpose in (PrincipalPurpose.READ, PrincipalPurpose.COMMAND):
         assert set(denylist.for_purpose(purpose)) == {"SELECT"}

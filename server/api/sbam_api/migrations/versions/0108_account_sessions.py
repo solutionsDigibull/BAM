@@ -1,11 +1,11 @@
 """Account-level session state (a verified account that has not selected a workspace).
 
-R-F2 gap: the central session admit ran only for a request with a tenant (or a platform operator), so a
-session that never selected a workspace (`GET /me`, `GET /workspaces`) was never admitted and a revoked
-or logged-out-everywhere cookie kept answering 200. `account_sessions` is the idle/absolute state and the
-captured principal epoch / family generation of such a session, exactly like `operator_sessions` (0104)
-but without an operator grant. Only the platform routines (`db/platform_account_sql.py`) touch it; no
-runtime role has any privilege on it.
+R-F2 gap: the central session admit ran only for a request with a tenant (or a platform operator),
+so a session that never selected a workspace (`GET /me`, `GET /workspaces`) was never admitted and
+a revoked or logged-out-everywhere cookie kept answering 200. `account_sessions` is the
+idle/absolute state and the captured principal epoch / family generation of such a session, exactly
+like `operator_sessions` (0104) but without an operator grant. Only the platform routines
+(`db/platform_account_sql.py`) touch it; no runtime role has any privilege on it.
 """
 
 from collections.abc import Sequence

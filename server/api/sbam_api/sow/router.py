@@ -19,6 +19,7 @@
 * `POST P/sow/versions/{v}/approve {sha256}`: the hash-bound approval (`approve.py`, E7.1).
 * `GET P/sow/versions/{v}/citations/{okf_ref_id}` (+ `/source`): the citation panel
   (`citations.py`).
+* `GET P/sow/clarifications`: the pre-SOW questions, 200 or 503 CLARIFY_TIMEOUT; see `clarify.py`.
 * `GET P/sow/versions/{v}/export?format=pdf|docx|md`: 302 to a signed URL (300 s); see `exports.py`.
 """
 
@@ -45,6 +46,7 @@ from sbam_contracts.sow_api import (
     SowVersionList,
     SowVersionSummary,
 )
+from sbam_contracts.sow_clarify import ClarificationQuestions
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
@@ -58,6 +60,7 @@ from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
 from sbam_api.projects.guard import active_project
 from sbam_api.sow import citations, impact, versions
 from sbam_api.sow.approve import approve_version
+from sbam_api.sow.clarify import clarification_questions
 from sbam_api.sow.exports import DOWNLOAD_CONTENT_TYPES, download_name, export_key
 from sbam_api.sow.new_version import start_new_version
 from sbam_api.sow.regenerate import start_regenerate
@@ -227,6 +230,7 @@ async def regenerate_sow(
             project_id,
             body.hint if body else None,
             idempotency_key,
+            answers=body.answers if body else None,
             with_search_attributes=settings.temporal_search_attributes,
         )
         return RunAccepted(run=run)
@@ -237,9 +241,19 @@ async def regenerate_sow(
         project_id,
         body.hint if body else None,
         idempotency_key=idempotency_key,
+        answers=body.answers if body else None,
         with_search_attributes=settings.temporal_search_attributes,
     )
     return RunAccepted(run=run)
+
+
+@router.get("/projects/{project_id}/sow/clarifications")
+async def sow_clarifications(
+    project_id: Project, request: Request, user: User
+) -> ClarificationQuestions:
+    return await clarification_questions(
+        app_sessions(request.app.state), lambda: temporal_client(request), user, project_id
+    )
 
 
 EXPORT_URL_TTL = 300

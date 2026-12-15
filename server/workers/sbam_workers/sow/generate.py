@@ -51,6 +51,7 @@ from sbam_contracts.pipeline import IdResult, SowGenerateInput, StageRef
 from sbam_contracts.runs import TaskQueue
 from sbam_contracts.sow import SECTIONS, AnyCitation, FdeCitation, SowDocument
 from sbam_contracts.sow_api import SowVerification
+from sbam_contracts.sow_clarify import answers_block
 from sbam_contracts.state_machines import KnowledgeVersionState, SowVersionState
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
@@ -300,15 +301,11 @@ async def generate_version(
     """The SOW version of run `inp`; see the module docstring. `fresh` (an explicit Regenerate)
     asks the model again even when the same input was answered before. `answers`: the FDE's
     replies to the pre-SOW clarification questions (sow/clarify.py), an `answers` data block.
-    Single mode only: staged and map_reduce refuse them (`ANSWERS_UNSUPPORTED`) rather than drop
-    them. A version already stored for this run is returned as it is, answers or not, even with
-    `fresh=True`: a new run (new run_id) is required to have new answers incorporated."""
-    if answers and deps.mode != "single":
-        raise ApplicationError(
-            f"answers are not supported in {deps.mode} mode",
-            type="ANSWERS_UNSUPPORTED",
-            non_retryable=True,
-        )
+    Every mode uses them: single puts them in the context, staged in its plan, outline and
+    per-module calls, map_reduce in the reduce step. A version already stored for this run is
+    returned as it is, answers or not, even with `fresh=True`: a new run (new run_id) is required
+    to have new answers incorporated.
+    """
     done = await asyncio.to_thread(_existing, deps, inp)
     if done is not None:
         version_id, state, reason = done
@@ -338,6 +335,7 @@ async def generate_version(
                 citation_errors=citation_errors,
                 hint=hint,
                 fresh=fresh,
+                answers=answers,
             )
         elif map_reduce:
             result, context = await run_map_reduce(
@@ -349,6 +347,7 @@ async def generate_version(
                 check_document=check_document,
                 hint=hint,
                 fresh=fresh,
+                answers=answers,
             )
         else:
             result = await deps.llm.run(
@@ -429,12 +428,10 @@ def _deps() -> SowDeps:
     )
 
 
-@activity_for(TaskQueue.LLM)
-@activity.defn(name="generate_sow")
-async def generate_sow(inp: SowGenerateInput) -> IdResult:
-    """The SOW version id. Non-retryable failure type: SchemaInvalidAfterRetries."""
+def _activity_scope(inp: StageRef) -> LlmScope:
+    """The LLM scope of the running activity (shared by `generate_sow` and `clarify_sow`)."""
     info = activity.info()
-    scope = LlmScope(
+    return LlmScope(
         tenant_id=inp.tenant_id,
         project_id=inp.project_id,
         correlation_id=inp.correlation_id,
@@ -444,7 +441,19 @@ async def generate_sow(inp: SowGenerateInput) -> IdResult:
         activity_id=f"{info.workflow_run_id}:{info.activity_id}",
         attempt=info.attempt,
     )
-    ref = StageRef(**inp.model_dump(exclude={"hint", "fresh"}))
+
+
+@activity_for(TaskQueue.LLM)
+@activity.defn(name="generate_sow")
+async def generate_sow(inp: SowGenerateInput) -> IdResult:
+    """The SOW version id. Non-retryable failure type: SchemaInvalidAfterRetries."""
+    scope = _activity_scope(inp)
+    ref = StageRef(**inp.model_dump(exclude={"hint", "fresh", "answers"}))
+    answers = answers_block(inp.answers) if inp.answers else None
     deps = _deps()
     with metered(EmbedMeter.of(deps.llm, scope)):  # #1124: ranking embeddings are recorded
-        return IdResult(id=await generate_version(deps, ref, scope, hint=inp.hint, fresh=inp.fresh))
+        return IdResult(
+            id=await generate_version(
+                deps, ref, scope, hint=inp.hint, fresh=inp.fresh, answers=answers
+            )
+        )

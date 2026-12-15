@@ -129,7 +129,9 @@ class StageJudge:
             judgement=judgement,
             report_key=await asyncio.to_thread(self._store_traces, inp, outputs),
         )
-        await record_run(self.sessions, TenantContext(inp.tenant_id, inp.project_id), values)
+        await record_run(
+            self.sessions, TenantContext(inp.tenant_id, inp.project_id), inp.run_id, values
+        )
         if not classified.passed or judgement.green:
             return classified
         return Classified(

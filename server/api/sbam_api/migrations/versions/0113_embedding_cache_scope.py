@@ -29,12 +29,18 @@ T = "sbam.embedding_cache"
 
 def upgrade() -> None:
     op.execute(f"DELETE FROM {T}")
-    op.execute(f"ALTER TABLE {T} DROP CONSTRAINT uq_embedding_cache_tenant_id_text_sha256_model_dims")
+    op.execute(
+        f"ALTER TABLE {T} DROP CONSTRAINT uq_embedding_cache_tenant_id_text_sha256_model_dims"
+    )
     op.execute(f"ALTER TABLE {T} ADD COLUMN project_id uuid NOT NULL")
     op.execute(f"ALTER TABLE {T} ADD COLUMN visibility varchar(16) NOT NULL DEFAULT 'PROJECT'")
     op.execute(f"ALTER TABLE {T} ADD COLUMN owner_user_id uuid")
-    op.execute(f"ALTER TABLE {T} ADD CONSTRAINT ck_embedding_cache_visibility_valid CHECK (visibility IN ('PROJECT', 'PRIVATE'))")
-    op.execute(f"ALTER TABLE {T} ADD CONSTRAINT ck_embedding_cache_private_has_owner CHECK ((visibility = 'PRIVATE') = (owner_user_id IS NOT NULL))")
+    op.execute(
+        f"ALTER TABLE {T} ADD CONSTRAINT ck_embedding_cache_visibility_valid CHECK (visibility IN ('PROJECT', 'PRIVATE'))"
+    )
+    op.execute(
+        f"ALTER TABLE {T} ADD CONSTRAINT ck_embedding_cache_private_has_owner CHECK ((visibility = 'PRIVATE') = (owner_user_id IS NOT NULL))"
+    )
     op.execute(
         f"ALTER TABLE {T} ADD CONSTRAINT fk_embedding_cache_tenant_project FOREIGN KEY (tenant_id, project_id) "
         "REFERENCES sbam.projects (tenant_id, id) ON DELETE RESTRICT"
@@ -56,10 +62,21 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute(f"DELETE FROM {T}")
-    for name in ("uq_embedding_cache_private_scope", "uq_embedding_cache_project_scope", "ix_embedding_cache_project_id"):
+    for name in (
+        "uq_embedding_cache_private_scope",
+        "uq_embedding_cache_project_scope",
+        "ix_embedding_cache_project_id",
+    ):
         op.execute(f"DROP INDEX sbam.{name}")
-    for name in ("fk_embedding_cache_tenant_owner", "fk_embedding_cache_tenant_project", "ck_embedding_cache_private_has_owner", "ck_embedding_cache_visibility_valid"):
+    for name in (
+        "fk_embedding_cache_tenant_owner",
+        "fk_embedding_cache_tenant_project",
+        "ck_embedding_cache_private_has_owner",
+        "ck_embedding_cache_visibility_valid",
+    ):
         op.execute(f"ALTER TABLE {T} DROP CONSTRAINT {name}")
     for column in ("owner_user_id", "visibility", "project_id"):
         op.execute(f"ALTER TABLE {T} DROP COLUMN {column}")
-    op.execute(f"ALTER TABLE {T} ADD CONSTRAINT uq_embedding_cache_tenant_id_text_sha256_model_dims UNIQUE (tenant_id, text_sha256, model, dims)")
+    op.execute(
+        f"ALTER TABLE {T} ADD CONSTRAINT uq_embedding_cache_tenant_id_text_sha256_model_dims UNIQUE (tenant_id, text_sha256, model, dims)"
+    )

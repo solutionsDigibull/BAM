@@ -485,7 +485,8 @@ class SqlManifestStore:
             return row.id
 
         def replay(session: Session) -> uuid.UUID:
-            """The row this stage already committed: the newest ISATVON_CONTRACT failure of the Sub-Skill."""
+            """The row this stage already committed: the newest ISATVON_CONTRACT failure of the
+            Sub-Skill."""
             found = session.scalar(
                 select(GateResultRow.id)
                 .where(

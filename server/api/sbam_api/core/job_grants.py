@@ -53,7 +53,8 @@ def mint_system_grant(
     max_seconds: int,
 ) -> uuid.UUID:
     """A system-initiated run (`bam_auth.mint_system_job_grant_v1`, JOB login): TENANT_DURABLE, scope-catalog bounded,
-    stamped with the current recovery permit. The caller has already read the committed fact that justifies the start."""
+    stamped with the current recovery permit. The caller has already read the committed fact that justifies the start.
+    """
     generation, deployment, until = recovery_args(tenant_id, f"system:{scope}")
     minted: uuid.UUID = session.execute(
         text("SELECT bam_auth.mint_system_job_grant_v1(:s, :p, :w, :r, :m, :g, :d, :t)"),

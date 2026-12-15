@@ -59,12 +59,14 @@ async def start_ingestion_run(
     """The run started (or found running) for this version; None = Temporal is unavailable."""
     if ctx.project_id is None:
         raise ValueError("ingestion needs a project")
-    # Run identity = the durable LOGICAL start intent: the same (version, prior recorded runs) always yields the same run id, so a
-    # retry after an unknown outcome reuses the grant; only a start that was recorded (a genuine new execution, e.g. after a
-    # restore) yields a new id and so a new grant. Never a fresh grant merely because the previous outcome is unknown (A4).
+    # Run identity = the durable LOGICAL start intent: the same (version, prior recorded runs)
+    # always yields the same run id, so a retry after an unknown outcome reuses the grant; only a
+    # start that was recorded (a genuine new execution, e.g. after a restore) yields a new id and
+    # so a new grant. Never a fresh grant merely because the previous outcome is unknown (A4).
     run_id = await asyncio.to_thread(_start_intent_run_id, sessions, ctx, version_id)
     if not await asyncio.to_thread(_mint_start_grant, sessions, ctx, version_id, run_id):
-        return None  # no authority for this start (tenant/project not active, no fence): nothing started
+        # no authority for this start (tenant/project not active, no fence): nothing started
+        return None
     spec = StartSpec(
         workflow=DOCUMENT_INGESTION,
         workflow_id=ingest_workflow_id(version_id),
@@ -116,8 +118,10 @@ def _start_intent_run_id(
 def _mint_start_grant(
     sessions: sessionmaker[Session], ctx: TenantContext, version_id: uuid.UUID, run_id: uuid.UUID
 ) -> bool:
-    """Routed only: the system-start grant (`mint_system_job_grant_v1`, scope `ingest_version`, recovery-fenced) for this start.
-    Not routed (development) there are no grants. A refusal (revoked/expired project, tenant suspended, no fence) starts nothing."""
+    """Routed only: the system-start grant (`mint_system_job_grant_v1`, scope `ingest_version`,
+    recovery-fenced) for this start. Not routed (development) there are no grants. A refusal
+    (revoked/expired project, tenant suspended, no fence) starts nothing.
+    """
     if not isinstance(sessions, RoutedSessions):
         return True
     from sqlalchemy.exc import DBAPIError

@@ -14,11 +14,10 @@
 import asyncio
 import logging
 import uuid
-
-from pydantic import BaseModel
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
+from pydantic import BaseModel
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.knowledge import (
     KNOWLEDGE_REBUILD,
@@ -239,7 +238,8 @@ def _check_rebuildable(session: Session, user: CurrentUser, project_id: uuid.UUI
 
 
 class PendingKnowledgeRun(BaseModel):
-    """A rebuild committed BEFORE its execution exists: only the server-generated run id is needed."""
+    """A rebuild committed BEFORE its execution exists: only the server-generated run id is
+    needed."""
 
     id: uuid.UUID
 

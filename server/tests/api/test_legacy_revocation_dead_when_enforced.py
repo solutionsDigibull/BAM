@@ -1,7 +1,7 @@
-"""Authority writer `identity/revocation.py::SqlSessionRevocations.revoke` is EXEMPT because it is dead code in
-the enforced configuration: `default_auth` installs `NoRevocations` whenever the central session gate is on, and the
-boot refuses `session_enforcement=off` under db_routing=on / joined_commands=required / a deployed environment.
-This pins both halves of that precondition."""
+"""Authority writer `identity/revocation.py::SqlSessionRevocations.revoke` is EXEMPT because it is
+dead code in the enforced configuration: `default_auth` installs `NoRevocations` whenever the
+central session gate is on, and the boot refuses `session_enforcement=off` under db_routing=on /
+joined_commands=required / a deployed environment. This pins both halves of that precondition."""
 
 from pathlib import Path
 
@@ -31,7 +31,10 @@ def test_the_legacy_denylist_exists_only_when_enforcement_is_off(tmp_path: Path)
 
 @pytest.mark.parametrize(
     "overrides",
-    [{"db_routing": "on"}, {"joined_commands": "required"}],  # a deployed env: test_session_enforcement_required
+    [
+        {"db_routing": "on"},
+        {"joined_commands": "required"},
+    ],  # a deployed env: test_session_enforcement_required
 )
 def test_boot_refuses_enforcement_off_where_the_denylist_would_be_live(
     tmp_path: Path, overrides: dict[str, object]

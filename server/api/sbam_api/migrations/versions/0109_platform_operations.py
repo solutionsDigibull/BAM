@@ -1,10 +1,11 @@
 """Platform operations journal: the idempotency/audit record of a platform-admin write.
 
 Super-admin (platform, no tenant) writes of PLATFORM data (the 43 Filetype rows today) run in
-reviewed `bam_platform` routines on the operator-session LOGIN (`db/platform_admin_sql.py`). Each routine
-writes one `platform_operations` row in the same transaction as the data and its audit: the unique
-(principal, kind, request key) makes a retried request a no-op that answers the recorded result, and the
-intent fingerprint refuses a reused key for a different request. Only the platform owner touches the table.
+reviewed `bam_platform` routines on the operator-session LOGIN (`db/platform_admin_sql.py`). Each
+routine writes one `platform_operations` row in the same transaction as the data and its audit: the
+unique (principal, kind, request key) makes a retried request a no-op that answers the recorded
+result, and the intent fingerprint refuses a reused key for a different request. Only the platform
+owner touches the table.
 """
 
 from collections.abc import Sequence
