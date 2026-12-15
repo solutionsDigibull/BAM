@@ -8,8 +8,7 @@
    "exempt": 29,
    "external_effect_saga": 3,
    "joined": 61,
-   "restricted_identity": 12,
-   "unmigrated": 2
+   "restricted_identity": 14
   },
   "derived_publication": {
    "exempt": 39,
@@ -38,9 +37,9 @@
    "unmigrated": 13
   },
   "privileged_admin": {
+   "exempt": 26,
    "joined": 35,
-   "restricted_identity": 24,
-   "exempt": 26
+   "restricted_identity": 24
   },
   "tenant_job": {
    "exempt": 67,
@@ -2552,8 +2551,8 @@
    ],
    "layer": "api",
    "line": 87,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Deviates from customer_command's usual joined pattern - flagged and reviewed (769755, 2026-12-15, Imbo #59715), not self-migrated. Both commit via private_scoped (fixed PRIVATE login, core/request_session.py), not run_joined - no JoinedCustomerCommand/journal on this path. An earlier research note (518a07, Codex frontend-reconciliation pass) ruled these 'joined' but that describes a target, not current code: grepped the whole notifications/ module, no run_joined/JoinedCustomerCommand anywhere. Today's access is still scoped and ownership-checked at the query level - restricted_identity in effect, not exempt: tenant comes from user.context() (never a caller value), mark_read filters on Notification.user_id==user.user_id, and read_one 404s before any write if the row is missing, another user's, or another tenant's (ingest/repository.py's _mine/get_for_user). No IDOR today. NOT migrated to the formal journaled customer_command/joined path: run_joined's role= parameter is enforced deep in identity/request_adapters.py's prepare_customer_session as a strict required_role.value in user.roles membership test (SessionRole.FDE or ADMIN only, ADMIN also requiring stronger step-up assurance) - there is no 'any authenticated role' tier, and notifications are per-user with no project lease and no FDE/ADMIN-specific requirement. Extending SessionRole/request_adapters.py to add one is a central-identity-guard change every other customer_command relies on - parked as its own follow-up needing a real design pass, not something to rush at the tail of a long session. Follow-up: give notifications its own run_joined wiring (mirror connections/joined.py's _run/run_joined shape, purpose=PRIVATE) once the role-tier question is decided.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/notifications/router.py::read_one": {
    "category": "customer_command",
@@ -2563,8 +2562,8 @@
    ],
    "layer": "api",
    "line": 94,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Deviates from customer_command's usual joined pattern - flagged and reviewed (769755, 2026-12-15, Imbo #59715), not self-migrated. Both commit via private_scoped (fixed PRIVATE login, core/request_session.py), not run_joined - no JoinedCustomerCommand/journal on this path. An earlier research note (518a07, Codex frontend-reconciliation pass) ruled these 'joined' but that describes a target, not current code: grepped the whole notifications/ module, no run_joined/JoinedCustomerCommand anywhere. Today's access is still scoped and ownership-checked at the query level - restricted_identity in effect, not exempt: tenant comes from user.context() (never a caller value), mark_read filters on Notification.user_id==user.user_id, and read_one 404s before any write if the row is missing, another user's, or another tenant's (ingest/repository.py's _mine/get_for_user). No IDOR today. NOT migrated to the formal journaled customer_command/joined path: run_joined's role= parameter is enforced deep in identity/request_adapters.py's prepare_customer_session as a strict required_role.value in user.roles membership test (SessionRole.FDE or ADMIN only, ADMIN also requiring stronger step-up assurance) - there is no 'any authenticated role' tier, and notifications are per-user with no project lease and no FDE/ADMIN-specific requirement. Extending SessionRole/request_adapters.py to add one is a central-identity-guard change every other customer_command relies on - parked as its own follow-up needing a real design pass, not something to rush at the tail of a long session. Follow-up: give notifications its own run_joined wiring (mirror connections/joined.py's _run/run_joined shape, purpose=PRIVATE) once the role-tier question is decided.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/notifications/sink.py::InAppSink.send": {
    "category": "platform_maintenance",
