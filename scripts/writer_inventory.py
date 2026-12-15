@@ -144,6 +144,18 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("notifications/intent",),
     ),
     (
+        # PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace, 2026-12-15): these repositories are referenced only
+        # from tests. They hold no authority of their own, and the finance-gateway contract applies when the first
+        # production caller lands (finance activation is OFF, owner-gated). NOT a claim that the ledger/metering
+        # write path is built: it is not (see docs/security/integration-status.md, finance rows).
+        "primitive",
+        (
+            "accounting/ledger/repository.py",
+            "financial_reservations/repository.py",
+            "metering/repository.py",
+        ),
+    ),
+    (
         "operator_tool",
         OPERATOR_TOOL_FILES := (
             "identity/tenant_admin.py",
@@ -152,6 +164,7 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "identity/keycloak_erasure.py",
             "identity/repositories/tenant_admin.py",
             "identity/repositories/erasure.py",
+            "financial_reservations/terminal_admin.py",  # operator CLI, OWNER DSN, audit row in one txn
             "registry/sync.py",  # operator CLI that syncs the platform registry, not a request writer
         ),
     ),

@@ -20,10 +20,10 @@
   "financial": {
    "exempt": 3,
    "joined": 5,
-   "unmigrated": 11
+   "unmigrated": 2
   },
   "operator_tool": {
-   "exempt": 9
+   "exempt": 11
   },
   "platform_maintenance": {
    "exempt": 2,
@@ -35,7 +35,7 @@
    "exempt": 9,
    "external_effect_saga": 2,
    "restricted_identity": 3,
-   "unmigrated": 6
+   "unmigrated": 13
   },
   "privileged_admin": {
    "exempt": 25,
@@ -63,7 +63,7 @@
  "removed_since_last": [],
  "writers": {
   "server/api/sbam_api/accounting/ledger/repository.py::ExpenseRepository._conflict": {
-   "category": "financial",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -71,11 +71,11 @@
    ],
    "layer": "api",
    "line": 80,
-   "note": "",
+   "note": "PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace 2026-12-15, reviewer-confirmed): referenced only from tests; no independent authority. Classified primitive so the inventory is honest about what is built, NOT a claim the ledger/metering write path is wired. The finance-gateway contract applies when the first production caller lands. Finance activation stays OFF (owner-gated).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/accounting/ledger/repository.py::ExpenseRepository.submit": {
-   "category": "financial",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -83,7 +83,7 @@
    ],
    "layer": "api",
    "line": 127,
-   "note": "",
+   "note": "PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace 2026-12-15, reviewer-confirmed): referenced only from tests; no independent authority. Classified primitive so the inventory is honest about what is built, NOT a claim the ledger/metering write path is wired. The finance-gateway contract applies when the first production caller lands. Finance activation stays OFF (owner-gated).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/admin_licenses/service.py::apply_put": {
@@ -665,7 +665,7 @@
    ],
    "layer": "api",
    "line": 89,
-   "note": "",
+   "note": "Real finance-gateway path (79b8dc trace 2026-12-15): called only by workers/llm/finance_executor.py (SqlFinanceExecutor) against the bam_finance routines, one short transaction on a finance principal, no tenant COMMAND credential. Stays unmigrated: the routine path alone is not the finance-gateway contract without a deliberate migration decision (reviewer 769755, 2026-12-15).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/repositories/routines.py::state": {
@@ -676,11 +676,11 @@
    ],
    "layer": "api",
    "line": 60,
-   "note": "",
+   "note": "Real finance-gateway path (79b8dc trace 2026-12-15): called only by workers/llm/finance_executor.py (SqlFinanceExecutor) against the bam_finance routines, one short transaction on a finance principal, no tenant COMMAND credential. Stays unmigrated: the routine path alone is not the finance-gateway contract without a deliberate migration decision (reviewer 769755, 2026-12-15).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/repository.py::FinancialExposureRepository._append": {
-   "category": "financial",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -688,11 +688,11 @@
    ],
    "layer": "api",
    "line": 137,
-   "note": "",
+   "note": "PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace 2026-12-15, reviewer-confirmed): referenced only from tests; no independent authority. Classified primitive so the inventory is honest about what is built, NOT a claim the ledger/metering write path is wired. The finance-gateway contract applies when the first production caller lands. Finance activation stays OFF (owner-gated).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/repository.py::FinancialExposureRepository.reserve": {
-   "category": "financial",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -700,22 +700,22 @@
    ],
    "layer": "api",
    "line": 268,
-   "note": "",
+   "note": "PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace 2026-12-15, reviewer-confirmed): referenced only from tests; no independent authority. Classified primitive so the inventory is honest about what is built, NOT a claim the ledger/metering write path is wired. The finance-gateway contract applies when the first production caller lands. Finance activation stays OFF (owner-gated).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/repository.py::FinancialExposureRepository.transition": {
-   "category": "financial",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
    ],
    "layer": "api",
    "line": 346,
-   "note": "",
+   "note": "PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace 2026-12-15, reviewer-confirmed): referenced only from tests; no independent authority. Classified primitive so the inventory is honest about what is built, NOT a claim the ledger/metering write path is wired. The finance-gateway contract applies when the first production caller lands. Finance activation stays OFF (owner-gated).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/financial_reservations/terminal_admin.py::enroll": {
-   "category": "financial",
+   "category": "operator_tool",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -723,11 +723,11 @@
    ],
    "layer": "api",
    "line": 47,
-   "note": "",
-   "status": "unmigrated"
+   "note": "operator tool (ADR 0049): OWNER-DSN CLI, enrollment + audit_log row in ONE transaction (guard_terminal_evidence refuses an unaudited enrollment); unreachable from request paths and workers (tested, test_operator_tools_unreachable.py)",
+   "status": "exempt"
   },
   "server/api/sbam_api/financial_reservations/terminal_admin.py::retire": {
-   "category": "financial",
+   "category": "operator_tool",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -735,8 +735,8 @@
    ],
    "layer": "api",
    "line": 102,
-   "note": "",
-   "status": "unmigrated"
+   "note": "operator tool (ADR 0049): OWNER-DSN CLI, enrollment + audit_log row in ONE transaction (guard_terminal_evidence refuses an unaudited enrollment); unreachable from request paths and workers (tested, test_operator_tools_unreachable.py)",
+   "status": "exempt"
   },
   "server/api/sbam_api/identity/approval_invitation.py::create_target_invitation": {
    "category": "privileged_admin",
@@ -2499,7 +2499,7 @@
    "status": "exempt"
   },
   "server/api/sbam_api/metering/repository.py::ObservationRepository._quarantine": {
-   "category": "financial",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2507,11 +2507,11 @@
    ],
    "layer": "api",
    "line": 106,
-   "note": "",
+   "note": "PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace 2026-12-15, reviewer-confirmed): referenced only from tests; no independent authority. Classified primitive so the inventory is honest about what is built, NOT a claim the ledger/metering write path is wired. The finance-gateway contract applies when the first production caller lands. Finance activation stays OFF (owner-gated).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/metering/repository.py::ObservationRepository.ingest": {
-   "category": "financial",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2519,7 +2519,7 @@
    ],
    "layer": "api",
    "line": 148,
-   "note": "",
+   "note": "PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace 2026-12-15, reviewer-confirmed): referenced only from tests; no independent authority. Classified primitive so the inventory is honest about what is built, NOT a claim the ledger/metering write path is wired. The finance-gateway contract applies when the first production caller lands. Finance activation stays OFF (owner-gated).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/intent.py::append_intent": {
