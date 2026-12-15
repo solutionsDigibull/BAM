@@ -14,8 +14,8 @@
   "derived_publication": {
    "exempt": 12,
    "joined": 1,
-   "restricted_identity": 6,
-   "unmigrated": 61
+   "restricted_identity": 7,
+   "unmigrated": 60
   },
   "financial": {
    "exempt": 3,
@@ -44,8 +44,8 @@
   },
   "tenant_job": {
    "exempt": 59,
-   "restricted_identity": 58,
-   "unmigrated": 65
+   "restricted_identity": 67,
+   "unmigrated": 56
   }
  },
  "contracts": {
@@ -3452,8 +3452,8 @@
    ],
    "layer": "worker",
    "line": 109,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/assemble.py::SqlBundleStore.failed": {
    "category": "tenant_job",
@@ -3540,8 +3540,8 @@
    ],
    "layer": "worker",
    "line": 150,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/bodies.py::SqlAttemptStore.reuse_stored": {
    "category": "tenant_job",
@@ -3562,8 +3562,8 @@
    ],
    "layer": "worker",
    "line": 111,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/change_note.py::SqlChangeSubjects.settle": {
    "category": "tenant_job",
@@ -3760,8 +3760,8 @@
    ],
    "layer": "worker",
    "line": 286,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/correct.py::SqlCorrectionStore.record_package": {
    "category": "tenant_job",
@@ -3782,8 +3782,8 @@
    ],
    "layer": "worker",
    "line": 244,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/gates/ast_checks.py::_dict_keys": {
    "category": "tenant_job",
@@ -4026,8 +4026,8 @@
    ],
    "layer": "worker",
    "line": 418,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/repo_attach.py::SqlAttachStore.put": {
    "category": "tenant_job",
@@ -4204,8 +4204,8 @@
    ],
    "layer": "worker",
    "line": 287,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/ui_stage.py::SqlUiStore.save_dist": {
    "category": "tenant_job",
@@ -4226,8 +4226,8 @@
    ],
    "layer": "worker",
    "line": 364,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/build/workflow_manifest.py::SqlWorkflowManifestStore._reject": {
    "category": "derived_publication",
@@ -4347,8 +4347,8 @@
    ],
    "layer": "worker",
    "line": 415,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/certify/workflow.py::WorkflowCertification.certify_workflow": {
    "category": "tenant_job",
@@ -4391,8 +4391,8 @@
    ],
    "layer": "worker",
    "line": 510,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Nested closure immediately passed to run_fenced/fenced_rerun by its own enclosing method (already restricted_identity); the generator's old flat-key scheme silently shadowed this entry under its enclosing method's name until the qualname-keying fix (2026-12-15) surfaced it for the first time. Same protection as its enclosing method, not a new gap - bookkeeping.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/certify/workflow_checks.py::dag_findings": {
    "category": "tenant_job",
