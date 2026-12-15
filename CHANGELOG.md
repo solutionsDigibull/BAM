@@ -295,8 +295,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ### Authentication and authorization
 - DIG-8 (#1540): a member of two tenants is asked which organisation to work in. The deployed `browser-mfa` flow
-  and the local realm keep Keycloak's Organization Identity-First step (it runs only for the FDE portal, which asks for
-  `organization`; the admin sign-in stays one form). Re-run `harden_realm.py` on a deployed realm.
+  and the local realm keep Keycloak's Organization Identity-First step (username page, password page, second factor
+  for every client). Neither portal asks for `organization`: the workspace picker is the only tenant picker, so a member
+  of two tenants chooses once. Re-run `harden_realm.py` on a deployed realm.
 - JOB run authority foundation (migration `0106_job_run_authority`): `job_run_grants` and `job_operations` tables, the reviewed
   `bam_auth` job routines (`db/auth_job_sql.py`, `install_job_authority`) and their ORM models. Foundation only: the run runtime, the
   activity interceptor and the revocation writers are not written yet, and the Postgres security gate does not exercise these routines
