@@ -230,6 +230,7 @@ async def regenerate_sow(
             project_id,
             body.hint if body else None,
             idempotency_key,
+            answers=body.answers if body else None,
             with_search_attributes=settings.temporal_search_attributes,
         )
         return RunAccepted(run=run)
@@ -240,6 +241,7 @@ async def regenerate_sow(
         project_id,
         body.hint if body else None,
         idempotency_key=idempotency_key,
+        answers=body.answers if body else None,
         with_search_attributes=settings.temporal_search_attributes,
     )
     return RunAccepted(run=run)

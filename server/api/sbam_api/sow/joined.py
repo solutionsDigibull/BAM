@@ -174,6 +174,7 @@ async def regenerate_via_runtime(
     key: str | None,
     *,
     with_search_attributes: bool = True,
+    answers: Any = None,
 ) -> Any:
     """Commit-first template for SOW regeneration. The spec's run id is generated BEFORE the commit (the
     transition `regenerate` is already keyed `{run_id}:regenerate`); ONE joined command commits transition +
@@ -200,6 +201,7 @@ async def regenerate_via_runtime(
 
     correlation_id = correlation_id_var.get() or str(uuid7())
     hint = rg.clean_hint(hint)
+    answers = rg.clean_answers(answers)
     if key:
         async with session_scope(sessions) as look:
             replay = await asyncio.to_thread(rg._prior, look, user, project_id, key)
@@ -212,7 +214,9 @@ async def regenerate_via_runtime(
         with operation_correlation(operation):
             project, kv = rg._check(session, user, project_id)
             resumed = P(project.state) is P.SOW_GENERATION_FAILED
-            spec = rg._spec(user, project, kv, hint, correlation_id, with_search_attributes)
+            spec = rg._spec(
+                user, project, kv, hint, correlation_id, with_search_attributes, answers
+            )
             rg._commit(
                 session,
                 user,
@@ -222,12 +226,14 @@ async def regenerate_via_runtime(
                 hint,
                 key,
                 correlation_id,
+                len(answers or ()),
             )  # type: ignore[arg-type]
             return spec, resumed
 
     spec, resumed = await asyncio.to_thread(
         run_joined, runtime, user, commit,
-        command="sow_regenerate", payload=[str(project_id), hint], key=operation,
+        command="sow_regenerate", payload=[str(project_id), hint, *([[a.model_dump() for a in answers]] if answers else [])],
+        key=operation,
         role=SessionRole.FDE, commit_as_flush=True,
     )  # fmt: skip
     try:
