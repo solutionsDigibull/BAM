@@ -264,7 +264,12 @@ def recheck(
 
 
 def staging_request(
-    session: Session, ctx: TenantContext, workflow_id: uuid.UUID, actor_id: str
+    session: Session,
+    ctx: TenantContext,
+    workflow_id: uuid.UUID,
+    actor_id: str,
+    *,
+    run_id: uuid.UUID | None = None,
 ) -> StagingStartRequest:
     """What the runtime is asked to start: the certified digest of the frozen manifest and the
     secret names. It does not need the Bifrost entry (#909: Commit starts Staging first)."""
@@ -287,6 +292,7 @@ def staging_request(
         ui_bundle_digest=bundle,
         secret_names=names,
         requested_by=actor_id,
+        run_id=run_id,
     )
 
 

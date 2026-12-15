@@ -42,6 +42,7 @@ from sqlalchemy.orm import Session
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.mirror import sessions
 from sbam_workers.registry import activity_for
 
@@ -50,7 +51,8 @@ log = logging.getLogger("sbam_workers.pipeline_state")
 
 def _apply(session: Session, req: TransitionRequest, model: Any) -> TransitionOutcome:
     """The transition itself (state-machine service: row lock, can_transition, audit, outbox). ENDS with `commit()`:
-    on the fenced path the session is the job command's `JoinedBusinessSession`, where that is a flush."""
+    on the fenced path the session is the job command's `JoinedBusinessSession`, where that is a flush.
+    """
     ctx = TenantContext(req.tenant_id, req.project_id)
     existing = session.get(model, req.entity_id) if req.create else None
     if existing is not None and existing.tenant_id == req.tenant_id:
@@ -127,7 +129,8 @@ def apply_pipeline_transition(req: TransitionRequest) -> TransitionOutcome:
 def _fenced(pool: RoutedSessions, req: TransitionRequest, model: Any) -> TransitionOutcome:
     """ONE job activity under the run grant (`run_job_activity`): the identity is the activity's own Temporal workflow
     id plus the run id its workflow minted; the database resolves it to the grant tree and re-judges the origin
-    authority, tenant, project, lease and revocation NOW. A revoked / expired / unregistered run writes nothing."""
+    authority, tenant, project, lease and revocation NOW. A revoked / expired / unregistered run writes nothing.
+    """
     if req.run_id is None:
         raise ApplicationError("run identity missing", type="TransitionRefused", non_retryable=True)
     ref = JobRunRef(req.tenant_id, _workflow_id(), str(req.run_id))
@@ -157,7 +160,8 @@ def _fenced(pool: RoutedSessions, req: TransitionRequest, model: Any) -> Transit
 def register_job_child(req: RegisterChildRequest) -> None:
     """In the PARENT's activity, BEFORE it starts the child: persist the authorized intent (one job activity under the
     parent's grant: C0, live capture, journal slot, commit). No Temporal call happens while the locks are held; the
-    workflow starts the child after this commit. Refused (parent revoked / no spawn authority) => non-retryable."""
+    workflow starts the child after this commit. Refused (parent revoked / no spawn authority) => non-retryable.
+    """
     pool = sessions()
     if not isinstance(pool, RoutedSessions):
         return  # development without routing has no grants (legacy path)
@@ -182,7 +186,8 @@ def register_job_child(req: RegisterChildRequest) -> None:
 @activity.defn(name="bind_job_child")
 def bind_job_child(req: BindChildRequest) -> None:
     """The child's first activity: bind its run id to the parent-registered intent (only the run id the parent authorized
-    binds; the parent's CURRENT authority is re-checked inside). Until this commits every business mutation of the child is refused."""
+    binds; the parent's CURRENT authority is re-checked inside). Until this commits every business mutation of the child is refused.
+    """
     pool = sessions()
     if not isinstance(pool, RoutedSessions):
         return
@@ -209,7 +214,8 @@ def bind_job_child(req: BindChildRequest) -> None:
 @activity.defn(name="notify")
 def notify(req: NotifyRequest) -> None:
     ctx_entity = str(req.entity_id)
-    with sessions()() as session:
+
+    def business(session: Session) -> None:
         if find_by_key(session, req.tenant_id, req.entity_type, ctx_entity, req.idempotency_key):
             return  # already notified (activity retry)
         audit = record(
@@ -230,7 +236,25 @@ def notify(req: NotifyRequest) -> None:
             type=req.type,
             payload={"project_id": str(req.project_id), "entity_id": ctx_entity, **req.payload},
         )
-        session.commit()
+        session.commit()  # fenced path: a flush (JoinedBusinessSession), same as `_apply`
+
+    pool = sessions()
+    if isinstance(pool, RoutedSessions):  # Bar 2: the run's CURRENT authority gates the write
+        if req.run_id is None:
+            raise ApplicationError(
+                "run identity missing", type="TransitionRefused", non_retryable=True
+            )
+        fenced_rerun(
+            pool,
+            req.tenant_id,
+            req.run_id,
+            f"notify:{req.idempotency_key}"[:200],
+            [req.type, ctx_entity],
+            business,
+        )
+    else:
+        with pool() as session:
+            business(session)
     _dispatch()
 
 

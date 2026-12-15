@@ -793,6 +793,7 @@ class SubSkillBuild:
                 payload=payload,
                 correlation_id=inp.correlation_id,
                 idempotency_key=self._key(kind),
+                run_id=inp.run_id,
             ),
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=STATE_ACTIVITY,
