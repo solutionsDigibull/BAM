@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from sbam_api.core.api_docs import SCHEME, SWAGGER_CLIENT_ID
 from sbam_api.main import create_app
-from test_core_app import ALL_OK, DEPLOYED, make_settings
+from test_core_app import ALL_OK, DEPLOYED, make_settings, recovery_lease
 
 ISSUER = "http://localhost:8080/realms/bullm"
 REDIRECT = "/api/v1/docs/oauth2-redirect"
@@ -47,7 +47,7 @@ def test_e2_2c_t03_swagger_ui_signs_in_as_the_dev_client_with_pkce(tmp_path: Pat
 
 
 def test_e2_2c_t04_a_deployed_env_publishes_no_docs_openapi_or_redirect(tmp_path: Path) -> None:
-    deployed = client(tmp_path, **DEPLOYED)
+    deployed = client(tmp_path, recovery_lease_path=recovery_lease(tmp_path), **DEPLOYED)
 
     for path in ("/api/v1/docs", "/api/v1/openapi.json", REDIRECT, "/docs/oauth2-redirect"):
         assert deployed.get(path).status_code == 404, path

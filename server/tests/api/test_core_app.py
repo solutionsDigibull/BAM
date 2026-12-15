@@ -1,10 +1,12 @@
 """E1.3 API tests for the FastAPI core: health, problem+json, correlation ids, logs, body limit."""
 
 import json
+import os
 import socket
 import sys
 import uuid
 from collections.abc import Callable, Iterator, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,23 @@ def make_settings(tmp_path: Path, **overrides: object) -> Settings:
         **overrides,
     }
     return load_settings(_env_file=None, **values)
+
+
+def recovery_lease(tmp_path: Path) -> Path:
+    """A valid `FileLeaseRecoveryFence` lease: regular file, owner-only perms, fresh expiry
+    (same shape as test_job_recovery_system_postgres.py's rec09 lease)."""
+    lease = tmp_path / "recovery.lease.json"
+    lease.write_text(
+        json.dumps(
+            {
+                "deployment_id": "test-deploy",
+                "generation": 1,
+                "valid_until": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+            }
+        )
+    )
+    os.chmod(lease, 0o600)
+    return lease
 
 
 def fixed(result: bool) -> Check:
@@ -461,16 +480,11 @@ def test_a15_a_route_that_sets_its_own_cache_control_keeps_it() -> None:
     assert "cache-control" not in client.get("/file", headers=auth).headers  # not JSON
 
 
-@pytest.mark.xfail(
-    reason="app_factory(**DEPLOYED) now needs a real recovery_lease_path (FileLeaseRecoveryFence): "
-    "joined_commands=required (correctly set above) makes create_app require one, and no test "
-    "fixture anywhere in the repo builds one. Pre-existing on both merge sides (identical code "
-    "path on origin/dev), not introduced by this merge or fixable by a DEPLOYED dict change. "
-    "Follow-up: build a recovery-lease test fixture for deployed-mode app-construction tests.",
-    strict=True,
-)
-def test_a15_docs_and_openapi_are_off_when_deployed(app_factory: AppFactory) -> None:
-    dev, deployed = TestClient(app_factory()), TestClient(app_factory(**DEPLOYED))
+def test_a15_docs_and_openapi_are_off_when_deployed(
+    app_factory: AppFactory, tmp_path: Path
+) -> None:
+    dev = TestClient(app_factory())
+    deployed = TestClient(app_factory(recovery_lease_path=recovery_lease(tmp_path), **DEPLOYED))
     for path in ("/api/v1/openapi.json", "/api/v1/docs"):
         assert dev.get(path).status_code == 200
         assert deployed.get(path).status_code == 404
