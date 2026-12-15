@@ -31,10 +31,10 @@
    "unmigrated": 7
   },
   "primitive": {
-   "exempt": 9,
+   "exempt": 11,
    "external_effect_saga": 2,
    "restricted_identity": 3,
-   "unmigrated": 15
+   "unmigrated": 13
   },
   "privileged_admin": {
    "exempt": 25,
@@ -3163,8 +3163,8 @@
    ],
    "layer": "api",
    "line": 20,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Sole caller is super_admin/admin.py::grant, the operator_tool CLI (OWNER DSN, audited, never the API/app role).",
+   "status": "exempt"
   },
   "server/api/sbam_api/super_admin/repository.py::delete_grant": {
    "category": "primitive",
@@ -3174,8 +3174,8 @@
    ],
    "layer": "api",
    "line": 24,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Sole caller is super_admin/admin.py::revoke, the operator_tool CLI (OWNER DSN, audited, never the API/app role).",
+   "status": "exempt"
   },
   "server/api/sbam_api/temporal/repository.py::orphan_rebuilds": {
    "category": "primitive",
