@@ -441,6 +441,19 @@ class NoRevocations:
         return None
 
 
+class SuperAdminGrants(Protocol):
+    """The allow-list of Keycloak subjects that may act as super-admin (ADR 0049)."""
+
+    def is_granted(self, keycloak_sub: str) -> bool: ...
+
+
+class NoSuperAdmins:
+    """No allow-list behind the auth: nobody is a super-admin (fail closed, ADR 0049)."""
+
+    def is_granted(self, keycloak_sub: str) -> bool:
+        return False
+
+
 @dataclass
 class Auth:
     verifier: TokenVerifier
@@ -454,6 +467,7 @@ class Auth:
     sessions: SessionGate = field(default_factory=NoSessionGate)
     workspaces: WorkspaceDirectory = field(default_factory=NoWorkspaces)
     workspace_signer: WorkspaceSigner | None = None  # None: workspace selection is off
+    super_admins: SuperAdminGrants = field(default_factory=NoSuperAdmins)
 
 
 # --- Dependencies ----------------------------------------------------------------------------
@@ -619,12 +633,20 @@ def fde(user: CurrentUserDep) -> CurrentUser:
     return user
 
 
-def super_admin(user: CurrentUserDep) -> CurrentUser:
+def super_admin(request: Request, user: CurrentUserDep) -> CurrentUser:
     """Platform APIs (`/admin/tenants`): super-admin, no tenant needed. Super-admin signs in through
-    the admin portal's client and is admitted by that real `azp`, not by a role exception."""
+    the admin portal's client and is admitted by that real `azp`, not by a role exception. AND a row
+    in `super_admin_grants` (ADR 0049): read on every call, no cache, so removing it denies the next
+    request. Every refusal is audited; the caller always sees the same 403 either way."""
+    auth: Auth = request.app.state.auth
+    route = f"{request.method} {request.url.path}"
     if ROLE_SUPER_ADMIN not in user.roles:
+        auth.audit.denied(actor=user, route=route, target=None, reason="super_admin_role_missing")
         raise wrong_portal()
     require_portal_client(user, _ADMIN_SURFACE)
+    if not auth.super_admins.is_granted(user.keycloak_sub):
+        auth.audit.denied(actor=user, route=route, target=None, reason="super_admin_not_granted")
+        raise wrong_portal()
     return user
 
 

@@ -166,6 +166,7 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "identity/repositories/erasure.py",
             "financial_reservations/terminal_admin.py",  # operator CLI, OWNER DSN, audit row in one txn
             "registry/sync.py",  # operator CLI that syncs the platform registry, not a request writer
+            "super_admin/admin.py",  # ADR 0049: the only writer of super_admin_grants, owner-DSN only
         ),
     ),
     (
