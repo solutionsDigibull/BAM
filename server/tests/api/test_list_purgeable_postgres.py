@@ -19,7 +19,7 @@ from sbam_workers.ingest.purge_activities import LIST_LIMIT, list_due_targets
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
-from test_platform_jobs_on_postgres import (  # noqa: F401
+from test_platform_jobs_on_postgres import (
     PROJECT_A,
     PROJECT_B,
     A,
@@ -32,7 +32,7 @@ NOW = datetime.now(UTC)
 
 
 def seed(
-    world: World,  # noqa: F811
+    world: World,
     tenant: uuid.UUID,
     project: uuid.UUID,
     *,
@@ -71,7 +71,7 @@ def seed(
 
 
 def test_lpd01_each_tenants_due_document_is_listed_with_its_own_tenant_and_project(
-    world: World,  # noqa: F811
+    world: World,
 ) -> None:
     doc_a = seed(world, A, PROJECT_A)
     doc_b = seed(world, B, PROJECT_B)
@@ -82,7 +82,7 @@ def test_lpd01_each_tenants_due_document_is_listed_with_its_own_tenant_and_proje
 
 
 def test_lpd02_the_combined_list_has_only_due_deleted_unexcluded_documents(
-    world: World,  # noqa: F811
+    world: World,
 ) -> None:
     due_a = seed(world, A, PROJECT_A)
     not_due = seed(world, B, PROJECT_B, due=False)
@@ -94,7 +94,7 @@ def test_lpd02_the_combined_list_has_only_due_deleted_unexcluded_documents(
 
 
 def test_lpd03_one_tenants_session_never_returns_another_tenants_documents(
-    world: World,  # noqa: F811
+    world: World,
 ) -> None:
     """RLS isolation on the read itself: each tenant's JOB session, asked directly, sees only its
     own rows even though the query has no tenant filter."""
@@ -112,7 +112,7 @@ def test_lpd03_one_tenants_session_never_returns_another_tenants_documents(
         assert rows and {d.tenant_id for d in rows} == {tenant}
 
 
-def test_lpd04_an_unscoped_read_still_fails_closed(world: World) -> None:  # noqa: F811
+def test_lpd04_an_unscoped_read_still_fails_closed(world: World) -> None:
     from sbam_api.ingest.repository import due_for_purge
 
     with pytest.raises(PrincipalUnavailableError):

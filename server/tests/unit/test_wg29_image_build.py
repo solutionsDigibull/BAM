@@ -51,7 +51,7 @@ from sbam_workers.build.workflow_server import WorkflowServerError, build_bundle
 from sbam_workers.repo_fetch.report import bundle_tar
 from temporalio.exceptions import ApplicationError
 from test_manifest import workflow
-from test_wg10_workflow_server import ms01_files, request, template  # noqa: F401 - fixtures
+from test_wg10_workflow_server import ms01_files, request, template
 from test_wg12_workflow_registry import PROJECT as WF_PROJECT
 from test_wg12_workflow_registry import TENANT as WF_TENANT
 from test_wg12_workflow_registry import WORKFLOW_ID, World
@@ -98,7 +98,7 @@ def test_wg29_t01_the_attached_tree_goes_into_the_build_context_untouched(tmp_pa
 
 def test_wg29_t01_the_dockerfile_copies_vendor_only_when_a_tree_is_there(
     tmp_path: Path,
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     storage = LocalDiskBackend(tmp_path)
     vendor = vendored_tree(storage, scope(), attached_overlay(storage))
@@ -210,7 +210,7 @@ def ref() -> WorkflowRef:
 
 
 def loaded(
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
     draft: dict[str, Any] | None = None,
 ) -> tuple[ImageInput, str]:
     bundle = build_bundle(request(ms01_files))
@@ -227,7 +227,7 @@ def loaded(
 
 
 def test_wg29_t03_the_digest_and_entry_are_recorded_once(
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     inp, bundle = loaded(ms01_files)
     store, builder = MemoryImageStore(inp), FakeBuilder()
@@ -244,7 +244,7 @@ def test_wg29_t03_the_digest_and_entry_are_recorded_once(
 
 
 def test_wg29_t03_the_sealed_manifest_carries_the_digest_and_the_draft_is_untouched(
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     draft = WorkflowManifest.sealed(workflow()).dump()
     before = json.dumps(draft, sort_keys=True)
@@ -260,7 +260,7 @@ def test_wg29_t03_the_sealed_manifest_carries_the_digest_and_the_draft_is_untouc
 
 
 def test_wg29_t03_the_manifest_is_not_inside_the_server_bundle(
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     """It records the digest the bundle decides: circular, so it stays out (ADR 0028)."""
     inp, _ = loaded(ms01_files)
@@ -269,7 +269,7 @@ def test_wg29_t03_the_manifest_is_not_inside_the_server_bundle(
 
 def test_wg29_t03_the_stored_tar_is_the_context_and_a_changed_file_is_not(
     tmp_path: Path,
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     inp, _ = loaded(ms01_files)
     storage = LocalDiskBackend(tmp_path)
@@ -295,7 +295,7 @@ def test_wg29_t03_the_stored_tar_is_the_context_and_a_changed_file_is_not(
 
 
 def test_wg29_t04_no_build_host_is_recorded_not_raised(
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     inp, _ = loaded(ms01_files)
     store = MemoryImageStore(inp)
@@ -305,7 +305,7 @@ def test_wg29_t04_no_build_host_is_recorded_not_raised(
 
 
 def test_wg29_t04_a_failed_build_is_recorded_a_missing_daemon_is_retried(
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     inp, _ = loaded(ms01_files)
     store = MemoryImageStore(inp)
@@ -318,7 +318,7 @@ def test_wg29_t04_a_failed_build_is_recorded_a_missing_daemon_is_retried(
 
 
 def test_wg29_t04_a_stale_context_or_missing_server_is_recorded(
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     store = MemoryImageStore(ImageBuildError("SERVER_NOT_STORED", "none"))
     builder = FakeBuilder()
@@ -327,7 +327,7 @@ def test_wg29_t04_a_stale_context_or_missing_server_is_recorded(
 
 
 def test_wg29_t04_a_digest_that_is_not_a_digest_is_recorded(
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     inp, _ = loaded(ms01_files)
     store = MemoryImageStore(inp)
@@ -478,7 +478,7 @@ def wf_ref(tenant: uuid.UUID = WF_TENANT) -> WorkflowRef:
 
 def test_wg29_t06_the_row_is_written_once_and_is_current_only_for_its_bundle(
     tmp_path: Path,
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     world, storage, bundle = sql_world(tmp_path, ms01_files)
     store, builder = SqlImageStore(world.sessions, storage), FakeBuilder()
@@ -518,7 +518,7 @@ def _server_row(session: Any) -> dict[str, Any]:
 
 def test_wg29_t06_another_tenants_workflow_is_not_found(
     tmp_path: Path,
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     world, storage, _ = sql_world(tmp_path, ms01_files)
     with pytest.raises(ApplicationError) as err:
@@ -528,7 +528,7 @@ def test_wg29_t06_another_tenants_workflow_is_not_found(
 
 def test_wg29_t06_a_tampered_tar_is_recorded_and_nothing_is_built(
     tmp_path: Path,
-    ms01_files: dict[str, bytes],  # noqa: F811
+    ms01_files: dict[str, bytes],
 ) -> None:
     world, storage, _ = sql_world(tmp_path, ms01_files)
     with world.sessions() as session:

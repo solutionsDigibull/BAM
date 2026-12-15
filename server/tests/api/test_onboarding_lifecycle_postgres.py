@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """The routed invitation lifecycle end to end on real PostgreSQL (the owner's onboarding journey, API side):
 invitation (accepted) -> discovery -> provisioning as the tenant JOB login (provider, mirror routine) -> the invited
 person signs in with a verified mailbox -> central admission ALLOWs the now-ACTIVE member -> the workspace answers.
@@ -9,7 +9,7 @@ token never activates anything. Keycloak is a fake provider; the accept step has
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from joined_pg_harness import World, _gated, fde_token, scalar, world  # noqa: F401
+from joined_pg_harness import World, _gated, fde_token, scalar, world
 from sbam_api.db.repository import TenantContext
 from sbam_api.identity.invitation_discovery import discover
 from sbam_api.identity.invitation_provisioning import step

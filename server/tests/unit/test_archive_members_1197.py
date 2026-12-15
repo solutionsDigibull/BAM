@@ -8,13 +8,13 @@ from sbam_workers.ingest.attachments import finish_attachments_for, register_att
 from test_archive_members import parsed_archive, report
 from test_attachments import deps, fill_project
 from test_loaders_archive import make_zip
-from test_parsing import Harness, root  # noqa: F401 - root: the short-path fixture
+from test_parsing import Harness, root
 
 CODES = ("ARCHIVE_LIMIT", "FILE_LIMIT_REACHED", "PATH_UNSAFE", "NESTED_ARCHIVE", "UNSUPPORTED")
 
 
 @pytest.fixture
-def h(root: Path) -> Harness:  # noqa: F811 - the imported fixture
+def h(root: Path) -> Harness:
     return Harness(root)
 
 

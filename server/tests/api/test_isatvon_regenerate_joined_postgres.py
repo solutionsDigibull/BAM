@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, RUF059
+# ruff: noqa: E501, RUF059
 """START template on real PostgreSQL: isatvon Macro / Sub-Skill `regenerate` on the joined command.
 
 Commit (ISATVON_REGENERATE_STARTED audit with the server run id + lease + journal; the API moves no state) -> start

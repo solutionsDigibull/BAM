@@ -19,7 +19,7 @@ from sbam_api.financial_reservations.state_security_sql import state_ddl
 from sqlalchemy import Engine
 from test_expense_ledger import ACCOUNT
 from test_finance_terminal_settlement_postgres import CCY, admit_and_claim
-from test_finance_terminal_settlement_postgres import engine as _reserve_settle_engine  # noqa: F401
+from test_finance_terminal_settlement_postgres import engine as _reserve_settle_engine
 
 pytest_plugins = ("test_finance_terminal_settlement_postgres",)
 
@@ -27,7 +27,7 @@ STATE = "SELECT * FROM bam_finance.state_v1(%s,%s,%s)"
 
 
 @pytest.fixture
-def engine(_reserve_settle_engine: Engine) -> Iterator[Engine]:  # noqa: F811
+def engine(_reserve_settle_engine: Engine) -> Iterator[Engine]:
     with _reserve_settle_engine.begin() as conn:
         for statement_ in state_ddl():
             conn.exec_driver_sql(statement_, execution_options={"no_parameters": True})

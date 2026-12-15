@@ -47,7 +47,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from test_expense_ledger import ACCOUNT
 from test_finance_terminal_settlement_postgres import CCY, admit_and_claim
-from test_finance_terminal_settlement_postgres import engine as _reserve_settle_engine  # noqa: F401
+from test_finance_terminal_settlement_postgres import engine as _reserve_settle_engine
 from test_metering_ingestion import A
 from test_metering_pricing import PRICE, WHEN
 from test_terminal_finance_settlement_postgres import event, now
@@ -56,7 +56,7 @@ pytest_plugins = ("test_finance_terminal_settlement_postgres",)
 
 
 @pytest.fixture
-def engine(_reserve_settle_engine: Engine) -> Iterator[Engine]:  # noqa: F811
+def engine(_reserve_settle_engine: Engine) -> Iterator[Engine]:
     """`reserve_v1`/`transition_v1`/`settle_v1` are already installed on `_reserve_settle_engine`
     (the upstream `engine` fixture); layer `state_v1` on top, same precondition as `settle_ddl`."""
     with _reserve_settle_engine.begin() as conn:

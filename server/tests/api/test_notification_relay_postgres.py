@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501, S608
+# ruff: noqa: E501, S608
 """C4a PRIVATE relay on the routing-ON world (real restricted PRIVATE/JOB logins): an intent appended by a job is fanned
 out to the project's CURRENT members exactly once; the relay writes nothing but notifications and the intent's delivery
 state; PRIVATE can mark delivery but never rewrite an intent; a JOB can neither write notifications nor list members.

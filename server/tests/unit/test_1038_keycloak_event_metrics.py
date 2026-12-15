@@ -10,7 +10,7 @@ from opentelemetry.sdk.metrics.export import InMemoryMetricReader, NumberDataPoi
 from sbam_api.identity import keycloak_events
 from sbam_api.identity.keycloak_events import MAX_PER_SOURCE
 from sqlalchemy.orm import Session, sessionmaker
-from test_a18b_keycloak_events import (  # noqa: F401 - `sessions` is a fixture
+from test_a18b_keycloak_events import (
     Feed,
     login_error,
     role_change,
@@ -45,7 +45,7 @@ def counted(reader: InMemoryMetricReader, name: str) -> dict[tuple[tuple[str, An
 
 
 def test_1038_t03_a_burst_of_failed_logins_counts_every_one_not_the_cap(
-    sessions: sessionmaker[Session],  # noqa: F811 - the fixture imported above
+    sessions: sessionmaker[Session],
     reader: InMemoryMetricReader,
 ) -> None:
     burst = 3 * MAX_PER_SOURCE
@@ -60,7 +60,7 @@ def test_1038_t03_a_burst_of_failed_logins_counts_every_one_not_the_cap(
 
 
 def test_1038_t04_a_re_read_window_counts_nothing_again(
-    sessions: sessionmaker[Session],  # noqa: F811 - the fixture imported above
+    sessions: sessionmaker[Session],
     reader: InMemoryMetricReader,
 ) -> None:
     feed = Feed([login_error(1)], [role_change(1)])
@@ -73,7 +73,7 @@ def test_1038_t04_a_re_read_window_counts_nothing_again(
 
 
 def test_1038_t05_labels_are_bounded_and_carry_no_person(
-    sessions: sessionmaker[Session],  # noqa: F811 - the fixture imported above
+    sessions: sessionmaker[Session],
     reader: InMemoryMetricReader,
 ) -> None:
     probe = login_error(1, clientId="x" * 500, error="client_not_found")

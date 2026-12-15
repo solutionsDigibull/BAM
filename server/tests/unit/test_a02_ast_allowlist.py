@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from sbam_workers.build.codegen import RenderedSkeleton
 from sbam_workers.build.codegen.bodies import BodyFinding, BodyFindingCode, CodeBodies, precheck
-from test_codegen_bodies import CASES, GOOD, build, template  # noqa: F401 - the template fixture
+from test_codegen_bodies import CASES, GOOD, build, template
 
 RECORDED = Path(__file__).resolve().parents[1] / "llm-mock" / "sbam-codegen"
 QUERY = {"q": "SELECT 1 FROM handoff WHERE k = %s"}
@@ -99,7 +99,7 @@ def test_a02_the_message_names_the_construct_not_the_body() -> None:
 
 @pytest.mark.parametrize("name", GOOD)
 def test_a02_every_recorded_legitimate_answer_still_passes(
-    template: Any,  # noqa: F811
+    template: Any,
     name: str,
 ) -> None:
     """The recorded `sbam-codegen` answers (MS01.1, the stock-reserve and edge-enum cases) are what

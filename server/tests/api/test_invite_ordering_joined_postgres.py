@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, E501
+# ruff: noqa: E501
 """`/admin/users/invite` on the joined command: AUTHORIZE + RECORD INTENT -> PROVIDER EFFECT -> RECORD RESULT.
 
 The assurance refusal (acr 1 admin, RFC 9470 step-up 401) happens BEFORE any Keycloak call; the intent is audited with a

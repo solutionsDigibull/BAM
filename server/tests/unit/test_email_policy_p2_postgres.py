@@ -8,8 +8,8 @@ import pytest
 from sbam_api.tenancy.provisioning import install_email_policy_authority
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
-from test_central_authority_postgres import A, World, w  # noqa: F401
-from test_provisioning_mirror_postgres import Op, jw  # noqa: F401
+from test_central_authority_postgres import A, World, w
+from test_provisioning_mirror_postgres import Op, jw
 
 pytest_plugins = ("test_project_tenant_root_postgres",)
 
@@ -29,7 +29,7 @@ def allow_only(world: World, domain: str) -> None:
 
 
 @pytest.fixture
-def pw(jw):  # type: ignore[no-untyped-def]  # noqa: F811
+def pw(jw):  # type: ignore[no-untyped-def]
     engine = create_engine(
         jw.db.replace("postgresql://", "postgresql+psycopg://", 1), poolclass=NullPool
     )

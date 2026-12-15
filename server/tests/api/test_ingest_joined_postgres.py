@@ -571,7 +571,7 @@ def test_ing11_forged_expired_or_foreign_capabilities_touch_nothing(world: World
     import uuid as _uuid
 
     from sbam_api.ingest import tokens
-    from sbam_api.ingest.service import utcnow  # noqa: F401
+    from sbam_api.ingest.service import utcnow
     from test_auth import TENANT_B
     from test_db_routing_on_postgres import TENANT_A
 

@@ -131,7 +131,7 @@ def test_pip02_rejected_start_is_compensated_to_a_retryable_failed_state(world: 
 def test_pip03_committed_but_unstarted_is_swept_started_once_and_not_restarted(
     world: World,
 ) -> None:
-    from sbam_api.identity.joined_runtime import JoinedCommandRuntime  # noqa: F401
+    from sbam_api.identity.joined_runtime import JoinedCommandRuntime
     from sbam_api.pipeline.joined import commit_start
     from test_joined_route_postgres import _runtime
 

@@ -16,12 +16,12 @@ from sbam_workers.registry import collect
 from sbam_workers.sow import clarify, generate
 from temporalio.testing import ActivityEnvironment
 from test_sow_clarify import question
-from test_sow_generate import Gen, g  # noqa: F401  (g is the fixture)
+from test_sow_generate import Gen, g
 
 RUN = uuid.UUID("00000000-0000-7000-8000-000000000001")
 
 
-def _inp(cls: type, g: Gen, **extra: Any) -> Any:  # noqa: F811
+def _inp(cls: type, g: Gen, **extra: Any) -> Any:
     return cls(
         tenant_id=g.ref.tenant_id,
         project_id=g.ref.project_id,
@@ -33,7 +33,7 @@ def _inp(cls: type, g: Gen, **extra: Any) -> Any:  # noqa: F811
 
 
 def test_c01_clarify_sow_runs_as_an_activity_and_returns_the_questions(
-    g: Gen, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    g: Gen, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bifrost = FakeBifrost([completion(json.dumps({"questions": [question(1)]}))])
     monkeypatch.setattr(clarify, "_deps", lambda: g.deps(bifrost))
@@ -52,7 +52,7 @@ def test_c02_clarify_sow_is_registered_on_the_llm_queue() -> None:
 
 
 def test_c03_generate_sow_passes_the_answers_as_the_data_block(
-    g: Gen, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    g: Gen, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: dict[str, Any] = {}
 
@@ -72,7 +72,7 @@ def test_c03_generate_sow_passes_the_answers_as_the_data_block(
 
 
 def test_c04_no_answers_means_no_answers_block(
-    g: Gen, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+    g: Gen, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: dict[str, Any] = {}
 

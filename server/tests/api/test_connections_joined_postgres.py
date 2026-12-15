@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501, S105
+# ruff: noqa: E501, S105
 """PRIVATE_ACTOR: the connection writers (set value, clear value, update entry) written ATOMICALLY with
 the caller's current session authority on the PRIVATE-purpose root, through the joined command.
 
@@ -25,7 +25,7 @@ from sbam_api.identity.session_policy import SessionRole
 from sbam_api.projects.joined import require_fde_active
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_contracts.connections import ConnectionTestOutcome
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     TENANT_A,
     World,
     _gated,
