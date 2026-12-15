@@ -186,8 +186,8 @@ def document_content(
     exp: int,
     sig: str,
     request: Request,
-    session: Db,
     user: Annotated[CurrentUser, Depends(authenticated)],
+    session: Db,
 ) -> StreamingResponse:
     """The original, only for the account and session the link was issued to, while that session is
     live, and only while the document is still released (A-04). A copied URL is not a credential.
