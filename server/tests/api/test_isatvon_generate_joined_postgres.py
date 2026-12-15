@@ -23,6 +23,7 @@ from joined_pg_harness import (
     key,
     scalar,
     seed_fde_project,
+    world,
 )
 from sbam_api.core.ids import uuid7
 from sbam_workers import mirror

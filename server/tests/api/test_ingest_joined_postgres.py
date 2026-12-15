@@ -21,6 +21,7 @@ from joined_pg_harness import (
     revoke_all,
     scalar,
     seed_fde_project,
+    world,
 )
 from pydantic import SecretStr
 from test_db_routing_on_postgres import ADMIN_A, TENANT_A
