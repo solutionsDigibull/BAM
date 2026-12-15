@@ -165,6 +165,7 @@ class OrphanStart:
     actor_id: str
     before: str  # the project state the start left
     attempts: int  # sweep re-drives so far
+    answers: int = 0  # clarification answers the start carried (a count: never stored for re-drive)
 
 
 def orphan_starts(
@@ -343,6 +344,7 @@ def orphan_regenerates(
                 row.actor_id,
                 "",
                 int(attempts or 0),
+                int(after.get("answers", 0)),
             )
         )
         if len(out) >= limit:

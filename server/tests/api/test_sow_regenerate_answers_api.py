@@ -72,8 +72,17 @@ def test_a04_an_answer_that_is_only_control_characters_is_422(h: Harness) -> Non
     assert h.temporal.calls == []
 
 
-def test_a05_after_a_failed_generation_answers_are_refused_not_dropped(h: Harness) -> None:
+def test_a05_after_a_failed_generation_the_resumed_pipeline_carries_the_answers(
+    h: Harness,
+) -> None:
     h.set_pipeline_state("SOW_GENERATION_FAILED")
-    problem(h.regenerate({"answers": [a(1)]}), 409, "CONFLICT")
-    assert h.temporal.calls == [] and h.project_state() == "SOW_GENERATION_FAILED"
-    assert h.regenerate({"hint": "Shorter"}).status_code == 202  # without them it still resumes
+    res = h.regenerate({"hint": "Shorter", "answers": [a(1, answer="  12 percent\x07 ")]})
+    assert res.status_code == 202, res.text
+    assert res.json()["run"]["type"] == "ProjectPipeline"
+    [call] = h.temporal.calls
+    arg = call["arg"]
+    assert arg.resume.stage == "sow" and arg.sow_hint == "Shorter"
+    assert [(x.id, x.answer) for x in arg.sow_answers] == [("Q1", "12 percent")]  # cleaned
+    [audit] = h.trail("project", "SOW_REGENERATE_STARTED")
+    assert audit.after["answers"] == 1 and audit.after["resumed"] is True
+    assert h.project_state() == "SOW_GENERATING"
