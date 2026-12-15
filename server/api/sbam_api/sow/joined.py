@@ -89,7 +89,8 @@ def revert_via_runtime(
 ) -> versions.Saved:
     """Drop the open draft(s) and go back to the approved SOW: the SUPERSEDED transitions, the project's
     return to WORKFLOW_CREATED, the pointer move and the SOW_REVERTED audit commit with the lease and the
-    journal, under the `sows` row lock (the existing service function, its commit adapted to a flush)."""
+    journal, under the `sows` row lock (the existing service function, its commit adapted to a flush).
+    """
     return _run(  # type: ignore[no-any-return]
         runtime, user, project_id, "sow_revert",
         [str(project_id), body.model_dump(mode="json")], key,
@@ -114,7 +115,8 @@ async def approve_via_runtime(
     `redeliver_pending` re-drive a crash in the gap (an approval never lost, never sent twice).
 
     The delivery bookkeeping (`claim_delivery`/`release_delivery`/`signal_sent_at`) is system state about the
-    already-authorised approval, written after it by the same tenant principal, not a customer command."""
+    already-authorised approval, written after it by the same tenant principal, not a customer command.
+    """
     import asyncio
 
     from sbam_api.core.ids import uuid7

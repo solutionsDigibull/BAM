@@ -36,7 +36,7 @@ MAX_TIPTAP_BYTES: Final = 2 * 1024 * 1024  # compact JSON of content_tiptap; mor
 MAX_HINT_CHARS: Final = 2000
 SOW_REGENERATE: Final = "SowRegenerate"  # workflow type of POST P/sow/regenerate from SOW_REVIEW
 SOW_EXPORT: Final = "SowExport"  # workflow type of GET P/sow/versions/{v}/export (E6.4)
-SOW_CLARIFY: Final = "SowClarify"  # workflow type of POST P/sow/clarifications (pre-SOW questions)
+SOW_CLARIFY: Final = "SowClarify"  # workflow type of GET P/sow/clarifications (pre-SOW questions)
 EXPORT_TEMPLATE: Final = "1.0.0"  # bump when the layout changes: cached exports are keyed by it
 
 SECTION_TITLES: Final[dict[str, str]] = {
