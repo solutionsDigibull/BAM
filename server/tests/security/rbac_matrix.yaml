@@ -1215,7 +1215,7 @@ routes:
       params: {project_id: "@project_a"}
     expect:
       <<: *fde_project_resource
-      fde_a_assigned: "409 KNOWLEDGE_NOT_READY"  # project A has no READY knowledge version
+      fde_a_assigned: "200"  # project A has a READY knowledge version; the fake workflow answers no questions
 
   start_ping_api_v1_projects__project_id__runs_ping_post:
     request:
