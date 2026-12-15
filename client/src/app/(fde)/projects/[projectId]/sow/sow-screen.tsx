@@ -80,6 +80,7 @@ import {
   sowPath,
   statusOf,
   tiptapBytes,
+  sourcesChangedWarning,
   unverifiedWarning,
   versionPath,
   versionsPath,
@@ -596,6 +597,7 @@ export function SowScreen({
   const version = detail.result.data;
   const isCurrent = shownVersion === current.version;
   const unverified = unverifiedWarning(version?.verification); // DF-30
+  const sourcesChanged = sourcesChangedWarning(overview.result.data?.sources_changed);
   const locked = isLocked(version?.status) || (isCurrent && lockedByServer);
   const failed = version?.status === "GENERATION_FAILED";
   const editable = Boolean(version) && isCurrent && !locked && !failed && !generating;
@@ -808,6 +810,17 @@ export function SowScreen({
               Open current
             </Button>
           }
+        />
+      ) : null}
+
+      {sourcesChanged ? (
+        <Alert
+          type="warning"
+          showIcon
+          data-testid="sow-sources-changed"
+          style={{ marginBottom: 12 }}
+          message={sourcesChanged.message}
+          description={sourcesChanged.description}
         />
       ) : null}
 
