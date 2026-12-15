@@ -9,7 +9,7 @@
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 5,
-   "unmigrated": 13
+   "unmigrated": 12
   },
   "derived_publication": {
    "exempt": 12,
@@ -32,7 +32,7 @@
    "unmigrated": 11
   },
   "primitive": {
-   "exempt": 7,
+   "exempt": 8,
    "external_effect_saga": 2,
    "unmigrated": 9
   },
@@ -3145,7 +3145,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/temporal/service.py::_record": {
-   "category": "customer_command",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -3153,8 +3153,8 @@
    ],
    "layer": "api",
    "line": 120,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Private repository primitive (leading underscore) behind start_run, 'the' single entry point every long-running command goes through (module docstring); has no independent authority itself, same shape as other primitives tonight. Two call paths, both already protected elsewhere: (1) via start_run (line 117, asyncio.to_thread), reached only from already-authorized customer_command/joined callers across the codebase; (2) directly from workers/sbam_workers/mirror.py's crash-recovery sweep (5 call sites), which already runs under worker_tenant_scope (2e934f's fix tonight). No new gap: it is the mirror row insert for an already-started Temporal execution, idempotent on IntegrityError (duplicate start returns the existing row), not a decision point itself.",
+   "status": "exempt"
   },
   "server/api/sbam_api/tenancy/physical_close.py::PhysicalCloseGuard._invoke": {
    "category": "customer_command",
