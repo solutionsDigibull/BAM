@@ -18,5 +18,5 @@ from typing import Final
 
 TEMPLATE_HASH_PATH: Final = "/etc/sbam-template"
 TEMPLATE_BUILD_HASH: Final = (
-    "sha256:fea664fb4ddd26c7125403508474054a9057a267a60a877f4931c51d330b0583"
+    "sha256:b2a05a54d526ea9a66a26e15c0ac8974b30b116d1869f55e51fcaa9da165d12c"
 )
