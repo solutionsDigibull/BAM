@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:ef86d085e42888e830f7fdc2e192b22be7c8c122b478d45f74fff695db7ff22e
+// source-sha256:59407842ab581e56f79fe3bf34513d29ddab34c3bbab881c308962c03a6e1cfe
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -28,6 +28,7 @@ export type ErrorCode =
   | "RESOURCE_LOCKED"
   | "RATE_LIMITED"
   | "SERVICE_UNAVAILABLE"
+  | "FEATURE_UNAVAILABLE"
   | "INTERNAL_ERROR"
   | "IDEMPOTENCY_KEY_REUSED"
   | "INVALID_CURSOR"

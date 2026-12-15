@@ -48,6 +48,8 @@ export interface BamApi {
   getKnowledgeVersions(): Promise<KnowledgeVersionList>
   /** Is the platform ready: the services and the model providers, OK / mock / degraded / down (read only, cached a minute). */
   getPreflight(): Promise<Preflight>
+  /** [E16.3] Feature names this deployment doesn't offer yet, so the UI can hide or disable them (read only). */
+  getFeatures(): Promise<{ disabled: string[] }>
   /** What this project spent on model calls, by engine alias (read only). */
   getLlmUsage(): Promise<LlmUsage>
   /** The workflow's Staging deployment: state, health, the version running and the history (FDE only; 404 = never committed or not yours, #861). */
@@ -186,6 +188,7 @@ const reads: Record<string, (q: Query) => Promise<unknown>> = {
   'version-diff': q => api.getVersionDiff(q.workflowId ?? '', q.version ?? '', q.other ?? ''),
   'knowledge-versions': () => api.getKnowledgeVersions(),
   preflight: () => api.getPreflight(),
+  features: () => api.getFeatures(),
   'llm-usage': () => api.getLlmUsage(),
   'token-budget': () => api.getTokenBudget(),
   'change-notes': q => api.getChangeNotes(q.workflowId ?? ''),

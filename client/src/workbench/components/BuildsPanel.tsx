@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useFeatureGate } from '@/hooks/use-feature-gate'
 import type { BuildRow, GateResult, LoopTestsBadge } from '@/contracts'
 import {
   canRetry, gateLabel, GATE_STATUS_LABEL, gateTone, hasFailedGate, isForbidden, loopTestsPill, MAX_REASON, newRetryKey, problemText, reachedGates,
@@ -71,7 +72,7 @@ function TestsPill({ tests }: { tests: LoopTestsBadge }) {
   return <span className={`pill tone-${pill.tone}`} role="img" aria-label={pill.label} title={pill.label}>{pill.text}</span>
 }
 
-function Row({ workflowId, row, onRetry }: { workflowId: string; row: BuildRow; onRetry: (r: BuildRow) => void }) {
+function Row({ workflowId, row, onRetry, retryGated }: { workflowId: string; row: BuildRow; onRetry: (r: BuildRow) => void; retryGated: boolean }) {
   const [open, setOpen] = useState(false)
   const [attempt, setAttempt] = useState<number>(row.attempt ?? 0)
   const gates = reachedGates(row)
@@ -87,7 +88,7 @@ function Row({ workflowId, row, onRetry }: { workflowId: string; row: BuildRow; 
         <span className={`pill tone-${rowStatusTone(row)}`}>{rowStatusLabel(row)}</span>
         <span className="muted xs">{row.waiting_for ? 'Paused until you answer' : `Stage: ${row.stage.replace(/_/g, ' ')}`} · attempt {row.attempt ?? 0}</span>
         {row.loop_tests && <TestsPill tests={row.loop_tests} />}
-        {canRetry(row.state) && <button type="button" className="btn btn-secondary sm" onClick={() => onRetry(row)} aria-label={`Retry ${row.skill_name}`}><Icon name="refresh" size={12} />Retry</button>}
+        {canRetry(row.state) && !retryGated && <button type="button" className="btn btn-secondary sm" onClick={() => onRetry(row)} aria-label={`Retry ${row.skill_name}`}><Icon name="refresh" size={12} />Retry</button>}
       </div>
       {row.waiting_for && <WaitingNote row={row} />}
       {gates.length > 0
@@ -108,12 +109,12 @@ function Row({ workflowId, row, onRetry }: { workflowId: string; row: BuildRow; 
   )
 }
 
-function RetryDialog({ workflowId, row, onClose }: { workflowId: string; row: BuildRow | undefined; onClose: (sent?: string) => void }) {
+function RetryDialog({ workflowId, row, onClose, gated }: { workflowId: string; row: BuildRow | undefined; onClose: (sent?: string) => void; gated: boolean }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const key = useRef(newRetryKey())
-  const ok = reason.trim().length > 0 && reason.length <= MAX_REASON
+  const ok = !gated && reason.trim().length > 0 && reason.length <= MAX_REASON
   const close = (sent?: string) => { setReason(''); setError(undefined); setBusy(false); key.current = newRetryKey(); onClose(sent) }
   const send = async () => {
     if (!row || !ok) return
@@ -131,6 +132,7 @@ function RetryDialog({ workflowId, row, onClose }: { workflowId: string; row: Bu
     <Dialog open={!!row} title={`Retry ${row?.skill_name ?? ''}`} onClose={() => close()} footer={<>
       <button className="btn btn-secondary" onClick={() => close()}>Cancel</button>
       <button className="btn btn-primary" aria-disabled={!ok || busy || undefined} onClick={() => void send()}>{busy ? 'Sending...' : 'Retry'}</button></>}>
+      {gated && <Banner tone="err" icon="alert">Retrying a build is not available in this deployment</Banner>}
       <p className="muted xs">The build starts again from the approved ISATVON. Say why, in plain words; it is recorded.</p>
       <label className="xs muted" htmlFor="bld-reason">Reason</label>
       <textarea id="bld-reason" className="bld-reason" rows={3} maxLength={MAX_REASON} value={reason} onChange={e => setReason(e.target.value)} disabled={busy} />
@@ -144,6 +146,7 @@ function RetryDialog({ workflowId, row, onClose }: { workflowId: string; row: Bu
 export function BuildsPanel({ workflowId }: { workflowId?: string }) {
   const { data, error, isLoading, refetch } = useBuilds(workflowId)
   const qc = useQueryClient()
+  const buildGate = useFeatureGate('build')
   const [retrying, setRetrying] = useState<BuildRow>()
   const [sent, setSent] = useState<string>()
   if (!workflowId) return <Empty icon="file" title="No builds yet">The builds appear here once the build has started.</Empty>
@@ -174,9 +177,9 @@ export function BuildsPanel({ workflowId }: { workflowId?: string }) {
         </Section>
       )}
       <ul className="bld-rows" aria-label="Sub-Skill builds">
-        {rows.map(r => <Row key={r.sub_skill_id} workflowId={workflowId} row={r} onRetry={setRetrying} />)}
+        {rows.map(r => <Row key={r.sub_skill_id} workflowId={workflowId} row={r} onRetry={setRetrying} retryGated={buildGate.disabled} />)}
       </ul>
-      <RetryDialog workflowId={workflowId} row={retrying} onClose={m => { setRetrying(undefined); if (m) { setSent(m); void qc.invalidateQueries() } }} />
+      <RetryDialog workflowId={workflowId} row={retrying} gated={buildGate.disabled} onClose={m => { setRetrying(undefined); if (m) { setSent(m); void qc.invalidateQueries() } }} />
       <p className="muted xs">Read only, except Retry on a Sub-Skill that waits for you. The server decides every state.</p>
     </div>
   )
