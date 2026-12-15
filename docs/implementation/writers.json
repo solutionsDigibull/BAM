@@ -12,10 +12,10 @@
    "unmigrated": 10
   },
   "derived_publication": {
-   "exempt": 12,
+   "exempt": 18,
    "joined": 1,
-   "restricted_identity": 25,
-   "unmigrated": 40
+   "restricted_identity": 35,
+   "unmigrated": 24
   },
   "financial": {
    "exempt": 3,
@@ -1844,8 +1844,8 @@
    ],
    "layer": "api",
    "line": 263,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers: called by knowledge/joined.py::rebuild_via_runtime (run_joined, FDE); other caller is the router's dev-only fallback, unreachable when SBAM_ENV is deployed (Settings._joined_commands_required_when_deployed, test_routing_required_when_deployed.py 8 passed)",
+   "status": "exempt"
   },
   "server/api/sbam_api/knowledge/service.py::_request_cancel_once": {
    "category": "derived_publication",
@@ -1855,8 +1855,8 @@
    ],
    "layer": "api",
    "line": 390,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers: called by knowledge/joined.py::cancel_via_runtime (run_joined, FDE) and request_cancel (router dev-only fallback, same deployed-env refusal)",
+   "status": "exempt"
   },
   "server/api/sbam_api/knowledge/service.py::finish_version": {
    "category": "derived_publication",
@@ -1866,8 +1866,8 @@
    ],
    "layer": "api",
    "line": 151,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers: no-commit helper, only callers workers/knowledge/build.py::_finish and bundle.py::_finish business closures (fenced)",
+   "status": "exempt"
   },
   "server/api/sbam_api/knowledge/service.py::record_source": {
    "category": "derived_publication",
@@ -1878,8 +1878,8 @@
    ],
    "layer": "api",
    "line": 126,
-   "note": "",
-   "status": "unmigrated"
+   "note": "repository primitive, protected by its migrated callers: no-commit helper, only caller workers/knowledge/build.py::_record business closure (fenced)",
+   "status": "exempt"
   },
   "server/api/sbam_api/llm/derivative_sweep.py::sweep_llm_derivatives": {
    "category": "platform_maintenance",
@@ -4671,8 +4671,8 @@
    ],
    "layer": "worker",
    "line": 267,
-   "note": "",
-   "status": "unmigrated"
+   "note": "not a DB writer: StorageBackend.delete of derived files AFTER the fenced parse commit, read-only DB session; best-effort, content-named, idempotent; never raises into the activity",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/ingest/parsing.py::_fail": {
    "category": "derived_publication",
@@ -4726,8 +4726,8 @@
    ],
    "layer": "worker",
    "line": 199,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); verified by AST (closure passed to fenced_rerun) at integration/local-20261211; PG rf01-04 + stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/relevance.py::_store.<locals>.apply": {
    "category": "derived_publication",
@@ -4737,8 +4737,8 @@
    ],
    "layer": "worker",
    "line": 200,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); verified by AST (closure passed to fenced_rerun) at integration/local-20261211; PG rf01-04 + stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/scan.py::_remove_original": {
    "category": "tenant_job",
@@ -5222,8 +5222,8 @@
    ],
    "layer": "worker",
    "line": 148,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); verified by AST (closure passed to fenced_rerun) and direct read at integration/local-20261211; PG rf01-04 + stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/knowledge/bundle.py::_finish.<locals>.business": {
    "category": "derived_publication",
@@ -5233,8 +5233,8 @@
    ],
    "layer": "worker",
    "line": 156,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar 2: business step committed through workers/fenced.py::run_fenced / fenced_rerun (run grant via lineage, recovery fence, journal slot); verified by AST (closure passed to fenced_rerun) and direct read at integration/local-20261211; PG rf01-04 + stage suites",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/knowledge/cognee_adapter.py::CogneeAdapter._check_items": {
    "category": "derived_publication",
@@ -5310,8 +5310,8 @@
    ],
    "layer": "worker",
    "line": 232,
-   "note": "",
-   "status": "unmigrated"
+   "note": "derived cache, not an authority write: tenant+project scoped by construction (EmbeddingCacheRepository on TenantContext(tenant, project) from the cache's constructor; test_1016_a_second_project_of_the_tenant_never_reuses_the_vectors), and deletion-fenced in the DB (put_many stores a version's vector only while the version is LIVE, read FOR SHARE in the same transaction, so a late writer cannot publish a vector of a deleted/purged document). Callers: ingest/relevance.py::score_by_embedding via embedder_for, sow/generate.py:413, knowledge/cognee_embed.py:104 (self-fencing, 5b56e6). Reviewer 769755 approved exempt 2026-12-15.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/llm/embed.py::_embed_answered": {
    "category": "derived_publication",
@@ -5343,8 +5343,8 @@
    ],
    "layer": "worker",
    "line": 168,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.alert": {
    "category": "derived_publication",
@@ -5365,8 +5365,8 @@
    ],
    "layer": "worker",
    "line": 231,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.derivative": {
    "category": "derived_publication",
@@ -5376,8 +5376,8 @@
    ],
    "layer": "worker",
    "line": 186,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.extend": {
    "category": "derived_publication",
@@ -5387,8 +5387,8 @@
    ],
    "layer": "worker",
    "line": 239,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.put_derivative": {
    "category": "derived_publication",
@@ -5398,8 +5398,8 @@
    ],
    "layer": "worker",
    "line": 196,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.release": {
    "category": "derived_publication",
@@ -5409,8 +5409,8 @@
    ],
    "layer": "worker",
    "line": 247,
-   "note": "",
-   "status": "unmigrated"
+   "note": "restricted_identity under the tenant JOB principal (RLS + resource-level checks; tenant/project taken from the scope, never from values; owner-checked leases; publication fenced by source epoch). Tests: tests/unit/test_llm_store_restricted_identity.py (mutation-verified); concurrency on PG: test_419_llm_inflight_postgres, test_llm_derivatives_postgres, test_derivative_lineage_postgres",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/store.py::SqlCallStore.release_reservation": {
    "category": "derived_publication",
