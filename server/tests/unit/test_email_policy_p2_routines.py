@@ -49,4 +49,7 @@ def test_p2_r05_the_maintenance_installer_replaces_the_installed_provisioning_ro
 
     src = inspect.getsource(provisioning.install_email_policy_authority)
     assert "auth_provisioning_sql.ROUTINES_SQL" in src and "replace_sql(" in src
-    assert "present(auth_provisioning_sql.MIRROR_SIGNATURE)" in src
+    # whitespace-stripped: black is free to wrap this call across lines (it currently does, for the
+    # trailing comment), and the check is for the call existing, not its line layout
+    stripped = "".join(src.split())
+    assert "present(auth_provisioning_sql.MIRROR_SIGNATURE)" in stripped

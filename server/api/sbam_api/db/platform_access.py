@@ -128,6 +128,18 @@ class PlatformAccounts(PlatformOperator):
 
 
 class PlatformJobs(_PlatformClient):
+    def stale_temporal_runs(
+        self, cutoff: datetime, limit: int = 100
+    ) -> list[tuple[uuid.UUID, uuid.UUID, str, str, str | None]]:
+        """RUNNING run-mirror rows of every tenant started before `cutoff`, oldest first (E1.7
+        reconciler): a cross-tenant listing by design, so it goes through the reviewed routine
+        rather than the per-tenant JOB sessions the write side of the same reconcile pass uses."""
+        rows = self._call(
+            "SELECT * FROM bam_platform.stale_temporal_runs_v1(CAST(:c AS timestamptz),:l)",
+            {"c": cutoff, "l": limit},
+        )
+        return [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
+
     def known_upload_ids(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
         """Which of these upload ids have a reservation in ANY tenant (orphan discovery)."""
         wanted = sorted(set(ids), key=str)

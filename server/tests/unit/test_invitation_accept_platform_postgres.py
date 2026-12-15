@@ -39,7 +39,8 @@ def _as(root_db: str, login: str, password: str) -> Any:
 def accept_db() -> Iterator[str]:
     """One database for the module, migrated to head, with the platform + accept interface installed ONCE.
     Platform roles are cluster-wide: this module must run in a fresh cluster (its own DSN)."""
-    assert DSN is not None
+    if DSN is None:
+        pytest.skip("no owned scratch PostgreSQL")
     name = "accept_" + uuid.uuid4().hex[:12]
     with psycopg.connect(DSN, autocommit=True) as admin:
         # Platform roles are CLUSTER-wide. Refuse to run over a cluster that already has them (DuplicateObject),
