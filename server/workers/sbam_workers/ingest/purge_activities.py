@@ -26,16 +26,16 @@ from uuid import UUID
 
 from sbam_api.core.job_command import JobRefusedError
 from sbam_api.core.job_grants import mint_system_grant
-from sbam_api.db.routing import RoutedSessions, worker_tenant_scope
+from sbam_api.db.platform_jobs import run_per_tenant
+from sbam_api.db.routing import worker_tenant_scope
 from sbam_api.ingest import retention
 from sbam_api.ingest.repository import due_for_purge
 from sbam_api.storage.base import StorageBackend
 from sbam_api.storage.factory import make_backend
-from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_contracts.documents import PurgeOutcome, PurgeRequest, PurgeTarget
 from sbam_contracts.runs import TaskQueue, purge_round_run_id
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
@@ -78,15 +78,25 @@ def _backend() -> StorageBackend:
         return _storage
 
 
-def _mint_purge_grant(tenant_id: UUID, round: int) -> None:
-    """Bar 2: this tenant's grant for this round, so `purge_document` has something to capture. A
-    refusal here (tenant suspended, no fence) is not raised: the tenant's documents simply find no
-    grant later and refuse there, with 0 writes - the same outcome as a genuinely revoked run."""
-    sessions = mirror.sessions()
-    workflow_id = activity.info().workflow_id
-    if not isinstance(sessions, RoutedSessions) or not workflow_id:
+def _merge_candidates(found: list[PurgeTarget], more: list[PurgeTarget]) -> list[PurgeTarget]:
+    """Merge two tenants' candidates: by document id (the order `due_for_purge` uses), capped
+    at `LIST_LIMIT`. A document cut here is neither purged nor failed, so the next round lists it.
+    """
+    return sorted(found + more, key=lambda t: t.document_id)[:LIST_LIMIT]
+
+
+def _mint_purge_grant(session: Session, tenant_id: UUID, round: int) -> None:
+    """Bar 2: this tenant's grant for this round, under the same per-tenant session its candidates
+    were just read with - no second session open. A refusal here (tenant suspended, no fence) is
+    not raised: the tenant's documents simply find no grant later and refuse there, with 0 writes -
+    the same outcome as a genuinely revoked run. Called outside a real activity execution (a direct
+    unit/PG test of the listing): same, nothing to mint against, skip quietly."""
+    try:
+        workflow_id = activity.info().workflow_id
+    except RuntimeError:  # "not in an activity" - activity.info()'s own documented contract
         return
-    session = sessions.for_tenant(tenant_id, PrincipalPurpose.JOB)
+    if not workflow_id:
+        return
     try:
         mint_system_grant(
             session,
@@ -101,23 +111,39 @@ def _mint_purge_grant(tenant_id: UUID, round: int) -> None:
     except (DBAPIError, JobRefusedError):
         session.rollback()
         log.warning("purge grant refused for tenant %s round %s", tenant_id, round)
-    finally:
-        session.close()
+
+
+def list_due_targets(
+    sessions: sessionmaker[Session], as_of: datetime, exclude: list[str], round: int = 0
+) -> list[PurgeTarget]:
+    """Soft-deleted documents whose `purge_after` is at or before `as_of`, over all bound tenants.
+
+    Platform job (no tenant of its own): under fixed-LOGIN routing there is no cross-tenant session,
+    so it asks each bound tenant through that tenant's own JOB principal (RLS confines each read to
+    that tenant) and merges the answers (`run_per_tenant`). Unrouted it is one plain read, unfenced
+    (no bound tenant to mint a grant for - matches `fenced_rerun`'s own unrouted dev/test pass-
+    through). A tenant with candidates this round also gets its Bar-2 grant minted here."""
+    excluded = [UUID(x) for x in exclude]
+
+    def work(tenant: UUID | None, session: Session) -> list[PurgeTarget]:
+        targets = [
+            PurgeTarget(tenant_id=d.tenant_id, project_id=d.project_id, document_id=d.id)
+            for d in due_for_purge(session, as_of, LIST_LIMIT, excluded)
+        ]
+        if tenant is not None and targets:
+            _mint_purge_grant(session, tenant, round)
+        return targets
+
+    return run_per_tenant(sessions, "purge candidate listing", work, _merge_candidates, [])
 
 
 @activity_for(TaskQueue.INGEST)
 @activity.defn(name="list_purgeable_documents")
-def list_purgeable_documents(as_of: datetime, exclude: list[str], round: int) -> list[PurgeTarget]:
+def list_purgeable_documents(
+    as_of: datetime, exclude: list[str], round: int = 0
+) -> list[PurgeTarget]:
     """Soft-deleted documents of every tenant whose `purge_after` is at or before `as_of`."""
-    with mirror.sessions()() as session:
-        rows = due_for_purge(session, as_of, LIST_LIMIT, [UUID(x) for x in exclude])
-        targets = [
-            PurgeTarget(tenant_id=d.tenant_id, project_id=d.project_id, document_id=d.id)
-            for d in rows
-        ]
-    for tenant_id in dict.fromkeys(t.tenant_id for t in targets):
-        _mint_purge_grant(tenant_id, round)
-    return targets
+    return list_due_targets(mirror.sessions(), as_of, exclude, round)
 
 
 @activity_for(TaskQueue.INGEST)

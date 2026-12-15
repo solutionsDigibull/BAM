@@ -1,8 +1,10 @@
 """Environment-driven settings. Secrets come from env / Docker secrets only, never from code."""
 
+import ipaddress
 import secrets
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,6 +23,22 @@ PLACEHOLDER = "change-me"  # what compose/.env.example ships for every secret
 def deployed_env(env: str) -> bool:
     """True unless `env` (trimmed, case-insensitive) is one of `DEV_ENVS`."""
     return env.strip().lower() not in DEV_ENVS
+
+
+def loopback_host(url: str) -> bool:
+    """True when `url` points at this machine (localhost, any 127.x/::1 address, or 0.0.0.0): no
+    browser elsewhere can reach it. An unparseable URL counts as local too, so it never ships."""
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return True
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False  # a DNS name
+    return ip.is_loopback or ip.is_unspecified
 
 
 class SettingsError(RuntimeError):
@@ -79,6 +97,8 @@ class Settings(BaseSettings):
     cursor_secret: SecretStr = Field(default_factory=lambda: SecretStr(secrets.token_hex(32)))
     sbam_api_replicas: int = Field(default=1, ge=1)
     max_body_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    # Operations this deployment does not run yet (core/features.py): answered 503 FEATURE_UNAVAILABLE, hidden in the UI.
+    disabled_features: str = ""
     # Per-user request budgets (A-08, core/ratelimit.py), per minute, per API process; 0 = off.
     rate_limit_writes_per_minute: int = Field(default=120, ge=0)
     rate_limit_llm_per_minute: int = Field(default=10, ge=0)
@@ -215,6 +235,20 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _public_upload_url_when_deployed(self) -> "Settings":
+        """DIG-5: a deployed API hands every browser `TUSD_PUBLIC_URL` to upload to. A localhost
+        address there sends each tester's browser to its own machine and every upload fails, so a
+        deployed environment refuses to start with one (compose.deploy.yaml sets the portal's
+        `/files/`). Local development keeps the localhost default."""
+        if deployed_env(self.sbam_env) and loopback_host(self.tusd_public_url):
+            raise SettingsError(
+                f"TUSD_PUBLIC_URL points at this machine (localhost or a loopback address) while "
+                f"SBAM_ENV={self.sbam_env}. Set it to the portal's public upload address, e.g. "
+                "https://<portal host>/files/."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _s3_encrypted_when_deployed(self) -> "Settings":
         """Objects at rest are encrypted by S3 itself in a deployed environment (audit R4)."""
         if self.storage_backend == "s3" and deployed_env(self.sbam_env) and self.s3_sse == "none":
@@ -243,6 +277,16 @@ class Settings(BaseSettings):
                 f"DB_ROUTING={self.db_routing} is not allowed in a deployed environment "
                 "(SBAM_ENV is deployed): per-tenant database routing must be `on`."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _disabled_features_are_known(self) -> "Settings":
+        from sbam_api.core.features import parse_disabled
+
+        try:
+            parse_disabled(self.disabled_features)
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from None
         return self
 
     @model_validator(mode="after")

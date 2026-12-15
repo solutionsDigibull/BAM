@@ -1,0 +1,10 @@
+/* Verify (2.3, #1487): the model's questions on the left, its answers on the right, as a chat. */
+.bam-wb .vf-actions { display: inline-flex; align-items: center; gap: 12px; }
+.bam-wb .vf-chat { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+.bam-wb .vf-pair { display: flex; flex-direction: column; gap: 8px; }
+.bam-wb .vf-msg { max-width: min(78%, 640px); padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px; }
+.bam-wb .vf-msg p { margin: 4px 0 0; font-size: 14px; line-height: 1.55; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bam-wb .vf-who { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+.bam-wb .vf-q { align-self: flex-start; background: var(--surface-2); border-bottom-left-radius: 4px; }
+.bam-wb .vf-a { align-self: flex-end; background: var(--surface); border-bottom-right-radius: 4px; }
+.bam-wb .vf-a .vf-who { flex-direction: row; justify-content: flex-end; width: 100%; }

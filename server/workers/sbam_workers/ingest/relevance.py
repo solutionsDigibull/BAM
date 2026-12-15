@@ -298,25 +298,84 @@ def _document(deps: RelevanceDeps, target: Target) -> tuple[str, list[dict[str, 
     return raw.decode("utf-8", errors="replace"), blocks
 
 
+@dataclass(frozen=True)
+class Citation:
+    """The passage shown as evidence: where it is, its text and ITS OWN similarity to the goal."""
+
+    location: Location
+    text: str
+    similarity: float
+
+
+def _ranked(similarity: Sequence[float]) -> list[int]:
+    return sorted(range(len(similarity)), key=lambda i: similarity[i], reverse=True)
+
+
+def evidence_chunks(vectors: Sequence[Sequence[float]], goal: Sequence[float]) -> list[int]:
+    """The chunks that become evidence: the best `EVIDENCE_COUNT` by similarity to the goal."""
+    return _ranked([_cosine(v, goal) for v in vectors])[:EVIDENCE_COUNT]
+
+
 def judge(
-    chunks: Sequence[OkfChunk], vectors: Sequence[Sequence[float]], goal: Sequence[float]
+    chunks: Sequence[OkfChunk],
+    vectors: Sequence[Sequence[float]],
+    goal: Sequence[float],
+    cited: Mapping[int, Citation] | None = None,
 ) -> tuple[RelevanceAnswer, list[RelevanceEvidence]]:
-    """The answer and evidence for chunk vectors against the goal's vector (ADR 0046)."""
+    """The answer and evidence for chunk vectors against the goal's vector (ADR 0046).
+
+    Level and score come from the CHUNK similarities (the scored unit, with its context). The
+    evidence cites `cited[i]` for each top chunk `i`: the block INSIDE the chunk that matched best,
+    with that block's own similarity, so the snippet shown is the text its number describes. Without
+    `cited` a chunk is cited as itself (its first block's location, its start)."""
     similarity = [_cosine(v, goal) for v in vectors]
-    ranked = sorted(range(len(chunks)), key=lambda i: similarity[i], reverse=True)
+    ranked = _ranked(similarity)
+
+    def cite(i: int) -> Citation:
+        found = (cited or {}).get(i)
+        return found or Citation(chunks[i].location, chunks[i].text, similarity[i])
+
+    shown = [cite(i) for i in ranked[:EVIDENCE_COUNT]]
     evidence = [
         RelevanceEvidence(
-            location=location_text(chunks[i].location),
-            snippet=_snippet(chunks[i].text, RELEVANCE_SNIPPET_MAX),
-            similarity=round(min(1.0, max(0.0, similarity[i])), 3),
+            location=location_text(c.location),
+            snippet=_snippet(c.text, RELEVANCE_SNIPPET_MAX),
+            similarity=round(min(1.0, max(0.0, c.similarity)), 3),
         )
-        for i in ranked[:EVIDENCE_COUNT]
+        for c in shown
     ]
-    best = similarity[ranked[0]]
-    level, score = level_and_score(best)
-    head = f"Best match in {evidence[0].location} (similarity {max(0.0, best):.2f}): "
+    level, score = level_and_score(similarity[ranked[0]])
+    head = f"Best match in {evidence[0].location} (similarity {evidence[0].similarity:.2f}): "
     reason = (head + evidence[0].snippet)[:RELEVANCE_REASON_MAX].strip()
     return RelevanceAnswer(level=level, score=score, reason=reason), evidence
+
+
+async def cite_best_blocks(
+    embed: Embedder,
+    pieces: Sequence[Sequence[okf.Piece]],
+    vectors: Sequence[Sequence[float]],
+    top: Sequence[int],
+    goal: Sequence[float],
+    version_id: uuid.UUID,
+) -> dict[int, Citation]:
+    """For each chunk in `top`, the block that matches the goal best. A chunk of ONE block is that
+    block: its own vector is reused, nothing is embedded. Only the blocks of the multi-block top
+    chunks (bounded: `EVIDENCE_COUNT` chunks) are embedded, through the same vector cache as
+    everything else, so a block seen before costs nothing."""
+    cited: dict[int, Citation] = {}
+    many = [i for i in top if len([p for p in pieces[i] if p.text.strip()]) > 1]
+    texts = [p.text for i in many for p in pieces[i] if p.text.strip()]
+    block_vectors = iter(await embed(texts, version_id) if texts else [])
+    for i in top:
+        usable = [p for p in pieces[i] if p.text.strip()]
+        if len(usable) == 1:
+            cited[i] = Citation(usable[0].location, usable[0].text, _cosine(vectors[i], goal))
+        elif usable:
+            scored = [
+                Citation(p.location, p.text, _cosine(next(block_vectors), goal)) for p in usable
+            ]
+            cited[i] = max(scored, key=lambda c: c.similarity)  # the first wins a tie
+    return cited
 
 
 async def score_by_embedding(deps: RelevanceDeps, inp: StageRef) -> bool:
@@ -331,14 +390,18 @@ async def score_by_embedding(deps: RelevanceDeps, inp: StageRef) -> bool:
     if _embedding_current(target.current, sha):
         return True  # already scored against this goal, by this method and model
     text, blocks = await asyncio.to_thread(_document, deps, target)
-    built, _ = okf.build_chunks(okf.Doc(inp.ref_id, text, "", blocks))
-    chunks = [c for c in built if c.text.strip()]
-    if not chunks:
+    built, _, built_pieces = okf.build_chunks_with_pieces(okf.Doc(inp.ref_id, text, "", blocks))
+    kept = [(c, p) for c, p in zip(built, built_pieces, strict=True) if c.text.strip()]
+    if not kept:
         return False
+    chunks = [c for c, _ in kept]
+    pieces = [p for _, p in kept]
     embed = deps.embedder_for(inp.tenant_id, inp.project_id)
     [goal] = await embed([target.goal], None)  # a goal is no document's text: never purged
     vectors = await embed([c.text for c in chunks], inp.ref_id)
-    answer, evidence = judge(chunks, vectors, goal)
+    top = evidence_chunks(vectors, goal)
+    cited = await cite_best_blocks(embed, pieces, vectors, top, goal, inp.ref_id)
+    answer, evidence = judge(chunks, vectors, goal, cited)
     relevance = DocumentRelevance(
         **answer.model_dump(),
         goal_sha256=sha,

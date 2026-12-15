@@ -13,7 +13,12 @@ import psycopg
 import pytest
 from job_permit import permit
 from sbam_api.audit.repository import record
-from sbam_api.core.job_command import JobRefusedError, JobRunRef, run_job_activity
+from sbam_api.core.job_command import (
+    JobRefusedError,
+    JobRunRef,
+    assert_job_run_live,
+    run_job_activity,
+)
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_api.tenancy.provisioning import (
     install_credential_c0,
@@ -256,3 +261,71 @@ def test_jc06_a_revocation_waits_for_the_in_flight_activity_which_then_finishes_
     assert result["revoked"] == 1 and result["waited"] >= 0.9
     with pytest.raises(JobRefusedError):  # and the next activity of that run is refused
         run_job_activity(checkout, _ref(run), "next", _write("w2"), payload=[])
+
+
+def _counts(w: World) -> tuple[int, int]:
+    """(journal slots, committed-activity audit rows): what `run_job_activity` writes and a check must not."""
+    with w.root() as c:
+        slots = c.execute("SELECT count(*) FROM sbam.job_operations").fetchone()[0]
+        audit = c.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action='JOB_ACTIVITY_COMMITTED'"
+        ).fetchone()[0]
+    return int(slots), int(audit)
+
+
+def test_jc07_assert_live_passes_for_a_live_run_and_writes_nothing(rig: Any) -> None:
+    """The pre-external-call check: same routine as the commit path, but no journal slot and no audit row,
+    and it can be repeated (a journal slot would make the second call a replay/conflict)."""
+    w, checkout, project = rig
+    run = "run-" + uuid.uuid4().hex[:10]
+    _grant(w, project, run)
+    before = _counts(w)
+    assert_job_run_live(checkout, _ref(run))
+    assert_job_run_live(checkout, _ref(run))
+    assert _counts(w) == before
+
+
+def test_jc08_assert_live_refuses_a_revoked_or_unknown_run(rig: Any) -> None:
+    w, checkout, project = rig
+    run = "run-" + uuid.uuid4().hex[:10]
+    _grant(w, project, run)
+    assert_job_run_live(checkout, _ref(run))  # live first
+    with w.as_("a_cmd", autocommit=True) as c:
+        assert c.execute(
+            "SELECT bam_auth.revoke_job_run_v1(%s,%s,%s,'cancelled')", (project, WF, run)
+        ).fetchone() == (1,)
+    for ref in (_ref(run), _ref("never-granted")):
+        with pytest.raises(JobRefusedError):
+            assert_job_run_live(checkout, ref)
+
+
+def test_jc09_assert_live_refuses_an_archived_project_or_a_suspended_tenant(rig: Any) -> None:
+    w, checkout, project = rig
+    run = "run-" + uuid.uuid4().hex[:10]
+    _grant(w, project, run)
+    with w.root() as c:
+        c.execute("UPDATE sbam.projects SET status='ARCHIVED' WHERE id=%s", (project,))
+    with pytest.raises(JobRefusedError):
+        assert_job_run_live(checkout, _ref(run))
+    with w.root() as c:
+        c.execute("UPDATE sbam.projects SET status='ACTIVE' WHERE id=%s", (project,))
+        c.execute("UPDATE sbam.tenants SET status='SUSPENDED' WHERE id=%s", (A,))
+    with pytest.raises(JobRefusedError):
+        assert_job_run_live(checkout, _ref(run))
+
+
+def test_jc10_assert_live_refuses_without_a_fixed_principal_binding(rig: Any) -> None:
+    """Fail closed: a session without the tenant's JOB binding is never an authority."""
+    w, checkout, project = rig
+    run = "run-" + uuid.uuid4().hex[:10]
+    _grant(w, project, run)
+    original = checkout.for_tenant
+
+    def unbound(tenant: uuid.UUID, purpose: PrincipalPurpose) -> Session:
+        session = original(tenant, purpose)
+        session.info.pop("fixed_principal_binding")
+        return session
+
+    checkout.for_tenant = unbound  # type: ignore[method-assign]
+    with pytest.raises(JobRefusedError):
+        assert_job_run_live(checkout, _ref(run))

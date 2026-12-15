@@ -88,12 +88,13 @@ def _audit_count(w: World, document_id: uuid.UUID) -> int:
 
 @pytest.fixture
 def pool(rig: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
-    from sbam_api.db.routing import RoutedSessions
+    from sbam_api.db import platform_jobs
     from sbam_api.storage.local import LocalDiskBackend
 
     w, checkout, project = rig
+    checkout.job_tenants = lambda: [A]  # `for_each_tenant`'s routed branch: this rig is tenant A
     monkeypatch.setattr(mirror, "_sessions", checkout)
-    monkeypatch.setattr(purge_activities, "RoutedSessions", type(checkout))
+    monkeypatch.setattr(platform_jobs, "RoutedSessions", type(checkout))
     monkeypatch.setattr(fenced, "RoutedSessions", type(checkout))
     monkeypatch.setattr(purge_activities, "_backend", lambda: LocalDiskBackend(tmp_path))
     seed = sessionmaker(

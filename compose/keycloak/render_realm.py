@@ -84,6 +84,9 @@ WEBAUTHN_POLICY = {
 
 # The BuLLM login theme (compose/keycloak/themes/bullm), selected by every deployed realm (#719).
 LOGIN_THEME = "bullm"
+# The BuLLM account-console theme (compose/keycloak/themes/bullm/account): the Account Console v3
+# (`/realms/bullm/account/*`, publicly reachable through the proxy) gets the same branding as sign-in.
+ACCOUNT_THEME = "bullm"
 
 
 def smtp_server(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
@@ -146,10 +149,10 @@ def _step(
 
 def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
     """The browser flow with a second factor, and the authenticator config it needs. Same shape as
-    Keycloak's own `browser` flow (cookie, identity provider redirector, forms), with a second
-    factor after the password: asked only of users holding MFA_ROLE (`admins`) or of everyone
-    (`all`). The second factor is two conditional steps, because no single Keycloak step does both
-    halves:
+    Keycloak's own `browser` flow (organization, cookie, identity provider redirector, forms), with
+    a second factor after the password: asked only of users holding MFA_ROLE (`admins`) or of
+    everyone (`all`). The second factor is two conditional steps, because no single Keycloak step
+    does both halves:
 
     * `choose`: Keycloak's stock "conditional 2FA". A user with a TOTP or a WebAuthn credential
       is asked for it (for the one they have, or to pick when they have both).
@@ -160,6 +163,8 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
       sign-in fails.
     """
     forms = f"{FLOW} forms"
+    organization = f"{FLOW} organization"
+    org_conditional = f"{FLOW} conditional organization"
     second = f"{FLOW} second factor"
     choose = f"{FLOW} choose factor"
     enrol = f"{FLOW} enrol factor"
@@ -175,16 +180,32 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
             "authenticationExecutions": steps,
         }
 
+    # DIG-8: Keycloak's own Organization step, as its stock browser flow has it (identity-first: the
+    # username page, then the password page). It is the only step that asks a member of two
+    # organisations (tenants) which one to work in when the portal requests the `organization`
+    # scope; without it the token carries no tenant and every tenant route answers 404. It cannot
+    # follow a username-and-password form (Keycloak refuses the sign-in). Keycloak runs it only when
+    # the client asks for `organization` (the FDE portal: username page, then password page); the
+    # admin portal does not, so its sign-in stays one form.
     flows = [
         basic(
             FLOW,
             [
+                _step(organization, "ALTERNATIVE", 5, flow=True),
                 _step("auth-cookie", "ALTERNATIVE", 10),
                 _step("identity-provider-redirector", "ALTERNATIVE", 25),
                 _step(forms, "ALTERNATIVE", 30, flow=True),
             ],
             top=True,
-        )
+        ),
+        basic(organization, [_step(org_conditional, "CONDITIONAL", 10, flow=True)]),
+        basic(
+            org_conditional,
+            [
+                _step("conditional-user-configured", "REQUIRED", 10),
+                _step("organization", "ALTERNATIVE", 20),
+            ],
+        ),
     ]
     password = _step("auth-username-password-form", "REQUIRED", 10)
     configs: list[dict] = [
@@ -465,6 +486,7 @@ def render(
         )
     realm = harden(json.loads(rendered), mfa, webauthn_uv)
     realm["loginTheme"] = LOGIN_THEME  # compose mounts the theme; the realm must select it (DIG-14)
+    realm["accountTheme"] = ACCOUNT_THEME  # same theme, same reason, for the account console
     realm["resetPasswordAllowed"] = bool(realm.get("resetPasswordAllowed")) and smtp is not None
     if smtp is not None:
         realm["smtpServer"] = dict(smtp)

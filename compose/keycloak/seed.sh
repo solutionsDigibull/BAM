@@ -142,24 +142,31 @@ ensure_smtp() { # No mail catcher in dev (ADR 0048): Keycloak's own mail stays o
   echo "keycloak mail: off (dev has no mail server; deployed realms: harden_realm.py)"
 }
 
-# Local sign-in (#719): the BuLLM login theme, and email and password on one page. Keycloak's default browser flow
-# asks for the email first through "Organization Identity-First Login"; the deployed flow (browser-mfa, see
-# render_realm.py) is a single form, so local development matches it. Tenants stay Organizations: only the
-# identity-first screen is switched off. Re-runnable: both steps set a value.
+# Local sign-in (#719, DIG-8): the BuLLM login theme, and Keycloak's "Organization Identity-First Login" step, the
+# same as the deployed flow (browser-mfa, see render_realm.py). It is the only step that asks a member of two
+# organisations (e.g. fde-ab) which tenant to work in; without it their token carries no tenant and every tenant route
+# answers 404. Keycloak runs it only for a client that asks for `organization` (the FDE portal: username page, then
+# password page); the admin portal keeps one form. Re-runnable: both steps set a value (a realm
+# seeded before DIG-8 had the step switched off; this turns it back on).
 use_login_theme() {
   "$kc" update "realms/$realm" -s loginTheme=bullm >/dev/null
   echo "login theme: bullm"
 }
-single_form_login() {
+use_account_theme() {
+  "$kc" update "realms/$realm" -s accountTheme=bullm >/dev/null
+  echo "account theme: bullm"
+}
+identity_first_login() {
   local step
   step=$(csv authentication/flows/browser/executions --fields id,displayName,level | grep ',Organization,0$' | cut -d, -f1 || true)
   if [ -n "$step" ]; then
-    "$kc" update authentication/flows/browser/executions -r "$realm" -b "{\"id\":\"$step\",\"requirement\":\"DISABLED\"}" >/dev/null
-    echo "browser flow: identity-first step off"
+    "$kc" update authentication/flows/browser/executions -r "$realm" -b "{\"id\":\"$step\",\"requirement\":\"ALTERNATIVE\"}" >/dev/null
+    echo "browser flow: identity-first step on (organisation picker)"
   fi
 }
 use_login_theme
-single_form_login
+use_account_theme
+identity_first_login
 ensure_api_admin_client
 ensure_swagger_client
 ensure_web_clients

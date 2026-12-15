@@ -186,11 +186,27 @@ function AddFilesMenu({ closed, cue, hint }: { closed: boolean; cue?: boolean; h
 /** The upload modal every Add files option opens (per user, 17 Nov 2026): drop files onto the zone or browse, with
  *  the allowed types stated inside the modal (they no longer sit under the button). Browse opens the same picker as
  *  before (folder / multi-file / zip-only); a zip drop keeps only the .zip files, anything else still goes through
- *  Intake's triage from the other modes. */
+ *  Intake's triage from the other modes.
+ *  The modal holds a real, labelled file input (in the page, visually hidden): Browse and the drop zone click it, and
+ *  what is chosen there goes the same way as before. Assistive tech gets a named control, and a test can attach files
+ *  to it (`getByLabel(/Choose files/).setInputFiles(...)`) as in the Admin Masters dialogs. */
+const PICK_LABEL: Record<AddMode, string> = { files: 'Choose files to upload', folder: 'Choose a folder to upload', zip: 'Choose a ZIP archive to upload' }
 function UploadModal({ mode, open, onClose }: { mode: AddMode; open: boolean; onClose: () => void }) {
   const [over, setOver] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
   const opt = OPTIONS.find(o => o.mode === mode) ?? OPTIONS[1]
-  const browse = () => { onClose(); openPicker(mode) }
+  // A folder picker needs `webkitdirectory`, which React does not type: set it on the element for this mode.
+  useEffect(() => {
+    const el = input.current
+    if (!el) return
+    if (mode === 'folder') el.setAttribute('webkitdirectory', ''); else el.removeAttribute('webkitdirectory')
+  }, [mode, open])
+  const browse = () => { if (!addFilesLocked()) input.current?.click() }
+  const chosen = (list: FileList | null) => {
+    const files = Array.from(list ?? [])
+    if (input.current) input.current.value = '' // the same file can be chosen again later
+    if (files.length) { onClose(); pickFiles(files, mode) }
+  }
   const drop = (files: FileList) => {
     const list = mode === 'zip' ? Array.from(files).filter(f => /\.zip$/i.test(f.name)) : files
     if (list.length) { onClose(); pickFiles(list, 'drop') }
@@ -210,6 +226,9 @@ function UploadModal({ mode, open, onClose }: { mode: AddMode; open: boolean; on
         <span className="muted xs">or click to browse</span>
       </div>
       <p className="muted xs">Allowed file types: {mode === 'zip' ? 'ZIP archives' : HELPER}</p>
+      <input ref={input} type="file" className="sr-only" tabIndex={-1} aria-label={PICK_LABEL[mode]}
+        multiple={mode !== 'zip'} accept={mode === 'zip' ? '.zip' : mode === 'files' ? ACCEPTED_TYPES.join(',') : undefined}
+        onChange={e => chosen(e.target.files)} />
     </Dialog>
   )
 }

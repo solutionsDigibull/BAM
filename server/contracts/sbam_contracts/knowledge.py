@@ -7,7 +7,7 @@ results carry ids only, never document text (TD §13.1).
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -280,6 +280,51 @@ class KnowledgeNodeDetail(_Dto):
     source_passages: list[SourcePassage]
 
 
+# ---- Verify (#1487): question/answer pairs an LLM writes from a READY version's graph ------------
+
+KNOWLEDGE_VERIFY: Final = "KnowledgeVerify"  # workflow type of POST P/knowledge/{kv_id}/verify
+VERIFY_PAIRS: Final = 5  # how many pairs are asked for (the model may give fewer, never more)
+MAX_VERIFY_QUESTION: Final = 300
+MAX_VERIFY_ANSWER: Final = 1500
+
+
+def knowledge_verify_workflow_id(project_id: UUID) -> str:
+    """One Verify run per project; a newer start replaces a running one (the newest ask wins)."""
+    return f"knowledge-verify-{project_id}"
+
+
+class VerifyPair(_Dto):
+    """A question about the project's material, and the answer the graph gives."""
+
+    question: Annotated[str, Field(min_length=1, max_length=MAX_VERIFY_QUESTION, pattern=r"\S")]
+    answer: Annotated[str, Field(min_length=1, max_length=MAX_VERIFY_ANSWER, pattern=r"\S")]
+
+
+class KnowledgeVerifyAnswer(_Dto):
+    """What the model answers (`sbam-verify`, prompt `verify-knowledge`); nothing else is kept."""
+
+    pairs: Annotated[list[VerifyPair], Field(min_length=1, max_length=VERIFY_PAIRS)]
+
+
+class KnowledgeVerification(_Dto):
+    """Stored on the knowledge version (`knowledge_versions.verification`). FAILED carries a code
+    (`error`), never model or document text."""
+
+    state: Literal["READY", "FAILED"]
+    pairs: list[VerifyPair] = Field(default_factory=list)
+    error: Annotated[str | None, Field(max_length=120)] = None
+    generated_at: datetime
+
+
+class KnowledgeVerifyOut(_Dto):
+    """`GET P/knowledge/{kv_id}/verify`: the version and its stored pairs (None: not asked yet)."""
+
+    knowledge_version_id: UUID
+    version: Annotated[int, Field(ge=1)]
+    status: str  # KnowledgeVersionState
+    verification: KnowledgeVerification | None = None
+
+
 def schemas() -> dict[str, dict[str, Any]]:
     """File stem -> JSON Schema, for the committed files under `schemas/knowledge/`."""
     return {
@@ -287,4 +332,5 @@ def schemas() -> dict[str, dict[str, Any]]:
         "graph_page": contract_schema(KnowledgeGraphPage, "knowledge/graph_page"),
         "node_detail": contract_schema(KnowledgeNodeDetail, "knowledge/node_detail"),
         "diff": contract_schema(KnowledgeDiff, "knowledge/diff"),
+        "verify": contract_schema(KnowledgeVerifyOut, "knowledge/verify"),
     }

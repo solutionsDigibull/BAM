@@ -64,11 +64,14 @@ def test_719_t06_the_welcome_title_replaces_the_default_one() -> None:
     assert "loginAccountTitle=Welcome back" in messages
 
 
-def test_719_t07_the_seed_sets_the_theme_and_turns_off_only_the_identity_first_step() -> None:
+def test_719_t07_the_seed_sets_the_theme_and_keeps_the_organization_step_on() -> None:
+    # DIG-8: the "Organization Identity-First Login" step is what asks a member of two
+    # organisations which tenant to work in, so the seed keeps it on (it used to switch it off)
     seed = SEED.read_text(encoding="utf-8")
     assert "loginTheme=bullm" in seed
     assert "authentication/flows/browser/executions" in seed
-    assert '\\"requirement\\":\\"DISABLED' in seed
+    assert '\\"requirement\\":\\"ALTERNATIVE' in seed
+    assert '\\"requirement\\":\\"DISABLED' not in seed
     assert ",Organization,0$" in seed  # the one step; tenants stay Keycloak Organizations
     assert b"\r\n" not in SEED.read_bytes(), "the seed runs under bash in a container: LF only"
 

@@ -60,6 +60,11 @@ LLM_SLOTS: Final[dict[str, dict[str, Any]]] = {
         "primary": "openai/gpt-4o-mini",
         "fallback": "openai/gpt-4o",
     },
+    "sbam-verify": {
+        "use": "Verify questions: five question/answer pairs written from a knowledge version's graph (KnowledgeVerifyAnswer)",  # noqa: E501 - copied from aliases.json
+        "primary": "openai/gpt-4o-mini",
+        "fallback": "openai/gpt-4o",
+    },
     "sbam-rubric": {
         "use": "Promptfoo llm-rubric grading of free-text outputs in the sbam-promptfoo sidecar (E13.6c)",  # noqa: E501 - copied from aliases.json
         "primary": "openai/gpt-4o-mini",

@@ -13,9 +13,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import Request
+from sbam_contracts.api import ErrorCode
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.core.auth import ROLE_SUPER_ADMIN, CurrentUser
+from sbam_api.core.conventions import ApiError
 from sbam_api.core.request_session import auth_scoped
 from sbam_api.identity.repositories import central_authority as authority
 from sbam_api.identity.repositories.session_leases import (
@@ -92,7 +94,8 @@ class CentralSessionGate:
 
     def _admit_account(self, user: CurrentUser, request: Request) -> SessionState:
         """A no-tenant account: admitted through the ACCOUNT authority on the platform channel
-        (`bam_platform.account_admit_v1`), so a revoked / logged-out-everywhere session is a 401 here too."""
+        (`bam_platform.account_admit_v1`), so a revoked / logged-out-everywhere session is a 401 here too.
+        """
         if self.account_sessions is None:
             raise session_expired("no account session authority")
         if not user.session_id:
@@ -180,8 +183,24 @@ class CentralSessionGate:
         if (
             user.tenant_id is None
         ):  # an account that never selected a workspace: the account authority
-            if ROLE_SUPER_ADMIN in user.roles or self.account_sessions is None:
-                return 0
+            # Never answer "signed out everywhere" when nothing was revoked: a 204 here would be
+            # false assurance after a suspected compromise. Operators have no logout-everywhere
+            # authority yet (follow-up: bam_platform.operator_revoke_all_v1); a missing account
+            # authority is a misconfiguration. Both refuse; the caller can still sign this session out.
+            if ROLE_SUPER_ADMIN in user.roles:
+                raise ApiError(
+                    501,
+                    ErrorCode.SERVICE_UNAVAILABLE,
+                    "Sign out everywhere is not available for operator accounts",
+                    "Other sessions were NOT revoked (this session is signed out). Disable the operator principal to cut off every session.",
+                )
+            if self.account_sessions is None:
+                raise ApiError(
+                    503,
+                    ErrorCode.SERVICE_UNAVAILABLE,
+                    "Sign out everywhere is unavailable",
+                    "No account session authority is configured; other sessions were NOT revoked.",
+                )
             with self.account_sessions()() as session:
                 epoch = authority.account_revoke_all(
                     session, issuer=self.issuer, subject=user.keycloak_sub, sid=user.session_id

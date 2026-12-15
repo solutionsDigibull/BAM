@@ -48,6 +48,9 @@ class FakeAdmin:
     def login_themes(self) -> set[str]:
         return {"keycloak.v2", "bullm"}  # the BuLLM theme is mounted (#1477)
 
+    def account_themes(self) -> set[str]:
+        return {"keycloak.v3", "bullm"}  # the BuLLM theme is mounted (accountTheme)
+
     def api(self, method: str, path: str, body: Any = None) -> Any:
         if path == "":
             if method == "GET":

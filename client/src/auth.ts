@@ -106,7 +106,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       clientSecret: "", // public client
       client: { token_endpoint_auth_method: "none" },
       checks: ["pkce", "state", "nonce"],
-      // DIG-8: the FDE portal asks for `organization`, so a two-tenant FDE picks a tenant in Keycloak.
+      // DIG-8: no `organization` scope (see lib/oidc-scope.ts): the workspace picker is the only tenant picker.
       ...(PORTAL_SCOPE[portal]
         ? { authorization: { params: { scope: PORTAL_SCOPE[portal] } } }
         : {}),

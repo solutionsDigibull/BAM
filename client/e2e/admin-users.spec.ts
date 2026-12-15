@@ -31,12 +31,12 @@ test("e2_6_t06 FDE on /admin/users gets Forbidden and no data request", async ({
   expect(apiCalls).toEqual([]);
 });
 
-test("e2_6_t03 admin invites fde3@acme.com as FDE and the row shows INVITED", async ({
+test("e2_6_t03 admin invites fde3@acme.com as FDE and the invitation is listed as Pending (DIG-40)", async ({
   page,
   baseURL,
 }) => {
   await signInAs(page, "sbam-admin", baseURL!);
-  const users: Record<string, unknown>[] = [ADMIN_A];
+  const invitations: Record<string, unknown>[] = [];
   let invite: unknown;
   const json = (route: Route, body: unknown, status = 200) =>
     route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -44,20 +44,25 @@ test("e2_6_t03 admin invites fde3@acme.com as FDE and the row shows INVITED", as
   await page.route("**/api/proxy/api/v1/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace("/api/proxy/api/v1", "");
-    if (req.method() === "GET" && path === "/admin/users") return json(route, { items: users });
-    if (req.method() === "POST" && path === "/admin/users/invite") {
+    if (req.method() === "GET" && path === "/admin/users") return json(route, { items: [ADMIN_A] });
+    if (req.method() === "GET" && path === "/admin/invitations")
+      return json(route, { invitations });
+    if (req.method() === "POST" && path === "/admin/invitations") {
       invite = req.postDataJSON();
       const body = invite as { email: string; roles: string[] };
       const created = {
-        ...ADMIN_A,
         id: "0190f3a2-7b1c-7d4e-8f00-0000000000f3",
         email: body.email,
-        display_name: null,
-        portal_roles: body.roles,
-        status: "INVITED",
-        last_login_at: null,
+        roles: body.roles,
+        state: "PENDING",
+        created_at: "2026-12-14T09:00:00Z",
+        expires_at: "2026-12-21T09:00:00Z",
+        last_sent_at: "2026-12-14T09:00:00Z",
+        resend_count: 0,
+        accepted_at: null,
+        row_version: 1,
       };
-      users.push(created);
+      invitations.push(created);
       return json(route, created, 201);
     }
     return json(route, { status: 404, title: "Not found", code: "NOT_FOUND" }, 404);
@@ -65,7 +70,8 @@ test("e2_6_t03 admin invites fde3@acme.com as FDE and the row shows INVITED", as
 
   await page.goto("/admin/users");
   await expect(page.getByText("1 of 1 users")).toBeVisible();
-  // Right-click the table, then "Add row": a user is invited (Keycloak e-mail), not typed in (#1237).
+  await expect(page.getByText("0 pending · 0 in all")).toBeVisible();
+  // Right-click the table, then "Add row": a user is invited by email, not typed in (#1237).
   await page.locator(`.ag-row[row-id="${ADMIN_A.id}"]`).first().click({ button: "right" });
   await page.getByRole("menuitem", { name: /Add row/ }).click();
   const dialog = page.getByRole("dialog");
@@ -73,7 +79,8 @@ test("e2_6_t03 admin invites fde3@acme.com as FDE and the row shows INVITED", as
   await dialog.getByRole("button", { name: "Send invite" }).click();
 
   await expect(page.getByText("Invite sent to fde3@acme.com")).toBeVisible();
-  const row = page.locator('.ag-row[row-id="0190f3a2-7b1c-7d4e-8f00-0000000000f3"]').first();
-  await expect(row.locator(".status-chip", { hasText: "Invited" })).toBeVisible();
+  const listed = page.locator(".adm-invitations tr", { hasText: "fde3@acme.com" });
+  await expect(listed.getByText("Pending")).toBeVisible();
+  await expect(page.getByText("1 pending · 1 in all")).toBeVisible();
   expect(invite).toEqual({ email: "fde3@acme.com", roles: ["sbam-fde"] });
 });

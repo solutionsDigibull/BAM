@@ -1,6 +1,9 @@
 // Sync (2.5) has two actions: Rebuild (or Start) and Approve, which opens Index without starting a new build.
+import { Refine } from "@refinedev/core";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { dataProvider } from "../api/adapter";
 
 const ragState = vi.hoisted(() => ({ current: { runId: null as string | null, steps: [] as { key: string; label: string; status: string }[] } }));
 const goScreen = vi.hoisted(() => vi.fn());
@@ -24,15 +27,30 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+// useFeatureGate (used by SyncFooter) needs a Refine/react-query context even when no gating is
+// under test here; nothing below asserts on it, and an unset BamApi fails the fetch open (#1549).
+const renderFooter = () =>
+  render(
+    <Refine
+      dataProvider={dataProvider}
+      options={{
+        disableTelemetry: true,
+        reactQuery: { clientConfig: { defaultOptions: { queries: { retry: false } } } },
+      }}
+    >
+      <SyncFooter />
+    </Refine>,
+  );
+
 describe("Sync shows Rebuild and Approve", () => {
   test("test_sync_approve_and_rebuild_are_both_shown", () => {
-    render(<SyncFooter />);
+    renderFooter();
     expect(screen.getByRole("button", { name: /Rebuild/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Approve/ })).toBeTruthy();
   });
 
   test("test_sync_approve_opens_index_without_a_new_build", () => {
-    render(<SyncFooter />);
+    renderFooter();
     fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
     expect(goScreen).toHaveBeenCalledWith("2.1");
     expect(start).not.toHaveBeenCalled();
@@ -40,7 +58,7 @@ describe("Sync shows Rebuild and Approve", () => {
 
   test("test_sync_approve_waits_for_a_first_knowledge_version", () => {
     ragState.current = { runId: null, steps: [] };
-    render(<SyncFooter />);
+    renderFooter();
     const approve = screen.getByRole("button", { name: /Approve/ });
     expect(approve.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(approve);
@@ -49,7 +67,7 @@ describe("Sync shows Rebuild and Approve", () => {
   });
 
   test("test_sync_rebuild_still_starts_a_build_and_opens_index", () => {
-    render(<SyncFooter />);
+    renderFooter();
     fireEvent.click(screen.getByRole("button", { name: /Rebuild/ }));
     expect(start).toHaveBeenCalledOnce();
     expect(goScreen).toHaveBeenCalledWith("2.1");
