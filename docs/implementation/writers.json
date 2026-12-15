@@ -5564,8 +5564,8 @@
    ],
    "layer": "worker",
    "line": 92,
-   "note": "",
-   "status": "unmigrated"
+   "note": "exempt (769755, 2026-12-15): a status mirror reflecting Temporal's own authoritative execution state, keyed on Temporal's own (workflow_id, run_id) which we don't mint, naturally idempotent, self-healing via reconcile() if ever wrong. No business authority is granted here; that boundary already exists one level up, in whatever authorized the workflow itself to start.",
+   "status": "exempt"
   },
   "server/workers/sbam_workers/mirror.py::_compensate_signal": {
    "category": "tenant_job",
