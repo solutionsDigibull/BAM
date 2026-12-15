@@ -4,6 +4,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Uploads
+- The FDE upload dialog (Add files > Bulk upload / Choose folder / Upload zip) has a real, labelled file input in the
+  page ("Choose files to upload" and so on). Browse and the drop zone use it, so assistive tech gets a named control and
+  an acceptance script can attach files with `setInputFiles`. Before, Browse clicked an input that was never on the page.
+
 ### Admin portal
 - Users & Roles lists the tenant's invitations (DIG-40, #1545): email, roles, sent, expires and status (Pending,
   Accepted, Expired, Revoked), with Resend and Revoke for a pending one. Invite user now creates an invitation
