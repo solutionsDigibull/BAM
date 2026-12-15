@@ -1,4 +1,5 @@
-"""Operations a deployment does not offer yet: explicitly unavailable, fail closed, at the API and the
+"""Operations a deployment does not offer yet: explicitly unavailable, fail closed, at the API and
+the
 UI.
 
 `DISABLED_FEATURES` (comma separated names from `FEATURES`) lists what this deployment does not
@@ -55,7 +56,8 @@ def parse_disabled(raw: str | Iterable[str] | None) -> frozenset[str]:
 
 
 class FeatureGateMiddleware:
-    """Pure ASGI: no body is read, no session is opened, nothing is written for a refused request."""
+    """Pure ASGI: no body is read, no session is opened, nothing is written for a refused
+    request."""
 
     def __init__(self, app: ASGIApp, *, disabled: frozenset[str], base: str) -> None:
         self.app = app

@@ -1,11 +1,17 @@
-"""Writer `schema_sql/router.py::set_schema_sql_source`'s legacy branch (direct `service.set_source` +
+"""Writer `schema_sql/router.py::set_schema_sql_source`'s legacy branch (direct `service.set_source`
++
 bare `session.commit()`, no joined authority) is EXEMPT because it is dead code in any deployed
-environment: `runtime_for` (core/joined_mode.py) never returns a falsy value in `joined_mode=="required"`
-- it either returns the real runtime or raises 503 - and `Settings._joined_commands_required_when_deployed`
-(core/settings.py) forces `joined_commands=="required"` whenever `SBAM_ENV` is deployed, with no override.
+environment: `runtime_for` (core/joined_mode.py) never returns a falsy value in
+`joined_mode=="required"`
+- it either returns the real runtime or raises 503 - and
+  `Settings._joined_commands_required_when_deployed`
+(core/settings.py) forces `joined_commands=="required"` whenever `SBAM_ENV` is deployed, with no
+override.
 Same proof shape as `identity/revocation.py::SqlSessionRevocations.revoke` and
-`llm/router.py::invalidate`'s own dead-legacy-branch exemptions; the settings-side half of the guarantee
-is already pinned by `test_routing_required_when_deployed.py::test_deployed_refuses_joined_commands_off`
+`llm/router.py::invalidate`'s own dead-legacy-branch exemptions; the settings-side half of the
+guarantee
+is already pinned by
+`test_routing_required_when_deployed.py::test_deployed_refuses_joined_commands_off`
 and is not re-proven here, only the `runtime_for` half that completes the argument."""
 
 from types import SimpleNamespace

@@ -1,4 +1,5 @@
-"""The request-path adapter for a NO-TENANT account (migration 0107): fail-closed, no database needed."""
+"""The request-path adapter for a NO-TENANT account (migration 0107): fail-closed, no database
+needed."""
 
 import uuid
 from contextlib import contextmanager

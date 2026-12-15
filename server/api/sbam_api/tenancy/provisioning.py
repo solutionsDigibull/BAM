@@ -787,7 +787,8 @@ def install_membership_accept(connection: Connection, *, login: str) -> None:
 
 
 def install_provisioning_mirror(connection: Connection) -> None:
-    """Maintenance install of `bam_auth.apply_provisioning_mirror_v1` (`db/auth_provisioning_sql.py`)
+    """Maintenance install of `bam_auth.apply_provisioning_mirror_v1`
+    (`db/auth_provisioning_sql.py`)
     ON TOP of an installed central authority (it calls `caller_tenant_v1`) and migration 0106's
     operation table. EXECUTE goes to the JOB runtime group ONLY (no COMMAND, READ or PRIVATE group,
     no tenant principal directly); the JOB principals get no DML on `users` for this purpose, the

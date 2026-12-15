@@ -39,7 +39,8 @@ def run_fenced[T](
     business: Callable[[Session], T],
     on_replay: Callable[[Session], T] | None = None,
 ) -> T | None:
-    """`on_replay(session)` rebuilds the return value of an activity whose effect already committed (a
+    """`on_replay(session)` rebuilds the return value of an activity whose effect already committed
+    (a
     Temporal retry): it runs on a plain READ session, never writes, and is rolled back."""
     if not isinstance(pool, RoutedSessions):
         # Only dev/test may run the unfenced business path; a deployed process without routing

@@ -1,4 +1,5 @@
-"""BFF attestation of the app lease (FOLLOW-UP-BFF-ATTEST): HMAC over lease/method/path/timestamp."""
+"""BFF attestation of the app lease (FOLLOW-UP-BFF-ATTEST): HMAC over
+lease/method/path/timestamp."""
 
 import asyncio
 

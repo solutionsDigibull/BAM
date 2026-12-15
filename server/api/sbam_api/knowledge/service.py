@@ -238,7 +238,8 @@ def _check_rebuildable(session: Session, user: CurrentUser, project_id: uuid.UUI
 
 
 class PendingKnowledgeRun(BaseModel):
-    """A rebuild committed BEFORE its execution exists: only the server-generated run id is needed."""
+    """A rebuild committed BEFORE its execution exists: only the server-generated run id is
+    needed."""
 
     id: uuid.UUID
 

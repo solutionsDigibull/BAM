@@ -1,4 +1,5 @@
-"""Reviewed-routine registry: every authority routine in `bam_auth` / `bam_platform` and the digest of
+"""Reviewed-routine registry: every authority routine in `bam_auth` / `bam_platform` and the digest
+of
 its reviewed body, derived from the SAME SQL the installers run. Drift is checked in BOTH
 directions against an installed database: a reviewed routine that is missing or whose installed
 body differs, and an installed `*_v1` routine in those schemas that is not in the reviewed source
@@ -111,7 +112,8 @@ DRIFT_QUERY = (
 
 
 def routine_drift(connection: object) -> Drift:
-    """Compare an installed database with the reviewed source. `missing` is informational for optional
+    """Compare an installed database with the reviewed source. `missing` is informational for
+    optional
     installs (job, operator, accept, housekeeping): the caller decides which families it installed.
     """
     rows = connection.exec_driver_sql(DRIFT_QUERY).all()  # type: ignore[attr-defined]

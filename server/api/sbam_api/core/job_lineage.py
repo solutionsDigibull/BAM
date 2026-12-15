@@ -1,13 +1,20 @@
-"""Run-tree lineage calls (RED candidate; docs/security/job-lineage-candidate.md). Fixed SQL, reviewed routines only.
+"""Run-tree lineage calls (RED candidate; docs/security/job-lineage-candidate.md). Fixed SQL,
+reviewed routines only.
 
-* `create_root_lineage` (COMMAND, in the start command's transaction, after `create_user_attributed_grant`): records the
+* `create_root_lineage` (COMMAND, in the start command's transaction, after
+  `create_user_attributed_grant`): records the
   ROOT run of a grant with its operation scope.
-* `register_child_intent` (JOB, in the PARENT's activity, BEFORE the child workflow starts): persists the authorized
-  intent for a deterministic child workflow id AND the run id the parent minted for it (SBAM's `run_id`, deterministic in the workflow).
+* `register_child_intent` (JOB, in the PARENT's activity, BEFORE the child workflow starts):
+  persists the authorized
+  intent for a deterministic child workflow id AND the run id the parent minted for it (SBAM's
+  `run_id`, deterministic in the workflow).
   Nothing may act on it until bound.
-* `bind_child_run` (JOB, the child's own first activity, with the identity Temporal gave it): binds the intent's run id
-  under the parent's CURRENT authority; any other run id binds nothing. Until then every business mutation of the child is refused.
-No Temporal call is made while these hold database locks; the caller commits first and starts the child after.
+* `bind_child_run` (JOB, the child's own first activity, with the identity Temporal gave it): binds
+  the intent's run id
+  under the parent's CURRENT authority; any other run id binds nothing. Until then every business
+  mutation of the child is refused.
+No Temporal call is made while these hold database locks; the caller commits first and starts the
+child after.
 """
 
 from sqlalchemy import text  # noqa: TID251 - reviewed routine calls, fixed SQL

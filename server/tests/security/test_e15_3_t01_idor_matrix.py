@@ -163,7 +163,8 @@ def matrix_problems(operation_id: str, kind: str) -> list[str]:
     role = CROSS_TENANT_ROLE[kind]
     expected = entry.raw_expect.get(role)
     if operation_id in STEP_UP_EXEMPT and expected == "401 UNAUTHENTICATED":
-        # documented step-up exemption: the uniform 401 gate precedes the object (see STEP_UP_EXEMPT)
+        # documented step-up exemption: the uniform 401 gate precedes the object (see
+        # STEP_UP_EXEMPT)
         pass
     elif expected != "404 NOT_FOUND":
         problems.append(f"{operation_id}: {role} expects {expected!r}, not 404")
@@ -292,8 +293,10 @@ def test_e15_3_t01_cross_tenant_fde_denial_writes_an_audit_entry(
     assert denied_rows(world) == before + 1, "no access_denied audit entry for tenant A's id"
 
 
-# --- confirm route: the two layers, explicit (reverted from UNSCOPED; reference: live probe 262a6c) -----
-# (a) insufficient assurance -> ONE uniform 401, object-independent; (b) assured but unauthorized -> ONE
+# --- confirm route: the two layers, explicit (reverted from UNSCOPED; reference: live probe 262a6c)
+# -----
+# (a) insufficient assurance -> ONE uniform 401, object-independent; (b) assured but unauthorized ->
+# ONE
 # concealed 404; plus a same-tenant control (a real object, wrong code) that is NOT 404.
 import time  # noqa: E402
 import uuid  # noqa: E402

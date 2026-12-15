@@ -356,7 +356,8 @@ class UserAdmin(Protocol):
         ...
 
     def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
-        """The account created for exactly this intent (email, operation marker, tenant), else None."""
+        """The account created for exactly this intent (email, operation marker, tenant), else
+        None."""
         ...
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None: ...
