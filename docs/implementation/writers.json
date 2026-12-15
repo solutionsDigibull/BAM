@@ -7,9 +7,9 @@
   "customer_command": {
    "exempt": 28,
    "external_effect_saga": 3,
-   "joined": 58,
+   "joined": 61,
    "restricted_identity": 12,
-   "unmigrated": 6
+   "unmigrated": 3
   },
   "derived_publication": {
    "exempt": 22,
@@ -385,8 +385,8 @@
    ],
    "layer": "api",
    "line": 449,
-   "note": "",
-   "status": "unmigrated"
+   "note": "no-commit apply path, wired into joined.record_test_via_runtime (FDE, PRIVATE root); tests/api/test_connections_joined_postgres.py c06. Merged 166115da (candidate/customer-command-batch).",
+   "status": "joined"
   },
   "server/api/sbam_api/connections/service.py::apply_set_value": {
    "category": "customer_command",
@@ -429,8 +429,8 @@
    ],
    "layer": "api",
    "line": 430,
-   "note": "",
-   "status": "unmigrated"
+   "note": "the probe already ran outside any held transaction (routes.py::test_connection_route); the write itself goes via apply_record_test + joined.record_test_via_runtime when runtime is not None, direct commit only on the dev-fallback path (unreachable when deployed, Settings._joined_commands_required_when_deployed); tests/api/test_connections_joined_postgres.py c06. Independently verified by 602bde with a real mutation check against the production fix. Merged 166115da (candidate/customer-command-batch).",
+   "status": "joined"
   },
   "server/api/sbam_api/connections/service.py::set_value": {
    "category": "customer_command",
@@ -1555,8 +1555,8 @@
    ],
    "layer": "api",
    "line": 182,
-   "note": "",
-   "status": "unmigrated"
+   "note": "joined.document_downloaded_via_runtime (SessionRole.FDE via project assignment, SessionRole.ADMIN via the admin-bypass branch - live but currently unreachable via any issuing path today, document_access hard-requires sbam-fde); fixed a pre-existing, independent FastAPI dependency-resolution-order bug along the way (session depended-on before user, so current_route() saw no bound tenant). PG evidence: tests/api/test_ingest_joined_postgres.py test_ing17 (FDE path, link_holder binds to the live session) / test_ing18 (admin path, binds to admin role not FDE). Reviewed and merged 7f01629b.",
+   "status": "joined"
   },
   "server/api/sbam_api/ingest/service.py::apply_request_upload": {
    "category": "customer_command",
