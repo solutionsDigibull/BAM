@@ -619,10 +619,13 @@ def install_platform_interface(
         .as_string()
     )
     from sbam_api.db.platform_housekeeping_sql import HOUSEKEEPING_SIGNATURES, housekeeping_ddl
+    from sbam_api.db.platform_reconciler_sql import RECONCILER_SIGNATURES, reconciler_ddl
 
-    for statement in (*platform_ddl(), *housekeeping_ddl()):
+    for statement in (*platform_ddl(), *housekeeping_ddl(), *reconciler_ddl()):
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
-    for statement in execute_grants(job_login, (*SIGNATURES, *HOUSEKEEPING_SIGNATURES)):
+    for statement in execute_grants(
+        job_login, (*SIGNATURES, *HOUSEKEEPING_SIGNATURES, *RECONCILER_SIGNATURES)
+    ):
         connection.exec_driver_sql(statement)
     if workspace_login is not None:
         from sbam_api.db.platform_sql import WORKSPACE_SIGNATURES

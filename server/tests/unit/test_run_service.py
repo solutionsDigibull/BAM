@@ -151,3 +151,30 @@ def test_e1_7_reconciler_repairs_lost_updates() -> None:
     assert states[PROJECT] == ("COMPLETED", None)
     assert states[other_project] == ("FAILED", "execution not found in Temporal")
     assert asyncio.run(mirror.reconcile(cast(Client, client))) == 0  # nothing left RUNNING
+
+
+def test_e1_7_reconciler_opens_worker_tenant_scope_per_row() -> None:
+    """reconcile() is never dispatched as a Temporal activity (bootstrap.py calls it from a plain
+    `while True` loop), so it gets none of TenantScopeInterceptor's automatic per-activity
+    worker_tenant_scope -- unlike every real workflow stage update. _stale_rows' listing is a
+    deliberate cross-tenant read (no scope expected there yet); but each row's own `_apply` write
+    is naturally per-tenant and must see its own row's tenant_id in scope, or RoutedSessions would
+    refuse it with PrincipalUnavailableError under full DB routing (regression for the gap fixed
+    here: reconcile()'s _apply calls used to run with no scope open at all)."""
+    from sbam_api.db.routing import _WORKER_TENANT
+
+    sessions = memory_sessions()
+    seen: list[uuid.UUID | None] = []
+
+    class ScopeRecordingSessions:
+        def __call__(self) -> object:
+            seen.append(_WORKER_TENANT.get())
+            return sessions()
+
+    mirror.configure(cast(object, ScopeRecordingSessions()))  # type: ignore[arg-type]
+    client = FakeClient()
+    start(client, sessions)
+    age(sessions, datetime.now(UTC) - timedelta(minutes=5))
+    client.statuses[pipeline_workflow_id(PROJECT)] = WorkflowExecutionStatus.COMPLETED
+    assert asyncio.run(mirror.reconcile(cast(Client, client))) == 1
+    assert seen == [None, TENANT]  # _stale_rows: no scope yet (separate, known gap); _apply: scoped

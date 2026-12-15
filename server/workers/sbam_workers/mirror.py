@@ -15,6 +15,7 @@ from uuid import UUID
 
 from sbam_api.db.platform_jobs import run_per_tenant_scoped
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import worker_tenant_scope
 from sbam_api.db.session import WORKER_TIMEOUTS, engine_url, make_engine, make_sessionmaker
 from sbam_api.temporal.repository import TemporalRunRepository, unfinished_runs
 from sbam_contracts.runs import MirrorUpdate, RunState, TaskQueue
@@ -139,12 +140,29 @@ async def reconcile(client: Client, older_than: timedelta = timedelta(minutes=1)
             current_stage=stage,
             last_error=error,
         )
-        if await asyncio.to_thread(_apply, update):
-            fixed += 1
+        with worker_tenant_scope(tenant_id):
+            if await asyncio.to_thread(_apply, update):
+                fixed += 1
     return fixed
 
 
 def _stale_rows(cutoff: datetime) -> list[tuple[UUID, UUID, str, str, str | None]]:
+    global _sessions
+    if _sessions is None:
+        settings = WorkerSettings()  # type: ignore[call-arg]
+        if settings.db_routing == "on":
+            # Routing ON: a JOB principal has no cross-tenant session to list RUNNING rows of
+            # every tenant with, so this genuinely cross-tenant read goes through the reviewed
+            # platform routine, same as identity housekeeping's retention sweeps.
+            from sbam_api.db.platform_access import PlatformJobs
+
+            if settings.platform_jobs_config is None:
+                raise ApplicationError("platform jobs not configured", type="PlatformUnavailable")
+            platform = PlatformJobs.from_config(settings.platform_jobs_config)
+            try:
+                return platform.stale_temporal_runs(cutoff)
+            finally:
+                platform.close()
     with sessions()() as session:
         return [
             (r.tenant_id, r.project_id, r.temporal_workflow_id, r.temporal_run_id, r.current_stage)
