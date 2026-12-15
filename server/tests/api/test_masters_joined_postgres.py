@@ -13,6 +13,7 @@ from joined_pg_harness import (
     joined,
     key,
     scalar,
+    world,
 )
 
 

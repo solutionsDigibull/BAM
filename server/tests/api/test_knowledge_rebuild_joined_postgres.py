@@ -16,6 +16,7 @@ from joined_pg_harness import (
     key,
     scalar,
     seed_fde_project,
+    world,
 )
 from sbam_workers import mirror
 from test_pipeline_start_joined_postgres import FakeTemporal, _owner_sessions
