@@ -5,11 +5,11 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 28,
+   "exempt": 29,
    "external_effect_saga": 3,
    "joined": 61,
    "restricted_identity": 12,
-   "unmigrated": 3
+   "unmigrated": 2
   },
   "derived_publication": {
    "exempt": 39,
@@ -1500,8 +1500,8 @@
    ],
    "layer": "api",
    "line": 521,
-   "note": "",
-   "status": "unmigrated"
+   "note": "primitive; protected by its sole production caller workers/sbam_workers/ingest/purge_activities.py::purge_document (the Temporal activity), which already wraps it in fenced_rerun under a per-round system grant (_mint_purge_grant, already restricted_identity/platform_maintenance) via worker_tenant_scope. Only other caller is tests/api/test_document_retention.py (direct unit test, bypasses the activity on purpose). PG-evidenced: tests/unit/test_purge_document_fenced_postgres.py 3/3 passing (pd01 mint-once+replay, pd02 revoked/unregistered writes nothing, pd03 suspended tenant writes nothing).",
+   "status": "exempt"
   },
   "server/api/sbam_api/ingest/retention.py::restore_document": {
    "category": "customer_command",
