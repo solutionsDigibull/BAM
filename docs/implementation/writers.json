@@ -29,13 +29,13 @@
    "exempt": 4,
    "external_effect_saga": 7,
    "restricted_identity": 7,
-   "unmigrated": 7
+   "unmigrated": 6
   },
   "primitive": {
    "exempt": 14,
    "external_effect_saga": 2,
    "restricted_identity": 3,
-   "unmigrated": 5
+   "unmigrated": 6
   },
   "privileged_admin": {
    "exempt": 25,
@@ -219,11 +219,11 @@
    ],
    "layer": "api",
    "line": 107,
-   "note": "",
+   "note": "No production caller found by grep (79b8dc 2026-12-15). Flagged dead-for-removal; not deleted under this task. Stays platform_maintenance until removed.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/repository.py::record": {
-   "category": "platform_maintenance",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -231,7 +231,7 @@
    ],
    "layer": "api",
    "line": 13,
-   "note": "",
+   "note": "Call-site traced (79b8dc 2026-12-15): 12 production callers, all inside an authority holder (step_up, enrollment, build run-lease activities, outbox sweep). Appends on the caller session. Audit schema/append-only untouched (RED).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/security.py::AuditLogSecurityAudit.denied": {
@@ -242,7 +242,7 @@
    ],
    "layer": "api",
    "line": 33,
-   "note": "",
+   "note": "Opens its own session via app_sessions (best-effort, throttled; denied from core/auth.py, sandbox/router.py, identity/service.py). Stays platform_maintenance; any change is RED (audit tree).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/audit/security.py::AuditLogSecurityAudit.event": {
@@ -253,7 +253,7 @@
    ],
    "layer": "api",
    "line": 53,
-   "note": "",
+   "note": "Opens its own session via app_sessions (best-effort, throttled; denied from core/auth.py, sandbox/router.py, identity/service.py). Stays platform_maintenance; any change is RED (audit tree).",
    "status": "unmigrated"
   },
   "server/api/sbam_api/builds/repository.py::CodeAttemptRepository.record": {
@@ -563,7 +563,7 @@
    ],
    "layer": "api",
    "line": 25,
-   "note": "",
+   "note": "Legacy un-routed fallback (housekeeping.py run_per_tenant). The routed path is the reviewed bam_platform.purge_email_outbox_v1, which is the target contract; no new routine needed. legal_hold survival pinned by test_audit_r19_housekeeping.py::test_r19_pending_sending_retrying_and_held_records_are_never_deleted.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/email_policy/service.py::apply_put": {
