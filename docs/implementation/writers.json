@@ -14,8 +14,7 @@
   "derived_publication": {
    "exempt": 39,
    "joined": 1,
-   "restricted_identity": 40,
-   "unmigrated": 1
+   "restricted_identity": 41
   },
   "financial": {
    "exempt": 3,
@@ -5410,8 +5409,8 @@
    ],
    "layer": "worker",
    "line": 140,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Fixed: now wraps row.verification write in fenced_rerun(deps.sessions, inp.tenant_id, inp.run_id, 'verify_store:<ref_id>:<result>', ..., business), same shape as the sibling build.py::_save_coverage/_finish (StageRef-based knowledge-version writes under the tenant JOB principal). Idempotent by natural key (overwrites verification unconditionally), so a replay is a safe no-write re-read. Callers verify_version/record_failure both carry run_id via StageRef. Tests: tests/unit/test_1487_knowledge_verify.py (happy path via the unrouted dev/test fallback, same coverage depth as build.py's sibling fencing, which also has no dedicated _postgres test).",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/llm/budget.py::Budget.note": {
    "category": "financial",
