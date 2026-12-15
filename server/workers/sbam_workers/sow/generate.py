@@ -301,15 +301,11 @@ async def generate_version(
     """The SOW version of run `inp`; see the module docstring. `fresh` (an explicit Regenerate)
     asks the model again even when the same input was answered before. `answers`: the FDE's
     replies to the pre-SOW clarification questions (sow/clarify.py), an `answers` data block.
-    Single mode only: staged and map_reduce refuse them (`ANSWERS_UNSUPPORTED`) rather than drop
-    them. A version already stored for this run is returned as it is, answers or not, even with
-    `fresh=True`: a new run (new run_id) is required to have new answers incorporated."""
-    if answers and deps.mode != "single":
-        raise ApplicationError(
-            f"answers are not supported in {deps.mode} mode",
-            type="ANSWERS_UNSUPPORTED",
-            non_retryable=True,
-        )
+    Every mode uses them: single puts them in the context, staged in its plan, outline and
+    per-module calls, map_reduce in the reduce step. A version already stored for this run is
+    returned as it is, answers or not, even with `fresh=True`: a new run (new run_id) is required
+    to have new answers incorporated.
+    """
     done = await asyncio.to_thread(_existing, deps, inp)
     if done is not None:
         version_id, state, reason = done
@@ -339,6 +335,7 @@ async def generate_version(
                 citation_errors=citation_errors,
                 hint=hint,
                 fresh=fresh,
+                answers=answers,
             )
         elif map_reduce:
             result, context = await run_map_reduce(
@@ -350,6 +347,7 @@ async def generate_version(
                 check_document=check_document,
                 hint=hint,
                 fresh=fresh,
+                answers=answers,
             )
         else:
             result = await deps.llm.run(

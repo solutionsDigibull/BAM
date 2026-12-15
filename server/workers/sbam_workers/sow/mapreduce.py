@@ -111,10 +111,13 @@ async def run_map_reduce(
     check_document: Callable[[SowContext], Callable[[SowDocument], tuple[str, ...]]],
     hint: str | None,
     fresh: bool,
+    answers: str | None = None,
 ) -> tuple[LlmResult[SowDocument], SowContext]:
     """The SOW answer and the context its citations were checked against (the original bundle's)."""
     # FULL whatever the size: it is only the lookup of what the documents hold, never sent as it is.
     full = await build_context(bundle, embed, budget_tokens=2**62, hint=hint)
+    if answers:  # the reduce step writes the SOW (and `checked` is a copy of `full`): digests don't
+        full.blocks["answers"] = answers
     digests: list[DocumentDigest] = []
     calls: list[str] = []
     # ponytail: one document at a time; gather with a small semaphore if map latency matters.
@@ -152,7 +155,7 @@ async def run_map_reduce(
         full, refs=short, citable={r: frozenset(docs) for r, docs in carried.items()}
     )
     reduce_blocks = {"digests": text, "masters": full.blocks["masters"]}
-    reduce_blocks |= {k: full.blocks[k] for k in ("goal", "hint") if k in full.blocks}
+    reduce_blocks |= {k: full.blocks[k] for k in ("goal", "hint", "answers") if k in full.blocks}
     reduced = await llm.run(
         ALIAS,
         REDUCE_PROMPT_ID,
