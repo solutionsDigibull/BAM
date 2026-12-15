@@ -21,19 +21,23 @@ Text marks (bold, italic, ...) are kept in `content_tiptap` only; `structured` h
 Ids, module ids and citations are node attributes, so typing in the editor cannot change them.
 """
 
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sbam_contracts._jsonschema import contract_schema
 from sbam_contracts.runs import RunInput
 from sbam_contracts.sow import SECTIONS
+from sbam_contracts.sow_clarify import MAX_QUESTIONS, ClarifyAnswer
 
 MAX_TIPTAP_BYTES: Final = 2 * 1024 * 1024  # compact JSON of content_tiptap; more is 413
 MAX_HINT_CHARS: Final = 2000
+MAX_ANSWER_CHARS: Final = 2000  # one clarification answer, the FDE's own words
+MAX_ANSWER_QUESTION_CHARS: Final = 400  # the question text echoed back with it (as asked)
 SOW_REGENERATE: Final = "SowRegenerate"  # workflow type of POST P/sow/regenerate from SOW_REVIEW
 SOW_EXPORT: Final = "SowExport"  # workflow type of GET P/sow/versions/{v}/export (E6.4)
 SOW_CLARIFY: Final = "SowClarify"  # workflow type of GET P/sow/clarifications (pre-SOW questions)
@@ -207,6 +211,28 @@ class SowSaveRequest(_Dto):
 
 class SowRegenerateRequest(_Dto):
     hint: Annotated[str | None, Field(max_length=MAX_HINT_CHARS)] = None
+    # The FDE's replies to GET P/sow/clarifications. Refused (never dropped) where they cannot be
+    # used: see `sow/regenerate.py`.
+    answers: Annotated[list[ClarifyAnswer] | None, Field(max_length=MAX_QUESTIONS)] = None
+
+    @field_validator("answers")
+    @classmethod
+    def _answers_are_bounded(
+        cls, answers: list[ClarifyAnswer] | None
+    ) -> list[ClarifyAnswer] | None:
+        if answers is None:
+            return None
+        ids = [a.id for a in answers]
+        if len(set(ids)) != len(ids):
+            raise ValueError("answers: one answer per question id")
+        for a in answers:
+            if not re.fullmatch(r"Q\d{1,2}", a.id):
+                raise ValueError(f"answers: {a.id!r} is not a question id")
+            if not a.answer.strip() or len(a.answer) > MAX_ANSWER_CHARS:
+                raise ValueError(f"answers: {a.id} needs 1-{MAX_ANSWER_CHARS} characters")
+            if len(a.question) > MAX_ANSWER_QUESTION_CHARS:
+                raise ValueError(f"answers: {a.id} question is too long")
+        return answers
 
 
 class SectionChange(StrEnum):

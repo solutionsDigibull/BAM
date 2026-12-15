@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:e8d7689c94721cc7a366f07291f62933c8d0edd565e8d0c039e4e30432d27279
+// source-sha256:6d27eb8f697c38455a16150895ec2df10e4b3c248d9da95e8533c739002949b2
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -5043,6 +5043,85 @@ export interface SowDiffItem {
  */
 export interface SowRegenerateRequest {
   hint?: string | null;
+  answers?:
+    | []
+    | [ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer, ClarifyAnswer]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | [
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer,
+        ClarifyAnswer
+      ]
+    | null;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ClarifyAnswer".
+ */
+export interface ClarifyAnswer {
+  id: string;
+  question: string;
+  answer: string;
 }
 /**
  * POST P/sow/versions/{v}/approve (E7.1): the hash of the version the FDE reviewed.
