@@ -14,7 +14,8 @@
   "derived_publication": {
    "exempt": 39,
    "joined": 1,
-   "restricted_identity": 41
+   "restricted_identity": 41,
+   "unmigrated": 1
   },
   "financial": {
    "exempt": 3,
@@ -27,8 +28,8 @@
   "platform_maintenance": {
    "exempt": 2,
    "external_effect_saga": 7,
-   "restricted_identity": 7,
-   "unmigrated": 7
+   "restricted_identity": 8,
+   "unmigrated": 6
   },
   "primitive": {
    "exempt": 11,
@@ -44,8 +45,8 @@
   },
   "tenant_job": {
    "exempt": 67,
-   "restricted_identity": 88,
-   "unmigrated": 42
+   "restricted_identity": 89,
+   "unmigrated": 41
   }
  },
  "contracts": {
@@ -4825,8 +4826,8 @@
    ],
    "layer": "worker",
    "line": 88,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Mints this tenant's Bar-2 system grant for the round (mint_system_grant, under the same per-tenant session list_due_targets just read its candidates with - no second session), so the tenant's subsequent purge writes this round have a grant to be fenced against; a refusal here (tenant suspended, no fence) is swallowed, not raised - that tenant's documents simply find no grant later and refuse there too, same outcome as a genuinely revoked run, 0 writes either way. Called outside a real activity execution (a direct unit/PG test of the listing): same, nothing to mint against, skips quietly (activity.info() RuntimeError guard). Proven by PG evidence (test_purge_document_fenced_postgres.py). Reviewed and accepted by 769755. Merged 3b22affa, integrated 18a1333b -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/ingest/relevance.py::_store": {
    "category": "derived_publication",
@@ -5408,9 +5409,20 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 140,
+   "line": 141,
    "note": "Fixed: now wraps row.verification write in fenced_rerun(deps.sessions, inp.tenant_id, inp.run_id, 'verify_store:<ref_id>:<result>', ..., business), same shape as the sibling build.py::_save_coverage/_finish (StageRef-based knowledge-version writes under the tenant JOB principal). Idempotent by natural key (overwrites verification unconditionally), so a replay is a safe no-write re-read. Callers verify_version/record_failure both carry run_id via StageRef. Tests: tests/unit/test_1487_knowledge_verify.py (happy path via the unrouted dev/test fallback, same coverage depth as build.py's sibling fencing, which also has no dedicated _postgres test).",
    "status": "restricted_identity"
+  },
+  "server/workers/sbam_workers/knowledge/verify.py::_store.<locals>.business": {
+   "category": "derived_publication",
+   "interim_boundary": "tenant JOB principal",
+   "kinds": [
+    "commit"
+   ],
+   "layer": "worker",
+   "line": 142,
+   "note": "",
+   "status": "unmigrated"
   },
   "server/workers/sbam_workers/llm/budget.py::Budget.note": {
    "category": "financial",
@@ -6159,8 +6171,8 @@
    ],
    "layer": "worker",
    "line": 195,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Bar-2 fenced: fenced_rerun wraps the TestRunRepository(...).record(values) write (a business closure, re-run under JoinedBusinessSession on replay); a revoked/expired/unregistered run is refused (ApplicationError, \"the run is no longer authorized\"), proven by PG evidence (test_judge_record_run_fenced_postgres.py: an authorized run records test_runs once and a retry is a true no-write replay via the repository's own sandbox_run_id idempotency; a revoked or unregistered run writes nothing). Reviewed and accepted by 769755. Merged c7777ac5 -> integration/local-20261211.",
+   "status": "restricted_identity"
   },
   "server/workers/sbam_workers/test/judge.py::record_run.<locals>.business": {
    "category": "tenant_job",
