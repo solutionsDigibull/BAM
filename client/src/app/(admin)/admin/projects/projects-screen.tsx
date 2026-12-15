@@ -15,6 +15,7 @@ import {
   Table,
   Tabs,
   Tag,
+  theme,
   Tooltip,
   Typography,
 } from "antd";
@@ -45,6 +46,7 @@ type Editor = { mode: "create" } | { mode: "edit"; id: string };
 
 export function ProjectsScreen() {
   const { message } = App.useApp();
+  const { token } = theme.useToken();
   const invalidate = useInvalidate();
   const [tab, setTab] = useState<ProjectStatus>("ACTIVE");
   const [search, setSearch] = useState("");
@@ -97,9 +99,25 @@ export function ProjectsScreen() {
           onChange={(e) => setSearch(e.target.value)}
           style={{ width: 340, maxWidth: "100%" }}
         />
-        <Meta>
-          {rows.length} of {inTab} rows
-        </Meta>
+        <Flex align="center" gap={12}>
+          <Meta>
+            {rows.length} of {inTab} rows
+          </Meta>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => setEditor({ mode: "create" })}
+            // The shell's primary style is a pale tint in light mode (portal-shell.css #972); this button is
+            // filled in the palette blue instead, the theme's own colorPrimary so both themes stay right.
+            style={{
+              background: token.colorPrimary,
+              borderColor: token.colorPrimary,
+              color: "#fff",
+            }}
+          >
+            Create project
+          </Button>
+        </Flex>
       </Flex>
       <ConfigProvider theme={GRID_THEME}>
         <Table<Project>
