@@ -124,6 +124,16 @@ In this checkpoint **none is enforced automatically**; the checks below are manu
 
    `scripts/e2e/routing_stack.sh` applies and then verifies this before it reports the stack up. An environment is not routing-ready until it passes.
 
+## Release 2026-12-15 specifics
+
+This release (`docs/RELEASE-2026-12-15.md`) is the reconciliation of `integration/local-20261211` into `dev`. Before the first deploy of it:
+
+- **Migrations.** The head is `0123_super_admin_grants` and `api-migrate` runs the chain from the target's current revision (`docs/security/migration-compatibility.md`). `0122` is a no-op merge. `0123` leaves `super_admin_grants` empty: add the first operator by SQL before anyone needs a super-admin route (`docs/runbooks/tenant-and-super-admin-bootstrap.md`).
+- **Settings.** `JOINED_COMMANDS=required` and `DB_ROUTING=on` are mandatory in a deployed environment; the API refuses to start otherwise (`docs/security/deployment-prerequisites-routing.md`). `SESSION_ENFORCEMENT=on` remains a manual check (precondition 2 above).
+- **Do not enable** the finance gateway or `purge_document`; both are pre-activation by owner decision.
+- **Rollback.** `deploy.sh` rolls back images only. After `0123` a rollback runs the previous images against the newer schema; compatibility of the previous images was not verified for this release.
+- **Not exercised.** No deploy, rollback drill or live migration was run for this reconciliation.
+
 ## Rollback drill (E16.4-T03)
 
 On staging, deploy a release whose API cannot become ready, for example one with `SBAM_API_IMAGE` pointing at an image whose `/health/ready` returns 503. Expected:
