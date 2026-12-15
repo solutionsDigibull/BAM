@@ -113,6 +113,11 @@ class Admin:
         info, _ = self._call("GET", f"{self.base}/admin/serverinfo")
         return {t["name"] for t in (info or {}).get("themes", {}).get("login", [])}
 
+    def account_themes(self) -> set[str]:
+        """The account-console themes this Keycloak has installed (built in and mounted)."""
+        info, _ = self._call("GET", f"{self.base}/admin/serverinfo")
+        return {t["name"] for t in (info or {}).get("themes", {}).get("account", [])}
+
     def post_location(self, path: str, body: Any) -> str:
         _, headers = self._call("POST", f"{self.base}/admin/realms/{self.realm}{path}", body)
         return headers.get("Location", "")
@@ -357,6 +362,30 @@ def enforce_login_theme(kc: Admin, plan: Plan) -> None:
         return
     if plan.do(f"set loginTheme={LOGIN_THEME}"):
         kc.api("PUT", "", {**realm, "loginTheme": LOGIN_THEME})
+
+
+# The BuLLM account-console theme (accountTheme), mounted the same way as LOGIN_THEME. The account
+# console is publicly reachable (/realms/bullm/account/*): a deployed realm gets it here (accountTheme).
+ACCOUNT_THEME = render_realm.ACCOUNT_THEME
+
+
+def enforce_account_theme(kc: Admin, plan: Plan) -> None:
+    """The realm's account theme is the BuLLM one, same reason and shape as `enforce_login_theme`.
+    Only when this Keycloak has it installed: a realm pointed at a missing theme would break the
+    account console."""
+    realm = kc.api("GET", "")
+    if realm.get("accountTheme") == ACCOUNT_THEME:
+        return
+    if ACCOUNT_THEME not in kc.account_themes():
+        print(
+            f"harden_realm: account theme '{ACCOUNT_THEME}' is not installed; mount "
+            f"compose/keycloak/themes/{ACCOUNT_THEME} at /opt/keycloak/themes/{ACCOUNT_THEME} "
+            "(compose.yaml does) and run again",
+            file=sys.stderr,
+        )
+        return
+    if plan.do(f"set accountTheme={ACCOUNT_THEME}"):
+        kc.api("PUT", "", {**realm, "accountTheme": ACCOUNT_THEME})
 
 
 def enforce_smtp(
@@ -685,6 +714,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             enforce_realm_flags(kc, plan, smtp_configured=smtp is not None)
             enforce_login_theme(kc, plan)
+            enforce_account_theme(kc, plan)
             enforce_audit_events(kc, plan)
             if mode != "off":
                 enforce_acr(kc, mode, plan)

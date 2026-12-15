@@ -147,11 +147,26 @@ def _find(text: str, block: Mapping[str, Any], pos: int) -> tuple[int, int] | No
     return None
 
 
+@dataclass(frozen=True)
+class Piece:
+    """One doc.json block of a chunk: where it is, and its own text (up to the next block)."""
+
+    location: Location
+    text: str
+
+
 def build_chunks(doc: Doc) -> tuple[list[OkfChunk], list[str]]:
-    """One chunk per doc.json block (spreadsheet cells are grouped: `_groups`), tiled so the chunks
-    cover doc.md exactly: a chunk runs from its first block's start to the next chunk's (the first
-    from 0, the last to the end). No usable blocks: one document-scope chunk. Returns the chunks and
-    warnings (codes + ids)."""
+    """One chunk per group of doc.json blocks (`_groups`), tiled so the chunks cover doc.md exactly:
+    a chunk runs from its first block's start to the next chunk's (the first from 0, the last to the
+    end). No usable blocks: one document-scope chunk. Returns the chunks and warnings (codes + ids).
+    """
+    chunks, warnings, _ = build_chunks_with_pieces(doc)
+    return chunks, warnings
+
+
+def build_chunks_with_pieces(doc: Doc) -> tuple[list[OkfChunk], list[str], list[list[Piece]]]:
+    """`build_chunks` plus, per chunk, the blocks it was grouped from (`Piece`), so a caller can
+    cite the block that matched, not the chunk's first. `pieces[i]` belongs to `chunks[i]`."""
     dvid = doc.document_version_id
     starts: list[int] = []
     pos = 0
@@ -179,12 +194,19 @@ def build_chunks(doc: Doc) -> tuple[list[OkfChunk], list[str]]:
             location=Location(scope="document"),
             text=doc.text,
         )
-        return [whole], warnings
+        return [whole], warnings, [[Piece(whole.location, doc.text)]]
     starts[0] = 0
     bounds = [*starts, len(doc.text)]
     chunks: list[OkfChunk] = []
+    pieces: list[list[Piece]] = []
     for first, last in _groups(usable, bounds):
         block = usable[first]
+        pieces.append(
+            [
+                Piece(_location(usable[j]), doc.text[bounds[j] : bounds[j + 1]])
+                for j in range(first, last + 1)
+            ]
+        )
         chunks.append(
             OkfChunk(
                 id=f"{dvid}#c{len(chunks)}",
@@ -195,7 +217,7 @@ def build_chunks(doc: Doc) -> tuple[list[OkfChunk], list[str]]:
                 unreadable=bool(block.get("unreadable")),
             )
         )
-    return chunks, warnings
+    return chunks, warnings, pieces
 
 
 def _norm(text: str) -> str:

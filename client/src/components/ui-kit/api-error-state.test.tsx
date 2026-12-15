@@ -74,4 +74,24 @@ describe("ApiErrorState (E1.14)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
+
+  // FGU-T04 [E16.3]: a FEATURE_UNAVAILABLE 503 that reaches the client anyway (a race with the gate's
+  // own GET /features, or a caller that skipped the gate) is handled by this same generic 503 case,
+  // never as an unhandled error.
+  test("fgu_t04 a stray FEATURE_UNAVAILABLE 503 shows the backend's own reason, with a retry", () => {
+    const onRetry = vi.fn();
+    render(
+      <ApiErrorState
+        error={{
+          statusCode: 503,
+          message: "sow is not available in this deployment yet",
+          problem: { code: "FEATURE_UNAVAILABLE", detail: "sow is not available in this deployment yet" },
+        }}
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByText("sow is not available in this deployment yet")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
 });

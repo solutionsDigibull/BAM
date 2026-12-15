@@ -436,3 +436,24 @@ def test_e5_3_anchor_check_stays_fast_on_hostile_text() -> None:
         began = time.monotonic()
         okf.anchor_check([doc], [])
         assert time.monotonic() - began < 2
+
+
+def test_pieces_are_the_blocks_of_each_chunk_in_order_and_tile_it() -> None:
+    blocks: list[dict[str, object]] = [
+        {"type": "paragraph", "text": f"Line {n} of the RFQ.", "page": 1, "line": n + 1}
+        for n in range(100)
+    ]
+    doc = _prose_doc(blocks)
+    chunks, warnings, pieces = okf.build_chunks_with_pieces(doc)
+    assert warnings == [] and len(pieces) == len(chunks) and len(chunks) > 1
+    for chunk, parts in zip(chunks, pieces, strict=True):
+        assert "".join(p.text for p in parts) == chunk.text  # the blocks tile the chunk
+        assert parts[0].location == chunk.location  # the chunk's location is its first block's
+        assert [p.location.line for p in parts] == sorted(p.location.line for p in parts)
+    assert [c.text for c in okf.build_chunks(doc)[0]] == [c.text for c in chunks]  # same chunks
+
+
+def test_pieces_of_the_document_scope_fallback_is_the_whole_text() -> None:
+    doc = okf.Doc(uuid.uuid4(), "no blocks at all", "0" * 64, [])
+    chunks, _, pieces = okf.build_chunks_with_pieces(doc)
+    assert len(chunks) == 1 and [p.text for p in pieces[0]] == ["no blocks at all"]

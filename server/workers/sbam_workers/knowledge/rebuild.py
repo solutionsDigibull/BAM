@@ -72,6 +72,7 @@ class KnowledgeRebuild:
             payload,
             entity_type="project",
             entity_id=self.inp.project_id,
+            run_id=self.inp.run_id,
         )
 
     async def _mirror(self, state: RunState, stage: str, error: str | None) -> None:

@@ -68,6 +68,19 @@
       "minLength": 1,
       "title": "Requested By",
       "type": "string"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Id"
     }
   },
   "required": [

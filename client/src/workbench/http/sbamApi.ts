@@ -162,6 +162,7 @@ export function createSbamApi(projectId: string): BamApi {
       (await getJson<WorkflowVersionList>(`projects/${projectId}/workflows/${workflowId}/versions`)).body,
     getKnowledgeVersions: async () => (await getJson<KnowledgeVersionList>(`projects/${projectId}/knowledge`)).body,
     getPreflight: async () => (await getJson<Preflight>("preflight")).body,
+    getFeatures: async () => (await getJson<{ disabled: string[] }>("features")).body,
     getLlmUsage: async () => (await getJson<LlmUsage>(`projects/${projectId}/llm-usage`)).body,
     // The token meter and the one raise per build (#776).
     getTokenBudget: async () => (await getJson<TokenMeter>(`projects/${projectId}/token-budget`)).body,

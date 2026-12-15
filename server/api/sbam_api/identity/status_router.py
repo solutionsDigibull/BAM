@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from sbam_api.core.auth import CurrentUser, admin, super_admin
+from sbam_api.core.auth import CurrentUser, admin, authenticated, super_admin
 from sbam_api.core.conventions import not_found
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
@@ -24,6 +24,7 @@ from sbam_api.identity.provisioning_repository import ProvisioningRepository
 
 router = APIRouter(tags=["identity-status"])
 Admin = Annotated[CurrentUser, Depends(admin)]
+AnyUser = Annotated[CurrentUser, Depends(authenticated)]
 SuperAdmin = Annotated[CurrentUser, Depends(super_admin)]
 
 
@@ -148,3 +149,14 @@ def smtp_status(user: SuperAdmin, request: Request) -> SmtpStatus:
         except Exception:  # noqa: BLE001
             pass
     return SmtpStatus(configured=configured, host_set=host, from_set=sender, last_send=last)
+
+
+class Features(BaseModel):
+    disabled: list[str]
+
+
+@router.get("/features")
+def features(user: AnyUser, request: Request, response: Response) -> Features:
+    """What this deployment does not offer yet (core/features.py). Names, for the UI to gate on."""
+    response.headers["Cache-Control"] = "no-store"
+    return Features(disabled=sorted(getattr(request.app.state, "disabled_features", frozenset())))

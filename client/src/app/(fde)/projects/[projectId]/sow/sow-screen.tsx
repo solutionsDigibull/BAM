@@ -43,6 +43,7 @@ import type {
 } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 import { useBrowserStateScope } from "@/providers/browser-state-scope";
+import { useFeatureGate } from "@/hooks/use-feature-gate";
 import { guardPoll } from "@/lib/session-ended";
 
 import { PROJECTS_RESOURCE } from "../../workspace-api";
@@ -151,6 +152,7 @@ export function SowScreen({
   const { message, modal } = App.useApp();
   const draftOwner = useBrowserStateScope();
   const router = useRouter();
+  const sowGate = useFeatureGate("sow");
   const projects = useList<Project, ApiError>({
     resource: PROJECTS_RESOURCE,
     pagination: { mode: "off" },
@@ -604,12 +606,14 @@ export function SowScreen({
     approval && approval.version === shownVersion ? approval : approvalOf(version);
 
   const regenerateButton = (
-    <Button
-      onClick={() => discardFirst(() => setRegenOpen(true))}
-      disabled={generating || isLocked(current.status)}
-    >
-      Regenerate
-    </Button>
+    <Tooltip title={sowGate.disabled ? "SOW generation is not available in this deployment" : undefined}>
+      <Button
+        onClick={() => discardFirst(() => setRegenOpen(true))}
+        disabled={generating || isLocked(current.status) || sowGate.disabled}
+      >
+        Regenerate
+      </Button>
+    </Tooltip>
   );
 
   return (
@@ -771,14 +775,20 @@ export function SowScreen({
           action={
             <Tooltip
               title={
-                current.status === "APPROVED"
-                  ? "Start a scope change from the approved version"
-                  : `v${current.version} is already open as the new version`
+                sowGate.disabled
+                  ? "SOW generation is not available in this deployment"
+                  : current.status === "APPROVED"
+                    ? "Start a scope change from the approved version"
+                    : `v${current.version} is already open as the new version`
               }
             >
               <Button
                 size="small"
-                disabled={current.status !== "APPROVED" || createVersion.mutation.isPending}
+                disabled={
+                  current.status !== "APPROVED" ||
+                  createVersion.mutation.isPending ||
+                  sowGate.disabled
+                }
                 onClick={() => setNewVersionOpen(true)}
               >
                 Create new version

@@ -925,6 +925,7 @@ class ProjectPipeline:
                 payload=payload,
                 correlation_id=self.inp.correlation_id,
                 idempotency_key=self._key(f"{kind}:{self.stage.value}"),
+                run_id=self.inp.run_id,
             ),
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=QUICK_RETRY,

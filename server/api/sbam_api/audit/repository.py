@@ -1,10 +1,10 @@
 """Queries on `audit_log` and `notification_outbox`. Audit rows are only ever inserted or read."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from sbam_api.audit.models import AuditLog, NotificationOutbox
@@ -118,16 +118,39 @@ def enqueue(
     return row
 
 
-def pending_outbox(session: Session, limit: int) -> list[NotificationOutbox]:
-    """Undispatched rows, oldest first, locked so two dispatchers never send the same row."""
+def claim_pending_outbox(
+    session: Session, limit: int, now: datetime, stale: timedelta
+) -> list[NotificationOutbox]:
+    """Claim undispatched rows for this pass: due means never claimed, or claimed past `stale` (the
+    claimer died before finalizing). `FOR UPDATE SKIP LOCKED` so two concurrent dispatchers never
+    take the same row; `claimed_at` makes the claim durable across the commit that releases that
+    lock, so a crash between here and dispatch is recovered by the next stale pass, not resent by a
+    second one running right now (external_effect_saga). Caller commits before using the rows."""
     query = (
         select(NotificationOutbox)
-        .where(NotificationOutbox.dispatched_at.is_(None))
+        .where(
+            NotificationOutbox.dispatched_at.is_(None),
+            or_(
+                NotificationOutbox.claimed_at.is_(None),
+                NotificationOutbox.claimed_at < now - stale,
+            ),
+        )
         .order_by(NotificationOutbox.id)
         .limit(limit)
         .with_for_update(skip_locked=True)
     )
-    return list(session.scalars(query))
+    rows = list(session.scalars(query))
+    for row in rows:
+        row.claimed_at = now
+        row.attempts += 1
+    return rows
+
+
+def get_outbox_for_update(session: Session, outbox_id: uuid.UUID) -> NotificationOutbox | None:
+    """One row, locked until the transaction ends, so finalizing it cannot race another claimer."""
+    return session.scalars(
+        select(NotificationOutbox).where(NotificationOutbox.id == outbox_id).with_for_update()
+    ).one_or_none()
 
 
 def previous_transition_at(session: Session, audit: AuditLog) -> datetime | None:

@@ -192,6 +192,9 @@ def test_1016_t01_relevant_text_only_after_16k_scores_high(w: World) -> None:
     assert rel is not None and rel.level is RelevanceLevel.HIGH and rel.score == 100
     assert (rel.method, rel.embed_model) == ("embedding", EMBED_MODEL)
     assert rel.goal_sha256 == goal_sha256(GOAL)
+    # The evidence cites the BLOCK that matched, not its chunk's first block: prose is grouped into
+    # chunks of up to TEXT_CHUNK_CHARS (okf._groups), the chunk is what is ranked, and the citation
+    # is the best-matching block inside it (line 501, the PFMEA row, not the chunk's line 489).
     assert rel.evidence[0].location == "line 501" and rel.evidence[0].similarity == 1.0
     assert len(rel.evidence) == 3 and all(
         len(e.snippet) <= RELEVANCE_SNIPPET_MAX for e in rel.evidence

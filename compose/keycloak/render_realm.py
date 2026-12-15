@@ -84,6 +84,9 @@ WEBAUTHN_POLICY = {
 
 # The BuLLM login theme (compose/keycloak/themes/bullm), selected by every deployed realm (#719).
 LOGIN_THEME = "bullm"
+# The BuLLM account-console theme (compose/keycloak/themes/bullm/account): the Account Console v3
+# (`/realms/bullm/account/*`, publicly reachable through the proxy) gets the same branding as sign-in.
+ACCOUNT_THEME = "bullm"
 
 
 def smtp_server(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
@@ -465,6 +468,7 @@ def render(
         )
     realm = harden(json.loads(rendered), mfa, webauthn_uv)
     realm["loginTheme"] = LOGIN_THEME  # compose mounts the theme; the realm must select it (DIG-14)
+    realm["accountTheme"] = ACCOUNT_THEME  # same theme, same reason, for the account console
     realm["resetPasswordAllowed"] = bool(realm.get("resetPasswordAllowed")) and smtp is not None
     if smtp is not None:
         realm["smtpServer"] = dict(smtp)
