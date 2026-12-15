@@ -369,7 +369,8 @@ def accept(session: Session, body: InvitationAccept, now: datetime | None = None
         raise not_found()
     email = hit["email"]
     if not email_policy.activation_allowed(session, hit["tenant_id"], email):
-        session.rollback()  # the token is not consumed: the invitation stays PENDING (an admin can revoke it)
+        # the token is not consumed: the invitation stays PENDING (an admin can revoke it)
+        session.rollback()
         tokens.matches(body.token, tokens.DUMMY_HASH)  # the same work as any refusal
         raise not_found()
     repository.activate_invited(session, hit["tenant_id"], email, now)

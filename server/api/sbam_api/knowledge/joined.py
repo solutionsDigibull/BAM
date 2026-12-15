@@ -109,7 +109,12 @@ async def rebuild_via_runtime(
         with operation_correlation(operation):
             service._check_rebuildable(session, user, project_id)
             service._commit_rebuild(
-                session, user, project_id, service.PendingKnowledgeRun(id=run_id), idempotency_key, correlation_id  # type: ignore[arg-type]
+                session,
+                user,
+                project_id,
+                service.PendingKnowledgeRun(id=run_id),
+                idempotency_key,
+                correlation_id,
             )
 
     await asyncio.to_thread(

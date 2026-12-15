@@ -163,7 +163,8 @@ def matrix_problems(operation_id: str, kind: str) -> list[str]:
     role = CROSS_TENANT_ROLE[kind]
     expected = entry.raw_expect.get(role)
     if operation_id in STEP_UP_EXEMPT and expected == "401 UNAUTHENTICATED":
-        pass  # documented step-up exemption: the uniform 401 gate precedes the object (see STEP_UP_EXEMPT)
+        # documented step-up exemption: the uniform 401 gate precedes the object (see STEP_UP_EXEMPT)
+        pass
     elif expected != "404 NOT_FOUND":
         problems.append(f"{operation_id}: {role} expects {expected!r}, not 404")
     values = [str(v) for v in entry.request.params.values()]

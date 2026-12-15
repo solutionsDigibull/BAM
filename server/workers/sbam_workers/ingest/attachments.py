@@ -224,9 +224,9 @@ def _register(
                     correlation_id=inp.correlation_id,
                     after={"parent": str(parent.id), "size": stored.size},
                 )
-                if (
-                    routed
-                ):  # Bar 2: the child's ingestion is backed by its own system grant, minted in the same commit
+                # Bar 2: the child's ingestion is backed by its own system grant, minted in the
+                # same commit
+                if routed:
                     mint_system_grant(
                         session, inp.tenant_id, "ingest_version", ctx.project_id,
                         ingest_workflow_id(vid), str(child_ingest_run_id(vid)), 6 * 3600,

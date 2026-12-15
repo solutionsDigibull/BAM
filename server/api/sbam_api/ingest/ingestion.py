@@ -65,7 +65,8 @@ async def start_ingestion_run(
     # so a new grant. Never a fresh grant merely because the previous outcome is unknown (A4).
     run_id = await asyncio.to_thread(_start_intent_run_id, sessions, ctx, version_id)
     if not await asyncio.to_thread(_mint_start_grant, sessions, ctx, version_id, run_id):
-        return None  # no authority for this start (tenant/project not active, no fence): nothing started
+        # no authority for this start (tenant/project not active, no fence): nothing started
+        return None
     spec = StartSpec(
         workflow=DOCUMENT_INGESTION,
         workflow_id=ingest_workflow_id(version_id),

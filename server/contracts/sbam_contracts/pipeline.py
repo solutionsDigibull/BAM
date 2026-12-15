@@ -267,10 +267,12 @@ class RegisterChildRequest(_Dto):
     (`register_job_child`)."""
 
     tenant_id: UUID
-    parent_run_id: UUID  # the calling (parent) workflow's server-minted run id; its workflow id comes from Temporal
+    # the calling (parent) workflow's server-minted run id; its workflow id comes from Temporal
+    parent_run_id: UUID
     child_workflow_id: str  # deterministic id of the child workflow
     child_run_id: UUID  # the run id the parent mints for the child (its RunInput.run_id)
-    scope: str  # the child's operation scope; the database policy decides whether the parent may spawn it
+    # the child's operation scope; the database policy decides whether the parent may spawn it
+    scope: str
 
 
 class BindChildRequest(_Dto):

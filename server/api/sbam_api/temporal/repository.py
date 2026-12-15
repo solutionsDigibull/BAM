@@ -273,7 +273,16 @@ def orphan_rebuilds(
                 AuditLog.after["run_id"].as_string() == str(run_id),
             )
         )
-        out.append(OrphanStart(row.tenant_id, uuid.UUID(row.entity_id), run_id, row.actor_id, "", int(attempts or 0)))  # type: ignore[arg-type]
+        out.append(
+            OrphanStart(
+                row.tenant_id,  # type: ignore[arg-type]
+                uuid.UUID(row.entity_id),
+                run_id,
+                row.actor_id,
+                "",
+                int(attempts or 0),
+            )
+        )
         if len(out) >= limit:
             break
     return out
@@ -325,7 +334,16 @@ def orphan_regenerates(
                 AuditLog.after["run_id"].as_string() == str(run_id),
             )
         )
-        out.append(OrphanStart(row.tenant_id, uuid.UUID(row.entity_id), run_id, row.actor_id, "", int(attempts or 0)))  # type: ignore[arg-type]
+        out.append(
+            OrphanStart(
+                row.tenant_id,  # type: ignore[arg-type]
+                uuid.UUID(row.entity_id),
+                run_id,
+                row.actor_id,
+                "",
+                int(attempts or 0),
+            )
+        )
         if len(out) >= limit:
             break
     return out

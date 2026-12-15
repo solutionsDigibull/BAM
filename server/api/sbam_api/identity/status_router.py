@@ -68,9 +68,9 @@ def provisioning_operation_status(
 
 
 class LastSend(BaseModel):
-    ok: (
-        bool | None
-    )  # None = unknown (no delivery attempt yet, or the health read is not available to this principal)
+    # None = unknown (no delivery attempt yet, or the health read is not available to this
+    # principal)
+    ok: bool | None
     at: datetime | None
     error_class: str | None
 
