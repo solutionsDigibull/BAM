@@ -1,0 +1,49 @@
+/* BuLLM account-console theme: the same tokens as the sign-in card
+   (compose/keycloak/themes/bullm/login/resources/css/bullm.css), applied to the whole Account
+   Console v3 page instead of a card over a background. Dark by default, light when the system
+   asks for it. Only the masthead and the PatternFly tokens Keycloak itself reads are set here;
+   every page, form and action stays the Account Console's own. */
+:root {
+  --bl-bg: #080d18;
+  --bl-masthead: #0d1424;
+  --bl-border: #2d3750;
+  --bl-text: #f1f4fa;
+  --bl-muted: #9aa4b8;
+  --bl-input: #1b2336;
+  --bl-link: #5aa9e6;
+
+  /* MANDATORY: let the browser theme scrollbars, form controls and the canvas to match */
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bl-bg: #eef2f8;
+    --bl-masthead: #ffffff;
+    --bl-border: #d5dbe7;
+    --bl-text: #101828;
+    --bl-muted: #667085;
+    --bl-input: #f5f7fb;
+    --bl-link: #1b6fc2;
+  }
+}
+
+body[data-page-id="account"] {
+  background: var(--bl-bg);
+}
+
+/* PatternFly reads its colours from these variables, so the console's own pages, forms and alerts
+   follow the page without any page-by-page override. */
+:root {
+  --pf-v5-global--BackgroundColor--100: var(--bl-bg);
+  --pf-v5-global--BackgroundColor--200: var(--bl-input);
+  --pf-v5-global--Color--100: var(--bl-text);
+  --pf-v5-global--Color--200: var(--bl-muted);
+  --pf-v5-global--BorderColor--100: var(--bl-border);
+  --pf-v5-global--link--Color: var(--bl-link);
+  --pf-v5-global--link--Color--hover: var(--bl-link);
+}
+
+.pf-v5-c-masthead {
+  background: var(--bl-masthead);
+  border-block-end: 1px solid var(--bl-border);
+}

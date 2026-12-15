@@ -96,8 +96,18 @@ def test_acr_gate_03_verify_fails_on_a_stock_realm_and_passes_on_a_hardened_one(
 ) -> None:
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "test")
     monkeypatch.delenv("SBAM_PORTAL_HOST", raising=False)
-    for name in ("apply", "enforce_smtp", "enforce_realm_flags", "enforce_login_theme", "enforce_audit_events", "strip_offline_access"):
-        monkeypatch.setattr(harden_realm, name, lambda *a, **k: None)  # the flow/theme/events parts: tested elsewhere
+    for name in (
+        "apply",
+        "enforce_smtp",
+        "enforce_realm_flags",
+        "enforce_login_theme",
+        "enforce_account_theme",
+        "enforce_audit_events",
+        "strip_offline_access",
+    ):
+        monkeypatch.setattr(
+            harden_realm, name, lambda *a, **k: None
+        )  # the flow/theme/events parts: tested elsewhere
     argv = ["--url", "http://kc.test", "--mfa", "all", "--blacklist-mounted", "--verify"]
 
     stock = LiveRealm(hardened=False)
@@ -142,7 +152,15 @@ def test_acr_gate_07_verify_names_a_non_portal_login_client_unless_a_local_rehea
 ) -> None:
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "test")
     monkeypatch.delenv("SBAM_PORTAL_HOST", raising=False)
-    for name in ("apply", "enforce_smtp", "enforce_realm_flags", "enforce_login_theme", "enforce_audit_events", "strip_offline_access"):
+    for name in (
+        "apply",
+        "enforce_smtp",
+        "enforce_realm_flags",
+        "enforce_login_theme",
+        "enforce_account_theme",
+        "enforce_audit_events",
+        "strip_offline_access",
+    ):
         monkeypatch.setattr(harden_realm, name, lambda *a, **k: None)
     live = LiveRealm(hardened=True)
     live.extra = [
