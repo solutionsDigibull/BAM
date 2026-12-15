@@ -521,10 +521,13 @@ defect note below for why a `--check` regen is NOT used for this table anymore)
 | derived_publication | 71 | 54 | dd2ca9's 6-file cluster (32) + 5b56e6's 7-file remainder in progress, not yet applied |
 | financial | 19 | 7 | RED-gated (§10), not batch-assignable |
 | operator_tool | 9 | 0 | fully exempt |
-| platform_maintenance | 27 | 11 | external_effect_saga sub-cluster closed |
+| platform_maintenance | 27 -> 23 | 11 -> 7 | external_effect_saga sub-cluster closed; 79b8dc re-categorised 4 notification writers (below) |
 | primitive | 17 | 9 | needs a type-aware call-site trace, not yet started |
 | privileged_admin | 84 | 6 | 1 is the RED-adjacent recovery_reconcile.py writer (pending reviewer scoping) |
 | tenant_job | 172 | 55 | 7-writer currently-exploitable fencing fix (code-complete, PG evidence in progress) not yet reflected here |
+
+- **79b8dc (writers, platform_maintenance lane, 2026-12-15):** `notifications/` was classified platform_maintenance by a blunt path rule in `scripts/writer_inventory.py`. Call-site trace says otherwise: `notifications/router.py::read_one`/`read_all` are user session routes that act only on the caller's OWN notifications (`get_for_user` fences read_one) -> `customer_command`; `NotificationRepository.mark_read` is reachable only from those two routes -> `primitive`; `notifications/intent.py::append_intent` appends to the CALLER's session and its only callers are `workers/exports/activities.py` and `workers/llm/store.py` (run-lease holders) -> `primitive`. The dispatcher's `notifications/outbox.py` and `sink.py` stay platform_maintenance (restricted JOB). Status is unchanged (`unmigrated`): recategorising moves them to the correct contract, it does not migrate them; they join the customer_command (+2) and primitive (+2) backlogs. Remaining platform_maintenance unmigrated (7): audit/repository record+enqueue and audit/security denied+event (4, classify only: audit tree is D3-owned and append-only is RED), outbox_retention.purge_finished (1), keycloak_events import x2 (RED packet before any build).
+
 
 ### Known generator defect (now in scope per the execution order, not yet fixed)
 `writer_inventory.py`'s `--check` mode does two separate wrong things, not one:

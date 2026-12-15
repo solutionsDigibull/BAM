@@ -9,7 +9,7 @@
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 8,
-   "unmigrated": 3
+   "unmigrated": 5
   },
   "derived_publication": {
    "exempt": 19,
@@ -29,13 +29,13 @@
    "exempt": 4,
    "external_effect_saga": 7,
    "restricted_identity": 7,
-   "unmigrated": 11
+   "unmigrated": 7
   },
   "primitive": {
    "exempt": 14,
    "external_effect_saga": 2,
    "restricted_identity": 3,
-   "unmigrated": 3
+   "unmigrated": 5
   },
   "privileged_admin": {
    "exempt": 25,
@@ -2512,7 +2512,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/intent.py::append_intent": {
-   "category": "platform_maintenance",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add",
@@ -2524,7 +2524,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/repository.py::NotificationRepository.mark_read": {
-   "category": "platform_maintenance",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "update"
@@ -2535,7 +2535,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/router.py::read_all": {
-   "category": "platform_maintenance",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"
@@ -2546,7 +2546,7 @@
    "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/router.py::read_one": {
-   "category": "platform_maintenance",
+   "category": "customer_command",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "commit"

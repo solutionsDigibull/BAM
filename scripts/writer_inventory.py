@@ -138,6 +138,12 @@ CATEGORIES: dict[str, str] = {
 }
 _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
+        # A helper that appends to the CALLER's session and has no authority of its own: its only callers are
+        # worker activities that hold a run lease (exports/activities.py, llm/store.py). Not maintenance.
+        "primitive",
+        ("notifications/intent",),
+    ),
+    (
         "operator_tool",
         OPERATOR_TOOL_FILES := (
             "identity/tenant_admin.py",
@@ -192,7 +198,7 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "dispatch",
             "schedule",
             "email/",
-            "notifications/",
+            "notifications/sink",  # the outbox dispatcher's in-app sink (a restricted JOB), not a user route
             "posthog",
             "audit/",
         ),
