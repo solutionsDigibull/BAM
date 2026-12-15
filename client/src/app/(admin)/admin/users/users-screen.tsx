@@ -41,7 +41,6 @@ import type { ApiError } from "@/providers/data-provider";
 import { SortFilter } from "../masters/sort-filter";
 
 import { DeactivateDialog } from "./deactivate-dialog";
-import { RemoveDialog } from "./remove-dialog";
 import { InviteDialog } from "./invite-dialog";
 import {
   PAGE_SIZE,
@@ -107,7 +106,6 @@ export function UsersScreen() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [inviting, setInviting] = useState(false);
   const [toggling, setToggling] = useState<TenantUser | null>(null);
-  const [removing, setRemoving] = useState<TenantUser | null>(null);
   const [detail, setDetail] = useState<{ user: TenantUser; tab: string } | null>(null);
   const { mutateAsync } = useCustomMutation<TenantUser, ApiError>();
 
@@ -354,19 +352,6 @@ export function UsersScreen() {
                       ? "Reactivate user"
                       : "Delete row (deactivate)"}
                   </button>
-                  {menuUser.status === "DEACTIVATED" && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="adm-btn danger"
-                      onClick={() => {
-                        setMenu(null);
-                        setRemoving(menuUser);
-                      }}
-                    >
-                      Remove permanently
-                    </button>
-                  )}
                 </>
               ))
             }
@@ -417,21 +402,6 @@ export function UsersScreen() {
             setToggling(null);
             refresh();
             notify(`${u.status === "DEACTIVATED" ? "Deactivated" : "Reactivated"} ${userLabel(u)}`);
-          }}
-        />
-      )}
-      {removing && (
-        <RemoveDialog
-          user={removing}
-          onClose={() => setRemoving(null)}
-          onReload={() => {
-            setRemoving(null);
-            refresh();
-          }}
-          onRemoved={(u) => {
-            setRemoving(null);
-            refresh();
-            notify(`Removed ${userLabel(u)} permanently`);
           }}
         />
       )}

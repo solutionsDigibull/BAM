@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     cursor_secret: SecretStr = Field(default_factory=lambda: SecretStr(secrets.token_hex(32)))
     sbam_api_replicas: int = Field(default=1, ge=1)
     max_body_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    # Operations this deployment does not run yet (core/features.py): answered 503 FEATURE_UNAVAILABLE, hidden in the UI.
+    disabled_features: str = ""
     # Per-user request budgets (A-08, core/ratelimit.py), per minute, per API process; 0 = off.
     rate_limit_writes_per_minute: int = Field(default=120, ge=0)
     rate_limit_llm_per_minute: int = Field(default=10, ge=0)
@@ -243,6 +245,16 @@ class Settings(BaseSettings):
                 f"DB_ROUTING={self.db_routing} is not allowed in a deployed environment "
                 "(SBAM_ENV is deployed): per-tenant database routing must be `on`."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _disabled_features_are_known(self) -> "Settings":
+        from sbam_api.core.features import parse_disabled
+
+        try:
+            parse_disabled(self.disabled_features)
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from None
         return self
 
     @model_validator(mode="after")

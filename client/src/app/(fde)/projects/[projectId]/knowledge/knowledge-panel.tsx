@@ -17,6 +17,7 @@ import {
   Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import dayjs from "dayjs";
@@ -38,6 +39,7 @@ import type {
   RunAccepted,
 } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
+import { useFeatureGate } from "@/hooks/use-feature-gate";
 import { guardPoll } from "@/lib/session-ended";
 import { workbenchAt } from "@/lib/workbench-links";
 
@@ -81,6 +83,7 @@ export function KnowledgePanel({
   onVersion?: (version: KnowledgeVersionSummary | undefined) => void;
 }) {
   const { message } = App.useApp();
+  const knowledgeGate = useFeatureGate("knowledge");
   const list = useCustom<KnowledgeVersionList, ApiError>({
     url: knowledgePath(projectId),
     method: "get",
@@ -244,9 +247,21 @@ export function KnowledgePanel({
         ) : null}
 
         <Flex gap={12} align="center" wrap style={{ marginTop: 16 }}>
-          <Button disabled={building} loading={rebuild.mutation.isPending} onClick={onRebuild}>
-            Rebuild
-          </Button>
+          <Tooltip
+            title={
+              knowledgeGate.disabled
+                ? "Knowledge rebuild is not available in this deployment"
+                : undefined
+            }
+          >
+            <Button
+              disabled={building || knowledgeGate.disabled}
+              loading={rebuild.mutation.isPending}
+              onClick={onRebuild}
+            >
+              Rebuild
+            </Button>
+          </Tooltip>
           {canDownload(current) ? (
             <a
               href={okfDownloadUrl(projectId, current.id)}
@@ -305,9 +320,21 @@ export function KnowledgePanel({
                           Retry document
                         </Button>
                       ) : null}
-                      <Button size="small" disabled={building} onClick={onRebuild}>
-                        Rebuild
-                      </Button>
+                      <Tooltip
+                        title={
+                          knowledgeGate.disabled
+                            ? "Knowledge rebuild is not available in this deployment"
+                            : undefined
+                        }
+                      >
+                        <Button
+                          size="small"
+                          disabled={building || knowledgeGate.disabled}
+                          onClick={onRebuild}
+                        >
+                          Rebuild
+                        </Button>
+                      </Tooltip>
                     </Flex>
                   ) : null,
               },

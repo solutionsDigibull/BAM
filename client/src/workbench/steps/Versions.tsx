@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCustom, type BaseRecord } from '@refinedev/core'
 import type { CertificationNode, CertificationTree, Run, VersionDiff, WorkflowVersionDetail, WorkflowVersionList } from '@/contracts'
+import { useFeatureGate } from '@/hooks/use-feature-gate'
 import { guardPoll } from '@/lib/session-ended'
 import { api } from '../api/adapter'
 import { exportDownloadUrl } from '../http/sbamApi'
@@ -99,6 +100,7 @@ function Lineage({ d, projectId, workflowId }: { d: WorkflowVersionDetail; proje
 }
 
 function ExportButton({ workflowId, version, onReady }: { workflowId: string; version: string; onReady: () => void }) {
+  const gate = useFeatureGate('export')
   const [state, setState] = useState<{ busy: boolean; error?: string; run?: Run }>({ busy: false })
   const key = useRef<string | null>(null)
   const inFlight = useRef(false)
@@ -122,7 +124,7 @@ function ExportButton({ workflowId, version, onReady }: { workflowId: string; ve
     onReady()
   }, [run?.id, run?.state, onReady])
   const start = async () => {
-    if (inFlight.current || running || run?.state === 'COMPLETED') return
+    if (inFlight.current || running || run?.state === 'COMPLETED' || gate.disabled) return
     inFlight.current = true
     if (failed) key.current = null // a confirmed failed run is a new retry intent; ambiguous network retries keep their key
     key.current ??= idempotencyKey()
@@ -132,7 +134,18 @@ function ExportButton({ workflowId, version, onReady }: { workflowId: string; ve
     finally { inFlight.current = false }
   }
   return <>
-    <GateButton icon="download" busy={state.busy || running} reason={run?.state === 'COMPLETED' ? 'Export completed.' : undefined} onClick={() => void start()}>{failed ? 'Retry export' : 'Export'}</GateButton>
+    <GateButton
+      icon="download"
+      busy={state.busy || running}
+      reason={
+        gate.disabled
+          ? 'Export is not available in this deployment'
+          : run?.state === 'COMPLETED'
+            ? 'Export completed.'
+            : undefined
+      }
+      onClick={() => void start()}
+    >{failed ? 'Retry export' : 'Export'}</GateButton>
     {running && <span className="muted xs" role="status">Export started. Preparing your download.</span>}
     {failed && <span className="stage-error xs" role="alert">{run.last_error || `Export ${run.state.toLowerCase().replaceAll('_', ' ')}. Try again.`}</span>}
     {status.query.error && <span className="stage-error xs" role="alert">Could not check export status. <button className="btn btn-secondary sm" disabled={status.query.isFetching} onClick={() => void status.query.refetch()}>{status.query.isFetching ? 'Checking status…' : 'Retry status'}</button></span>}
