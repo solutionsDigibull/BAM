@@ -109,3 +109,48 @@ def test_s07_the_check_only_reads_this_versions_own_sources(h: Harness) -> None:
     assert h.approve(h.sha()).status_code == 200
     with h.sessions() as s:
         assert s.scalars(select(SowVersion.state)).all() == ["APPROVED"]
+
+
+# --- the SOW view says it before approval does (`sources_changed`) -------------------------------
+
+
+def overview(h: Harness) -> dict[str, object]:
+    res = h.call("GET", f"/projects/{h.project}/sow", h.fde())
+    assert res.status_code == 200, res.text
+    body: dict[str, object] = res.json()
+    return body
+
+
+def test_s08_live_sources_the_overview_flags_nothing(h: Harness) -> None:
+    assert overview(h)["sources_changed"] == []
+
+
+def test_s09_a_deleted_source_is_listed_by_the_overview_and_approval_agrees(h: Harness) -> None:
+    set_state(h, "DELETED")
+    assert overview(h)["sources_changed"] == [str(h.dvid)]
+    assert h.approve(h.sha()).status_code == 409  # the same read: they cannot disagree
+
+
+def test_s10_a_restored_source_clears_the_flag(h: Harness) -> None:
+    set_state(h, "PURGED")
+    assert overview(h)["sources_changed"] == [str(h.dvid)]
+    set_state(h, "PARSED")
+    assert overview(h)["sources_changed"] == []
+
+
+def test_s11_a_source_that_never_grounded_anything_is_not_flagged(h: Harness) -> None:
+    with h.sessions() as s:
+        s.execute(
+            update(KnowledgeSource)
+            .where(KnowledgeSource.document_version_id == h.dvid)
+            .values(status="FAILED", reason="x")
+        )
+        s.commit()
+    set_state(h, "DELETED")
+    assert overview(h)["sources_changed"] == []
+
+
+def test_s12_the_overview_never_writes(h: Harness) -> None:
+    set_state(h, "DELETED")
+    overview(h)
+    assert_untouched(h)
