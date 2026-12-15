@@ -99,6 +99,16 @@ def child_ingest_run_id(document_version_id: UUID) -> UUID:
     return uuid5(_CHILD_INGEST_NS, str(document_version_id))
 
 
+_PURGE_RUN_NS = UUID("e9a7b1c4-2d3f-4a6e-8b5c-1f0d9e7a3c62")
+
+
+def purge_round_run_id(tenant_id: UUID, round: int) -> UUID:
+    """The SBAM run id of one tenant's documents in one `PurgeDeleted` round: deterministic, so a
+    Temporal retry of the same round reuses the same grant (a safe no-op re-mint); a new round
+    gets a fresh one."""
+    return uuid5(_PURGE_RUN_NS, f"{tenant_id}:{round}")
+
+
 def master_document_workflow_id(master_document_id: UUID) -> str:
     return f"master-doc-{master_document_id}"
 
