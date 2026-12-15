@@ -497,8 +497,11 @@ This pass verifies against the repo directly, not memory or the prior register.
 - Canonical branch: `integration/local-20261211`, HEAD `f45bafca`, working tree clean.
 - Migration head: **`0121_notification_outbox_claim`**, single head confirmed (every one of the other
   121 revision ids traced forward to a real child; verified by direct grep of every revision id across
-  every migration file, not by the alembic CLI - `alembic heads` fails in this tree, "No 'script_location'
-  key found"; flagging that as its own small gap, not blocking). Next migration number: **0122**.
+  every migration file). Correction to an earlier note in this section: the bare `alembic heads` CLI
+  fails here ("No 'script_location' key found") because this project has no `alembic.ini` by design -
+  it wraps Alembic programmatically instead. `cd server && uv run python -m sbam_api.db.migrate heads`
+  is the real, working mechanism (also what `make migrations-check` runs in CI); it independently
+  confirms the same single head. Not a gap, nothing to fix. Next migration number: **0122**.
 - Active worktrees (git worktree list, 2026-12-15 T+0): main checkout, `tenant-job-remaining-cluster`
   (689379, continuing b62049's currently-exploitable fencing fix, locked, HEAD now `3fba3bc2` after an
   owner direct-commit finished staging/runtime.py), `derived-pub-remainder` (5b56e6, new today), plus the
