@@ -6,5 +6,10 @@ export const metadata = { title: "System Settings" };
 
 export default async function SettingsPage() {
   const session = await getSession();
-  return <SettingsScreen showSmtp={session?.roles.includes("super-admin") ?? false} />;
+  return (
+    <SettingsScreen
+      showSmtp={session?.roles.includes("super-admin") ?? false}
+      callerEmail={session?.user}
+    />
+  );
 }

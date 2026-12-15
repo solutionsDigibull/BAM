@@ -274,3 +274,63 @@ def test_t18_impact_never_shows_another_tenant(w: InvitationWorld) -> None:
     assert not any("b-person" in i["email"] for i in items)  # tenant B's people never appear
     # the admin's own row is off the allowlist: the lock-out hazard the listing is for
     assert [(i["kind"], i["email"]) for i in items] == [("member", "admin@a.example")]
+
+
+def preview(
+    w: InvitationWorld, mode: str, domains: list[tuple[str, str]], token: str | None = None
+) -> Any:
+    body = {"mode": mode, "domains": [{"domain": d, "kind": k} for d, k in domains]}
+    return w.call("POST", URL + "/impact-preview", token or w.admin_a(), json=body)
+
+
+def test_t19_preview_evaluates_the_draft_and_changes_nothing_in_the_stored_policy(
+    w: InvitationWorld,
+) -> None:
+    keep, drop = w.invite("keep@acme.example"), w.invite("drop@old.example")
+    # the stored policy is still the default (mode any, nothing locked out)
+    res = preview(w, "allowlist", [("acme.example", "company")], token=stepped(w))
+    assert res.status_code == 200, res.text
+    emails = sorted((i["kind"], i["email"]) for i in res.json()["items"])
+    assert ("invitation", "drop@old.example") in emails
+    assert not any(e == "keep@acme.example" for _, e in emails)
+    # nothing was saved: GET and GET /impact both still see the untouched stored policy
+    assert w.call("GET", URL, w.admin_a()).json()["mode"] == "any"
+    assert w.call("GET", URL + "/impact", w.admin_a()).json()["items"] == []
+    assert w.row(inv_id(w, drop)).state == "PENDING" and w.row(inv_id(w, keep)).state == "PENDING"
+
+
+def test_t20_preview_flags_the_callers_own_account_same_as_impact_does(
+    w: InvitationWorld,
+) -> None:
+    # stepped(): the token carrying the "email" claim that mirrors admin's own User.email row,
+    # same as every other test here that checks the admin's own address (e.g. t18).
+    res = preview(w, "allowlist", [("other.example", "company")], token=stepped(w))
+    assert res.status_code == 200, res.text
+    assert [(i["kind"], i["email"]) for i in res.json()["items"]] == [("member", "admin@a.example")]
+
+
+def test_t21_preview_is_a_read_no_if_match_or_step_up_needed(w: InvitationWorld) -> None:
+    assert preview(w, "any", [], token=w.admin_a()).status_code == 200  # admin_a() has no ACR 2
+
+
+def test_t22_an_fde_cannot_preview(w: InvitationWorld) -> None:
+    fde = w.realm.token(
+        FDE_A1,
+        realm_access={"roles": ["sbam-fde"]},
+        acr="2",
+        auth_time=int(time.time()),
+        email_verified=True,
+        email="f@a.example",
+        sid="s",
+    )
+    problem(preview(w, "any", [], token=fde), 403, "WRONG_PORTAL")
+
+
+def test_t23_preview_is_unavailable_when_the_routed_path_is_mounted(w: InvitationWorld) -> None:
+    w.client.app.state.joined_commands = object()  # type: ignore[attr-defined]  # presence only
+    try:
+        res = preview(w, "any", [])
+        assert res.status_code == 503, res.text
+        assert res.json()["code"] == "FEATURE_UNAVAILABLE"
+    finally:
+        w.client.app.state.joined_commands = None  # type: ignore[attr-defined]

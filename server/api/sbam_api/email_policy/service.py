@@ -185,24 +185,24 @@ def activation_allowed(session: Session, tenant_id: uuid.UUID, email: str) -> bo
     return eligible(email, mode_of(row), allowed, platform_denied(session))
 
 
-def impact(session: Session, user: CurrentUser) -> EmailPolicyImpact:
-    """Pending invitations and members the CURRENT policy would not admit. Read only."""
-    ctx = user.context()
-    row = PolicyRepository(session, ctx).row()
-    mode = mode_of(row)
-    allowed = [d.domain for d in DomainRepository(session, ctx).all()] if row is not None else []
-    denied = platform_denied(session)
+def _impact_against(
+    session: Session,
+    tenant_id: uuid.UUID,
+    mode: EmailPolicyMode,
+    allowed: list[str],
+    denied: frozenset[str],
+) -> EmailPolicyImpact:
+    """Pending invitations and members the given mode+allowlist would not admit. Read only, no
+    row/table write: shared by impact() (the stored policy) and preview_impact() (a draft)."""
     items: list[EmailPolicyImpactItem] = []
-    invitations = pending_invitations(session, ctx.tenant_id)
-    for inv in invitations:
+    for inv in pending_invitations(session, tenant_id):
         if not eligible(inv.email, mode, allowed, denied):
             items.append(
                 EmailPolicyImpactItem(
                     kind="invitation", id=inv.id, email=inv.email, state=inv.state
                 )
             )
-    members = live_members(session, ctx.tenant_id)
-    for member in members:
+    for member in live_members(session, tenant_id):
         address = (
             member.email or ""
         )  # a member with no address cannot be admitted: listed, never hidden
@@ -215,6 +215,25 @@ def impact(session: Session, user: CurrentUser) -> EmailPolicyImpact:
     return EmailPolicyImpact(
         items=sorted(items, key=lambda i: (i.kind, i.state, i.email))[:IMPACT_LIMIT]
     )
+
+
+def impact(session: Session, user: CurrentUser) -> EmailPolicyImpact:
+    """Pending invitations and members the CURRENT (stored) policy would not admit. Read only."""
+    ctx = user.context()
+    row = PolicyRepository(session, ctx).row()
+    mode = mode_of(row)
+    allowed = [d.domain for d in DomainRepository(session, ctx).all()] if row is not None else []
+    return _impact_against(session, ctx.tenant_id, mode, allowed, platform_denied(session))
+
+
+def preview_impact(session: Session, user: CurrentUser, body: EmailPolicyPut) -> EmailPolicyImpact:
+    """Pending invitations and members a DRAFT (not yet saved) policy would not admit. Read only:
+    evaluates the draft's mode+domains directly, no row or table is read, written or locked - the
+    stored policy is untouched either way. P3 (Tenant Admin Security UI): the lock-out-hazard
+    warning calls this before a save, direct path only (see tracked follow-up 3)."""
+    ctx = user.context()
+    allowed = [d.domain for d in body.domains] if body.mode is EmailPolicyMode.ALLOWLIST else []
+    return _impact_against(session, ctx.tenant_id, body.mode, allowed, platform_denied(session))
 
 
 # ---- routed path: the reviewed `bam_auth` routines (tenant from the caller's principal) -----------

@@ -53,13 +53,20 @@ import {
   type Field,
 } from "./settings-api";
 
+import { EmailDomainPolicy } from "./email-domain-policy";
 import { SmtpStatus } from "./smtp-status";
 
 const HEADERS = COLUMNS.map((c) => c.header);
 const StatusCell = (p: ICellRendererParams<SettingRow, string>) => <StatusChip value={p.value} />;
 type Toast = { text: string; error?: boolean };
 
-export function SettingsScreen({ showSmtp = false }: { showSmtp?: boolean }) {
+export function SettingsScreen({
+  showSmtp = false,
+  callerEmail,
+}: {
+  showSmtp?: boolean;
+  callerEmail?: string;
+}) {
   const isDark = useAdminTheme() === "dark";
   const { result: view, query } = useOne<SystemSettingsView, ApiError>({
     resource: RESOURCE,
@@ -176,6 +183,7 @@ export function SettingsScreen({ showSmtp = false }: { showSmtp?: boolean }) {
   return (
     <PageHead kicker="Admin" title={SECTION} hint={SUMMARY}>
       {showSmtp && <SmtpStatus />}
+      <EmailDomainPolicy callerEmail={callerEmail} />
       {unavailable ?? (
         <div className="adm-sheet" onClick={() => setMenu(null)}>
           {saveError?.statusCode === 412 && (
