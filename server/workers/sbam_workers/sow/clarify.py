@@ -12,11 +12,15 @@ ponytail: single-pass context only (the SOW's `single` mode); staged / map_reduc
 import asyncio
 
 from sbam_contracts.pipeline import StageRef
+from sbam_contracts.runs import TaskQueue
 from sbam_contracts.sow_clarify import ClarificationQuestions
+from temporalio import activity
 
+from sbam_workers.llm.embed import EmbedMeter, metered
 from sbam_workers.llm.store import LlmScope
+from sbam_workers.registry import activity_for
 from sbam_workers.sow.context import build_context
-from sbam_workers.sow.generate import ALIAS, SowDeps, _bundle
+from sbam_workers.sow.generate import ALIAS, SowDeps, _activity_scope, _bundle, _deps
 
 PROMPT_ID = "sow-clarify"
 
@@ -44,3 +48,14 @@ async def ask_clarifications(
         manifest_extra=context.manifest,
     )
     return result.output
+
+
+@activity_for(TaskQueue.LLM)
+@activity.defn(name="clarify_sow")
+async def clarify_sow(inp: StageRef) -> ClarificationQuestions:
+    """The questions for the FDE about the READY knowledge version `inp.ref_id` (possibly none).
+    Not started by any workflow yet: the API and the regenerate workflow wire it next."""
+    scope = _activity_scope(inp)
+    deps = _deps()
+    with metered(EmbedMeter.of(deps.llm, scope)):
+        return await ask_clarifications(deps, inp, scope)

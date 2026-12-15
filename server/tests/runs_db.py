@@ -70,6 +70,12 @@ class FakeHandle:
         """No pipeline answers queries here: like Temporal for a workflow that never started."""
         raise RPCError("workflow not found", RPCStatusCode.NOT_FOUND, b"")
 
+    async def result(self, **_: Any) -> Any:
+        """A workflow whose caller awaits its result (GET /sow/clarifications): no questions."""
+        from sbam_contracts.sow_clarify import ClarificationQuestions
+
+        return ClarificationQuestions(questions=[])
+
 
 @dataclass
 class FakeBuildHandle:
