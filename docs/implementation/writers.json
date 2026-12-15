@@ -8,8 +8,8 @@
    "exempt": 24,
    "external_effect_saga": 3,
    "joined": 58,
-   "restricted_identity": 7,
-   "unmigrated": 4
+   "restricted_identity": 8,
+   "unmigrated": 3
   },
   "derived_publication": {
    "exempt": 19,
@@ -1455,8 +1455,8 @@
    ],
    "layer": "api",
    "line": 116,
-   "note": "",
-   "status": "unmigrated"
+   "note": "AMBER, reviewer-ruled 2026-12-15 (769755, imbo msg #57939): reuse, not new authority. Calls job_grants.mint_system_grant -> bam_auth.mint_system_job_grant_v1, the same already-RED-approved routine from the recovery-generation work (migration 0115, candidate/job-recovery-system-start, merged). \"ingest_version\" is already in sbam.job_system_scopes (21600s), matching ingestion.py's INGEST_MAX_SECONDS exactly - no new scope, no new routine, just the first real caller of an already-accepted mechanism. isinstance(RoutedSessions) check present, fail-closed on refusal (DBAPIError/JobRefusedError -> rollback, return False, nothing started), dev-fallback returns True with no mint (not routed = no grants by design). Evidence: already covered by the existing test_ing16_the_ingest_start_is_backed_by_one_idempotent_recovery_fenced_system_grant (tests/api/test_ingest_joined_postgres.py) - idempotent replay reuses one grant row, a genuine new execution gets a new grant, no-fence and archived-project refusals start nothing and write zero grant rows. No new test needed.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/ingest/repository.py::delete_reservations": {
    "category": "primitive",
