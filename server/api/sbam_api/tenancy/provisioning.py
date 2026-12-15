@@ -688,7 +688,9 @@ def install_email_policy_authority(connection: Connection) -> None:
     """Maintenance (owner connection), for a database whose accept/mirror routines are ALREADY installed:
     installs the tenant email-policy routines (needs migration 0120 and the central authority) and brings
     the installed activation routines to their reviewed re-check bodies with CREATE OR REPLACE (owner,
-    ACL and grants preserved). A routine that is not installed is left alone (its own installer installs
+    ACL and grants preserved), including the five provisioning/approval authority routines (re-running
+    `install_provisioning_mirror` is NOT a maintenance path: it is a plain CREATE). A routine that is not
+    installed is left alone (its own installer installs
     the reviewed body); the platform copy is installed only where the platform owner role exists."""
     from sbam_api.db import platform_accept_sql, platform_membership_sql
     from sbam_api.db.platform_email_policy_sql import replace_sql
@@ -702,6 +704,12 @@ def install_email_policy_authority(connection: Connection) -> None:
 
     if present("bam_auth.mirror_login_v1(text,text,text,text,boolean)"):
         connection.exec_driver_sql(replace_sql(MIRROR_SQL), execution_options={"no_parameters": True})
+    from sbam_api.db import auth_provisioning_sql
+
+    if present(auth_provisioning_sql.MIRROR_SIGNATURE):  # all five provisioning routines are installed together
+        connection.exec_driver_sql(
+            replace_sql(auth_provisioning_sql.ROUTINES_SQL), execution_options={"no_parameters": True}
+        )
     if connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='bam_platform_owner'").first():
         _install_platform_eligibility(connection)
         if present(platform_accept_sql.ACCEPT_SIGNATURE):
@@ -762,6 +770,8 @@ def install_provisioning_mirror(connection: Connection) -> None:
     """
     from sbam_api.db.auth_provisioning_sql import provisioning_ddl, provisioning_grants
 
+    # the source/approval authority checks call `bam_auth.email_policy_eligible_v1`: it must exist first
+    _install_auth_email_policy(connection)
     for statement in provisioning_ddl():
         connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
     group = runtime_group(PrincipalPurpose.JOB)

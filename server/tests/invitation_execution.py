@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from sbam_api.audit.models import AuditLog
 from sbam_api.db.base import Base
 from sbam_api.db.repository import TenantContext
+from sbam_api.email_policy.models import PlatformEmailPolicy, TenantEmailDomain, TenantEmailPolicy
 from sbam_api.identity.invitation_provisioning import step
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.provisioning_models import ProvisioningOperation
@@ -48,7 +49,16 @@ class World:
             self.engine,
             tables=[
                 cast(Table, m.__table__)
-                for m in (Tenant, User, Invitation, ProvisioningOperation, AuditLog)
+                for m in (
+                    Tenant,
+                    User,
+                    Invitation,
+                    ProvisioningOperation,
+                    AuditLog,
+                    TenantEmailPolicy,
+                    TenantEmailDomain,
+                    PlatformEmailPolicy,
+                )
             ],
         )
         self.sessions = sessionmaker(self.engine, expire_on_commit=False)
@@ -147,6 +157,16 @@ class World:
             self,
             clock=lambda: self.now,
         )
+
+    def allow_only(self, *domains: str) -> None:
+        """Put the tenant on an allowlist (setup helper for the email-domain policy tests)."""
+        with self.sessions() as s:
+            s.add(TenantEmailPolicy(tenant_id=self.ctx.tenant_id, mode="allowlist"))
+            for domain in domains:
+                s.add(
+                    TenantEmailDomain(tenant_id=self.ctx.tenant_id, domain=domain, kind="company")
+                )
+            s.commit()
 
     def edit(self, table: type[Any], id: UUID, **values: Any) -> None:
         with self.sessions() as s:

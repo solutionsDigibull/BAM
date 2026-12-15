@@ -57,7 +57,14 @@ def resend_via_runtime(
     key: str | None,
 ) -> uuid.UUID:
     def business(session: Session) -> tuple[uuid.UUID, bool]:
-        row, expired = service.apply_resend(session, actor, invitation_id, if_match, config)
+        row, expired = service.apply_resend(
+            session,
+            actor,
+            invitation_id,
+            if_match,
+            config,
+            policy_check=email_policy.routed_check_invite,
+        )
         return row.id, expired
 
     invitation, expired = run_joined(

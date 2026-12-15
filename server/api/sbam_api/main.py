@@ -13,7 +13,7 @@ from types import ModuleType
 
 from fastapi import APIRouter, FastAPI
 from fastapi.dependencies.models import Dependant
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from sbam_contracts.api import API_BASE
 
 import sbam_api
@@ -86,18 +86,26 @@ def unguarded_routes(routers: list[APIRouter]) -> list[str]:
     """Routes with no policy dependency (core.auth.POLICIES) anywhere in their chain.
 
     Checked on the routers before mounting: a route's dependant already includes its router-level
-    dependencies, and the mounted app keeps routers behind a private wrapper.
+    dependencies. A router that nests another via `include_router` holds it as a private
+    `_IncludedRouter` wrapper, not a flat list of `APIRoute`, so this resolves through
+    `iter_route_contexts` (the same resolver FastAPI's own OpenAPI generation uses) rather than
+    walking `router.routes` directly -- otherwise every route nested one level down (e.g.
+    `identity.router`'s workspace/approval/status sub-routers) is silently skipped.
     """
 
-    def guarded(dependant: Dependant) -> bool:
+    def guarded(dependant: Dependant | None) -> bool:
+        if dependant is None:
+            return False
         return any(d.call in POLICIES or guarded(d) for d in dependant.dependencies)
 
-    return [
-        f"{sorted(route.methods or ())} {API_BASE}{route.path}"
-        for router in routers
-        for route in router.routes
-        if isinstance(route, APIRoute) and not guarded(route.dependant)
-    ]
+    found: list[str] = []
+    for router in routers:
+        for context in iter_route_contexts(router.routes):
+            if not isinstance(context.original_route, APIRoute):
+                continue
+            if not guarded(context.dependant):
+                found.append(f"{sorted(context.methods or ())} {API_BASE}{context.path}")
+    return found
 
 
 def api_clients(settings: Settings) -> frozenset[str]:
