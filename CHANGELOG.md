@@ -4,6 +4,16 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Uploads
+- The FDE upload dialog (Add files > Bulk upload / Choose folder / Upload zip) has a real, labelled file input in the
+  page ("Choose files to upload" and so on). Browse and the drop zone use it, so assistive tech gets a named control and
+  an acceptance script can attach files with `setInputFiles`. Before, Browse clicked an input that was never on the page.
+
+### Admin portal
+- Users & Roles lists the tenant's invitations (DIG-40, #1545): email, roles, sent, expires and status (Pending,
+  Accepted, Expired, Revoked), with Resend and Revoke for a pending one. Invite user now creates an invitation
+  (`POST /admin/invitations`, an email with an accept link), so a new invite appears in the list.
+
 ### CI
 - Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
   filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
@@ -241,6 +251,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
   changes behavior, unlike that pure refactor.
 
 ### Security
+- A deployed API (`SBAM_ENV` not development/test/ci) refuses to start when `TUSD_PUBLIC_URL`, the address browsers
+  upload to, points at this machine (`localhost`, any `127.x`, `::1`, `0.0.0.0`, `*.localhost`). That is the
+  misconfiguration behind DIG-5. Local development keeps the localhost default; `compose.deploy.yaml` already sets
+  the portal's `/files/`.
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
   `meteorjson` shim and removed the resolved `filelock` exception from the dependency audit allowlist.
   Plan to migrate off the temporary fork before its maintenance window ends on 2027-05-31.
@@ -255,6 +269,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
   their secret files once: `docs/runbooks/deploy.md`. Not verified here: a full release (only postgres, db-roles and api-migrate ran).
 
 ### Tests
+- `client/e2e/stack/e00-upload-smoke.spec.ts` (DIG-45 follow-up): the first real-stack acceptance check. One small
+  upload goes the way a browser sends it. It fails, naming the cause, when the API hands out this machine's address or
+  when `/files/` answers with an HTML page instead of the file service. It passes only when the stored file comes
+  back byte for byte.
 - `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
   PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
   tests failed in setup. Test-only change: `a_sow` creates its tenant and the sandbox-run fixtures build real lineage. The temporary
@@ -276,6 +294,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
   removable records can be stripped (`strip --apply`) without touching the product. Rules: `docs/engineering/README.md`.
 
 ### Authentication and authorization
+- DIG-8 (#1540): a member of two tenants is asked which organisation to work in. The deployed `browser-mfa` flow
+  and the local realm keep Keycloak's Organization Identity-First step (it runs only for the FDE portal, which asks for
+  `organization`; the admin sign-in stays one form). Re-run `harden_realm.py` on a deployed realm.
 - JOB run authority foundation (migration `0106_job_run_authority`): `job_run_grants` and `job_operations` tables, the reviewed
   `bam_auth` job routines (`db/auth_job_sql.py`, `install_job_authority`) and their ORM models. Foundation only: the run runtime, the
   activity interceptor and the revocation writers are not written yet, and the Postgres security gate does not exercise these routines
@@ -310,6 +331,14 @@ Notable repo-level changes that are not tied to a release. Newest first.
   measured; not done here. `docs/runbooks/postgres-connection-budget.md` updated.
 
 ### API
+- Context > Verify (#1487): `POST|GET /projects/{p}/knowledge/{kv_id}/verify`. The worker asks the LLM (`sbam-verify`,
+  prompt `verify-knowledge`) for up to five question/answer pairs written from the newest readable knowledge graph and
+  stores them on the version (migration 0108, `knowledge_versions.verification`); the screen shows them as a chat.
+- #1544: `POST /projects/{id}/pipeline/start` (and the knowledge rebuild and SOW regenerate starts) no longer answer 409 "Another change
+  to this resource is in progress" after the run has begun. `ProjectRepository.get_for_update` takes the project row `FOR NO KEY UPDATE`,
+  not `FOR UPDATE`: since the lineage foreign keys (0090) the `temporal_runs` INSERT on the request's session needs `FOR KEY SHARE` on that
+  row, which the route's own `FOR UPDATE` blocked until `lock_timeout`. A retry out of `KNOWLEDGE_FAILED` left the project `KNOWLEDGE_FAILED`
+  (the run then failed with `INVALID_TRANSITION`). A second start and an archive still wait for the lock.
 - Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject
   (`builds/router.py`), the repo-answer pending-question read, the SOW approval relay/redelivery reads and the storage readiness probe now
   run in worker threads; the request-scoped sessions of the Temporal-calling routes are closed in a thread too (`core/offload.py`).
@@ -438,6 +467,8 @@ Notable repo-level changes that are not tied to a release. Newest first.
   validator line plus its test case, flagged here for that owner's review.
 
 ### Workspace
+- Admin Activity (DIG-41, #1542) shows the tenant's server audit log (`GET /admin/audit`): who, what changed and
+  when, one row per changed field, Load older for the next page. It replaces the browser-only log.
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
   `.workspace/` inside the checkout (recovery store, evidence, protected state, lifecycle-managed scratch); no permanent
   BAM directory may exist outside it.

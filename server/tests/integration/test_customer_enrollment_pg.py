@@ -685,6 +685,132 @@ def test_step_up_pg_expiry_after_update_requires_security_evidence_rollback(
         )
 
 
+class _ElevatedAuthority(FixtureAuthority):
+    """Same fixture authority, but `current()` reports an ADMIN-level live policy (8h absolute) —
+    the grant a privileged step-up ceremony checks against, independent of what the lease was
+    first issued under (FDE, 12h absolute)."""
+
+    def current(self) -> CurrentAuthority:
+        return CurrentAuthority(
+            self.proof.context, self.proof.binding, (defaults(SessionRole.ADMIN),)
+        )
+
+
+def test_step_up_pg_at_7h59m_never_extends_the_original_8h_absolute_deadline(
+    database: tuple[Engine, Engine, dict[str, Table]],
+    session: Session,
+    evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],
+) -> None:
+    """session-persistence-contract.md:86 - "In-session step-up cannot extend initial absolute
+    lifetime. Admin step-up at 7h59m must not allow an original 8h absolute lease past its
+    deadline." The lease is first issued under FDE limits (12h absolute) at NOW; ordinary activity
+    keeps it alive for hours (simulated here by advancing last_interactive_at/observed_at, exactly
+    as the real `admit_session_v1` SQL path does on every ordinary request - only the ABSOLUTE
+    anchor is under test here); an admin-level step-up ceremony at T+7h59m tightens the cap to
+    ADMIN's 8h (`strictest`, ever-tightening) but must anchor it on the ORIGINAL `initial_auth_at`,
+    not the step-up's own later authentication instant."""
+    from sbam_api.identity.repositories.enrollment import EnrollmentUnavailableError
+    from sbam_api.identity.repositories.reauthentication import ReplacementTarget
+    from sbam_api.identity.repositories.step_up import GuardedStepUp, StepUpTarget
+
+    first = _stage(session, evidence)  # FDE first login at NOW: initial_auth_at=NOW, absolute=12h
+    session.commit()
+
+    near_deadline = NOW + timedelta(hours=7, minutes=59)
+    original_deadline = NOW + timedelta(hours=8)
+
+    with database[0].begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE sbam.customer_session_leases SET last_interactive_at=:at,observed_at=:at "
+                "WHERE id=:id"
+            ),
+            {"id": first.lease_id, "at": near_deadline},
+        )
+
+    step_up_proof = replace(
+        evidence[0],
+        proof_id=uuid4(),
+        binding=replace(evidence[0].binding, lease_id=str(first.lease_id)),
+        nonce_digest="b" * 64,
+        authenticated_at=near_deadline,
+        challenge_started_at=near_deadline - timedelta(seconds=1),
+        verified_at=near_deadline + timedelta(seconds=1),
+        valid_until=near_deadline + timedelta(seconds=31),
+        source_expires_at=near_deadline + timedelta(minutes=5),
+        user=replace(evidence[0].user, acr="2", auth_time=int(near_deadline.timestamp())),
+    )
+    session.connection()
+    receipt = GuardedStepUp(
+        session,
+        step_up_proof,
+        cast(
+            CustomerAuthorityGuard,
+            _ElevatedAuthority(session, step_up_proof, evidence[1], evidence[2]),
+        ),
+        evidence[2],
+        clock=lambda: near_deadline + timedelta(seconds=2),
+    ).stage(
+        StepUpTarget(ReplacementTarget(first.admission_id, first.lease_id, 1, 1), 1),
+        retain_until=NOW + timedelta(days=1),
+    )
+    assert receipt.stage == EnrollmentStage.STAGED
+    # The step-up happened at T+7h59m but the session still expires at the ORIGINAL T+8h, not
+    # T+7h59m+8h: the absolute deadline never moved.
+    assert receipt.expires_at == original_deadline
+    session.commit()
+    with database[0].connect() as connection:
+        row = connection.execute(
+            text(
+                "SELECT initial_auth_at,absolute_seconds,step_up_at,row_version "
+                "FROM sbam.customer_session_leases WHERE id=:id"
+            ),
+            {"id": first.lease_id},
+        ).one()
+        assert tuple(row) == (NOW, 28800, near_deadline, 2)
+
+    # Real enforcement, not just an untouched column: a second privileged ceremony attempted just
+    # AFTER the original 8h deadline is refused as expired, even though the lease was legitimately
+    # stepped-up and active only one second (of real time) earlier.
+    past_deadline = original_deadline + timedelta(seconds=1)
+    later_proof = replace(
+        step_up_proof,
+        proof_id=uuid4(),
+        nonce_digest="c" * 64,
+        authenticated_at=past_deadline,
+        challenge_started_at=past_deadline - timedelta(seconds=1),
+        verified_at=past_deadline + timedelta(seconds=1),
+        valid_until=past_deadline + timedelta(seconds=31),
+        source_expires_at=past_deadline + timedelta(minutes=5),
+        user=replace(step_up_proof.user, auth_time=int(past_deadline.timestamp())),
+    )
+    session.connection()
+    with pytest.raises(EnrollmentUnavailableError, match="step-up active session unavailable"):
+        GuardedStepUp(
+            session,
+            later_proof,
+            cast(
+                CustomerAuthorityGuard,
+                _ElevatedAuthority(session, later_proof, evidence[1], evidence[2]),
+            ),
+            evidence[2],
+            clock=lambda: past_deadline + timedelta(seconds=2),
+        ).stage(
+            StepUpTarget(ReplacementTarget(first.admission_id, first.lease_id, 1, 1), 2),
+            retain_until=NOW + timedelta(days=1),
+        )
+    session.rollback()
+    with database[0].connect() as connection:
+        row = connection.execute(
+            text(
+                "SELECT absolute_seconds,row_version FROM sbam.customer_session_leases "
+                "WHERE id=:id"
+            ),
+            {"id": first.lease_id},
+        ).one()
+        assert tuple(row) == (28800, 2)  # the refused ceremony changed nothing
+
+
 def _publication_owner(
     session: Session,
     evidence: tuple[FullAuthenticationProof, CentralCapture, RecoveryPermit],

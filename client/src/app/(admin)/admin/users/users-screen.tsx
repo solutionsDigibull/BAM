@@ -41,6 +41,7 @@ import type { ApiError } from "@/providers/data-provider";
 import { SortFilter } from "../masters/sort-filter";
 
 import { DeactivateDialog } from "./deactivate-dialog";
+import { InvitationsPanel } from "./invitations-panel";
 import { InviteDialog } from "./invite-dialog";
 import {
   PAGE_SIZE,
@@ -143,6 +144,7 @@ export function UsersScreen() {
   }, [rows, sheetRows, search]);
   const pending = useMemo(() => changes(users, edits, workspace), [users, edits, workspace]);
   const notify = useCallback((text: string, error?: boolean) => setToast({ text, error }), []);
+  const [invited, setInvited] = useState(0); // DIG-40: bumped after an invite, so Invitations reloads
   const closeToast = useCallback(() => setToast(null), []);
   const refresh = () => {
     void query.refetch();
@@ -301,7 +303,7 @@ export function UsersScreen() {
         <div className="table-note">
           <span>
             ✎ Double-click Role or Status to edit · Click ▸ by a User ID for the detail panel ·
-            Invite user adds an FDE or an Admin
+            Invite user emails an FDE or an Admin an invitation (listed under Invitations)
           </span>
           <span>{COLUMNS.length} fixed columns</span>
         </div>
@@ -377,16 +379,18 @@ export function UsersScreen() {
             onClose={() => setDetail(null)}
           />
         )}
+        <InvitationsPanel reload={invited} onNotice={notify} />
         {toast && <Notice text={toast.text} error={toast.error} onClose={closeToast} />}
       </div>
       {inviting && (
         <InviteDialog
           onClose={() => setInviting(false)}
           onQueued={refresh}
-          onInvited={(u) => {
+          onInvited={(invitation) => {
             setInviting(false);
             refresh();
-            notify(`Invite sent to ${u.email}`);
+            setInvited((n) => n + 1);
+            notify(`Invite sent to ${invitation.email}`);
           }}
         />
       )}

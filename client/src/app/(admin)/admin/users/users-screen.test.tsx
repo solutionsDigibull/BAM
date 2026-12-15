@@ -54,7 +54,7 @@ describe("Admin · User Management in the UI team's grid (#1237)", { timeout: 40
   test("test_1237_t05_right_click_add_row_opens_invite_and_sends_it", async () => {
     const api = fakeApi({
       [LIST]: { body: { items: [ADMIN_A] } },
-      "POST /admin/users/invite": problem(409, "USER_EXISTS"),
+      "POST /admin/invitations": problem(409, "USER_EXISTS"), // DIG-40: the invite is an invitation
     });
     const { container } = renderWithRefine(<UsersScreen />);
     fireEvent.contextMenu(await row(container, ADMIN_A.id));

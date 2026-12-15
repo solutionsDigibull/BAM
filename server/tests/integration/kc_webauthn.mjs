@@ -55,7 +55,14 @@ auth.search = new URLSearchParams({
 }).toString();
 await page.goto(auth.toString());
 await page.fill("#username", a.username);
-await page.fill("#password", a.password);
+// DIG-8: identity-first sign-in shows the password on a second page, after the username
+if (await page.locator("#password").isVisible()) {
+  await page.fill("#password", a.password);
+} else {
+  await page.click("#kc-login");
+  await page.locator("#password").waitFor();
+  await page.fill("#password", a.password);
+}
 await page.click("#kc-login");
 steps.push("password");
 

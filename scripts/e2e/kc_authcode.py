@@ -76,7 +76,7 @@ def main() -> None:
     location, page = _submit(opener, action, {"username": args.user, "password": args.password})
     # MFA-all realm: Keycloak may ask to ENROL a TOTP (first sign-in) or to ANSWER one. Drive both, like the
     # browser harness does (server/tests/integration/kc_totp.py), keeping the secret per user for later logins.
-    for _ in range(4):
+    for _ in range(5):  # DIG-8: identity-first adds a password page before any MFA page
         if location or not page:
             break
         action_m = re.search(r'action="([^"]+)"', page)
@@ -92,6 +92,8 @@ def main() -> None:
             store.write_text(f"{secret.group(1)}\n{int(time.time() // 30)}")  # secret, last counter used
             store.chmod(0o600)
             data = {"totp": _totp(secret.group(1).encode()), "totpSecret": secret.group(1), "userLabel": "e2e", "saveTOTPBtn": ""}
+        elif 'name="password"' in page:  # DIG-8 identity-first: the username page is answered, now the password page
+            data = {"password": args.password}
         elif 'name="otp"' in page:  # an enrolled user: answer with the NEXT window (Keycloak refuses a reused code)
             if not store.exists():
                 sys.exit(f"{args.user} is asked for a TOTP but no secret is stored in {store}")
