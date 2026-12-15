@@ -2,6 +2,7 @@
 """Commit-first SOW regeneration resumed from SOW_GENERATION_FAILED on the joined command (real PostgreSQL)."""
 
 import asyncio
+import json
 import time
 import uuid
 from datetime import timedelta
@@ -113,6 +114,44 @@ def test_sr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
             world,
             "SELECT count(*) FROM sbam.audit_log WHERE action='SOW_REGENERATE_ABANDONED' AND after->>'run_id'=%s",
             (str(run2),),
+        )
+        == 1
+    )
+
+
+def test_sr03c_a_resume_that_carried_answers_is_abandoned_never_restarted_without_them(
+    world: World,
+) -> None:
+    """The sweep re-starts from the audit row, which holds only the answers' COUNT: starting without
+    them would silently drop the FDE's words, so it abandons (SOW_GENERATION_FAILED + the
+    SOW_REGENERATE_ABANDONED audit) and never starts the pipeline."""
+    fde, pid, _ = _setup(world, "Sr03c", "SOW_GENERATING")
+    run_id = uuid.uuid4()
+    with world.root() as root:
+        root.execute(
+            "INSERT INTO sbam.audit_log(id,tenant_id,actor_id,action,entity_type,entity_id,after,correlation_id,at) "
+            "VALUES(%s,(SELECT tenant_id FROM sbam.projects WHERE id=%s),%s,'SOW_REGENERATE_STARTED','project',%s,%s::jsonb,'seed',now() - interval '1 hour')",
+            (
+                uuid.uuid4(),
+                pid,
+                str(fde),
+                pid,
+                json.dumps({"run_id": str(run_id), "resumed": True, "answers": 2}),
+            ),
+        )
+    mirror.configure(_owner_sessions(world))
+    fake = FakeTemporal()
+    asyncio.run(mirror.start_orphan_regenerates(fake, older_than=timedelta(0)))
+    assert fake.started == {}  # never started without the answers
+    assert (
+        scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,))
+        == "SOW_GENERATION_FAILED"
+    )
+    assert (
+        scalar(
+            world,
+            "SELECT count(*) FROM sbam.audit_log WHERE action='SOW_REGENERATE_ABANDONED' AND after->>'run_id'=%s",
+            (str(run_id),),
         )
         == 1
     )

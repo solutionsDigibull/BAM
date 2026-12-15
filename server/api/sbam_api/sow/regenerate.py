@@ -165,14 +165,6 @@ def _spec(
                 answers=answers,
             ),  # an explicit Regenerate always asks the model again (#595)
         )
-    if answers:  # the pipeline's resume carries only the hint: refuse rather than drop them
-        raise ApiError(
-            409,
-            ErrorCode.CONFLICT,
-            "Answers cannot be used here",
-            "The SOW generation failed, so the pipeline restarts at its SOW stage and cannot carry "
-            "clarification answers yet. Regenerate without answers.",
-        )
     refs = {"knowledge": knowledge_version_id, "okf": knowledge_version_id}
     return StartSpec(
         workflow=PROJECT_PIPELINE,
@@ -187,6 +179,7 @@ def _spec(
             search_attributes=with_search_attributes,
             resume=ResumeState(stage=PipelineStage.SOW, refs=refs),
             sow_hint=hint,
+            sow_answers=answers,
         ),
     )
 

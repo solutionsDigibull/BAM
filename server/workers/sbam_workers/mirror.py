@@ -490,7 +490,10 @@ async def start_orphan_regenerates(
                     except Exception:
                         pass
                 continue
-            if orphan.attempts >= MAX_START_ATTEMPTS:
+            if orphan.answers or orphan.attempts >= MAX_START_ATTEMPTS:
+                # Answers are never stored for a re-drive (only their count is audited): starting
+                # without them would silently drop the FDE's words, so the regenerate is abandoned
+                # (project back to SOW_GENERATION_FAILED) and the FDE sends them again.
                 await asyncio.to_thread(_abandon_regenerate, orphan)
                 continue
             await asyncio.to_thread(_note_regenerate_attempt, orphan)
