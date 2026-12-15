@@ -289,3 +289,7 @@ class NotifyRequest(_Dto):
     payload: dict[str, str] = Field(default_factory=dict)
     correlation_id: str
     idempotency_key: str
+    # The calling workflow's server-minted run id (the key of its job run grant). NOT an authority:
+    # the activity names its own workflow from Temporal and the database judges (workflow, run)
+    # against the grant tree on every call. Absent under routing => refused (fail closed).
+    run_id: UUID | None = None

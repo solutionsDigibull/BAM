@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:0173302d91d6842079c6031ec6fa789744262432e690bf3445cf119f0f49c91d
+// source-sha256:ef86d085e42888e830f7fdc2e192b22be7c8c122b478d45f74fff695db7ff22e
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -9900,6 +9900,7 @@ export interface StagingStartRequest {
    */
   secret_names?: string[];
   requested_by: string;
+  run_id?: string | null;
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
