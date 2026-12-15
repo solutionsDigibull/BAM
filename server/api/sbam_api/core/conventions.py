@@ -82,7 +82,8 @@ def admin_requires_approval() -> ApiError:
 def guard_privileged_grant(
     new_roles: Iterable[str], current_roles: Iterable[str] = (), *, enabled: bool
 ) -> None:
-    """SF-13 enforcement. When `enabled`, refuse any grant that ADDS `sbam-admin` to a user that does
+    """SF-13 enforcement. When `enabled`, refuse any grant that ADDS `sbam-admin` to a user that
+    does
     not already hold it (covers new invites, membership invitations and PATCH role elevation).
     Demotion, no-op and non-privileged role changes pass. The approval executor's own writer is not
     a generic route and never calls this."""

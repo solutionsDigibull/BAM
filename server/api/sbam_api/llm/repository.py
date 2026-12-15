@@ -317,7 +317,8 @@ class LlmDerivativeRepository(TenantScopedRepository[LlmDerivative]):
     def _record_sources(
         self, row: LlmDerivative, declared: Sequence[tuple[str, str]], *, fresh: bool = False
     ) -> None:
-        """Replace the derivative's lineage. A brand-new row has none, so no DELETE is issued for it:
+        """Replace the derivative's lineage. A brand-new row has none, so no DELETE is issued for
+        it:
         the JOB principal holds no DELETE on lineage and the common put must not need one.
         Re-putting an existing row (`replace=True`) still rewrites its lineage."""
         if not fresh:

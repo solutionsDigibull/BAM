@@ -45,7 +45,8 @@ def test_sig01_a_withdrawn_signal_is_ignored_when_it_arrives_late() -> None:
 
 
 def test_sig02_withdrawing_an_applied_signal_never_unapplies_it_and_a_resend_is_a_no_op() -> None:
-    """The handlers are plain single-threaded state transitions, so the ordering guarantee is testable
+    """The handlers are plain single-threaded state transitions, so the ordering guarantee is
+    testable
     directly: applied stays applied under a racing withdraw, and a re-send of the same key changes
     nothing."""
     from sbam_workers.pipeline.project_pipeline import ProjectPipeline

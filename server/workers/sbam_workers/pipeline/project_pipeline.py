@@ -259,7 +259,8 @@ class ProjectPipeline:
 
     @workflow.signal(name="withdraw_signal")
     def on_withdraw(self, key: str) -> None:
-        """The API gave up on a committed signal (its re-sends are exhausted). Signals are handled in
+        """The API gave up on a committed signal (its re-sends are exhausted). Signals are handled
+        in
         order by this single thread, so after this runs the key's fate is FIXED: if it was already
         taken it stays applied; otherwise it is marked seen, so a late delivery of it is ignored by
         `_first`."""
@@ -269,7 +270,8 @@ class ProjectPipeline:
 
     @workflow.query(name="signal_outcome")
     def signal_outcome(self, key: str) -> str:
-        """applied | withdrawn | ignored (seen, no effect: a different signal already filled the slot)
+        """applied | withdrawn | ignored (seen, no effect: a different signal already filled the
+        slot)
         | unseen."""
         if key in self.applied_keys:
             return "applied"

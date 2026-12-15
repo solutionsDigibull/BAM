@@ -1,4 +1,5 @@
-"""Safety half of the SIGNAL template (commit first, signal outside the lock, sweep re-sends, bounded,
+"""Safety half of the SIGNAL template (commit first, signal outside the lock, sweep re-sends,
+bounded,
 compensate).
 
 A committed-but-unsignalled command may only be compensated when the WORKFLOW itself says the

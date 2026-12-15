@@ -34,7 +34,8 @@ log = logging.getLogger("sbam_api.filetypes")
 
 
 class PlatformImportWrite(Protocol):
-    """The platform channel (operator session LOGIN, reviewed `bam_platform` routines only): `current`
+    """The platform channel (operator session LOGIN, reviewed `bam_platform` routines only):
+    `current`
     reads the stored versions, `quarantine` records an infected workbook, calling it writes the
     rows. Each re-verifies the operator.
     """

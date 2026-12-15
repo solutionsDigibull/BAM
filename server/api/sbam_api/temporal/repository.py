@@ -155,7 +155,8 @@ def longest_idle_build_seconds(session: Session, now: datetime | None = None) ->
 
 @dataclass(frozen=True)
 class OrphanStart:
-    """A pipeline start that COMMITTED (state moved, `PIPELINE_STARTED` audit with its run id) but has
+    """A pipeline start that COMMITTED (state moved, `PIPELINE_STARTED` audit with its run id) but
+    has
     no run row."""
 
     tenant_id: uuid.UUID

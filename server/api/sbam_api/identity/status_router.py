@@ -1,8 +1,12 @@
-"""Two read-only status surfaces for the invite/approval UI (docs/security/ui-backend-contracts.md; AMBER, no new routine/grant).
+"""Two read-only status surfaces for the invite/approval UI (docs/security/ui-backend-contracts.md;
+AMBER, no new routine/grant).
 
-* `GET /admin/provisioning-operations/{id}`: tenant-scoped, readable by a current same-tenant admin; wrong tenant,
-  non-owner and nonexistent are ONE concealed 404 (no oracle). Ids and state only: no token, lease secret or other tenant's data.
-* `GET /admin/smtp/status`: super-admin (admin-portal client); presence flags and the relay's last-attempt health. NEVER a password,
+* `GET /admin/provisioning-operations/{id}`: tenant-scoped, readable by a current same-tenant admin;
+  wrong tenant,
+  non-owner and nonexistent are ONE concealed 404 (no oracle). Ids and state only: no token, lease
+  secret or other tenant's data.
+* `GET /admin/smtp/status`: super-admin (admin-portal client); presence flags and the relay's
+  last-attempt health. NEVER a password,
   user name, host value or connection string, and never an SMTP error body.
 """
 

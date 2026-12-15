@@ -343,7 +343,8 @@ class PendingRun(BaseModel):
 
 
 def start_processing_key(run_id: UUID) -> str:
-    """The key of the START transition: the pre-known run id, shared with the workflow's own copy."""
+    """The key of the START transition: the pre-known run id, shared with the workflow's own
+    copy."""
     return f"{run_id}:{MachineName.PROJECT_PIPELINE.value}:start_processing:0"
 
 

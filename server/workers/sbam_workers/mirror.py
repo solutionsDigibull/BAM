@@ -281,7 +281,8 @@ class _User:
 
 
 def _abandon(orphan: Any) -> None:
-    """Bounded: the start never reached Temporal in MAX_START_ATTEMPTS re-drives. The project returns
+    """Bounded: the start never reached Temporal in MAX_START_ATTEMPTS re-drives. The project
+    returns
     to the retryable failed state (the FDE can start again) and the abandonment is audited once."""
     from sbam_api.audit.repository import record
     from sbam_api.pipeline.joined import failed_event
@@ -322,7 +323,8 @@ def _abandon(orphan: Any) -> None:
 async def start_orphan_rebuilds(
     client: Client, older_than: timedelta = timedelta(minutes=2)
 ) -> int:
-    """`start_orphans` for `KnowledgeRebuild`: a committed BUILDING version whose execution was never
+    """`start_orphans` for `KnowledgeRebuild`: a committed BUILDING version whose execution was
+    never
     started (NOT_FOUND on `knowledge-<project>`) is started with the committed run id; an existing
     execution without a run row is linked; bounded, then the version is compensated to FAILED.
     Swept tenant by tenant under routing (`run_per_tenant_scoped`)."""
@@ -572,7 +574,8 @@ def _signal_kinds() -> dict[str, tuple[str, Any]]:
 async def resend_orphan_signals(
     client: Client, older_than: timedelta = timedelta(minutes=2)
 ) -> int:
-    """SIGNAL template sweep (isatvon generate / rebuild): a committed `*_REQUESTED` whose signal may
+    """SIGNAL template sweep (isatvon generate / rebuild): a committed `*_REQUESTED` whose signal
+    may
     never have arrived. The WORKFLOW decides: outcome `applied` => settled, nothing to do; `unseen`
     => re-send the SAME key (idempotent: the workflow dedupes on it), bounded by
     `MAX_START_ATTEMPTS`, then withdraw; `withdrawn` / `ignored` / gone => return the Sub-Skills

@@ -1,4 +1,5 @@
-"""Queue the approval code for the actor's own verified mailbox through the durable outbox (ADR 0050).
+"""Queue the approval code for the actor's own verified mailbox through the durable outbox (ADR
+0050).
 
 The code lives only in the queued row's `context` (and the rendered body) until the dispatcher
 sends it; `dispatch._forget_secrets` nulls both on SENT and DEAD. Never logged, never audited. The
