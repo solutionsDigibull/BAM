@@ -9,7 +9,7 @@
    "external_effect_saga": 3,
    "joined": 58,
    "restricted_identity": 5,
-   "unmigrated": 16
+   "unmigrated": 13
   },
   "derived_publication": {
    "exempt": 12,
@@ -32,7 +32,7 @@
    "unmigrated": 11
   },
   "primitive": {
-   "exempt": 6,
+   "exempt": 7,
    "external_effect_saga": 2,
    "unmigrated": 9
   },
@@ -44,8 +44,8 @@
   },
   "tenant_job": {
    "exempt": 59,
-   "restricted_identity": 67,
-   "unmigrated": 56
+   "restricted_identity": 68,
+   "unmigrated": 57
   }
  },
  "contracts": {
@@ -2978,15 +2978,15 @@
    "status": "joined"
   },
   "server/api/sbam_api/sow/service.py::record_generation": {
-   "category": "customer_command",
+   "category": "tenant_job",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
    ],
    "layer": "api",
    "line": 45,
-   "note": "FOLLOW-UP reclassify customer_command->tenant_job: called by the generate_sow worker activity; needs JOB authority+lineage, not the COMMAND adapter.",
-   "status": "unmigrated"
+   "note": "Reclassified customer_command->tenant_job per the FOLLOW-UP note already on this entry: zero callers anywhere in server/api (verified by grep), its only caller is workers/sbam_workers/sow/generate.py's business closure (line 261-262), already passed to fenced_rerun. Protected by its sole caller's fencing, not by the COMMAND adapter - same shape as other worker-only service-layer functions reclassified tonight.",
+   "status": "restricted_identity"
   },
   "server/api/sbam_api/sow/versions.py::_check_citations": {
    "category": "customer_command",
@@ -3112,15 +3112,15 @@
    "status": "exempt"
   },
   "server/api/sbam_api/storage/local.py::LocalDiskBackend.put": {
-   "category": "customer_command",
+   "category": "primitive",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "flush"
    ],
    "layer": "api",
    "line": 52,
-   "note": "",
-   "status": "unmigrated"
+   "note": "Generator false positive, not a real writer: WRITE_ATTRS matched sink.flush() where sink is a plain Python file handle (tmp.open('wb')), not a SQLAlchemy session - the AST heuristic can't tell session.flush() from file.flush() apart. This method is pure filesystem I/O through the project's approved StorageBackend abstraction (AGENTS.md: 'project files go only through StorageBackend'); it touches no database row and has no DB-authority surface to gate.",
+   "status": "exempt"
   },
   "server/api/sbam_api/temporal/repository.py::orphan_rebuilds": {
    "category": "primitive",
@@ -3390,14 +3390,14 @@
    "status": "joined"
   },
   "server/api/sbam_api/workflow_registry/service.py::register": {
-   "category": "customer_command",
+   "category": "tenant_job",
    "interim_boundary": "request write_guard R2-R5",
    "kinds": [
     "add"
    ],
    "layer": "api",
    "line": 206,
-   "note": "",
+   "note": "Reclassify customer_command->tenant_job, same shape as the sibling FOLLOW-UP notes on ports.py::StateMachineFreezer.freeze and versioning/freezer.py::OrderedFreezer.freeze: zero callers in server/api (verified by grep), only caller is workers/sbam_workers/commit/activities.py::CommitSteps.register (line 136), itself one of the currently-exploitable big-3 fencing gap's own 4 writers in that file. STILL UNMIGRATED, not restricted_identity yet - exposed to the exact same live gap until CommitSteps.register is fenced (in progress, 4a8eab). Widens that gap's true blast radius by 3 writers in other files (this one, plus the 2 freeze ports) that inherit protection transitively once it lands.",
    "status": "unmigrated"
   },
   "server/api/sbam_api/workflows/repository.py::WorkflowRepository.set_error_reason": {
