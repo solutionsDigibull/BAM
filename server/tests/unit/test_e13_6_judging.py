@@ -31,7 +31,9 @@ class Recorded:
 def rec(monkeypatch: pytest.MonkeyPatch) -> Recorded:
     recorded = Recorded()
 
-    async def record(_sessions: Any, _ctx: Any, values: dict[str, Any]) -> uuid.UUID:
+    async def record(
+        _sessions: Any, _ctx: Any, _run_id: Any, values: dict[str, Any]
+    ) -> uuid.UUID:
         recorded.rows.append(values)
         return uuid.uuid4()
 
@@ -60,6 +62,7 @@ def inp() -> BuildStageInput:
         project_id=uuid.uuid4(),
         workflow_id=uuid.uuid4(),
         sub_skill_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
     )
 
 
