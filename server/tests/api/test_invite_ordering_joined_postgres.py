@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from joined_pg_harness import World, _gated, scalar, world
+from joined_pg_harness import World, _gated, assert_command_evidence, scalar, world
 from sbam_api.core.conventions import ApiError
 from sbam_api.identity import idp_sync
 from sbam_api.identity.keycloak_admin import invite_mail_failed, user_exists
@@ -263,4 +263,63 @@ def test_iv05_an_ambiguous_failure_is_reconciled_only_against_a_proven_account(
         fake.fail, fake.unavailable_lookup = None, True
         assert _reconcile(world, fake)[1] >= 1 and _count(world, "USER_INVITE_FAILED", late) == 0
     finally:
+        _teardown(app, original)
+
+
+def _set_email_policy(w: World, mode: str, domains: tuple[str, ...] = ()) -> None:
+    with w.root() as c:
+        c.execute("DELETE FROM sbam.tenant_email_domain WHERE tenant_id=%s", (TENANT_A,))
+        c.execute("DELETE FROM sbam.tenant_email_policy WHERE tenant_id=%s", (TENANT_A,))
+        c.execute(
+            "INSERT INTO sbam.tenant_email_policy(id,tenant_id,mode,row_version) VALUES(gen_random_uuid(),%s,%s,1)",
+            (TENANT_A, mode),
+        )
+        for d in domains:
+            c.execute(
+                "INSERT INTO sbam.tenant_email_domain(id,tenant_id,domain,kind,row_version) "
+                "VALUES(gen_random_uuid(),%s,%s,'company',1)",
+                (TENANT_A, d),
+            )
+
+
+def test_iv06_the_routed_email_policy_check_runs_inside_the_real_joined_command(
+    world: World,
+) -> None:
+    """`bam_auth.email_policy_check_v1` (tracked follow-up 2, docs/security/integration-status.md)
+    previously exercised only as a direct routine call, now end to end: `routed_check_invite` runs
+    inside `user_invite_request`'s business step on the real COMMAND principal `run_joined` opens via
+    `runtime_for` -- not a fake. An eligible address is admitted and reaches the provider as usual; an
+    ineligible one is refused with the policy's own 422 BEFORE any `USER_INVITE_REQUESTED` audit row or
+    provider call, while the security journal for `user_invite_request` still commits (the command
+    itself was authorized; only the business step refused -- same semantics already proven at the
+    routine level: INVITED mirror never activates / pre-provider gate refuses)."""
+    app, fake, original = _setup(world)
+    try:
+        _set_email_policy(world, "allowlist", ("allowed.example",))
+        token = _token(world, "iv06")
+
+        admitted = f"iv06a-{uuid.uuid4().hex[:8]}@allowed.example"
+        before = len(fake.invited)
+        res = _invite(world, token, admitted, "key-iv06-0001")
+        assert res.status_code == 201, res.text
+        assert len(fake.invited) == before + 1
+        assert fake.emails[fake.invited[-1]] == admitted
+        assert _count(world, "USER_INVITE_REQUESTED", admitted) == 1
+        assert_command_evidence(world, "user_invite_request", "key-iv06-0001"[:100] + ":request")
+
+        refused = f"iv06b-{uuid.uuid4().hex[:8]}@denied.example"
+        before = len(fake.invited)
+        res = _invite(world, token, refused, "key-iv06-0002")
+        assert res.status_code == 422, res.text
+        body = res.json()
+        assert body["code"] == "EMAIL_DOMAIN_NOT_ALLOWED"
+        assert len(fake.invited) == before  # the policy refusal never reached the provider
+        assert (
+            _count(world, "USER_INVITE_REQUESTED", refused) == 0
+        )  # refused before the intent audit
+        # the COMMAND itself was still authorized and its security journal committed: only the
+        # business step inside it refused (run_joined's isolated-savepoint contract)
+        assert_command_evidence(world, "user_invite_request", "key-iv06-0002"[:100] + ":request")
+    finally:
+        _set_email_policy(world, "any")
         _teardown(app, original)
