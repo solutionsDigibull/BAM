@@ -285,8 +285,10 @@ export function ProjectsScreen() {
       title="Projects"
       hint="Create tenant projects, add context notes and assign the FDEs who build them"
       footer={
+        // The create action is the Create project button at the right of the search row, so the footer bar
+        // carries the counts on the left and no button (#972's action slot stays empty).
         projects.length > 0
-          ? { status: `${counts.ACTIVE} active · ${counts.ARCHIVED} archived`, action: newProject }
+          ? { status: `${counts.ACTIVE} active · ${counts.ARCHIVED} archived`, action: null }
           : undefined
       }
     >

@@ -235,7 +235,7 @@ const asAdminWithData = async (page: Page, baseURL: string) => {
 
 // The admin dialogs and the button that opens each one.
 const DIALOGS = [
-  ["/admin/projects", "Projects", { name: "New project" }],
+  ["/admin/projects", "Projects", { name: "Create project" }],
   ["/admin/projects", "Projects", { name: `Edit ${PROJECT.name}` }],
   ["/admin/projects", "Projects", { name: `FDEs of ${PROJECT.name}` }],
   ["/admin/projects", "Projects", { name: `Archive ${PROJECT.name}` }],
