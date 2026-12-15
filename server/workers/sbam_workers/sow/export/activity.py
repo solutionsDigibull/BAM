@@ -110,31 +110,27 @@ def export_version(deps: ExportDeps, inp: SowExportInput) -> SowExportResult:
 
     def business(session: Session) -> SowExportResult:
         repo = SowExportRepository(session, ctx)
-        try:
-            saved = repo.add(
-                SowExport(
-                    sow_version_id=row.id,
-                    sow_sha256=row.sha256 or "",
-                    status=row.state,
-                    format=inp.format.value,
-                    template_version=EXPORT_TEMPLATE,
-                    storage_key=stored.storage_key,
-                    sha256=stored.sha256,
-                    size=len(data),
-                )
+        saved = repo.add(
+            SowExport(
+                sow_version_id=row.id,
+                sow_sha256=row.sha256 or "",
+                status=row.state,
+                format=inp.format.value,
+                template_version=EXPORT_TEMPLATE,
+                storage_key=stored.storage_key,
+                sha256=stored.sha256,
+                size=len(data),
             )
-            session.commit()
-            return _result(saved)
-        except IntegrityError:  # another request rendered it first: same content, theirs wins
-            session.rollback()
-            other = repo.find(row.id, row.state, inp.format.value, EXPORT_TEMPLATE)
-            if other is None:
-                raise
-            return _result(other)
+        )
+        session.commit()  # fenced path: a flush (JoinedBusinessSession)
+        return _result(saved)
 
     if isinstance(deps.sessions, RoutedSessions):  # Bar 2: the run's authority gates the write
         if inp.run_id is None:
             raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+        # No rollback here: an IntegrityError rolls back the whole fenced transaction (journal
+        # slot included); the activity retry's own `_cached` check above wins the race instead.
+        # A plain `session.rollback()` would raise inside `JoinedBusinessSession`.
         result = fenced_rerun(
             deps.sessions,
             inp.tenant_id,
@@ -145,7 +141,16 @@ def export_version(deps: ExportDeps, inp: SowExportInput) -> SowExportResult:
         )
     else:
         with deps.sessions() as session:
-            result = business(session)
+            try:
+                result = business(session)
+            except IntegrityError:  # another request rendered it first: same content, theirs wins
+                session.rollback()
+                other = SowExportRepository(session, ctx).find(
+                    row.id, row.state, inp.format.value, EXPORT_TEMPLATE
+                )
+                if other is None:
+                    raise
+                result = _result(other)
     log.info(
         "SOW exported",
         extra={

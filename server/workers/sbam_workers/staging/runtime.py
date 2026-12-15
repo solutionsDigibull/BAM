@@ -35,7 +35,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, cast
 from urllib.parse import urlsplit
 
 import httpx
@@ -46,6 +46,7 @@ from sbam_api.connections.inject import resolve_env
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.ids import uuid7
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.staging import records
 from sbam_api.staging.service import verified_bundle_files
 from sbam_api.storage.base import StorageBackend
@@ -59,7 +60,9 @@ from sbam_contracts.workflow_commit import (
 )
 from sbam_contracts.workflow_registry import RegistryKind, RegistryStatus
 from sqlalchemy.orm import Session, sessionmaker
+from temporalio.exceptions import ApplicationError
 
+from sbam_workers.fenced import run_fenced
 from sbam_workers.staging.deployer import ContainerDeployer, Deployed, DeployError, DeploySpec
 from sbam_workers.staging.egress_proxy import PolicyDir
 
@@ -71,6 +74,7 @@ MISMATCH: Final = "DIGEST_MISMATCH"
 BUNDLE_CHANGED: Final = "UI_BUNDLE_CHANGED"
 NO_KEYS: Final = "SECRETS_KEY_MISSING"
 NOT_READY: Final = "SERVER_NOT_READY"
+REFUSED: Final = "StagingRuntimeRefused"
 
 
 class Refused(Exception):  # noqa: N818 - the reason, in plain words
@@ -127,6 +131,32 @@ class DeployerStagingRuntime:
         self.sleep = sleep
         self.clock = clock
 
+    def _fenced[T](
+        self,
+        request: StagingStartRequest,
+        activity_id: str,
+        payload: list[str],
+        business: Callable[[Session], T],
+    ) -> T:
+        """Bar 2: the run's CURRENT authority gates the write. A genuine replay just does nothing
+        (callers rebuild their own return value from locals already in hand, not from the DB)."""
+        if isinstance(self.sessions, RoutedSessions):
+            if request.run_id is None:
+                raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+            return cast(
+                T,
+                run_fenced(
+                    self.sessions,
+                    request.tenant_id,
+                    request.run_id,
+                    activity_id,
+                    payload,
+                    business,
+                ),
+            )
+        with self.sessions() as session:
+            return business(session)
+
     # --- the port --------------------------------------------------------------------------
 
     def start(self, request: StagingStartRequest) -> StagingStartResult:
@@ -146,7 +176,8 @@ class DeployerStagingRuntime:
 
     def _failed(self, request: StagingStartRequest, detail: str) -> StagingStartResult:
         detail = detail[:300]
-        with self.sessions() as session:
+
+        def business(session: Session) -> None:
             record(
                 session,
                 tenant_id=request.tenant_id,
@@ -162,7 +193,9 @@ class DeployerStagingRuntime:
                     "detail": detail,
                 },
             )
-            session.commit()
+            session.commit()  # fenced path: a flush (JoinedBusinessSession)
+
+        self._fenced(request, f"staging_failed:{request.workflow_id}:{detail}"[:200], [], business)
         return StagingStartResult(status=StagingStartStatus.FAILED, detail=detail)
 
     def _verify(
@@ -208,7 +241,8 @@ class DeployerStagingRuntime:
 
     def _start(self, request: StagingStartRequest) -> str | None:
         ctx = TenantContext(request.tenant_id, request.project_id)
-        with self.sessions() as session:
+
+        def business(session: Session) -> str | None:
             hosts = self._verify(session, ctx, request)
             existing = records.replay(session, request.tenant_id, request.workflow_id).get(
                 request.version
@@ -271,10 +305,16 @@ class DeployerStagingRuntime:
                     secret_names=sorted(values),
                 ).model_dump(mode="json"),
             )
-            session.commit()
+            session.commit()  # fenced path: a flush (JoinedBusinessSession)
             note = self._supersede(session, request)
-        log.info("staging started: %s (%d secrets injected)", request.registry_name, len(values))
-        return note
+            log.info(
+                "staging started: %s (%d secrets injected)", request.registry_name, len(values)
+            )
+            return note
+
+        return self._fenced(
+            request, f"staging_start:{request.workflow_id}:{request.version}"[:200], [], business
+        )
 
     def _await_ready(self, deployed: Deployed) -> None:
         """Wait for the server to answer, so Bifrost can list its tools right after. A server that

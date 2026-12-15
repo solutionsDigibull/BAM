@@ -127,20 +127,16 @@ def create_for_approval(
         existing = WorkflowRepository(session, _ctx(inp)).by_sow_version(inp.sow_version_id)
         if existing is not None:
             return CreateWorkflowResult(workflow_id=existing.id)
-        try:
-            workflow_id = _insert(session, inp)
-            session.commit()
-        except IntegrityError:  # a concurrent insert of the same version won the unique key
-            session.rollback()
-            found = WorkflowRepository(session, _ctx(inp)).by_sow_version(inp.sow_version_id)
-            if found is None:
-                raise
-            workflow_id = found.id
+        workflow_id = _insert(session, inp)
+        session.commit()  # fenced path: a flush (JoinedBusinessSession)
         return CreateWorkflowResult(workflow_id=workflow_id)
 
     if isinstance(sessions, RoutedSessions):  # Bar 2: the run's CURRENT authority gates the write
         if inp.run_id is None:
             raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+        # No rollback here: an IntegrityError rolls back the whole fenced transaction (journal
+        # slot included), and the retry's own `existing` check above finds the row the other
+        # attempt committed. A plain `session.rollback()` would raise in `JoinedBusinessSession`.
         result = fenced_rerun(
             sessions,
             inp.tenant_id,
@@ -151,7 +147,14 @@ def create_for_approval(
         )
     else:
         with sessions() as session:
-            result = business(session)
+            try:
+                result = business(session)
+            except IntegrityError:  # a concurrent insert of the same version won the unique key
+                session.rollback()
+                found = WorkflowRepository(session, _ctx(inp)).by_sow_version(inp.sow_version_id)
+                if found is None:
+                    raise
+                result = CreateWorkflowResult(workflow_id=found.id)
     log.info(
         "workflow created",
         extra={
