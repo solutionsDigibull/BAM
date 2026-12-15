@@ -23,9 +23,23 @@ class ProjectRepository(StatefulRepository):
             query = query.where(Project.id != exclude)
         return self.session.scalars(query.limit(1)).first() is not None
 
+    def lock_query(self, project_id: uuid.UUID) -> Select[tuple[Project]]:
+        return self._scoped().where(Project.id == project_id).with_for_update(key_share=True)
+
+    def get_for_update(self, id: uuid.UUID) -> Project | None:
+        """The project, row locked FOR NO KEY UPDATE to the end of the transaction (#1544).
+
+        Not FOR UPDATE: the rows that reference a project (`temporal_runs`, ... since the lineage
+        foreign keys, 0090) take FOR KEY SHARE on it when they are inserted, and FOR UPDATE blocks
+        that. A start route holds this lock across the Temporal call while `start_run` writes the
+        run row on the request's other connection, so it timed out on its own lock and the start
+        answered 409 after the run had begun. A project transition or archive never changes a key.
+        It still waits for FOR SHARE writers (`get_shared`) and other lockers, and they for it."""
+        return self.session.scalars(self.lock_query(id)).one_or_none()
+
     def get_shared(self, project_id: uuid.UUID) -> Project | None:
         """The project, row locked FOR SHARE to the end of the transaction: an archive (which takes
-        the row FOR UPDATE) waits for in-flight writers, and a later writer sees ARCHIVED."""
+        the row lock) waits for in-flight writers, and a later writer sees ARCHIVED."""
         query = self._scoped().where(Project.id == project_id).with_for_update(read=True)
         return self.session.scalars(query).one_or_none()
 

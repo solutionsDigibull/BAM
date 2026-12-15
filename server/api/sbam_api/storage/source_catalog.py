@@ -169,7 +169,8 @@ certifications:evidence code_attempts:bodies,llm_call_ids,findings,files
  dispatch_price_bindings:attribution document_versions:parse_report,relevance email_outbox:context
 expense_conflicts:claimed_attribution,payload expense_events:attribution
 filetype_row_versions:payload
- gate_results:findings identity_provisioning_operations:request_snapshot knowledge_versions:coverage
+ gate_results:findings identity_provisioning_operations:request_snapshot
+ knowledge_versions:coverage,verification
 llm_calls:context_manifest,output llm_derivatives:output macro_skills:sow_refs,validation_errors
 master_documents:parse_report master_entry_versions:payload master_lists:headers,rows
 master_snapshots:entries,documents notification_outbox:payload project_connections:test_config

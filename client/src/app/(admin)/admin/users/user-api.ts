@@ -6,6 +6,10 @@ export { problemCode, statusOf } from "../projects/project-api";
 
 export const USERS = "admin/users";
 export const INVITE = `${USERS}/invite`;
+/** DIG-40: invitations (email with an accept link; Pending, Accepted, Expired or Revoked). */
+export const INVITATIONS = "admin/invitations";
+export const PENDING_INVITE_MESSAGE =
+  "An invitation to this address is already pending. Resend it from Invitations.";
 export const userPath = (id: string) => `${USERS}/${id}`;
 
 /** Every PATCH carries the row's version, so a change made meanwhile answers 412. */

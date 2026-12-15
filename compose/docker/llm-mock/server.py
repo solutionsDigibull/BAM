@@ -58,6 +58,8 @@ Cognee's aliases (E5.7, #259) are marked in `aliases.json` and need no recorded 
     "mock": "reviewer"    (`sbam-reviewer`, #914) an unseen `review-diff` prompt passes with no finding.
     "mock": "relevance"   (`sbam-relevance`, #914) an unseen `score-relevance` prompt is scored by the share of
                           the goal's words the document holds (HIGH, MEDIUM or LOW within its band).
+    "mock": "verify"      (`sbam-verify`, #1487) an unseen `verify-knowledge` prompt gets up to five pairs, one per
+                          entity block (`Type: Name` and its first relation), then one per passage.
     "mock": "repo-scout"  (`sbam-repo-scout`, #914) an unseen `repo-scout` prompt scores each candidate by the
                           share of its own words (four letters or more) found in the goal and the Sub-Skill.
 The scenarios apply to all of them.
@@ -1089,6 +1091,35 @@ def relevance_answer(prompt_id: str, messages: list[Any]) -> str | None:
     return dump({"level": level, "score": score, "reason": reason})
 
 
+def verify_answer(prompt_id: str, messages: list[Any]) -> str | None:
+    """Five Verify pairs (#1487) from the prompt's own material: one per entity block (`Type: Name`
+    and its first relation), then one per passage, so every answer is grounded in what was sent."""
+    blocks = data_blocks(messages)
+    if "entities" not in blocks or "passages" not in blocks:
+        return None
+    pairs: list[dict[str, str]] = []
+    for block in re.split(r"\n(?=\S)", blocks["entities"].strip()):
+        lines = [x.strip() for x in block.splitlines() if x.strip()]
+        if not lines or ": " not in lines[0]:
+            continue
+        kind, name = lines[0].split(": ", 1)
+        answer = f"{name} is a {kind} in the project material."
+        if len(lines) > 1:
+            answer += f" It is linked: {name} {lines[1]}."
+        pairs.append({"question": f"What is {name}?"[:300], "answer": answer[:1500]})
+        if len(pairs) == 5:
+            break
+    for passage in (p.strip() for p in blocks["passages"].split("---")):
+        if len(pairs) == 5:
+            break
+        if passage:
+            question = f"What does the material say in passage {len(pairs) + 1}?"
+            pairs.append({"question": question, "answer": " ".join(passage.split())[:200]})
+    if not pairs:
+        pairs.append({"question": "What does the material cover?", "answer": "The material holds no entities or text."})
+    return dump({"pairs": pairs})
+
+
 def repo_scout_answer(prompt_id: str, messages: list[Any]) -> str | None:
     """One score per candidate in the prompt: the share of the candidate's own words (four letters or
     more: notes, url, agent name) that the goal and the Sub-Skill also hold. Advice only, like the model's."""
@@ -1119,6 +1150,7 @@ DERIVED: dict[str, tuple[tuple[str, ...], Any]] = {
     "corrector": (("correct-code",), corrector_answer),
     "reviewer": (("review-diff",), reviewer_answer),
     "relevance": (("score-relevance",), relevance_answer),
+    "verify": (("verify-knowledge",), verify_answer),
     "repo-scout": (("repo-scout",), repo_scout_answer),
 }
 

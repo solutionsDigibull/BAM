@@ -70,6 +70,7 @@ ALIASES = (
     "sbam-testgen",
     "sbam-corrector",
     "sbam-relevance",  # #802: how useful a parsed document is for the goal
+    "sbam-verify",  # #1487: Verify questions and answers from a knowledge version
     "sbam-reviewer",  # WG-11: reviews the diff against the spec after all gates pass
     "sbam-repo-scout",  # WG-11: scores repo candidates on close calls
 )
@@ -83,6 +84,7 @@ PRIMARY_MODEL: Mapping[str, str] = {
     "sbam-testgen": "openai/gpt-4o-mini",
     "sbam-corrector": "openai/gpt-4o-mini",
     "sbam-relevance": "openai/gpt-4o-mini",
+    "sbam-verify": "openai/gpt-4o-mini",
     "sbam-reviewer": "openai/gpt-4o-mini",
     "sbam-repo-scout": "openai/gpt-4o-mini",
 }
@@ -124,6 +126,7 @@ MAX_OUTPUT_TOKENS: Mapping[str, int] = {
     "sbam-testgen": 8000,
     "sbam-corrector": 8000,
     "sbam-relevance": 2000,
+    "sbam-verify": 4000,
     "sbam-reviewer": 2000,
     "sbam-repo-scout": 2000,
 }

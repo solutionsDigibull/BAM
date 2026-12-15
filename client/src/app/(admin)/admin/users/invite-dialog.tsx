@@ -5,13 +5,14 @@ import { Checkbox, Form, Input, type InputRef, Modal } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiErrorState, useReturnFocus } from "@/components/ui-kit";
-import type { TenantUser, UserInvite } from "@/contracts";
+import type { Invitation, UserInvite } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import { AccountApproval } from "./account-approval";
 
 import {
-  INVITE,
+  INVITATIONS,
+  PENDING_INVITE_MESSAGE,
   PICK_A_ROLE_MESSAGE,
   ROLES,
   USER_EXISTS_MESSAGE,
@@ -20,14 +21,16 @@ import {
   statusOf,
 } from "./user-api";
 
-/** Invite an FDE, or continue an admin request through the server's approval gate. */
+/** Invite an FDE by email, or continue an admin request through the server's approval gate. Email
+ *  invites are listed under Invitations until accepted (DIG-40). Submit stays disabled until the
+ *  form is valid, so a bad email is never sent. */
 export function InviteDialog({
   onClose,
   onInvited,
   onQueued,
 }: {
   onClose: () => void;
-  onInvited: (user: TenantUser) => void;
+  onInvited: (invitation: Invitation) => void;
   onQueued?: () => void;
 }) {
   useReturnFocus();
@@ -39,7 +42,7 @@ export function InviteDialog({
   const [approvalBusy, setApprovalBusy] = useState(false);
   const inFlight = useRef(false);
   const emailRef = useRef<InputRef>(null);
-  const { mutateAsync, mutation } = useCustomMutation<TenantUser, ApiError>();
+  const { mutateAsync, mutation } = useCustomMutation<Invitation, ApiError>();
   const valid = isEmail(email) && roles.length > 0;
   useEffect(() => {
     if (approvalEmail === null) emailRef.current?.focus();
@@ -51,10 +54,11 @@ export function InviteDialog({
     setError(null);
     try {
       const res = await mutateAsync({
-        url: INVITE,
+        url: INVITATIONS,
         method: "post",
         values: { email: email.trim(), roles },
         errorNotification: false,
+        config: { headers: { "idempotency-key": crypto.randomUUID() } },
       });
       onInvited(res.data);
     } catch (e) {
@@ -69,6 +73,8 @@ export function InviteDialog({
       }
       if (problemCode(err) === "USER_EXISTS")
         return form.setFields([{ name: "email", errors: [USER_EXISTS_MESSAGE] }]);
+      if (statusOf(err) === 409 && problemCode(err) === "CONFLICT")
+        return form.setFields([{ name: "email", errors: [PENDING_INVITE_MESSAGE] }]);
       const fields = (["email", "roles"] as const)
         .filter((name) => err.errors?.[name])
         .map((name) => ({ name, errors: [err.errors?.[name]].flat().map(String) }));
