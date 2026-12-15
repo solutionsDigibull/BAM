@@ -5,10 +5,11 @@
    "restricted_identity": 3
   },
   "customer_command": {
-   "exempt": 29,
-   "external_effect_saga": 3,
    "joined": 61,
-   "restricted_identity": 14
+   "exempt": 29,
+   "restricted_identity": 12,
+   "unmigrated": 2,
+   "external_effect_saga": 3
   },
   "derived_publication": {
    "exempt": 39,
@@ -2550,8 +2551,8 @@
    ],
    "layer": "api",
    "line": 87,
-   "note": "Deviates from customer_command's usual joined pattern - flagged and reviewed (769755, 2026-12-15, Imbo #59715), not self-migrated. Both commit via private_scoped (fixed PRIVATE login, core/request_session.py), not run_joined - no JoinedCustomerCommand/journal on this path. An earlier research note (518a07, Codex frontend-reconciliation pass) ruled these 'joined' but that describes a target, not current code: grepped the whole notifications/ module, no run_joined/JoinedCustomerCommand anywhere. Today's access is still scoped and ownership-checked at the query level - restricted_identity in effect, not exempt: tenant comes from user.context() (never a caller value), mark_read filters on Notification.user_id==user.user_id, and read_one 404s before any write if the row is missing, another user's, or another tenant's (ingest/repository.py's _mine/get_for_user). No IDOR today. NOT migrated to the formal journaled customer_command/joined path: run_joined's role= parameter is enforced deep in identity/request_adapters.py's prepare_customer_session as a strict required_role.value in user.roles membership test (SessionRole.FDE or ADMIN only, ADMIN also requiring stronger step-up assurance) - there is no 'any authenticated role' tier, and notifications are per-user with no project lease and no FDE/ADMIN-specific requirement. Extending SessionRole/request_adapters.py to add one is a central-identity-guard change every other customer_command relies on - parked as its own follow-up needing a real design pass, not something to rush at the tail of a long session. Follow-up: give notifications its own run_joined wiring (mirror connections/joined.py's _run/run_joined shape, purpose=PRIVATE) once the role-tier question is decided.",
-   "status": "restricted_identity"
+   "note": "Reverted to unmigrated per owner instruction (2026-12-15): the deferral in Imbo #59715/b77a3236 (restricted_identity pending a SessionRole design decision) is not acceptable as a final state for database-authority completeness. Required: add the session-role tier notifications needs (an any-authenticated-role option in SessionRole/identity/request_adapters.py prepare_customer_session), wire read_all/read_one through run_joined properly, RED review before merge, independent tester PASS before closing.",
+   "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/router.py::read_one": {
    "category": "customer_command",
@@ -2561,8 +2562,8 @@
    ],
    "layer": "api",
    "line": 94,
-   "note": "Deviates from customer_command's usual joined pattern - flagged and reviewed (769755, 2026-12-15, Imbo #59715), not self-migrated. Both commit via private_scoped (fixed PRIVATE login, core/request_session.py), not run_joined - no JoinedCustomerCommand/journal on this path. An earlier research note (518a07, Codex frontend-reconciliation pass) ruled these 'joined' but that describes a target, not current code: grepped the whole notifications/ module, no run_joined/JoinedCustomerCommand anywhere. Today's access is still scoped and ownership-checked at the query level - restricted_identity in effect, not exempt: tenant comes from user.context() (never a caller value), mark_read filters on Notification.user_id==user.user_id, and read_one 404s before any write if the row is missing, another user's, or another tenant's (ingest/repository.py's _mine/get_for_user). No IDOR today. NOT migrated to the formal journaled customer_command/joined path: run_joined's role= parameter is enforced deep in identity/request_adapters.py's prepare_customer_session as a strict required_role.value in user.roles membership test (SessionRole.FDE or ADMIN only, ADMIN also requiring stronger step-up assurance) - there is no 'any authenticated role' tier, and notifications are per-user with no project lease and no FDE/ADMIN-specific requirement. Extending SessionRole/request_adapters.py to add one is a central-identity-guard change every other customer_command relies on - parked as its own follow-up needing a real design pass, not something to rush at the tail of a long session. Follow-up: give notifications its own run_joined wiring (mirror connections/joined.py's _run/run_joined shape, purpose=PRIVATE) once the role-tier question is decided.",
-   "status": "restricted_identity"
+   "note": "Reverted to unmigrated per owner instruction (2026-12-15): the deferral in Imbo #59715/b77a3236 (restricted_identity pending a SessionRole design decision) is not acceptable as a final state for database-authority completeness. Required: add the session-role tier notifications needs (an any-authenticated-role option in SessionRole/identity/request_adapters.py prepare_customer_session), wire read_all/read_one through run_joined properly, RED review before merge, independent tester PASS before closing.",
+   "status": "unmigrated"
   },
   "server/api/sbam_api/notifications/sink.py::InAppSink.send": {
    "category": "platform_maintenance",
@@ -2949,7 +2950,7 @@
     "commit"
    ],
    "layer": "api",
-   "line": 194,
+   "line": 187,
    "note": "joined via joined.py::regenerate_via_runtime (commit-first+compensation+sweep, e7834deb); sr01-sr03; green.",
    "status": "joined"
   },
@@ -3182,7 +3183,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 229,
+   "line": 230,
    "note": "not a DB writer: pure read (session.scalars/scalar only, no insert/update/delete/add/commit); generator false positive. Callers: mirror.py::_orphan_rebuilds (read-only discovery, platform-wide, reported not deleted - same shape as ingest/cleanup.py::count_orphans), and start_orphan_rebuilds's _sweep (the real write path, already scoped via run_per_tenant_scoped).",
    "status": "exempt"
   },
@@ -3193,7 +3194,7 @@
     "add"
    ],
    "layer": "api",
-   "line": 292,
+   "line": 293,
    "note": "not a DB writer: pure read (session.scalars/scalar only, no insert/update/delete/add/commit); generator false positive. Same shape as orphan_rebuilds.",
    "status": "exempt"
   },
@@ -5582,7 +5583,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 283,
+   "line": 305,
    "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): Project -> failed_event(before) (FAILED) + PIPELINE_START_ABANDONED audit. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.run_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
    "status": "restricted_identity"
   },
@@ -5593,7 +5594,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 956,
+   "line": 981,
    "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): SubSkill(s) BUILDING->VALID (build_aborted) + audit. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.run_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
    "status": "restricted_identity"
   },
@@ -5604,7 +5605,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 400,
+   "line": 422,
    "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): KnowledgeVersion -> build_failed + KNOWLEDGE_REBUILD_ABANDONED audit. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.run_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
    "status": "restricted_identity"
   },
@@ -5615,7 +5616,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 539,
+   "line": 564,
    "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): Project -> sow_generation_failed + SOW_REGENERATE_ABANDONED audit. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.run_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
    "status": "restricted_identity"
   },
@@ -5626,7 +5627,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 92,
+   "line": 98,
    "note": "exempt (769755, 2026-12-15): a status mirror reflecting Temporal's own authoritative execution state, keyed on Temporal's own (workflow_id, run_id) which we don't mint, naturally idempotent, self-healing via reconcile() if ever wrong. No business authority is granted here; that boundary already exists one level up, in whatever authorized the workflow itself to start.",
    "status": "exempt"
   },
@@ -5637,7 +5638,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 661,
+   "line": 686,
    "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): SubSkill(s) BUILDING->prior state (RETURN_EVENT) + settles the signal. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.signal_key: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
    "status": "restricted_identity"
   },
@@ -5648,7 +5649,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 696,
+   "line": 721,
    "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (PATCH_DECISION_SWEPT / PATCH_DECISION_SETTLED / SIGNAL_ABANDONED) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
    "status": "exempt"
   },
@@ -5659,7 +5660,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 927,
+   "line": 952,
    "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (<new-version sweep action>) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
    "status": "exempt"
   },
@@ -5670,7 +5671,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 228,
+   "line": 250,
    "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (PIPELINE_START_SWEPT) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
    "status": "exempt"
   },
@@ -5681,7 +5682,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 388,
+   "line": 410,
    "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (KNOWLEDGE_REBUILD_SWEPT) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
    "status": "exempt"
   },
@@ -5692,7 +5693,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 527,
+   "line": 552,
    "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (SOW_REGENERATE_SWEPT) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
    "status": "exempt"
   },
@@ -5703,7 +5704,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 637,
+   "line": 662,
    "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (<signal>_SWEPT) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
    "status": "exempt"
   },
@@ -5714,7 +5715,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 873,
+   "line": 898,
    "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): ChangeNoteStatus -> PARKED via notes.record_outcome (first-outcome-wins). interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.note_id: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
    "status": "restricted_identity"
   },
@@ -5725,7 +5726,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 781,
+   "line": 806,
    "note": "exempt (62cbbc, 2026-12-15, confirmed 769755): pure audit-log write recording a sweep attempt/settlement (ISATVON_REGENERATE_SWEPT / ISATVON_REGENERATE_ABANDONED) - no state-machine transition. Same shape as _apply's exempt precedent: driven only by Temporal's own ground truth (NOT_FOUND execution, or a workflow query answering unseen/withdrawn/gone) or a bounded MAX_START_ATTEMPTS policy, never a guess; no business authority is exercised writing an audit trail of what the sweep itself already observed.",
    "status": "exempt"
   },
@@ -5736,7 +5737,7 @@
     "commit"
    ],
    "layer": "worker",
-   "line": 649,
+   "line": 674,
    "note": "restricted_identity (62cbbc, 2026-12-15, confirmed 769755): records the signal's final disposition (applied/withdrawn) - the authoritative close of its lifecycle, not a re-derivable projection. interim_boundary is the tenant JOB principal run_per_tenant_scoped opens for this sweep's own per-tenant job lease, not a specific orphaned run's lease - Bar-2 run_fenced/fenced_rerun structurally cannot apply here, since this sweep runs as its own periodic activity (start-sweep/signal-sweep/etc), not inside the orphaned run's own activity execution, so activity.info().workflow_id would resolve to the sweep's workflow, not the orphan's (same reasoning _apply's exempt note relies on for why no run-scoped grant exists here to check). Unlike _apply, this imposes a new terminal state the entity did not already have, driven exclusively by Temporal's own ground truth or a bounded retry policy, retreat-only (never advances business state the way the original authorized run would have), idempotency-keyed off orphan.signal_key: a real, scoped authority (the sweep's job lease), not an exemption from the authority system.",
    "status": "restricted_identity"
   },
@@ -5758,7 +5759,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 543,
+   "line": 548,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5780,7 +5781,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 564,
+   "line": 569,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
@@ -5791,7 +5792,7 @@
     "add"
    ],
    "layer": "worker",
-   "line": 598,
+   "line": 603,
    "note": "self set add: not a DB writer",
    "status": "exempt"
   },
