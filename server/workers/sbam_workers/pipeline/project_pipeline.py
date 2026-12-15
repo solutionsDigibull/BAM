@@ -381,7 +381,12 @@ class ProjectPipeline:
 
     async def _stage_sow(self) -> None:
         await self._enter(PipelineStage.SOW)
-        ref = SowGenerateInput(**self._base(), ref_id=self.refs["okf"], hint=self.inp.sow_hint)
+        ref = SowGenerateInput(
+            **self._base(),
+            ref_id=self.refs["okf"],
+            hint=self.inp.sow_hint,
+            answers=self.inp.sow_answers,
+        )
         failed = ("sow_generation_failed", MachineName.PROJECT_PIPELINE)
         await self._attempt(generate_sow, ref, IdResult, failed)
         await self._project("sow_generated")

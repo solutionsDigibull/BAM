@@ -111,6 +111,8 @@ class PipelineInput(RunInput):
     continue_as_new_after: Annotated[int | None, Field(ge=1)] = None
     resume: ResumeState | None = None
     sow_hint: Annotated[str | None, Field(max_length=2000)] = None  # FDE's regenerate hint (E6.3)
+    # The FDE's replies to the pre-SOW questions on a resumed regenerate; carried into generate_sow.
+    sow_answers: Annotated[list[ClarifyAnswer] | None, Field(max_length=MAX_QUESTIONS)] = None
 
 
 class Generate(_Dto):
