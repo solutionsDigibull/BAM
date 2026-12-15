@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:c1776be3761b58531bc3c7219c6c8a943c42f56edd32ac080d3a4e3b29210a82
+// source-sha256:c191fd575b8a88953ffb28b9b2ba987c91c66af9c264931cc665b8fd8cbad28f
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
@@ -4884,6 +4884,10 @@ export interface SowOverview {
   current?: SowVersionSummary | null;
   approved?: SowVersionSummary | null;
   etag: string;
+  /**
+   * @maxItems 50
+   */
+  sources_changed?: string[];
 }
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
