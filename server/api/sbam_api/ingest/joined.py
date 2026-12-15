@@ -12,13 +12,16 @@ from collections.abc import Sequence
 from sbam_contracts.documents import DocumentAccess, DocumentOut, UploadRequest, UploadToken
 from sqlalchemy.orm import Session
 
+from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.logging import operation_correlation
+from sbam_api.db.repository import TenantContext
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.session_policy import SessionRole
 from sbam_api.ingest import access, retention, service
+from sbam_api.ingest.models import Document, DocumentVersion
 from sbam_api.ingest.retention import DocumentUsage
 from sbam_api.projects.joined import require_assigned_fde, require_fde_active
 
@@ -256,3 +259,45 @@ def request_upload_via_runtime(
     if isinstance(outcome, ApiError):
         raise outcome
     return outcome
+
+
+def document_downloaded_via_runtime(
+    runtime: JoinedCommandRuntime,
+    user: CurrentUser,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    key: str | None,
+) -> tuple[Document, DocumentVersion]:
+    """The DOCUMENT_DOWNLOADED audit row for a signed-link download (#895's consuming side).
+    The router has already verified the link's signature, tenancy and the holder's current project
+    access (admin bypass included) before this runs: that is the real authorization, not re-checked
+    here. The only Bar-2 concern is a revoked session still being able to write the audit row, which
+    `runtime.open`'s liveness check closes."""
+    operation = key or "op-" + uuid.uuid4().hex
+    ctx = TenantContext(tenant_id, project_id)
+
+    def business(session: Session) -> tuple[Document, DocumentVersion]:
+        with operation_correlation(operation):
+            document, version = access.released_document(session, ctx, document_id)
+            record(
+                session,
+                tenant_id=tenant_id,
+                actor_id=str(user.user_id),
+                action="DOCUMENT_DOWNLOADED",
+                entity_type="document",
+                entity_id=str(document.id),
+                after={"project_id": str(project_id), "title": document.title},
+                correlation_id=operation,
+            )
+            return document, version
+
+    return run_joined(
+        runtime,
+        user,
+        business,
+        command="document_downloaded",
+        payload=[str(project_id), str(document_id)],
+        key=operation,
+        role=SessionRole.FDE,
+    )
