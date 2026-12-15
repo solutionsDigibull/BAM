@@ -4,6 +4,22 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, not pushed)
+Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md`. Not a production-readiness claim.
+- Identity: one workspace picker (the FDE portal no longer requests the Keycloak `organization` scope, ADR 0053); logout-all
+  refuses instead of returning a false 204; super-admin routes need a row in the new `super_admin_grants` allow-list
+  (ADR 0049, migration `0123`; the table starts empty, so every super-admin is refused until an operator is added);
+  notifications `read_all`/`read_one` accept any signed-in customer (`SessionRole.ANY`).
+- SOW: approval is refused (409 `SOW_STALE`) when a grounding document was deleted. `SowOverview.sources_changed` lists up
+  to 50 such documents, and the SOW screen shows a warning banner while the list is non-empty. Clarification questions are
+  wired end to end and their answers survive a resumed regenerate.
+- Run authority: more worker writes run fenced under run-lease authority (`knowledge/verify.py::_store`, the judge's
+  `record_run`, per-round `PurgeDeleted`, document downloads, every Cognee write). The ingest retention purge schedule is unchanged. The HTTP `erase_user` route stays unbuilt (CLI only).
+- Migrations: head is `0123_super_admin_grants`. `0108_knowledge_verification` (upstream) and the local `0121` chain are
+  joined by the no-op merge revision `0122_merge_dev_reconciliation`. Details in `docs/security/migration-compatibility.md`.
+- Tooling: the writers register now has 557 entries (35 still `unmigrated`, including 2 known-accepted legacy-path-only `customer_command` entries; see the release doc); `ruff check .` and
+  `black --check .` pass repo-wide, and `tests/**` ignores `F401`/`F811` in `pyproject.toml`.
+
 ### Uploads
 - The FDE upload dialog (Add files > Bulk upload / Choose folder / Upload zip) has a real, labelled file input in the
   page ("Choose files to upload" and so on). Browse and the drop zone use it, so assistive tech gets a named control and
