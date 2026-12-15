@@ -81,6 +81,13 @@
       "title": "Allow Restricted",
       "type": "boolean"
     },
+    "domain_tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Domain Tags",
+      "type": "array"
+    },
     "goal": {
       "anyOf": [
         {
