@@ -160,4 +160,18 @@ describe("the builds of the workflow in Translate (#715)", () => {
     renderPanel();
     expect(await screen.findByText("You can't see this workflow's builds")).toBeTruthy();
   });
+
+  // FGU-T01 [E16.3]: Retry is this deployment's "build" action; hidden when the backend lists it disabled.
+  test("fgu_t01 Retry is hidden when the backend lists build as unavailable", async () => {
+    install({ getFeatures: async () => ({ disabled: ["build"] }) });
+    renderPanel();
+    await screen.findByRole("list", { name: "Sub-Skill builds" });
+    expect(screen.queryByRole("button", { name: "Retry Verify payment" })).toBeNull();
+  });
+
+  test("fgu_t02 Retry stays available when build is not in the disabled list", async () => {
+    install({ getFeatures: async () => ({ disabled: ["export"] }) });
+    renderPanel();
+    expect(await screen.findByRole("button", { name: "Retry Verify payment" })).toBeTruthy();
+  });
 });

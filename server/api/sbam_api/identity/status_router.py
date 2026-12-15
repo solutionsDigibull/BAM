@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from sbam_api.core.auth import CurrentUser, admin, authenticated, super_admin
-from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.core.conventions import not_found
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.email.models import EmailOutbox
@@ -157,6 +157,6 @@ class Features(BaseModel):
 
 @router.get("/features")
 def features(user: AnyUser, request: Request, response: Response) -> Features:
-    """What this deployment does not offer yet (core/features.py), so the UI can hide or disable it. Names only."""
+    """What this deployment does not offer yet (core/features.py). Names, for the UI to gate on."""
     response.headers["Cache-Control"] = "no-store"
     return Features(disabled=sorted(getattr(request.app.state, "disabled_features", frozenset())))

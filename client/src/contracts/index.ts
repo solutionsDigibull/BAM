@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:0173302d91d6842079c6031ec6fa789744262432e690bf3445cf119f0f49c91d
+// source-sha256:f3c3de541488ee44c10afef4fa86ba0e5daaeacb287ea0847233094cb4b5c91c
 
 /**
  * This interface was referenced by `SbamContracts`'s JSON-Schema
