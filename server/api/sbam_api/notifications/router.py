@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, authenticated
 from sbam_api.core.conventions import ApiError, not_found
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import private_scoped
 from sbam_api.db.session import app_sessions
 from sbam_api.notifications.models import Notification
@@ -84,17 +85,29 @@ def list_notifications(
 
 
 @router.post("/notifications/read-all", status_code=204)
-def read_all(user: Me, session: Db) -> Response:
-    _repo(session, user).mark_read(user.user_id)
-    session.commit()
+def read_all(user: Me, session: Db, request: Request) -> Response:
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        _repo(session, user).mark_read(user.user_id)
+        session.commit()
+        return Response(status_code=204)
+    from sbam_api.notifications import joined  # lazy: import cycle
+
+    joined.read_all_via_runtime(runtime, user, None)
     return Response(status_code=204)
 
 
 @router.post("/notifications/{notification_id}/read", status_code=204)
-def read_one(notification_id: uuid.UUID, user: Me, session: Db) -> Response:
-    repo = _repo(session, user)
-    if repo.get_for_user(user.user_id, notification_id) is None:
-        raise not_found()  # missing, someone else's, or another tenant's: all the same
-    repo.mark_read(user.user_id, notification_id)  # a no-op if already read
-    session.commit()
+def read_one(notification_id: uuid.UUID, user: Me, session: Db, request: Request) -> Response:
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        repo = _repo(session, user)
+        if repo.get_for_user(user.user_id, notification_id) is None:
+            raise not_found()  # missing, someone else's, or another tenant's: all the same
+        repo.mark_read(user.user_id, notification_id)  # a no-op if already read
+        session.commit()
+        return Response(status_code=204)
+    from sbam_api.notifications import joined  # lazy: import cycle
+
+    joined.read_one_via_runtime(runtime, user, notification_id, None)
     return Response(status_code=204)
