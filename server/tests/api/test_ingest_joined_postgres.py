@@ -151,6 +151,50 @@ def test_ing04_revoked_session_commits_nothing(world: World) -> None:
     assert_no_command_evidence(world, "document_delete", k)
 
 
+def test_ing17_document_download_audit_write_follows_the_link_holders_live_session(
+    world: World,
+) -> None:
+    """#895's consuming side (document_content): the DOCUMENT_DOWNLOADED audit row is a joined
+    command now too, same as issuing the link. A copied/replayed link cannot write it once the
+    issuing session is revoked, even though the link's own signature is still unexpired."""
+    fde, pid = seed_fde_project(world, "Ing17")
+    doc, ver = _seed_document(world, pid)
+    with world.root() as root:
+        root.execute("UPDATE sbam.document_versions SET scan_status='CLEAN' WHERE id=%s", (ver,))
+    token = fde_token(world, fde, "ing17")
+    enroll(world, token)
+    old_key = world.gated_app.state.settings.storage_signing_key
+    world.gated_app.state.settings.storage_signing_key = SecretStr("k" * 40)
+    try:
+        with joined(world):
+            access_res = _gated(world, "GET", f"/projects/{pid}/documents/{doc}/access", token)
+            assert access_res.status_code == 200, access_res.text
+            link = access_res.json()["url"].removeprefix("/api/v1")
+            content_res = _gated(world, "GET", link, token)
+            assert content_res.status_code != 401, content_res.text  # the live session may write
+            assert (
+                scalar(
+                    world,
+                    "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_DOWNLOADED' AND entity_id=%s",
+                    (doc,),
+                )
+                == 1
+            )
+            revoke_all(world, token)  # the SAME (now revoked) session replays the SAME link
+            replay_res = _gated(world, "GET", link, token)
+            assert replay_res.status_code in {401, 404}, replay_res.text
+            assert (
+                scalar(
+                    world,
+                    "SELECT count(*) FROM sbam.audit_log WHERE action='DOCUMENT_DOWNLOADED' AND entity_id=%s",
+                    (doc,),
+                )
+                == 1
+            )  # unchanged: still exactly the one row the live session wrote
+    finally:
+        world.gated_app.state.settings.storage_signing_key = old_key
+
+
 def test_ing05_retry_without_temporal_compensates_through_its_own_command(world: World) -> None:
     fde, pid = seed_fde_project(world, "Ing05")
     doc, ver = _seed_document(world, pid, "SCAN_FAILED")

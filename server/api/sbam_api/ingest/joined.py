@@ -267,13 +267,17 @@ def document_downloaded_via_runtime(
     tenant_id: uuid.UUID,
     project_id: uuid.UUID,
     document_id: uuid.UUID,
+    role: SessionRole,
     key: str | None,
 ) -> tuple[Document, DocumentVersion]:
     """The DOCUMENT_DOWNLOADED audit row for a signed-link download (#895's consuming side).
     The router has already verified the link's signature, tenancy and the holder's current project
     access (admin bypass included) before this runs: that is the real authorization, not re-checked
     here. The only Bar-2 concern is a revoked session still being able to write the audit row, which
-    `runtime.open`'s liveness check closes."""
+    `runtime.open`'s liveness check closes. `role` must match which of the router's two authorization
+    paths actually let this caller through (FDE for project membership, ADMIN for the
+    sbam-admin/super-admin bypass) - `run_joined` hard-checks `role.value in user.roles`, so the wrong
+    one here is a 503, not a silent downgrade."""
     operation = key or "op-" + uuid.uuid4().hex
     ctx = TenantContext(tenant_id, project_id)
 
@@ -299,5 +303,5 @@ def document_downloaded_via_runtime(
         command="document_downloaded",
         payload=[str(project_id), str(document_id)],
         key=operation,
-        role=SessionRole.FDE,
+        role=role,
     )
