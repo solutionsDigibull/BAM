@@ -71,9 +71,7 @@ def test_c03_generate_sow_passes_the_answers_as_the_data_block(
     assert type(seen["ref"]) is StageRef  # the extra fields are not carried into the stage ref
 
 
-def test_c04_no_answers_means_no_answers_block(
-    g: Gen, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_c04_no_answers_means_no_answers_block(g: Gen, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
 
     async def fake(deps: Any, ref: StageRef, scope: Any, **kw: Any) -> uuid.UUID:
