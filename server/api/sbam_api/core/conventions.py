@@ -75,7 +75,8 @@ def admin_requires_approval() -> ApiError:
         403,
         ErrorCode.FORBIDDEN,
         "Admin role requires an approval",
-        "The admin role is granted only through an approval (POST /admin/privileged-accounts/intent).",
+        "The admin role is granted only through an approval "
+        "(POST /admin/privileged-accounts/intent).",
     )
 
 

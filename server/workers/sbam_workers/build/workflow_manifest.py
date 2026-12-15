@@ -231,7 +231,7 @@ class SqlWorkflowManifestStore:
         caller
         raises."""
         fenced_rerun(
-            self.sessions, inp.tenant_id, inp.run_id, f"wfmanifest_reject:{inp.workflow_id}", [inp.workflow_id],
+            self.sessions, inp.tenant_id, inp.run_id, f"wfmanifest_reject:{inp.workflow_id}", [inp.workflow_id],  # noqa: E501
             lambda s: self._reject(s, inp, sub_skill_ids),
         )  # fmt: skip
 

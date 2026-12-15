@@ -481,7 +481,7 @@ class ReuseCertifications:
                 return None if found is None else found.id
 
             got = fenced_rerun(
-                self.sessions, inp.tenant_id, inp.run_id, f"reuse_step:{inp.workflow_id}:{sub_id}", [str(sub_id)], business
+                self.sessions, inp.tenant_id, inp.run_id, f"reuse_step:{inp.workflow_id}:{sub_id}", [str(sub_id)], business  # noqa: E501
             )  # fmt: skip
             if got is not None:
                 reused.append(got)

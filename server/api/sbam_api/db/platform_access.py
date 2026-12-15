@@ -177,7 +177,8 @@ class PlatformJobs(_PlatformClient):
         total = 0
         while True:
             rows = self._call(
-                "SELECT * FROM bam_platform.purge_account_approvals_v1(CAST(:n AS timestamptz),:d,:l)",
+                "SELECT * FROM bam_platform.purge_account_approvals_v1("
+                "CAST(:n AS timestamptz),:d,:l)",
                 {"n": now, "d": retain_days, "l": limit},
             )
             done = sum(int(r[1]) for r in rows)

@@ -106,7 +106,8 @@ def drift_from_rows(rows: list[tuple[str, str, str]]) -> Drift:
 
 
 DRIFT_QUERY = (
-    "SELECT n.nspname, p.proname, p.prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+    "SELECT n.nspname, p.proname, p.prosrc FROM pg_proc p "
+    "JOIN pg_namespace n ON n.oid=p.pronamespace "
     "WHERE n.nspname IN ('bam_auth','bam_platform')"
 )
 

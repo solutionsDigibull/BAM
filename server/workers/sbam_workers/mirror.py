@@ -390,7 +390,7 @@ def _note_rebuild_attempt(orphan: Any) -> None:
 
     with sessions()() as session:
         record(
-            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="KNOWLEDGE_REBUILD_SWEPT",
+            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="KNOWLEDGE_REBUILD_SWEPT",  # noqa: E501
             entity_type="project", entity_id=str(orphan.project_id), correlation_id="rebuild-sweep",
             after={"run_id": str(orphan.run_id), "attempt": orphan.attempts + 1},
         )  # fmt: skip
@@ -411,13 +411,13 @@ def _abandon_rebuild(orphan: Any) -> None:
             apply_transition(
                 session, ctx,
                 TransitionCommand(
-                    model=KnowledgeVersion, entity_id=row.id, event="build_failed", actor=Actor.SYSTEM,
+                    model=KnowledgeVersion, entity_id=row.id, event="build_failed", actor=Actor.SYSTEM,  # noqa: E501
                     actor_id="SYSTEM", correlation_id="rebuild-sweep",
                     idempotency_key=f"{orphan.run_id}:start_abandoned",
                 ),
             )  # fmt: skip
         record(
-            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="KNOWLEDGE_REBUILD_ABANDONED",
+            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="KNOWLEDGE_REBUILD_ABANDONED",  # noqa: E501
             entity_type="project", entity_id=str(orphan.project_id), correlation_id="rebuild-sweep",
             after={"run_id": str(orphan.run_id), "attempts": orphan.attempts},
             idempotency_key=f"{orphan.run_id}:start_abandoned",
@@ -530,7 +530,7 @@ def _note_regenerate_attempt(orphan: Any) -> None:
     with sessions()() as session:
         record(
             session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="SOW_REGENERATE_SWEPT",
-            entity_type="project", entity_id=str(orphan.project_id), correlation_id="regenerate-sweep",
+            entity_type="project", entity_id=str(orphan.project_id), correlation_id="regenerate-sweep",  # noqa: E501
             after={"run_id": str(orphan.run_id), "attempt": orphan.attempts + 1},
         )  # fmt: skip
         session.commit()
@@ -547,14 +547,14 @@ def _abandon_regenerate(orphan: Any) -> None:
         apply_transition(
             session, ctx,
             TransitionCommand(
-                model=Project, entity_id=orphan.project_id, event="sow_generation_failed", actor=Actor.SYSTEM,
+                model=Project, entity_id=orphan.project_id, event="sow_generation_failed", actor=Actor.SYSTEM,  # noqa: E501
                 actor_id="SYSTEM", correlation_id="regenerate-sweep",
                 idempotency_key=f"{orphan.run_id}:start_abandoned",
             ),
         )  # fmt: skip
         record(
-            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="SOW_REGENERATE_ABANDONED",
-            entity_type="project", entity_id=str(orphan.project_id), correlation_id="regenerate-sweep",
+            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action="SOW_REGENERATE_ABANDONED",  # noqa: E501
+            entity_type="project", entity_id=str(orphan.project_id), correlation_id="regenerate-sweep",  # noqa: E501
             after={"run_id": str(orphan.run_id), "attempts": orphan.attempts},
             idempotency_key=f"{orphan.run_id}:start_abandoned",
         )  # fmt: skip
@@ -651,7 +651,7 @@ def _settle_signal(orphan: Any, outcome: str) -> None:
 
     with sessions()() as session:
         record(
-            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action=orphan.action + "_SETTLED",
+            session, tenant_id=orphan.tenant_id, actor_id="SYSTEM", action=orphan.action + "_SETTLED",  # noqa: E501
             entity_type="workflow", entity_id=str(orphan.project_id), correlation_id="signal-sweep",
             after={"signal_key": orphan.signal_key, "outcome": outcome},
         )  # fmt: skip
@@ -676,7 +676,7 @@ def _compensate_signal(orphan: Any) -> None:
             apply_transition(
                 session, ctx,
                 TransitionCommand(
-                    model=SubSkill, entity_id=sub_id, event=RETURN_EVENT[orphan.prior.get(str(sub_id), "VALID")], actor=Actor.SYSTEM,
+                    model=SubSkill, entity_id=sub_id, event=RETURN_EVENT[orphan.prior.get(str(sub_id), "VALID")], actor=Actor.SYSTEM,  # noqa: E501
                     actor_id="SYSTEM", correlation_id="signal-sweep",
                     idempotency_key=f"{orphan.signal_key}:signal_withdrawn:{sub_id}",
                 ),
