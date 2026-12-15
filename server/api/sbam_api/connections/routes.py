@@ -229,17 +229,40 @@ def test_connection_route(
     request: Request,
     user: User,
     session: Db,
+    idempotency_key: IdempotencyKey = None,
 ) -> ConnectionTestResult:
     """A real call to the service the FDE named, behind the SSRF guard. Reports what happened."""
     keyring = _keyring(request)
     _test_budget(request, user)
-    return service.test_connection(
-        session,
-        user.context(project_id),
-        str(user.user_id),
-        name,
-        keyring=keyring,
-        probe=_probe(request),
+    ctx = user.context(project_id)
+    result, at, version = service.probe_connection(
+        session, ctx, name, keyring=keyring, probe=_probe(request)
+    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        entry = service.record_test(
+            session, ctx, str(user.user_id), name, result.outcome, at=at, value_version=version
+        )
+    else:
+        from sbam_api.connections import joined  # lazy: import cycle
+
+        entry = joined.record_test_via_runtime(
+            runtime,
+            user,
+            project_id,
+            name,
+            result.outcome,
+            at=at,
+            value_version=version,
+            key=idempotency_key,
+        )
+    return ConnectionTestResult(
+        name=name,
+        outcome=result.outcome,
+        message=result.message,
+        http_status_class=result.http_status_class,
+        tested_at=at,
+        connection=entry,
     )
 
 
