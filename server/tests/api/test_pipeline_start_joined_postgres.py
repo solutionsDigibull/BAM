@@ -15,6 +15,7 @@ from typing import Any
 from joined_pg_harness import (
     World,
     _gated,
+    as_temporal_client,
     assert_command_evidence,
     assert_no_command_evidence,
     enroll,
@@ -164,7 +165,7 @@ def test_pip03_committed_but_unstarted_is_swept_started_once_and_not_restarted(
     )
     mirror.configure(_owner_sessions(world))
     fake = FakeTemporal()
-    assert asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0))) >= 1
+    assert asyncio.run(mirror.start_orphans(as_temporal_client(fake), older_than=timedelta(0))) >= 1
     assert (
         fake.started[f"pipeline-{pid}"].run_id == committed.pending.id
     )  # same id the commit recorded
@@ -175,7 +176,9 @@ def test_pip03_committed_but_unstarted_is_swept_started_once_and_not_restarted(
         == 1
     )
     before = len(fake.started)
-    asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0)))  # nothing left to drive
+    asyncio.run(
+        mirror.start_orphans(as_temporal_client(fake), older_than=timedelta(0))
+    )  # nothing left to drive
     assert len(fake.started) == before
 
 
@@ -204,7 +207,7 @@ def test_pip04_a_permanently_rejected_start_is_bounded_then_compensated(world: W
     mirror.configure(_owner_sessions(world))
     rejecting = FakeTemporal(reject=True)
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
-        asyncio.run(mirror.start_orphans(rejecting, older_than=timedelta(0)))
+        asyncio.run(mirror.start_orphans(as_temporal_client(rejecting), older_than=timedelta(0)))
     assert (
         scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTION_FAILED"
     )
@@ -254,7 +257,10 @@ def test_pip05_a_sweep_racing_the_inline_start_fails_harmlessly(world: World) ->
         async def start_workflow(self, workflow: str, inp: Any, *, id: str, **kw: Any) -> Any:
             raise WorkflowAlreadyStartedError(id, workflow, run_id="r")
 
-    assert asyncio.run(mirror.start_orphans(Racing(), older_than=timedelta(0))) == 0
+    assert (
+        asyncio.run(mirror.start_orphans(as_temporal_client(Racing()), older_than=timedelta(0)))
+        == 0
+    )
     assert (
         scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,)) == "INGESTING"
     )  # untouched
@@ -293,7 +299,7 @@ def test_pip06_started_but_unrecorded_execution_is_linked_not_restarted(world: W
         )
         == 0
     )
-    asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0)))
+    asyncio.run(mirror.start_orphans(as_temporal_client(fake), older_than=timedelta(0)))
     assert (
         scalar(
             world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (committed.pending.id,)
@@ -303,7 +309,9 @@ def test_pip06_started_but_unrecorded_execution_is_linked_not_restarted(world: W
     assert (
         fake.started[f"pipeline-{pid}"] is committed.pipeline_input
     )  # linked, never started a second time
-    asyncio.run(mirror.start_orphans(fake, older_than=timedelta(0)))  # idempotent
+    asyncio.run(
+        mirror.start_orphans(as_temporal_client(fake), older_than=timedelta(0))
+    )  # idempotent
     assert (
         scalar(
             world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (committed.pending.id,)

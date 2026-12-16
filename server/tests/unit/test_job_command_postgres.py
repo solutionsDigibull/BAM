@@ -6,6 +6,7 @@ slot, one commit. The run's authority, not a session: revocation, tenant suspens
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -98,7 +99,7 @@ def _ref(run: str) -> JobRunRef:
     return JobRunRef(A, WF, run)
 
 
-def _write(marker: str) -> Any:
+def _write(marker: str) -> Callable[[Session], str]:
     def business(session: Session) -> str:
         record(
             session,
@@ -116,12 +117,12 @@ def _write(marker: str) -> Any:
 
 def _written(w: World, marker: str) -> int:
     with w.root() as c:
-        return int(
-            c.execute(
-                "SELECT count(*) FROM sbam.audit_log WHERE action='JOB_TEST_WRITE' AND entity_id=%s",
-                (marker,),
-            ).fetchone()[0]
-        )
+        row = c.execute(
+            "SELECT count(*) FROM sbam.audit_log WHERE action='JOB_TEST_WRITE' AND entity_id=%s",
+            (marker,),
+        ).fetchone()
+        assert row is not None
+        return int(row[0])
 
 
 def test_jc01_the_activity_commits_once_under_the_run_grant_and_a_retry_is_a_replay(
@@ -319,13 +320,13 @@ def test_jc10_assert_live_refuses_without_a_fixed_principal_binding(rig: Any) ->
     w, checkout, project = rig
     run = "run-" + uuid.uuid4().hex[:10]
     _grant(w, project, run)
-    original = checkout.for_tenant
+    original: Callable[[uuid.UUID, PrincipalPurpose], Session] = checkout.for_tenant
 
     def unbound(tenant: uuid.UUID, purpose: PrincipalPurpose) -> Session:
         session = original(tenant, purpose)
         session.info.pop("fixed_principal_binding")
         return session
 
-    checkout.for_tenant = unbound  # type: ignore[method-assign]
+    checkout.for_tenant = unbound
     with pytest.raises(JobRefusedError):
         assert_job_run_live(checkout, _ref(run))

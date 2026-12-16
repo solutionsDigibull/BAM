@@ -182,7 +182,10 @@ def sync(test: Callable[[], Awaitable[None]]) -> Callable[[], None]:
 
     @functools.wraps(test)
     def run() -> None:
-        asyncio.run(test())
+        async def invoke() -> None:
+            await test()
+
+        asyncio.run(invoke())
 
     return run
 

@@ -3,6 +3,7 @@
 source version, and a late writer can never publish a vector of a deleted document."""
 
 import uuid
+from pathlib import Path
 
 import pytest
 from knowledge_db import TENANT, World, add_document, add_project
@@ -12,19 +13,20 @@ from sbam_api.llm.models import EmbeddingCacheEntry
 from sbam_api.llm.repository import EmbeddingCacheRepository
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 pytest_plugins = ()
 VEC = b"\x00\x00\x80\x3f" * 4
 
 
 @pytest.fixture
-def w(tmp_path):  # type: ignore[no-untyped-def]
+def w(tmp_path: Path) -> World:
     world = World(tmp_path)
     EmbeddingCacheEntry.__table__.create(world.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
     return world
 
 
-def user(w) -> uuid.UUID:  # type: ignore[no-untyped-def]
+def user(w: World) -> uuid.UUID:
     from sbam_api.identity.models import User
 
     with w.sessions() as s:
@@ -39,16 +41,18 @@ def user(w) -> uuid.UUID:  # type: ignore[no-untyped-def]
         return row.id
 
 
-def repo(session, project, tenant=TENANT):  # type: ignore[no-untyped-def]
+def repo(
+    session: Session, project: uuid.UUID, tenant: uuid.UUID = TENANT
+) -> EmbeddingCacheRepository:
     return EmbeddingCacheRepository(session, TenantContext(tenant, project))
 
 
-def rows(w) -> int:  # type: ignore[no-untyped-def]
+def rows(w: World) -> int:
     with w.sessions() as s:
         return int(s.scalar(select(func.count()).select_from(EmbeddingCacheEntry)) or 0)
 
 
-def test_ec01_a_vector_is_served_to_its_own_project_only(w) -> None:  # type: ignore[no-untyped-def]
+def test_ec01_a_vector_is_served_to_its_own_project_only(w: World) -> None:
     other = add_project(w.sessions)
     with w.sessions() as s:
         repo(s, w.project).put_many([("aa", VEC)], "m", 4, None)
@@ -67,7 +71,7 @@ def test_ec01_a_vector_is_served_to_its_own_project_only(w) -> None:  # type: ig
         assert repo(s, other).vectors(["aa"], "m", 4) == {"aa": VEC + VEC}
 
 
-def test_ec02_a_private_vector_is_served_to_its_owner_only(w) -> None:  # type: ignore[no-untyped-def]
+def test_ec02_a_private_vector_is_served_to_its_owner_only(w: World) -> None:
     owner, stranger = user(w), user(w)
     with w.sessions() as s:
         repo(s, w.project).put_many([("bb", VEC)], "m", 4, None, owner_user_id=owner)
@@ -82,7 +86,9 @@ def test_ec02_a_private_vector_is_served_to_its_owner_only(w) -> None:  # type: 
     assert rows(w) == 0
 
 
-def test_ec03_the_database_refuses_a_private_row_without_an_owner_and_the_reverse(w) -> None:  # type: ignore[no-untyped-def]
+def test_ec03_the_database_refuses_a_private_row_without_an_owner_and_the_reverse(
+    w: World,
+) -> None:
     for visibility, owner in (("PRIVATE", None), ("PROJECT", uuid.uuid4())):
         with w.sessions() as s:
             s.add(
@@ -102,7 +108,7 @@ def test_ec03_the_database_refuses_a_private_row_without_an_owner_and_the_revers
                 s.commit()
 
 
-def test_ec04_a_late_writer_cannot_publish_a_vector_of_a_deleted_version(w) -> None:  # type: ignore[no-untyped-def]
+def test_ec04_a_late_writer_cannot_publish_a_vector_of_a_deleted_version(w: World) -> None:
     version_id = add_document(w.sessions, w.storage, w.project, "text")  # a parsed, live version
     with w.sessions() as s:
         repo(s, w.project).put_many([("dd", VEC)], "m", 4, version_id)
@@ -111,7 +117,9 @@ def test_ec04_a_late_writer_cannot_publish_a_vector_of_a_deleted_version(w) -> N
     with (
         w.sessions() as s
     ):  # the delete: state flips, and the version's vectors are retired in the same transaction
-        s.get(DocumentVersion, version_id).state = "DELETED"  # type: ignore[union-attr]
+        version = s.get(DocumentVersion, version_id)
+        assert version is not None
+        version.state = "DELETED"
         assert repo(s, w.project).purge_versions([version_id]) == 1
         s.commit()
     with w.sessions() as s:  # a writer that began before the delete now stores nothing
@@ -120,13 +128,15 @@ def test_ec04_a_late_writer_cannot_publish_a_vector_of_a_deleted_version(w) -> N
     assert rows(w) == 0
     for state in ("PURGED",):
         with w.sessions() as s:
-            s.get(DocumentVersion, version_id).state = state  # type: ignore[union-attr]
+            version = s.get(DocumentVersion, version_id)
+            assert version is not None
+            version.state = state
             repo(s, w.project).put_many([("ff", VEC)], "m", 4, version_id)
             s.commit()
     assert rows(w) == 0
 
 
-def test_ec05_a_foreign_version_id_is_never_a_live_source(w) -> None:  # type: ignore[no-untyped-def]
+def test_ec05_a_foreign_version_id_is_never_a_live_source(w: World) -> None:
     other = add_project(w.sessions)
     foreign = add_document(w.sessions, w.storage, other, "text")
     with w.sessions() as s:
@@ -135,7 +145,7 @@ def test_ec05_a_foreign_version_id_is_never_a_live_source(w) -> None:  # type: i
     assert rows(w) == 0
 
 
-def test_ec06_purge_project_removes_exactly_that_projects_vectors(w) -> None:  # type: ignore[no-untyped-def]
+def test_ec06_purge_project_removes_exactly_that_projects_vectors(w: World) -> None:
     other = add_project(w.sessions)
     with w.sessions() as s:
         repo(s, w.project).put_many([("a1", VEC), ("a2", VEC)], "m", 4, None)
@@ -149,7 +159,7 @@ def test_ec06_purge_project_removes_exactly_that_projects_vectors(w) -> None:  #
         assert repo(s, other).vectors(["a1"], "m", 4) == {"a1": VEC}
 
 
-def test_ec07_the_cache_needs_a_project(w) -> None:  # type: ignore[no-untyped-def]
+def test_ec07_the_cache_needs_a_project(w: World) -> None:
     with w.sessions() as s:
         with pytest.raises(ValueError):
-            repo(s, None).vectors(["x"], "m", 4)
+            repo(s, None).vectors(["x"], "m", 4)  # type: ignore[arg-type]  # deliberate invalid project

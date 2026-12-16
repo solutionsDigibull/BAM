@@ -44,9 +44,11 @@ class ARig(Rig):
         return discover_approvals(self.sessions, self.ctx)
 
     def state(self) -> str:
-        return self.row(
-            "SELECT state FROM sbam.identity_provisioning_operations WHERE id=%s", self.ap.id
-        )[0]
+        return str(
+            self.row(
+                "SELECT state FROM sbam.identity_provisioning_operations WHERE id=%s", self.ap.id
+            )[0]
+        )
 
     def holder(self) -> Any:
         who = self.ap.target if self.purpose == "PROMOTE" else self.ap.id

@@ -5,7 +5,7 @@ a CONSUMED approval never, one count-only audit row per tenant, bounded, callabl
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -70,7 +70,7 @@ def _count(w: World, *ids: uuid.UUID) -> int:
 
 def _purge(w: World, days: int = 30, limit: int = 100, who: str = PJ) -> list[tuple[Any, ...]]:
     with as_login(w, who) as c:
-        return c.execute(PURGE, (NOW, days, limit)).fetchall()
+        return cast(list[tuple[Any, ...]], c.execute(PURGE, (NOW, days, limit)).fetchall())
 
 
 def test_hk01_only_unconsumed_intents_past_retention_are_removed_per_tenant_with_count_only_audit(

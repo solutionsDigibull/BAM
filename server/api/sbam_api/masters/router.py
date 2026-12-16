@@ -318,7 +318,7 @@ def bulk_rows(
 ) -> MasterBulkReport:
     """Validate or add many rows of one master at once (#782); see `bulk`."""
     runtime = runtime_for(request.app.state)
-    if runtime is None or body.mode == "validate":  # a dry run writes nothing: no command
+    if runtime is None or body.mode == "validate-only":  # a dry run writes nothing: no command
         return bulk.bulk_rows(session, user, master_type, body, project_id)
     from sbam_api.masters import joined  # lazy: import cycle
 

@@ -260,14 +260,15 @@ def test_rel05_the_relay_writes_only_notifications_and_delivery_state_and_cannot
     from sqlalchemy.exc import ProgrammingError
 
     for column in ("payload='{}'::json", "type='x'", "audit_id=audit_id", "tenant_id=tenant_id"):
-        with pytest.raises(ProgrammingError):
-            run_private_relay(
-                _sessions(world),
-                TENANT_A,
-                lambda s, c=column: s.execute(
-                    text(f"UPDATE sbam.notification_outbox SET {c} WHERE id=:i"), {"i": intent}
-                ),
+
+        def rewrite_column(session: Any, assignment: str = column) -> None:
+            session.execute(
+                text(f"UPDATE sbam.notification_outbox SET {assignment} WHERE id=:i"),
+                {"i": intent},
             )
+
+        with pytest.raises(ProgrammingError):
+            run_private_relay(_sessions(world), TENANT_A, rewrite_column)
 
 
 def test_rel06_a_job_cannot_write_notifications_or_list_members_and_tenants_stay_apart(

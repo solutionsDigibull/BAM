@@ -7,9 +7,12 @@ the caller's Idempotency-Key (`patch:{key}:*` transition keys and the audit key 
 mounted by default (`app.state.joined_commands`)."""
 
 import uuid
+from collections.abc import Awaitable, Callable
 
+from sbam_contracts.runs import Run
 from sbam_contracts.workflow_versions import NewVersionRequest, NewVersionStarted
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
+from temporalio.client import Client
 
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.joined_command import run_joined
@@ -54,9 +57,14 @@ def start_patch_via_runtime(
 
 
 async def patch_generate_via_runtime(
-    runtime: JoinedCommandRuntime, sessions, get_client, user: CurrentUser,  # type: ignore[no-untyped-def]
-    project_id: uuid.UUID, workflow_id: uuid.UUID, key: str,
-):  # type: ignore[no-untyped-def]  # fmt: skip
+    runtime: JoinedCommandRuntime,
+    sessions: sessionmaker[Session],
+    get_client: Callable[[], Awaitable[Client]],
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    key: str,
+) -> Run:  # fmt: skip
     """COMMIT-FIRST IRREVERSIBLE-DECISION variant, replace-start sub-case (same shape as request-change
     new-version; see `request_change.joined.new_version_via_runtime`). ONE joined command commits the validation
     results, the Sub-Skills' VALID -> BUILDING moves, the `WORKFLOW_PATCH_GENERATED` audit (server run id +
@@ -109,7 +117,19 @@ async def patch_generate_via_runtime(
                 session, user, project_id, workflow_id, key, correlation_id
             )
             pending = PendingRun(id=run_id, temporal_workflow_id=f"pipeline-{project_id}")
-            pg._commit(session, ctx, user, workflow_id, pending, version, build, key, correlation_id, certified, commit=False)  # type: ignore[arg-type]
+            pg._commit(
+                session,
+                ctx,
+                user,
+                workflow_id,
+                pending,
+                version,
+                build,
+                key,
+                correlation_id,
+                certified,
+                commit=False,
+            )
             return build, certified
 
     build, certified = await asyncio.to_thread(

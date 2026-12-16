@@ -1,10 +1,18 @@
 """A3 on the worker: a deployed worker refuses to boot without per-tenant routing (no override)."""
 
+from typing import TypedDict
+
 import pytest
 from pydantic import ValidationError
 from sbam_workers.settings import WorkerSettings
 
-BASE = {"temporal_host": "t:7233", "database_url": "postgresql://u@h/d"}
+
+class WorkerBase(TypedDict):
+    temporal_host: str
+    database_url: str
+
+
+BASE: WorkerBase = {"temporal_host": "t:7233", "database_url": "postgresql://u@h/d"}
 
 
 @pytest.mark.parametrize("env", ["production", "staging", "prod"])

@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from sbam_contracts.pipeline import PipelineInput, ResumeState
+from sbam_contracts.pipeline import PipelineInput, PipelineStage, ResumeState
 from sbam_contracts.runs import Run, pipeline_workflow_id
 from sbam_contracts.state_machines import ProjectPipelineState as P
 from sqlalchemy.orm import Session, sessionmaker
@@ -32,7 +32,7 @@ from sbam_api.core.offload import session_scope
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.session_policy import SessionRole
 from sbam_api.pipeline import service
-from sbam_api.pipeline.service import PendingRun
+from sbam_api.pipeline.service import PendingRun, TemporalUnavailable
 from sbam_api.projects.joined import require_fde_active
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.service import PipelineRunning
@@ -75,7 +75,7 @@ def commit_start(
             if before is P.WORKFLOW_CREATED:
                 resume = service._resume_generate(session, user, project_id, before)
             pending = PendingRun(id=run_id, temporal_workflow_id=pipeline_workflow_id(project_id))
-            service._commit_start(session, user, project, pending, key, correlation_id)  # type: ignore[arg-type]
+            service._commit_start(session, user, project, pending, key, correlation_id)
             # The run's AUTHORITY (job-authority.md): a USER_ATTRIBUTED grant + the ROOT lineage row of its run tree, minted in
             # this same commit. Every activity of the pipeline (and its registered children) is judged against it, live.
             workflow_id = pipeline_workflow_id(project_id)
@@ -182,7 +182,7 @@ async def start_via_runtime(
         client = await get_client()
         if committed.before is P.WORKFLOW_CREATED:
             status = await service.pipeline_status(client, project_id)
-            if status is None or status.failed_stage is not service.PipelineStage.BUILD_SCHEMA_SQL:
+            if status is None or status.failed_stage is not PipelineStage.BUILD_SCHEMA_SQL:
                 raise service.PipelineNotStartable(committed.before)
             return await service.restart_pipeline(
                 client,
@@ -201,5 +201,5 @@ async def start_via_runtime(
     except (OrchestratorUnavailable, service.PipelineNotStartable) as exc:
         await asyncio.to_thread(compensate_start, runtime, user, project_id, committed)
         if isinstance(exc, OrchestratorUnavailable):
-            raise service.TemporalUnavailable() from None
+            raise TemporalUnavailable() from None
         raise

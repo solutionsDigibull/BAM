@@ -17,12 +17,13 @@ oversight.
 
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from sbam_api.builds.models import CodeAttempt
 from sbam_api.core.ids import uuid7
 from sbam_api.isatvon.models import MacroSkill, SubSkill
+from sbam_api.storage.base import StorageBackend
 from sbam_api.testgen.models import DatasetRow
 from sbam_api.workflows.models import Workflow
 from sbam_contracts.build import BuildStageInput
@@ -112,7 +113,9 @@ def pool(rig: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     workflow_id, sub_skill_id = _sub_skill(seed, project)
     code_attempt_id = _code_attempt(seed, project, workflow_id, sub_skill_id)
     dataset_id = _dataset(seed, project, sub_skill_id)
-    run_store = store.SqlRunStore(checkout, object())  # storage: unused by claim
+    run_store = store.SqlRunStore(
+        checkout, cast(StorageBackend, object())
+    )  # storage: unused by claim
     try:
         yield w, checkout, project, holder, run_store, code_attempt_id, dataset_id
     finally:

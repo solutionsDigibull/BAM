@@ -156,6 +156,7 @@ class FakeKeycloak:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
+        self.owned: dict[tuple[uuid.UUID, str, str], str] = {}
 
     def create(self, tenant_id: uuid.UUID, name: str) -> str:
         self.calls.append(("create_org", str(tenant_id)))
@@ -166,7 +167,18 @@ class FakeKeycloak:
 
     def invite(self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str]) -> str:
         self.calls.append(("invite", email))
-        return str(uuid.uuid4())
+        user_id = str(uuid.uuid4())
+        return user_id
+
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        user_id = self.invite(tenant_id, org_id, email, roles)
+        self.owned[(tenant_id, email, operation)] = user_id
+        return user_id
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
+        return self.owned.get((tenant_id, email, operation))
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None:
         self.calls.append(("set_roles", user_id))

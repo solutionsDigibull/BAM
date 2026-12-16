@@ -7,10 +7,12 @@ assignment only (`require_assigned_fde`: member FOR SHARE), not the archived che
 default (`app.state.joined_commands`)."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from sbam_contracts.documents import DocumentAccess, DocumentOut, UploadRequest, UploadToken
-from sqlalchemy.orm import Session
+from sbam_contracts.runs import Run
+from sqlalchemy.orm import Session, sessionmaker
+from temporalio.client import Client
 
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser
@@ -169,9 +171,15 @@ def undo_retry_via_runtime(
 
 
 async def rescore_via_runtime(
-    runtime: JoinedCommandRuntime, sessions, get_client, user: CurrentUser,  # type: ignore[no-untyped-def]
-    project_id: uuid.UUID, key: str | None, *, with_search_attributes: bool = True,
-):  # type: ignore[no-untyped-def]  # fmt: skip
+    runtime: JoinedCommandRuntime,
+    sessions: sessionmaker[Session],
+    get_client: Callable[[], Awaitable[Client]],
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    key: str | None,
+    *,
+    with_search_attributes: bool = True,
+) -> Run:  # fmt: skip
     """START template for the relevance rescore (advice only: it moves no document and no business state).
     The run id is generated BEFORE the commit; ONE joined command (FDE) verifies the assignment and the goal and
     commits the `RELEVANCE_RESCORE_REQUESTED` audit (who asked, the run id) with the lease and the journal. The

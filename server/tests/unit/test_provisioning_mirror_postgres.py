@@ -7,7 +7,7 @@ from durable state and the held lease, so a stale or foreign worker, an over-gra
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -96,7 +96,7 @@ class Op:
         op: Any = None,
     ) -> Any:
         with self.w.as_(who, autocommit=True) as c:
-            return c.execute(
+            row = c.execute(
                 CALL,
                 (
                     op or self.id,
@@ -105,14 +105,17 @@ class Op:
                     owner or self.owner,
                     fence or self.fence,
                 ),
-            ).fetchone()[0]
+            ).fetchone()
+            assert row is not None
+            return str(row[0])
 
     def users(self) -> list[tuple[Any, ...]]:
         with self.w.root() as c:
-            return c.execute(
+            rows = c.execute(
                 "SELECT id,status,portal_roles,email,created_by FROM sbam.users WHERE tenant_id=%s AND id<>%s AND NOT ('sbam-admin' = ANY(portal_roles)) ORDER BY id",
                 (A, UA),
             ).fetchall()
+            return cast(list[tuple[Any, ...]], rows)
 
     def set(self, sql: str, *args: Any) -> None:
         with self.w.root() as c:

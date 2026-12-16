@@ -319,11 +319,12 @@ def test_sw07_the_evidence_rows_carry_ids_and_counts_never_file_bytes_names_or_c
     )
     assert {r[0] for r in rows} == set(allowed)
     for action, text, payload in rows:
-        if allowed[action] is None:
+        names = allowed[action]
+        if names is None:
             assert "filename" not in payload and payload["extension"] in {".xlsx", ".pdf", ".yaml"}
             assert "masters.xlsx" not in text
             continue
-        assert set(payload) <= allowed[action], (action, set(payload) - allowed[action])
+        assert set(payload) <= names, (action, set(payload) - names)
         assert "masters.xlsx" not in text and secret_name not in text
         assert eicar_bytes().decode("latin-1") not in text and "PK\x03\x04" not in text
     verdicts = [p for a, _, p in rows if a == "MASTERS_SCAN_VERDICT"]

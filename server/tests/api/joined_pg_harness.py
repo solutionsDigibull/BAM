@@ -13,8 +13,9 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
+from temporalio.client import Client
 from test_db_routing_on_postgres import (
     ADMIN_A,
     TENANT_A,
@@ -23,6 +24,25 @@ from test_db_routing_on_postgres import (
     world,
 )
 from test_joined_route_postgres import _runtime, _token
+
+__all__ = [
+    "ADMIN_A",
+    "TENANT_A",
+    "World",
+    "_gated",
+    "_token",
+    "as_temporal_client",
+    "assert_command_evidence",
+    "assert_no_command_evidence",
+    "enroll",
+    "fde_token",
+    "joined",
+    "key",
+    "revoke_all",
+    "scalar",
+    "seed_fde_project",
+    "world",
+]
 
 
 def seed_fde_project(w: World, name: str, *, assigned: bool = True) -> tuple[uuid.UUID, str]:
@@ -50,6 +70,11 @@ def seed_fde_project(w: World, name: str, *, assigned: bool = True) -> tuple[uui
                 (uuid.uuid4(), TENANT_A, pid, fde),
             )
     return fde, pid
+
+
+def as_temporal_client(fake: object) -> Client:
+    """Narrow boundary for deterministic fakes passed to the real Temporal-facing sweeps."""
+    return cast(Client, fake)
 
 
 def fde_token(w: World, fde: uuid.UUID, sid: str) -> str:

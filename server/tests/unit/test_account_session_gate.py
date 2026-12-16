@@ -2,10 +2,11 @@
 needed."""
 
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -14,6 +15,7 @@ from sbam_api.core.conventions import ApiError
 from sbam_api.identity import session_gate
 from sbam_api.identity.repositories.central_authority import Admission
 from sbam_api.identity.session_gate import CentralSessionGate
+from sqlalchemy.orm import Session, sessionmaker
 
 ISSUER = "https://kc.example/realms/bullm"
 
@@ -39,11 +41,11 @@ def _factory(box: dict[str, Any]) -> Any:
     def scope() -> Any:
         yield _Session()
 
-    return lambda: (lambda: scope())
+    return lambda: lambda: scope()
 
 
 def test_no_account_authority_means_a_no_tenant_account_is_refused() -> None:
-    gate = CentralSessionGate(lambda: None, ISSUER)  # type: ignore[arg-type, return-value]
+    gate = CentralSessionGate(cast(Callable[[], sessionmaker[Session]], lambda: None), ISSUER)
     with pytest.raises((ApiError, HTTPException)):
         gate.admit(_user(), _request())
 
@@ -58,7 +60,12 @@ def test_an_allow_returns_the_state_and_a_deny_is_a_401(monkeypatch: pytest.Monk
         ]
     )
     monkeypatch.setattr(session_gate.authority, "account_admit", lambda *a, **k: next(outcomes))
-    gate = CentralSessionGate(lambda: None, ISSUER, None, _factory(box))  # type: ignore[arg-type]
+    gate = CentralSessionGate(
+        cast(Callable[[], sessionmaker[Session]], lambda: None),
+        ISSUER,
+        None,
+        cast(Callable[[], sessionmaker[Session]], _factory(box)),
+    )
     state = gate.admit(_user(), _request())
     assert state.expires_at > now and box["committed"]
     with pytest.raises((ApiError, HTTPException)) as refused:
@@ -73,13 +80,23 @@ def test_an_unreachable_authority_is_a_401_not_an_admission(
         raise RuntimeError("database down")
 
     monkeypatch.setattr(session_gate.authority, "account_admit", boom)
-    gate = CentralSessionGate(lambda: None, ISSUER, None, _factory({}))  # type: ignore[arg-type]
+    gate = CentralSessionGate(
+        cast(Callable[[], sessionmaker[Session]], lambda: None),
+        ISSUER,
+        None,
+        cast(Callable[[], sessionmaker[Session]], _factory({})),
+    )
     with pytest.raises((ApiError, HTTPException)):
         gate.admit(_user(), _request())
 
 
 def test_a_token_without_a_session_id_or_auth_time_is_refused() -> None:
-    gate = CentralSessionGate(lambda: None, ISSUER, None, _factory({}))  # type: ignore[arg-type]
+    gate = CentralSessionGate(
+        cast(Callable[[], sessionmaker[Session]], lambda: None),
+        ISSUER,
+        None,
+        cast(Callable[[], sessionmaker[Session]], _factory({})),
+    )
     for user in (_user(session_id=None), _user(auth_time=None)):
         with pytest.raises((ApiError, HTTPException)):
             gate.admit(user, _request())

@@ -58,12 +58,10 @@ def test_mig0111_backfill_check_fk_and_downgrade(root_db: str) -> None:
                 (assigned,),
             )
         c.execute("DELETE FROM sbam.project_members WHERE id=%s", (member,))
-        assert (
-            c.execute(
-                "SELECT membership_id FROM sbam.assistant_threads WHERE user_id=%s", (assigned,)
-            ).fetchone()[0]
-            is None
-        )
+        row = c.execute(
+            "SELECT membership_id FROM sbam.assistant_threads WHERE user_id=%s", (assigned,)
+        ).fetchone()
+        assert row is not None and row[0] is None
     migrate(root_db, "downgrade", "0111_job_grant_tenant_scope")
     with psycopg.connect(root_db, autocommit=True) as c:
         cols = {
@@ -73,9 +71,7 @@ def test_mig0111_backfill_check_fk_and_downgrade(root_db: str) -> None:
             ).fetchall()
         }
         assert not ({"visibility", "owner_user_id", "membership_id"} & cols)
-        assert (
-            c.execute(
-                "SELECT count(*) FROM sbam.assistant_threads WHERE tenant_id=%s", (t,)
-            ).fetchone()[0]
-            == 2
-        )
+        row = c.execute(
+            "SELECT count(*) FROM sbam.assistant_threads WHERE tenant_id=%s", (t,)
+        ).fetchone()
+        assert row is not None and row[0] == 2

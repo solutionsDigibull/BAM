@@ -15,9 +15,12 @@ from the other side, starting from the app's generated OpenAPI:
   the E2.7 runner does not check.
 """
 
+# ruff: noqa: E402
+
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -34,9 +37,13 @@ from rbac_world import (
 )
 from sbam_api.audit.models import AuditLog
 from sbam_api.audit.security import ACCESS_DENIED
+from sbam_api.core.auth import CurrentUser
 from sbam_api.core.settings import load_settings
+from sbam_api.identity import approval_router
+from sbam_api.identity.approval_otp import ApprovalKeyring
 from sbam_api.main import create_app
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 API = "/api/v1"
 FDE_SCOPE = f"{API}/projects/{{project_id}}"
@@ -298,45 +305,111 @@ def test_e15_3_t01_cross_tenant_fde_denial_writes_an_audit_entry(
 # (a) insufficient assurance -> ONE uniform 401, object-independent; (b) assured but unauthorized ->
 # ONE
 # concealed 404; plus a same-tenant control (a real object, wrong code) that is NOT 404.
-import time  # noqa: E402
-import uuid  # noqa: E402
-
-from test_account_approval_routes import (  # noqa: E402 - mid-file; w, fake_joined: fixtures by name
-    fake_joined,
-    fresh,
-    post,
-    w,
-)
-from test_auth import TENANT_B  # noqa: E402
-from test_projects import ADMIN, ADMIN_B  # noqa: E402
+import time
+import uuid
 
 CONFIRM_ROUTE = "/admin/account-approvals/{}/confirm"
+APPROVAL_KEY = "idem-key-0001"
+APPROVAL_KEYS = ApprovalKeyring({1: b"\x01" * 32}, active=1)
 
 
-def _other_admin(world, *, acr):
+@pytest.fixture
+def w(tmp_path: Path) -> Iterator[World]:
+    world = World(tmp_path)
+    from sbam_api.identity.approval_models import AccountApproval
+    from sbam_api.identity.provisioning_models import ProvisioningOperation
+
+    for table in (AccountApproval.__table__, ProvisioningOperation.__table__):
+        table.create(world.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
+    world.app.state.approval_keyring = APPROVAL_KEYS
+    world.app.state.joined_commands = object()
+    yield world
+    world.client.close()
+
+
+@pytest.fixture
+def fake_joined(monkeypatch: pytest.MonkeyPatch, w: World) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    def run(
+        runtime: object,
+        user: CurrentUser,
+        fn: Callable[[Session], Any],
+        *,
+        command: str,
+        payload: Any,
+        key: str | None,
+        **kwargs: Any,
+    ) -> Any:
+        calls.append({"command": command, "payload": payload, "key": key, "user": user})
+        with w.sessions() as session:
+            value = fn(session)
+            session.commit()
+            return value
+
+    monkeypatch.setattr(approval_router, "run_joined", run)
+    return calls
+
+
+def _fresh_caller(world: World, *, acr: str = "2") -> str:
     return world.realm.token(
-        ADMIN_B,
-        tenant_id=[str(TENANT_B)],
+        world.actors["admin_a"].id,
+        ["sbam-admin"],
+        world.tenant_a,
+        acr=acr,
+        auth_time=int(time.time()),
+        email="admin@example.test",
+        email_verified=True,
+        sid="sid-1",
+    )
+
+
+def _other_admin(world: World, *, acr: str) -> str:
+    return world.realm.token(
+        world.actors["admin_b"].id,
+        ["sbam-admin"],
+        world.tenant_b,
         acr=acr,
         auth_time=int(time.time()),
         email="b@example.test",
         email_verified=True,
         sid="sid-b",
-        **ADMIN,
     )
 
 
-def _real_intent(world):
-    issued = post(world, fresh(world))
+def _real_intent(world: World) -> str:
+    issued = world.call(
+        "POST",
+        "/admin/account-approvals",
+        "admin_a",
+        token=_fresh_caller(world),
+        headers={"idempotency-key": APPROVAL_KEY},
+        json={"purpose": "CREATE", "target_email": "new.admin@example.test"},
+    )
     assert issued.status_code == 201, issued.text
-    return issued.json()["approval_id"]
+    return str(issued.json()["approval_id"])
 
 
-def _run_real(monkeypatch, world):
+def _confirm(world: World, token: str, approval_id: str) -> Any:
+    return world.call(
+        "POST",
+        CONFIRM_ROUTE.format(approval_id),
+        "admin_a",
+        token=token,
+        json={"code": "000000"},
+    )
+
+
+def _run_real(monkeypatch: pytest.MonkeyPatch, world: World) -> None:
     """The real service behind the route (as route09 does)."""
     from sbam_api.identity import approval_router
 
-    def run(runtime, user, fn, **_):
+    def run(
+        runtime: object,
+        user: CurrentUser,
+        fn: Callable[[Session], Any],
+        **kwargs: Any,
+    ) -> Any:
         with world.sessions() as session:
             value = fn(session)
             session.commit()
@@ -346,15 +419,19 @@ def _run_real(monkeypatch, world):
     monkeypatch.setattr(approval_router, "code_sender", lambda *a, **k: lambda *x: None)
 
 
-def _body(res):
+def _body(res: Any) -> dict[str, Any]:
     return {k: v for k, v in res.json().items() if k != "correlation_id"}
 
 
 @pytest.mark.parametrize("target", ["same_tenant_existing", "nonexistent", "cross_tenant_existing"])
-def test_t01_confirm_insufficient_assurance_is_one_uniform_401(w, fake_joined, target):
+def test_t01_confirm_insufficient_assurance_is_one_uniform_401(
+    w: World, fake_joined: list[dict[str, Any]], target: str
+) -> None:
     approval = str(uuid.uuid4()) if target == "nonexistent" else _real_intent(w)
-    caller = _other_admin(w, acr="1") if target == "cross_tenant_existing" else fresh(w, acr="1")
-    res = post(w, caller, {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+    caller = (
+        _other_admin(w, acr="1") if target == "cross_tenant_existing" else _fresh_caller(w, acr="1")
+    )
+    res = _confirm(w, caller, approval)
     assert res.status_code == 401, res.text
     assert "insufficient_user_authentication" in res.headers["www-authenticate"]
     assert not any(
@@ -362,53 +439,49 @@ def test_t01_confirm_insufficient_assurance_is_one_uniform_401(w, fake_joined, t
     )  # no confirm command opened
 
 
-def test_t01_confirm_insufficient_assurance_body_does_not_depend_on_the_object(w, fake_joined):
+def test_t01_confirm_insufficient_assurance_body_does_not_depend_on_the_object(
+    w: World, fake_joined: list[dict[str, Any]]
+) -> None:
     cases = [
-        (_real_intent(w), fresh(w, acr="1")),
-        (str(uuid.uuid4()), fresh(w, acr="1")),
+        (_real_intent(w), _fresh_caller(w, acr="1")),
+        (str(uuid.uuid4()), _fresh_caller(w, acr="1")),
         (_real_intent(w), _other_admin(w, acr="1")),
     ]
     bodies = []
     for approval, caller in cases:
-        res = post(w, caller, {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+        res = _confirm(w, caller, approval)
         assert res.status_code == 401, res.text
         bodies.append(_body(res))
     assert bodies[0] == bodies[1] == bodies[2], bodies
 
 
 @pytest.mark.parametrize("target", ["cross_tenant_existing", "nonexistent"])
-def test_t01_confirm_assured_unauthorized_is_one_uniform_concealed_404(w, monkeypatch, target):
+def test_t01_confirm_assured_unauthorized_is_one_uniform_concealed_404(
+    w: World, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
     _run_real(monkeypatch, w)
     approval = str(uuid.uuid4()) if target == "nonexistent" else _real_intent(w)
-    res = post(
-        w,
-        _other_admin(w, acr="2"),
-        {"code": "000000"},
-        path=CONFIRM_ROUTE.format(approval),
-        key=None,
-    )
+    res = _confirm(w, _other_admin(w, acr="2"), approval)
     assert res.status_code == 404, res.text
     assert res.json()["code"] == "NOT_FOUND"
 
 
-def test_t01_confirm_assured_unauthorized_body_does_not_depend_on_the_object(w, monkeypatch):
+def test_t01_confirm_assured_unauthorized_body_does_not_depend_on_the_object(
+    w: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _run_real(monkeypatch, w)
     bodies = []
     for approval in (_real_intent(w), str(uuid.uuid4())):
-        res = post(
-            w,
-            _other_admin(w, acr="2"),
-            {"code": "000000"},
-            path=CONFIRM_ROUTE.format(approval),
-            key=None,
-        )
+        res = _confirm(w, _other_admin(w, acr="2"), approval)
         assert res.status_code == 404, res.text
         bodies.append(_body(res))
     assert bodies[0] == bodies[1], bodies
 
 
-def test_t01_confirm_same_tenant_wrong_code_is_a_real_object_not_404(w, monkeypatch):
+def test_t01_confirm_same_tenant_wrong_code_is_a_real_object_not_404(
+    w: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _run_real(monkeypatch, w)
     approval = _real_intent(w)
-    res = post(w, fresh(w), {"code": "000000"}, path=CONFIRM_ROUTE.format(approval), key=None)
+    res = _confirm(w, _fresh_caller(w), approval)
     assert res.status_code != 404 and res.status_code < 500, res.text

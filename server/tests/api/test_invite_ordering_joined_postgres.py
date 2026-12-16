@@ -218,9 +218,9 @@ def test_iv05_an_ambiguous_failure_is_reconciled_only_against_a_proven_account(
                 "lost response",
             )
 
-        fake.invite_owned = lost  # type: ignore[method-assign]
+        fake.invite_owned = lost
         assert _invite(world, token, email, "key-iv05-0001").status_code == 503
-        fake.invite_owned = real  # type: ignore[method-assign]
+        fake.invite_owned = real
         stray = next(k for k, e in fake.emails.items() if e == email)
         # (b) another operation's account for the same email is NOT this intent's: never touched
         other = str(uuid.uuid4())

@@ -46,6 +46,8 @@ from sbam_workers.settings import WorkerSettings
 
 log = logging.getLogger(__name__)
 
+__all__ = ["activity", "configure", "list_purgeable_documents", "purge_document", "retention"]
+
 LIST_LIMIT = 100  # documents per round; the workflow asks again until none are left
 PURGE_MAX_SECONDS = 3600  # the `purge_deleted` scope maximum (job_system_scopes)
 

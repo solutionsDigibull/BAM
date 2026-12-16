@@ -6,7 +6,7 @@ re-read on EVERY call; the initiating admin must still be an ACTIVE sbam-admin; 
 
 import json
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -27,7 +27,7 @@ class Ap:
             uuid.uuid4() for _ in range(5)
         )
         self.email = f"adm-{self.id.hex[:8]}@example.test"
-        self.snap = {
+        self.snap: dict[str, Any] = {
             "purpose": purpose,
             "target_email": self.email,
             "target_role": role,
@@ -93,7 +93,7 @@ class Ap:
 
     def call(self, action: str, *, subject: Any = None) -> Any:
         with self.w.as_("a_job", autocommit=True) as c:
-            return c.execute(
+            row = c.execute(
                 CALL,
                 (
                     self.id,
@@ -102,7 +102,9 @@ class Ap:
                     self.owner,
                     self.fence,
                 ),
-            ).fetchone()[0]
+            ).fetchone()
+            assert row is not None
+            return str(row[0])
 
     def set(self, sql: str, *args: Any) -> None:
         with self.w.root() as c:
@@ -110,9 +112,9 @@ class Ap:
 
     def roles(self, uid: Any) -> list[str]:
         with self.w.root() as c:
-            return c.execute("SELECT portal_roles FROM sbam.users WHERE id=%s", (uid,)).fetchone()[
-                0
-            ]
+            row = c.execute("SELECT portal_roles FROM sbam.users WHERE id=%s", (uid,)).fetchone()
+        assert row is not None
+        return cast(list[str], row[0])
 
     def prepared(self, subject: Any) -> None:
         self.set(
@@ -123,10 +125,12 @@ class Ap:
 
     def admins(self) -> int:
         with self.w.root() as c:
-            return c.execute(
+            row = c.execute(
                 "SELECT count(*) FROM sbam.users WHERE tenant_id=%s AND 'sbam-admin' = ANY(portal_roles)",
                 (A,),
-            ).fetchone()[0]
+            ).fetchone()
+        assert row is not None
+        return int(row[0])
 
 
 def refuses(ap: Ap, action: str, **kw: Any) -> None:
@@ -311,7 +315,7 @@ def test_apr09_a_stale_lease_or_foreign_caller_changes_nothing(jw: World) -> Non
 def test_apr10_the_routine_owners_exposure_is_exactly_the_reviewed_column_grants(jw: World) -> None:
     """Reviewer condition 5: the only new exposure is column-scoped SELECT on five `account_approvals` columns and a
     column-scoped UPDATE of `users.portal_roles` (with the columns the FDE branch already used)."""
-    from sbam_api.db.auth_provisioning_sql import OWNER
+    from sbam_api.db.auth_job_sql import OWNER
 
     def priv(kind: str, table: str, column: str | None, privilege: str) -> bool:
         with jw.root() as c:

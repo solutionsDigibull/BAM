@@ -216,11 +216,18 @@ def _scan(
     except (ClamdError, BulkheadFullError):
         raise scan_unavailable() from None
     if verdict.infected:
+        signature = verdict.signature
+        if on_infected is not None and signature is None:
+            # The platform routine requires signed quarantine evidence; never write an
+            # unauditable infected-file record when ClamAV omits its signature.
+            raise scan_unavailable()
         stored = storage.put(data, scope, Kind.QUARANTINE, XLSX, max_bytes=MAX_WORKBOOK_BYTES)
         if (
             on_infected is not None
         ):  # platform scan: the evidence goes through the platform routine, not a tenant session
-            on_infected(sha256, verdict.signature, stored.storage_key)
+            if signature is None:
+                raise scan_unavailable()
+            on_infected(sha256, signature, stored.storage_key)
             raise ApiError(
                 422, ErrorCode.MALWARE, "The workbook contains malware and was quarantined"
             )

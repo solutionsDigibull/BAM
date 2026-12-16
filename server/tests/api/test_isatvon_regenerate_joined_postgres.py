@@ -10,8 +10,18 @@ import asyncio
 import json
 import uuid
 from datetime import timedelta
+from typing import Any
 
-from joined_pg_harness import World, _gated, assert_command_evidence, joined, key, scalar, world
+from joined_pg_harness import (
+    World,
+    _gated,
+    as_temporal_client,
+    assert_command_evidence,
+    joined,
+    key,
+    scalar,
+    world,
+)
 from sbam_workers import mirror
 from test_isatvon_generate_joined_postgres import _seed
 from test_pipeline_start_joined_postgres import FakeTemporal, _owner_sessions
@@ -21,7 +31,16 @@ def _macro(world: World, wf: uuid.UUID) -> str:
     return str(scalar(world, "SELECT id FROM sbam.macro_skills WHERE workflow_id=%s", (str(wf),)))
 
 
-def _regen(world: World, token: str, pid: str, wf: uuid.UUID, kind: str, entity: str, k: str, body: dict | None = None):  # type: ignore[no-untyped-def]
+def _regen(
+    world: World,
+    token: str,
+    pid: str,
+    wf: uuid.UUID,
+    kind: str,
+    entity: str,
+    k: str,
+    body: dict[str, Any] | None = None,
+) -> Any:
     return _gated(
         world,
         "POST",
@@ -116,7 +135,12 @@ def test_ir03_rejected_start_is_settled_and_never_started_later(world: World) ->
     mirror.configure(_owner_sessions(world))
     healthy = FakeTemporal()
     assert (
-        asyncio.run(mirror.start_orphan_isatvon_regenerates(healthy, older_than=timedelta(0))) == 0
+        asyncio.run(
+            mirror.start_orphan_isatvon_regenerates(
+                as_temporal_client(healthy), older_than=timedelta(0)
+            )
+        )
+        == 0
     )
     assert (
         f"isatvon-regen-{macro}" not in healthy.started
@@ -157,7 +181,14 @@ def test_ir05_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
     _orphan(world, pid, wf, macro, fde, run_id)
     mirror.configure(_owner_sessions(world))
     fake = FakeTemporal()
-    assert asyncio.run(mirror.start_orphan_isatvon_regenerates(fake, older_than=timedelta(0))) >= 1
+    assert (
+        asyncio.run(
+            mirror.start_orphan_isatvon_regenerates(
+                as_temporal_client(fake), older_than=timedelta(0)
+            )
+        )
+        >= 1
+    )
     assert fake.started[f"isatvon-regen-{macro}"].run_id == run_id
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (str(run_id),)) == 1
     # permanently rejecting: bounded, then ABANDONED (nothing to compensate)
@@ -167,7 +198,11 @@ def test_ir05_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
     _orphan(world, pid2, wf2, macro2, fde2, run2)
     rejecting = FakeTemporal(reject=True)
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
-        asyncio.run(mirror.start_orphan_isatvon_regenerates(rejecting, older_than=timedelta(0)))
+        asyncio.run(
+            mirror.start_orphan_isatvon_regenerates(
+                as_temporal_client(rejecting), older_than=timedelta(0)
+            )
+        )
     assert (
         scalar(
             world,
@@ -185,7 +220,9 @@ def test_ir06_a_request_with_a_hint_is_abandoned_not_started_without_it(world: W
     _orphan(world, pid, wf, macro, fde, run_id, hint_chars=12)
     mirror.configure(_owner_sessions(world))
     fake = FakeTemporal()
-    asyncio.run(mirror.start_orphan_isatvon_regenerates(fake, older_than=timedelta(0)))
+    asyncio.run(
+        mirror.start_orphan_isatvon_regenerates(as_temporal_client(fake), older_than=timedelta(0))
+    )
     assert not fake.started
     assert (
         scalar(

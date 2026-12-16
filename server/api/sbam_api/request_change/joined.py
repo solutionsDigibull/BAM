@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from temporalio.common import WorkflowIDConflictPolicy
 
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conventions import not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.logging import correlation_id_var, operation_correlation
@@ -93,7 +94,7 @@ async def request_change_via_runtime(
                     session, tenant_id, workflow_id, note.workflow_version, note.id
                 )
                 if found is None:
-                    raise service.not_found()
+                    raise not_found()
                 return found
 
         return await asyncio.to_thread(
@@ -190,7 +191,18 @@ async def new_version_via_runtime(
                 session, user, project_id, workflow_id, key, correlation_id
             )
             pending = PendingRun(id=run_id, temporal_workflow_id=f"pipeline-{project_id}")
-            nv._commit(session, user, project_id, workflow_id, pending, version, key, correlation_id, (build, certified), commit=False)  # type: ignore[arg-type]
+            nv._commit(
+                session,
+                user,
+                project_id,
+                workflow_id,
+                pending,
+                version,
+                key,
+                correlation_id,
+                (build, certified),
+                commit=False,
+            )
             return version, build, certified
 
     _version, build, certified = await asyncio.to_thread(

@@ -6,7 +6,7 @@ import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from runs_db import FakeClient, age, all_rows, memory_sessions
@@ -254,18 +254,19 @@ def test_e1_7_reconciler_keeps_using_the_platform_routine_after_something_else_c
     from sbam_api.db.platform_access import PlatformJobs
 
     calls: list[datetime] = []
-    monkeypatch.setattr(
-        PlatformJobs,
-        "stale_temporal_runs",
-        lambda self, cutoff, limit=100: (calls.append(cutoff), [])[1],
-    )
+
+    def stale_temporal_runs(self: PlatformJobs, cutoff: datetime, limit: int = 100) -> list[Any]:
+        calls.append(cutoff)
+        return []
+
+    monkeypatch.setattr(PlatformJobs, "stale_temporal_runs", stale_temporal_runs)
     monkeypatch.setattr(PlatformJobs, "close", lambda self: None)
 
     client = FakeClient()
-    assert asyncio.run(mirror.reconcile(client)) == 0
+    assert asyncio.run(mirror.reconcile(cast(Client, client))) == 0
     assert len(calls) == 1  # first pass: routed, via the platform routine
 
     mirror.sessions()  # what start_orphans()'s eager `sessions()` argument does every iteration
 
-    assert asyncio.run(mirror.reconcile(client)) == 0
+    assert asyncio.run(mirror.reconcile(cast(Client, client))) == 0
     assert len(calls) == 2  # SECOND pass must still be routed (the bug: this used to stay 1)

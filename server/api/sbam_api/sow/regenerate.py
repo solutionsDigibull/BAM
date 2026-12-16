@@ -19,6 +19,7 @@ import asyncio
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from typing import Protocol
 
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.pipeline import (
@@ -134,8 +135,13 @@ def _check(session: Session, user: CurrentUser, project_id: uuid.UUID) -> tuple[
     return project, ready[-1].id
 
 
+class _RunActor(Protocol):
+    @property
+    def user_id(self) -> uuid.UUID | str: ...
+
+
 def _spec(
-    user: CurrentUser,
+    user: _RunActor,
     project: Project,
     knowledge_version_id: uuid.UUID,
     hint: str | None,

@@ -125,7 +125,7 @@ class DatabaseExecutionBoundary:
             from sbam_api.db.routine_registry import DRIFT_QUERY, drift_from_rows
 
             rows = [tuple(r) for r in session.execute(text(DRIFT_QUERY)).all()]
-            drift = drift_from_rows(rows)  # type: ignore[arg-type]
+            drift = drift_from_rows(rows)
         except Exception:
             raise _refuse("routine registry probe failed") from None
         if drift.changed or drift.unexpected:

@@ -11,9 +11,9 @@ import { InvitationsPanel, ordered } from "./invitations-panel";
 import { InviteDialog } from "./invite-dialog";
 import { PENDING_INVITE_MESSAGE } from "./user-api";
 
-// InviteDialog reaches the server action `verifyAdminApproval` through the admin-approval step (SF-13); the
-// real module pulls in next-auth, which cannot load under vitest. The sibling invite tests mock it the same way.
-vi.mock("@/app/(auth)/actions", () => ({ verifyAdminApproval: vi.fn() }));
+// AccountApproval is included in InviteDialog but this invitation suite never exercises approval.
+// Keep its Next server action out of the jsdom module graph.
+vi.mock("./account-approval", () => ({ AccountApproval: () => null }));
 
 const WAIT = { timeout: 15_000 };
 const invitation = (over: Partial<Invitation>): Invitation => ({

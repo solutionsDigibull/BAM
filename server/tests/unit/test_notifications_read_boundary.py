@@ -2,6 +2,7 @@
 """SF-12: a project notification is readable only while its reader would currently be a recipient."""
 
 import uuid
+from sqlalchemy.orm import Session, sessionmaker
 
 from notifications_db import (
     ADMIN_ROLE,
@@ -20,7 +21,7 @@ from sqlalchemy import delete
 TENANT = uuid.uuid4()
 
 
-def _read(sessions, user):  # type: ignore[no-untyped-def]
+def _read(sessions: sessionmaker[Session], user: uuid.UUID) -> tuple[list[uuid.UUID], int]:
     with sessions() as s:
         repo = NotificationRepository(s, TenantContext(TENANT))
         listed = repo.page(user, unread_only=False, limit=50)

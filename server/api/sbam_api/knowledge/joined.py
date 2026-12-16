@@ -22,6 +22,8 @@ from sbam_api.core.logging import operation_correlation
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.identity.session_policy import SessionRole
 from sbam_api.knowledge import service
+from sbam_api.knowledge.models import KnowledgeVersion
+from sbam_api.knowledge.repository import KnowledgeVersionRepository
 from sbam_api.projects.joined import require_fde_active
 
 
@@ -87,7 +89,8 @@ async def rebuild_via_runtime(
     from sbam_api.core.ids import uuid7
     from sbam_api.core.logging import correlation_id_var
     from sbam_api.core.offload import session_scope
-    from sbam_api.knowledge.service import KnowledgeBuilding, TemporalUnavailable, rebuild_spec
+    from sbam_api.knowledge.service import KnowledgeBuilding, rebuild_spec
+    from sbam_api.pipeline.service import TemporalUnavailable
     from sbam_api.state_machine import TransitionCommand, apply_transition
     from sbam_api.temporal.client import OrchestratorUnavailable
     from sbam_api.temporal.service import PipelineRunning, start_run
@@ -135,12 +138,12 @@ async def rebuild_via_runtime(
 
         def compensate(session: Session) -> None:
             with operation_correlation(operation):
-                row = service.KnowledgeVersionRepository(session, ctx).by_run(run_id)
+                row = KnowledgeVersionRepository(session, ctx).by_run(run_id)
                 if row is not None:
                     apply_transition(
                         session, ctx,
                         TransitionCommand(
-                            model=service.KnowledgeVersion, entity_id=row.id, event="build_failed",
+                            model=KnowledgeVersion, entity_id=row.id, event="build_failed",
                             actor=Actor.SYSTEM, actor_id="SYSTEM", correlation_id=operation,
                             idempotency_key=f"{run_id}:start_rejected",
                         ),

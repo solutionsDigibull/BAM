@@ -15,6 +15,7 @@ import json
 import threading
 import uuid
 from decimal import Decimal
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -35,7 +36,7 @@ class World:
     def __init__(self, db: str, account: uuid.UUID) -> None:
         self.db, self.account = db, account
 
-    def root(self):  # type: ignore[no-untyped-def]
+    def root(self) -> psycopg.Connection[Any]:
         return psycopg.connect(self.db, autocommit=True)
 
     def budget_row(self) -> tuple[Decimal, Decimal, int]:
@@ -46,7 +47,7 @@ class World:
                 (self.account, CCY),
             ).fetchone()
             assert row is not None
-            return row
+            return cast(tuple[Decimal, Decimal, int], row)
 
     def reserve(
         self,
@@ -61,7 +62,7 @@ class World:
                 RESERVE, (self.account, CCY, reservation_id, dispatch_id, amount, op, rev)
             ).fetchone()
             assert row is not None
-            return row
+            return cast(tuple[str, uuid.UUID, int, int], row)
 
     def transition(
         self,
@@ -78,7 +79,7 @@ class World:
                 (self.account, CCY, reservation_id, op, res_rev, budget_rev, kind, claim_id),
             ).fetchone()
             assert row is not None
-            return row
+            return cast(tuple[str, uuid.UUID, int, int], row)
 
     def dispatch(self) -> uuid.UUID:
         """Seed one usable dispatch/price binding against the world's account/currency, exactly
@@ -276,8 +277,10 @@ def test_fin_pg08_concurrent_reserves_never_exceed_cap(w: World) -> None:
 
     t1 = threading.Thread(target=go, args=(0, d1))
     t2 = threading.Thread(target=go, args=(1, d2))
-    t1.start(), t2.start()
-    t1.join(), t2.join()
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
     succeeded = sum(1 for r in results if r is None)
     assert (
         succeeded == 1

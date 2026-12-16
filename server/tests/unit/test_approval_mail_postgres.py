@@ -57,6 +57,7 @@ def _issue(w: World) -> tuple[uuid.UUID, str]:
     assert res.outcome is Outcome.ISSUED and res.approval_id is not None
     with w.sessions() as s:
         row = s.scalars(select(EmailOutbox).where(EmailOutbox.kind == "ACCOUNT_APPROVAL")).one()
+        assert row.context is not None
         return res.approval_id, str(row.context["code"])
 
 
@@ -66,6 +67,7 @@ def test_mail01_the_code_is_queued_once_to_the_actors_mailbox_with_a_stable_key(
     approval, code = _issue(world)
     with world.sessions() as s:
         row = s.scalars(select(EmailOutbox)).one()
+        assert row.context is not None
         assert (row.kind, row.to_email, row.template, row.state) == (
             "ACCOUNT_APPROVAL",
             "admin@example.test",
@@ -87,6 +89,7 @@ def test_mail02_sent_purges_the_code_from_context_and_body(world: World) -> None
     _issue(world)
     with world.sessions() as s:
         row = s.scalars(select(EmailOutbox)).one()
+        assert row.context is not None
         row.rendered_body = "Your SBAM approval code: 123456"
         s.flush()
         _end_sent(row, datetime.now(UTC))

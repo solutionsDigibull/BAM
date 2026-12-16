@@ -9,6 +9,7 @@ from datetime import timedelta
 from joined_pg_harness import (
     World,
     _gated,
+    as_temporal_client,
     assert_command_evidence,
     enroll,
     fde_token,
@@ -95,7 +96,10 @@ def test_kr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
         )
     mirror.configure(_owner_sessions(world))
     fake = FakeTemporal()
-    assert asyncio.run(mirror.start_orphan_rebuilds(fake, older_than=timedelta(0))) >= 1
+    assert (
+        asyncio.run(mirror.start_orphan_rebuilds(as_temporal_client(fake), older_than=timedelta(0)))
+        >= 1
+    )
     assert fake.started[f"knowledge-{pid}"].run_id == run_id
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (run_id,)) == 1
     # a permanently rejecting Temporal: bounded, then the version is FAILED (compensated), audited once
@@ -114,7 +118,9 @@ def test_kr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
         )
     rejecting = FakeTemporal(reject=True)
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
-        asyncio.run(mirror.start_orphan_rebuilds(rejecting, older_than=timedelta(0)))
+        asyncio.run(
+            mirror.start_orphan_rebuilds(as_temporal_client(rejecting), older_than=timedelta(0))
+        )
     assert _versions(world, pid2, "FAILED") == 1 and _versions(world, pid2, "BUILDING") == 0
     assert (
         scalar(

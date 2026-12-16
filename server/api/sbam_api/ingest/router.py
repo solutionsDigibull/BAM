@@ -351,16 +351,16 @@ async def rescore_relevance(
     if runtime is not None:
         from sbam_api.ingest import joined  # lazy: import cycle
 
-        settings = request.app.state.settings
+        settings: Settings = request.app.state.settings
         return RunAccepted(
             run=await joined.rescore_via_runtime(
-                runtime, sessions, lambda: temporal_client(request), user, project_id,
+        runtime, sessions, lambda: temporal_client(request), user, project_id,
                 idempotency_key, with_search_attributes=settings.temporal_search_attributes,
             )
         )  # fmt: skip
     if not await asyncio.to_thread(relevance.has_goal, sessions, user, project_id):
         raise relevance.no_goal()
-    settings: Settings = request.app.state.settings
+    settings = request.app.state.settings
     run = await relevance.start_rescore(
         sessions,
         lambda: temporal_client(request),

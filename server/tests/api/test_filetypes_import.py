@@ -14,7 +14,7 @@ from sbam_api.filetypes.config import CONFIG_FILE
 from sbam_api.filetypes.models import FiletypeRowVersion
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DatabaseError
-from test_auth import problem
+from test_auth import TENANT_A, problem
 from test_masters_api import engine_with_masters
 from test_masters_import import XLSX, ImportHarness, clamd, column, tab, workbook
 
@@ -203,11 +203,11 @@ def test_e3_13_t_authz_first_an_unauthorized_import_is_refused_before_any_scan_o
     effect-before-authorization lesson)."""
     tenant_admin = h.realm.token(
         uuid.uuid4(),
-        tenant_id=[str(test_projects.TENANT_A)],
+        tenant_id=[str(TENANT_A)],
         realm_access={"roles": ["sbam-admin"]},
     )
     fde = h.realm.token(
-        uuid.uuid4(), tenant_id=[str(test_projects.TENANT_A)], realm_access={"roles": ["sbam-fde"]}
+        uuid.uuid4(), tenant_id=[str(TENANT_A)], realm_access={"roles": ["sbam-fde"]}
     )
     for token in (tenant_admin, fde, "not-a-token"):
         res = h.call(

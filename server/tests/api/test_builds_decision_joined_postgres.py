@@ -40,11 +40,12 @@ class FakeBuild:
         pid: str,
         wf: uuid.UUID,
         sub: uuid.UUID,
+        tenant: uuid.UUID,
         deliver: bool = True,
         unreachable: bool = False,
         signal_down: bool = False,
     ) -> None:
-        self.pid, self.wf, self.sub = pid, wf, sub
+        self.pid, self.wf, self.sub, self.tenant = pid, wf, sub, tenant
         self.deliver, self.unreachable, self.signal_down = deliver, unreachable, signal_down
         self.keys: list[str] = []
         self.waiting = True
@@ -90,12 +91,17 @@ def _held(world: World, name: str):  # type: ignore[no-untyped-def]
     after["isatvon_definition"]["v_variables"]["budget_limit"] = PATCHED
     url = make_url(world.dsn).set(drivername="postgresql+psycopg", database=world.database)
     engine = create_engine(url.render_as_string(hide_password=False))
-    tenant = scalar(world, "SELECT tenant_id FROM sbam.projects WHERE id=%s", (pid,))
+    tenant = uuid.UUID(
+        str(scalar(world, "SELECT tenant_id FROM sbam.projects WHERE id=%s", (pid,)))
+    )
     with Session(engine) as s:
         row = s.get(SubSkill, sub)
+        assert row is not None
         row.isatvon = before
         row.skill_name = before.get("skill_metadata", {}).get("skill_name", row.skill_name)
-        s.get(MacroSkill, row.macro_skill_id).macro_category = MACRO
+        macro = s.get(MacroSkill, row.macro_skill_id)
+        assert macro is not None
+        macro.macro_category = MACRO
         row.content_sha256 = sha256_of(before).removeprefix("sha256:")
         record(
             s, tenant_id=tenant, actor_id="sbam-corrector", action="isatvon_corrected", entity_type="sub_skill",
@@ -111,13 +117,21 @@ def _held(world: World, name: str):  # type: ignore[no-untyped-def]
         s.commit()
         etag = f'"{row.content_sha256}"'
     engine.dispose()
-    fake = FakeBuild(pid, wf, sub)
-    fake.tenant = tenant
+    fake = FakeBuild(pid, wf, sub, tenant)
     world.gated_app.state.temporal = fake
     return pid, token, wf, sub, fake, etag
 
 
-def _decide(world: World, token: str, pid: str, wf: uuid.UUID, sub: uuid.UUID, what: str, k: str, etag: str | None = None):  # type: ignore[no-untyped-def]
+def _decide(
+    world: World,
+    token: str,
+    pid: str,
+    wf: uuid.UUID,
+    sub: uuid.UUID,
+    what: str,
+    k: str,
+    etag: str | None = None,
+) -> Any:
     headers = {"Idempotency-Key": k}
     if etag:
         headers["If-Match"] = etag
