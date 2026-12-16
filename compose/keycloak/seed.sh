@@ -68,6 +68,49 @@ ensure_user() { # username role [org alias...]
   done
 }
 
+ensure_auth_time_mapper() { # AUTH-01/HOST-01: `--import-realm` only imports a realm that does not
+  # already exist (see the header above and compose.yaml), so a realm created before the `basic`
+  # scope's `auth_time` mapper landed (a9906da0) never receives it on a plain restart: every access
+  # token for that realm keeps missing `auth_time`, and the privileged workspace-select freshness
+  # gate (workspace_router._require_recent_authentication) then fails closed for every admin, every
+  # time, no matter how recently they signed in. Found only against a REAL Keycloak with an existing
+  # realm; no unit test with a fake IdP can see it. Idempotent: adds the mapper only if missing, and
+  # only (re)binds `basic` to the portal clients if a client somehow lost it.
+  local scope_id
+  scope_id=$(csv client-scopes --fields id,name | grep ",basic\$" | cut -d, -f1 || true)
+  if [ -z "$scope_id" ]; then
+    echo "WARNING: client scope 'basic' not found; skipping auth_time mapper reconciliation" >&2
+    return
+  fi
+  if ! csv "client-scopes/$scope_id/protocol-mappers/models" --fields name | grep -qx auth_time; then
+    "$kc" create "client-scopes/$scope_id/protocol-mappers/models" -r "$realm" -f - >/dev/null <<'JSON'
+{
+  "name": "auth_time",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-usersessionmodel-note-mapper",
+  "config": {
+    "user.session.note": "AUTH_TIME",
+    "claim.name": "auth_time",
+    "jsonType.label": "long",
+    "access.token.claim": "true",
+    "id.token.claim": "true",
+    "introspection.token.claim": "true"
+  }
+}
+JSON
+    echo "added the auth_time mapper to the basic client scope (realm existed before it did)"
+  fi
+  local portal cid
+  for portal in admin fde; do
+    cid=$(csv clients -q clientId="sbam-$portal" --fields id)
+    if [ -n "$cid" ] \
+      && ! csv "clients/$cid/default-client-scopes" --fields name | grep -qx basic; then
+      "$kc" update "clients/$cid/default-client-scopes/$scope_id" -r "$realm" -n >/dev/null
+      echo "bound basic (auth_time) as a default scope of sbam-$portal"
+    fi
+  done
+}
+
 ensure_api_admin_client() { # sbam-api's service account for tenant organizations (#49)
   if [ -z "${KEYCLOAK_ADMIN_CLIENT_SECRET:-}" ]; then
     echo "KEYCLOAK_ADMIN_CLIENT_SECRET unset: skipping sbam-api-admin (tenant creation answers 503)"
@@ -167,6 +210,7 @@ identity_first_login() {
 use_login_theme
 use_account_theme
 identity_first_login
+ensure_auth_time_mapper
 ensure_api_admin_client
 ensure_swagger_client
 ensure_web_clients
