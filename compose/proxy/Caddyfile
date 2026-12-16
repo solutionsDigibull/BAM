@@ -130,7 +130,7 @@
 	# PERF-01 audit (#1556): unlike sbam-web (Next.js, `compress: true` by default, output: standalone),
 	# Keycloak does not gzip its login/account HTML, CSS and JS by default, and nothing upstream of it
 	# here does either. `encode` is safe to add broadly: Caddy skips it on a response that already has
-	# Content-Encoding set (reverse_proxy passthrough), so it cannot double-compress sbam-web's output.
+	# Content-Encoding set by the upstream, so it cannot double-compress sbam-web's output.
 	# Scoped to this host only: it is the one genuine gap this audit found.
 	encode zstd gzip
 
