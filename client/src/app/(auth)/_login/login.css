@@ -123,6 +123,7 @@
   margin-bottom: clamp(4px, 1vh, 10px);
 }
 .login-field input {
+  box-sizing: border-box;
   height: clamp(40px, 6.2vh, 56px);
   width: 100%;
   padding: 0 18px;
@@ -584,3 +585,4 @@
 }
 @keyframes login-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .login-spinner { animation: none; border-top-color: var(--lg-border); } }
+.login-ws .login-title:focus, .login-ws .login-title:focus-visible { outline: none; } /* focus moves here for screen readers; no ring on a heading */
