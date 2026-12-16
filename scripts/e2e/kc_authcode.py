@@ -58,15 +58,23 @@ def main() -> None:
 
     form = urllib.parse.urlencode({"username": args.user, "password": args.password}).encode()
     location = ""
-    try:
-        resp = opener.open(
-            urllib.request.Request(
-                action, data=form, headers={"Content-Type": "application/x-www-form-urlencoded"}
+    for _ in range(2):  # DIG-8: identity-first sign-in asks for the password on a second page
+        try:
+            resp = opener.open(
+                urllib.request.Request(
+                    action, data=form, headers={"Content-Type": "application/x-www-form-urlencoded"}
+                )
             )
-        )
-        location = resp.headers.get("Location", "")
-    except _Captured as cap:
-        location = cap.location
+            location = resp.headers.get("Location", "")
+            body = resp.read().decode()
+        except _Captured as cap:
+            location = cap.location
+            break
+        m = re.search(r'action="([^"]+)"', body)
+        if location or 'name="password"' not in body or not m:
+            break
+        action = html.unescape(m.group(1))
+        form = urllib.parse.urlencode({"password": args.password}).encode()
     code_m = re.search(r"[?&]code=([^&]+)", location)
     if not code_m:
         sys.exit(f"no code in redirect: {location[:200]}")

@@ -21,6 +21,7 @@ from sbam_api.builds.models import CodeAttempt
 from sbam_api.isatvon.models import SubSkill
 from sbam_api.temporal.models import TemporalRun
 from sbam_api.workflows.models import Workflow
+from sbam_api.workflows.repository import WorkflowRepository
 from sbam_contracts.request_change import (
     ChangeNoteAnswer,
     ChangeNoteStatus,
@@ -396,3 +397,35 @@ def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(h: Harne
     problem(h.notes(), 404, "NOT_FOUND")
     problem(h.post(key="note-key-0002"), 404, "NOT_FOUND")
     assert len(h.started()) == 1
+
+
+# --- the MAX_NOTES_PER_VERSION count-then-insert race ---
+
+
+@pytest.fixture
+def locks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Which of `get`/`get_for_update` fetched the Workflow (SQLite ignores FOR UPDATE, so the
+    choice is observed at the repository, same pattern as test_isatvon_edit_api.py's A-29)."""
+    taken: list[str] = []
+    for name, attr in (("get", "get"), ("get_for_update", "get_for_update")):
+        original = getattr(WorkflowRepository, attr)
+
+        def wrapped(self: Any, id: uuid.UUID, _o: Any = original, _n: str = name) -> Any:
+            taken.append(_n)
+            return _o(self, id)
+
+        monkeypatch.setattr(WorkflowRepository, attr, wrapped)
+    return taken
+
+
+def test_wg19_posting_a_note_locks_the_workflow_row_but_listing_does_not(
+    h: Harness, locks: list[str]
+) -> None:
+    """A POST takes `get_for_update`, so two concurrent requests serialize on the
+    MAX_NOTES_PER_VERSION check instead of both reading the same pre-insert count; a GET stays a
+    plain read, with no lock held for the length of a list request."""
+    assert h.post().status_code == 202
+    assert locks == ["get_for_update"]
+    locks.clear()
+    assert h.notes().status_code == 200
+    assert locks == ["get"]

@@ -21,11 +21,6 @@ class DatasetRepository(TenantScopedRepository[DatasetRow]):
         )
         return self.session.scalars(query).first()
 
-    def of_sub_skill(self, sub_skill_id: uuid.UUID) -> list[DatasetRow]:
-        """Every version, oldest first (the evidence of what was tested when)."""
-        query = self._scoped().where(DatasetRow.sub_skill_id == sub_skill_id)
-        return list(self.session.scalars(query.order_by(DatasetRow.version)))
-
 
 class CaseRepository(TenantScopedRepository[CaseRow]):
     model = CaseRow

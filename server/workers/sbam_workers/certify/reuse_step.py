@@ -87,7 +87,6 @@ AUDIT_ENTITY: Final = "sub_skill"
 NO_SOURCE: Final = "NO_SOURCE_SUB_SKILL"
 NOT_CERTIFYING: Final = "SOURCE_NOT_CERTIFYING"
 MANIFEST_INVALID: Final = "CURRENT_MANIFEST_INVALID"
-BUNDLE_KEY_MISSING: Final = "BUNDLE_NOT_STORED"
 # The copy's manifest, as the build would write it now (None: it does not validate).
 CurrentManifest = Callable[[WorkflowRef, SubSkill], dict[str, Any] | None]
 

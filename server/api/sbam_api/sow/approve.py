@@ -118,12 +118,6 @@ def _approval(row: SowVersion) -> SowApproval:
     )
 
 
-def _tenant(user: CurrentUser) -> uuid.UUID:
-    if user.tenant_id is None:  # an FDE always has one (the `fde` policy)
-        raise not_found()
-    return user.tenant_id
-
-
 def _conflict(code: ErrorCode, title: str, detail: str) -> ApiError:
     return ApiError(409, code, title, detail)
 

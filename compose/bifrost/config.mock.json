@@ -29,6 +29,8 @@
             "sbam-repo-scout-fallback",
             "sbam-relevance-primary",
             "sbam-relevance-fallback",
+            "sbam-verify-primary",
+            "sbam-verify-fallback",
             "sbam-rubric-primary",
             "sbam-rubric-fallback",
             "sbam-knowledge-primary",
@@ -202,6 +204,23 @@
         "priority": 9
       },
       {
+        "id": "alias-sbam-verify",
+        "name": "sbam-verify",
+        "cel_expression": "model == \"sbam-verify\"",
+        "targets": [
+          {
+            "provider": "openrouter",
+            "model": "sbam-verify-primary",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openrouter/sbam-verify-fallback"
+        ],
+        "enabled": true,
+        "priority": 10
+      },
+      {
         "id": "alias-sbam-rubric",
         "name": "sbam-rubric",
         "cel_expression": "model == \"sbam-rubric\"",
@@ -216,7 +235,7 @@
           "openrouter/sbam-rubric-fallback"
         ],
         "enabled": true,
-        "priority": 10
+        "priority": 11
       },
       {
         "id": "alias-sbam-knowledge",
@@ -233,7 +252,7 @@
           "openrouter/sbam-knowledge-fallback"
         ],
         "enabled": true,
-        "priority": 11
+        "priority": 12
       },
       {
         "id": "alias-sbam-embed",
@@ -250,7 +269,7 @@
           "openrouter/sbam-embed-fallback"
         ],
         "enabled": true,
-        "priority": 12
+        "priority": 13
       }
     ]
   },

@@ -53,6 +53,12 @@
     "fallback": "openai/gpt-4o",
     "mock": "relevance"
   },
+  "sbam-verify": {
+    "use": "Verify questions: five question/answer pairs written from a knowledge version's graph (KnowledgeVerifyAnswer)",
+    "primary": "openai/gpt-4o-mini",
+    "fallback": "openai/gpt-4o",
+    "mock": "verify"
+  },
   "sbam-rubric": {
     "use": "Promptfoo llm-rubric grading of free-text outputs in the sbam-promptfoo sidecar (E13.6c)",
     "primary": "openai/gpt-4o-mini",

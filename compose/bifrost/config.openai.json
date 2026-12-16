@@ -180,6 +180,23 @@
         "priority": 9
       },
       {
+        "id": "alias-sbam-verify",
+        "name": "sbam-verify",
+        "cel_expression": "model == \"sbam-verify\"",
+        "targets": [
+          {
+            "provider": "openai",
+            "model": "gpt-4o-mini",
+            "weight": 1
+          }
+        ],
+        "fallbacks": [
+          "openai/gpt-4o"
+        ],
+        "enabled": true,
+        "priority": 10
+      },
+      {
         "id": "alias-sbam-rubric",
         "name": "sbam-rubric",
         "cel_expression": "model == \"sbam-rubric\"",
@@ -194,7 +211,7 @@
           "openai/gpt-4o"
         ],
         "enabled": true,
-        "priority": 10
+        "priority": 11
       },
       {
         "id": "alias-sbam-knowledge",
@@ -211,7 +228,7 @@
           "openai/gpt-4o"
         ],
         "enabled": true,
-        "priority": 11
+        "priority": 12
       },
       {
         "id": "alias-sbam-embed",
@@ -228,7 +245,7 @@
           "openai/text-embedding-3-small"
         ],
         "enabled": true,
-        "priority": 12
+        "priority": 13
       }
     ]
   },

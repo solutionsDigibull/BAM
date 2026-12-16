@@ -41,6 +41,26 @@ on average, ~7.1 seconds across the batch — before any request is sent, and on
 kept-alive connection to the real server each time, which this benchmark doesn't even measure (no
 network). The shared client pays this cost once per worker process instead of once per call.
 
+## `bench_storage_backend_cache.py`
+
+What building a new boto3 S3 client per call costs compared to one client cached for the worker
+process's lifetime — the pattern behind `@lru_cache(maxsize=1)` on the ~24 activity-level
+`_storage()`/`_settings()` factories wrapping `make_backend()` (`repo_fetch/activity.py`,
+`certify/workflow.py`, `certify/reuse_step.py`, `build/image_stage.py`, `build/server_stage.py`,
+`build/ui_stage.py`, and others), and `storage/router.py`'s per-app `request.app.state` cache. Needs
+`boto3` (a server dependency):
+
+```bash
+cd server && uv run python3 ../scripts/perf/bench_storage_backend_cache.py            # 200 simulated calls
+cd server && uv run python3 ../scripts/perf/bench_storage_backend_cache.py --calls 500
+```
+
+Measured result (200 calls, this host): per-call construction costs **~2.5ms** per call on average
+(~0.5s across the batch) — before any S3 request is sent. The cached client pays this cost once per
+worker process instead of once per activity invocation, a ~220-280x difference in this measurement. A
+2026-12-12 audit of every `make_backend(` call site (reconciliation session) found 24 of ~28 already
+cache the result one way or another; this benchmark gives that pattern a number.
+
 ## Adding another one
 
 One file per pattern, stdlib-only unless the pattern is specific to a library already in

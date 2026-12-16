@@ -1,8 +1,10 @@
 """Environment-driven settings. Secrets come from env / Docker secrets only, never from code."""
 
+import ipaddress
 import secrets
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,6 +23,22 @@ PLACEHOLDER = "change-me"  # what compose/.env.example ships for every secret
 def deployed_env(env: str) -> bool:
     """True unless `env` (trimmed, case-insensitive) is one of `DEV_ENVS`."""
     return env.strip().lower() not in DEV_ENVS
+
+
+def loopback_host(url: str) -> bool:
+    """True when `url` points at this machine (localhost, any 127.x/::1 address, or 0.0.0.0): no
+    browser elsewhere can reach it. An unparseable URL counts as local too, so it never ships."""
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return True
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False  # a DNS name
+    return ip.is_loopback or ip.is_unspecified
 
 
 class SettingsError(RuntimeError):
@@ -203,6 +221,20 @@ class Settings(BaseSettings):
                     f"{', '.join(bad)} still hold the `{PLACEHOLDER}` template value "
                     f"while SBAM_ENV={self.sbam_env}. Provision real secrets."
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _public_upload_url_when_deployed(self) -> "Settings":
+        """DIG-5: a deployed API hands every browser `TUSD_PUBLIC_URL` to upload to. A localhost
+        address there sends each tester's browser to its own machine and every upload fails, so a
+        deployed environment refuses to start with one (compose.deploy.yaml sets the portal's
+        `/files/`). Local development keeps the localhost default."""
+        if deployed_env(self.sbam_env) and loopback_host(self.tusd_public_url):
+            raise SettingsError(
+                f"TUSD_PUBLIC_URL points at this machine (localhost or a loopback address) while "
+                f"SBAM_ENV={self.sbam_env}. Set it to the portal's public upload address, e.g. "
+                "https://<portal host>/files/."
+            )
         return self
 
     @model_validator(mode="after")

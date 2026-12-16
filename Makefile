@@ -35,6 +35,7 @@ lint:
 standards:
 	python3 scripts/ci/check_standards.py
 	@$(MAKE) --no-print-directory metadata-check
+	@$(MAKE) --no-print-directory components-check
 
 # Engineering metadata (docs/engineering/README.md): manifest, required artifacts, validators; METADATA_BASE=origin/dev adds the CHANGELOG freshness rule.
 .PHONY: metadata-check metadata-verify-removable
@@ -43,6 +44,12 @@ metadata-check:
 
 metadata-verify-removable: # proves the removable metadata can be stripped without touching the product
 	python3 scripts/ci/engineering_metadata.py verify-removable
+
+# First-party component metadata (docs/engineering/README.md "Components"): purpose, dependencies,
+# decisions, unfinished work, checked against the real repo tree.
+.PHONY: components-check
+components-check:
+	python3 scripts/ci/component_metadata.py check
 
 compose-lint: # deployed envs (dev/staging/prod): digests, ports, secrets, startup order (E16.3, #142); needs docker
 	python3 scripts/compose_lint.py
