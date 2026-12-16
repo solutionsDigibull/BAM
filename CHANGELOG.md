@@ -4,6 +4,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+- `harden_realm.py` (the staging/production realm-hardening tool) gains `--email-verified-only`/
+  `--apply-email-verified`, reconciling an existing realm's `email` client scope the same way it
+  already reconciles `auth_time` -- closing the gap where only the dev-only `seed.sh` could repair
+  this drift (#1564).
 - Keycloak startup now reconciles the `email_verified` mapper on existing realms, restoring the verified-account claim used by invitation acceptance (#1567).
 - Workspace selection is enabled by default; startup provisions the signed workspace-context key and fails closed when workspace configuration is unavailable (#1568).
 
