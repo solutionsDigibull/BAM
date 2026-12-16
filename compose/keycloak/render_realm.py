@@ -211,6 +211,14 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
             ],
         ),
     ]
+    if mode == "optional":
+        # No Keycloak organisation step: once the realm holds an Organization, that step turns EVERY sign-in
+        # into username page then password page (identity-first), the unwanted second screen. The workspace
+        # picker (ADR 0053) is the only tenant picker, and neither portal asks for the organization scope.
+        flows[0]["authenticationExecutions"] = [
+            step for step in flows[0]["authenticationExecutions"] if step.get("flowAlias") != organization
+        ]
+        flows = [f for f in flows if f["alias"] not in (organization, org_conditional)]
     password = _step("auth-username-password-form", "REQUIRED", 10)
     configs: list[dict] = [
         {

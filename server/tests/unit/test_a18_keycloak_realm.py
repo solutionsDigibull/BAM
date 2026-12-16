@@ -423,3 +423,16 @@ def test_dig8_the_organization_picker_comes_first_as_in_keycloaks_own_flow(mode:
     assert picker["organization"]["requirement"] == "ALTERNATIVE"
     # nothing organisation-related follows the password: Keycloak refuses that sign-in
     assert "organization" not in by_name(steps["browser-mfa forms"])
+
+
+def test_optional_mode_has_no_organization_step_so_login_is_one_page() -> None:
+    """With an Organization in the realm Keycloak's organization step makes every sign-in identity-first
+    (username page, then password page, proved on a scratch Keycloak 26.8). The workspace picker (ADR 0053) is
+    the only tenant picker, so `optional` leaves that step out and the password form stays one page."""
+    r = realm("optional")
+    aliases = {f["alias"] for f in r["authenticationFlows"]}
+    assert "browser-mfa organization" not in aliases
+    top = next(f for f in r["authenticationFlows"] if f["alias"] == "browser-mfa")
+    assert all(e.get("flowAlias") != "browser-mfa organization" for e in top["authenticationExecutions"])
+    forms = next(f for f in r["authenticationFlows"] if f["alias"] == "browser-mfa level 1")
+    assert any(e.get("authenticator") == "auth-username-password-form" for e in forms["authenticationExecutions"])
