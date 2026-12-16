@@ -28,6 +28,8 @@ import type {
   HeldPatchResponse,
   PatchDecided,
   KnowledgeDiff,
+  KnowledgeVerifyOut,
+  RunAccepted,
   KnowledgeNodeDetail,
   ConnectionTestResult,
   ConnectionValueResult,
@@ -160,6 +162,11 @@ export function createSbamApi(projectId: string): BamApi {
     getWorkflowVersions: async (workflowId) =>
       (await getJson<WorkflowVersionList>(`projects/${projectId}/workflows/${workflowId}/versions`)).body,
     getKnowledgeVersions: async () => (await getJson<KnowledgeVersionList>(`projects/${projectId}/knowledge`)).body,
+    // Verify (#1487): the stored pairs, and a new run that writes them (the LLM runs in the worker).
+    getKnowledgeVerify: async (versionId) =>
+      (await getJson<KnowledgeVerifyOut>(`projects/${projectId}/knowledge/${versionId}/verify`)).body,
+    startKnowledgeVerify: async (versionId) =>
+      (await postJson<RunAccepted>(`projects/${projectId}/knowledge/${versionId}/verify`)).body,
     getPreflight: async () => (await getJson<Preflight>("preflight")).body,
     getLlmUsage: async () => (await getJson<LlmUsage>(`projects/${projectId}/llm-usage`)).body,
     // The token meter and the one raise per build (#776).

@@ -14,7 +14,7 @@ from enum import StrEnum
 from sbam_contracts.canonical import HASH_PATTERN, sha256_of
 
 from sbam_api.accounting.expenses import money_decimal, money_units
-from sbam_api.metering.identity import Attribution, _uuid
+from sbam_api.metering.identity import Attribution, _uuid, attribution_scope
 from sbam_api.metering.pricing import _scaled
 
 
@@ -152,16 +152,7 @@ class Reservation:
                 str(money_units(self.amount)),
                 self.price_sha256,
                 self.policy_sha256,
-                [
-                    str(value) if value is not None else None
-                    for value in (
-                        scope.tenant_id,
-                        scope.project_id,
-                        scope.user_id,
-                        scope.run_id,
-                        scope.attempt_id,
-                    )
-                ],
+                attribution_scope(scope),
             ]
         )
 

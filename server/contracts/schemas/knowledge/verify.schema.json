@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:knowledge/verify:0.1.0",
+  "$defs": {
+    "KnowledgeVerification": {
+      "additionalProperties": false,
+      "description": "Stored on the knowledge version (`knowledge_versions.verification`). FAILED carries a code\n(`error`), never model or document text.",
+      "properties": {
+        "state": {
+          "enum": [
+            "READY",
+            "FAILED"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "pairs": {
+          "items": {
+            "$ref": "#/$defs/VerifyPair"
+          },
+          "title": "Pairs",
+          "type": "array"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "generated_at"
+      ],
+      "title": "KnowledgeVerification",
+      "type": "object"
+    },
+    "VerifyPair": {
+      "additionalProperties": false,
+      "description": "A question about the project's material, and the answer the graph gives.",
+      "properties": {
+        "question": {
+          "maxLength": 300,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Question",
+          "type": "string"
+        },
+        "answer": {
+          "maxLength": 1500,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question",
+        "answer"
+      ],
+      "title": "VerifyPair",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`GET P/knowledge/{kv_id}/verify`: the version and its stored pairs (None: not asked yet).",
+  "properties": {
+    "knowledge_version_id": {
+      "format": "uuid",
+      "title": "Knowledge Version Id",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    },
+    "verification": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/KnowledgeVerification"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "knowledge_version_id",
+    "version",
+    "status"
+  ],
+  "title": "KnowledgeVerifyOut",
+  "type": "object"
+}

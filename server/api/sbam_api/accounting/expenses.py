@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from sbam_contracts.canonical import HASH_PATTERN, sha256_of
 
-from sbam_api.metering.identity import Attribution, _identifier, _uuid
+from sbam_api.metering.identity import Attribution, _identifier, _uuid, attribution_scope
 from sbam_api.metering.pricing import _scaled
 
 ExpenseKind = Literal["REPORT", "CORRECTION", "CREDIT"]
@@ -69,16 +69,7 @@ class ExpenseStatement:
             self.source_generation,
             self.economic_key,
             self.source_revision,
-            [
-                str(v) if v is not None else None
-                for v in (
-                    self.attribution.tenant_id,
-                    self.attribution.project_id,
-                    self.attribution.user_id,
-                    self.attribution.run_id,
-                    self.attribution.attempt_id,
-                )
-            ],
+            attribution_scope(self.attribution),
             self.currency,
             str(money_units(self.target_amount)),
             self.kind,

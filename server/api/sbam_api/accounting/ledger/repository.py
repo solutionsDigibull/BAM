@@ -7,8 +7,6 @@ from typing import Any, Literal
 
 from sbam_contracts.canonical import sha256_of
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from sbam_api.accounting.expenses import (
@@ -26,8 +24,9 @@ from sbam_api.accounting.ledger.models import (
     ProducerFinancialBinding,
 )
 from sbam_api.accounting.models import FinancialAccount
-from sbam_api.accounting.repository import _scope
 from sbam_api.core.ids import uuid7
+from sbam_api.db.dialect_insert import dialect_insert
+from sbam_api.metering.identity import attribution_scope
 from sbam_api.metering.models import UsageObservation
 
 
@@ -54,10 +53,7 @@ class ExpenseRepository:
             raise ExpenseError("expense ingestion requires a clean dedicated finance session")
 
     def _insert(self, model: type[Any], values: dict[str, Any]) -> bool:
-        dialect = self.session.get_bind().dialect.name
-        factory = (
-            pg_insert if dialect == "postgresql" else sqlite_insert if dialect == "sqlite" else None
-        )
+        factory = dialect_insert(self.session)
         if factory is None:
             raise ExpenseError("unsupported expense ledger database")
         # All callers have a primary key, including the composite receipt key.
@@ -90,7 +86,7 @@ class ExpenseRepository:
             "source_revision": command.source_revision,
             "expected_sequence": command.expected_sequence,
             "observation_id": command.observation_id,
-            "claimed_attribution": _scope(command.attribution),
+            "claimed_attribution": attribution_scope(command.attribution),
             "payload": command.canonical_payload(),
             "fingerprint": command.fingerprint(),
             "reason": reason,
@@ -158,7 +154,7 @@ class ExpenseRepository:
         if (
             sha256_of(fact.payload) != fact.fingerprint
             or fact.fingerprint != verification.observation_fingerprint
-            or fact.payload.get("attribution") != _scope(command.attribution)
+            or fact.payload.get("attribution") != attribution_scope(command.attribution)
             or fact.payload.get("evidence_sha256") is None
         ):
             raise ExpenseError("verified raw evidence or immutable attribution does not match")
@@ -174,7 +170,7 @@ class ExpenseRepository:
                     "source_generation": command.source_generation,
                     "economic_key": command.economic_key,
                     "tenant_id": command.attribution.tenant_id,
-                    "attribution": _scope(command.attribution),
+                    "attribution": attribution_scope(command.attribution),
                     "currency": command.currency,
                     "latest_sequence": 1,
                     "latest_revision": command.source_revision,
@@ -184,7 +180,7 @@ class ExpenseRepository:
             current = self._event(command)
         if current is None:
             raise ExpenseError("economic event identity is not visible; retry transaction")
-        if current.attribution != _scope(command.attribution):
+        if current.attribution != attribution_scope(command.attribution):
             return self._conflict(command, "ATTRIBUTION_MISMATCH")
         if current.currency != command.currency:
             return self._conflict(command, "CURRENCY_MISMATCH")

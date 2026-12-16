@@ -887,6 +887,26 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "409 INVALID_TRANSITION"  # kv_a is READY: nothing running to stop (#1199)
 
+  # Verify (#1487): kv_a is READY, so the assigned FDE starts a run (202) and reads the pairs (200,
+  # none yet); another tenant's or an unassigned project is 404, Admins 403 (the FDE project rule).
+  start_verify_api_v1_projects__project_id__knowledge__kv_id__verify_post:
+    request:
+      method: POST
+      path: /api/v1/projects/{project_id}/knowledge/{kv_id}/verify
+      params: {project_id: "@project_a", kv_id: "@kv_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "202"
+
+  verify_pairs_api_v1_projects__project_id__knowledge__kv_id__verify_get:
+    request:
+      method: GET
+      path: /api/v1/projects/{project_id}/knowledge/{kv_id}/verify
+      params: {project_id: "@project_a", kv_id: "@kv_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "200"
+
   # ---- Repo catalog (WG-6) ----------------------------------------------------------------
   repo_catalog_api_v1_projects__project_id__repo_catalog_get:
     request:

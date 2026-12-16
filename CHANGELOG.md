@@ -4,6 +4,19 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Tests
+- The shared-budget burst test (A-08) pins its clock. A burst across a wall-clock minute boundary can admit twice the limit by design, which made the exact-limit assertion flaky on CI.
+
+### Uploads
+- The FDE upload dialog (Add files > Bulk upload / Choose folder / Upload zip) has a real, labelled file input in the
+  page ("Choose files to upload" and so on). Browse and the drop zone use it, so assistive tech gets a named control and
+  an acceptance script can attach files with `setInputFiles`. Before, Browse clicked an input that was never on the page.
+
+### Admin portal
+- Users & Roles lists the tenant's invitations (DIG-40, #1545): email, roles, sent, expires and status (Pending,
+  Accepted, Expired, Revoked), with Resend and Revoke for a pending one. Invite user now creates an invitation
+  (`POST /admin/invitations`, an email with an accept link), so a new invite appears in the list.
+
 ### CI
 - Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
   filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
@@ -43,6 +56,72 @@ Notable repo-level changes that are not tied to a release. Newest first.
   `httpx.Client` per call costs ~3.6us/call in construction/teardown alone (before any request),
   vs. amortized-to-zero for a client shared per worker process — the pattern behind `shared_client()`/
   `shared_registry()`. Results and usage: `docs/runbooks/perf-benchmarks.md`.
+- A third: `bench_storage_backend_cache.py` (needs `boto3`, run from `server/`'s venv) shows building
+  a new boto3 S3 client per call costs ~2.5ms/call in construction alone, vs. amortized-to-zero for a
+  client cached per worker process (a ~220-280x difference in this measurement) — the pattern behind
+  the `@lru_cache(maxsize=1)` wrapper now on every activity-level storage-backend factory. Written
+  after a reconciliation-session audit of all ~28 `make_backend(` call sites found 24 already cache it
+  (mostly this pattern) and the 4 that don't are each a non-issue (app-lifespan cache, a one-shot CLI
+  script, a locked module singleton, or a once-a-day sweep where the cost is negligible).
+- `knowledge/bundle.py`'s `build_bundle` activity called `okf.build_parts`/`manifest`/`validate`/
+  `anchor_check` directly inline, unlike the DB/storage calls in the same function which already go
+  through `asyncio.to_thread` — CPU-bound work (over every document, chunk and entity in the
+  project's knowledge graph; `anchor_check` alone runs a regex over up to 2,000,000 characters per
+  document) running straight on the event loop, blocking every other concurrent activity on the
+  worker process for the duration. Extracted into one `_assemble()` function and moved it behind a
+  single `to_thread` call (one thread hop instead of inline execution, not four separate hops for
+  what is fundamentally one synchronous computation pipeline). No behavior change: 27 relevant tests
+  pass (`test_okf_bundle.py`, `test_knowledge_stage.py`), 147 pass across the broader `knowledge`
+  test set. Also removed `KnowledgeVersionRepository.latest()`, a dead method with no caller anywhere
+  in the repo. Found via a `knowledge/` module survey (mandate 6: a Haiku subagent's read over 19
+  files, personally re-verified before acting — traced `build_bundle`'s existing `to_thread` calls to
+  confirm this really was the one gap, not a deliberate split).
+- `test/testgen.py`'s `GenerateTests.run` activity called `SqlDatasetStore.newest`/`fits`/
+  `refresh_mocks`/`record` directly inline — each opens its own DB session, and `record`/
+  `refresh_mocks` also write files through `StorageBackend` (up to 5 MiB per FILE reference) — unlike
+  the sibling activities in the same module (`promptfoo_suite.py`, `input_format.py`), which already
+  wrap their blocking work in `asyncio.to_thread`. Wrapped each call individually (the branches
+  between them each need a prior `await`, so one combined call wasn't possible the way
+  `knowledge/bundle.py`'s was), preserving the original short-circuit `edited_by_fde or fits(...)`
+  check so `fits()` is still skipped whenever the dataset was FDE-edited. No behavior change: 971
+  tests pass across `testgen`/`testruns`/E13 (`test_e13_4_testgen.py` and the rest of the module's
+  suite). Also removed `DatasetRepository.of_sub_skill`, a dead method with no caller anywhere in the
+  repo (verified: every other `.of_sub_skill(` call site in the repo is a different repository class
+  — `CodeAttemptRepository`, `SubSkillEditRepository` or `TestRunRepository` — not this one). Found
+  via a `testgen`/`test`/`testruns` module survey (mandate 6: a Haiku subagent's read over 26 files).
+  Also investigated from the same survey, a real but larger gap left for a dedicated future PR: the
+  #704 seed-SQL re-ask loop (`check_output`, called from `generate`'s `validate=`) only checks for an
+  unknown table/column (`seed_check.problems`) — it never calls `seed_fit.statement_errors`, which
+  already implements the NOT-NULL-violation and missing-required-column checks the module's own
+  top-of-file docstring describes as part of #704. A first-time-generated case that writes NULL into
+  a NOT NULL column (or omits one) is not caught until the sandbox refuses the whole dataset
+  (`DATASET_INVALID`) or, on a later correction, `SqlDatasetStore.fits()` triggers a full
+  regenerate-and-store cycle — not an immediate in-loop re-ask with the column and its rule, the way
+  the docstring describes. Wiring `seed_fit.statement_errors` into `check_output` is a bigger, riskier
+  change (new re-ask message formatting, new tests mirroring the existing seed-table/column re-ask
+  tests) than this round's other fixes, so it was left for its own PR rather than folded in here.
+- `evals/repository.py`'s `EvalRunRepository.latest_per_sub_skill` (the data behind `GET
+  /admin/evals`, one suite per project) found each Sub-Skill's newest run by taking the tenant's
+  5000 most-recent-by-date rows (across every project) and keeping the first row seen per
+  `sub_skill_id`. A Sub-Skill whose own newest run doesn't rank in that single, tenant-wide top-5000
+  window — because other Sub-Skills have produced enough more-recent runs — silently disappeared
+  from the suite entirely, including any `FAIL` it was carrying, understating the suite's real
+  totals and status with no error or indication. Replaced the global date-ordered `LIMIT` with a
+  `row_number() OVER (PARTITION BY sub_skill_id ORDER BY id DESC)` window (the same idiom
+  `TestRunRepository.latest_of_sub_skills` already uses for a known id list, applied here with no
+  id list needed), so every Sub-Skill with at least one run is represented by its own newest one,
+  independent of how much history the rest of the tenant has. New regression test personally
+  confirmed to fail on the pre-fix code (reproduced with a monkeypatched, small threshold standing
+  in for the real 5000, since reproducing the bug at its literal scale isn't practical in a unit
+  test) before the fix was applied. No other behavior change: 6 tests pass in the evals API suite,
+  938 across the broader evals/testruns/testgen test set. Found via a five-module survey
+  (`admin_licenses`/`admin_settings`/`evals`/`exports`/`artifacts`, mandate 6: a Haiku subagent's
+  read over 22 files, personally re-verified before acting). The same survey found no tenant-scoping
+  gap, no `StorageBackend` bypass and no frozen-version-immutability bypass across any of the five
+  modules; a lower-confidence lost-update window in two admin modules' GET-then-PUT pattern, and
+  near-total duplication between `admin_licenses` and `admin_settings` (service, repository, model
+  and router files that differ only in names), are left for a future pass.
+
 ### Engineering metadata
 - Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
   `verify-removable`: `inspect PATH` (one artifact's full row, whether it exists, its validator's
@@ -51,7 +130,40 @@ Notable repo-level changes that are not tied to a release. Newest first.
   one field, refusing a value `check` would then reject and refusing to weaken a core artifact), and
   `regenerate` (re-sorts/re-formats the manifest, changing no value; idempotent). `docs/engineering/
   README.md` documents them. No schema or behavior change to `check`/`strip`/`verify-removable`.
+- New, finer-grained layer: first-party **component** metadata (purpose, planned architecture,
+  dependencies, last-verified commit/date, short decision notes, unfinished work) — a different shape
+  from the governance-artifact rows above (a whole file or directory like `AGENTS.md`), covering a
+  source component instead. `docs/engineering/components.json` (schema: `components.schema.json`),
+  `scripts/ci/component_metadata.py` (`check`/`search`/`show`/`update`/`regenerate`/`remove`,
+  importing the existing `validate_schema` from `engineering_metadata.py` rather than a second copy of
+  it), wired into `make components-check`, `make standards`, pre-commit and CI the same way the
+  manifest layer is. `docs/engineering/README.md` "Components" section documents it. Seeded with one
+  real entry (`ingest/stage_support.py`, this session's own dedup) rather than a one-time pass over
+  the whole tree — not every component needs tracking, and `check` validates what is tracked, not
+  universal coverage. 17 new tests (`tests/unit/test_component_metadata.py`); the existing engineering
+  metadata layer is unaffected (82 relevant tests pass across both).
 ### Workers
+- Deduplicated the `Schedule(...)` builder repeated, byte-for-byte except for the workflow/id/queue/
+  interval constants, across 6 recurring worker jobs: the "every N" relay shape in
+  `email_relay/relay.py`, `identity/idp_sync_relay.py`, `sow/approval_relay.py`, and the "once a day
+  at HH:MM UTC" sweep shape in `llm/derivative_sweep.py`, `ingest/derived_sweep.py`,
+  `identity/housekeeping.py`. New `schedules.interval_schedule`/`schedules.daily_schedule` (next to
+  the module's existing `ensure_schedule`); each module's own `relay_schedule`/`sweep_schedule`
+  (kept — tests import and call them directly) now delegates to the shared builder instead of
+  repeating it. No behavior change (verified `ScheduleCalendarSpec`'s own default for an omitted
+  `minute` is `[ScheduleRange(0)]`, matching what the two hour-only sweeps relied on implicitly); 49
+  relevant tests pass, full `tests/unit tests/contract tests/temporal` suite unaffected.
+- Deduplicated the "record a build stage's failure" audit writer repeated, byte-for-byte except for
+  the entity/action constants, across `build/image_stage.py`, `build/server_stage.py` and
+  `build/ui_stage.py`'s `failed()` methods: hash `(error.code, str(error))` into a digest, key an
+  idempotent `<entity>_failed` audit row on it (so a Temporal retry after an already-recorded
+  failure never writes a second row), store `{"code", "message"[:300]}`. New
+  `build/audit_failure.py`'s `record_build_failure()`; each stage's `failed()` is now a one-line
+  delegation. `ui_stage.py`'s separate `compile_failed()` was left alone — it adds a `log` field and
+  uses a different key shape, so it is not the same method with extra steps. No behavior change; 79
+  relevant tests pass (`test_wg20_ui_stage.py`, `test_wg29_image_build.py`,
+  `test_wg28_attach_and_server.py`, `test_wg39_replay_scope.py`, `test_llm_mock_codegen.py`,
+  `test_project_pipeline.py`).
 - Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
   `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
   non-files, read the rest into a `path -> bytes` map). `repo_attach.py` now exposes it as `read_tar`
@@ -100,6 +212,12 @@ Notable repo-level changes that are not tied to a release. Newest first.
   run-status table and dispatch the completion notification. Extracted into `run_status.py`; all 4
   workflows call it instead of repeating it. No behavior change; full `tests/unit tests/contract
   tests/temporal` suite passes (10247 passed), including Temporal replay for all 4 workflows.
+- `sow/regenerate.py`'s `SowRegenerate` workflow was a 5th instance of the same run-mirror-then-
+  notify duplication the entry above fixed, missed in that pass. It now calls `run_status.py`'s
+  `mirror_run`/`notify_run` too (its docstring's workflow list updated to match). Found via a
+  reconciliation-session code-quality survey of `sow/`. No behavior change — same activity, same
+  fields, same retry policy and idempotency key as before; its own replay test
+  (`tests/temporal/test_sow_regenerate.py`) still passes (3 tests).
 - Deduplicated the `_gone`/`_load`/`_transition`/`_dispatch` helpers shared by the three
   `DocumentVersion` ingest stages (`scan.py`, `parsing.py`, `type_detection.py`): byte-for-byte
   identical (or, for `type_detection.py`'s inline transition, functionally identical) logic for
@@ -110,8 +228,57 @@ Notable repo-level changes that are not tied to a release. Newest first.
   keeps its own `_gone`/`_load` (a different model, `MasterDocument`, with established cross-imports
   into `master_ocr.py` and its tests) — left untouched rather than forced into the same abstraction.
   No behavior change; 302 relevant tests (including a full Temporal replay) pass.
+- `sow/context.py`'s `build_context` divided by `len(chunks)` to get `mean_len` unconditionally; a
+  bundle with zero usable chunks (every document unreadable or empty) whose masters/entities/hint
+  alone still exceed `budget_tokens` reaches the `RANKED` branch with `chunks == []`, raising
+  `ZeroDivisionError` instead of producing a context with empty chunk blocks (which the rest of the
+  function already handles gracefully). Guarded with a `1.0` placeholder — `mean_len`'s value is
+  never actually read when `chunks` is empty, since `_pick`'s own per-chunk loop has nothing to
+  iterate. New regression test
+  (`test_e6_2_context_ranked_with_zero_usable_chunks_does_not_crash`) reproduces the crash on the
+  old code and passes on the fix. Also removed `sow/approve.py`'s `_tenant`, a dead function with no
+  caller anywhere in the repo. Found via the same `sow/` module survey as the `SowRegenerate` entry
+  above.
+- Removed `certify/reuse_step.py`'s `BUNDLE_KEY_MISSING`, a reason-code constant never assigned
+  anywhere (its siblings `NO_SOURCE`/`NOT_CERTIFYING`/`MANIFEST_INVALID` are all live; this one
+  wasn't, with no comment marking it as planned-but-unwired). Fixed `build/ui_compile.py`'s output
+  path guard: `(root / name).resolve()` already follows any symlink to its real target, so the
+  `or path.is_symlink()` check right after it was always `False` and never caught anything;
+  `root not in path.parents` is what actually keeps a file from escaping the job's own output
+  (unchanged, still covered by `test_ui_build_t05_an_output_that_is_unsafe_or_incomplete_is_refused`).
+  Found via a `build/`+`certify/` module survey (mandate 6: a Haiku subagent's read, personally
+  re-verified before acting — e.g. its flagged `review_code_stage_activity` in `wiring.py` was left
+  alone: its own docstring says "Not called by `SubSkillBuild` yet", a documented half-built
+  foundation, not dead code). No behavior change; 63 relevant tests pass.
+- `isatvon/regenerate_workflow.py`'s `IsatvonRegenerate` workflow was a 6th instance of the
+  run-mirror-then-notify duplication already deduplicated for 5 other workflows (most recently
+  `SowRegenerate`) — missed in that earlier pass, found via an `isatvon/` module survey. Now calls
+  `run_status.py`'s `mirror_run`/`notify_run` like the other 5; `run_status.py`'s docstring updated
+  to list it. No behavior change (same activity names, same field construction, same retry policy,
+  same idempotency key); both replay tests pass, full `tests/temporal/` suite unaffected (433 passed,
+  21 expected skips).
+- Fixed a real crash in `isatvon/regenerate.py`'s `_store`: regenerating a whole Macro Skill (not one
+  Sub-Skill) that previously had its extraction fail with zero Sub-Skill rows raised `IndexError` on
+  `rows[-1]` the moment the model produced any Sub-Skill, because the "continue after the last
+  existing row's order" formula assumed there was a last existing row. The API guard
+  (the API's `regenerate.py`'s `_check`) does not refuse regenerating an empty macro — `any(... for s in
+  subs.of_macro(macro_id))` is vacuously `False` when there are no rows — and
+  `sub_skills.py`'s own docstring documents that a failed pass 2 "leaves the Macro Skill with no
+  Sub-Skill", so this was reachable from a real FDE action (retrying a macro whose extraction failed
+  outright), not a theoretical edge case. Fixed by defaulting the "last order" to `0` when there are
+  no existing rows, matching `lowest_order`'s own established "0 when there is none" convention in
+  the same function. New regression test
+  (`test_e8_4_t11_regenerating_a_macro_with_no_sub_skills_does_not_crash`) reproduces the crash on the
+  old code (confirmed by temporarily reverting the fix and re-running it) and passes on the fix; 17
+  relevant tests pass, no order-numbering change for the existing (non-empty) case. Found via the
+  same `isatvon/` module survey as the `IsatvonRegenerate` dedup (#1529) — kept as its own PR since it
+  changes behavior, unlike that pure refactor.
 
 ### Security
+- A deployed API (`SBAM_ENV` not development/test/ci) refuses to start when `TUSD_PUBLIC_URL`, the address browsers
+  upload to, points at this machine (`localhost`, any `127.x`, `::1`, `0.0.0.0`, `*.localhost`). That is the
+  misconfiguration behind DIG-5. Local development keeps the localhost default; `compose.deploy.yaml` already sets
+  the portal's `/files/`.
 - Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
   `meteorjson` shim and removed the resolved `filelock` exception from the dependency audit allowlist.
   Plan to migrate off the temporary fork before its maintenance window ends on 2027-05-31.
@@ -126,6 +293,10 @@ Notable repo-level changes that are not tied to a release. Newest first.
   their secret files once: `docs/runbooks/deploy.md`. Not verified here: a full release (only postgres, db-roles and api-migrate ran).
 
 ### Tests
+- `client/e2e/stack/e00-upload-smoke.spec.ts` (DIG-45 follow-up): the first real-stack acceptance check. One small
+  upload goes the way a browser sends it. It fails, naming the cause, when the API hands out this machine's address or
+  when `/files/` answers with an HTML page instead of the file service. It passes only when the stored file comes
+  back byte for byte.
 - `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
   PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
   tests failed in setup. Test-only change: `a_sow` creates its tenant and the sandbox-run fixtures build real lineage. The temporary
@@ -147,6 +318,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
   removable records can be stripped (`strip --apply`) without touching the product. Rules: `docs/engineering/README.md`.
 
 ### Authentication and authorization
+- DIG-8 (#1540): a member of two tenants is asked which organisation to work in. The deployed `browser-mfa` flow
+  and the local realm keep Keycloak's Organization Identity-First step (it runs only for the FDE portal, which asks for
+  `organization`; the admin sign-in stays one form). Re-run `harden_realm.py` on a deployed realm.
 - JOB run authority foundation (migration `0106_job_run_authority`): `job_run_grants` and `job_operations` tables, the reviewed
   `bam_auth` job routines (`db/auth_job_sql.py`, `install_job_authority`) and their ORM models. Foundation only: the run runtime, the
   activity interceptor and the revocation writers are not written yet, and the Postgres security gate does not exercise these routines
@@ -181,6 +355,14 @@ Notable repo-level changes that are not tied to a release. Newest first.
   measured; not done here. `docs/runbooks/postgres-connection-budget.md` updated.
 
 ### API
+- Context > Verify (#1487): `POST|GET /projects/{p}/knowledge/{kv_id}/verify`. The worker asks the LLM (`sbam-verify`,
+  prompt `verify-knowledge`) for up to five question/answer pairs written from the newest readable knowledge graph and
+  stores them on the version (migration 0108, `knowledge_versions.verification`); the screen shows them as a chat.
+- #1544: `POST /projects/{id}/pipeline/start` (and the knowledge rebuild and SOW regenerate starts) no longer answer 409 "Another change
+  to this resource is in progress" after the run has begun. `ProjectRepository.get_for_update` takes the project row `FOR NO KEY UPDATE`,
+  not `FOR UPDATE`: since the lineage foreign keys (0090) the `temporal_runs` INSERT on the request's session needs `FOR KEY SHARE` on that
+  row, which the route's own `FOR UPDATE` blocked until `lock_timeout`. A retry out of `KNOWLEDGE_FAILED` left the project `KNOWLEDGE_FAILED`
+  (the run then failed with `INVALID_TRANSITION`). A second start and an archive still wait for the lock.
 - Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject
   (`builds/router.py`), the repo-answer pending-question read, the SOW approval relay/redelivery reads and the storage readiness probe now
   run in worker threads; the request-scoped sessions of the Temporal-calling routes are closed in a thread too (`core/offload.py`).
@@ -197,8 +379,120 @@ Notable repo-level changes that are not tied to a release. Newest first.
   the (rare) admin path is actually hot, and its headers carry a per-call bearer token, a different
   shape than a plain shared client. No behavior change; 84 relevant tests pass (new
   `tests/unit/test_core_shared_http.py` covers the helper directly).
+- `accounting/expenses.py`, `accounting/repository.py` (plus `accounting/ledger/repository.py`, which
+  imported the latter's private `_scope`) and `financial_reservations/exposure.py` each stringified the
+  same 5-field `Attribution` tuple (tenant/project/user/run/attempt) into the same
+  `list[str | None]` shape for their own canonical/fingerprint payload, all operating on the one
+  `Attribution` type `metering/identity.py` defines. New `attribution_scope()` in that module is the
+  one implementation now; the other four call sites (and `metering/identity.py`'s own
+  `canonical_payload`) delegate to it. No behavior change; 260 relevant tests pass (the PostgreSQL-only
+  tests in these modules were skipped, no owned scratch database in this environment).
+- `accounting/repository.py`, `accounting/ledger/repository.py`, `metering/repository.py` and
+  `consumer_inbox/repository.py` each sniffed `session.get_bind().dialect.name` and picked between
+  `pg_insert`/`sqlite_insert` the same way, each raising its own module's error on an unsupported
+  dialect. New `db/dialect_insert.py`'s `dialect_insert()` is the one lookup now; each call site keeps
+  its own exception type/message. No behavior change; 226 relevant tests pass (PostgreSQL-only tests
+  skipped, no owned scratch database in this environment).
+- `llm/repository.py`'s `LlmCallRepository` wrote the same `tenant_id`/`project_id`/`deleted_at`
+  predicate out in 7 methods (`of_build`, `spent_for_workflow`, `tokens`, `tokens_for_workflow`,
+  `has_workflow`, `last_workflow`, `heaviest_build`) — unlike `spent`/`usage_by_alias`, which
+  deliberately treat `project_id` as optional (a tenant-wide fallback when the context names no
+  project) and were left exactly as they are. New `_in_scope()` is the one implementation of the
+  7 methods' always-a-project predicate now; it is a distinct helper from the optional-project ones
+  specifically so the two scoping rules can never be accidentally merged. No behavior change: 474
+  relevant tests pass (budget-hardening, token-budget, build-timeline and the broader `llm`/
+  `token_budget` suites; PostgreSQL-only tests skipped, no owned scratch database in this
+  environment). Found via a `llm`/`llm_admission`/`llm_slots`/`token_budget` module survey (mandate
+  6: a Haiku subagent's read over 18 files, personally re-verified before acting — traced every one
+  of the 9 candidate occurrences field-by-field to confirm which genuinely shared the same predicate
+  before merging any of them, since `LlmCallRepository`'s own base `_scoped()` helper has different
+  optional-project semantics that would have been wrong to reuse here).
+  Two further findings from the same survey, both outside the 18 surveyed files (in
+  `server/workers/sbam_workers/llm/`, the worker-side Bifrost client — not touched this round,
+  central/high-blast-radius code deserving its own dedicated review): a documented, deliberate gap
+  (`budget.py`'s own "ponytail" comment: a call that outlives `llm_inflight_lease_seconds` stops
+  being counted as reserved, lease renewal deferred) and an unconfirmed one worth checking next (in
+  `client.py`'s `finally` block, a `store.add` failure after a real billed provider call would still
+  release that call's budget reservation without ever having recorded its cost, undercounting spend
+  — narrow, needs the actual config values and a careful read of the retry path before any fix).
+
+- `request_change/service.py`'s `_store` (the POST that adds a change note) read the Workflow with a
+  plain `get` before checking `notes.count(...) >= MAX_NOTES_PER_VERSION`, then inserted the note in
+  the same transaction. Two concurrent POSTs (different `Idempotency-Key`s) could both read the same
+  pre-insert count and both pass the limit check, storing more than `MAX_NOTES_PER_VERSION` notes for
+  one Workflow version. `_targets` now takes a `for_update` flag, `False` for the read-only
+  `list_notes` path (unchanged: no lock held for the length of a list request) and `True` for `_store`
+  (the Workflow row is now locked with `get_for_update`, the same pattern `versioning/patch_generate.py`
+  already uses for its own check-then-transition sequence), so a second concurrent POST now waits for
+  the first to commit and sees its row count, instead of racing it. New regression test confirms the
+  pre-fix code actually raced (reproduced against the unfixed `get` call before applying the fix) and
+  that listing notes still takes no lock. No other behavior change: 29 relevant tests pass. Found via
+  a `projects`/`versioning`/`request_change` module survey (mandate 6: a Haiku subagent's read over 22
+  files, personally re-verified before acting — traced every caller of `_targets`, confirmed
+  `WorkflowRepository` already has `get_for_update` via `StatefulRepository`, and confirmed the lock
+  is scoped to the write path only, not the list endpoint).
+- `workflow_commit/checks.py`'s `Evaluation.ui_record` field was always written (every `evaluate()`
+  call passes the computed `WorkflowUiRecord` into it) but never read anywhere in the repo — the
+  local `record` variable it carried is already used directly inside `evaluate()` itself for the
+  manifest merge and digest checks, so propagating it out to callers was dead from the start.
+  Removed the field and its positional argument. No behavior change: 47 relevant tests pass
+  (`test_wg18_commit_api.py`/`test_wg18_commit_workflow.py`/`test_authentication_commit.py`), 362
+  pass across the broader commit/registry/workflows suites. Found via a `workflows`/
+  `workflow_commit`/`workflow_registry` module survey (mandate 6: a Haiku subagent's read over 18
+  files, personally re-verified before acting — confirmed both that `record` is a real, actively-used
+  value inside `evaluate()` (not itself dead) and that `ui_record` specifically has zero readers
+  anywhere via a repo-wide grep, before removing only the unread field).
+  Two other findings from the same survey, real but needing more care than a code-quality pass
+  alone, left undone and documented here for a future round: a registry entry that fails to disable
+  on a Bifrost 503 stays enabled indefinitely, since its only recapture path (`reconcile`) has no
+  production caller (unconfirmed whether anything currently depends on that entry being disabled);
+  and a Commit's status can read `COMMITTING` indefinitely after the Temporal orchestrator call that
+  should follow a `REQUESTED` row actually fails, with no automatic re-check.
+- `masters/scans.py`'s `_live` found a scan's accepted row by scanning its audit history
+  (oldest first, per `entity_history`) for the FIRST row with `action == ACCEPTED`, not the newest.
+  An `Idempotency-Key` abandoned for one upload (Temporal down) and then reused for a different
+  file left that older, abandoned file's row before the new one, so a retry of the current live
+  file was compared against the stale file's hash and wrongly rejected as
+  `IDEMPOTENCY_KEY_REUSED` (422) instead of being answered as the idempotent replay it actually
+  was. `status()` in the same file had already hit this and worked around it correctly, by
+  searching `reversed(rows)` for the newest outcome; `_live` now does the same for the newest
+  accepted row. New regression test reproduces the exact abandon-then-switch-then-retry sequence
+  and was confirmed to fail on the pre-fix code (a 422 where a 202 replay was expected) before the
+  fix was applied. No other behavior change: 28 tests pass in the scan suite, 229 across the
+  broader `masters`/`n02b` test set. Found via a `masters` module survey (mandate 6: a Haiku
+  subagent's read over 23 files, personally re-verified before acting — traced `entity_history`'s
+  own ordering guarantee and the exact abandon/reuse/retry sequence that triggers the mismatch).
+  A second, lower-confidence finding from the same survey — several routes can set a Rule's
+  lifecycle status (approved/retired) through the generic master-entry create/version/import paths
+  without going through `rules_service`'s approve/reject checks — is a product decision on scope,
+  not a code bug, and is left for the owners rather than acted on unilaterally.
+- `connections` (ADR 0030): `ConnectionTestConfig.url`, the test-connection probe target, was
+  screened for scheme/credentials/control-characters but not for a pasted secret value, unlike the
+  module's own `purpose`/`where_to_get` fields, which already refuse one via the same `SECRET_VALUE`
+  pattern. The module's whole design is that no response model holds a value
+  (`connections.py`'s own module docstring, enforced by a contract test that walks every response
+  schema for a `value`/`secret`/`ciphertext` property) — but an FDE pasting a live key into a test
+  URL's query string (`?api_key=sk-...`) would have it stored in plaintext and returned by every
+  `GET` on that connection, since `test_config.url` passes straight through `view()` with no such
+  property name to trip the schema walk. `_https_without_credentials` now also runs the existing
+  `SECRET_VALUE` check on the URL. New test cases added to the existing parametrized URL-rejection
+  test, confirmed to fail on the pre-fix code (via `git stash`) before the fix was applied. 380
+  tests pass across the connections/wg16 suite; `make contracts` regenerates with no schema change
+  (this is a runtime validation rule, not a shape change), so no client-side drift. Found via a
+  `connections` module survey (mandate 6: a Haiku subagent's read over 16 files, personally
+  re-verified before acting, with extra scrutiny given the module's secret-handling stakes).
+  Two further findings from the same survey, real but not fixed this round: a non-Latin-1
+  character in a stored key can raise an uncaught `UnicodeEncodeError` during a test-connection
+  probe instead of the intended 422 (needs tracing how far the resulting exception text travels
+  before a fix is safe); and the test-connection gate can mark a target `TESTED` using a stale
+  probe result if the FDE edits `test_config` mid-probe (`record_test` only version-checks the
+  stored value, not the test config itself) — both documented here for a future round. This touches
+  `server/contracts` (hot file, D3-owned per `.claude/rules/shared-files.md`): the diff is one
+  validator line plus its test case, flagged here for that owner's review.
 
 ### Workspace
+- Admin Activity (DIG-41, #1542) shows the tenant's server audit log (`GET /admin/audit`): who, what changed and
+  when, one row per changed field, Load older for the next page. It replaces the browser-only log.
 - One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
   `.workspace/` inside the checkout (recovery store, evidence, protected state, lifecycle-managed scratch); no permanent
   BAM directory may exist outside it.
