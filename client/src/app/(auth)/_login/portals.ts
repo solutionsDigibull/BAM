@@ -1,7 +1,8 @@
 /** What differs between the Admin and the FDE sign-in. */
 
 export const ERRORS: Record<string, string> = {
-  WrongPortal: "This account cannot use this portal. Sign in through the portal for your role.",
+  // There is one neutral login (M8) and no portal to pick; this is an account whose verified roles open no workspace.
+  WrongPortal: "This account has no access to a BAM workspace. Ask your Admin for access.",
   NoRole: "This account has no SBAM role. Ask your Admin for access.",
   Configuration: "Sign-in is unavailable, try again later.", // Keycloak unreachable
   UsernameRequired: "Username or email is required.", // the server's check, when the form was sent without JS

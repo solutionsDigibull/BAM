@@ -64,7 +64,7 @@ test("e2_5_t04 an admin who starts at the FDE login is continued into the Admin 
   await keycloakLogin(page, "fde", "admin-a");
   await page.waitForURL("**/admin/projects");
   expect(pathOf(page)).toBe("/admin/projects");
-  await expect(page.getByText("This account cannot use this portal")).toHaveCount(0);
+  await expect(page.getByText("This account has no access to a BAM workspace")).toHaveCount(0);
 });
 
 test("e2_5_t05 an external callbackUrl is ignored after login", async ({ page }) => {

@@ -4,6 +4,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+- Login continuation carries a validated username hint into the correct portal and explains the
+  additional sign-in step; accounts without workspace roles receive actionable guidance (#1561).
+
 ### Authentication and authorization (AUTH-02)
 - The no-tenant landing screen (`project-state.ts` `NO_TENANT`) now tells the user to sign out and sign in again, since
   that is the only thing that resolves it while workspace selection (AUTH-01) ships off by default - the "Choose a
