@@ -1,551 +1,350 @@
 # Changelog
 
-Notable repo-level changes that are not tied to a release. Newest first.
+**Snapshot:** 2026-12-17 01:11 IST; supplied Git bundle `refs/remotes/origin/dev` at `8cbaeb8740ce160bda086dd5db6b4a6e02d755d0`. Official repository intended: `solutionsDigibull/BAM`; the bundle does not encode remote URLs, so this association is based on the supplied checkout and matching official PR history. **Baseline:** local `dev` at `96dd5cc5` (Dec 2 engineering audit), chosen to capture the December redesign. Older architecture is summarized from historical context, not an exhaustive inception-to-date audit.
 
-## Unreleased
+**Evidence scope:** uploaded changelog, Git history and tree, selected ADRs/security/release documents, retrieved ChatGPT thread excerpts. 142 first-parent entries, 574 reachable commits in the baseline-to-tip range, 2,068 changed files (234,933 insertions, 7,292 deletions). These are inventory counts, not counts of individually reviewed patches. No tests were executed for this document. No live deployment or GitHub write was performed.
 
-- `harden_realm.py` (the staging/production realm-hardening tool) gains `--email-verified-only`/
-  `--apply-email-verified`, reconciling an existing realm's `email` client scope the same way it
-  already reconciles `auth_time` -- closing the gap where only the dev-only `seed.sh` could repair
-  this drift (#1564).
-- Keycloak startup now reconciles the `email_verified` mapper on existing realms, restoring the verified-account claim used by invitation acceptance (#1567).
-- Workspace selection is enabled by default; startup provisions the signed workspace-context key and fails closed when workspace configuration is unavailable (#1568).
+## 1. Executive summary
 
-- Login continuation carries a validated username hint into the correct portal and explains the
-  additional sign-in step; accounts without workspace roles receive actionable guidance (#1561).
-- Documented why the WrongPortal branch in `client/src/auth.ts` is currently unreachable under the
-  role allowlist, and why it must stay aligned with future role additions (#1565).
+BAM evolved from a modular application with shared database access, portal-specific identity flows and durable worker orchestration toward explicit tenant, session, command and run authority. The intent was to improve isolation and correctness without replacing PostgreSQL, Keycloak, Temporal or the existing application with a new microservice system. The reconciliation also consolidated divergent development work, repaired product defects and improved deployment, sandbox, CI and resource management. The original changelog is strong on individual refactors but weak on the foundational before/after story and activation boundaries.
 
-### Authentication and authorization (AUTH-02)
-- The no-tenant landing screen (`project-state.ts` `NO_TENANT`) now tells the user to sign out and sign in again, since
-  that is the only thing that resolves it while workspace selection (AUTH-01) ships off by default - the "Choose a
-  workspace" link alone 404s and bounces back to the same screen in that configuration. Message only, no behavior change.
+## 2. Baseline and target architecture
 
-### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, PR #1556, head `9fee3391`)
-Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md`. Not a production-readiness claim.
-- Identity: one workspace picker (the FDE portal no longer requests the Keycloak `organization` scope, ADR 0053); logout-all
-  refuses instead of returning a false 204; super-admin routes need a row in the new `super_admin_grants` allow-list
-  (ADR 0049, migration `0123`; the table starts empty, so every super-admin is refused until an operator is added);
-  notifications `read_all`/`read_one` accept any signed-in customer (`SessionRole.ANY`).
-- SOW: approval is refused (409 `SOW_STALE`) when a grounding document was deleted. `SowOverview.sources_changed` lists up
-  to 50 such documents, and the SOW screen shows a warning banner while the list is non-empty. Clarification questions are
-  wired end to end and their answers survive a resumed regenerate.
-- Run authority: more worker writes run fenced under run-lease authority (`knowledge/verify.py::_store`, the judge's
-  `record_run`, per-round `PurgeDeleted`, document downloads, every Cognee write). The ingest retention purge schedule is unchanged. The HTTP `erase_user` route stays unbuilt (CLI only).
-- Migrations: head is `0123_super_admin_grants`. `0108_knowledge_verification` (upstream) and the local `0121` chain are
-  joined by the no-op merge revision `0122_merge_dev_reconciliation`. Details in `docs/security/migration-compatibility.md`.
-- Tooling: the writers register now has 557 entries (35 still `unmigrated`, including 2 known-accepted legacy-path-only `customer_command` entries; see the release doc); `ruff check .` and
-  `black --check .` pass repo-wide, and `tests/**` ignores `F401`/`F811` in `pyproject.toml`.
-- Email domain policy (P3): `POST /admin/org/email-policy/impact-preview` evaluates an unsaved draft against the current
-  membership so an admin can see the lockout/impact count before saving (tenant-admin only, no step-up - a pure read).
-  SMTP status now requires the ingest worker's own published evidence (`MailConfigurationSnapshot`) and fails closed
-  (503) instead of falling back to the API process's own `SBAM_SMTP_*` env vars when none has been published.
+| Area | Earlier system / problem | Direction and implementation status |
+|---|---|---|
+| Application | Next.js/Refine frontend, Python API and six workers; existing modular architecture | Retain modular application and typed contracts; extract services selectively, not a wholesale microservice rewrite. |
+| Data | Shared application DB role and caller-supplied tenant context; RLS foundations not consistently used | PostgreSQL remains authoritative for BAM; fixed-login tenant routing, FORCE RLS, scoped keys, least privilege and joined transactions. Dedicated tenant cells are a future placement option, not proven current deployment. |
+| Identity | Keycloak realm plus application identity projection; multiple portal/organization choices and inconsistent session behavior | Retain Keycloak; BAM controls application membership, roles, workspace context and session authority. Separate identity-provider and application state, reconcile explicitly. |
+| Workflow | Temporal activities could write business data using legacy authority | Durable orchestration retained; fence business writes with live run authority and idempotent commands. |
+| Persistence | Concerns about browser-local state and fragmented ownership | Server-authoritative approvals, drafts, chats and inputs are design requirements; audit each feature before claiming persistence complete. |
+| External stores | Keycloak, Temporal, Cognee, OpenBao and object storage have different ownership | Preserve separate service stores; BAM owns application authority and references. Do not treat derived graph/object storage as authorization authority. |
+| Hosting | Local Compose and server-specific runtime changes | Reproducible deployment, Caddy edge, private service boundaries, recoverable secrets, portable sandbox and immutable release provenance. |
 
-### Tests
-- The shared-budget burst test (A-08) pins its clock. A burst across a wall-clock minute boundary can admit twice the limit by design, which made the exact-limit assertion flaky on CI.
+Target logical flow: browser → Caddy → Next.js BFF → BAM API → PostgreSQL; Keycloak supplies identity; Temporal coordinates six workers; Bifrost handles LLM calls; tusd/storage/ClamAV handle uploads; Cognee provides derived knowledge; OpenBao manages secrets; CubeSandbox isolates execution. This is a logical architecture, not a verified current network diagram.
 
-### Uploads
-- The FDE upload dialog (Add files > Bulk upload / Choose folder / Upload zip) has a real, labelled file input in the
-  page ("Choose files to upload" and so on). Browse and the drop zone use it, so assistive tech gets a named control and
-  an acceptance script can attach files with `setInputFiles`. Before, Browse clicked an input that was never on the page.
+## 3. Architecture decisions and change ledger
 
-### Admin portal
-- Users & Roles lists the tenant's invitations (DIG-40, #1545): email, roles, sent, expires and status (Pending,
-  Accepted, Expired, Revoked), with Resend and Revoke for a pending one. Invite user now creates an invitation
-  (`POST /admin/invitations`, an email with an accept link), so a new invite appears in the list.
+### 3.1 Database, tenant placement and authority
 
-### CI
-- Shared self-hosted CI service (ADR 0058): `ops/ci` (controller, `ci-vmctl` privileged helper, nftables egress
-  filter, systemd units, installer, acceptance suite) boots one ephemeral, isolated KVM VM per queued job from a
-  read-only golden image. Seven stable jobs (`lint`, `secret-scan`, `hadolint`, `dependency-audit`, `bandit`,
-  `contract-drift`, `temporal-replay`) now name a runner profile (`sbam-ci-xs`/`sbam-ci-s`) in `runs-on`, and run
-  self-hosted only when the repository variable `CI_SELF_HOSTED` is `true` and the run is not from a fork;
-  otherwise `ubuntu-latest` exactly as before. `CI_SELF_HOSTED` stays unset, so merging this changes no routing.
-  Fork/untrusted boundary: `docs/ci-fork-security-review.md` (two layers the owner must still confirm from
-  GitHub's org settings before activation: `L1` fork-workflow approval, `L7` an org-scoped runner group).
-  HostCap (ADR 0059) is the host-wide capacity governor (`ops/capacity/hostcap.py`): one dynamic pool, leases,
-  floors, shadow-first adoption, so the CI VMs and other host workloads never oversubscribe memory together.
-  Everything else (`unit`, `api`, `compose-smoke`, `rbac-idor`, `types`, image jobs, release, deploy, playwright,
-  sandbox-runner) stays hosted, unchanged.
+- **Before:** Shared runtime login and caller-set tenant ID made isolation dependent on correct application behavior. RLS existed but was not reliably the running boundary. The user initially considered separate tenant databases and a clean reset.
+- **Why:** Prevent cross-tenant/project access, keep identity/session/financial decisions transactional, avoid unnecessary distributed transactions and preserve migration compatibility.
+- **Decision:** Co-locate BAM authority in PostgreSQL, use fixed tenant login and RLS with explicit grants, and allow dedicated placement later. Do not infer one physical database per tenant from the isolation requirement. A destructive reset was not established as necessary.
+- **Changes:** Historical thread checkpoints report D07 at 0086, metering/pricing/expense at 0087–0089, composite lineage in 0090–0091 (39 project tables and 44 parent references reported), sessions at 0092. The migration files are present; the historical table counts have not been independently recomputed. The supplied changelog confirms the 0090 lineage consequences and 0107 correction: code attempts must reference scoped sub-skill manifests, not workflow manifests. Upgrade checks orphans; downgrade restores the previous FK without validating new rows.
+- **Authority:** Fixed-login API path, per-table grants, private authority, joined command executor and policy catalog were reported in earlier milestone work. Foundation availability does not prove every route is wired. Legacy DML grants from 0068 remain until `revoke_legacy_runtime`; a plain migration is not sufficient to enforce the target boundary.
+- **Migration lineage:** 0106 JOB foundation; 0107 manifest FK; 0108 knowledge verification; 0120 tenant email policy; 0121 notification outbox (PR history); 0122 merge of upstream and integration heads; 0123 super-admin grants. See the migration inventory below for the intervening revisions.
+- **Remaining:** Populated 0115→0123 migration, previous-image compatibility, actual tenant placement/provisioning, runtime grants, cross-tenant browser and worker acceptance. No live migration or purge authorized by this document.
 
-### Ops
-- Shared CubeSandbox host, server-side work from the hosted BAM box, now in dev: access gateway with hashed-token auth,
-  per-run egress evidence service, template channels, release installer and manifest, reboot recovery and acceptance
-  scripts, restic backups and node_exporter metrics. ADRs for this work are 0055 (shared host), 0056 (testing-server
-  evaluation) and 0057 (portability); 0052-0054 belong to other decisions. The host script is allowlisted at the
-  `scripts/` root as the operator entry point.
-### Developer experience
-- `make map` (`scripts/dev/map.py`): a one-screen map of every `server/api` and `server/workers`
-  module, read straight from its `__init__.py`'s own docstring — one command instead of grepping or
-  re-exploring the tree each session. `--stale` flags a module whose docstring still says "stub(s)";
-  a name/text filter narrows to one area (`make map ARGS=ingest`). Running `--stale` found 6 worker
-  modules (`build`, `certify`, `ingest`, `isatvon`, `knowledge`, `sow`) whose docstrings still claimed
-  "stubs until they land" despite being fully built (2,100-14,100 lines each) — fixed alongside the
-  tool, since leaving a known-false claim in place after writing the tool to find it would defeat the
-  point.
-### Performance
-- The Keycloak auth host (`{$SBAM_AUTH_HOST}` site in `compose/proxy/Caddyfile`) now compresses responses with `encode zstd gzip` (PERF-01, #1556/#1562). Its login and account HTML, CSS and JS were served uncompressed; the portal host was already compressed by Next.js and is unchanged.
-- `scripts/perf/`: two reusable, offline benchmarks measuring patterns already fixed elsewhere rather
-  than asserting their benefit. `bench_event_loop_blocking.py` (stdlib only) shows a blocking call made
-  directly inside an `async def` activity delivers 0 heartbeat ticks across the whole block (one gap
-  for the entire duration), vs. the expected ~10ms cadence via `asyncio.to_thread` — the pattern behind
-  the event-loop-hygiene fixes in `ast_gate.py`/`start_waiting.py`/`cognee_backend.py`.
-  `bench_http_client_reuse.py` (needs `httpx`, run from `server/`'s venv) shows building a new
-  `httpx.Client` per call costs ~3.6us/call in construction/teardown alone (before any request),
-  vs. amortized-to-zero for a client shared per worker process — the pattern behind `shared_client()`/
-  `shared_registry()`. Results and usage: `docs/runbooks/perf-benchmarks.md`.
-- A third: `bench_storage_backend_cache.py` (needs `boto3`, run from `server/`'s venv) shows building
-  a new boto3 S3 client per call costs ~2.5ms/call in construction alone, vs. amortized-to-zero for a
-  client cached per worker process (a ~220-280x difference in this measurement) — the pattern behind
-  the `@lru_cache(maxsize=1)` wrapper now on every activity-level storage-backend factory. Written
-  after a reconciliation-session audit of all ~28 `make_backend(` call sites found 24 already cache it
-  (mostly this pattern) and the 4 that don't are each a non-issue (app-lifespan cache, a one-shot CLI
-  script, a locked module singleton, or a once-a-day sweep where the cost is negligible).
-- `knowledge/bundle.py`'s `build_bundle` activity called `okf.build_parts`/`manifest`/`validate`/
-  `anchor_check` directly inline, unlike the DB/storage calls in the same function which already go
-  through `asyncio.to_thread` — CPU-bound work (over every document, chunk and entity in the
-  project's knowledge graph; `anchor_check` alone runs a regex over up to 2,000,000 characters per
-  document) running straight on the event loop, blocking every other concurrent activity on the
-  worker process for the duration. Extracted into one `_assemble()` function and moved it behind a
-  single `to_thread` call (one thread hop instead of inline execution, not four separate hops for
-  what is fundamentally one synchronous computation pipeline). No behavior change: 27 relevant tests
-  pass (`test_okf_bundle.py`, `test_knowledge_stage.py`), 147 pass across the broader `knowledge`
-  test set. Also removed `KnowledgeVersionRepository.latest()`, a dead method with no caller anywhere
-  in the repo. Found via a `knowledge/` module survey (mandate 6: a Haiku subagent's read over 19
-  files, personally re-verified before acting — traced `build_bundle`'s existing `to_thread` calls to
-  confirm this really was the one gap, not a deliberate split).
-- `test/testgen.py`'s `GenerateTests.run` activity called `SqlDatasetStore.newest`/`fits`/
-  `refresh_mocks`/`record` directly inline — each opens its own DB session, and `record`/
-  `refresh_mocks` also write files through `StorageBackend` (up to 5 MiB per FILE reference) — unlike
-  the sibling activities in the same module (`promptfoo_suite.py`, `input_format.py`), which already
-  wrap their blocking work in `asyncio.to_thread`. Wrapped each call individually (the branches
-  between them each need a prior `await`, so one combined call wasn't possible the way
-  `knowledge/bundle.py`'s was), preserving the original short-circuit `edited_by_fde or fits(...)`
-  check so `fits()` is still skipped whenever the dataset was FDE-edited. No behavior change: 971
-  tests pass across `testgen`/`testruns`/E13 (`test_e13_4_testgen.py` and the rest of the module's
-  suite). Also removed `DatasetRepository.of_sub_skill`, a dead method with no caller anywhere in the
-  repo (verified: every other `.of_sub_skill(` call site in the repo is a different repository class
-  — `CodeAttemptRepository`, `SubSkillEditRepository` or `TestRunRepository` — not this one). Found
-  via a `testgen`/`test`/`testruns` module survey (mandate 6: a Haiku subagent's read over 26 files).
-  Also investigated from the same survey, a real but larger gap left for a dedicated future PR: the
-  #704 seed-SQL re-ask loop (`check_output`, called from `generate`'s `validate=`) only checks for an
-  unknown table/column (`seed_check.problems`) — it never calls `seed_fit.statement_errors`, which
-  already implements the NOT-NULL-violation and missing-required-column checks the module's own
-  top-of-file docstring describes as part of #704. A first-time-generated case that writes NULL into
-  a NOT NULL column (or omits one) is not caught until the sandbox refuses the whole dataset
-  (`DATASET_INVALID`) or, on a later correction, `SqlDatasetStore.fits()` triggers a full
-  regenerate-and-store cycle — not an immediate in-loop re-ask with the column and its rule, the way
-  the docstring describes. Wiring `seed_fit.statement_errors` into `check_output` is a bigger, riskier
-  change (new re-ask message formatting, new tests mirroring the existing seed-table/column re-ask
-  tests) than this round's other fixes, so it was left for its own PR rather than folded in here.
-- `evals/repository.py`'s `EvalRunRepository.latest_per_sub_skill` (the data behind `GET
-  /admin/evals`, one suite per project) found each Sub-Skill's newest run by taking the tenant's
-  5000 most-recent-by-date rows (across every project) and keeping the first row seen per
-  `sub_skill_id`. A Sub-Skill whose own newest run doesn't rank in that single, tenant-wide top-5000
-  window — because other Sub-Skills have produced enough more-recent runs — silently disappeared
-  from the suite entirely, including any `FAIL` it was carrying, understating the suite's real
-  totals and status with no error or indication. Replaced the global date-ordered `LIMIT` with a
-  `row_number() OVER (PARTITION BY sub_skill_id ORDER BY id DESC)` window (the same idiom
-  `TestRunRepository.latest_of_sub_skills` already uses for a known id list, applied here with no
-  id list needed), so every Sub-Skill with at least one run is represented by its own newest one,
-  independent of how much history the rest of the tenant has. New regression test personally
-  confirmed to fail on the pre-fix code (reproduced with a monkeypatched, small threshold standing
-  in for the real 5000, since reproducing the bug at its literal scale isn't practical in a unit
-  test) before the fix was applied. No other behavior change: 6 tests pass in the evals API suite,
-  938 across the broader evals/testruns/testgen test set. Found via a five-module survey
-  (`admin_licenses`/`admin_settings`/`evals`/`exports`/`artifacts`, mandate 6: a Haiku subagent's
-  read over 22 files, personally re-verified before acting). The same survey found no tenant-scoping
-  gap, no `StorageBackend` bypass and no frozen-version-immutability bypass across any of the five
-  modules; a lower-confidence lost-update window in two admin modules' GET-then-PUT pattern, and
-  near-total duplication between `admin_licenses` and `admin_settings` (service, repository, model
-  and router files that differ only in names), are left for a future pass.
+### 3.2 Authentication, workspace, sessions and RBAC
 
-### Engineering metadata
-- Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/
-  `verify-removable`: `inspect PATH` (one artifact's full row, whether it exists, its validator's
-  current result — one command instead of re-deriving this by hand each session), `search TERM` (rows
-  whose path/kind/owner/update_when/validate mention TERM), `update PATH --field F --value V` (changes
-  one field, refusing a value `check` would then reject and refusing to weaken a core artifact), and
-  `regenerate` (re-sorts/re-formats the manifest, changing no value; idempotent). `docs/engineering/
-  README.md` documents them. No schema or behavior change to `check`/`strip`/`verify-removable`.
-- New, finer-grained layer: first-party **component** metadata (purpose, planned architecture,
-  dependencies, last-verified commit/date, short decision notes, unfinished work) — a different shape
-  from the governance-artifact rows above (a whole file or directory like `AGENTS.md`), covering a
-  source component instead. `docs/engineering/components.json` (schema: `components.schema.json`),
-  `scripts/ci/component_metadata.py` (`check`/`search`/`show`/`update`/`regenerate`/`remove`,
-  importing the existing `validate_schema` from `engineering_metadata.py` rather than a second copy of
-  it), wired into `make components-check`, `make standards`, pre-commit and CI the same way the
-  manifest layer is. `docs/engineering/README.md` "Components" section documents it. Seeded with one
-  real entry (`ingest/stage_support.py`, this session's own dedup) rather than a one-time pass over
-  the whole tree — not every component needs tracking, and `check` validates what is tracked, not
-  universal coverage. 17 new tests (`tests/unit/test_component_metadata.py`); the existing engineering
-  metadata layer is unaffected (82 relevant tests pass across both).
-### Workers
-- Deduplicated the `Schedule(...)` builder repeated, byte-for-byte except for the workflow/id/queue/
-  interval constants, across 6 recurring worker jobs: the "every N" relay shape in
-  `email_relay/relay.py`, `identity/idp_sync_relay.py`, `sow/approval_relay.py`, and the "once a day
-  at HH:MM UTC" sweep shape in `llm/derivative_sweep.py`, `ingest/derived_sweep.py`,
-  `identity/housekeeping.py`. New `schedules.interval_schedule`/`schedules.daily_schedule` (next to
-  the module's existing `ensure_schedule`); each module's own `relay_schedule`/`sweep_schedule`
-  (kept — tests import and call them directly) now delegates to the shared builder instead of
-  repeating it. No behavior change (verified `ScheduleCalendarSpec`'s own default for an omitted
-  `minute` is `[ScheduleRange(0)]`, matching what the two hour-only sweeps relied on implicitly); 49
-  relevant tests pass, full `tests/unit tests/contract tests/temporal` suite unaffected.
-- Deduplicated the "record a build stage's failure" audit writer repeated, byte-for-byte except for
-  the entity/action constants, across `build/image_stage.py`, `build/server_stage.py` and
-  `build/ui_stage.py`'s `failed()` methods: hash `(error.code, str(error))` into a digest, key an
-  idempotent `<entity>_failed` audit row on it (so a Temporal retry after an already-recorded
-  failure never writes a second row), store `{"code", "message"[:300]}`. New
-  `build/audit_failure.py`'s `record_build_failure()`; each stage's `failed()` is now a one-line
-  delegation. `ui_stage.py`'s separate `compile_failed()` was left alone — it adds a `log` field and
-  uses a different key shape, so it is not the same method with extra steps. No behavior change; 79
-  relevant tests pass (`test_wg20_ui_stage.py`, `test_wg29_image_build.py`,
-  `test_wg28_attach_and_server.py`, `test_wg39_replay_scope.py`, `test_llm_mock_codegen.py`,
-  `test_project_pipeline.py`).
-- Deduplicated the tar-reading block in `build/server_stage.py`'s private `_read_tar` and
-  `build/repo_attach.py`'s `read_tree`: byte-for-byte identical logic (open, iterate members, skip
-  non-files, read the rest into a `path -> bytes` map). `repo_attach.py` now exposes it as `read_tar`
-  (alongside the `read_tree` it already shared with `server_stage.py`, which already imported from
-  it), and `server_stage.py` calls that instead of its own copy. `gates/ast_checks.py`'s
-  `read_bundle` (byte/entry/name limits and a hash check, over an attacker-reachable bundle) stays
-  separate — it is not the same thing with extra steps, it is a different, hardened reader. No
-  behavior change; 61 relevant tests pass.
-- Dead-code cleanup in `server/workers/sbam_workers/`: no behavior change. Removed `BundleInvalid`
-  (`knowledge/okf.py`), an exception class never raised or caught anywhere; `configure()`/`_storage`
-  in `ingest/derived_sweep.py`, a test-injection seam the one test exercising that module never calls
-  (it overrides the Temporal activity directly instead); and an unused `log = logging.getLogger(...)`
-  module logger (with its now-unused `import logging`) in `ingest/ocr.py`, `ingest/masters_scan.py`,
-  `ingest/master_documents.py` and `ingest/attachments.py`; and four unreferenced build-pipeline
-  helpers superseded by other code or never wired up: `codegen/allowlist.py`'s `codes()`, `codegen/
-  params.py`'s `_SCALARS`, `gates/static_tools.py`'s `CONFIGS`, and `gates/ast_rules.py`'s `CODES`
-  (the live registry is `gates/ast_checks.py`'s own `CODES`).
-- `commit_register` reuses one Bifrost registry `httpx.Client` per worker process (`shared_registry`) instead of building one per
-  register that was never closed. A missing `BIFROST_SETUP_TOKEN` still raises the retryable `RegistryUnavailable` and caches nothing.
-- Event-loop and shutdown hygiene in worker activities: `ast_gate.run` and `start_waiting_ingestions` ran a blocking SQLAlchemy
-  read directly in an `async def` activity; both now do it in `asyncio.to_thread`. `knowledge/build._heartbeating` cancelled its
-  heartbeat task but never awaited it; it now awaits (suppressed) after cancel. `cognee_backend` wrote file bytes synchronously
-  inside an async method; moved to a thread. `staging/egress_proxy._pipe` caught `asyncio.CancelledError` alongside
-  `ConnectionError` and discarded it, which stopped a cancelled task from ever finishing cancellation; only `ConnectionError` is
-  swallowed now. `bootstrap._serve_workers` cancelled worker tasks on shutdown but never awaited them, so cleanup could still be
-  in flight at process exit; it now gathers them first.
-- `sandbox/egress.py`'s `HttpEgressReader` built a new `httpx.AsyncClient` on every call to the sandbox host's egress API
-  (checked after every certifying sandbox test). New `sandbox/http.py` keyed by event loop, same pattern as `llm/http.py`'s
-  shared Bifrost client, kept separate since it talks to an unrelated endpoint and its own timeout/limits should never drift
-  with the LLM path's. No behavior change; 225 relevant tests pass.
-- `isatvon/macros.py`'s `_failed` and its success path loaded the `Workflow` row, mutated
-  `error_reason` on it, and committed — an ORM update tied to the row's optimistic-lock version.
-  `isatvon/sub_skills.py`'s own `_failed` already avoids this (its docstring: "Macro Skills fail in
-  parallel and must not trip over the Workflow's row version") by calling
-  `WorkflowRepository.set_error_reason`, a plain `UPDATE` with no row-version check. `macros.py` now
-  does the same. No behavior change in the single-writer case; existing tests already assert both
-  the clear-on-success and set-on-failure paths (25 tests pass).
-- `certify/workflow.py` and `certify/reuse_step.py` built a new storage backend (an S3-mode boto3
-  client, per call) on every `certify_macros`/`validate_workflow`/`certify_workflow`/
-  `reuse_certifications` activity invocation. Both now cache it with `@lru_cache(maxsize=1)`, the
-  same established pattern `ingest/parsing.py`'s `_deps()` and `repo_fetch/activity.py`'s `_storage()`
-  already use. No behavior change; 114 relevant tests pass.
-- Deduplicated the run-mirror-then-notify sequence repeated at the end of 4 standalone workflows
-  (`build/change_note_workflow.py`, `commit/workflow.py`, `ingest/masters_scan_workflow.py`,
-  `knowledge/rebuild.py`): each ran near-identical inline code to mirror its run state into the
-  run-status table and dispatch the completion notification. Extracted into `run_status.py`; all 4
-  workflows call it instead of repeating it. No behavior change; full `tests/unit tests/contract
-  tests/temporal` suite passes (10247 passed), including Temporal replay for all 4 workflows.
-- `sow/regenerate.py`'s `SowRegenerate` workflow was a 5th instance of the same run-mirror-then-
-  notify duplication the entry above fixed, missed in that pass. It now calls `run_status.py`'s
-  `mirror_run`/`notify_run` too (its docstring's workflow list updated to match). Found via a
-  reconciliation-session code-quality survey of `sow/`. No behavior change — same activity, same
-  fields, same retry policy and idempotency key as before; its own replay test
-  (`tests/temporal/test_sow_regenerate.py`) still passes (3 tests).
-- Deduplicated the `_gone`/`_load`/`_transition`/`_dispatch` helpers shared by the three
-  `DocumentVersion` ingest stages (`scan.py`, `parsing.py`, `type_detection.py`): byte-for-byte
-  identical (or, for `type_detection.py`'s inline transition, functionally identical) logic for
-  raising a non-retryable "not found" error, loading a version with `session.expire_all()`, applying
-  a state transition, and dispatching pending notifications after commit. Extracted into
-  `server/workers/sbam_workers/ingest/stage_support.py`; `ocr.py` and the `DocumentIngestion`
-  workflow's `non_retryable_error_types` list updated to the new location. `master_documents.py`
-  keeps its own `_gone`/`_load` (a different model, `MasterDocument`, with established cross-imports
-  into `master_ocr.py` and its tests) — left untouched rather than forced into the same abstraction.
-  No behavior change; 302 relevant tests (including a full Temporal replay) pass.
-- `sow/context.py`'s `build_context` divided by `len(chunks)` to get `mean_len` unconditionally; a
-  bundle with zero usable chunks (every document unreadable or empty) whose masters/entities/hint
-  alone still exceed `budget_tokens` reaches the `RANKED` branch with `chunks == []`, raising
-  `ZeroDivisionError` instead of producing a context with empty chunk blocks (which the rest of the
-  function already handles gracefully). Guarded with a `1.0` placeholder — `mean_len`'s value is
-  never actually read when `chunks` is empty, since `_pick`'s own per-chunk loop has nothing to
-  iterate. New regression test
-  (`test_e6_2_context_ranked_with_zero_usable_chunks_does_not_crash`) reproduces the crash on the
-  old code and passes on the fix. Also removed `sow/approve.py`'s `_tenant`, a dead function with no
-  caller anywhere in the repo. Found via the same `sow/` module survey as the `SowRegenerate` entry
-  above.
-- Removed `certify/reuse_step.py`'s `BUNDLE_KEY_MISSING`, a reason-code constant never assigned
-  anywhere (its siblings `NO_SOURCE`/`NOT_CERTIFYING`/`MANIFEST_INVALID` are all live; this one
-  wasn't, with no comment marking it as planned-but-unwired). Fixed `build/ui_compile.py`'s output
-  path guard: `(root / name).resolve()` already follows any symlink to its real target, so the
-  `or path.is_symlink()` check right after it was always `False` and never caught anything;
-  `root not in path.parents` is what actually keeps a file from escaping the job's own output
-  (unchanged, still covered by `test_ui_build_t05_an_output_that_is_unsafe_or_incomplete_is_refused`).
-  Found via a `build/`+`certify/` module survey (mandate 6: a Haiku subagent's read, personally
-  re-verified before acting — e.g. its flagged `review_code_stage_activity` in `wiring.py` was left
-  alone: its own docstring says "Not called by `SubSkillBuild` yet", a documented half-built
-  foundation, not dead code). No behavior change; 63 relevant tests pass.
-- `isatvon/regenerate_workflow.py`'s `IsatvonRegenerate` workflow was a 6th instance of the
-  run-mirror-then-notify duplication already deduplicated for 5 other workflows (most recently
-  `SowRegenerate`) — missed in that earlier pass, found via an `isatvon/` module survey. Now calls
-  `run_status.py`'s `mirror_run`/`notify_run` like the other 5; `run_status.py`'s docstring updated
-  to list it. No behavior change (same activity names, same field construction, same retry policy,
-  same idempotency key); both replay tests pass, full `tests/temporal/` suite unaffected (433 passed,
-  21 expected skips).
-- Fixed a real crash in `isatvon/regenerate.py`'s `_store`: regenerating a whole Macro Skill (not one
-  Sub-Skill) that previously had its extraction fail with zero Sub-Skill rows raised `IndexError` on
-  `rows[-1]` the moment the model produced any Sub-Skill, because the "continue after the last
-  existing row's order" formula assumed there was a last existing row. The API guard
-  (the API's `regenerate.py`'s `_check`) does not refuse regenerating an empty macro — `any(... for s in
-  subs.of_macro(macro_id))` is vacuously `False` when there are no rows — and
-  `sub_skills.py`'s own docstring documents that a failed pass 2 "leaves the Macro Skill with no
-  Sub-Skill", so this was reachable from a real FDE action (retrying a macro whose extraction failed
-  outright), not a theoretical edge case. Fixed by defaulting the "last order" to `0` when there are
-  no existing rows, matching `lowest_order`'s own established "0 when there is none" convention in
-  the same function. New regression test
-  (`test_e8_4_t11_regenerating_a_macro_with_no_sub_skills_does_not_crash`) reproduces the crash on the
-  old code (confirmed by temporarily reverting the fix and re-running it) and passes on the fix; 17
-  relevant tests pass, no order-numbering change for the existing (non-empty) case. Found via the
-  same `isatvon/` module survey as the `IsatvonRegenerate` dedup (#1529) — kept as its own PR since it
-  changes behavior, unlike that pure refactor.
+- **Before:** Separate Admin/FDE entry points, duplicate organization selection, repeated sign-in, and reports of FDE credentials landing in the admin portal after logout. Application and Keycloak identities could diverge; invitation and OTP flows had gaps.
+- **Why:** Prevent role confusion, tenant ambiguity, stale sessions and privilege escalation; simplify the login UX while preserving secure identity-provider authentication.
+- **Desired UX:** One login surface with inline portal/workspace choices; Admin authenticates only authorized admin roles, FDE only authorized FDE roles. No cross-portal switch in Admin. A neutral entry page is not evidence that this exact UX has shipped. Keycloak's username/password/MFA flow remains documented; eliminating every redirect or second credential prompt is not established.
+- **Changes:** DIG-8/#1540 and ADR 0053 remove duplicate organization selection from portal requests; one application workspace picker. #1568 enables selection by default and provisions a signed context key; missing configuration fails closed. #1561 carries a validated username hint and explains continuation; #1565 documents role-allowlist reachability. Earlier AUTH-02 text describes picker-off behavior and must be dated/superseded, not treated as current default.
+- **Invitations:** DIG-40/#1545 replaces the old invite action with a server invitation lifecycle (pending/accepted/expired/revoked, resend/revoke). #1564/#1567 repair verified-email claim reconciliation on existing realms. Invitation-only onboarding, no self-registration, email OTP and domain eligibility were design goals; production SMTP and custom OTP integration are not proven.
+- **Sessions:** Historical work includes server session limits, inactivity/absolute lifetime, logout-all, expiry warning and privileged step-up. Reconciliation corrects false logout-all success; 7h59m boundary coverage is a test addition, not a new lifetime policy. NextAuth cookies, token refresh, `acr` step-up and provider logout require end-to-end verification.
+- **Super-admin:** ADR 0049/0123 adds explicit subject grants; empty by default, so operators must be provisioned intentionally. Notifications allow any authenticated customer on the joined path. Holder-bound private data links were reported in earlier milestones; verify route coverage.
+- **Email-domain policy:** P1–P3 restrict invitation/membership activation, platform denylist precedes tenant rules, draft preview warns of lockout. Production routed preview is still unavailable per release report; direct/dev success does not close that gap. SMTP status requires ingest-worker evidence, not API-local credentials.
+- **Acceptance:** Real browser dual-role login, workspace switching, logout and re-login, expired sessions, invites, OTP and tenant separation remain distinct from unit/API tests.
 
-### Security
-- A deployed API (`SBAM_ENV` not development/test/ci) refuses to start when `TUSD_PUBLIC_URL`, the address browsers
-  upload to, points at this machine (`localhost`, any `127.x`, `::1`, `0.0.0.0`, `*.localhost`). That is the
-  misconfiguration behind DIG-5. Local development keeps the localhost default; `compose.deploy.yaml` already sets
-  the portal's `/files/`.
-- Replaced the vulnerable transitive `orjson` package with Trail of Bits' patched, API-compatible
-  `meteorjson` shim and removed the resolved `filelock` exception from the dependency audit allowlist.
-  Plan to migrate off the temporary fork before its maintenance window ends on 2027-05-31.
+### 3.3 Command, worker and run authority
 
-### Deploy
-- Deploy secrets are readable by the non-root services again. Compose ignores per-secret `uid`/`gid`/`mode` outside Swarm, so the deploy
-  overlay's per-secret ownership never applied (a rehearsal saw `api-migrate` fail). Secret files are now `root:<secrets group> 0440`
-  (`SBAM_SECRETS_GID`, default 10100) and every service that mounts secrets gets that group through `group_add`; `scripts/check-secrets.sh`
-  and compose-lint rule R8 enforce it. The Postgres container is the exception that a real isolated deployment exposed: the image drops to
-  uid 70 with gosu, which resets supplementary groups, so `compose/postgres/prepare-tls.sh` (as root) copies the TLS key and cert to a
-  postgres-owned tmpfs before the drop. `gen-tls.sh` now writes the TLS files as `root:<secrets group> 0440`. Existing VMs must `chgrp`/`chmod`
-  their secret files once: `docs/runbooks/deploy.md`. Not verified here: a full release (only postgres, db-roles and api-migrate ran).
+- **Before:** Legacy writes and separate transactions could bypass central authorization or outlive the run that authorized them.
+- **Why:** Bind business writes to tenant/project and live run, avoid stale/retried worker effects and make sensitive operations auditable.
+- **Changes:** Joined commands and run fencing; 0106 introduces `job_run_grants`, `job_operations` and job SQL routines. At the foundation checkpoint the runtime/interceptor/revocation writers and PG coverage were absent. Later reconciliation adds fencing to knowledge verification, judge records, purge rounds, document downloads and Cognee writes. These later paths do not establish universal JOB activation. Nested purge requests explicitly open tenant scope (PR #1556 history, `89bf955`).
+- **Writer inventory:** Release reports 557 entries: 102 joined, 207 exempt, 201 restricted identity, 12 external-effect saga, 35 unmigrated. The latter include 24 tenant-job, eight finance primitives, two legacy notification commands and one derived-publication closure. Classifications are not equivalent to security proof; verify exceptions and runtime flags.
+- **Retention:** Existing daily ingest purge remains active by design; HTTP user erasure is unbuilt (CLI only). Do not conflate retention purge with user erasure or broad destructive lifecycle activation.
 
-### Tests
-- `client/e2e/stack/e00-upload-smoke.spec.ts` (DIG-45 follow-up): the first real-stack acceptance check. One small
-  upload goes the way a browser sends it. It fails, naming the cause, when the API hands out this machine's address or
-  when `/files/` answers with an HTML page instead of the file service. It passes only when the stored file comes
-  back byte for byte.
-- `sandbox-runner integration (e13_2)` is green again (#1494). The fixtures predated the tenant/project lineage foreign keys that
-  PR #1488 added (a project for a tenant with no `tenants` row, code attempts with random sub-skill/workflow/dataset ids), so 44 of 64
-  tests failed in setup. Test-only change: `a_sow` creates its tenant and the sandbox-run fixtures build real lineage. The temporary
-  `workflow_manifests` row that stood in for the schema defect in #1497 is removed again (see Database).
-- #1499's two follow-ups from #1494/#1498: the race in `test_e13_2_sandbox_runs_db.py` now connects as the runtime role
-  `sbam_app` (`CONNECTION LIMIT` 140) with all 16 claimers at once, instead of the owner role `sbam` (capped at 5, four at a
-  time) — a `runtime_sessions` fixture asserts the role and its table privilege before the race runs, so it fails loudly
-  instead of quietly passing as the wrong role. The remaining missing-tenant fixture defect (`fk_projects_tenant_id_tenants`)
-  is fixed in `test_code_attempts_db.py` and `test_code_bundles_db.py` (new `lineage_seed.py`/`tenant_seed.py` helpers, shared
-  with the sandbox-runs fixtures); `test_e14_1_certify_db.py` and `test_e13_6_e14_1_cubesandbox.py` needed no change, since
-  both already build their lineage through `certify_seed.py`'s `_approved_sow`/`seed_build`, already fixed. `compose-smoke`'s
-  `make test-int` step is the CI job that runs this whole `@pytest.mark.integration` suite (none of these files are excluded).
+### 3.4 Metering, accounting, privacy and LLM gateway
 
-### Engineering metadata
-- Mandatory, removable engineering metadata layer. `docs/engineering/manifest.json` (schema `manifest.schema.json`) inventories the
-  decision, handoff, ledger, ownership, changelog, plan and agent-rule records; `scripts/ci/engineering_metadata.py` checks it
-  (`make metadata-check`, also run by `make standards`, pre-commit and the CI lint job), and a PR that changes `server/`, `compose/` or
-  `client/src/` must change this file or carry the skip marker (`docs/engineering/README.md`). `make metadata-verify-removable` proves the
-  removable records can be stripped (`strip --apply`) without touching the product. Rules: `docs/engineering/README.md`.
+- **Before/problem:** Need consistent attribution, pricing, expenses, reservation/exposure and private financial authority rather than scattered accounting writes and potentially inaccurate cost limits.
+- **Direction:** Keep Bifrost as LLM gateway; scope attribution by tenant/project/user/run/attempt, maintain private financial primitives, and use explicit activation gates. Earlier migration milestones 0087–0089 were reported; exact schema and financial transaction semantics need source review.
+- **Changes evidenced by changelog:** Shared attribution serialization and dialect insert helpers; project-scoped LLM repository predicate; regression for private financial exposure; shared Bifrost registry client; shared-budget test clock pinned.
+- **Open:** Finance activation remains owner-gated; long-running LLM lease renewal deferred; possible accounting failure after billed call remains unconfirmed. Do not claim billing completeness or substitute Claude subscription-backed terminal workers for Bifrost: that was a separate feasibility discussion, not an implemented BAM architecture change.
 
-### Authentication and authorization
-- DIG-8 (#1540): a member of two tenants is asked which organisation to work in. The deployed `browser-mfa` flow
-  and the local realm keep Keycloak's Organization Identity-First step (username page, password page, second factor
-  for every client). Neither portal asks for `organization`: the workspace picker is the only tenant picker, so a member
-  of two tenants chooses once. Re-run `harden_realm.py` on a deployed realm.
-- JOB run authority foundation (migration `0106_job_run_authority`): `job_run_grants` and `job_operations` tables, the reviewed
-  `bam_auth` job routines (`db/auth_job_sql.py`, `install_job_authority`) and their ORM models. Foundation only: the run runtime, the
-  activity interceptor and the revocation writers are not written yet, and the Postgres security gate does not exercise these routines
-  yet (no PG tests for them). Design: `docs/security/job-authority.md`.
-- Not enforced by default: a plain migrate leaves `sbam_app` with full DML on the authority tables (migration 0068), so the central
-  authority is not a security boundary until `revoke_legacy_runtime` has run. Routing-ready preconditions (all manual today): `docs/runbooks/deploy.md`.
+### 3.5 Product workflow, knowledge, SOW and generation
 
-### Database
-- `code_attempts.manifest_id` now references `sub_skill_manifests` (migration `0107_code_attempt_manifest_fk`, #1497). 0090 had pointed
-  `fk_code_attempts_manifest_scope` at `workflow_manifests`, but every writer (build wiring, compliance gate, reuse step) stores a
-  `sub_skill_manifests` id, so a real build's insert failed unless a `workflow_manifests` row shared the id. The migration adds
-  `uq_sub_skill_manifests_tenant_id_project_id_id` (`scope_key()` on `SubSkillManifest`) and re-creates the key validated: one small
-  table, and the orphan scan runs first. A `manifest_id` with no `sub_skill_manifests` row in its tenant and project refuses the
-  upgrade without repair (count only). Downgrade restores the old key NOT VALID, because rows written meanwhile hold ids the old
-  target cannot validate. Proven on Postgres 16 (`tests/integration/test_1497_manifest_scope_db.py`).
-- Regression test locking the financial exposure classification (private authority, zero generic exposure) in the policy catalog.
-- Postgres connection budget: explicit `max_connections=320` / `superuser_reserved_connections=5` (compose.yaml and the deploy overlay),
-  per-role `CONNECTION LIMIT`s in `compose/postgres/roles.sh` (not for `temporal`: its pool use exceeded a cap of 45 in CI, so it stays uncapped until measured), explicit Keycloak (`KC_DB_POOL_MAX_SIZE`) and Temporal (`SQL_MAX_CONNS`)
-  pool ceilings. `docs/runbooks/postgres-connection-budget.md` has the arithmetic; `make pg-budget`
-  (`scripts/ci/pg_connection_budget.py`) re-derives it from compose and the code defaults; it runs in `make check` and CI.
-  Needs a Postgres restart to apply; arithmetic only, not measured on a live server.
-- `make pg-budget` modelled the API readiness engine as SQLAlchemy's 5 + 10 although `core/health.py` builds it 1 + 0 through `_probe_pool`
-  (the checker only searched the `make_engine(...)` call text). It now follows the `**helper(...)` the call spreads and exits 2 instead of
-  guessing when a pool argument is unresolvable or not an integer literal. Scenario A 242 -> 228, B 268 -> 254, C 208 -> 194; the running
-  pools did not change. `max_connections` (320) and the role limits are left as they are (Temporal's peak is unmeasured). Runbook arithmetic updated.
-- Each of the 6 workers now has its own `WORKER_DATABASE_POOL_SIZE`/`WORKER_DATABASE_MAX_OVERFLOW` (compose `*worker-env`
-  anchor, default 5 + 10, unchanged for now), separate from the API's `DATABASE_POOL_SIZE`/`DATABASE_MAX_OVERFLOW`. Before
-  this the worker block set no pool keys at all, so `make pg-budget` fell back to `workers/settings.py`'s defaults, which
-  described the mirror engine (`workers/mirror.py`) but not the real one sized per the compose anchor; the checker now
-  reads the anchor and flags a service that sets its own override (the budget models one pool for all 6 workers). Sizing
-  the pool down (survey: ~4 + 2, workers run up to `ACTIVITY_THREADS=16` concurrent activities) is a follow-up once
-  measured; not done here. `docs/runbooks/postgres-connection-budget.md` updated.
+- **Before/problem:** Stale source approvals, missing clarification continuity, incomplete evaluation totals, empty-input crashes, concurrent writes and upload/scan retry failures.
+- **Changes:** SOW approval refuses deleted grounding sources; UI lists up to 50 changed sources and warns; clarification answers survive regenerate. Knowledge verification API stores up to five QA pairs (0108/#1487); relevance evidence uses best matching block; Cognee source removal has a real-backend test reported in release notes. Fork evaluation also identified domain-tag masters, pinned masters and prose chunking as candidates; adoption is not proven here. PII masking was not adopted per thread report.
+- **Correctness:** Latest eval per sub-skill uses partitioned ranking rather than a tenant-wide capped window; empty SOW chunks and empty macro regeneration no longer crash; macro error writes avoid optimistic-lock collisions; pipeline start uses `FOR NO KEY UPDATE` to avoid FK lock conflict (#1544); note limits serialize concurrent writes; master scan retries choose newest accepted audit row; connection URLs reject recognized pasted secrets.
+- **UI:** Admin audit replaces browser-only activity history (DIG-41/#1542); invitation management and domain policy preview are server-backed. Upload dialog has a real labelled file input; stack smoke requires byte-for-byte retrieval. Browser upload URLs cannot point at loopback in deployed environments (DIG-5).
+- **Open:** Seed SQL NOT NULL re-ask gap; registry disable reconciliation and stuck commit status; connection probe stale-config race and encoding error; generic rule lifecycle bypass is a product-policy question. Generation quality, persistence of all user inputs, and full workflow acceptance remain unverified.
 
-### API
-- Context > Verify (#1487): `POST|GET /projects/{p}/knowledge/{kv_id}/verify`. The worker asks the LLM (`sbam-verify`,
-  prompt `verify-knowledge`) for up to five question/answer pairs written from the newest readable knowledge graph and
-  stores them on the version (migration 0108, `knowledge_versions.verification`); the screen shows them as a chat.
-- #1544: `POST /projects/{id}/pipeline/start` (and the knowledge rebuild and SOW regenerate starts) no longer answer 409 "Another change
-  to this resource is in progress" after the run has begun. `ProjectRepository.get_for_update` takes the project row `FOR NO KEY UPDATE`,
-  not `FOR UPDATE`: since the lineage foreign keys (0090) the `temporal_runs` INSERT on the request's session needs `FOR KEY SHARE` on that
-  row, which the route's own `FOR UPDATE` blocked until `lock_timeout`. A retry out of `KNOWLEDGE_FAILED` left the project `KNOWLEDGE_FAILED`
-  (the run then failed with `INVALID_TRANSITION`). A second start and an archive still wait for the lock.
-- Audit P1-4: no blocking database or file call runs on the event loop in an `async def` route any more. Held-patch accept/reject
-  (`builds/router.py`), the repo-answer pending-question read, the SOW approval relay/redelivery reads and the storage readiness probe now
-  run in worker threads; the request-scoped sessions of the Temporal-calling routes are closed in a thread too (`core/offload.py`).
-  The staging proxy keeps one HTTP client per app (closed at shutdown, no cookie jar) instead of one per request.
-  `tests/api/test_p1_4_*.py` stub the blocking step with a 0.3 s sleep and require `/health/live` to answer within 0.15 s.
-  Verified on SQLite fakes only; not yet run against PostgreSQL or the pg security gate.
-- `core/health.py`'s `keycloak_jwks` readiness check and `preflight/checks.py`'s two provider probes
-  each built a new `httpx.AsyncClient` on every call (the readiness check runs every few seconds; the
-  preflight probes run on every cache miss). New `core/shared_http.py` generalizes the staging
-  proxy's per-app shared client above into a small reusable helper (one client per `app.state`
-  attribute and event loop), and both call sites now use it, closed at shutdown by
-  `core.lifecycle.close_app_resources` the same way. `identity/keycloak_admin.py`'s per-call admin
-  client was left alone: it already carries a deliberate "ponytail" comment deferring that fix until
-  the (rare) admin path is actually hot, and its headers carry a per-call bearer token, a different
-  shape than a plain shared client. No behavior change; 84 relevant tests pass (new
-  `tests/unit/test_core_shared_http.py` covers the helper directly).
-- `accounting/expenses.py`, `accounting/repository.py` (plus `accounting/ledger/repository.py`, which
-  imported the latter's private `_scope`) and `financial_reservations/exposure.py` each stringified the
-  same 5-field `Attribution` tuple (tenant/project/user/run/attempt) into the same
-  `list[str | None]` shape for their own canonical/fingerprint payload, all operating on the one
-  `Attribution` type `metering/identity.py` defines. New `attribution_scope()` in that module is the
-  one implementation now; the other four call sites (and `metering/identity.py`'s own
-  `canonical_payload`) delegate to it. No behavior change; 260 relevant tests pass (the PostgreSQL-only
-  tests in these modules were skipped, no owned scratch database in this environment).
-- `accounting/repository.py`, `accounting/ledger/repository.py`, `metering/repository.py` and
-  `consumer_inbox/repository.py` each sniffed `session.get_bind().dialect.name` and picked between
-  `pg_insert`/`sqlite_insert` the same way, each raising its own module's error on an unsupported
-  dialect. New `db/dialect_insert.py`'s `dialect_insert()` is the one lookup now; each call site keeps
-  its own exception type/message. No behavior change; 226 relevant tests pass (PostgreSQL-only tests
-  skipped, no owned scratch database in this environment).
-- `llm/repository.py`'s `LlmCallRepository` wrote the same `tenant_id`/`project_id`/`deleted_at`
-  predicate out in 7 methods (`of_build`, `spent_for_workflow`, `tokens`, `tokens_for_workflow`,
-  `has_workflow`, `last_workflow`, `heaviest_build`) — unlike `spent`/`usage_by_alias`, which
-  deliberately treat `project_id` as optional (a tenant-wide fallback when the context names no
-  project) and were left exactly as they are. New `_in_scope()` is the one implementation of the
-  7 methods' always-a-project predicate now; it is a distinct helper from the optional-project ones
-  specifically so the two scoping rules can never be accidentally merged. No behavior change: 474
-  relevant tests pass (budget-hardening, token-budget, build-timeline and the broader `llm`/
-  `token_budget` suites; PostgreSQL-only tests skipped, no owned scratch database in this
-  environment). Found via a `llm`/`llm_admission`/`llm_slots`/`token_budget` module survey (mandate
-  6: a Haiku subagent's read over 18 files, personally re-verified before acting — traced every one
-  of the 9 candidate occurrences field-by-field to confirm which genuinely shared the same predicate
-  before merging any of them, since `LlmCallRepository`'s own base `_scoped()` helper has different
-  optional-project semantics that would have been wrong to reuse here).
-  Two further findings from the same survey, both outside the 18 surveyed files (in
-  `server/workers/sbam_workers/llm/`, the worker-side Bifrost client — not touched this round,
-  central/high-blast-radius code deserving its own dedicated review): a documented, deliberate gap
-  (`budget.py`'s own "ponytail" comment: a call that outlives `llm_inflight_lease_seconds` stops
-  being counted as reserved, lease renewal deferred) and an unconfirmed one worth checking next (in
-  `client.py`'s `finally` block, a `store.add` failure after a real billed provider call would still
-  release that call's budget reservation without ever having recorded its cost, undercounting spend
-  — narrow, needs the actual config values and a careful read of the retry path before any fix).
+### 3.6 Performance, reliability and maintainability
 
-- `request_change/service.py`'s `_store` (the POST that adds a change note) read the Workflow with a
-  plain `get` before checking `notes.count(...) >= MAX_NOTES_PER_VERSION`, then inserted the note in
-  the same transaction. Two concurrent POSTs (different `Idempotency-Key`s) could both read the same
-  pre-insert count and both pass the limit check, storing more than `MAX_NOTES_PER_VERSION` notes for
-  one Workflow version. `_targets` now takes a `for_update` flag, `False` for the read-only
-  `list_notes` path (unchanged: no lock held for the length of a list request) and `True` for `_store`
-  (the Workflow row is now locked with `get_for_update`, the same pattern `versioning/patch_generate.py`
-  already uses for its own check-then-transition sequence), so a second concurrent POST now waits for
-  the first to commit and sees its row count, instead of racing it. New regression test confirms the
-  pre-fix code actually raced (reproduced against the unfixed `get` call before applying the fix) and
-  that listing notes still takes no lock. No other behavior change: 29 relevant tests pass. Found via
-  a `projects`/`versioning`/`request_change` module survey (mandate 6: a Haiku subagent's read over 22
-  files, personally re-verified before acting — traced every caller of `_targets`, confirmed
-  `WorkflowRepository` already has `get_for_update` via `StatefulRepository`, and confirmed the lock
-  is scoped to the write path only, not the list endpoint).
-- `workflow_commit/checks.py`'s `Evaluation.ui_record` field was always written (every `evaluate()`
-  call passes the computed `WorkflowUiRecord` into it) but never read anywhere in the repo — the
-  local `record` variable it carried is already used directly inside `evaluate()` itself for the
-  manifest merge and digest checks, so propagating it out to callers was dead from the start.
-  Removed the field and its positional argument. No behavior change: 47 relevant tests pass
-  (`test_wg18_commit_api.py`/`test_wg18_commit_workflow.py`/`test_authentication_commit.py`), 362
-  pass across the broader commit/registry/workflows suites. Found via a `workflows`/
-  `workflow_commit`/`workflow_registry` module survey (mandate 6: a Haiku subagent's read over 18
-  files, personally re-verified before acting — confirmed both that `record` is a real, actively-used
-  value inside `evaluate()` (not itself dead) and that `ui_record` specifically has zero readers
-  anywhere via a repo-wide grep, before removing only the unread field).
-  Two other findings from the same survey, real but needing more care than a code-quality pass
-  alone, left undone and documented here for a future round: a registry entry that fails to disable
-  on a Bifrost 503 stays enabled indefinitely, since its only recapture path (`reconcile`) has no
-  production caller (unconfirmed whether anything currently depends on that entry being disabled);
-  and a Commit's status can read `COMMITTING` indefinitely after the Temporal orchestrator call that
-  should follow a `REQUESTED` row actually fails, with no automatic re-check.
-- `masters/scans.py`'s `_live` found a scan's accepted row by scanning its audit history
-  (oldest first, per `entity_history`) for the FIRST row with `action == ACCEPTED`, not the newest.
-  An `Idempotency-Key` abandoned for one upload (Temporal down) and then reused for a different
-  file left that older, abandoned file's row before the new one, so a retry of the current live
-  file was compared against the stale file's hash and wrongly rejected as
-  `IDEMPOTENCY_KEY_REUSED` (422) instead of being answered as the idempotent replay it actually
-  was. `status()` in the same file had already hit this and worked around it correctly, by
-  searching `reversed(rows)` for the newest outcome; `_live` now does the same for the newest
-  accepted row. New regression test reproduces the exact abandon-then-switch-then-retry sequence
-  and was confirmed to fail on the pre-fix code (a 422 where a 202 replay was expected) before the
-  fix was applied. No other behavior change: 28 tests pass in the scan suite, 229 across the
-  broader `masters`/`n02b` test set. Found via a `masters` module survey (mandate 6: a Haiku
-  subagent's read over 23 files, personally re-verified before acting — traced `entity_history`'s
-  own ordering guarantee and the exact abandon/reuse/retry sequence that triggers the mismatch).
-  A second, lower-confidence finding from the same survey — several routes can set a Rule's
-  lifecycle status (approved/retired) through the generic master-entry create/version/import paths
-  without going through `rules_service`'s approve/reject checks — is a product decision on scope,
-  not a code bug, and is left for the owners rather than acted on unilaterally.
-- `connections` (ADR 0030): `ConnectionTestConfig.url`, the test-connection probe target, was
-  screened for scheme/credentials/control-characters but not for a pasted secret value, unlike the
-  module's own `purpose`/`where_to_get` fields, which already refuse one via the same `SECRET_VALUE`
-  pattern. The module's whole design is that no response model holds a value
-  (`connections.py`'s own module docstring, enforced by a contract test that walks every response
-  schema for a `value`/`secret`/`ciphertext` property) — but an FDE pasting a live key into a test
-  URL's query string (`?api_key=sk-...`) would have it stored in plaintext and returned by every
-  `GET` on that connection, since `test_config.url` passes straight through `view()` with no such
-  property name to trip the schema walk. `_https_without_credentials` now also runs the existing
-  `SECRET_VALUE` check on the URL. New test cases added to the existing parametrized URL-rejection
-  test, confirmed to fail on the pre-fix code (via `git stash`) before the fix was applied. 380
-  tests pass across the connections/wg16 suite; `make contracts` regenerates with no schema change
-  (this is a runtime validation rule, not a shape change), so no client-side drift. Found via a
-  `connections` module survey (mandate 6: a Haiku subagent's read over 16 files, personally
-  re-verified before acting, with extra scrutiny given the module's secret-handling stakes).
-  Two further findings from the same survey, real but not fixed this round: a non-Latin-1
-  character in a stored key can raise an uncaught `UnicodeEncodeError` during a test-connection
-  probe instead of the intended 422 (needs tracing how far the resulting exception text travels
-  before a fix is safe); and the test-connection gate can mark a target `TESTED` using a stale
-  probe result if the FDE edits `test_config` mid-probe (`record_test` only version-checks the
-  stored value, not the test config itself) — both documented here for a future round. This touches
-  `server/contracts` (hot file, D3-owned per `.claude/rules/shared-files.md`): the diff is one
-  validator line plus its test case, flagged here for that owner's review.
+- **Before/problem:** Blocking synchronous DB/file/CPU work in async handlers/activities; per-call HTTP/S3 client creation; unawaited cancellation; duplicated scheduling, audit, storage and workflow completion logic.
+- **Changes:** Thread offload in API and workers (knowledge bundle, test generation, AST gate, ingestion, Cognee); reusable clients per app/process/event loop as appropriate; storage backend caching; cancellation propagation and shutdown awaiting; common schedule builders, build failure audit, tar reader, ingest stage helpers and run mirror/notify for six workflows. Preserve hardened tar reader separately. Dead helpers removed without intentionally changing behavior.
+- **Other:** Caddy compression for Keycloak host; `make map` and module docstrings; dependency shim meteorjson replaces vulnerable orjson; filelock audit exception removed. Temporary shim maintenance ends 2027-05-31 according to supplied changelog.
+- **Evidence limits:** Offline benchmarks measure construction or blocking patterns, not whole-system speedups. Relevant unit/replay counts are retained in the original changelog; do not sum overlapping test suites. SQLite-only API responsiveness checks are not PG acceptance.
 
-### Workspace
-- Admin Activity (DIG-41, #1542) shows the tenant's server audit log (`GET /admin/audit`): who, what changed and
-  when, one row per changed field, Load older for the next page. It replaces the browser-only log.
-- One canonical BAM location. Scratch, evidence, recovery bundles and protected local state live in a gitignored, mode-0700
-  `.workspace/` inside the checkout (recovery store, evidence, protected state, lifecycle-managed scratch); no permanent
-  BAM directory may exist outside it.
-- `docs/WORKSPACE-GOVERNANCE.md` rewritten; `AGENTS.md` "Workspace boundary"; `scripts/ops/workspace.sh` (audit / new-tmp / reap)
-  with a daily systemd timer; `.claude/hooks/guard-workspace.mjs` blocks `git clean -x`, out-of-root worktrees and second clones;
-  `make workspace-audit` / `workspace-reap`. `scripts/ci/pg_security_gate.sh` now writes evidence to `.workspace/evidence/pg-gate/`.
-  The audit also flags unbounded ACTIVE agent automations that mention BAM.
+### 3.7 Deployment, PostgreSQL capacity and secrets
 
-### Tooling
-- Adopted the `modern-web-guidance` agent skill for `client/` work (#1121), **pin-only**.
-  - Source: `GoogleChrome/modern-web-guidance` @ `2b4aa13a72dd47cd135b06ce5abfccd92e19b24f`
-    (pinned in `skills-lock.json`); CLI `modern-web-guidance@1.0.2`; skill version `2026_11_16-268fb9ea`.
-  - Only `SKILL.md` is committed (`.agents/skills/modern-web-guidance/`, symlinked into `.claude/skills/`). The guides are fetched on demand
-    by the pinned `npx -y modern-web-guidance@latest ... --skill-version 2026_11_16-268fb9ea`, not vendored (nothing reads them; avoids drift).
-    `guides/` is git-ignored so a re-install does not re-vendor them.
-  - Baseline target: **Baseline Widely available** (see `AGENTS.md`). `volatile-features` and `origin-trials` are not enabled.
-  - Telemetry: the tool reports anonymous usage; set `DISABLE_TELEMETRY=1` in your shell to opt out.
+- **Before/problem:** Compose non-Swarm secrets ignored per-secret ownership, Postgres privilege drop lost supplementary groups, connection pools were implicit, and server-only edits diverged from Git.
+- **Changes:** Root-owned group-readable secrets (0440, group 10100 default), service `group_add`, checks/lint, Postgres TLS preparation in owned tmpfs before privilege drop (#1496 history). Explicit 320 max connections and five reserved, role caps, Keycloak/Temporal ceilings, worker-specific pool settings and `make pg-budget`. Temporal role remains uncapped pending measurement. Corrected budget scenarios A/B/C to 228/254/194; this is arithmetic, not observed live load.
+- **Hosting history:** Debian office host, remote edge/VPN access and Compose deployment. Local archive `BAM-integration-local-20261211-36b695c6.zip` was transferred for test hosting. Dec 15 report: 20 healthy containers, 0121/117 tables and dependency readiness; Dec 16 reports still identify browser and execution gaps. These describe a different artifact from merged 0123; do not infer deployment of the latest dev commit.
+- **Open:** Exact running image provenance, full release rehearsal, SMTP/provider keys, restart/reboot persistence, live pool peaks, backup restore and rollback. Keep secrets out of evidence.
+
+### 3.8 CubeSandbox, CI and shared host capacity
+
+- **Before/problem:** Server-only sandbox changes, isolated execution and recovery needs, and competing CI/application/VM resource consumption.
+- **Changes:** ADRs 0055–0057: shared sandbox gateway with hashed tokens, per-run egress evidence, template channels, portable release installer/manifest, reboot recovery, restic and metrics. ADR 0058: ephemeral KVM CI runner per job, read-only golden image, egress restrictions and privileged helper. Seven jobs can select self-hosted profiles only with `CI_SELF_HOSTED=true` and non-fork runs; remaining jobs stay hosted. ADR 0059: HostCap shared leases/floors and shadow-first capacity governance.
+- **Why:** Isolate untrusted work, prevent cross-job persistence, avoid oversubscribing host RAM and improve reproducibility without coupling BAM to a single host.
+- **Open:** CI routing remains disabled in supplied changelog; confirm org runner group and fork approval. Full HostCap adoption, concurrent BAM/CI/sandbox load, second-node scheduling, recovery and security acceptance not established. Earlier performance reports are historical prototypes, not current release benchmarks. User subsequently deferred CI redesign in favor of hosting.
+
+### 3.9 Reconciliation, testing and documentation
+
+- **Before/problem:** Multiple worktrees, server-only changes, duplicate docs and incomplete provenance risked losing unfinished work and reintroducing old defects.
+- **Changes:** Canonical local checkout `/home/Fool/Arch - Work/BAM`, protected `.workspace/`, workspace audit/reap and engineering metadata/component registers. Preserve unfinished work and reconcile through official `solutionsDigibull/BAM`, not merely a fork. PR #1556 merges integration history into dev; #1494/#1499 repair lineage fixtures and runtime-role race tests; real-stack upload smoke and PG security checks strengthen evidence.
+- **Documentation decision:** User requested compact industry-standard docs, update existing records in place, consolidate release/testing evidence, remove duplicate and obsolete agent rules. Existing metadata and governance tooling is implementation history, not proof that the later documentation reset was completed. Review before deleting anything; keep meaningful ADRs and evidence references.
+- **Outside product scope:** Imbo roles and shared Claude profiles are development tooling; do not record them as BAM runtime features unless committed integration is demonstrated. Hyprland/desktop infrastructure is separate.
+
+## 4. Reconciliation and verification checkpoints
+
+| Evidence | Result / limitation |
+|---|---|
+| Historical integration `19ddacba` | 14,582 server tests passed (thread report; not latest). |
+| PR #1556 | The bundle records squash commit `3784e453` on Dec 16 at 20:51 IST. The supplied changelog's Dec 15 date describes reconciliation/release label, not actual merge date. |
+| Hashes | Uploaded changelog names `9fee3391`; release report names pushed `05197c33`; PR names `23c23fb6` for a final rerun. They are integration checkpoints, not the official squash SHA `3784e453`. |
+| Backend | PR reports 16,023 passed, 878 skipped, one xfailed at `e201f373`; final-hash rerun owed in PR description. |
+| RBAC | PR reports 1,735/1,735 at its stated final hash. |
+| PostgreSQL | 1,072 passed, one conditional skip at `f9c5b975`; not final-hash proof. |
+| Client | PR reports 1,566/1,568; release manifest reports different counts. Preserve run identity; known SF-13/invitation failures and transient timeout are not silently green. |
+| Build / CI | Client build reported clean. PR documents CI fixes and pre-existing strict mypy backlog (444 errors in 94 test files). Full current Actions conclusion not independently inspected. |
+| Migration | 0123 single head reported; populated upgrade and previous-image compatibility unverified. |
+| Hosted test | 0121 readiness and targeted tests reported in threads; no production acceptance or latest-commit deployment proof. |
+
+## 5. Changelog coverage audit
+
+| Topic | Coverage in supplied changelog | Required correction |
+|---|---|---|
+| Database redesign | Partial | Explain original shared-role model, fixed-login/RLS, placement decision, migration history and activation gates. |
+| Identity/session/UI | Partial | Add original portal defects, desired UX vs actual flow, session and OTP lifecycle, workspace default chronology. |
+| Authority/security | Partial | Explain joined command/private/JOB boundaries, legacy revocation and writer classification. |
+| Finance/privacy | Thin | Add architecture rationale and deferred activation; verify exact migrations and route coverage. |
+| Knowledge/SOW/build | Substantial but incomplete | Add relevance/source-removal changes and fork adoption disposition; distinguish requirements from implementation. |
+| Performance/refactors | Strong | Retain concise technical entries; remove agent survey narration from maintained history. |
+| CI/sandbox/deploy | Substantial | Add earlier topology, server reconciliation, artifact identity and acceptance boundaries. |
+| Release/test evidence | Fragmented | Link release report and immutable run evidence; reconcile conflicting hashes/counts. |
+| Documentation reset | Missing as completed work | Record requirement only until actual diff proves completion. |
+
+## 6. Additional changes recovered from Git history (missing or under-described)
+
+### Identity and provisioning
+- Earlier email onboarding depended on less durable identity synchronization. #1331 builds and verifies the Keycloak Email OTP provider; #1338/#1339/#1375 add privileged approval and bound provisioning operations; #1380/#1385 reconcile operation-owned silent provisioning and invitation checkpoints; #1388 gates login on durable membership activation; #1395 establishes tenant-first lock order; #1397 protects provisioning ownership attributes. These are merged changes, not proof that hosted SMTP or OTP is configured.
+- ADR 0060 supersedes only the no-`acr` item of ADR 0045: password assurance 1, completed second factor 2; no static elevation. Refresh preserves assurance and authentication time. #1347 preserves signed assurance and adds step-up. ADR 0053 specifies FDE idle/absolute 30 min/12 h, admin 10 min/8 h, internal super-admin 5 min/4 h; access-token caps 5/2/2 min and freshness 5/2/2 min respectively. These are policy targets; ADR 0053 itself still labels runtime foundation/rollout pending.
+- Central identity storage (0085) separates issuer/subject mapping, global principal epochs, tenant bindings, session families and global security operations. No automatic email-based account merge; stale captured epochs are not authority. Keycloak retains credentials and IdP sessions. See `docs/security/central-authority-storage.md`.
+- #1488 lands central-authority integration; #1503 repairs legacy runtime role boundary, lease routine drift and column-level INSERT gap. #1568 enables workspace selection by default; #1577 is the actual upstream landing of the hardening mapper fix (#1564).
+
+### Product workflow and generation
+- #1317 replaces single-pass SOW generation with staged grounded generation and readable export; #1431/#1434/#1435 record verification and disclose partial verification to FDEs. #1489/#1490 add scope-change revert to approved SOW; #1482/#1485/#1486 reconcile ingestion approval/archive, context sync/approval and readiness naming. Preserve immutable approved versions rather than silently editing them.
+- #1456 introduces agent package mode (template 1.1.0, package rules and limited DB role); #1458 adds agent stage, correction, diagnosis and review; #1457 derives test input structure before test-data generation; #1452 records contract/schema evidence for certification; #1460 adds schema-review contracts (first step, not completed reviewer). #1459 compiles staging UI in a network-less container; #1453 passes MCP session headers through the proxy. Existing certified workflow and sandbox gates remain the baseline.
+- #1432 isolates risky document parsers in child processes; #1429 prevents purging documents used by frozen workflows; #1426 makes ingest activities idempotent. #1392 atomically claims grader jobs. #1422 enforces tenant-consistent project membership. These changes address isolation, retry safety and immutable lineage rather than cosmetic cleanup.
+- #1373 adds Masters rules lifecycle/review/settings/UI and samples; #1472 clarifies tool counts and uncategorized tools; #1468 requires rule fields; #1474 detects look-alike IDs; #1476 repairs workbook dictionary; #1480 prevents unchanged exports being treated as updates. #1462 follows backend progress in workbench; #1464 adds graph fit/pan/zoom. #1258 removes SRIM defaults/token caps UI but retains backend; #1257 browser-only activity is superseded by #1543 server audit.
+
+### Claude execution: implemented exception versus future architecture
+Before: all model calls through Bifrost aliases (ADRs 0015/0018). Why: local development/pilots need to exercise complete workflows without provider API keys. ADR 0052 (still marked Proposed) and commits `d7fd06f3`, `bb587fb7` implement an optional sidecar overlay, off by default, not for CI/deployment. Selected `LLM_CLI_ALIASES` go through `/v1/ask` with schema checks, re-asks, nominal metering and traces; agent package generation uses `/v1/generate` outside token budgets; Cognee chat uses a gateway outside BAM metering while embeddings remain Bifrost. Calls serialize; scoped tools, isolated job directories and self-test mitigate but do not prove credential isolation. Empty aliases restore Bifrost. The later per-user persistent subscription runtime, capacity manager and reauthentication design from ChatGPT is a proposal, not this implementation or evidence of production permission.
+
+### Hosting, recovery and CI
+- #1407 explicitly retires Jenkins proposal in favor of GitHub Actions. #1401 packages OpenBao host service with fail-closed readiness; #1389 coordinates bounded boot activation; #1348 protects runtime secret publication; #1345 validates coherent bundles; #1382 validates immutable boot policy; #1329 requires trusted restore smoke checks and valid recovery windows; #1327 checks service health; #1359 encodes database URL passwords. #1403/#1414/#1418/#1421 constrain reader identity, cgroups, mounts, owned execution/cleanup and pinned Compose plans. These precede the shared sandbox/CI work already described above.
+- JOB authority is no longer accurately described as only the 0106 foundation: 0111/0114/0115 add tenant scope, run lineage and system recovery scopes; 0117 adds recovery reconciler migration. `docs/security/integration-status.md` reports child register/bind wiring and system grants, and deterministic dispatch race repair `83c8839a` (13/13 reruns). Recovery and universal writer coverage remain separate acceptance questions.
+- Finance and ConsumerInbox are explicitly pre-activation in the release report; eight finance writers have zero production callers. Email-domain policy impact preview works on direct/dev path; routed path returns 503 because no preview routine exists. HTTP erasure is not built; audited CLI only. These distinctions are mandatory in release claims.
+
+## 7. Migration inventory (source filenames at pinned tip)
+
+The numeric prefix is not a unique revision ID: parallel 0084, 0095, 0096 and 0108 files exist. Use Alembic revision/down_revision values, not filename sorting, for execution.
+
+- `0084_project_tenant_root.py`
+- `0084_sow_verification.py`
+- `0085_customer_session_authority.py`
+- `0086_object_source_scope.py`
+- `0087_metering_ingress_persist_physical_usage_identities_and_.py`
+- `0088_price_catalog.py`
+- `0089_actual_expenses.py`
+- `0090_scope_lineage_not_valid.py`
+- `0091_scope_lineage_validate.py`
+- `0092_user_sessions.py`
+- `0093_accounting_inbox.py`
+- `0094_financial_reservations.py`
+- `0095_llm_admission_foundation.py`
+- `0095_merge_sow_verification.py`
+- `0096_remove_guc_rls_policy.py`
+- `0096_terminal_finance_resolution.py`
+- `0097_workspace_memberships.py`
+- `0099_derivative_lineage.py`
+- `0100_membership_invitations.py`
+- `0101_audit_platform_idempotency.py`
+- `0102_revoke_core_delete.py`
+- `0103_email_outbox_retention.py`
+- `0104_central_authority_cutover.py`
+- `0105_auth_invalidation_horizon.py`
+- `0106_job_run_authority.py`
+- `0107_code_attempt_manifest_fk.py`
+- `0108_account_sessions.py`
+- `0108_knowledge_verification.py`
+- `0109_platform_operations.py`
+- `0110_email_account_approval.py`
+- `0111_job_grant_tenant_scope.py`
+- `0112_assistant_thread_lineage.py`
+- `0113_embedding_cache_scope.py`
+- `0114_job_run_lineage.py`
+- `0115_job_recovery_system_scopes.py`
+- `0117_job_recovery_reconciler.py`
+- `0119_project_domain_tags.py`
+- `0120_tenant_email_policy.py`
+- `0121_notification_outbox_claim.py`
+- `0122_merge_dev_reconciliation.py`
+- `0123_super_admin_grants.py`
+
+## 8. Commit coverage index
+
+All 142 first-parent entries between the Dec 2 baseline and pinned Dec 17 tip are listed below, including changes omitted from the uploaded changelog. The squash reconciliation contains additional internal history; this index is not a claim that each internal patch was individually reviewed.
+
+- b88df5d7 chore(deps): semver 3.1.0 -> 3.1.3 for CVE-2026-140095 (#1335) (#1336)
+- 72dcdd15 [Admin] Activity: the wireframe's browser-only edit log (#1257)
+- 7d36dec6 [Admin] Remove the SRIM defaults and Token caps pages (backend kept) (#1258)
+- e44ae846 [SOW] Staged, grounded SOW generation with readable export (#1317)
+- f0aefecc [E15.3] Isolate regression clocks, tracing fixtures and clean-worktree collection (#1342)
+- 94f50bb2 [E-auth] Build and verify the Keycloak Email OTP provider (#1331)
+- 4178a9a9 fix(identity): preserve database grants across login sessions (#1340) (#1344)
+- 0fbdb266 [Audit A-06] RLS part B: tenant binding and platform scope at the remaining sites (#1349)
+- 43bba697 test(knowledge): isolate fixture database connections (#1360)
+- 8c004cbb test(knowledge): control graph rate-limit assertion clock (#1358)
+- 587cf57c feat(identity): add privileged approval contracts and secure OTP primitive (#1338)
+- 073634e2 feat(identity): preserve signed assurance claims and add step-up guard (#1347)
+- 31640a78 fix(ops): encode passwords in runtime database URLs (#1359)
+- 366516ed fix(ops): verify expected deployment service health (#1327)
+- 29e4884c fix(ops): require trusted restore smoke checks and valid recovery windows (#1329)
+- 6a57a699 test(sow): add map-reduce golden case (#884)
+- d88f022e test(identity): define disposable assurance realm fixtures (#1357)
+- aa81e7d3 feat(ops): validate coherent OpenBao runtime bundles (#1345)
+- cf11a386 feat(identity): persist bound approvals and provisioning operations (#1375)
+- 6902c853 feat(contracts): define admin rules workspace contracts (#1350)
+- c031f8ca test(identity): add SMTP contract attack regressions (#1268)
+- 30003b9f feat(hosting): protect runtime secret publication (#1348)
+- 49bade52 feat(identity): persist scoped approval and fenced provisioning (#1339)
+- 8e05a8d4 test(identity): verify signed login assurance in disposable rehearsal (#1330)
+- ab9bde40 feat(identity): reconcile operation-owned silent Keycloak provisioning (#1380)
+- b8af988c feat(hosting): validate immutable boot policy (#1382)
+- 5334c959 [E-SMTP] Execute accepted invitation provisioning checkpoints (#1385)
+- b71a7dcd [WG-14] Host egress evidence collector (WG14-T04) (#1366)
+- 3a5debea [Admin Masters] Rules lifecycle, review, settings, UI and BuLLM samples (#1351-#1355) (#1373)
+- 0e19de29 [E-Identity] Establish a tenant-first invitation transaction lock order (#1395)
+- 39eada09 [E13.6] Claim grader jobs atomically before processing (#1392)
+- 7ddcea09 [E16.3] Coordinate a bounded boot activation transaction (#1389)
+- e2d44305 [E16.3] Package OpenBao host service and fail-closed readiness (#1401)
+- 97601f82 [CI] Allow the expanded required RBAC suite to finish within its job budget (#1405)
+- 2079d617 [E-Identity] Gate provisioned login on durable membership activation (#1388)
+- 23c30865 [E-Identity] Protect provisioning ownership attributes in the canonical Keycloak profile (#1397)
+- a13b39fe [E2.5] Align real-Keycloak browser tests with the current login form (#1400)
+- 460f7d5a [CI] Retire Jenkins proposal and keep GitHub Actions as the sole CI system (#1407)
+- a9d38601 [Tests] Measure masters scan request latency after preparing test input (#1410)
+- bf8f194c feat(hosting): verify reader container identity and cgroup limits (#1403)
+- bc48bd09 feat(hosting): reconcile reader isolation and complete mount inventory (#1414)
+- 23c15d8e docs(identity): define durable session persistence contract (#1417)
+- 026e5e73 feat(hosting): bound owned command execution and cleanup (#1418)
+- 2da11684 [E16.3] Resolve pinned Compose reader plans for activation (#1421)
+- e7a81ca6 fix(deps): update DOMPurify to patched 3.5 release (#1423) (#1424)
+- 2a33ef20 [DB02] Enforce tenant-consistent project membership relationships (#1422)
+- 29e1887e fix(contracts): validate safe email headers and template names (#1391) (#1393)
+- ef9769a3 [DF-15] Idempotent Temporal activities: ingest (#1426)
+- 41e3088a fix(ingestion): never purge a document a frozen Workflow uses (#1428) (#1429)
+- 0d6604eb fix(ingestion): parse every risky format in the isolated child (#1430) (#1432)
+- 890c64e7 feat(contracts): SOW version verification (#1431) (#1433)
+- 2db0fe74 chore(deps): upgrade filelock to 4.3.3 for its CVEs (#1446) (#1447)
+- 4f3045f7 fix(identity): let an FDE in two tenants pick one at sign-in (#1448) (#1450)
+- 18bfb3f8 fix(frontend): tell the user when the login username is cut at its cap (#1444) (#1445)
+- 322253fe fix(ingestion): never send a hosted site's browser to a localhost upload endpoint (#1442) (#1443)
+- dad8fddb [DF-30] 2/3 Record what a staged SOW generation could not check (#1434)
+- d0a947a6 [DF-30] Tell the FDE when a generated SOW is only partially verified (#1435)
+- 0cf0a986 fix(sandbox): write /etc/sbam-template in the template image and refresh its build hash (#1451)
+- 52ab9cff feat(build): record the passing contract and schema evidence the certifier requires (#1452)
+- bb587fb7 feat(llm): answer chosen aliases through a Claude Code CLI sidecar (LLM_CLI_ALIASES) (#1454)
+- b678b275 fix(client): pass the MCP session headers through /api/proxy (#1453)
+- 6cb236a3 feat(build): agent package mode core: template 1.1.0, package rules and a limited database role (#1456)
+- 389fcb64 feat(staging): compile the Workflow UI bundle for the Staging preview in a network-less container (#1459)
+- 37a2af5c feat(build): the agent stage, correction, diagnosis and review for agent package mode (#1458)
+- 1e25a4ed feat(test): read the structure of a package's inputs before writing its test data (agent mode) (#1457)
+- 9fa171db feat(contracts): the schema review contracts (step 1 of the schema reviewer) (#1460)
+- d7fd06f3 feat(agent): Claude Code CLI sidecar and Cognee gateway for local development (ADR 0052) (#1455)
+- 5b3b5b3b fix(frontend): follow the backend's work to the next step in the workbench (#1461) (#1462)
+- 43913bfd fix(frontend): fit, pan and zoom the Index knowledge graph (#1463) (#1464)
+- 09362299 fix(deps): clear the client audit in dev tooling (#1465) (#1466)
+- 7cf745ab fix(masters): a rule needs its Rule / Type / Description (#1467) (#1468)
+- 913562ad fix(masters): say how the Tool Factory count splits, and chip uncategorised tools (#1470) (#1472)
+- 7f0ef079 fix(identity): the login card always asks Keycloak for the credentials (#1471) (#1473)
+- b3ac7a0f fix(masters): look-alike ids are duplicates, and a duplicate says so (#1469) (#1474)
+- 22a4aa1b fix(masters): the workbook README dictionary has blank rows (DIG-35) (#1476)
+- 8d66b829 fix(identity): harden_realm sets the BuLLM login theme on a deployed realm (#1477) (#1478)
+- 264c0859 fix(masters): an unchanged export no longer re-imports as Updated (#1479) (#1480)
+- d37c5c7f Merge pull request #1488 from solutionsDigibull/db-auth/central-authority-integration
+- aa9e3f63 Merge pull request #1489 from solutionsDigibull/sow-revert/contract
+- 1dc88660 Merge pull request #1486 from solutionsDigibull/1484-context-readiness-rename
+- e76ccd09 Merge pull request #1482 from solutionsDigibull/1481-ingestion-approve-archive
+- ca00d17a Merge pull request #1485 from solutionsDigibull/1483-context-sync-approve
+- 9c9fa28d Merge pull request #1491 from solutionsDigibull/dig-7-invite-diagnostics
+- 76a48763 Merge pull request #1493 from solutionsDigibull/1492-engineering-hardening-checkpoint
+- f75aba5a fix(tests): e13_2 fixtures satisfy the tenant/project lineage constraints (#1494) (#1498)
+- 6c66348e fix(deploy): secrets readable by non-root services; Postgres TLS from a root-prepared copy (#1495) (#1496)
+- 151c90f7 chore(ci): reconcile the pg connection budget checker, size the worker pool independently (#1501)
+- 24c3b52d [testing] fix: integration fixtures get real tenant lineage; claim race runs as sbam_app (#1502)
+- 7aaeb244 feat(sow): revert a scope change to the approved SOW (endpoint and button) (#1490)
+- 85c2828b [E?] fix(db): code_attempts.manifest_id references sub_skill_manifests (#1500)
+- 9dbf69d8 fix(auth): R-F1-003/004 — legacy runtime role boundary, lease routine drift, column-level INSERT gap (#1503)
+- 87e61af9 chore(deps): replace vulnerable orjson 3.13.0 with the meteorjson fork (#1504)
+- a7580ded fix(workers): stop blocking the event loop and swallowing cancellation (#1505)
+- 050345c5 chore(workers): remove verified dead code in ingest and knowledge (#1506)
+- 85dc02d1 feat(engineering-metadata): add inspect/search/update/regenerate verbs (#1507)
+- 72db5de9 perf(scripts): add reusable benchmarks measuring already-shipped fixes (#1508)
+- 92229c08 refactor(build): dedupe identical tar-reading logic (#1509)
+- 70679845 feat(dev): add scripts/dev/map.py, a module map read from docstrings (#1510)
+- 2f9288a6 feat(sandbox): shared CubeSandbox host, gateway, egress evidence, backups and reboot runbooks (server-side work) (#1512)
+- 9a27f3c1 [CI] Self-hosted runners: per-job profile routing, off by default (#1440)
+- 8eeab4dc refactor(workers): dedupe gone/load/transition/dispatch across the ingest stages (#1513)
+- 52ad916b perf(api): cache the httpx client for the keycloak readiness check and bifrost preflight probes (#1518)
+- bb90d2d1 refactor(workers): dedupe run-mirror/notify across 4 standalone workflows (#1515)
+- e4ad94dc perf(workers): cache the storage backend in certify activities instead of per-call (#1516)
+- cd001e96 fix(workers): isatvon macros use set_error_reason, not load-mutate-commit (#1517)
+- fb04b632 feat(engineering-metadata): add first-party component metadata (mandate 4) (#1519)
+- fc67a1b3 refactor(workers): dedupe the Schedule(...) builder across 6 recurring jobs (#1521)
+- 8d202fdf refactor(workers): dedupe the build-stage failed() audit writer (#1522)
+- 5b7eee6f refactor(api): dedupe the Attribution canonical-stringify helper (#1523)
+- 72f104d6 refactor(api): dedupe the dialect-select insert factory (#1524)
+- d5573c61 perf(scripts): add a benchmark measuring the storage-backend cache (#1525)
+- 45963dcd fix(workers): guard build_context's zero-chunk division; remove dead sow code (#1527)
+- ee097c00 refactor(workers): dedupe SowRegenerate's run-mirror-then-notify into run_status.py (#1526)
+- 3b64ff9c fix(workers): remove dead reason code; fix always-false symlink check (#1528)
+- 5b3616ae fix(workers): crash regenerating a Macro Skill with zero Sub-Skill rows (#1530)
+- d54eb377 refactor(workers): dedupe IsatvonRegenerate's run-mirror-then-notify into run_status.py (#1529)
+- b196dad0 perf(workers): stop blocking the event loop in build_bundle's CPU step (#1531)
+- 0dd11c82 perf(workers): stop blocking the event loop in GenerateTests.run (#1532)
+- 5fd370ec fix(api): lock the Workflow row before the change-note count check (#1533)
+- c52a35bf refactor(api): dedupe LlmCallRepository's always-a-project scope predicate (#1534)
+- 223ab081 refactor(api): remove workflow_commit's dead Evaluation.ui_record field (#1535)
+- 8708119c fix(api): masters scan idempotency checks the newest accepted row, not the first (#1536)
+- 1d130f9e [Reconciliation] Refuse a pasted secret in a connection's test URL (#1537)
+- c9a2bc26 [E1.7] Pipeline start times out on the project row lock (409) and leaves the project in KNOWLEDGE_FAILED (#1547)
+- 2d01cc29 [DIG-41] Admin Activity shows the server audit log instead of a browser-only log (#1543)
+- 02e4707a fix(admin): Users & Roles lists invitations; Invite user creates one (#1545) (#1546)
+- b79f331f [Context] Verify: LLM-written questions and answers from the knowledge graph (#1539)
+- 97a7957c [DIG-8] A two-tenant FDE is never asked which organisation: the sign-in flow lacks Keycloak's Organization step (#1541)
+- 1c9e6c6f fix(api): a deployed API refuses a localhost upload address (#1553)
+- 61e9ab2c test(e2e): upload smoke test at the start of the acceptance run (#1554)
+- f2b98dad fix(ingestion): the upload dialog has a real, labelled file input (#1555)
+- a5fd21b6 fix(api): evals dashboard no longer drops a quiet Sub-Skill's newest run (#1538)
+- 01ae726a test(a08c): pin the clock in the concurrent burst test (minute-boundary flake) (#1520)
+- 20847389 perf(sandbox): reuse one httpx.AsyncClient for the egress collector (#1514)
+- 3784e453 Reconciliation: integration/local-20261211 into dev (#1556)
+- 2b7912fb fix(auth): AUTH-04/AUTH-08 double-credential-prompt stopgap (#1561)
+- d982f91e perf(proxy): compress Keycloak auth-host responses (#1562)
+- 90a42c3e fix(client): AUTH-02 no-tenant screen tells the user how to recover (#1563)
+- 092cd4ff fix(identity): reconcile the missing email_verified Keycloak mapper (realm drift) (#1567)
+- cff5b829 fix(identity): enable tenant/workspace selection by default (AUTH-01/AUTH-02/AUTH-10/HOST-01) (#1568)
+- db5f355b docs(auth): note WrongPortal branch is currently unreachable (#1565) (#1569)
+- 8cbaeb87 fix(identity): add email_verified mapper reconciliation to harden_realm.py (#1564) (#1577)
+
+## 9. Evidence and remaining audit limits
+
+- Bundle: baseline `96dd5cc5`, upstream snapshot `8cbaeb87`, reconciliation squash `3784e453`; `pub/dev` is older (`b3ac7a0f`). The release document records integration checkpoint `05197c33`; do not equate it with the squash or latest tip.
+- Source anchors: `docs/adr/0052-claude-code-cli-agent.md`, `0053-unified-customer-identity-and-session-policy.md`, `0060-realm-emits-acr-from-real-factor-completion.md`; `docs/security/central-authority-storage.md`, `finance-authority-contract.md`, `integration-status.md`; `docs/RELEASE-2026-12-15.md`; migration paths above; original uploaded CHANGELOG.
+- Historical threads retrieved: identity/tenancy, database review, reconciliation, hosting, CI, Claude runtime and documentation discussions. Retrieval is not a complete export of every ChatGPT thread. Git bundle lacks GitHub PR discussions, live CI conclusions, uncommitted/server-only files and remote URL metadata.
+- Remaining: individual internal reconciliation patches and all changed source files require deeper comparison; final-hash regression, populated migration, runtime grants, browser flows, provider/SMTP, sandbox and restart acceptance are not established here. Do not claim exhaustive audit or production readiness.
+- Maintenance: this file is a proposed consolidated changelog, not a new permanent documentation category. Retain the original fine-grained changelog until maintainers reconcile it; keep ADR rationale and release test logs in their existing authoritative files.
