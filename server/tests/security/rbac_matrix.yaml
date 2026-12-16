@@ -734,6 +734,15 @@ routes:
       json: {mode: allowlist, domains: [{domain: acme.example, kind: company}]}
     expect: *approval_step_up
 
+  # P3: a pure read against an unsaved draft (no stored row touched, no lock, no audit row), so same
+  # tenant-admin-only shape as get_impact above, not the step-up shape put_policy needs for a write.
+  preview_impact_api_v1_admin_org_email_policy_impact_preview_post:
+    request:
+      method: POST
+      path: /api/v1/admin/org/email-policy/impact-preview
+      json: {mode: allowlist, domains: [{domain: acme.example, kind: company}]}
+    expect: *tenant_admin_list
+
   # ---- admin License & Payments (#1246): the tenant's own table, like System Settings ----------
   get_licenses_api_v1_admin_licenses_get:
     request: {method: GET, path: /api/v1/admin/licenses}
