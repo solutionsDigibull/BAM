@@ -141,8 +141,15 @@ class Settings(BaseSettings):
     # BFF attestation key (shared with the BFF only). Set: an app lease counts only with a fresh
     # BFF HMAC.
     bff_attestation_key: SecretStr | None = None
-    # Workspace selection (one account, several tenants). The context key signs the server-issued
-    # workspace context; unset = the feature is off and only the single-tenant claim path exists.
+    # Workspace selection (one account, several tenants): on everywhere by default (owner decision
+    # 2026-12-16), matching the client's WORKSPACE_SELECTION. `off` is a deliberate, explicit
+    # opt-out; it is never implied by a missing or invalid workspace_context_key below, which
+    # instead fails the workspace endpoints closed (503, never a silent "feature disabled" 404):
+    # see main.default_auth and identity.workspace_router._signer_or_fail_closed.
+    workspace_selection: Literal["on", "off"] = "on"
+    # The context key signs the server-issued workspace context. Unset or malformed: with
+    # workspace_selection=on (the default) the workspace endpoints fail closed; with it explicitly
+    # `off` only the single-tenant claim path exists, same as before this field existed.
     workspace_context_key: SecretStr | None = None
     workspace_context_seconds: int = Field(default=600, ge=30, le=3600)
     workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN (0600)
@@ -229,6 +236,10 @@ class Settings(BaseSettings):
                 "KEYCLOAK_ADMIN_CLIENT_SECRET": self.keycloak_admin_client_secret,
                 "TUSD_HOOK_SECRET": self.tusd_hook_secret,
                 "UPLOAD_TOKEN_KEY": self.upload_token_key,
+                # The compose/.env.example placeholder is public; a deployed server that never
+                # replaced it would sign (and accept) every workspace context with a key anyone can
+                # read in the repo -- a tenant-isolation break, not a missing-key degrade.
+                "WORKSPACE_CONTEXT_KEY": self.workspace_context_key,
             }
             bad = [n for n, v in secrets_by_name.items() if _is_placeholder(v)]
             if bad:  # names only, never values

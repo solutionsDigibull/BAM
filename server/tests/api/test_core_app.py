@@ -31,6 +31,13 @@ from sbam_contracts.api import PROBLEM_JSON, ProblemDetail
 VERIFIED_TLS = "?sslmode=verify-full&sslrootcert=/etc/sbam/postgres-ca.pem"
 
 
+#  AUTH-01: workspace_selection defaults to "on"; a real key here keeps `default_auth` from
+# logging its "key is unset, workspace endpoints will answer 503" boot warning on every app this
+# factory builds. A test that wants the unconfigured/degraded path overrides it explicitly (see
+# tests/unit/test_auth01_workspace_signer_provisioning.py).
+WORKSPACE_CONTEXT_KEY = "make-settings-test-workspace-context-key"
+
+
 def make_settings(tmp_path: Path, **overrides: object) -> Settings:
     tls = VERIFIED_TLS if deployed_env(str(overrides.get("sbam_env", "development"))) else ""
     values: dict[str, object] = {
@@ -39,6 +46,7 @@ def make_settings(tmp_path: Path, **overrides: object) -> Settings:
         "temporal_host": "127.0.0.1:1",
         "keycloak_issuer": "http://127.0.0.1:1/realms/sbam",
         "keycloak_audience": "sbam-api",
+        "workspace_context_key": WORKSPACE_CONTEXT_KEY,
         **overrides,
     }
     return load_settings(_env_file=None, **values)
