@@ -58,7 +58,9 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "B", "UP", "S", "N", "RUF", "TID"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "TID251"]
+# F401/F811: tests import pytest fixtures by name from sibling test modules (the fixture-import pattern);
+# ruff reads that as an unused import and a redefinition, and "fixing" it breaks the fixture (a6f2450e/9667eec8).
+"tests/**" = ["S101", "TID251", "F401", "F811"]
 # Queries live only in the db layer, migrations and repositories (TD §7.1, E1.5).
 "api/sbam_api/db/**" = ["TID251"]
 # The lock-mode fragment is one of two constants (FOR SHARE / FOR NO KEY UPDATE), never input.

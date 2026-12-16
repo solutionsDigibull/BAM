@@ -21,21 +21,26 @@ Text marks (bold, italic, ...) are kept in `content_tiptap` only; `structured` h
 Ids, module ids and citations are node attributes, so typing in the editor cannot change them.
 """
 
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sbam_contracts._jsonschema import contract_schema
 from sbam_contracts.runs import RunInput
 from sbam_contracts.sow import SECTIONS
+from sbam_contracts.sow_clarify import MAX_QUESTIONS, ClarifyAnswer
 
 MAX_TIPTAP_BYTES: Final = 2 * 1024 * 1024  # compact JSON of content_tiptap; more is 413
 MAX_HINT_CHARS: Final = 2000
+MAX_ANSWER_CHARS: Final = 2000  # one clarification answer, the FDE's own words
+MAX_ANSWER_QUESTION_CHARS: Final = 400  # the question text echoed back with it (as asked)
 SOW_REGENERATE: Final = "SowRegenerate"  # workflow type of POST P/sow/regenerate from SOW_REVIEW
 SOW_EXPORT: Final = "SowExport"  # workflow type of GET P/sow/versions/{v}/export (E6.4)
+SOW_CLARIFY: Final = "SowClarify"  # workflow type of GET P/sow/clarifications (pre-SOW questions)
 EXPORT_TEMPLATE: Final = "1.0.0"  # bump when the layout changes: cached exports are keyed by it
 
 SECTION_TITLES: Final[dict[str, str]] = {
@@ -56,6 +61,11 @@ if tuple(SECTION_TITLES) != SECTIONS:  # pragma: no cover - a guard for whoever 
 def sow_export_workflow_id(sow_version_id: UUID, fmt: "ExportFormat") -> str:
     """One render per version and format at a time: a second request joins the running one."""
     return f"sow-export-{sow_version_id}-{fmt.value}"
+
+
+def sow_clarify_workflow_id(knowledge_version_id: UUID) -> str:
+    """One question run per knowledge version at a time: a second request joins the running one."""
+    return f"sow-clarify-{knowledge_version_id}"
 
 
 def sow_workflow_id(project_id: UUID) -> str:
@@ -157,6 +167,7 @@ class SowVersionDetail(SowVersionSummary):
 
 
 MAX_CITATION_PASSAGE: Final = 4000
+MAX_SOURCES_CHANGED: Final = 50
 
 
 class SowCitationDetail(_Dto):
@@ -192,6 +203,11 @@ class SowOverview(_Dto):
     current: SowVersionSummary | None = None
     approved: SowVersionSummary | None = None
     etag: str  # the If-Match a save must send
+    # Documents the CURRENT version was grounded on that are deleted or purged now (at most
+    # MAX_SOURCES_CHANGED ids). Informational: approval refuses with SOW_STALE for the same reason.
+    sources_changed: Annotated[list[UUID], Field(max_length=MAX_SOURCES_CHANGED)] = Field(
+        default_factory=list
+    )
 
 
 class SowSaveRequest(_Dto):
@@ -201,6 +217,28 @@ class SowSaveRequest(_Dto):
 
 class SowRegenerateRequest(_Dto):
     hint: Annotated[str | None, Field(max_length=MAX_HINT_CHARS)] = None
+    # The FDE's replies to GET P/sow/clarifications. Refused (never dropped) where they cannot be
+    # used: see `sow/regenerate.py`.
+    answers: Annotated[list[ClarifyAnswer] | None, Field(max_length=MAX_QUESTIONS)] = None
+
+    @field_validator("answers")
+    @classmethod
+    def _answers_are_bounded(
+        cls, answers: list[ClarifyAnswer] | None
+    ) -> list[ClarifyAnswer] | None:
+        if answers is None:
+            return None
+        ids = [a.id for a in answers]
+        if len(set(ids)) != len(ids):
+            raise ValueError("answers: one answer per question id")
+        for a in answers:
+            if not re.fullmatch(r"Q\d{1,2}", a.id):
+                raise ValueError(f"answers: {a.id!r} is not a question id")
+            if not a.answer.strip() or len(a.answer) > MAX_ANSWER_CHARS:
+                raise ValueError(f"answers: {a.id} needs 1-{MAX_ANSWER_CHARS} characters")
+            if len(a.question) > MAX_ANSWER_QUESTION_CHARS:
+                raise ValueError(f"answers: {a.id} question is too long")
+        return answers
 
 
 class SectionChange(StrEnum):

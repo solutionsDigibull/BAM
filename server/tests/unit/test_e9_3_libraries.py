@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 import sbam_api.builds.models
-import sbam_api.isatvon.models  # noqa: F401 - sub_skills (and workflows), foreign-key targets
+import sbam_api.isatvon.models
 from registry_db import GENERATOR, sqlite_sessions
 from sbam_api.core.ids import uuid7
 from sbam_api.manifests.models import GateResultRow, SubSkillManifest

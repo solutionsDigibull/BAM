@@ -32,12 +32,25 @@ const TOKENS = {
 
 export function HostTheme({ children }: { children: ReactNode }) {
   const mode = useUi((s) => s.theme);
+  const { token: parentToken } = theme.useToken();
   return (
     <ConfigProvider
       theme={{
         algorithm: mode === "dark" ? theme.darkAlgorithm : theme.defaultAlgorithm,
-        token: { ...TOKENS[mode], borderRadius: 10, fontFamily: "inherit" },
-        components: { Card: { colorBgContainer: TOKENS[mode].colorBgContainer } },
+        token: { ...TOKENS[mode], borderRadius: 10, fontFamily: parentToken.fontFamily },
+        components: {
+          Card: { colorBgContainer: TOKENS[mode].colorBgContainer },
+          Input: { fontSize: 16 },
+          // Keep white text comfortably above 4.5:1; the automatic dark primary was just below it.
+          Button:
+            mode === "dark"
+              ? {
+                  colorPrimary: "#4264bf",
+                  colorPrimaryHover: "#4a6ac5",
+                  colorPrimaryActive: "#35539f",
+                }
+              : {},
+        },
       }}
     >
       {children}

@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import Uppy from '@uppy/core'
-import { api } from '../api/adapter'
+import { api, type BamApi } from '../api/adapter'
+import { browserDraftKey } from '@/lib/browser-drafts'
 import { ACCEPTED_TYPES, MAX_UPLOAD_BYTES } from '../api/types'
 import { initialStatuses, type Statuses } from '../tracker/trackerConfig'
-import { localTrackerStorage } from '../tracker/trackerStorage'
-import { addFilesLocked } from './goal'
+import { localTrackerStorage, TRACKER_KEY, type TrackerStorage } from '../tracker/trackerStorage'
+import { addFilesLocked, clearGoalContext } from './goal'
 
 // UI-only state: what the viewer is looking at. Process state lives in the backend snapshot.
 export interface Ui {
@@ -59,15 +60,17 @@ export interface TrackerState {
   loaded: boolean
   storageError?: string
 }
-export const trackerStorage = localTrackerStorage()
+let currentTrackerStorage = localTrackerStorage()
+export const trackerStorage: TrackerStorage = {
+  load: () => currentTrackerStorage.load(),
+  save: (statuses, basis) => currentTrackerStorage.save(statuses, basis),
+}
 
 const saved = (() => { try { return localStorage.getItem('bam-theme') } catch { return null } })()
 const savedPanes = (() => { try { return JSON.parse(localStorage.getItem('bam-panes-v3') ?? 'null') as Ui['collapsed'] | null } catch { return null } })()
-const savedGoals = (() => { try { return localStorage.getItem('bam-fde-goals') ?? '' } catch { return '' } })()
 // `bam-shell-v2` (21 Oct 2026): the old `bam-shell` held states written by the removed stage auto-collapse, so it is ignored
 // and everyone starts expanded; from now on only the person's own Hide / Show choice is saved.
 const savedShell = (() => { try { localStorage.removeItem('bam-shell'); return JSON.parse(localStorage.getItem('bam-shell-v2') ?? 'null') as Ui['shell'] | null } catch { return null } })()
-const savedNotes = (() => { try { return JSON.parse(localStorage.getItem('bam-improvement-notes') ?? '[]') as Ui['notes'] } catch { return [] } })()
 let state: Ui = {
   // v3: light is the default visual target; a saved choice (dark or light) still wins.
   theme: saved === 'light' || saved === 'dark' ? saved : 'light',
@@ -78,13 +81,55 @@ let state: Ui = {
   rejected: [],
   archived: [],
   retryNotes: {},
-  fdeGoals: savedGoals,
+  fdeGoals: '',
   shell: { nav: savedShell?.nav === true, assistant: savedShell?.assistant === true },
   drawer: null,
   usage: { client: 'all', workflow: 'all', range: '30d' },
-  notes: Array.isArray(savedNotes) ? savedNotes : [],
+  notes: [],
 }
 const subs = new Set<() => void>()
+
+let privateKey: string | null = null
+let privateScope = ''
+let uploadEpoch = 0
+
+/** Clear private module state before a new project/actor paints; layout preferences remain shared. */
+export function setUiPrivateScope(owner: string | null, project: string | null) {
+  const scope = JSON.stringify([owner, project])
+  if (scope === privateScope) return
+  privateScope = scope
+  privateKey = owner && project ? browserDraftKey(owner, 'workbench-intake', project) : null
+  uploadEpoch++
+  const epoch = uploadEpoch
+  clearGoalContext()
+  const memory = new Map<string, string>()
+  currentTrackerStorage = owner && project ? localTrackerStorage({
+    getItem: key => sessionStorage.getItem(key), setItem: (key, value) => sessionStorage.setItem(key, value),
+  }, browserDraftKey(owner, 'workbench-tracker', project)) : localTrackerStorage({
+    getItem: key => memory.get(key) ?? null, setItem: (key, value) => { memory.set(key, value) },
+  })
+  uppy.cancelAll() // Already-sent requests stay bound to their original API; queued files stop here.
+  let fdeGoals = '', notes: Ui['notes'] = []
+  try {
+    localStorage.removeItem(TRACKER_KEY)
+    localStorage.removeItem('bam-fde-goals')
+    localStorage.removeItem('bam-improvement-notes')
+  } catch { /* Local storage may be blocked independently of session storage. */ }
+  try {
+    const parsed = privateKey ? JSON.parse(sessionStorage.getItem(privateKey) ?? 'null') as Partial<Ui> | null : null
+    if (typeof parsed?.fdeGoals === 'string') fdeGoals = parsed.fdeGoals
+    if (Array.isArray(parsed?.notes)) notes = parsed.notes.filter(note => note && typeof note.id === 'string' && typeof note.text === 'string' && typeof note.at === 'string')
+  } catch { /* blocked or invalid storage */ }
+  setUi({ fdeGoals, notes, rejected: [], archived: [], retryNotes: {}, passage: undefined,
+    codeFocus: undefined, fileDetail: undefined, reviewSkill: undefined, armPicker: undefined,
+    assistantAsk: undefined, ragSchema: undefined, drawer: null,
+    usage: { client: 'all', workflow: 'all', range: '30d' },
+    tracker: { statuses: initialStatuses(), basis: {}, evidence: initialStatuses(), previous: [], openTask: null, selected: null, loaded: false } })
+  void trackerStorage.load().then(result => {
+    if (epoch !== uploadEpoch) return
+    setUi(s => ({ tracker: { ...s.tracker, statuses: result.statuses, basis: result.basis, loaded: true, storageError: result.error } }))
+  })
+}
 
 /** No notification UI (removed 9 Oct 2026): ported repo code still calls toast(); failures are logged, the rest is dropped. */
 export function toast(text: string, tone: 'info' | 'success' | 'error' = 'info', _screen?: string, _key?: string) {
@@ -97,8 +142,7 @@ export function setUi(patch: Partial<Ui> | ((s: Ui) => Partial<Ui>)) {
     localStorage.setItem('bam-theme', state.theme)
     localStorage.setItem('bam-panes-v3', JSON.stringify(state.collapsed))
     localStorage.setItem('bam-shell-v2', JSON.stringify(state.shell))
-    localStorage.setItem('bam-improvement-notes', JSON.stringify(state.notes))
-    if (state.fdeGoals !== undefined) localStorage.setItem('bam-fde-goals', state.fdeGoals)
+    if (privateKey) sessionStorage.setItem(privateKey, JSON.stringify({ fdeGoals: state.fdeGoals, notes: state.notes }))
   } catch { /* storage blocked */ }
   subs.forEach(f => f())
 }
@@ -109,7 +153,11 @@ export const getUi = () => state
 export const useUi = <T,>(select: (s: Ui) => T) =>
   useSyncExternalStore(cb => { subs.add(cb); return () => { subs.delete(cb) } }, () => select(state), () => select(state))
 
-void trackerStorage.load().then(r => setUi(s => ({ tracker: { ...s.tracker, statuses: r.statuses, basis: r.basis, loaded: true, storageError: r.error } })))
+const initialTrackerEpoch = uploadEpoch
+void trackerStorage.load().then(r => {
+  if (initialTrackerEpoch !== uploadEpoch) return
+  setUi(s => ({ tracker: { ...s.tracker, statuses: r.statuses, basis: r.basis, loaded: true, storageError: r.error } }))
+})
 
 // One Uppy instance for the app's lifetime, so uploads keep running when the modal closes.
 export const uppy = new Uppy({
@@ -122,19 +170,24 @@ uppy.addUploader(async fileIDs => {
   uppy.emit('upload-start', files)
   // ponytail: 3 files at a time so a big batch never floods the server; raise if the backend scales.
   const queue = [...files]
-  const worker = async () => { for (let f = queue.shift(); f; f = queue.shift()) await send(f) }
+  const epoch = uploadEpoch
+  const upload = api.uploadFile
+  const worker = async () => { for (let f = queue.shift(); f && epoch === uploadEpoch; f = queue.shift()) await send(f, upload, epoch) }
   await Promise.all([worker(), worker(), worker()])
 })
 
-async function send(f: ReturnType<typeof uppy.getFile>) {
+async function send(f: ReturnType<typeof uppy.getFile>, upload: BamApi['uploadFile'], epoch: number) {
     try {
       const batchId = (f.meta as { batchId?: string } | undefined)?.batchId
       // #1217: a file from Choose folder keeps its path in the folder (display only; the server checks it again).
       const path = (f.meta as { relativePath?: string | null } | undefined)?.relativePath || undefined
-      const rec = await api.uploadFile({ name: f.name ?? 'file', size: f.size ?? 0, type: f.type, data: f.data as Blob, batchId, path }, (loaded, total) =>
-        uppy.emit('upload-progress', uppy.getFile(f.id), { uploadStarted: Date.now(), bytesUploaded: loaded, bytesTotal: total }))
+      const rec = await upload({ name: f.name ?? 'file', size: f.size ?? 0, type: f.type, data: f.data as Blob, batchId, path }, (loaded, total) => {
+        if (epoch === uploadEpoch && uppy.getFile(f.id)) uppy.emit('upload-progress', uppy.getFile(f.id), { uploadStarted: Date.now(), bytesUploaded: loaded, bytesTotal: total })
+      })
+      if (epoch !== uploadEpoch || !uppy.getFile(f.id)) return
       uppy.emit('upload-success', uppy.getFile(f.id), { status: 200, body: rec as never, uploadURL: rec.objectKey })
     } catch (e) {
+      if (epoch !== uploadEpoch || !uppy.getFile(f.id)) return
       // A refusal (4xx) keeps its name, so the listener below lists it once as refused, not as an interrupted upload.
       uppy.emit('upload-error', uppy.getFile(f.id), { name: (e as Error).name === 'UploadRefused' ? 'UploadRefused' : 'UploadError', message: (e as Error).message })
     }

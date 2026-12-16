@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Self
 
 from sqlalchemy import URL, Engine, text
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from sbam_api.db.platform_sql import MAX_EVENTS, MAX_IDS
@@ -70,6 +71,31 @@ class _PlatformClient:
         self._engine.dispose()
 
 
+class PlatformOperator(_PlatformClient):
+    """The operator-authority LOGIN (ADR 0049): EXECUTE on the `bam_platform.operator_*` routines
+    only, no table access, not a tenant principal. The session gate admits/revokes a NULL-tenant
+    super-admin session through it, never through a tenant-routed login (routing.py refuses a
+    tenant-less request).
+    """
+
+    def sessions(self) -> sessionmaker[Session]:
+        return sessionmaker(bind=self._engine, expire_on_commit=False)
+
+
+class PlatformInvitations(_PlatformClient):
+    """The invitation-accept LOGIN: EXECUTE on `accept_invitation_v1` only (no tenant principal)."""
+
+    def accept(self, token_hash: str, now: datetime) -> dict[str, Any] | None:
+        """The accepted invitation (id, tenant, roles) or None for every other case."""
+        rows = self._call(
+            "SELECT * FROM bam_platform.accept_invitation_v1(:h, CAST(:n AS timestamptz))",
+            {"h": token_hash, "n": now},
+        )
+        if not rows:
+            return None
+        return {"id": rows[0][0], "tenant_id": rows[0][1], "roles": list(rows[0][2] or [])}
+
+
 class PlatformWorkspaces(_PlatformClient):
     """The workspace-resolution LOGIN: EXECUTE on `workspaces_for_subject_v1` only."""
 
@@ -95,7 +121,25 @@ class PlatformWorkspaces(_PlatformClient):
         ]
 
 
+class PlatformAccounts(PlatformOperator):
+    """The ACCOUNT session authority on the workspace-resolution LOGIN (the same trusted config):
+    EXECUTE on the `bam_platform.account_*` routines. `sessions()` is the platform channel the
+    session gate admits a no-tenant account through (`bam_platform.account_admit_v1`)."""
+
+
 class PlatformJobs(_PlatformClient):
+    def stale_temporal_runs(
+        self, cutoff: datetime, limit: int = 100
+    ) -> list[tuple[uuid.UUID, uuid.UUID, str, str, str | None]]:
+        """RUNNING run-mirror rows of every tenant started before `cutoff`, oldest first (E1.7
+        reconciler): a cross-tenant listing by design, so it goes through the reviewed routine
+        rather than the per-tenant JOB sessions the write side of the same reconcile pass uses."""
+        rows = self._call(
+            "SELECT * FROM bam_platform.stale_temporal_runs_v1(CAST(:c AS timestamptz),:l)",
+            {"c": cutoff, "l": limit},
+        )
+        return [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
+
     def known_upload_ids(self, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
         """Which of these upload ids have a reservation in ANY tenant (orphan discovery)."""
         wanted = sorted(set(ids), key=str)
@@ -139,6 +183,21 @@ class PlatformJobs(_PlatformClient):
             if done < limit:
                 return total
 
+    def purge_account_approvals(self, now: datetime, retain_days: int, limit: int = 5000) -> int:
+        """Hard-delete unconsumed (PENDING/EXPIRED/LOCKED) approval intents past retention, in every
+        tenant. Never a consumed approval; the evidence is one count-only audit row per tenant."""
+        total = 0
+        while True:
+            rows = self._call(
+                "SELECT * FROM bam_platform.purge_account_approvals_v1("
+                "CAST(:n AS timestamptz),:d,:l)",
+                {"n": now, "d": retain_days, "l": limit},
+            )
+            done = sum(int(r[1]) for r in rows)
+            total += done
+            if done < limit:
+                return total
+
     def last_audit_written(self, entity: str) -> datetime | None:
         rows = self._call("SELECT bam_platform.last_audit_written_v1(:e)", {"e": entity})
         value: datetime | None = rows[0][0] if rows else None
@@ -163,3 +222,45 @@ class PlatformJobs(_PlatformClient):
             )
             written += [row[0] for row in result]
         return written
+
+
+def accept_membership(
+    client: "PlatformAccounts",
+    *,
+    issuer: str,
+    subject: str,
+    sid: str,
+    token_hash: str,
+    verified_email: str | None,
+    email_verified: bool,
+    display_name: str | None,
+) -> dict[str, Any] | None:
+    """Accept a membership invitation as the signed-in account.
+
+    Calls `bam_platform.accept_membership_v1`. The address bound to the invitation is the
+    account's VERIFIED email only: an unverified or missing email is refused here, before any
+    database call, and the argument has no request-body source. The routine re-checks the
+    account session. None for every refusal (the API answers one 404)."""
+    if not email_verified or not verified_email:
+        return None
+    rows = client._call(
+        "SELECT * FROM bam_platform.accept_membership_v1(:i,:s,:sid,:h,:e,:n)",
+        {
+            "i": issuer,
+            "s": subject,
+            "sid": sid,
+            "h": token_hash,
+            "e": verified_email.lower(),
+            "n": display_name,
+        },
+    )
+    if not rows:
+        return None
+    r = rows[0]
+    return {
+        "invitation_id": r[0],
+        "tenant_id": r[1],
+        "tenant_name": r[2],
+        "roles": list(r[3] or []),
+        "user_id": r[4],
+    }

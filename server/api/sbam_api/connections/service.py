@@ -437,9 +437,28 @@ def record_test(
     at: datetime | None = None,
     value_version: int | None = None,
 ) -> Connection:
-    """Store the result of a Test connection against the value version that was tested. Only `OK`
-    makes the entry TESTED. `value_version`: the version the call used; if the value changed while
-    the call was out, the result is dropped (it says nothing about the new value)."""
+    """Store the result of a Test connection, then commit (the direct path); `apply_record_test`
+    is the same without the commit."""
+    out = apply_record_test(
+        session, ctx, actor_id, name, outcome, at=at, value_version=value_version
+    )
+    session.commit()
+    return out
+
+
+def apply_record_test(
+    session: Session,
+    ctx: TenantContext,
+    actor_id: str,
+    name: str,
+    outcome: ConnectionTestOutcome,
+    *,
+    at: datetime | None = None,
+    value_version: int | None = None,
+) -> Connection:
+    """No commit. Store the result of a Test connection against the value version that was tested.
+    Only `OK` makes the entry TESTED. `value_version`: the version the call used; if the value
+    changed while the call was out, the result is dropped (it says nothing about the new value)."""
     scan = expected_for_project(session, ctx)
     row = ConnectionRepository(session, ctx).by_name(name, for_update=True)
     if row is None or not row.has_value:
@@ -451,7 +470,7 @@ def record_test(
     row.tested_value_version = row.value_version
     ConnectionRepository(session, ctx).update(row, row.row_version)
     _audit(session, ctx, actor_id, TESTED, row, {"outcome": outcome.value})
-    session.commit()
+    session.flush()
     return view(row, name, scan)
 
 
@@ -501,19 +520,20 @@ def env_example_for(session: Session, ctx: TenantContext, workflow_id: uuid.UUID
 # --- Test connection -----------------------------------------------------------------------------
 
 
-def test_connection(
+def probe_connection(
     session: Session,
     ctx: TenantContext,
-    actor_id: str,
     name: str,
     *,
     keyring: KeyRing,
     probe: Callable[[ConnectionTestConfig, str], ProbeResult],
-) -> ConnectionTestResult:
-    """Decrypt the value, test it against the FDE's `test_config` through `probe` (the SSRF-guarded
-    call), and store the outcome against the value version tested. 404: no value. 409: the FDE said
-    there is nothing to test. 422: no test target yet, or a value that cannot travel in a header.
-    The answer holds the outcome and a fixed message: never the value, the URL or the response."""
+) -> tuple[ProbeResult, datetime, int]:
+    """No write. Decrypt the value and test it against the FDE's `test_config` through `probe` (the
+    SSRF-guarded call); the row lock is released before the external call. 404: no value. 409: the
+    FDE said there is nothing to test. 422: no test target yet, or a value that cannot travel in a
+    header. Returns the outcome, when it ran, and the value_version it tested — `record_test`/
+    `apply_record_test` need the version: if the value changed while the call was out, the result
+    says nothing about the new value."""
     row = ConnectionRepository(session, ctx).by_name(name)
     sealed = None if row is None else row.sealed()
     if row is None or sealed is None:
@@ -535,7 +555,21 @@ def test_connection(
         result = probe(config, value.get_secret_value())
     except UnsendableValue:
         raise _invalid("value", "cannot be sent in a header") from None
-    at = datetime.now(UTC)
+    return result, datetime.now(UTC), version
+
+
+def test_connection(
+    session: Session,
+    ctx: TenantContext,
+    actor_id: str,
+    name: str,
+    *,
+    keyring: KeyRing,
+    probe: Callable[[ConnectionTestConfig, str], ProbeResult],
+) -> ConnectionTestResult:
+    """Probe, then store and commit the result (the direct path). The answer holds the outcome and
+    a fixed message: never the value, the URL or the response."""
+    result, at, version = probe_connection(session, ctx, name, keyring=keyring, probe=probe)
     entry = record_test(session, ctx, actor_id, name, result.outcome, at=at, value_version=version)
     return ConnectionTestResult(
         name=name,

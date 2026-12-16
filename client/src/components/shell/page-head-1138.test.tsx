@@ -6,6 +6,8 @@ import { UsersScreen } from "@/app/(admin)/admin/users/users-screen";
 
 import { PageHead } from "./page-head";
 
+vi.mock("@/app/(auth)/actions", () => ({ verifyAdminApproval: vi.fn() }));
+
 afterEach(() => vi.unstubAllGlobals());
 
 // Admin Users BUG-04 / TC-03 (#1138): the page heading is announced with a space between kicker and title.

@@ -28,6 +28,7 @@ import type {
 } from "@/contracts";
 import { download } from "@/app/(admin)/admin/masters/masters-api";
 import type { ApiError } from "@/providers/data-provider";
+import { useFeatureGate } from "@/hooks/use-feature-gate";
 import { guardPoll } from "@/lib/session-ended";
 
 import { cycleMessage, ioGraph } from "./io-graph";
@@ -74,6 +75,7 @@ export function WorkbenchScreen({
   workflowId: string;
 }) {
   const { message, modal } = App.useApp();
+  const breakdownGate = useFeatureGate("breakdown");
   const schema = useCustom<IsatvonSchemaResponse, ApiError>({ url: SCHEMA_URL, method: "get" });
   const treeQuery = useCustom<WorkbenchTree, ApiError>({
     url: treeUrl(projectId, workflowId),
@@ -111,10 +113,18 @@ export function WorkbenchScreen({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()); // all expanded at first
   const expanded = useMemo(() => new Set(ids.filter((id) => !collapsed.has(id))), [ids, collapsed]);
   const canAct = isEditable(state) && !locked;
-  const rows = useMemo(() => toRows(tree, expanded, canAct), [tree, expanded, canAct]);
+  const canRegenerate = canAct && !breakdownGate.disabled;
+  const rows = useMemo(
+    () => toRows(tree, expanded, canRegenerate),
+    [tree, expanded, canRegenerate],
+  );
   const subs = useMemo(() => subSkills(current), [current]);
   const invalid = subs.filter((s) => s.state === "INVALID").length;
-  const blocked = locked ? LOCKED_MESSAGE : generateBlocked(current);
+  const blocked = locked
+    ? LOCKED_MESSAGE
+    : breakdownGate.disabled
+      ? "Generation is not available in this deployment"
+      : generateBlocked(current);
   const [busy, setBusy] = useState<string | null>(null);
   const [regen, setRegen] = useState<RowAction | null>(null);
   const [hint, setHint] = useState("");
@@ -365,9 +375,22 @@ export function WorkbenchScreen({
               Collapse all
             </Button>
             {canAct && (
-              <Button size="small" loading={busy === "validate"} onClick={validate}>
-                Validate
-              </Button>
+              <Tooltip
+                title={
+                  breakdownGate.disabled
+                    ? "Validation is not available in this deployment"
+                    : undefined
+                }
+              >
+                <Button
+                  size="small"
+                  disabled={breakdownGate.disabled}
+                  loading={busy === "validate"}
+                  onClick={validate}
+                >
+                  Validate
+                </Button>
+              </Tooltip>
             )}
             <Button size="small" loading={busy === "export"} onClick={exportExcel}>
               Export Excel
@@ -429,6 +452,7 @@ export function WorkbenchScreen({
           open={!!regen}
           title={regen ? `Regenerate ${regen.label}` : ""}
           okText="Regenerate"
+          okButtonProps={{ disabled: breakdownGate.disabled }}
           confirmLoading={busy === "regenerate"}
           onOk={regenerate}
           onCancel={() => {
@@ -437,6 +461,14 @@ export function WorkbenchScreen({
           }}
           destroyOnHidden
         >
+          {breakdownGate.disabled ? (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message="Regeneration is not available in this deployment"
+            />
+          ) : null}
           <Typography.Paragraph type="secondary">
             SBAM extracts this {regen?.kind === "macro" ? "Macro Skill" : "Sub-Skill"} again from
             the approved SOW. Edits to it are replaced.

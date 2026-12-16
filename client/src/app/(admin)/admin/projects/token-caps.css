@@ -1,0 +1,53 @@
+.token-caps-drawer fieldset {
+  border: 0;
+  padding: 0;
+  margin: 20px 0;
+  min-inline-size: 0;
+}
+.token-caps-drawer .caps-legend {
+  color: inherit;
+  font-weight: 600;
+  margin-block-end: 16px;
+}
+.token-caps-drawer input.ant-input {
+  min-block-size: 48px;
+  font-size: 1rem;
+  border-color: #767676;
+}
+.token-caps-drawer .ant-alert {
+  margin-block-end: 16px;
+}
+.token-caps-drawer details {
+  margin-block: 16px;
+}
+.token-caps-drawer summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+.token-caps-drawer dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.token-caps-drawer dd {
+  margin: 0;
+}
+.token-caps-drawer :is(input, button, summary):focus-visible {
+  outline: 3px solid var(--caps-focus, #0b57d0);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .token-caps-drawer .ant-alert {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .token-caps-drawer .ant-alert-action {
+    grid-column: 2;
+    margin: 0;
+  }
+  .token-caps-drawer .ant-btn {
+    min-block-size: 44px;
+  }
+}

@@ -28,6 +28,26 @@ afterEach(() => {
 });
 
 describe("runScan (#609)", () => {
+  test("resuming an accepted operation reads only its status", async () => {
+    const { calls } = fakeApi({ [GET]: status("DONE", { document: { id: "d1" } }) });
+    const done = runScan("admin/master-documents", form(), { resumeScanId: SCAN_ID });
+    await vi.advanceTimersByTimeAsync(SCAN_FIRST_POLL_MS);
+    expect((await done).document).toEqual({ id: "d1" });
+    expect(calls.map((call) => call.method)).toEqual(["GET"]);
+  });
+
+  test("reports the accepted reference before a polling failure", async () => {
+    fakeApi({ [POST]: accepted, [GET]: problem(503, "UNAVAILABLE") });
+    const onAccepted = vi.fn();
+    const done = runScan("admin/master-documents", form(), {
+      onAccepted,
+      idempotencyKey: SCAN_ID,
+    }).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(SCAN_FIRST_POLL_MS);
+    expect(onAccepted).toHaveBeenCalledWith(SCAN_ID);
+    expect(await done).toMatchObject({ statusCode: 503 });
+  });
+
   test("n02b_t12 sends Prefer and a fresh Idempotency-Key, then polls every 1.5 s until DONE", async () => {
     const { calls, fetchMock } = fakeApi({
       [POST]: accepted,

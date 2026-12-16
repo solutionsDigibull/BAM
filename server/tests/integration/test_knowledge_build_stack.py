@@ -27,7 +27,7 @@ from sbam_contracts.runs import RunInput, SubjectType, TaskQueue
 from sqlalchemy import delete, select
 
 from .conftest import Compose
-from .test_cognee_adapter import cognee_aliases, drive  # noqa: F401 - the alias fixture skips
+from .test_cognee_adapter import cognee_aliases, drive
 from .test_ocr_stack import WAIT, finished
 from .test_scan_stack import upload
 from .test_uploads_stack import TEMPORAL, Scope

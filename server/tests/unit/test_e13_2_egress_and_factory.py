@@ -91,6 +91,7 @@ def settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> WorkerSettings:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("TEMPORAL_HOST", "temporal:7233")
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("DB_ROUTING", "on")  # a deployed worker requires per-tenant routing (A3)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     return WorkerSettings()  # type: ignore[call-arg]

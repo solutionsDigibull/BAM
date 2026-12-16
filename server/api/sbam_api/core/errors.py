@@ -1,5 +1,6 @@
 """problem+json rendering for every error path (docs/api-conventions.md)."""
 
+import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -144,9 +145,22 @@ _UNAVAILABLE = ApiError(
 )
 
 
-async def _principal_unavailable(_: Request, exc: Exception) -> JSONResponse:
+_log = logging.getLogger(__name__)
+
+
+async def _principal_unavailable(request: Request, exc: Exception) -> JSONResponse:
     """Fixed-LOGIN routing failed closed (missing/retired binding, budget, credential): 503 with no
     detail. There is never a fallback to another database identity."""
+    # The reason is operator-only (never in the response). Messages are fixed strings with no
+    # credential or SQL detail, so the log can carry them: it is how a fail-closed 503 is
+    # diagnosed.
+    _log.warning(
+        "principal unavailable: %s (%s) %s %s",
+        type(exc).__name__,
+        exc,
+        request.method,
+        request.url.path,
+    )
     return problem_response(_UNAVAILABLE)
 
 

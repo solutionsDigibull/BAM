@@ -5,6 +5,15 @@ script regenerates the discovered set and merges the existing statuses (never lo
 Statuses: unmigrated | declared_intent (write_guard intent declared) | joined (JoinedCustomerCommand)
 | exempt (reason required: read-only commit, platform job, test helper).
 Usage: python scripts/writer_inventory.py [--check]   (--check fails on unknown/undeclared writers)
+
+Keys are ``path::qualname`` using Python's own __qualname__ convention (``ClassName.method``,
+``outer.<locals>.inner`` for a nested closure), with a ``@<line>`` suffix only for the residual
+case of two writers sharing the exact same qualname in one file. This disambiguates same-name
+methods on different classes and same-name nested closures in different outer functions without
+hand-maintained stopgap keys. A previously-tracked entry is matched forward by exact key OR by
+(path, line) when the key format for that entry changes between runs, so a hand-curated
+status/note is never silently reset just because the keying scheme improved or the file was
+edited - see the WARNING this script prints if a classified entry still goes unmatched.
 """
 
 import ast
@@ -32,6 +41,34 @@ def writes(fn: ast.AST) -> list[str]:
     return sorted(kinds)
 
 
+def _qualnames(tree: ast.Module) -> list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
+    """Every function/method/nested-closure def, keyed by its Python __qualname__.
+
+    A class method is ``ClassName.method``; a closure nested in a function is
+    ``outer.<locals>.inner`` - the same convention Python itself uses, so two methods
+    of the same name on different classes, or two same-named closures nested in
+    different outer functions, get different qualnames without any extra bookkeeping.
+    Only a genuine duplicate (same qualname, same file - e.g. two closures of the same
+    name nested directly in the *same* outer scope) can still collide; discover() adds
+    a line-number tiebreak for that residual case.
+    """
+    out: list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]] = []
+
+    def visit(node: ast.AST, scope: list[str]) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                visit(child, [*scope, child.name])
+            elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                qual = ".".join([*scope, child.name])
+                out.append((qual, child))
+                visit(child, [*scope, child.name, "<locals>"])
+            else:
+                visit(child, scope)
+
+    visit(tree, [])
+    return out
+
+
 def discover() -> dict[str, dict[str, object]]:
     found: dict[str, dict[str, object]] = {}
     for base in ROOTS:
@@ -40,11 +77,14 @@ def discover() -> dict[str, dict[str, object]]:
             if any(s in rel for s in SKIP):
                 continue
             tree = ast.parse(path.read_text())
-            for node in ast.walk(tree):
-                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                    kinds = writes(node)
-                    if kinds:
-                        found[f"{rel}::{node.name}"] = {"kinds": kinds, "line": node.lineno}
+            writers = [(q, n, writes(n)) for q, n in _qualnames(tree)]
+            writers = [(q, n, k) for q, n, k in writers if k]
+            dupe_qualnames = {
+                q for q in {q for q, _, _ in writers} if sum(1 for q2, _, _ in writers if q2 == q) > 1
+            }
+            for qualname, node, kinds in writers:
+                suffix = f"@{node.lineno}" if qualname in dupe_qualnames else ""
+                found[f"{rel}::{qualname}{suffix}"] = {"kinds": kinds, "line": node.lineno}
     return found
 
 
@@ -98,6 +138,24 @@ CATEGORIES: dict[str, str] = {
 }
 _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
+        # A helper that appends to the CALLER's session and has no authority of its own: its only callers are
+        # worker activities that hold a run lease (exports/activities.py, llm/store.py). Not maintenance.
+        "primitive",
+        ("notifications/intent",),
+    ),
+    (
+        # PRE-ACTIVATION, ZERO PRODUCTION CALLERS (79b8dc trace, 2026-12-15): these repositories are referenced only
+        # from tests. They hold no authority of their own, and the finance-gateway contract applies when the first
+        # production caller lands (finance activation is OFF, owner-gated). NOT a claim that the ledger/metering
+        # write path is built: it is not (see docs/security/integration-status.md, finance rows).
+        "primitive",
+        (
+            "accounting/ledger/repository.py",
+            "financial_reservations/repository.py",
+            "metering/repository.py",
+        ),
+    ),
+    (
         "operator_tool",
         OPERATOR_TOOL_FILES := (
             "identity/tenant_admin.py",
@@ -106,7 +164,9 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "identity/keycloak_erasure.py",
             "identity/repositories/tenant_admin.py",
             "identity/repositories/erasure.py",
+            "financial_reservations/terminal_admin.py",  # operator CLI, OWNER DSN, audit row in one txn
             "registry/sync.py",  # operator CLI that syncs the platform registry, not a request writer
+            "super_admin/admin.py",  # ADR 0049: the only writer of super_admin_grants, owner-DSN only
         ),
     ),
     (
@@ -152,7 +212,7 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "dispatch",
             "schedule",
             "email/",
-            "notifications/",
+            "notifications/sink",  # the outbox dispatcher's in-app sink (a restricted JOB), not a user route
             "posthog",
             "audit/",
         ),
@@ -204,8 +264,25 @@ RESTRICTED_JOB_FILES = (
     "api/sbam_api/notifications/outbox.py",
 )
 
+# Routine-gated finance writers: each call is its own transaction under the dedicated FINANCE principal with no
+# tenant COMMAND credential, so the finance-principal grant is already an independent authority boundary
+# (reviewer 769755 decision, 2026-12-15). Not a claim the gateway is production-ready: activation stays OFF and
+# the ledger/metering path is unbuilt. Not part of the nine platform jobs above, so a separate tuple.
+RESTRICTED_FINANCE_FILES = ("api/sbam_api/financial_reservations/repositories/routines.py",)
+
+
+# One function in a file whose siblings belong elsewhere: the key (path::name) decides, not the path.
+_FUNCTION_RULES: dict[str, str] = {
+    # The audit appender writes on the CALLER's session and has no authority of its own: its 12 production
+    # callers are customer-session repositories (step_up, enrollment), run-lease build activities and the
+    # per-tenant outbox sweep. The audit tree's other writers stay platform_maintenance.
+    "server/api/sbam_api/audit/repository.py::record": "primitive",
+}
+
 
 def classify(key: str, layer: str) -> str:
+    if key in _FUNCTION_RULES:
+        return _FUNCTION_RULES[key]
     path = key.split("::")[0]
     for category, needles in _RULES:
         if any(n in path for n in needles):
@@ -246,10 +323,50 @@ def main() -> int:
         return 0
     current = json.loads(OUT.read_text()) if OUT.exists() else {"writers": {}}
     old = current["writers"]
+    # A key's own format can change between runs (plain funcname -> qualname, a stopgap
+    # provisional key -> its real qualname, a line-tiebreak added or dropped) whenever the
+    # keying scheme improves or a file is edited. Matching by (path, line) as well as by exact
+    # key carries a previously-tracked status/note forward across a key-format change instead
+    # of silently resetting it to unmigrated - that was the generator's worst defect.
+    by_path_line: dict[tuple[str, int], str] = {}
+    for k, v in old.items():
+        line = v.get("line")
+        if isinstance(line, int):
+            by_path_line[(k.split("::")[0], line)] = k
     found = discover()
+
+    def bare_name(qualname_part: str) -> str:
+        return qualname_part.split("@")[0].rsplit(".", 1)[-1]
+
+    # Third fallback: an edit elsewhere in the file (even one blank line) shifts every later
+    # line number, which defeats the (path, line) match for an otherwise-unchanged function.
+    # Rescue that case by the final dotted name component (e.g. "work", "check"), but only
+    # when it is unambiguous on BOTH sides - exactly one old entry and one new entry in that
+    # file share that bare name - so a real rename/duplicate never gets guessed at.
+    old_by_bare: dict[tuple[str, str], list[str]] = {}
+    for k in old:
+        path, _, rest = k.partition("::")
+        old_by_bare.setdefault((path, bare_name(rest)), []).append(k)
+    new_by_bare: dict[tuple[str, str], list[str]] = {}
+    for k in found:
+        path, _, rest = k.partition("::")
+        new_by_bare.setdefault((path, bare_name(rest)), []).append(k)
+
     merged = {}
+    matched_old_keys: set[str] = set()
     for key, info in found.items():
-        prev = old.get(key, {})
+        path = key.split("::")[0]
+        prev_key = key if key in old else by_path_line.get((path, info["line"]))
+        if prev_key is None:
+            _, _, rest = key.partition("::")
+            bare = bare_name(rest)
+            old_candidates = old_by_bare.get((path, bare), [])
+            new_candidates = new_by_bare.get((path, bare), [])
+            if len(old_candidates) == 1 and len(new_candidates) == 1:
+                prev_key = old_candidates[0]
+        prev = old.get(prev_key, {}) if prev_key else {}
+        if prev_key:
+            matched_old_keys.add(prev_key)
         api = key.startswith("server/api/")
         merged[key] = {
             **info,
@@ -261,7 +378,10 @@ def main() -> int:
             "category": classify(key, "api" if api else "worker"),
             "status": (
                 "restricted_identity"
-                if any(key.split("::")[0].endswith(f) for f in RESTRICTED_JOB_FILES)
+                if any(
+                    key.split("::")[0].endswith(f)
+                    for f in (*RESTRICTED_JOB_FILES, *RESTRICTED_FINANCE_FILES)
+                )
                 and prev.get("status", "unmigrated") == "unmigrated"
                 else prev.get("status", "unmigrated")
             ),
@@ -273,7 +393,20 @@ def main() -> int:
             rec["note"] = (
                 "operator tool (ADR 0049): audited, unreachable from request paths (tested)"
             )
-    removed = sorted(set(old) - set(found))
+    removed = sorted(set(old) - matched_old_keys)
+    lost_classifications = sorted(
+        k for k in removed if old[k].get("status", "unmigrated") != "unmigrated"
+    )
+    if lost_classifications:
+        print(
+            f"WARNING: {len(lost_classifications)} previously-classified key(s) did not match "
+            "any currently discovered writer (by exact key or by path+line) and will be dropped "
+            "from writers.json. If the underlying function still exists, this is a bug in the "
+            "matching, not a real removal - verify before committing:",
+            file=sys.stderr,
+        )
+        for k in lost_classifications:
+            print(f"  {k}  (was: {old[k].get('status')})", file=sys.stderr)
     by_category: dict[str, dict[str, int]] = {}
     for rec in merged.values():
         row = by_category.setdefault(str(rec["category"]), {})

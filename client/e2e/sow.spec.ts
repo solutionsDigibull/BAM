@@ -95,6 +95,12 @@ const fake = (versions: Version[], more: Partial<Fake> = {}): Fake => ({
 const current = (f: Fake) => [...f.versions].sort((a, b) => b.version - a.version)[0]!;
 
 async function serve(page: Page, f: Fake) {
+  // Shared shell reads (including the inbox) stay in the fixture boundary too.
+  await page.route(`${API}/**`, (route) =>
+    route.request().method() === "GET"
+      ? json(route, { items: [], next_cursor: null })
+      : problem(route, 404, "UNEXPECTED_MUTATION"),
+  );
   await page.route(`${API}/projects`, (r) => json(r, { items: [project(f.pipeline)] }));
   // The Scope screen of the workbench hosts the SOW screen (#716); the workbench reads these to open.
   await page.route(`${API}/projects/${PROJECT}/documents**`, (r) =>
@@ -217,6 +223,7 @@ async function serve(page: Page, f: Fake) {
 }
 
 async function open(page: Page, baseURL: string, f: Fake) {
+  await page.addInitScript(() => localStorage.setItem("bam-pane-hint-v1", "done"));
   await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL }]);
   await serve(page, f);
   await page.goto("about:blank"); // a second open() in one test must reload, not just change the hash
@@ -437,6 +444,7 @@ test("e6_5 an expired session keeps the draft: sign in again, restore, save", as
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/login(\?|$)/); // the unified login (M8)
   f.save = "ok";
+  await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL! }]);
   await page.goto(`/projects/${PROJECT}/workbench#/workbench/sow`); // signed in again
   const banner = page.getByTestId("sow-restore");
   await expect(banner).toContainText("unsaved edits to v1");
@@ -445,6 +453,151 @@ test("e6_5 an expired session keeps the draft: sign in again, restore, save", as
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved as v2")).toBeVisible();
   expect(JSON.stringify(f.saves.at(-1)?.body.content_tiptap)).toContain("kept across sign-in");
+});
+
+test("sow_ownership restores the same actor's draft and removes it when another context signs in", async ({
+  page,
+  baseURL,
+}, info) => {
+  const f = fake([summary(1)]);
+  await open(page, baseURL!, f);
+  await page.getByText("OTP sign-in with device limits").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" private unsaved note");
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          Object.keys(sessionStorage).filter(
+            (key) => key.startsWith("sbam.private-draft.v1.") && key.includes(":sow:"),
+          ).length,
+      ),
+    )
+    .toBe(1);
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+  const restore = page.getByTestId("sow-restore");
+  await expect(restore).toBeVisible();
+  await restore.getByRole("button", { name: "Restore my edits", exact: true }).click();
+  await expect(editor(page)).toContainText("private unsaved note");
+  const restoredSave = page
+    .getByTestId("sow-screen")
+    .getByRole("button", { name: "Save", exact: true });
+  await expect(restoredSave).toBeEnabled();
+  await restoredSave.evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished)),
+  );
+  const assertSaveContrast = async () => {
+    await restoredSave.evaluate((element) =>
+      Promise.all(element.getAnimations().map((animation) => animation.finished)),
+    );
+    const ratio = await restoredSave.evaluate((element) => {
+      const luminance = (color: string) => {
+        const [r, g, b] = color
+          .match(/[\d.]+/g)!
+          .slice(0, 3)
+          .map(Number)
+          .map((value) => {
+            const c = value / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          }) as [number, number, number];
+        return r * 0.2126 + g * 0.7152 + b * 0.0722;
+      };
+      const style = getComputedStyle(element);
+      const text = luminance(style.color),
+        background = luminance(style.backgroundColor);
+      return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+    });
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  };
+  await assertSaveContrast();
+  await page.screenshot({ path: info.outputPath("sow-same-owner-restored.png"), fullPage: false });
+  await page.getByRole("button", { name: "Switch to dark theme", exact: true }).click();
+  await assertSaveContrast();
+  await expect(page.getByRole("button", { name: /^Notifications/ })).toHaveCSS(
+    "color",
+    "rgb(230, 237, 247)",
+  );
+  await page.screenshot({
+    path: info.outputPath("sow-same-owner-restored-dark.png"),
+    fullPage: false,
+  });
+  await restoredSave.click();
+  await expect(page.getByRole("heading", { name: "SOW v2", exact: true })).toBeVisible();
+  expect(f.saves).toHaveLength(1);
+  expect(JSON.stringify(f.saves[0]!.body.content_tiptap)).toContain("private unsaved note");
+  await page.getByText("OTP sign-in with device limits").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" second private draft");
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          Object.keys(sessionStorage).filter(
+            (key) => key.startsWith("sbam.private-draft.v1.") && key.includes(":sow:"),
+          ).length,
+      ),
+    )
+    .toBe(1);
+  // This local-only role switch changes the server's development owner. Real actor/tenant derivation is unit-tested.
+  await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-admin", url: baseURL! }]);
+  await page.goto("/admin/projects");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          Object.keys(sessionStorage).filter(
+            (key) => key.startsWith("sbam.private-draft.v1.") && key.includes(":sow:"),
+          ).length,
+      ),
+    )
+    .toBe(0);
+  await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL! }]);
+  await page.goto(`/projects/${PROJECT}/workbench#/workbench/sow`);
+  await expect(page.getByTestId("sow-screen")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "SOW v2", exact: true })).toBeVisible();
+  await expect(restore).toHaveCount(0);
+  await expect(editor(page)).not.toContainText("second private draft");
+  expect(f.saves).toHaveLength(1);
+  await page.screenshot({
+    path: info.outputPath("sow-foreign-owner-not-restored.png"),
+    fullPage: false,
+  });
+});
+
+test("sow_private_boot removes unowned workbench data while keeping visual preferences", async ({
+  page,
+  baseURL,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem("bam-fde-goals", "unowned private goal");
+    localStorage.setItem(
+      "bam-improvement-notes",
+      JSON.stringify([{ id: "legacy", text: "unowned private note", at: "2026-12-13" }]),
+    );
+    localStorage.setItem("bam-template-runs", "[]");
+    localStorage.setItem("bullm-bam.tracker16.v1", "{}");
+    localStorage.setItem("bam-theme", "light");
+  });
+  await open(page, baseURL!, fake([summary(1)]));
+  await expect(page.getByRole("heading", { name: "SOW v1", exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      ["bam-fde-goals", "bam-improvement-notes", "bam-template-runs", "bullm-bam.tracker16.v1"].map(
+        (key) => localStorage.getItem(key),
+      ),
+    ),
+  ).toEqual([null, null, null, null]);
+  expect(await page.evaluate(() => localStorage.getItem("bam-theme"))).toBe("light");
+  await expect(page.getByText("unowned private goal", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("unowned private note", { exact: true })).toHaveCount(0);
+  await page.screenshot({
+    path: info.outputPath("workbench-private-context-390.png"),
+    fullPage: false,
+  });
 });
 
 test("e6_5 a list of 150 versions is virtualized", async ({ page, baseURL }) => {
@@ -663,11 +816,18 @@ test("e7_3_t08 create new version: a reason, then v4 opens in the editor with it
   await page.getByRole("button", { name: "Create new version" }).click();
   const dialog = page.getByRole("dialog", { name: "Create a new version" });
   const create = dialog.getByRole("button", { name: "Create" });
-  await expect(create).toBeDisabled(); // no reason yet
+  await expect(create).toBeEnabled();
+  await create.click();
+  await expect(dialog.getByLabel("Reason for the scope change")).toBeFocused();
+  expect(f.newVersions).toEqual([]);
   const reason = dialog.getByLabel("Reason for the scope change");
   await reason.fill("x".repeat(501));
+  await reason.blur();
   await expect(dialog.getByTestId("reason-problem")).toHaveText("At most 500 characters");
-  await expect(create).toBeDisabled();
+  await expect(create).toBeEnabled();
+  await create.click();
+  await expect(reason).toBeFocused();
+  expect(f.newVersions).toEqual([]);
   await reason.fill("Add OTP device limits");
   await create.click();
   await expect(page.getByText("v4 created: edit it, then approve it.")).toBeVisible();
@@ -677,6 +837,172 @@ test("e7_3_t08 create new version: a reason, then v4 opens in the editor with it
   await expect(page.getByTestId("sow-locked")).toHaveCount(0);
   await expect(editor(page)).toHaveAttribute("contenteditable", "true");
   await expect(page.getByTestId("impact-none")).toHaveText("No Sub-Skills need rebuild");
+});
+
+for (const width of [1280, 390]) {
+  test(`sow_recovery keeps scope-change reason and retry intent at ${width}px`, async ({
+    page,
+    baseURL,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const f = fake(approvedV3(), { pipeline: "SOW_APPROVED", impact: impactOf([]) });
+    await open(page, baseURL!, f);
+    const keys: (string | undefined)[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`${API}/projects/${PROJECT}/sow/new-version`, async (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      if (keys.length === 1) {
+        await gate;
+        return problem(route, 503, "TEMPORARY", "Scope service temporarily unavailable");
+      }
+      return route.fallback();
+    });
+    await page.getByRole("button", { name: "Create new version", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Create a new version" });
+    const reason = dialog.getByLabel("Reason for the scope change");
+    await reason.fill("Add OTP device limits");
+    const create = dialog.getByRole("button", { name: "Create", exact: true });
+    await create.click();
+    await expect(create).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+    await expect(reason).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    release();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(dialog.locator(".sow-action-error")).toBeFocused();
+    const countBounds = await dialog.locator(".ant-input-data-count").boundingBox();
+    const errorBounds = await dialog.getByRole("alert").boundingBox();
+    expect(countBounds!.y + countBounds!.height).toBeLessThanOrEqual(errorBounds!.y);
+    await expect(reason).toHaveValue("Add OTP device limits");
+    await expect(create).toBeEnabled();
+    expect(await dialog.evaluate((element) => getComputedStyle(element).fontFamily)).toMatch(
+      /Inter|sans-serif/,
+    );
+    expect(
+      await reason.evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
+    ).toBeGreaterThanOrEqual(16);
+    await page.screenshot({
+      path: info.outputPath(`sow-reason-recovery-${width}.png`),
+      fullPage: false,
+      animations: "disabled",
+    });
+    await create.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole("heading", { name: "SOW v4" })).toBeVisible();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(f.newVersions).toEqual([{ reason: "Add OTP device limits" }]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+}
+
+test("sow_recovery retains the reviewed approval hash and key after an unavailable response", async ({
+  page,
+  baseURL,
+}) => {
+  const f = fake([summary(1)], { approve: "down" });
+  await open(page, baseURL!, f);
+  const keys: (string | undefined)[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/approve"))
+      keys.push(request.headers()["idempotency-key"]);
+  });
+  await approveButton(page).click();
+  await confirmButton(page).click();
+  const dialog = page.getByRole("dialog", { name: "Approve SOW v1?" });
+  await expect(dialog.getByRole("alert")).toContainText("Orchestrator unavailable");
+  await expect(confirmButton(page)).toBeEnabled();
+  f.approve = "ok";
+  await confirmButton(page).click();
+  await expect(dialog).not.toBeVisible();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(f.approvals.map((approval) => approval.body)).toEqual([
+    { sha256: summary(1).sha256 },
+    { sha256: summary(1).sha256 },
+  ]);
+});
+
+test("sow_recovery preserves a regeneration hint across an ambiguous failure", async ({
+  page,
+  baseURL,
+}) => {
+  const f = fake([summary(1)]);
+  await open(page, baseURL!, f);
+  const keys: (string | undefined)[] = [];
+  await page.route(`${API}/projects/${PROJECT}/sow/regenerate`, (route) => {
+    keys.push(route.request().headers()["idempotency-key"]);
+    return keys.length <= 2
+      ? problem(route, 503, "TEMPORARY", "Generation temporarily unavailable")
+      : route.fallback();
+  });
+  await page.getByRole("button", { name: "Regenerate", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Regenerate the SOW" });
+  const hint = dialog.getByRole("textbox", { name: "Hint", exact: true });
+  await hint.fill("Add inspection guidance");
+  await dialog.getByRole("button", { name: "Regenerate", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(hint).toHaveValue("Add inspection guidance");
+  await expect(dialog.getByRole("button", { name: "Regenerate", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Regenerate", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Regenerate", exact: true })).toBeEnabled();
+  await hint.fill("Add inspection and acceptance guidance");
+  await dialog.getByRole("button", { name: "Regenerate", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[1]);
+  expect(f.regenerates).toEqual([{ hint: "Add inspection and acceptance guidance" }]);
+});
+
+test("sow_recovery keeps a failed revert confirmation and reuses the same intent", async ({
+  page,
+  baseURL,
+}) => {
+  const f = fake(draftV4(), { impact: impactOf([]) });
+  await open(page, baseURL!, f);
+  const keys: (string | undefined)[] = [];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`${API}/projects/${PROJECT}/sow/revert`, async (route) => {
+    keys.push(route.request().headers()["idempotency-key"]);
+    if (keys.length === 1) {
+      await gate;
+      return problem(route, 503, "TEMPORARY", "Revert temporarily unavailable");
+    }
+    f.versions = f.versions.filter((version) => version.version < 4);
+    f.pipeline = "SOW_APPROVED";
+    f.etag++;
+    return json(route, current(f));
+  });
+  await page.getByTestId("sow-revert").click();
+  const dialog = page.getByRole("dialog", { name: "Revert to the approved version?" });
+  await dialog.getByRole("button", { name: "Revert", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(page.getByText("Revert temporarily unavailable", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Revert", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("heading", { name: "SOW v3", exact: true })).toBeVisible();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
 });
 
 test("e7_3 a draft already open: Create new version is off", async ({ page, baseURL }) => {

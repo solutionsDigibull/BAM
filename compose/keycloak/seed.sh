@@ -152,6 +152,10 @@ use_login_theme() {
   "$kc" update "realms/$realm" -s loginTheme=bullm >/dev/null
   echo "login theme: bullm"
 }
+use_account_theme() {
+  "$kc" update "realms/$realm" -s accountTheme=bullm >/dev/null
+  echo "account theme: bullm"
+}
 identity_first_login() {
   local step
   step=$(csv authentication/flows/browser/executions --fields id,displayName,level | grep ',Organization,0$' | cut -d, -f1 || true)
@@ -161,6 +165,7 @@ identity_first_login() {
   fi
 }
 use_login_theme
+use_account_theme
 identity_first_login
 ensure_api_admin_client
 ensure_swagger_client

@@ -203,23 +203,35 @@ _ENTRIES: tuple[RelationPolicy, ...] = (
     _p("account_approvals", _S),
     _p("identity_provisioning_operations", _S),
     _p("users", _S),
+    # Tenant email-domain policy (0120): written/read only by guarded routines, no generic exposure.
+    _p("tenant_email_policy", _S),
+    _p("tenant_email_domain", _S),
+    # Read-only platform catalog: the direct path reads the denylist. Domain and reason are visible
+    # to every tenant principal, so `reason` must stay generic (ASSUMPTION, reviewer to confirm).
+    _p("platform_email_policy", _PC, tenant=None),
     _p("project_members", _S, project=_PRJ, actor="user_id"),
     # JOB authority (0106): run grant + per-activity journal; written only by bam_auth routines.
     _p("job_run_grants", _S, project=_PRJ, actor="origin_user_id"),
     _p("job_operations", _S),
+    _p("job_run_lineage", _S),
     _p("tenants", _S, tenant="id"),
+    # Super-admin route allow-list (0123, ADR 0049): empty by default, fail closed; sbam_app is
+    # SELECT-only, the API cannot grant itself a row.
+    _p("super_admin_grants", _S, tenant=None),
     _p("rate_windows", _S, tenant=None),
     _p("revoked_sessions", _S, tenant=None),
     # Immutable audit: nullable tenant_id is an explicit platform branch, not a wildcard.
     _p("audit_log", _A, redacted=True),
     # Rebuildable derivatives and caches; generation/model/source scoped service only.
-    _p("embedding_cache", _DV, redacted=True),
+    _p("embedding_cache", _DV, project=_PRJ, redacted=True),
     _p("llm_derivatives", _DV, project=_PRJ, redacted=True),
     _p("llm_inflight", _DV, redacted=True),
     _p("llm_derivative_sources", _DV, project=_PRJ, redacted=True),
     _p("llm_source_epochs", _DV, project=_PRJ, redacted=True),
     # Platform catalogs: published safe fields only, written by a reviewed publisher.
     _p("filetype_row_versions", _PC, tenant=None),
+    _p("job_spawn_policy", _PC, tenant=None),
+    _p("job_system_scopes", _PC, tenant=None),
     _p("runtime_registries", _PC, tenant=None),
     _p("runtime_registry_packages", _PC, tenant=None),
 )
@@ -249,6 +261,8 @@ _AUTH_0085: tuple[RelationPolicy, ...] = (
     _p("principal_identities", _SA, tenant=None),
     _p("operator_grants", _SA, tenant=None),
     _p("operator_sessions", _SA, tenant=None),
+    _p("account_sessions", _SA, tenant=None),  # migration 0107
+    _p("platform_operations", _SA, tenant=None),  # migration 0108
 )
 PROPOSED_AUTH_0085: dict[str, RelationPolicy] = {e.table: e for e in _AUTH_0085}
 # Lookup table for classification: current live tables plus the proposed auth authority set.

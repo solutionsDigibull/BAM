@@ -19,6 +19,7 @@ import asyncio
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from typing import Protocol
 
 from sbam_contracts.api import ErrorCode
 from sbam_contracts.pipeline import (
@@ -31,6 +32,7 @@ from sbam_contracts.pipeline import (
 from sbam_contracts.projects import ProjectStatus
 from sbam_contracts.runs import Run, RunInput, SubjectType, TaskQueue, pipeline_workflow_id
 from sbam_contracts.sow_api import SOW_REGENERATE, sow_workflow_id
+from sbam_contracts.sow_clarify import ClarifyAnswer
 from sbam_contracts.state_machines import Actor, KnowledgeVersionState, SowVersionState
 from sbam_contracts.state_machines import ProjectPipelineState as P
 from sqlalchemy.orm import Session, sessionmaker
@@ -44,7 +46,7 @@ from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
 from sbam_api.knowledge.repository import KnowledgeVersionRepository
-from sbam_api.pipeline.service import PIPELINE_QUEUE, TemporalUnavailable
+from sbam_api.pipeline.service import PIPELINE_QUEUE, PendingRun, TemporalUnavailable
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.projects.service import project_archived
@@ -57,6 +59,29 @@ from sbam_api.temporal.service import PipelineRunning, StartSpec, start_run
 REGENERATE_STARTED = "SOW_REGENERATE_STARTED"
 KEY_PREFIX = "sow-regenerate:"
 _CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2066-\u2069]")
+
+
+def clean_answers(answers: list[ClarifyAnswer] | None) -> list[ClarifyAnswer] | None:
+    """The FDE's replies with control characters removed, as for the hint (data blocks only).
+    An answer that is empty after that is refused at the contract; here it would be silent."""
+    if not answers:
+        return None
+    cleaned = [
+        ClarifyAnswer(
+            id=a.id,
+            question=_CONTROL.sub("", a.question).strip(),
+            answer=_CONTROL.sub("", a.answer).strip(),
+        )
+        for a in answers
+    ]
+    if any(not a.answer for a in cleaned):
+        raise ApiError(
+            422,
+            ErrorCode.VALIDATION_ERROR,
+            "An answer is empty",
+            "Answer each question, or leave it out.",
+        )
+    return cleaned
 
 
 def clean_hint(hint: str | None) -> str | None:
@@ -110,13 +135,19 @@ def _check(session: Session, user: CurrentUser, project_id: uuid.UUID) -> tuple[
     return project, ready[-1].id
 
 
+class _RunActor(Protocol):
+    @property
+    def user_id(self) -> uuid.UUID | str: ...
+
+
 def _spec(
-    user: CurrentUser,
+    user: _RunActor,
     project: Project,
     knowledge_version_id: uuid.UUID,
     hint: str | None,
     correlation_id: str,
     with_search_attributes: bool,
+    answers: list[ClarifyAnswer] | None = None,
 ) -> StartSpec:
     base = RunInput(
         tenant_id=project.tenant_id,
@@ -133,7 +164,11 @@ def _spec(
             subject_id=project.id,
             stage="sow",
             input=SowGenerateInput(
-                **base.model_dump(), ref_id=knowledge_version_id, hint=hint, fresh=True
+                **base.model_dump(),
+                ref_id=knowledge_version_id,
+                hint=hint,
+                fresh=True,
+                answers=answers,
             ),  # an explicit Regenerate always asks the model again (#595)
         )
     refs = {"knowledge": knowledge_version_id, "okf": knowledge_version_id}
@@ -150,6 +185,7 @@ def _spec(
             search_attributes=with_search_attributes,
             resume=ResumeState(stage=PipelineStage.SOW, refs=refs),
             sow_hint=hint,
+            sow_answers=answers,
         ),
     )
 
@@ -158,11 +194,12 @@ def _commit(
     session: Session,
     user: CurrentUser,
     project: Project,
-    run: Run,
+    run: Run | PendingRun,
     resumed: bool,
     hint: str | None,
     key: str | None,
     correlation_id: str,
+    answers: int = 0,
 ) -> None:
     ctx = user.context(project.id)
     if resumed:
@@ -187,7 +224,13 @@ def _commit(
         entity_type="project",
         entity_id=str(project.id),
         correlation_id=correlation_id,
-        after={"run_id": str(run.id), "hint_chars": len(hint or ""), "resumed": resumed},
+        after={
+            "run_id": str(run.id),
+            "hint_chars": len(hint or ""),
+            "resumed": resumed,
+            # a count (only when given): the answers themselves are the FDE's text
+            **({"answers": answers} if answers else {}),
+        },
         idempotency_key=KEY_PREFIX + key if key else None,
     )
     session.commit()
@@ -202,9 +245,11 @@ async def start_regenerate(
     *,
     idempotency_key: str | None = None,
     with_search_attributes: bool = True,
+    answers: list[ClarifyAnswer] | None = None,
 ) -> Run:
     correlation_id = correlation_id_var.get() or str(uuid7())
     hint = clean_hint(hint)
+    answers = clean_answers(answers)
     async with session_scope(sessions) as session:
         try:
             if idempotency_key:
@@ -213,7 +258,7 @@ async def start_regenerate(
                     return replay
             project, kv = await asyncio.to_thread(_check, session, user, project_id)
             resumed = P(project.state) is P.SOW_GENERATION_FAILED
-            spec = _spec(user, project, kv, hint, correlation_id, with_search_attributes)
+            spec = _spec(user, project, kv, hint, correlation_id, with_search_attributes, answers)
             try:
                 client = await get_client()
             except OrchestratorUnavailable:
@@ -231,7 +276,16 @@ async def start_regenerate(
             except OrchestratorUnavailable:
                 raise TemporalUnavailable() from None
             await asyncio.to_thread(
-                _commit, session, user, project, run, resumed, hint, idempotency_key, correlation_id
+                _commit,
+                session,
+                user,
+                project,
+                run,
+                resumed,
+                hint,
+                idempotency_key,
+                correlation_id,
+                len(answers or ()),
             )
             return run
         except BaseException:

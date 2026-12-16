@@ -11,6 +11,11 @@ Before a document's files go, its Cognee items are removed on the knowledge queu
 `remove_document_knowledge`): only worker-knowledge has Cognee. If that fails after its retries,
 the document is not purged; it stays DELETED and the next run tries again. Runs started before
 this change replay unchanged (`workflow.patched`).
+
+Bar 2: each outer round number is threaded into `PurgeRequest.round`, which keys the per-tenant
+system grant `list_purgeable_documents` mints and `purge_document` commits under
+(`purge_activities.py`). Runs started before this change replay with round 0 throughout
+(`workflow.patched`), same as before fencing existed for them.
 """
 
 import asyncio
@@ -35,6 +40,7 @@ with workflow.unsafe.imports_passed_through():
     from sbam_workers.registry import workflow_for
 
 REMOVE_KNOWLEDGE = "purge-removes-knowledge-449"  # workflow.patched id
+ROUND_FENCED = "purge-round-fenced-bar2"  # workflow.patched id
 MAX_ROUNDS = 20  # x LIST_LIMIT documents per run; anything left is picked up tomorrow
 PARALLEL = 10
 PURGE_RETRY = RetryPolicy(
@@ -53,10 +59,11 @@ class PurgeDeleted:
         as_of = workflow.now()
         result = PurgeResult()
         failed_ids: list[str] = []
-        for _ in range(MAX_ROUNDS):
+        for round_no in range(MAX_ROUNDS):
+            round_ = round_no if workflow.patched(ROUND_FENCED) else 0
             targets: list[PurgeTarget] = await workflow.execute_activity(
                 list_purgeable_documents,
-                args=[as_of, failed_ids],
+                args=[as_of, failed_ids, round_],
                 start_to_close_timeout=timedelta(minutes=2),
                 retry_policy=PURGE_RETRY,
             )
@@ -65,7 +72,7 @@ class PurgeDeleted:
             for start in range(0, len(targets), PARALLEL):
                 batch = targets[start : start + PARALLEL]
                 outcomes = await asyncio.gather(
-                    *(self._purge(t, as_of) for t in batch), return_exceptions=True
+                    *(self._purge(t, as_of, round_) for t in batch), return_exceptions=True
                 )
                 for target, outcome in zip(batch, outcomes, strict=True):
                     if outcome == PurgeOutcome.PURGED:
@@ -83,8 +90,8 @@ class PurgeDeleted:
             )
         return result
 
-    async def _purge(self, target: PurgeTarget, as_of: datetime) -> PurgeOutcome:
-        request = PurgeRequest(target=target, as_of=as_of)
+    async def _purge(self, target: PurgeTarget, as_of: datetime, round_: int) -> PurgeOutcome:
+        request = PurgeRequest(target=target, as_of=as_of, round=round_)
         if workflow.patched(REMOVE_KNOWLEDGE):
             await workflow.execute_activity(
                 remove_document_knowledge,

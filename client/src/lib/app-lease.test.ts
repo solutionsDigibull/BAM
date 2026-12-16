@@ -21,6 +21,12 @@ describe("app lease bootstrap", () => {
     }) as unknown as typeof fetch;
     expect(await fetchAppLease("http://api", "tok", down)).toBeUndefined();
   });
+  it("sends the signed workspace context when one is selected", async () => {
+    const f = ok({ app_lease_id: ID });
+    await fetchAppLease("http://api", "tok", f, "signed.ctx");
+    const [, init] = (f as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
+    expect(new Headers(init.headers).get("x-bam-workspace")).toBe("signed.ctx");
+  });
   it("sends the session's own bearer token to the authority endpoint", async () => {
     const f = ok({ app_lease_id: ID });
     await fetchAppLease("http://api", "tok", f);
@@ -34,5 +40,15 @@ describe("app lease bootstrap", () => {
     expect(isAppLease(ID)).toBe(true);
     expect(isAppLease(ID.toUpperCase())).toBe(false);
     expect(APP_LEASE_HEADER).toBe("x-bam-app-lease");
+  });
+});
+
+import { signAppLease } from "./app-lease";
+
+describe("BFF attestation signature", () => {
+  it("matches the API HMAC (cross-checked vector)", async () => {
+    const out = await signAppLease("kkkk", "L", "post", "/api/v1/x", 100);
+    expect(out.ts).toBe("100");
+    expect(out.sig).toBe("831822367d01f2603d8f99604ada1896c86f4737f2f1424ce868af1c5bd9c0ce");
   });
 });

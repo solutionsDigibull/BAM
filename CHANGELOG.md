@@ -4,6 +4,26 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, PR #1556, head `9fee3391`)
+Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md`. Not a production-readiness claim.
+- Identity: one workspace picker (the FDE portal no longer requests the Keycloak `organization` scope, ADR 0053); logout-all
+  refuses instead of returning a false 204; super-admin routes need a row in the new `super_admin_grants` allow-list
+  (ADR 0049, migration `0123`; the table starts empty, so every super-admin is refused until an operator is added);
+  notifications `read_all`/`read_one` accept any signed-in customer (`SessionRole.ANY`).
+- SOW: approval is refused (409 `SOW_STALE`) when a grounding document was deleted. `SowOverview.sources_changed` lists up
+  to 50 such documents, and the SOW screen shows a warning banner while the list is non-empty. Clarification questions are
+  wired end to end and their answers survive a resumed regenerate.
+- Run authority: more worker writes run fenced under run-lease authority (`knowledge/verify.py::_store`, the judge's
+  `record_run`, per-round `PurgeDeleted`, document downloads, every Cognee write). The ingest retention purge schedule is unchanged. The HTTP `erase_user` route stays unbuilt (CLI only).
+- Migrations: head is `0123_super_admin_grants`. `0108_knowledge_verification` (upstream) and the local `0121` chain are
+  joined by the no-op merge revision `0122_merge_dev_reconciliation`. Details in `docs/security/migration-compatibility.md`.
+- Tooling: the writers register now has 557 entries (35 still `unmigrated`, including 2 known-accepted legacy-path-only `customer_command` entries; see the release doc); `ruff check .` and
+  `black --check .` pass repo-wide, and `tests/**` ignores `F401`/`F811` in `pyproject.toml`.
+- Email domain policy (P3): `POST /admin/org/email-policy/impact-preview` evaluates an unsaved draft against the current
+  membership so an admin can see the lockout/impact count before saving (tenant-admin only, no step-up - a pure read).
+  SMTP status now requires the ingest worker's own published evidence (`MailConfigurationSnapshot`) and fails closed
+  (503) instead of falling back to the API process's own `SBAM_SMTP_*` env vars when none has been published.
+
 ### Tests
 - The shared-budget burst test (A-08) pins its clock. A burst across a wall-clock minute boundary can admit twice the limit by design, which made the exact-limit assertion flaky on CI.
 
@@ -319,8 +339,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ### Authentication and authorization
 - DIG-8 (#1540): a member of two tenants is asked which organisation to work in. The deployed `browser-mfa` flow
-  and the local realm keep Keycloak's Organization Identity-First step (it runs only for the FDE portal, which asks for
-  `organization`; the admin sign-in stays one form). Re-run `harden_realm.py` on a deployed realm.
+  and the local realm keep Keycloak's Organization Identity-First step (username page, password page, second factor
+  for every client). Neither portal asks for `organization`: the workspace picker is the only tenant picker, so a member
+  of two tenants chooses once. Re-run `harden_realm.py` on a deployed realm.
 - JOB run authority foundation (migration `0106_job_run_authority`): `job_run_grants` and `job_operations` tables, the reviewed
   `bam_auth` job routines (`db/auth_job_sql.py`, `install_job_authority`) and their ORM models. Foundation only: the run runtime, the
   activity interceptor and the revocation writers are not written yet, and the Postgres security gate does not exercise these routines

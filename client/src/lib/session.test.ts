@@ -10,7 +10,7 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
 }));
 
-const { getSession } = await import("./session");
+const { getSession, browserSessionBoundary } = await import("./session");
 
 describe("getSession (E0.13)", () => {
   beforeEach(() => {
@@ -27,7 +27,7 @@ describe("getSession (E0.13)", () => {
       roles: ["sbam-fde"],
       portal: "fde",
     });
-    expect(await getSession()).toEqual({ roles: ["sbam-fde"] });
+    expect(await getSession()).toEqual({ roles: ["sbam-fde"], portal: "fde" });
   });
 
   it("e2_5 treats a session whose refresh failed as signed out", async () => {
@@ -69,6 +69,38 @@ describe("getSession (E0.13)", () => {
     vi.stubEnv("KEYCLOAK_ISSUER", "");
     expect(await getSession()).toBeNull();
     expect(getToken).not.toHaveBeenCalled();
+  });
+
+  it("binds local recovery to subject, issuing portal, issuer and workspace while surviving same-actor reauthentication", async () => {
+    vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/bullm");
+    const token = { signedInAt: Math.floor(Date.now() / 1000), sub: "actor-a", portal: "fde" };
+    getToken.mockResolvedValue(token);
+    const first = await browserSessionBoundary("tenant-a");
+    expect(first.managed).toBe(true);
+    expect(first.draftScope).toMatch(/^[a-f0-9]{64}$/);
+    getToken.mockResolvedValue({ ...token, signedInAt: token.signedInAt - 60 });
+    expect((await browserSessionBoundary("tenant-a")).draftScope).toBe(first.draftScope);
+    expect((await browserSessionBoundary("tenant-b")).draftScope).not.toBe(first.draftScope);
+    for (const other of [
+      { ...token, sub: "actor-b" },
+      { ...token, portal: "admin" },
+    ]) {
+      getToken.mockResolvedValue(other);
+      expect((await browserSessionBoundary("tenant-a")).draftScope).not.toBe(first.draftScope);
+    }
+    getToken.mockResolvedValue(token);
+    vi.stubEnv("KEYCLOAK_ISSUER", "http://other.test/realms/bullm");
+    expect((await browserSessionBoundary("tenant-a")).draftScope).not.toBe(first.draftScope);
+  });
+
+  it.each([
+    { portal: "fde" },
+    { sub: "actor-a", portal: "unknown" },
+    { sub: "actor-a", portal: "fde", error: "RefreshFailed" },
+  ])("does not invent a recovery owner for an unusable identity: %o", async (claims) => {
+    vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/bullm");
+    getToken.mockResolvedValue({ signedInAt: Math.floor(Date.now() / 1000), ...claims });
+    expect((await browserSessionBoundary("tenant-a")).draftScope).toBeNull();
   });
 });
 

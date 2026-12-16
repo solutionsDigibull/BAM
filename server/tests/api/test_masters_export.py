@@ -41,9 +41,13 @@ def book(res: Any) -> openpyxl.Workbook:
 
 
 def data_rows(sheet: Any) -> list[list[str]]:
-    """Entry rows: any filled row (in Masters 0.3 an id alone is an entry)."""
+    """Entry rows: any filled row (in Masters 0.3 an id alone is an entry). Trailing empty cells
+    are dropped: the optional Tags column is blank in a fixture that predates it."""
     rows = sheet.iter_rows(min_row=HEADER_ROWS + 1, values_only=True)
     texts = [[cell_text(v) for v in r] for r in rows]
+    for r in texts:
+        while r and not r[-1]:
+            r.pop()
     return [r for r in texts if any(r)]
 
 

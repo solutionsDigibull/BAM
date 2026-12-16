@@ -5,6 +5,7 @@ each notification-worthy outbox row into `notifications` rows in SQLite."""
 import asyncio
 import uuid
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from notifications_db import add_project, add_user, notification_sessions, rows
@@ -101,9 +102,20 @@ def test_e10_4_t03_temporal_idempotent_notify_retry_after_commit_adds_no_rows() 
     ActivityEnvironment().run(notify, req)  # the activity retried after its commit
     assert len(rows(sessions, fde)) == 1
     # Worse: the process died after the notification committed but before the outbox row was
-    # marked dispatched, so the same row is delivered again.
+    # marked dispatched. The claim (claimed_at) from the dispatch `notify` already ran is still
+    # fresh, so an immediate pass correctly leaves it alone (no redelivery while someone else may
+    # still be mid-send) - 0, not a resend.
     with sessions() as session:
         session.execute(update(NotificationOutbox).values(dispatched_at=None))
+        session.commit()
+    assert dispatch_pending(sessions, InAppSink(sessions)) == 0
+    assert len(rows(sessions, fde)) == 1
+    # Once the claim goes stale (the dispatcher that held it is gone for good), the next pass
+    # recovers it - delivered again, but the sink's own dedupe (by outbox id) adds no second row.
+    with sessions() as session:
+        session.execute(
+            update(NotificationOutbox).values(claimed_at=datetime.now(UTC) - timedelta(minutes=10))
+        )
         session.commit()
     assert dispatch_pending(sessions, InAppSink(sessions)) == 1
     [row] = rows(sessions, fde)

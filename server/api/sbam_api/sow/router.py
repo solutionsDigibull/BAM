@@ -19,6 +19,7 @@
 * `POST P/sow/versions/{v}/approve {sha256}`: the hash-bound approval (`approve.py`, E7.1).
 * `GET P/sow/versions/{v}/citations/{okf_ref_id}` (+ `/source`): the citation panel
   (`citations.py`).
+* `GET P/sow/clarifications`: the pre-SOW questions, 200 or 503 CLARIFY_TIMEOUT; see `clarify.py`.
 * `GET P/sow/versions/{v}/export?format=pdf|docx|md`: 302 to a signed URL (300 s); see `exports.py`.
 """
 
@@ -45,10 +46,12 @@ from sbam_contracts.sow_api import (
     SowVersionList,
     SowVersionSummary,
 )
+from sbam_contracts.sow_clarify import ClarificationQuestions
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import content_disposition, validate_idempotency_key
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
@@ -57,6 +60,7 @@ from sbam_api.pipeline.service import MAX_IDEMPOTENCY_KEY
 from sbam_api.projects.guard import active_project
 from sbam_api.sow import citations, impact, versions
 from sbam_api.sow.approve import approve_version
+from sbam_api.sow.clarify import clarification_questions
 from sbam_api.sow.exports import DOWNLOAD_CONTENT_TYPES, download_name, export_key
 from sbam_api.sow.new_version import start_new_version
 from sbam_api.sow.regenerate import start_regenerate
@@ -110,16 +114,25 @@ def save_sow_version(
     user: User,
     session: Db,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SowVersionSummary:
-    saved = versions.save(
-        session,
-        backend(request),
-        user,
-        project_id,
-        body,
-        if_match,
-        correlation_id_var.get() or "sow-save",
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        saved = versions.save(
+            session,
+            backend(request),
+            user,
+            project_id,
+            body,
+            if_match,
+            correlation_id_var.get() or "sow-save",
+        )
+    else:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        saved = joined.save_version_via_runtime(
+            runtime, backend(request), user, project_id, body, if_match, idempotency_key
+        )
     response.headers["ETag"] = saved.etag
     if not saved.created:
         response.status_code = 200
@@ -130,13 +143,21 @@ def save_sow_version(
 def sow_new_version(
     project_id: Project,
     body: SowNewVersionRequest,
+    request: Request,
     response: Response,
     user: User,
     session: Db,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SowVersionSummary:
-    saved = start_new_version(
-        session, user, project_id, body, correlation_id_var.get() or "sow-new-version"
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        saved = start_new_version(
+            session, user, project_id, body, correlation_id_var.get() or "sow-new-version"
+        )
+    else:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        saved = joined.new_version_via_runtime(runtime, user, project_id, body, idempotency_key)
     response.headers["ETag"] = saved.etag
     return saved.version
 
@@ -144,18 +165,28 @@ def sow_new_version(
 @router.post("/projects/{project_id}/sow/revert")
 def sow_revert(
     project_id: Project,
+    request: Request,
     response: Response,
     user: User,
     session: Db,
     body: SowRevertRequest | None = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SowVersionSummary:
-    saved = revert_to_approved(
-        session,
-        user,
-        project_id,
-        body or SowRevertRequest(),
-        correlation_id_var.get() or "sow-revert",
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        saved = revert_to_approved(
+            session,
+            user,
+            project_id,
+            body or SowRevertRequest(),
+            correlation_id_var.get() or "sow-revert",
+        )
+    else:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        saved = joined.revert_via_runtime(
+            runtime, user, project_id, body or SowRevertRequest(), idempotency_key
+        )
     response.headers["ETag"] = saved.etag
     return saved.version
 
@@ -187,6 +218,22 @@ async def regenerate_sow(
     if idempotency_key is not None:
         validate_idempotency_key(idempotency_key)
     settings: Settings = request.app.state.settings
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        run = await joined.regenerate_via_runtime(
+            runtime,
+            app_sessions(request.app.state),
+            lambda: temporal_client(request),
+            user,
+            project_id,
+            body.hint if body else None,
+            idempotency_key,
+            answers=body.answers if body else None,
+            with_search_attributes=settings.temporal_search_attributes,
+        )
+        return RunAccepted(run=run)
     run = await start_regenerate(
         app_sessions(request.app.state),
         lambda: temporal_client(request),
@@ -194,9 +241,19 @@ async def regenerate_sow(
         project_id,
         body.hint if body else None,
         idempotency_key=idempotency_key,
+        answers=body.answers if body else None,
         with_search_attributes=settings.temporal_search_attributes,
     )
     return RunAccepted(run=run)
+
+
+@router.get("/projects/{project_id}/sow/clarifications")
+async def sow_clarifications(
+    project_id: Project, request: Request, user: User
+) -> ClarificationQuestions:
+    return await clarification_questions(
+        app_sessions(request.app.state), lambda: temporal_client(request), user, project_id
+    )
 
 
 EXPORT_URL_TTL = 300
@@ -282,8 +339,24 @@ async def approve_sow_version(
     body: SowApproveRequest,
     request: Request,
     user: User,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> SowApproval:
     settings: Settings = request.app.state.settings
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.sow import joined  # lazy: import cycle
+
+        return await joined.approve_via_runtime(  # type: ignore[no-any-return]
+            runtime,
+            app_sessions(request.app.state),
+            lambda: temporal_client(request),
+            user,
+            project_id,
+            version,
+            body,
+            idempotency_key,
+            with_search_attributes=settings.temporal_search_attributes,
+        )
     return await approve_version(
         app_sessions(request.app.state),
         lambda: temporal_client(request),

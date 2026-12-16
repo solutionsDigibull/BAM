@@ -200,6 +200,15 @@
     "etag": {
       "title": "Etag",
       "type": "string"
+    },
+    "sources_changed": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Sources Changed",
+      "type": "array"
     }
   },
   "required": [

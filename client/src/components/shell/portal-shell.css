@@ -435,6 +435,14 @@ html.bam-admin,
 .nv-item.on svg {
   color: var(--accent-ink);
 }
+.bam-admin[data-theme="dark"] .nv-item.on {
+  /* White on the bright blue selection fails normal-text contrast. */
+  color: var(--bg);
+  box-shadow: inset 3px 0 0 var(--bg);
+}
+.bam-admin[data-theme="dark"] .nv-item.on svg {
+  color: var(--bg);
+}
 .nv-item:focus-visible {
   outline: none;
   box-shadow: var(--focus);
@@ -539,5 +547,13 @@ html.bam-admin,
   .af-nav .env-glass {
     align-self: flex-start;
     margin: 0 12px 4px;
+  }
+}
+
+/* Box shadows disappear in forced colors; preserve a visible keyboard focus indicator. */
+@media (forced-colors: active) {
+  .bam-admin :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 3px;
   }
 }

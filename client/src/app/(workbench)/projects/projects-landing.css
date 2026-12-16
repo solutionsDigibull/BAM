@@ -13,7 +13,8 @@
   --pl-glow:
     radial-gradient(38% 34% at 0% 0%, rgba(236, 132, 38, 0.45), transparent 72%),
     radial-gradient(40% 42% at 100% 100%, rgba(26, 108, 196, 0.4), transparent 72%);
-  min-height: 100vh;
+  box-sizing: border-box;
+  min-height: 100dvh;
   padding: 24px clamp(16px, 5vw, 64px) 48px;
   background: var(--pl-glow), var(--pl-bg);
   color: var(--pl-text);
@@ -58,6 +59,25 @@
   gap: 16px;
   font-size: 14px;
   color: var(--pl-muted);
+}
+.pl-account {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .pl-top {
+    flex-wrap: wrap;
+  }
+  .pl-account {
+    inline-size: 100%;
+    gap: 12px;
+  }
+  .pl-user {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }
 .pl-link {
   border: 0;

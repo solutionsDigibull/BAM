@@ -217,14 +217,15 @@ class VectorCache(Protocol):
 
 @dataclass(frozen=True)
 class SqlVectorCache:
-    """One tenant's rows in `embedding_cache`, each read or write in its own short transaction."""
+    """One PROJECT's rows in `embedding_cache`, each read or write in its own short transaction."""
 
     sessions: sessionmaker[Any]
     tenant_id: uuid.UUID
+    project_id: uuid.UUID
 
     def get(self, shas: Sequence[str]) -> dict[str, list[float]]:
         with self.sessions() as session:
-            repo = EmbeddingCacheRepository(session, TenantContext(self.tenant_id))
+            repo = EmbeddingCacheRepository(session, TenantContext(self.tenant_id, self.project_id))
             found = repo.vectors(shas, EMBED_MODEL, EMBED_DIMS)
         return {sha: unpack(data) for sha, data in found.items()}
 
@@ -232,7 +233,7 @@ class SqlVectorCache:
         self, rows: Sequence[tuple[str, list[float]]], document_version_id: uuid.UUID | None
     ) -> None:
         with self.sessions() as session:
-            repo = EmbeddingCacheRepository(session, TenantContext(self.tenant_id))
+            repo = EmbeddingCacheRepository(session, TenantContext(self.tenant_id, self.project_id))
             packed = [(sha, pack(vector)) for sha, vector in rows]
             repo.put_many(packed, EMBED_MODEL, EMBED_DIMS, document_version_id)
             session.commit()

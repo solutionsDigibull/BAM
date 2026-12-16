@@ -25,7 +25,7 @@ from sbam_contracts.connections import (
     Readiness,
 )
 from sbam_contracts.registry import ROOTS
-from sbam_contracts.review import ReviewAnswer  # noqa: F401 - registry import order
+from sbam_contracts.review import ReviewAnswer
 
 FORBIDDEN = ("value", "secret", "ciphertext", "password", "passwd", "credential", "plaintext")
 ALLOWED = {"masked_tail", "value_set_at", "value_set_by", "value_version"}  # metadata, not a value

@@ -20,6 +20,7 @@ from sbam_contracts.identity import (
     UserInvite,
     UserPatch,
     UserProfile,
+    UserStatus,
 )
 from sbam_contracts.identity import Tenant as TenantOut
 from sqlalchemy.exc import SQLAlchemyError
@@ -29,6 +30,7 @@ from sbam_api.core.auth import Auth, CurrentUser, admin, authenticated
 from sbam_api.core.conventions import ApiError, etag
 from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
+from sbam_api.core.settings import admin_approval_required
 from sbam_api.db.session import app_sessions
 from sbam_api.identity import repository, service
 from sbam_api.identity.models import Tenant, User
@@ -45,6 +47,23 @@ def db(request: Request) -> Iterator[Session]:
 
 
 Db = Annotated[Session, Depends(db)]
+
+
+def db_if_tenant(
+    request: Request, user: Annotated[CurrentUser, Depends(authenticated)]
+) -> Iterator[Session | None]:
+    """A session only when the account has a selected tenant. An account with several workspaces and
+    none selected has no tenant: `/me` answers from the verified token alone (under fixed-LOGIN
+    routing a tenant-less request must not open a tenant principal, which would fail closed as a
+    503)."""
+    if user.tenant_id is None:
+        yield None
+        return
+    with request_scoped(app_sessions(request.app.state), settle=False) as session:
+        yield session
+
+
+OptionalDb = Annotated[Session | None, Depends(db_if_tenant)]
 
 
 def _auth(request: Request) -> Auth:
@@ -89,16 +108,78 @@ def invite_user(
     response: Response,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> TenantUser:
+    if request.app.state.settings.db_routing == "on":
+        # Under routing the ONLY invitation lifecycle is the durable one (invitation -> discovery
+        # -> provisioning -> server-side activation -> first sign-in), exactly like
+        # `/admin/invitations`: a directly created INVITED row would be refused at central
+        # admission forever. The legacy direct-Keycloak invite below is dev-only.
+        return _invite_via_lifecycle(body, user, session, request, response, idempotency_key)
     runtime = runtime_for(request.app.state)
     if runtime is not None:
         from sbam_api.identity import joined  # lazy: import cycle
 
         row = joined.invite_via_runtime(
-            runtime, session, _auth(request).users, user, body, idempotency_key
+            runtime,
+            session,
+            _auth(request).users,
+            user,
+            body,
+            idempotency_key,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         )
         return tenant_user(row, response)
-    row = service.invite_user(session, _auth(request).users, user, body)
+    row = service.invite_user(
+        session,
+        _auth(request).users,
+        user,
+        body,
+        require_admin_approval=admin_approval_required(request.app.state.settings),
+    )
     return tenant_user(row, response)
+
+
+def _invite_via_lifecycle(
+    body: UserInvite,
+    user: CurrentUser,
+    session: Session,
+    request: Request,
+    response: Response,
+    idempotency_key: str | None,
+) -> TenantUser:
+    """`/admin/users/invite` under routing: create the invitation through the joined invitation
+    command (SF-13 guard, audit, outbox mail with the accept link) and answer in the TenantUser
+    shape. The person has no `users` row until the provisioning executor activates them, so `id` is
+    the INVITATION's id and `status` is INVITED."""
+    from sbam_contracts.invitations import InvitationCreate
+
+    from sbam_api.core.conventions import ApiError
+    from sbam_api.invitations import joined as invitation_joined
+    from sbam_api.invitations import service as invitation_service
+    from sbam_api.invitations.router import _config
+
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # fail closed: routing is on, the legacy path must not run
+        raise ApiError(503, ErrorCode.SERVICE_UNAVAILABLE, "Customer commands are unavailable.")
+    made = invitation_joined.create_via_runtime(
+        runtime,
+        user,
+        InvitationCreate(email=body.email, roles=body.roles),
+        _config(request),
+        idempotency_key,
+        require_admin_approval=admin_approval_required(request.app.state.settings),
+    )
+    invitation = invitation_service.get(session, user, made)
+    response.headers["ETag"] = etag(invitation.row_version)
+    return TenantUser(
+        id=invitation.id,
+        email=invitation.email,
+        display_name=None,
+        portal_roles=list(invitation.roles),
+        status=UserStatus.INVITED,
+        last_login_at=None,
+        created_at=invitation.created_at,
+        row_version=invitation.row_version,
+    )
 
 
 @router.patch("/admin/users/{user_id}")
@@ -139,6 +220,7 @@ def patch_user(
             invalidate=auth.state_cache.invalidate,
             revoke_sessions=retire,
             memberships=auth.workspaces.memberships,
+            require_admin_approval=admin_approval_required(request.app.state.settings),
         )
         return tenant_user(row, response)
     row = service.update_user(
@@ -159,6 +241,7 @@ def patch_user(
             else None
         ),
         memberships=auth.workspaces.memberships,
+        require_admin_approval=admin_approval_required(request.app.state.settings),
     )
     return tenant_user(row, response)
 
@@ -284,13 +367,15 @@ def _session_info(request: Request) -> SessionInfo:
 
 
 @router.get("/me")
-def me(user: Annotated[CurrentUser, Depends(authenticated)], session: Db) -> Me:
+def me(user: Annotated[CurrentUser, Depends(authenticated)], session: OptionalDb) -> Me:
+    # No selected tenant (picker pending, or a platform operator): the token's identity only. The
+    # client then asks GET /workspaces (own memberships) and POST /workspaces/select.
     row = (
         repository.user_by_sub(session, user.keycloak_sub, user.tenant_id)
-        if user.tenant_id
+        if session is not None and user.tenant_id
         else None
     )
-    tenant = session.get(Tenant, user.tenant_id) if user.tenant_id else None
+    tenant = session.get(Tenant, user.tenant_id) if session is not None and user.tenant_id else None
     return Me(
         user=UserProfile.model_validate(row, from_attributes=True) if row else None,
         tenant=_out(tenant) if tenant else None,
@@ -303,3 +388,12 @@ def me(user: Annotated[CurrentUser, Depends(authenticated)], session: Db) -> Me:
 from sbam_api.identity.workspace_router import router as _workspace_router  # noqa: E402
 
 router.include_router(_workspace_router)
+
+
+from sbam_api.identity.approval_router import router as _approval_router  # noqa: E402
+
+router.include_router(_approval_router)
+
+from sbam_api.identity.status_router import router as _status_router  # noqa: E402
+
+router.include_router(_status_router)

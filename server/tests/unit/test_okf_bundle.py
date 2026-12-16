@@ -5,7 +5,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import jsonschema
 import pytest
@@ -310,17 +310,74 @@ def test_e5_3_identical_copy_without_entities_names_the_copy_that_has_them() -> 
 
 
 def test_e5_3_empty_text_table_block_does_not_collapse_the_chunks() -> None:
-    text = "# Routing\n\n| Op | Time |\n| --- | --- |\n| Cut | 5 |\n"
+    text = "# Routing\n\n| Op | Time |\n| --- | --- |\n| Cut | 5 |\n# Packing\n\nBox it.\n"
     blocks = [
         {"type": "heading", "text": "# Routing"},
         {"type": "table", "text": ""},  # the table itself; its rows are the blocks after it
         {"type": "row", "text": "| Op | Time |"},
         {"type": "row", "text": "| Cut | 5 |"},
+        {"type": "heading", "text": "# Packing"},
+        {"type": "paragraph", "text": "Box it."},
     ]
     doc = okf.Doc(uuid.uuid4(), text, hashlib.sha256(text.encode()).hexdigest(), blocks)
     chunks, warnings = okf.build_chunks(doc)
-    assert warnings == [] and len(chunks) == 3
+    assert warnings == [] and len(chunks) == 2  # one per heading section, not one fallback chunk
     assert "".join(c.text for c in chunks) == text
+
+
+def test_e5_3_empty_text_table_block_never_heads_a_chunk_or_lends_its_location() -> None:
+    """With prose grouping an empty block no longer makes an extra chunk, so the old count check
+    cannot see it. It must still be skipped: kept, it would head the page-2 chunk and give it the
+    table block's location (no line) instead of the first row's."""
+    text = "intro\n| Op |\n| Cut |\n"
+    blocks = [
+        {"type": "paragraph", "text": "intro", "page": 1, "line": 1},
+        {"type": "table", "text": "", "page": 2},  # no text, no line
+        {"type": "row", "text": "| Op |", "page": 2, "line": 7},
+        {"type": "row", "text": "| Cut |", "page": 2, "line": 8},
+    ]
+    doc = okf.Doc(uuid.uuid4(), text, hashlib.sha256(text.encode()).hexdigest(), blocks)
+    chunks, warnings = okf.build_chunks(doc)
+    assert warnings == [] and len(chunks) == 2
+    assert (chunks[1].location.page, chunks[1].location.line) == (2, 7)
+    assert "".join(c.text for c in chunks) == text
+
+
+def _prose_doc(blocks: list[dict[str, object]]) -> okf.Doc:
+    text = "".join(str(b["text"]) + "\n" for b in blocks)
+    return okf.Doc(uuid.uuid4(), text, hashlib.sha256(text.encode()).hexdigest(), blocks)
+
+
+def test_prose_one_line_blocks_are_grouped_not_one_chunk_per_line() -> None:
+    blocks: list[dict[str, object]] = [
+        {"type": "paragraph", "text": f"Line {n} of the RFQ.", "page": 1} for n in range(100)
+    ]
+    doc = _prose_doc(blocks)
+    chunks, warnings = okf.build_chunks(doc)
+    assert warnings == [] and 1 < len(chunks) < 10
+    assert "".join(c.text for c in chunks) == doc.text
+    assert max(len(c.text) for c in chunks) <= okf.TEXT_CHUNK_CHARS + 40
+
+
+def test_prose_chunks_break_at_headings_pages_and_ocr_state() -> None:
+    blocks: list[dict[str, object]] = [
+        {"type": "paragraph", "text": "a", "page": 1},
+        {"type": "paragraph", "text": "b", "page": 1},
+        {"type": "paragraph", "text": "c", "page": 2},  # page change
+        {"type": "heading", "text": "# H", "page": 2},  # heading
+        {"type": "paragraph", "text": "d", "page": 2, "ocr": 0.5},  # ocr state change
+    ]
+    chunks, _ = okf.build_chunks(_prose_doc(blocks))
+    assert [c.text for c in chunks] == ["a\nb\n", "c\n", "# H\n", "d\n"]
+
+
+def test_prose_does_not_merge_cells_with_text() -> None:
+    blocks: list[dict[str, object]] = [
+        {"type": "paragraph", "text": "intro", "sheet": "S"},
+        {"type": "cell", "text": "x", "sheet": "S", "cell": "A1"},
+    ]
+    chunks, _ = okf.build_chunks(_prose_doc(blocks))
+    assert len(chunks) == 2
 
 
 def test_e5_3_spreadsheet_cells_are_grouped_into_chunks_not_one_per_cell() -> None:
@@ -379,3 +436,26 @@ def test_e5_3_anchor_check_stays_fast_on_hostile_text() -> None:
         began = time.monotonic()
         okf.anchor_check([doc], [])
         assert time.monotonic() - began < 2
+
+
+def test_pieces_are_the_blocks_of_each_chunk_in_order_and_tile_it() -> None:
+    blocks: list[dict[str, object]] = [
+        {"type": "paragraph", "text": f"Line {n} of the RFQ.", "page": 1, "line": n + 1}
+        for n in range(100)
+    ]
+    doc = _prose_doc(blocks)
+    chunks, warnings, pieces = okf.build_chunks_with_pieces(doc)
+    assert warnings == [] and len(pieces) == len(chunks) and len(chunks) > 1
+    for chunk, parts in zip(chunks, pieces, strict=True):
+        assert "".join(p.text for p in parts) == chunk.text  # the blocks tile the chunk
+        assert parts[0].location == chunk.location  # the chunk's location is its first block's
+        lines = [p.location.line for p in parts]
+        assert all(line is not None for line in lines)
+        assert lines == sorted(cast(list[int], lines))
+    assert [c.text for c in okf.build_chunks(doc)[0]] == [c.text for c in chunks]  # same chunks
+
+
+def test_pieces_of_the_document_scope_fallback_is_the_whole_text() -> None:
+    doc = okf.Doc(uuid.uuid4(), "no blocks at all", "0" * 64, [])
+    chunks, _, pieces = okf.build_chunks_with_pieces(doc)
+    assert len(chunks) == 1 and [p.text for p in pieces[0]] == ["no blocks at all"]

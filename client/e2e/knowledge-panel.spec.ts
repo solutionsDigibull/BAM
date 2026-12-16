@@ -54,13 +54,17 @@ const version = (over: Record<string, unknown> = {}) => ({
 async function open(page: Page, baseURL: string, versions: () => unknown[]) {
   await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL }]);
   await page.route(PROJECTS, (r) => json(r, { items: [project] }));
-  // The panel also asks for the platform check and the change list. An unmocked call would reach the real
-  // proxy, answer 401 (a dev-cookie session has no token) and bounce the page to sign-in.
+  // The panel also asks for the platform check, the change list, and (once a version is READY) the
+  // Explorer's graph. An unmocked call would reach the real proxy, answer 401 (a dev-cookie session
+  // has no token) and bounce the whole page to sign-in mid-test (#1556: e5_6_t05/t08 flaked on this).
   await page.route(`${API}/preflight`, (r) =>
     json(r, { status: "ok", checks: [], checked_at: "2026-11-07T10:00:00+00:00" }),
   );
   await page.route(`${API}/projects/${PROJECT}/knowledge/*/diff**`, (r) =>
     json(r, { type: "about:blank", title: "Not found", status: 404, code: "NOT_FOUND" }, 404),
+  );
+  await page.route(`${API}/projects/${PROJECT}/knowledge/*/graph**`, (r) =>
+    json(r, { nodes: [], edges: [], next_cursor: null, total_estimate: 0 }),
   );
   await page.route(`${API}/projects/${PROJECT}/knowledge`, (r) =>
     json(r, { versions: versions() }),

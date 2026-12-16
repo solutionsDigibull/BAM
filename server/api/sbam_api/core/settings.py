@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     cursor_secret: SecretStr = Field(default_factory=lambda: SecretStr(secrets.token_hex(32)))
     sbam_api_replicas: int = Field(default=1, ge=1)
     max_body_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    # Operations this deployment does not run yet (core/features.py): answered 503
+    # FEATURE_UNAVAILABLE, hidden in the UI.
+    disabled_features: str = ""
     # Per-user request budgets (A-08, core/ratelimit.py), per minute, per API process; 0 = off.
     rate_limit_writes_per_minute: int = Field(default=120, ge=0)
     rate_limit_llm_per_minute: int = Field(default=10, ge=0)
@@ -125,7 +128,19 @@ class Settings(BaseSettings):
     # Joined customer command. `required`: every migrated writer route runs ONLY through it (fail
     # closed, no legacy fallback); needs fixed-LOGIN routing and the recovery lease file.
     joined_commands: Literal["off", "required"] = "off"
+    # SF-13: mandatory approval for the admin role. `on` = no generic route may grant or elevate to
+    # `sbam-admin`; admins are created only through the approval flow (intent/OTP/executor). `auto`
+    # (default) = secure-by-default: ENFORCED whenever SBAM_ENV is a deployed environment, off in
+    # local/dev and tests (legacy additive behaviour). `off` = explicitly disabled (legacy tests).
+    require_admin_approval: Literal["auto", "on", "off"] = "auto"
     recovery_lease_path: Path | None = None
+    invitation_accept_config: Path | None = None  # trusted JSON (0600): the invitation-accept LOGIN
+    operator_config: Path | None = (
+        None  # trusted JSON (0600) for the operator-authority LOGIN (ADR 0049)
+    )
+    # BFF attestation key (shared with the BFF only). Set: an app lease counts only with a fresh
+    # BFF HMAC.
+    bff_attestation_key: SecretStr | None = None
     # Workspace selection (one account, several tenants): on everywhere by default (owner decision
     # 2026-12-16), matching the client's WORKSPACE_SELECTION. `off` is a deliberate, explicit
     # opt-out; it is never implied by a missing or invalid workspace_context_key below, which
@@ -256,6 +271,59 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _admin_approval_not_disabled_when_deployed(self) -> "Settings":
+        """SF-13: a deployed environment may not silently disable mandatory admin approval. `off` is
+        a
+        development-only compatibility exception; deployed environments use `auto` (enforced) or
+        `on`, so a config override cannot turn the control off in production."""
+        if self.require_admin_approval == "off" and deployed_env(self.sbam_env):
+            raise SettingsError(
+                "REQUIRE_ADMIN_APPROVAL=off is not allowed in a deployed environment "
+                "(admin creation must stay behind the approval flow); use `auto` or `on`."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _routing_required_when_deployed(self) -> "Settings":
+        """Per-tenant fixed-LOGIN routing (RLS barrier) is mandatory in a deployed environment
+        (owner
+        decision 2026-12-13, A3). `off` is the legacy shared-engine path and `shadow` still serves
+        requests from it, so neither may run deployed; there is no override. Development and CI
+        keep `off` (dev-only compatibility).
+        """
+        if self.db_routing != "on" and deployed_env(self.sbam_env):
+            raise SettingsError(
+                f"DB_ROUTING={self.db_routing} is not allowed in a deployed environment "
+                "(SBAM_ENV is deployed): per-tenant database routing must be `on`."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _disabled_features_are_known(self) -> "Settings":
+        from sbam_api.core.features import parse_disabled
+
+        try:
+            parse_disabled(self.disabled_features)
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from None
+        return self
+
+    @model_validator(mode="after")
+    def _joined_commands_required_when_deployed(self) -> "Settings":
+        """Every migrated writer route runs ONLY through the joined command in a deployed
+        environment
+        (owner decision 2026-12-14): `off` keeps the legacy mutating branches reachable, so it may
+        not run deployed. The joined runtime itself refuses to start without fixed-LOGIN routing
+        and the recovery lease. There is no override.
+        """
+        if self.joined_commands != "required" and deployed_env(self.sbam_env):
+            raise SettingsError(
+                f"JOINED_COMMANDS={self.joined_commands} is not allowed in a deployed environment "
+                "(SBAM_ENV is deployed): joined customer commands must be `required`."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _database_tls_when_deployed(self) -> "Settings":
         """Credentials and tenant rows must not cross the network in clear (audit R3)."""
         from sbam_api.db.transport_security import tls_problem, tls_required
@@ -352,6 +420,13 @@ def jwks_url(settings: Settings) -> str:
 
 def keycloak_realm_url(settings: Settings) -> str:
     return str(settings.keycloak_internal_url or settings.keycloak_issuer).rstrip("/")
+
+
+def admin_approval_required(settings: Settings) -> bool:
+    """SF-13: whether the admin role is granted only through the approval flow. `on` always, `auto`
+    whenever SBAM_ENV is a deployed environment (secure-by-default in production), `off` never."""
+    mode = settings.require_admin_approval
+    return mode == "on" or (mode == "auto" and deployed_env(settings.sbam_env))
 
 
 def load_settings(**overrides: Any) -> Settings:

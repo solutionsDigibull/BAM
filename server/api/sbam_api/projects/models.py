@@ -9,6 +9,7 @@ import uuid
 from sbam_contracts.projects import GOAL_MAX, ProjectStatus
 from sbam_contracts.state_machines import MachineName
 from sqlalchemy import (
+    JSON,
     Boolean,
     ForeignKey,
     ForeignKeyConstraint,
@@ -20,6 +21,7 @@ from sqlalchemy import (
     false,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.db.base import Base, TenantOwned, scoped_fk, status_check
@@ -52,6 +54,11 @@ class Project(Stateful, TenantOwned, Base):
     allow_restricted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # #720: the FDE's goal ("Build an AI agent that automates ..."), written by an assigned FDE.
     goal: Mapped[str | None] = mapped_column(String(GOAL_MAX))
+    # The project's domain tags ("Education", "CRM"): which slice of the platform catalog its
+    # masters snapshot pins (untagged and General entries always). Empty: the whole catalog.
+    domain_tags: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list, server_default="[]"
+    )
     status: Mapped[str] = mapped_column(String(20), default=ProjectStatus.ACTIVE.value)
 
 

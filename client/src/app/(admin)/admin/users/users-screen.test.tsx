@@ -161,3 +161,4 @@ describe("Admin · User Management in the UI team's grid (#1237)", { timeout: 40
     expect(container.querySelector(".ag-root img")).toBeNull();
   });
 });
+vi.mock("@/app/(auth)/actions", () => ({ verifyAdminApproval: vi.fn() }));

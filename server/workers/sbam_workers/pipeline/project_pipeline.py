@@ -15,6 +15,10 @@ stored (`build_workflow_server`).
 stored (`build_workflow_ui`).
 #867 (behind `workflow.patched(IMAGE_BUILD_PATCH)`): after the server files, the Workflow server
 image is built and its digest recorded (`build_workflow_image`).
+T06 (behind `workflow.patched(DISPATCH_ORDER_PATCH)`): `_schedule` dispatches each round's children
+one at a time, in `BuildScheduler.start_ready()`'s own order, instead of firing every ready child at
+once -- so register_job_child / start_child_workflow for concurrent siblings can no longer land in
+history in a different order than the scheduler produced them.
 
 Rules this file keeps (.claude/rules/temporal.md):
   * Deterministic: no clock, randomness, env or I/O here. Everything with side effects is an
@@ -62,6 +66,7 @@ with workflow.unsafe.imports_passed_through():
         PipelineStage,
         PipelineStatus,
         RebuildSubSkills,
+        RegisterChildRequest,
         ResumeState,
         SowApproved,
         SowGenerateInput,
@@ -97,7 +102,7 @@ with workflow.unsafe.imports_passed_through():
     from sbam_workers.mirror import update_run_mirror
     from sbam_workers.pipeline.build_scheduler import BuildScheduler
     from sbam_workers.pipeline.sub_skill_build import SubSkillBuild
-    from sbam_workers.pipeline_state import apply_pipeline_transition, notify
+    from sbam_workers.pipeline_state import apply_pipeline_transition, notify, register_job_child
     from sbam_workers.registry import workflow_for
     from sbam_workers.sow.generate import generate_sow
     from sbam_workers.workflows.create import create_workflow
@@ -172,6 +177,14 @@ SCHEMA_FAILURE_PATCH = "e10-1c-schema-failure-recovery"
 # round: `patched` is memoized per id for the whole run, so a single id replayed False in an old
 # round would keep every later round of a running pipeline unpatched (#706).
 REBUILD_SCHEMA_PATCH = "735-rebuild-refreshes-schema"
+# T06: `_schedule`'s round-dispatch loop fired every ready child via `create_task` with nothing
+# awaited in between, so concurrent siblings' register_job_child / start_child_workflow calls could
+# land in history in a different order than `BuildScheduler.start_ready()` produced -- not a
+# security issue, but a replay-determinism risk the T06 test watches for. One id for the whole run
+# (not per round, unlike REBUILD_SCHEMA_PATCH): an in-flight run whose history already has a round
+# recorded under the old, unordered dispatch keeps using it for the rest of its life -- the same
+# tradeoff every other patch in this file makes ("older runs keep the old behaviour").
+DISPATCH_ORDER_PATCH = "t06-sequential-child-dispatch"
 MAX_PARALLEL_EXTRACTIONS = 4
 WAITING_FOR = {
     PipelineStage.WAIT_SOW_APPROVAL: "sow_approved",
@@ -206,6 +219,10 @@ class ProjectPipeline:
         self.rebuilds: list[RebuildSubSkills] = []
         self.cancel_request: Cancel | None = None
         self.seen_keys: set[str] = set()
+        self.applied_keys: set[str] = set()  # signals whose effect was taken (not merely seen)
+        self.withdrawn_keys: set[str] = (
+            set()
+        )  # signals withdrawn before they applied (see `withdraw_signal`)
         self.workflow_id: UUID | None = None
         self.sub_skill_ids: list[UUID] = []
         self.needs_review: list[UUID] = []
@@ -232,11 +249,35 @@ class ProjectPipeline:
     def on_generate(self, signal: Generate) -> None:
         if self._first(signal.idempotency_key) and self.generate is None:
             self.generate = signal
+            self.applied_keys.add(signal.idempotency_key)
 
     @workflow.signal(name="rebuild_subskills")
     def on_rebuild(self, signal: RebuildSubSkills) -> None:
         if self._first(signal.idempotency_key):
             self.rebuilds.append(signal)
+            self.applied_keys.add(signal.idempotency_key)
+
+    @workflow.signal(name="withdraw_signal")
+    def on_withdraw(self, key: str) -> None:
+        """The API gave up on a committed signal (its re-sends are exhausted). Signals are handled
+        in
+        order by this single thread, so after this runs the key's fate is FIXED: if it was already
+        taken it stays applied; otherwise it is marked seen, so a late delivery of it is ignored by
+        `_first`."""
+        if key not in self.seen_keys:
+            self.seen_keys.add(key)
+            self.withdrawn_keys.add(key)
+
+    @workflow.query(name="signal_outcome")
+    def signal_outcome(self, key: str) -> str:
+        """applied | withdrawn | ignored (seen, no effect: a different signal already filled the
+        slot)
+        | unseen."""
+        if key in self.applied_keys:
+            return "applied"
+        if key in self.withdrawn_keys:
+            return "withdrawn"
+        return "ignored" if key in self.seen_keys else "unseen"
 
     @workflow.signal(name="cancel")
     def on_cancel(self, signal: Cancel) -> None:
@@ -340,7 +381,12 @@ class ProjectPipeline:
 
     async def _stage_sow(self) -> None:
         await self._enter(PipelineStage.SOW)
-        ref = SowGenerateInput(**self._base(), ref_id=self.refs["okf"], hint=self.inp.sow_hint)
+        ref = SowGenerateInput(
+            **self._base(),
+            ref_id=self.refs["okf"],
+            hint=self.inp.sow_hint,
+            answers=self.inp.sow_answers,
+        )
         failed = ("sow_generation_failed", MachineName.PROJECT_PIPELINE)
         await self._attempt(generate_sow, ref, IdResult, failed)
         await self._project("sow_generated")
@@ -525,11 +571,20 @@ class ProjectPipeline:
         each started once its upstreams are certified; returns the ones that need FDE review."""
         scheduler = BuildScheduler(sub_skill_ids, plan.depends_on, plan.max_parallel, self.done)
         self.scheduler = scheduler
+        # T06: dispatch each round one sub_skill at a time, in the scheduler's own order, so
+        # concurrent siblings' register_job_child / start_child_workflow calls can't land in history
+        # out of that order; only the wait for each child's result then runs concurrently.
+        sequential = workflow.patched(DISPATCH_ORDER_PATCH)
         running: dict[UUID, asyncio.Task[SubSkillBuildResult | None]] = {}
         while True:
             if self.cancel_request is None:
                 for sub_skill_id in scheduler.start_ready():
-                    running[sub_skill_id] = asyncio.create_task(self._build_one(sub_skill_id))
+                    if sequential:
+                        key = await self._register_and_start(sub_skill_id)
+                        if key is not None:
+                            running[sub_skill_id] = asyncio.create_task(self._await_child(key))
+                    else:  # pre-fix runs: replay their recorded (possibly unordered) history as-is
+                        running[sub_skill_id] = asyncio.create_task(self._build_one(sub_skill_id))
             if not running:
                 break
             await workflow.wait_condition(lambda: any(t.done() for t in running.values()))
@@ -566,12 +621,34 @@ class ProjectPipeline:
                     grew = True
         return [s for s in self.needs_review if s in picked]
 
-    async def _build_one(self, sub_skill_id: UUID) -> SubSkillBuildResult | None:
+    async def _register_and_start(self, sub_skill_id: UUID) -> str | None:
+        """Register the child (if patched) and start it, storing its handle in `self.children`.
+        Returns its state key, or None if a cancel is already in flight. A plain coroutine (never
+        wrapped in `create_task` itself), so calling it adds no asyncio scheduling boundary beyond
+        the awaits already inside it -- shared, unchanged, by `_build_one` (awaits straight through)
+        and `_schedule`'s T06 branch (dispatches one at a time, then awaits each result concurrently
+        via `_await_child`)."""
         if self.cancel_request is not None:
             return None
         key = str(sub_skill_id)
         build_no = self.builds_started.get(key, 0) + 1
         self.builds_started[key] = build_no
+        child_id = build_workflow_id(sub_skill_id, build_no)
+        if workflow.patched(
+            "job-lineage-v1"
+        ):  # new runs only: in-flight (replayed) workflows keep their history
+            await workflow.execute_activity(
+                register_job_child,
+                RegisterChildRequest(
+                    tenant_id=self.inp.tenant_id,
+                    parent_run_id=self.inp.run_id,
+                    child_workflow_id=child_id,
+                    child_run_id=self.inp.run_id,  # `_base()` hands the child the pipeline's run id
+                    scope="sub_skill_build",
+                ),
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=QUICK_RETRY,
+            )
         child = await workflow.start_child_workflow(
             SubSkillBuild.run,
             SubSkillBuildInput(
@@ -580,7 +657,7 @@ class ProjectPipeline:
                 sub_skill_id=sub_skill_id,
                 build_no=build_no,
             ),
-            id=build_workflow_id(sub_skill_id, build_no),
+            id=child_id,
             task_queue=TaskQueue.BUILD.value,
             # Request the cancel and move on: a running activity only hears it on its next
             # (throttled) heartbeat, so waiting for it would stall the pipeline's cancel.
@@ -589,8 +666,29 @@ class ProjectPipeline:
         self.children[key] = child
         if self.cancel_request is not None:  # cancel arrived while this child started
             child.cancel()
+        return key
+
+    async def _build_one(self, sub_skill_id: UUID) -> SubSkillBuildResult | None:
+        """The plan-less `_build` path, and `_schedule`'s pre-T06-fix branch
+        (`workflow.patched(DISPATCH_ORDER_PATCH)` False): register, start and await one child
+        without yielding to another sibling in between. Kept byte-for-byte in this shape so an
+        in-flight run whose history already has a round recorded under the old, unordered dispatch
+        keeps replaying through it."""
+        key = await self._register_and_start(sub_skill_id)
+        if key is None:
+            return None
         try:
-            result: SubSkillBuildResult = await child
+            result: SubSkillBuildResult = await self.children[key]
+            return result
+        finally:
+            self.children.pop(key, None)
+
+    async def _await_child(self, key: str) -> SubSkillBuildResult | None:
+        """T06 fix: await an already-started child's result. `_schedule`'s sequential branch calls
+        `_register_and_start` to completion for every sibling in the round, in order, before any of
+        these run -- this is the only part of the round that then runs concurrently."""
+        try:
+            result: SubSkillBuildResult = await self.children[key]
             return result
         finally:
             self.children.pop(key, None)
@@ -613,6 +711,14 @@ class ProjectPipeline:
 
     def _key(self, step: str) -> str:
         return f"{workflow.info().first_execution_run_id}:{step}"
+
+    def _transition_key(self, machine: MachineName, event: str, nth: int) -> str:
+        """The START transition is keyed on the pre-known `inp.run_id` (generated server-side before
+        the start), so the API can commit it BEFORE the execution exists and this self-applied copy
+        is the same idempotent transition. Every other transition keeps the execution-run-id key."""
+        if machine is MachineName.PROJECT_PIPELINE and event == "start_processing" and nth == 0:
+            return f"{self.inp.run_id}:{machine.value}:{event}:{nth}"
+        return self._key(f"{machine.value}:{event}:{nth}")
 
     async def _enter(self, stage: PipelineStage) -> None:
         self.stage = stage
@@ -739,6 +845,8 @@ class ProjectPipeline:
             sub_skill_ids=self.sub_skill_ids,
             needs_review=self.needs_review,
             seen_keys=sorted(self.seen_keys),
+            applied_keys=sorted(self.applied_keys),
+            withdrawn_keys=sorted(self.withdrawn_keys),
             reminders_sent=self.reminders_sent,
             sow_approved=self.sow_approved,
             builds_started=self.builds_started,
@@ -755,6 +863,8 @@ class ProjectPipeline:
         self.sub_skill_ids = list(resume.sub_skill_ids)
         self.needs_review = list(resume.needs_review)
         self.seen_keys = set(resume.seen_keys)
+        self.applied_keys = set(resume.applied_keys)
+        self.withdrawn_keys = set(resume.withdrawn_keys)
         self.reminders_sent = list(resume.reminders_sent)
         self.sow_approved = self.sow_approved or resume.sow_approved
         self.builds_started = dict(resume.builds_started)
@@ -800,8 +910,9 @@ class ProjectPipeline:
             actor=actor,
             actor_id=actor_id,
             correlation_id=self.inp.correlation_id,
-            idempotency_key=self._key(f"{machine.value}:{event}:{nth}"),
+            idempotency_key=self._transition_key(machine, event, nth),
             create=create,
+            run_id=self.inp.run_id,
         )
         outcome: TransitionOutcome = await workflow.execute_activity(
             apply_pipeline_transition,
@@ -823,6 +934,7 @@ class ProjectPipeline:
                 payload=payload,
                 correlation_id=self.inp.correlation_id,
                 idempotency_key=self._key(f"{kind}:{self.stage.value}"),
+                run_id=self.inp.run_id,
             ),
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=QUICK_RETRY,

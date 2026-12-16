@@ -13,6 +13,7 @@ import logging
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import TypeVar
 
 import httpx
 from sbam_contracts.api import ErrorCode
@@ -22,10 +23,19 @@ from sbam_api.core.bulkhead import KEYCLOAK_ADMIN, BulkheadFullError
 from sbam_api.core.conventions import ApiError
 
 TIMEOUT_SECONDS = 5
+T = TypeVar("T")
+# Keycloak sends the invitation mail inside this one call, through the real SMTP relay (TLS + auth
+# + a remote handshake): it routinely takes longer than 5 s. A shorter limit made the API give up,
+# delete the account it had just created and report IDP_UNAVAILABLE while the mail was already
+# delivered.
+MAIL_TIMEOUT_SECONDS = 30
 log = logging.getLogger("sbam_api.identity")
 
 
 INVITE_ACTIONS = ["UPDATE_PASSWORD", "VERIFY_EMAIL"]
+
+
+MAIL_FAILED_TITLE = "The invitation email could not be sent"
 
 
 def invite_mail_failed() -> ApiError:
@@ -34,7 +44,7 @@ def invite_mail_failed() -> ApiError:
     return ApiError(
         503,
         ErrorCode.IDP_UNAVAILABLE,
-        "The invitation email could not be sent",
+        MAIL_FAILED_TITLE,
         "The identity provider is reachable but cannot send mail: its mail server (SMTP) is not "
         "configured or refused the message. Nothing was created. Ask the platform administrator "
         "to configure SBAM_SMTP_* for the realm, then invite again.",
@@ -136,13 +146,74 @@ class KeycloakOrgs(_AdminApi):
 class KeycloakUsers(_AdminApi):
     def invite(self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str]) -> str:
         """Create and invite the user; their Keycloak id. 409 USER_EXISTS, 503 otherwise."""
+        return self._invite(tenant_id, org_id, email, roles, None)
+
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        """`invite`, with the reviewed provisioning MARKER and TENANT attributes on the new
+        account (the user profile declares them), so a reconciliation can PROVE which intent
+        created it (`find_owned`)."""
+        return self._invite(tenant_id, org_id, email, roles, operation)
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
+        """The Keycloak id of the account created for exactly this intent, else None: the email
+        matches exactly, there is exactly ONE such account, and it carries this operation's MARKER
+        and this tenant's TENANT. Any other shape (none, several, a different or missing marker) is
+        None: nothing is ever linked or deleted on a guess."""
+        from sbam_api.identity.provisioning_provider import MARKER, TENANT
+
+        def call() -> str | None:
+            with self._client() as client:
+                res = client.get(
+                    f"{self.admin_url}/users",
+                    params={
+                        "email": email,
+                        "exact": "true",
+                        "max": 2,
+                        "briefRepresentation": "false",
+                    },
+                )
+                res.raise_for_status()
+                rows = res.json()
+                if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
+                    raise ValueError("invalid provider representation")
+                if not rows:
+                    return None
+                if len(rows) != 1:  # ambiguous: never guessed, the intent stays open
+                    raise ValueError("more than one provider account for the address")
+                row = rows[0]
+                attrs = row.get("attributes")
+                if (
+                    not isinstance(attrs, dict)
+                    or attrs.get(MARKER) != [operation]
+                    or attrs.get(TENANT) != [str(tenant_id)]
+                    or row.get("email") != email
+                    or row.get("serviceAccountClientId") is not None
+                ):
+                    return None
+                found = row.get("id")
+                return found if isinstance(found, str) else None
+
+        return self._call("owned lookup", call)
+
+    def _invite(
+        self,
+        tenant_id: uuid.UUID,
+        org_id: str | None,
+        email: str,
+        roles: list[str],
+        operation: str | None,
+    ) -> str:
         user_id: str | None = None
+        body: dict[str, object] = {"username": email, "email": email, "enabled": True}
+        if operation is not None:
+            from sbam_api.identity.provisioning_provider import MARKER, TENANT
+
+            body["attributes"] = {MARKER: [operation], TENANT: [str(tenant_id)]}
         try:
             with self._client() as client:
-                res = client.post(
-                    f"{self.admin_url}/users",
-                    json={"username": email, "email": email, "enabled": True},
-                )
+                res = client.post(f"{self.admin_url}/users", json=body)
                 if res.status_code == 409:
                     raise user_exists()
                 res.raise_for_status()
@@ -151,7 +222,9 @@ class KeycloakUsers(_AdminApi):
                 org = org_id or self._org_by_alias(client, str(tenant_id))
                 client.post(f"{self.orgs_url}/{org}/members", json=user_id).raise_for_status()
                 mail = client.put(
-                    f"{self.admin_url}/users/{user_id}/execute-actions-email", json=INVITE_ACTIONS
+                    f"{self.admin_url}/users/{user_id}/execute-actions-email",
+                    json=INVITE_ACTIONS,
+                    timeout=MAIL_TIMEOUT_SECONDS,
                 )
                 if mail.status_code >= 400:  # Keycloak answered: it could not send the email
                     log.warning("keycloak invite email failed", extra={"status": mail.status_code})
@@ -230,9 +303,9 @@ class KeycloakUsers(_AdminApi):
         raise ValueError("no organization for the tenant")
 
     @staticmethod
-    def _call(what: str, call: Callable[[], None]) -> None:
+    def _call(what: str, call: Callable[[], T]) -> T:
         try:
-            call()
+            return call()
         except httpx.HTTPError as exc:
             log.warning(
                 "keycloak user %s failed: %s",

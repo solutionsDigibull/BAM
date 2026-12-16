@@ -127,6 +127,13 @@ def check_outline(
     return check
 
 
+def _with_answers(context: SowContext, answers: str | None) -> SowContext:
+    """The FDE's replies as the `answers` data block (and so a grounding source, grounding.py)."""
+    if answers:
+        context.blocks["answers"] = answers
+    return context
+
+
 async def _outline(
     llm: LlmClient,
     bundle: Bundle,
@@ -138,14 +145,18 @@ async def _outline(
     citation_errors: CitationErrors,
     hint: str | None,
     fresh: bool,
+    answers: str | None,
 ) -> tuple[LlmResult[SowOutline], SowContext] | None:
     """The outline answer and its context; None (the plan's modules stay) when it keeps failing."""
     in_scope: list[str] = draft["scope"]["in_scope"]
     frame = _json({k: v for k, v in draft.items() if k != "features"})
-    context = await build_context(
-        bundle, embed, budget_tokens=max(budget_tokens // MODULE_BUDGET_DIVISOR, 1), hint=hint
+    context = _with_answers(
+        await build_context(
+            bundle, embed, budget_tokens=max(budget_tokens // MODULE_BUDGET_DIVISOR, 1), hint=hint
+        ),
+        answers,
     )
-    kept = ("chunks", "entities", "masters", "goal", "hint")
+    kept = ("chunks", "entities", "masters", "goal", "hint", "answers")
     blocks = {k: context.blocks[k] for k in kept if context.blocks.get(k)} | {
         "sow": frame,
         "in_scope": "\n".join(f"{n}. {item}" for n, item in enumerate(in_scope, 1)),
@@ -178,11 +189,14 @@ async def run_staged(
     citation_errors: CitationErrors,
     hint: str | None,
     fresh: bool,
+    answers: str | None = None,
 ) -> tuple[LlmResult[SowDocument], SowContext, SowVerification | None]:
     """The SOW answer, the context its citations resolve against, and what could not be
     checked (DF-30): the modules that kept their draft features, or the first pass used as it
     is. None when everything was checked."""
-    context = await build_context(bundle, embed, budget_tokens=budget_tokens, hint=hint)
+    context = _with_answers(
+        await build_context(bundle, embed, budget_tokens=budget_tokens, hint=hint), answers
+    )
     first = await llm.run(
         ALIAS,
         PROMPT_ID,
@@ -195,7 +209,9 @@ async def run_staged(
     )
     draft: dict[str, Any] = real_ids(first.output.model_dump(mode="json"), context)
     # FULL whatever the size: only the lookup of what the documents hold, never sent as it is.
-    full = await build_context(bundle, embed, budget_tokens=2**62, hint=hint)
+    full = _with_answers(
+        await build_context(bundle, embed, budget_tokens=2**62, hint=hint), answers
+    )
     attempts = first.attempts
     # OUTLINE: the modules again, each naming the in-scope items it covers; none left uncovered
     outline = await _outline(
@@ -208,6 +224,7 @@ async def run_staged(
         citation_errors=citation_errors,
         hint=hint,
         fresh=fresh,
+        answers=answers,
     )
     if outline is not None:
         planned, outline_context = outline
@@ -225,14 +242,17 @@ async def run_staged(
     for n, module in enumerate(modules):
         module_id = str(module["id"])
         drafts = [f for f in draft["features"] if f["module_id"] == module_id]
-        own = await build_context(
-            bundle,
-            embed,
-            budget_tokens=max(budget_tokens // MODULE_BUDGET_DIVISOR, 1),
-            hint=hint,
-            queries={module_id: f"{module['name']}. {module['purpose']}"},
+        own = _with_answers(
+            await build_context(
+                bundle,
+                embed,
+                budget_tokens=max(budget_tokens // MODULE_BUDGET_DIVISOR, 1),
+                hint=hint,
+                queries={module_id: f"{module['name']}. {module['purpose']}"},
+            ),
+            answers,
         )
-        kept = ("chunks", "entities", "masters", "goal", "hint")
+        kept = ("chunks", "entities", "masters", "goal", "hint", "answers")
         blocks = {k: own.blocks[k] for k in kept if own.blocks.get(k)} | {
             "sow": _json(frame),
             "module": _json({k: module[k] for k in ("id", "name", "purpose", "agent_role")}),

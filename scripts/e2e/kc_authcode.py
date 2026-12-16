@@ -7,13 +7,17 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import hmac
 import html
 import http.cookiejar
 import os
 import re
+import struct
 import sys
+import time
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 
 def main() -> None:
@@ -24,6 +28,18 @@ def main() -> None:
     ap.add_argument("--redirect", default="http://localhost:18000/api/v1/docs/oauth2-redirect")
     ap.add_argument("--user", required=True)
     ap.add_argument("--password", required=True)
+    ap.add_argument(
+        "--acr",
+        default="2",
+        help="requested level of authentication (ADR 0055): 2 = password + a real second factor, as the portals "
+        "request it; without it Keycloak runs only the password level and the MFA-all realm is never exercised",
+    )
+    ap.add_argument(
+        "--totp-dir",
+        default=os.environ.get("RT_TOTP_DIR", "/tmp/bam-rt-totp"),  # noqa: S108 - disposable local stack
+        help="where each user's enrolled TOTP secret is kept (the realm is MFA-all: first login enrols, "
+        "later logins answer the code)",
+    )
     args = ap.parse_args()
 
     base = f"{args.kc}/realms/{args.realm}/protocol/openid-connect"
@@ -48,6 +64,7 @@ def main() -> None:
             "state": "x",
             "code_challenge": challenge,
             "code_challenge_method": "S256",
+            **({"acr_values": args.acr} if args.acr else {}),  # --acr "" omits it (probe a client's default)
         }
     )
     page = opener.open(f"{base}/auth?{auth_q}").read().decode()
@@ -56,25 +73,39 @@ def main() -> None:
         sys.exit("login form action not found")
     action = html.unescape(m.group(1))
 
-    form = urllib.parse.urlencode({"username": args.user, "password": args.password}).encode()
-    location = ""
-    for _ in range(2):  # DIG-8: identity-first sign-in asks for the password on a second page
-        try:
-            resp = opener.open(
-                urllib.request.Request(
-                    action, data=form, headers={"Content-Type": "application/x-www-form-urlencoded"}
-                )
-            )
-            location = resp.headers.get("Location", "")
-            body = resp.read().decode()
-        except _Captured as cap:
-            location = cap.location
+    location, page = _submit(opener, action, {"username": args.user, "password": args.password})
+    # MFA-all realm: Keycloak may ask to ENROL a TOTP (first sign-in) or to ANSWER one. Drive both, like the
+    # browser harness does (server/tests/integration/kc_totp.py), keeping the secret per user for later logins.
+    for _ in range(5):  # DIG-8: identity-first adds a password page before any MFA page
+        if location or not page:
             break
-        m = re.search(r'action="([^"]+)"', body)
-        if location or 'name="password"' not in body or not m:
-            break
-        action = html.unescape(m.group(1))
-        form = urllib.parse.urlencode({"password": args.password}).encode()
+        action_m = re.search(r'action="([^"]+)"', page)
+        if not action_m:
+            sys.exit(f"unexpected login page (no form): {re.sub(r'<[^>]+>', ' ', page)[:200]!r}")
+        action = html.unescape(action_m.group(1))
+        store = Path(args.totp_dir) / args.user
+        if 'name="totpSecret"' in page:  # CONFIGURE_TOTP
+            secret = re.search(r'name="totpSecret" value="([^"]+)"', page)
+            if not secret:
+                sys.exit("TOTP setup page without a secret")
+            store.parent.mkdir(parents=True, exist_ok=True)
+            store.write_text(f"{secret.group(1)}\n{int(time.time() // 30)}")  # secret, last counter used
+            store.chmod(0o600)
+            data = {"totp": _totp(secret.group(1).encode()), "totpSecret": secret.group(1), "userLabel": "e2e", "saveTOTPBtn": ""}
+        elif 'name="password"' in page:  # DIG-8 identity-first: the username page is answered, now the password page
+            data = {"password": args.password}
+        elif 'name="otp"' in page:  # an enrolled user: answer with the NEXT window (Keycloak refuses a reused code)
+            if not store.exists():
+                sys.exit(f"{args.user} is asked for a TOTP but no secret is stored in {store}")
+            secret_text, _, last = store.read_text().partition("\n")
+            used = int(last or 0)
+            counter = max(int(time.time() // 30) + 1, used + 1)  # one window ahead, never a code already used
+            time.sleep(max(0.0, (counter - 1) * 30 - time.time()) + 0.5)  # stay inside Keycloak's look-ahead of one
+            data = {"otp": _totp(secret_text.encode(), counter * 30)}
+            store.write_text(f"{secret_text}\n{counter}")
+        else:
+            sys.exit(f"unhandled login step: {re.sub(r'<[^>]+>', ' ', page)[:200]!r}")
+        location, page = _submit(opener, action, data)
     code_m = re.search(r"[?&]code=([^&]+)", location)
     if not code_m:
         sys.exit(f"no code in redirect: {location[:200]}")
@@ -102,6 +133,27 @@ def main() -> None:
     import json
 
     sys.stdout.write(json.loads(tok)["access_token"])
+
+
+def _totp(secret: bytes, at: float | None = None) -> str:
+    """RFC 6238, SHA-1, 6 digits, 30 s (Keycloak's defaults)."""
+    counter = int((at if at is not None else time.time()) // 30)
+    digest = hmac.new(secret, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0xF
+    value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return f"{value % 1_000_000:06d}"
+
+
+def _submit(opener: urllib.request.OpenerDirector, action: str, data: dict[str, str]) -> tuple[str, str]:
+    """POST a login step. Returns (redirect to the client when signed in, else the next page's HTML)."""
+    body = urllib.parse.urlencode(data).encode()
+    try:
+        resp = opener.open(
+            urllib.request.Request(action, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
+        )
+    except _Captured as cap:
+        return cap.location, ""
+    return resp.headers.get("Location", ""), resp.read().decode()
 
 
 class _PermissiveCookiePolicy(http.cookiejar.DefaultCookiePolicy):

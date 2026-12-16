@@ -13,7 +13,7 @@ from types import ModuleType
 
 from fastapi import APIRouter, FastAPI
 from fastapi.dependencies.models import Dependant
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 from sbam_contracts.api import API_BASE
 
 import sbam_api
@@ -65,6 +65,7 @@ from sbam_api.identity.session_gate import CentralSessionGate
 from sbam_api.identity.workspace_directory import PlatformWorkspaceDirectory, SqlWorkspaceDirectory
 from sbam_api.projects.repository import SqlMemberships
 from sbam_api.registry.preflight import prerequisite_checks
+from sbam_api.super_admin.grants import SqlSuperAdminGrants
 from sbam_api.temporal.deps import app_temporal
 
 _NOT_FEATURE_MODULES = {"core", "main"}
@@ -86,18 +87,26 @@ def unguarded_routes(routers: list[APIRouter]) -> list[str]:
     """Routes with no policy dependency (core.auth.POLICIES) anywhere in their chain.
 
     Checked on the routers before mounting: a route's dependant already includes its router-level
-    dependencies, and the mounted app keeps routers behind a private wrapper.
+    dependencies. A router that nests another via `include_router` holds it as a private
+    `_IncludedRouter` wrapper, not a flat list of `APIRoute`, so this resolves through
+    `iter_route_contexts` (the same resolver FastAPI's own OpenAPI generation uses) rather than
+    walking `router.routes` directly -- otherwise every route nested one level down (e.g.
+    `identity.router`'s workspace/approval/status sub-routers) is silently skipped.
     """
 
-    def guarded(dependant: Dependant) -> bool:
+    def guarded(dependant: Dependant | None) -> bool:
+        if dependant is None:
+            return False
         return any(d.call in POLICIES or guarded(d) for d in dependant.dependencies)
 
-    return [
-        f"{sorted(route.methods or ())} {API_BASE}{route.path}"
-        for router in routers
-        for route in router.routes
-        if isinstance(route, APIRoute) and not guarded(route.dependant)
-    ]
+    found: list[str] = []
+    for router in routers:
+        for context in iter_route_contexts(router.routes):
+            if not isinstance(context.original_route, APIRoute):
+                continue
+            if not guarded(context.dependant):
+                found.append(f"{sorted(context.methods or ())} {API_BASE}{context.path}")
+    return found
 
 
 def api_clients(settings: Settings) -> frozenset[str]:
@@ -119,11 +128,64 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         if secret
         else None
     )
-    enforcing = settings.session_enforcement == "on" or (
-        settings.session_enforcement == "auto" and deployed_env(settings.sbam_env)
+    enforcing = session_enforcement_required(settings) or settings.session_enforcement == "on"
+    if session_enforcement_required(settings) and settings.session_enforcement == "off":
+        raise RuntimeError(
+            "session_enforcement=off is refused when db_routing=on"
+            ", joined_commands=required or the "
+            "environment is deployed: revocation, epoch and operator-grant enforcement must be on"
+        )
+    if settings.db_routing == "on" and settings.workspace_context_key is None:
+        logging.getLogger(
+            __name__
+        ).error(  # tenancy comes only from the BAM-signed workspace context
+            "routing is ON but workspace_context_key is unset"
+            ": no request can resolve a tenant (all denied)"
+        )
+    operator_sessions = None
+    if enforcing and settings.operator_config is not None:
+        from sbam_api.db.platform_access import PlatformOperator
+
+        operator = PlatformOperator.from_config(settings.operator_config)
+        app.state.platform_clients = [*getattr(app.state, "platform_clients", []), operator]
+        operator_sessions = operator.sessions
+    if settings.invitation_accept_config is not None:
+        from sbam_api.db.platform_access import PlatformInvitations
+
+        invitations = PlatformInvitations.from_config(settings.invitation_accept_config)
+        app.state.platform_clients = [*getattr(app.state, "platform_clients", []), invitations]
+        app.state.platform_invitations = invitations
+    if enforcing and settings.db_routing == "on" and operator_sessions is None:
+        logging.getLogger(
+            __name__
+        ).error(  # loud at boot: operator (super-admin) sessions cannot be admitted
+            "routing is ON but operator_config is unset: super-admin requests will fail closed"
+        )
+    app.state.operator_sessions = (
+        operator_sessions  # the platform admin-write channel (filetype import)
     )
+    account_sessions = None
+    if enforcing and settings.workspace_config is not None:
+        from sbam_api.db.platform_access import PlatformAccounts
+
+        accounts = PlatformAccounts.from_config(settings.workspace_config)
+        app.state.platform_accounts = accounts
+        app.state.platform_clients = [*getattr(app.state, "platform_clients", []), accounts]
+        account_sessions = accounts.sessions
+    if enforcing and settings.db_routing == "on" and account_sessions is None:
+        logging.getLogger(
+            __name__
+        ).error(  # loud at boot: an account without a workspace cannot be admitted
+            "routing is ON but workspace_config is unset"
+            ": no-workspace account requests will fail closed"
+        )
     central = (
-        CentralSessionGate(lambda: app_sessions(app.state), str(settings.keycloak_issuer))
+        CentralSessionGate(
+            lambda: app_sessions(app.state),
+            str(settings.keycloak_issuer),
+            operator_sessions,
+            account_sessions,
+        )
         if enforcing
         else None
     )
@@ -137,7 +199,10 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     workspaces: WorkspaceDirectory
     if settings.workspace_config is not None:
         platform = PlatformWorkspaces.from_config(settings.workspace_config)
-        app.state.platform_clients = [platform]  # disposed at shutdown (core.lifecycle)
+        app.state.platform_clients = [
+            *getattr(app.state, "platform_clients", []),
+            platform,
+        ]  # disposed at shutdown (core.lifecycle)
         workspaces = PlatformWorkspaceDirectory(platform)
     elif settings.db_routing == "on":
         workspaces = (
@@ -173,6 +238,7 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
             Jwks(jwks_url(settings)),
             api_clients(settings),
             require_azp=settings.keycloak_require_azp or deployed_env(settings.sbam_env),
+            trust_tenant_claim=settings.db_routing != "on",
         ),
         audit=audit,
         directory=SqlUserDirectory(lambda: app_sessions(app.state), audit),
@@ -184,6 +250,19 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
         state_cache=AuthStateCache(settings.auth_state_cache_seconds),
         workspaces=workspaces,
         workspace_signer=signer,
+        super_admins=SqlSuperAdminGrants(lambda: app_sessions(app.state)),
+    )
+
+
+def session_enforcement_required(settings: Settings) -> bool:
+    """R-F2-001: enforcement is coupled to the authority paths going live, not to an env guess.
+    Routing-ON, required joined commands or a deployed environment ALWAYS run the session gate
+    (`auto` cannot fall to NoSessionGate there and `off` is refused at startup)."""
+    return (
+        settings.db_routing == "on"
+        or settings.joined_commands == "required"
+        or (settings.session_enforcement == "auto" and deployed_env(settings.sbam_env))
+        or deployed_env(settings.sbam_env)
     )
 
 
@@ -215,12 +294,23 @@ def create_app(
     app.state.joined_commands = None
     from sbam_api.core.joined_mode import AppLeaseMiddleware
 
-    app.add_middleware(AppLeaseMiddleware)
+    _attest = settings.bff_attestation_key
+    app.add_middleware(
+        AppLeaseMiddleware,
+        attestation_key=_attest.get_secret_value().encode() if _attest is not None else None,
+    )
     app.state.joined_mode = settings.joined_commands
     if settings.joined_commands == "required":
         from sbam_api.identity.joined_runtime import build_required_runtime
 
         app.state.joined_commands = build_required_runtime(app.state, settings)
+    if (
+        settings.recovery_lease_path is not None
+    ):  # job grants are stamped / fenced by the same externally leased permit
+        from sbam_api.core.job_command import set_recovery_fence
+        from sbam_api.identity.production_boundary import FileLeaseRecoveryFence
+
+        set_recovery_fence(FileLeaseRecoveryFence(settings.recovery_lease_path))
     install_docs_security(app, settings)  # the docs' Authorize button (#656)
     app.state.auth = auth or default_auth(app, settings)
     app.state.limiter = RateLimiter(
@@ -261,6 +351,10 @@ def create_app(
         raise RuntimeError(f"routes without an authorization policy: {', '.join(missing)}")
     for router in routers:
         app.include_router(router, prefix=API_BASE)
+    from sbam_api.core.features import FeatureGateMiddleware, parse_disabled
+
+    app.state.disabled_features = parse_disabled(settings.disabled_features)
+    app.add_middleware(FeatureGateMiddleware, disabled=app.state.disabled_features, base=API_BASE)
     # Last added runs first: correlation id wraps the body limit so a 413 also carries the id.
     app.add_middleware(
         BodyLimitMiddleware,

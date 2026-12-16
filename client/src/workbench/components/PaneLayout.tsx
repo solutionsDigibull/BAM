@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { useSession } from '../features/login/session'
 import { useUi } from '../lib/store'
 import {
-  DEFAULT_PANE_ORDER, DEFAULT_PANE_WIDTHS, PANE_HINT_KEY, dragWidths,
+  DEFAULT_PANE_ORDER, DEFAULT_PANE_WIDTHS, MIN_PANE_PCT, PANE_HINT_KEY, dragWidths,
   paneOrder, paneOrderKey, paneWidths, paneWidthsKey, swapPanes, workspacePct,
   type PaneId, type PaneOrder, type PaneWidths,
 } from '../lib/paneLayout'
@@ -90,6 +90,7 @@ export function PaneLayout({ children, ...props }: HTMLAttributes<HTMLDivElement
   const order = saved.key === key ? saved.order : readOrder(key)
   const [savedW, setSavedW] = useState(() => ({ key: wKey, widths: readWidths(wKey) }))
   const widths = savedW.key === wKey ? savedW.widths : readWidths(wKey)
+  const panePct = (pane: PaneId) => pane === "nav" ? widths.nav : pane === "assistant" ? widths.assist : workspacePct(widths)
   const root = useRef<HTMLDivElement>(null)
   const gesture = useRef<{
     source: PaneId; x: number; y: number; lastX: number; lastY: number
@@ -372,6 +373,10 @@ export function PaneLayout({ children, ...props }: HTMLAttributes<HTMLDivElement
         onPointerMoveCapture={e => { if (rszGesture.current) return; const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.style.setProperty('--grip-y', `${Math.min(Math.max(e.clientY - r.top, 16), r.height - 16)}px`) }}
         role="separator" aria-orientation="vertical" tabIndex={0}
         aria-label={`Resize ${d.left} and ${d.right} panes`}
+        aria-valuemin={MIN_PANE_PCT}
+        aria-valuemax={panePct(d.left) + panePct(d.right) - MIN_PANE_PCT}
+        aria-valuenow={panePct(d.left)}
+        aria-valuetext={`${d.left}: ${panePct(d.left)} percent`}
         title="Drag to resize · double-click to reset"
         onPointerDown={e => {
           if (e.button !== 0) return

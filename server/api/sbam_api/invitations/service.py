@@ -5,11 +5,13 @@ the accept request; the row keeps its SHA-256 hash. Accept is one atomic UPDATE:
 unknown, expired, consumed, revoked or wrong-tenant token all answer the same 404.
 
 Accept activates the tenant membership: an INVITED row of the users mirror for that address in the
-invitation's tenant becomes ACTIVE. Creating the Keycloak account and setting `emailVerified` is
-`invite_user` wiring (E-SMTP.6, #1265), not done here.
+invitation's tenant becomes ACTIVE. Accept is database-only: the invite creates the Keycloak account
+(unverified) and sends the `VERIFY_EMAIL` / `UPDATE_PASSWORD` actions, and Keycloak itself owns
+`emailVerified`. The operation-owned provisioning flow sets it at activation.
 """
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -22,8 +24,9 @@ from sqlalchemy.orm import Session
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import ROLE_ADMIN, ROLE_FDE, CurrentUser
 from sbam_api.core.clock import aware
-from sbam_api.core.conventions import ApiError, check_if_match, not_found
+from sbam_api.core.conventions import ApiError, check_if_match, guard_privileged_grant, not_found
 from sbam_api.core.logging import correlation_id_var
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity import repository as identity_repository
 from sbam_api.identity.keycloak_admin import user_exists
 from sbam_api.identity.models import Tenant, User
@@ -136,8 +139,16 @@ def create(
     config: InvitationConfig,
     *,
     membership: bool = False,
+    require_admin_approval: bool = False,
 ) -> Invitation:
-    row = apply_create(session, actor, body, config, membership=membership)
+    row = apply_create(
+        session,
+        actor,
+        body,
+        config,
+        membership=membership,
+        require_admin_approval=require_admin_approval,
+    )
     session.commit()
     return row
 
@@ -149,8 +160,14 @@ def apply_create(
     config: InvitationConfig,
     *,
     membership: bool = False,
+    require_admin_approval: bool = False,
+    policy_check: Callable[[Session, str], None] | None = None,
 ) -> Invitation:
-    """Invitation + queued email + audit, flushed, NO commit (the caller's transaction owns it)."""
+    """Invitation + queued email + audit, flushed, NO commit (the caller's transaction owns it).
+
+    `policy_check` is the tenant email-domain policy check: the direct path's by default; the joined
+    command passes the routed routine's. It raises 422 and nothing is created."""
+    guard_privileged_grant(map(str, body.roles), enabled=require_admin_approval)  # SF-13
     tenant = session.get(Tenant, actor.tenant_id)
     if tenant is None:
         raise not_found()
@@ -159,6 +176,10 @@ def apply_create(
     now = _now()
     if identity_repository.email_in_tenant(session, tenant.id, email):
         raise user_exists()
+    if policy_check is None:
+        email_policy.check_invite(session, actor, email)
+    else:
+        policy_check(session, email)
     made = repo.created_since(actor.keycloak_sub, now - timedelta(hours=1))
     if made >= config.create_per_hour:
         raise _rate_limited(3600, "Too many invitations created.")
@@ -237,9 +258,14 @@ def apply_resend(
     invitation_id: uuid.UUID,
     if_match: str | None,
     config: InvitationConfig,
+    policy_check: Callable[[Session, str], None] | None = None,
 ) -> tuple[Invitation, bool]:
     """Resend change, flushed, NO commit. `True` = the invitation had expired: the expiry was
-    recorded and the CALLER raises the 409 after committing it."""
+    recorded and the CALLER raises the 409 after committing it.
+
+    `policy_check` is the tenant email-domain policy re-check (direct by default, routed under the
+    joined command): a pending invitation whose address the CURRENT policy no longer admits is not
+    mailed again (422, no token rotated, no email queued)."""
     repo = InvitationRepository(session, actor.context())
     row = repo.get(invitation_id)
     if row is None:
@@ -254,6 +280,10 @@ def apply_resend(
     if aware(row.expires_at) <= now:
         _expire_row(session, row, now)
         return row, True
+    if policy_check is None:
+        email_policy.check_invite(session, actor, row.email)
+    else:
+        policy_check(session, row.email)
     if row.last_sent_at is not None:
         wait = aware(row.last_sent_at) + timedelta(seconds=config.resend_cooldown_seconds) - now
         if wait.total_seconds() > 0:
@@ -338,6 +368,11 @@ def accept(session: Session, body: InvitationAccept, now: datetime | None = None
         session.commit()
         raise not_found()
     email = hit["email"]
+    if not email_policy.activation_allowed(session, hit["tenant_id"], email):
+        # the token is not consumed: the invitation stays PENDING (an admin can revoke it)
+        session.rollback()
+        tokens.matches(body.token, tokens.DUMMY_HASH)  # the same work as any refusal
+        raise not_found()
     repository.activate_invited(session, hit["tenant_id"], email, now)
     _audit(
         session,
@@ -382,7 +417,15 @@ def accept_membership(
     roles = [r for r in hit["roles"] if r in PORTAL_MEMBER_ROLES]
     tenant = session.get(Tenant, hit["tenant_id"])
     already = identity_repository.user_by_sub(session, account.keycloak_sub, hit["tenant_id"])
-    if not roles or tenant is None or tenant.status != "ACTIVE" or already is not None:
+    if (
+        not roles
+        or tenant is None
+        or tenant.status != "ACTIVE"
+        or already is not None
+        or not email_policy.activation_allowed(
+            session, hit["tenant_id"], email
+        )  # re-check at FINAL activation
+    ):
         session.rollback()  # the token is not consumed for a membership that cannot be created
         raise not_found()
     membership_id = uuid.uuid5(hit["tenant_id"], account.keycloak_sub)

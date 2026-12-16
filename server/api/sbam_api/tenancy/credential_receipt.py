@@ -34,6 +34,7 @@ _FAILED = "database credential receipt unavailable"
 _C0_ROUTINE = {
     PrincipalPurpose.COMMAND: "bam_auth.assert_credential_v1",
     PrincipalPurpose.PRIVATE: "bam_auth.assert_private_credential_v1",
+    PrincipalPurpose.JOB: "bam_auth.assert_job_credential_v1",  # the run-grant authority
 }
 
 
@@ -70,8 +71,8 @@ def _backend_pid(dbapi: Any) -> int:
 
 def acquire_credential_receipt(session: Session, binding: PrincipalBinding) -> CredentialReceipt:
     """Run C0 once on the session's active root and record the receipt. Fails closed on anything.
-    Each joined-command purpose proves ONLY its own binding (COMMAND and PRIVATE have separate
-    routines); READ/JOB have none."""
+    Each joined-command purpose proves ONLY its own binding (COMMAND, PRIVATE and JOB have separate
+    routines); READ has none."""
     if binding.purpose not in _C0_ROUTINE:
         raise PrincipalUnavailableError(_FAILED)
     root = session.get_transaction()

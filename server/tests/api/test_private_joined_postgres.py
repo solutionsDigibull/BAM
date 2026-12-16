@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """PRIVATE_ACTOR: private stores (assistant threads) written ATOMICALLY with the caller's current
 session authority, on the PRIVATE-purpose root, through the joined customer command.
 
@@ -25,7 +25,7 @@ from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_contracts.projects import AssistantMessage, AssistantRole, AssistantThreadPut
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     TENANT_A,
     World,
     _gated,
@@ -124,7 +124,11 @@ def test_p01_the_private_group_has_exactly_the_reviewed_authority_surface(world:
                 "SELECT 1 FROM pg_roles WHERE rolname=%s", (GROUPS[purpose],)
             ).fetchone():
                 continue  # this world provisions no such group
-            held = executable(GROUPS[purpose])
+            # JOB legitimately holds ONLY the job-authority routines (installed with the joined interface); neither
+            # READ nor JOB holds a customer joined-command routine (COMMAND/PRIVATE C0, admission capture, lease).
+            held = {
+                r for r in executable(GROUPS[purpose]) if "_job_" not in r and "job_run" not in r
+            }
             assert not any(
                 r.startswith(
                     ("bam_auth.assert_", "bam_auth.admission_capture", "bam_auth.apply_lease")

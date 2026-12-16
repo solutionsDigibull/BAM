@@ -17,6 +17,7 @@ import { Intake } from './steps/Intake'
 import { HostSlot } from './host/slots'
 import * as Step3 from './steps/Step3'
 import * as Step4 from './steps/Step4'
+
 import * as Release from './steps/Release'
 import { VersionsCenter } from './steps/Versions'
 import { ContextReadiness } from './rag/ContextReadiness'
@@ -42,6 +43,11 @@ import { CertEvidence } from './steps/CertEvidence'
 import type { ApiFailure } from './http/http'
 import { StagingCenter } from './steps/Staging'
 
+const reasonSentence = (reason: string) => {
+  const text = reason.trim()
+  return text && !/[.!?…]$/.test(text) ? `${text}.` : text
+}
+
 export interface StepProps { snap: Snapshot; info: StepInfo }
 
 // Gated screens (a backend step locks them) rendered as 3 panes inside the Results & edits workspace, by screen ID.
@@ -53,7 +59,7 @@ const PANES: Record<string, { Left?: (p: StepProps) => React.ReactNode; Center: 
   '3.2': { Center: () => <HostSlot id="grid" /> },
   '4.1': { Center: Step3.ActivitiesCenter },
   '4.3': { Center: Step3.CodeCenter },
-  '4.2': { Center: Step3.TemplateCenter }, // Template: a real step (Ready · Running · Review · Failed · Approved)
+  '4.2': { Center: Step3.TemplateCenter }, // Stored workflow and Sub-Skill manifest versions
   // Validation: centre-only. Sandbox · Check · Certify · Commit over the same backend step 4 and gates.
   '4.9': { Center: Validation.ValidationCenter },
   '4.8': { Center: Step4.SandboxCenter },
@@ -191,7 +197,7 @@ function WorkbenchBody() {
 
   const info = screen?.step ? snap.steps[screen.step - 1] : undefined
   const templateReady = screen?.id === '4.2' && info?.state === 'locked' && !snap.workflow && snap.sow?.status === 'approved'
-  const locked = info?.state === 'locked' && !templateReady ? (prerequisite(snap, rag, info.id)?.reason ?? `${info.reason}.`) : undefined
+  const locked = info?.state === 'locked' && !templateReady ? (prerequisite(snap, rag, info.id)?.reason ?? reasonSentence(info.reason)) : undefined
   let body
   if (!info) {
     const View = VIEWS[screen!.id]
@@ -290,7 +296,7 @@ function LockedScreen({ id, info, snap }: { id: string; info: StepInfo; snap: Sn
       <Empty icon="lock" title={`${screenLabel(id)} is locked`}
         action={b ? <button className="btn btn-primary" onClick={() => goScreen(b.target)}>{b.label}</button>
           : <button className="btn btn-primary" onClick={() => goScreen(activeScreen(snap))}>Go to {screenLabel(activeScreen(snap))}</button>}>
-        {b?.reason ?? `${info.reason}.`}
+        {b?.reason ?? reasonSentence(info.reason)}
       </Empty>
       {evidenceFor && <CertEvidence projectId={evidenceFor.projectId} workflowId={evidenceFor.workflowId} />}
     </main>
@@ -309,7 +315,7 @@ function ContextBar({ snap, info, screenId }: { snap: Snapshot; info?: StepInfo;
       {info && !info.editable &&
         <Banner tone={info.stale ? 'warn' : 'ok'} icon={info.stale ? 'refresh' : 'lock'}
             action={active !== screenId && !sandbox ? <button className="btn btn-ghost sm" onClick={() => goScreen(active)}>Go to {screenLabel(active)}</button> : undefined}>
-            <strong>{name} is read-only.</strong> {info.reason}.
+            <strong>{name} is read-only.</strong> {reasonSentence(info.reason)}
           </Banner>}
     </div>
   )

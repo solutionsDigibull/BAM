@@ -46,6 +46,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 from sbam_workers.repo_fetch import activity as fetcher
 from sbam_workers.repo_fetch.overlay import build_overlay
@@ -121,7 +122,7 @@ class SqlAttachStore:
             return find(session, inp.tenant_id, inp.sub_skill_id, inp.build_no)
 
     def put(self, inp: BuildStageInput, found: RepoAttached) -> None:
-        with self.sessions() as session:
+        def business(session: Session) -> None:
             if find(session, inp.tenant_id, inp.sub_skill_id, inp.build_no) is None:
                 audit.record(
                     session,
@@ -135,6 +136,15 @@ class SqlAttachStore:
                     idempotency_key=key_of(inp.build_no),
                 )
                 session.commit()
+
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "repo_attach:" + f"{inp.sub_skill_id}:{inp.build_no}",
+            [f"{inp.sub_skill_id}:{inp.build_no}"],
+            business,
+        )
 
 
 def attach_for(

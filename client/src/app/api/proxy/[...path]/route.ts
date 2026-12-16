@@ -6,12 +6,13 @@
 import type { NextRequest } from "next/server";
 
 import { auth } from "@/auth";
+import { admit } from "@/lib/admit";
 
-import { APP_LEASE_HEADER, isAppLease } from "@/lib/app-lease";
+import { apiSessionHeaders } from "@/lib/api-session-headers";
 import { privateResponse } from "@/lib/auth-browser-policy";
-import { upstreamPath } from "@/lib/proxy-path";
+import { isSuperAdminRoute, upstreamPath } from "@/lib/proxy-path";
 import { sameOrigin } from "@/lib/same-origin";
-import { CONTEXT_HEADER, EXPECTED_HEADER, cookieName } from "@/lib/tenant-workspace";
+import { EXPECTED_HEADER, cookieName } from "@/lib/tenant-workspace";
 
 const API_URL = process.env.SBAM_API_URL ?? "http://localhost:8000";
 const FORWARD_REQUEST = [
@@ -25,6 +26,7 @@ const FORWARD_REQUEST = [
   "mcp-protocol-version",
 ];
 const FORWARD_RESPONSE = [
+  "www-authenticate", // RFC 9470: a fresh-authentication challenge must survive the BFF.
   "cache-control", // no-store on downloads of tenant data (masters export)
   "content-disposition", // the file name of a download
   "content-type",
@@ -50,8 +52,11 @@ async function forward(
   req: NextRequest & { auth?: { accessToken?: string; appLease?: string } | null },
   ctx: Ctx,
 ) {
-  const path = upstreamPath((await ctx.params).path);
+  const segments = (await ctx.params).path;
+  const path = upstreamPath(segments);
   if (!path) return problem(400, "Bad Request", "Proxy only forwards /api/v1/ paths.");
+  // ADR 0049: super-admin routes are never reachable from the browser, whatever the session holds.
+  if (isSuperAdminRoute(segments)) return problem(404, "Not Found");
 
   // CSRF: the session cookie is SameSite=Lax; writes must also come from this origin. Compare with the
   // Host the browser used: in a container nextUrl.origin is the bind address (0.0.0.0), not the site.
@@ -62,15 +67,34 @@ async function forward(
   const accessToken = req.auth?.accessToken;
   if (typeof accessToken !== "string") return problem(401, "Unauthorized");
 
+  // Central session admit (S6c), the same one /me and the protected pages use: a REVOKED session answers 401
+  // here too. Without it, routes the API does not re-admit (e.g. /workspaces) kept answering a revoked cookie.
+  // Unreachable authority is not a revoke: the API still refuses every data request on its own.
+  const admitted = await admit(
+    {
+      accessToken,
+      appLease: req.auth?.appLease,
+      context: req.cookies.get(cookieName(isSecure()))?.value,
+    },
+    API_URL,
+  );
+  if (admitted === "revoked") return problem(401, "Unauthorized");
+  if (admitted === "unavailable") {
+    // Fail-open ONLY where the API re-admits on its own (tenant-scoped data routes). The account routes
+    // (/workspaces, /workspaces/select) check the token's identity but not the central session, so for them the
+    // proxy admit is the only revoke check: they fail CLOSED. Every occurrence is logged (no token, no path
+    // beyond the route family) so a common "unavailable" is seen instead of silently masking a problem.
+    const accountRoute = /^\/api\/v1\/workspaces(?:\/|$|\?)/.test(path);
+    console.warn(JSON.stringify({ event: "proxy_admit_unavailable", failClosed: accountRoute }));
+    if (accountRoute) return problem(503, "Service Unavailable", "Session check unavailable.");
+  }
+
   // Allowlist: the browser's Authorization and Cookie never reach sbam-api.
-  const headers = new Headers({ authorization: `Bearer ${accessToken}` });
+  const headers = await apiSessionHeaders(req, path);
   for (const name of FORWARD_REQUEST) {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
   }
-  // AUTH-SEL-2 #1: the server-owned app lease comes ONLY from the encrypted session (never a browser header).
-  const appLease = req.auth?.appLease;
-  if (isAppLease(appLease)) headers.set(APP_LEASE_HEADER, appLease);
 
   // DIG-5: the site the browser used, so the API can point uploads at this site's /files/ instead of a
   // localhost default. The edge proxy's value wins; in a container nextUrl is the bind address.
@@ -80,11 +104,6 @@ async function forward(
     "x-forwarded-proto",
     req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(/:$/, ""),
   );
-
-  // The server-signed workspace context comes ONLY from the httpOnly cookie, never from a request
-  // header the page could set (the allowlist above drops any browser-supplied x-bam-workspace).
-  const context = req.cookies.get(cookieName(isSecure()))?.value;
-  if (context) headers.set(CONTEXT_HEADER, context);
 
   let upstream: Response;
   try {

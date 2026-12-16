@@ -5,14 +5,22 @@
 // "Create new version" and a reason; its impact preview is the API's own (GET …/{v}/impact), never a
 // diff worked out here.
 import { Alert, Button, Descriptions, Input, Modal, Table, Tag, Typography } from "antd";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { ApiErrorState, HashChip, LoadingState } from "@/components/ui-kit";
 import type { SowApproval, SowImpact, SowImpactSubSkill, SowVersionSummary } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
-import { MAX_REASON, NO_REBUILD, STALE_TITLE, impactSummary, reasonProblem } from "./sow-api";
-import { SectionChanges } from "./sow-panels";
+import {
+  MAX_REASON,
+  NO_REBUILD,
+  STALE_TITLE,
+  impactSummary,
+  reasonProblem,
+  approveErrorMessage,
+  newVersionErrorMessage,
+} from "./sow-api";
+import { SectionChanges, SowActionError } from "./sow-panels";
 
 export function ApproveDialog({
   open,
@@ -21,6 +29,7 @@ export function ApproveDialog({
   impact,
   unverified,
   busy,
+  error,
   onConfirm,
   onCancel,
 }: {
@@ -32,11 +41,13 @@ export function ApproveDialog({
   /** DF-30: what the generation could not check (a warning; approval still works) */
   unverified?: { message: string; description: string } | null;
   busy: boolean;
+  error?: ApiError | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return (
     <Modal
+      className="sow-action-dialog"
       open={open}
       title={`Approve SOW v${version}?`}
       okText="Approve"
@@ -45,10 +56,15 @@ export function ApproveDialog({
       okButtonProps={{ disabled: busy, "aria-label": "Confirm approval" }}
       cancelButtonProps={{ disabled: busy }}
       onOk={onConfirm}
-      onCancel={onCancel}
+      onCancel={() => {
+        if (!busy) onCancel();
+      }}
+      closable={!busy}
+      keyboard={!busy}
       maskClosable={!busy}
       destroyOnHidden
     >
+      <SowActionError error={error} message={approveErrorMessage(error)} />
       <Descriptions size="small" column={1} style={{ marginBottom: 12 }}>
         <Descriptions.Item label="Version">v{version}</Descriptions.Item>
         <Descriptions.Item label="Content hash">
@@ -92,53 +108,94 @@ export function NewVersionModal({
   open,
   approved,
   busy,
+  error,
   onCreate,
   onCancel,
 }: {
   open: boolean;
   approved: number;
   busy: boolean;
+  error?: ApiError | null;
   onCreate: (reason: string) => void;
   onCancel: () => void;
 }) {
+  const formId = useId();
+  const reasonInput = useRef<import("antd").InputRef>(null);
   const [reason, setReason] = useState("");
   const [touched, setTouched] = useState(false);
   const problem = reasonProblem(reason);
   return (
     <Modal
+      className="sow-action-dialog"
       open={open}
       title="Create a new version"
       okText="Create"
       confirmLoading={busy}
-      okButtonProps={{ disabled: Boolean(problem) || busy }}
+      okButtonProps={{ disabled: busy, "aria-label": "Create", htmlType: "submit", form: formId }}
       cancelButtonProps={{ disabled: busy }}
-      onOk={() => !problem && onCreate(reason.trim())}
-      onCancel={onCancel}
+      closable={!busy}
+      keyboard={!busy}
+      onCancel={() => {
+        if (!busy) onCancel();
+      }}
       maskClosable={!busy}
       destroyOnHidden
     >
-      <Typography.Paragraph>
-        The new version starts as a copy of approved v{approved}. Edit it, check its impact, then
-        approve it.
-      </Typography.Paragraph>
-      <Input.TextArea
-        aria-label="Reason for the scope change"
-        placeholder="Why does the scope change?"
-        rows={3}
-        showCount
-        count={{ max: MAX_REASON }}
-        value={reason}
-        status={touched && problem ? "error" : undefined}
-        onChange={(e) => {
-          setReason(e.target.value);
+      <form
+        id={formId}
+        aria-label="Create new version"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy) return;
           setTouched(true);
+          if (problem) {
+            reasonInput.current?.focus();
+            return;
+          }
+          onCreate(reason.trim());
         }}
-      />
-      {touched && problem ? (
-        <Typography.Text type="danger" data-testid="reason-problem">
-          {problem}
-        </Typography.Text>
-      ) : null}
+      >
+        <Typography.Paragraph>
+          The new version starts as a copy of approved v{approved}. Edit it, check its impact, then
+          approve it.
+        </Typography.Paragraph>
+        <label htmlFor={`${formId}-reason`}>
+          Reason for the scope change<span aria-hidden="true"> (required)</span>
+        </label>
+        <Input.TextArea
+          ref={reasonInput}
+          id={`${formId}-reason`}
+          name="reason"
+          required
+          aria-label="Reason for the scope change"
+          aria-invalid={touched && Boolean(problem)}
+          aria-describedby={touched && problem ? `${formId}-problem` : undefined}
+          disabled={busy}
+          placeholder="Why does the scope change?"
+          rows={3}
+          showCount
+          count={{ max: MAX_REASON }}
+          value={reason}
+          status={touched && problem ? "error" : undefined}
+          onChange={(e) => {
+            setReason(e.target.value);
+            setTouched(false);
+          }}
+          onBlur={() => setTouched(true)}
+        />
+        <SowActionError error={error} message={newVersionErrorMessage(error)} />
+        {touched && problem ? (
+          <Typography.Text
+            id={`${formId}-problem`}
+            role="alert"
+            type="danger"
+            data-testid="reason-problem"
+          >
+            {problem}
+          </Typography.Text>
+        ) : null}
+      </form>
     </Modal>
   );
 }

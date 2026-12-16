@@ -8,7 +8,7 @@ import uuid
 import pytest
 from sqlalchemy import Connection, Engine, text
 
-from .test_433_runtime_role import _denied, app, owner  # noqa: F401 - app, owner are fixtures
+from .test_433_runtime_role import _denied, app, owner
 
 pytestmark = pytest.mark.integration
 
@@ -33,13 +33,13 @@ def _audit_row(c: Connection, audit_id: uuid.UUID) -> None:
     ],
 )
 def test_433_audit_log_cannot_be_changed_by_the_runtime_role(
-    app: Engine,  # noqa: F811
+    app: Engine,
     sql: str,
 ) -> None:
     _denied(app, sql)
 
 
-def test_433_audit_log_insert_and_select_still_work(app: Engine) -> None:  # noqa: F811
+def test_433_audit_log_insert_and_select_still_work(app: Engine) -> None:
     audit_id = uuid.uuid4()
     with app.connect() as c:  # rolled back: no rows left
         _audit_row(c, audit_id)
@@ -49,7 +49,7 @@ def test_433_audit_log_insert_and_select_still_work(app: Engine) -> None:  # noq
 
 
 def test_433_outbox_fk_and_dispatch_lock_work_without_update_on_audit_log(
-    app: Engine,  # noqa: F811
+    app: Engine,
 ) -> None:
     """The foreign key check runs as the table owner, so revoking UPDATE does not break the outbox.
     `pending_outbox` locks notification_outbox rows (FOR UPDATE SKIP LOCKED), not audit_log."""
@@ -74,7 +74,7 @@ def test_433_outbox_fk_and_dispatch_lock_work_without_update_on_audit_log(
 
 
 def test_433_every_frozen_table_and_the_audit_log_have_their_triggers_enabled(
-    app: Engine,  # noqa: F811
+    app: Engine,
 ) -> None:
     """A new `is_frozen` table must ship with its enabled `<table>_frozen` trigger."""
     with app.connect() as c:

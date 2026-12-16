@@ -10,7 +10,7 @@ const { signIn, redirect } = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ signIn, signOut: vi.fn(), providerId: (p: string) => `keycloak-${p}` }));
 vi.mock("next/navigation", () => ({ redirect, notFound: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ delete: vi.fn() }) }));
 vi.mock("@/lib/api-logout", () => ({ revokeApiSession: vi.fn() }));
 vi.mock("@/lib/session", () => ({
   DEV_ROLES_COOKIE: "sbam_dev_roles",
@@ -19,7 +19,7 @@ vi.mock("@/lib/session", () => ({
   logoutHint: vi.fn(),
 }));
 
-import { keycloakSignIn } from "./actions";
+import { keycloakSignIn, verifyAdminApproval, verifyAdminMasters } from "./actions";
 import { failureReference } from "./failure";
 
 const form = (fields: Record<string, string>) => {
@@ -29,6 +29,29 @@ const form = (fields: Record<string, string>) => {
 };
 
 afterEach(() => vi.clearAllMocks());
+
+test("approval verification always uses the admin client with fresh acr-2, with a fixed return path", async () => {
+  await verifyAdminApproval();
+  expect(signIn).toHaveBeenCalledWith(
+    "keycloak-admin",
+    { redirectTo: "/admin/users" },
+    { acr_values: "2", max_age: "0", prompt: "login" },
+  );
+});
+
+test.each([
+  "/admin/masters/tenant/rules",
+  "https://evil.example/",
+  "/projects/other",
+  "/admin/masters-evil",
+])("masters verification restricts its return path: %s", async (returnTo) => {
+  await verifyAdminMasters(form({ returnTo }));
+  expect(signIn).toHaveBeenCalledWith(
+    "keycloak-admin",
+    { redirectTo: returnTo === "/admin/masters/tenant/rules" ? returnTo : "/admin/masters" },
+    { acr_values: "2", max_age: "0", prompt: "login" },
+  );
+});
 
 // BUG-01 / TC-06 (#1109): a form sent without JavaScript must not reach Keycloak with an empty username.
 describe("the Keycloak sign-in action refuses a blank username (#1109)", () => {

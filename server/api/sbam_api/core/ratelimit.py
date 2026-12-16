@@ -46,6 +46,13 @@ LLM_ROUTE: Final = re.compile(
 )
 
 
+# Routes that send an uploaded file to the virus scanner (the synchronous parse, the masters
+# import and the document attach). clamd time is scarce: they share one per-actor budget, so a
+# loop of uploads cannot starve the scanner whatever the general write budget says.
+SCAN_ROUTE: Final = re.compile(r"/admin/(masters/(parse|import)|master-documents)$")
+SCAN_PER_MINUTE: Final = 20
+
+
 class SlidingWindow:
     """At most `limit` hits per `window` seconds per key."""
 
@@ -118,8 +125,9 @@ class SharedBudget:
         sessions: Callable[[], sessionmaker[Session]],
         replicas: int = 1,
         clock: Callable[[], float] = time.monotonic,
+        scan_per_minute: int = SCAN_PER_MINUTE,
     ) -> None:
-        self.limits = {"w": writes_per_minute, "l": llm_per_minute}
+        self.limits = {"w": writes_per_minute, "l": llm_per_minute, "s": scan_per_minute}
         self.sessions = sessions
         self.clock = clock
         self._calls = 0
@@ -171,9 +179,11 @@ class RateLimiter:
         llm_per_minute: int,
         clock: Callable[[], float] = time.monotonic,
         shared: SharedBudget | None = None,
+        scan_per_minute: int = SCAN_PER_MINUTE,
     ) -> None:
         self.writes = SlidingWindow(writes_per_minute)
         self.llm = SlidingWindow(llm_per_minute)
+        self.scan = SlidingWindow(scan_per_minute)
         self.clock = clock
         self.shared = shared
 
@@ -182,12 +192,17 @@ class RateLimiter:
             return
         now = self.clock()
         llm = bool(LLM_ROUTE.search(path))
+        scan = bool(SCAN_ROUTE.search(path))
         wait = self.writes.hit(user_id, now)
         if not wait and llm:
             wait = self.llm.hit(user_id, now)
+        if not wait and scan:
+            wait = self.scan.hit(user_id, now)
         if not wait and self.shared is not None:  # after the local windows: they are free
-            wait = self.shared.hit("w", user_id, privileged) or (
-                self.shared.hit("l", user_id, privileged) if llm else 0.0
+            wait = (
+                self.shared.hit("w", user_id, privileged)
+                or (self.shared.hit("l", user_id, privileged) if llm else 0.0)
+                or (self.shared.hit("s", user_id, privileged) if scan else 0.0)
             )
         if wait:
             seconds = str(math.ceil(wait))

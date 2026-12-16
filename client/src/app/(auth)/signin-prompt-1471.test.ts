@@ -13,7 +13,7 @@ const { signIn, redirect } = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ signIn, signOut: vi.fn(), providerId: (p: string) => `keycloak-${p}` }));
 vi.mock("next/navigation", () => ({ redirect, notFound: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ delete: vi.fn() }) }));
 vi.mock("@/lib/api-logout", () => ({ revokeApiSession: vi.fn() }));
 vi.mock("@/lib/session", () => ({
   DEV_ROLES_COOKIE: "sbam_dev_roles",

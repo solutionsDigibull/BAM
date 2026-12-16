@@ -14,10 +14,16 @@ value is therefore refused as a replay (409) and stores nothing, which is the sa
 
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from pydantic import SecretStr
-from sbam_contracts.connections import Connection, ConnectionUpdate, ConnectionValueResult
+from sbam_contracts.connections import (
+    Connection,
+    ConnectionTestOutcome,
+    ConnectionUpdate,
+    ConnectionValueResult,
+)
 from sqlalchemy.orm import Session
 
 from sbam_api.connections import service
@@ -142,5 +148,37 @@ def update_entry_via_runtime(
             body,
             if_match=if_match,
             in_command=True,
+        ),
+    )
+
+
+def record_test_via_runtime(
+    runtime: JoinedCommandRuntime,
+    user: CurrentUser,
+    project_id: uuid.UUID,
+    name: str,
+    outcome: ConnectionTestOutcome,
+    *,
+    at: datetime,
+    value_version: int,
+    key: str | None,
+) -> Connection:
+    """The probe itself (the SSRF-guarded call) already ran, outside any held transaction; this is
+    only the write of its result, which does need the caller's current authority held to commit."""
+    return _run(
+        runtime,
+        user,
+        project_id,
+        "connection_record_test",
+        [str(project_id), name, outcome.value, value_version],
+        key,
+        lambda s: service.apply_record_test(
+            s,
+            user.context(project_id),
+            str(user.user_id),
+            name,
+            outcome,
+            at=at,
+            value_version=value_version,
         ),
     )

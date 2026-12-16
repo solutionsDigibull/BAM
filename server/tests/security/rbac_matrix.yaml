@@ -152,6 +152,34 @@ routes:
     request: {method: POST, path: /api/v1/auth/session/continue}
     expect: *session_info_own
 
+  # UI status surfaces (docs/security/ui-backend-contracts.md): a random operation id is the same concealed 404 for every
+  # tenant admin (wrong tenant / non-owner / nonexistent are one answer); a tenant-less super-admin has no tenant (404).
+  provisioning_operation_status_api_v1_admin_provisioning_operations__operation_id__get:
+    request:
+      method: GET
+      path: /api/v1/admin/provisioning-operations/{operation_id}
+      params: {operation_id: "00000000-0000-4000-8000-000000000001"}
+    expect: &concealed_admin
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "404 NOT_FOUND"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "403 WRONG_PORTAL"
+      fde_a_unassigned: "403 WRONG_PORTAL"
+      fde_b: "403 WRONG_PORTAL"
+
+  # SMTP status is a platform (operator) surface: super-admin only.
+  smtp_status_api_v1_admin_smtp_status_get:
+    request: {method: GET, path: /api/v1/admin/smtp/status}
+    expect:
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "200"
+      admin_a: "403 WRONG_PORTAL"
+      admin_b: "403 WRONG_PORTAL"
+      fde_a_assigned: "403 WRONG_PORTAL"
+      fde_a_unassigned: "403 WRONG_PORTAL"
+      fde_b: "403 WRONG_PORTAL"
+
   list_users_api_v1_admin_users_get:
     request: {method: GET, path: /api/v1/admin/users}
     expect: &tenant_admin_list
@@ -186,6 +214,36 @@ routes:
       <<: *tenant_admin_list
       admin_a: "201"
       admin_b: "201"
+
+  # ADR 0050: privileged-account approval is a tenant-admin action that needs fresh acr-2 assurance. The matrix
+  # tokens carry no acr, so an admin gets the RFC 9470 step-up 401 BEFORE any database work; the full flow
+  # (OTP, lock, budget, one operation) is proven in test_account_approval_routes / test_approval_service_postgres.
+  request_approval_api_v1_admin_account_approvals_post:
+    request:
+      method: POST
+      path: /api/v1/admin/account-approvals
+      headers: {Idempotency-Key: rbac-matrix-0001}
+      json: {purpose: CREATE, target_email: new.admin@gamma-corp.test}
+    expect: &approval_step_up
+      anon: "401 UNAUTHENTICATED"
+      super_admin: "404 NOT_FOUND"
+      admin_a: "401 UNAUTHENTICATED"
+      admin_b: "401 UNAUTHENTICATED"
+      fde_a_assigned: "403 WRONG_PORTAL"
+      fde_a_unassigned: "403 WRONG_PORTAL"
+      fde_b: "403 WRONG_PORTAL"
+
+  # STEP-UP EXEMPTION (approved 262a6c ruling): this route resolves fresh acr-2 assurance BEFORE the object.
+  # An acr-less cross-tenant probe therefore gets the uniform 401 (expect below), and can never reach the
+  # cross-tenant 404. The concealment 404 is proven by test_e15_3_t01 (b) with assured tokens, and the 401 by (a).
+  # Listed in test_e15_3_t01_idor_matrix.STEP_UP_EXEMPT.
+  confirm_approval_api_v1_admin_account_approvals__approval_id__confirm_post:
+    request:
+      method: POST
+      path: /api/v1/admin/account-approvals/{approval_id}/confirm
+      params: {approval_id: "00000000-0000-4000-8000-000000000001"}
+      json: {code: "123456"}
+    expect: *approval_step_up
 
   patch_user_api_v1_admin_users__user_id__patch:
     request:
@@ -584,6 +642,13 @@ routes:
       <<: *open
       anon: "401 UNAUTHENTICATED"
 
+  # ---- features: which operations this deployment doesn't offer yet (#1549). Any portal role, no tenant data ----
+  features_api_v1_features_get:
+    request: {method: GET, path: /api/v1/features}
+    expect:
+      <<: *open
+      anon: "401 UNAUTHENTICATED"
+
   import_filetypes_api_v1_admin_filetypes_import_post:  # E3.13; no file = 422 once the role passes
     request: {method: POST, path: /api/v1/admin/filetypes/import}
     expect:
@@ -648,6 +713,34 @@ routes:
       path: /api/v1/admin/settings
       headers: {if-match: '"0"'}
       json: {rows: [{id: row-1, setting_id: SET-01, setting: Instance name, value: Acme}]}
+    expect: *tenant_admin_list
+
+  # ---- tenant email-domain policy (RED packet P1): tenant admin only; the write needs fresh acr-2 assurance ----
+  get_policy_api_v1_admin_org_email_policy_get:
+    request: {method: GET, path: /api/v1/admin/org/email-policy}
+    expect: *tenant_admin_list
+
+  get_impact_api_v1_admin_org_email_policy_impact_get:
+    request: {method: GET, path: /api/v1/admin/org/email-policy/impact}
+    expect: *tenant_admin_list
+
+  # The matrix tokens carry no acr, so an admin gets the RFC 9470 step-up 401 before any database work; the full
+  # flow (step-up, If-Match, audit, enforcement) is tests/api/test_email_policy_api.py.
+  put_policy_api_v1_admin_org_email_policy_put:
+    request:
+      method: PUT
+      path: /api/v1/admin/org/email-policy
+      headers: {if-match: '"0"'}
+      json: {mode: allowlist, domains: [{domain: acme.example, kind: company}]}
+    expect: *approval_step_up
+
+  # P3: a pure read against an unsaved draft (no stored row touched, no lock, no audit row), so same
+  # tenant-admin-only shape as get_impact above, not the step-up shape put_policy needs for a write.
+  preview_impact_api_v1_admin_org_email_policy_impact_preview_post:
+    request:
+      method: POST
+      path: /api/v1/admin/org/email-policy/impact-preview
+      json: {mode: allowlist, domains: [{domain: acme.example, kind: company}]}
     expect: *tenant_admin_list
 
   # ---- admin License & Payments (#1246): the tenant's own table, like System Settings ----------
@@ -1143,6 +1236,15 @@ routes:
     expect:
       <<: *fde_project_resource
       fde_a_assigned: "409 NOT_IN_REVIEW"  # project A's pipeline never reached the SOW
+
+  sow_clarifications_api_v1_projects__project_id__sow_clarifications_get:
+    request:
+      method: GET
+      path: /api/v1/projects/{project_id}/sow/clarifications
+      params: {project_id: "@project_a"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "200"  # project A has a READY knowledge version; the fake workflow answers no questions
 
   start_ping_api_v1_projects__project_id__runs_ping_post:
     request:

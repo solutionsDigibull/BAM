@@ -31,6 +31,9 @@ NAME: Final = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 # template name -> the variables it takes (all required).
 EMAIL_TEMPLATES: Final[Mapping[str, frozenset[str]]] = {
     "invitation": frozenset({"tenant_name", "inviter_name", "accept_url", "expires_at", "roles"}),
+    # ADR 0050: the approval code mail. Exactly the variables the two templates print; the queued
+    # context's `expires_at` is not used by them and is therefore dropped, never rendered.
+    "account_approval": frozenset({"code", "target_email", "tenant_name"}),
 }
 
 

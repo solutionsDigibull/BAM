@@ -40,6 +40,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.ingest.detect import HEAD_BYTES, Detected, detect
 from sbam_workers.ingest.loaders import Heartbeat, Parsed, ParseError, loader_for, no_heartbeat
 from sbam_workers.ingest.parsing import (
@@ -93,15 +94,22 @@ def parse_master_document_for(
 ) -> IdsResult:
     """The id of the document when it ends PARSED, nothing when it ends FAILED or waits for OCR."""
     ctx = TenantContext(inp.tenant_id)
-    with deps.sessions() as session:
+
+    def begin(session: Session) -> tuple[IdsResult | None, str, str]:
         row = _load(session, ctx, inp.ref_id)
         require_clean(row)
         if row.parse_status in _DONE:  # an earlier attempt finished
-            return _outcome(row)
+            return (_outcome(row), "", "")
         row.parse_status = ParseStatus.PARSING.value
         MasterDocumentRepository(session, ctx).update(row, row.row_version)
         session.commit()
-        key, name = row.storage_key, row.title
+        return (None, row.storage_key, row.title)
+
+    early, key, name = fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "master_parse_begin", [str(inp.ref_id)], begin
+    )
+    if early is not None:
+        return early
 
     try:
         data = deps.storage.get(key)
@@ -142,10 +150,11 @@ def store_and_finish(
         )
     report = parsed.report.model_copy(update={"tables": len(parsed.tables)})
     waits_for_ocr = report.ocr_needed_pages and not report.ocr_pages + report.unreadable_pages
-    with deps.sessions() as session:
+
+    def finish(session: Session) -> tuple[IdsResult, list[str]]:
         row = _load(session, ctx, inp.ref_id)
         if row.parse_status in _DONE:  # another attempt got here first
-            return _outcome(row)
+            return (_outcome(row), [])
         superseded = [  # the OCR step replaces the text pass's files
             k
             for k in (row.derived_md_key, row.derived_json_key)
@@ -157,7 +166,7 @@ def store_and_finish(
         if waits_for_ocr:
             MasterDocumentRepository(session, ctx).update(row, row.row_version)
             session.commit()
-            return IdsResult(ids=[])
+            return (IdsResult(ids=[]), [])
         row.parse_status = ParseStatus.PARSED.value
         MasterDocumentRepository(session, ctx).update(row, row.row_version)
         record(
@@ -171,7 +180,16 @@ def store_and_finish(
             after={"blocks": blocks, "tables": len(parsed.tables), "loader": row_label},
         )
         session.commit()
-        outcome = _outcome(row)
+        return (_outcome(row), superseded)
+
+    outcome, superseded = fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "master_finish",
+        [str(inp.ref_id), md.storage_key],
+        finish,
+    )
     _drop_superseded(ParseDeps(deps.sessions, deps.storage), ctx, inp.ref_id, superseded)
     return outcome
 
@@ -179,7 +197,7 @@ def store_and_finish(
 def _fail(
     deps: MasterDeps, ctx: TenantContext, inp: StageRef, code: ErrorCode, report: ParseReport
 ) -> IdsResult:
-    with deps.sessions() as session:
+    def apply(session: Session) -> IdsResult:
         row = _load(session, ctx, inp.ref_id)
         if row.parse_status in _DONE:  # another attempt got here first
             return _outcome(row)
@@ -199,6 +217,15 @@ def _fail(
         )
         session.commit()
         return _outcome(row)
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "master_fail",
+        [str(inp.ref_id), code.value],
+        apply,
+    )
 
 
 def mark_failed_for(deps: MasterDeps, failure: ParseFailure) -> IdsResult:

@@ -370,11 +370,13 @@ test("e3_11_t02 override to Skills is persisted: reload shows Skills with ADMIN_
     buffer: Buffer.from("png"),
   });
   await panel.getByRole("button", { name: "Change route of certification.png" }).click();
-  await panel
+  // The route editor is a modal (portalled out of .ph-body), so its controls are scoped to the dialog.
+  const dialog = page.getByRole("dialog", { name: "Change route of certification.png" });
+  await dialog
     .getByRole("combobox", { name: "Master for certification.png" })
     .click({ force: true });
   await page.locator(".ant-select-item-option").filter({ hasText: "Skills" }).click();
-  await panel.getByRole("button", { name: "Save route" }).click();
+  await dialog.getByRole("button", { name: "Save route" }).click();
   await expect(panel.getByText("ADMIN_OVERRIDE")).toBeVisible();
 
   await page.reload();

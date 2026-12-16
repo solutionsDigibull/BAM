@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from .test_auth_command_credential_pg import (  # noqa: F401
+from .test_auth_command_credential_pg import (
     TENANT,
     _stack_up,
     credential_world,
@@ -34,7 +34,7 @@ def _close(session: Session) -> None:
 
 
 def test_receipt_pg01_exact_trusted_login_receipt_is_held_on_its_root_only(
-    credential_world: dict[str, Any],  # noqa: F811
+    credential_world: dict[str, Any],
 ) -> None:
     w = credential_world
     session = _session(w, w["names"][0])
@@ -55,7 +55,7 @@ def test_receipt_pg01_exact_trusted_login_receipt_is_held_on_its_root_only(
 
 
 def test_receipt_pg02_no_execute_wrong_binding_and_wrong_purpose_all_fail_closed_redacted(
-    credential_world: dict[str, Any],  # noqa: F811
+    credential_world: dict[str, Any],
 ) -> None:
     w = credential_world
     for index in (1, 2):  # generic COMMAND and READ: no EXECUTE on the function
@@ -80,7 +80,7 @@ def test_receipt_pg02_no_execute_wrong_binding_and_wrong_purpose_all_fail_closed
 
 
 def test_receipt_pg03_a_different_session_or_reconnect_has_no_receipt(
-    credential_world: dict[str, Any],  # noqa: F811
+    credential_world: dict[str, Any],
 ) -> None:
     w = credential_world
     first, second = _session(w, w["names"][0]), _session(w, w["names"][0])
@@ -96,7 +96,7 @@ def test_receipt_pg03_a_different_session_or_reconnect_has_no_receipt(
 
 
 def test_receipt_pg04_savepoint_acquisition_and_low_level_commit_cannot_hold_a_receipt(
-    credential_world: dict[str, Any],  # noqa: F811
+    credential_world: dict[str, Any],
 ) -> None:
     w = credential_world
     session = _session(w, w["names"][0])

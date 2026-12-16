@@ -7,7 +7,7 @@
 import { IconFileImport, IconUpload } from "@tabler/icons-react";
 import { useCustom, useInvalidate } from "@refinedev/core";
 import { Alert, Button, Checkbox, Modal, Segmented, Tooltip } from "antd";
-import { useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 
 import { ApiErrorState, LoadingState, StatusPill, useReturnFocus } from "@/components/ui-kit";
 import type { MasterBulkReport, MasterBulkRequest, MasterTypes, ParsedSheet } from "@/contracts";
@@ -61,22 +61,32 @@ export function ImportRows({
   const [mapping, setMapping] = useState<Mapping>({});
   const [items, setItems] = useState<Item[]>([]);
   const [error, setError] = useState("");
+  const [failure, setFailure] = useState<ApiError | null>(null);
+  const inFlight = useRef(false);
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => () => stop.current?.abort(), []);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const agents = master === "AGENTS";
   const ticked = items.filter((i) => i.ticked);
 
   const read = async (picked?: File) => {
-    if (!picked || !info) return;
+    if (!picked || !info || inFlight.current) return;
     setError("");
+    setFailure(null);
+    setFile(null);
+    setItems([]);
     setSheet(null);
     setOutcome(null);
     if (!isTable(picked.name)) return setError("Only .xlsx, .csv and .json files can be imported.");
+    inFlight.current = true;
+    const controller = new AbortController();
+    stop.current = controller;
     setBusy(true);
     try {
-      const [first] = (await parseFile(picked, "all")).sheets;
+      const [first] = (await parseFile(picked, "all", controller.signal)).sheets;
       if (!first?.row_count) throw new Error("Nothing to import was found in that file.");
-      if (first.truncated)
+      if (first.truncated || first.rows.length < first.row_count)
         throw new Error(`${first.row_count} rows: too many to import here, use Import workbook`);
       const map = autoMap(first.headers, info);
       setFile(picked);
@@ -89,14 +99,19 @@ export function ImportRows({
         }),
       );
     } catch (e) {
+      if (stop.current?.signal.aborted) return;
+      setFailure(e as ApiError);
       setError(detail(e));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
 
+  const validated = !!outcome?.validated && outcome.validated.errors.length === 0;
   const run = async (mode: "validate-only" | "upsert") => {
-    if (!file || !ticked.length) return;
+    if (!file || !ticked.length || inFlight.current || (mode === "upsert" && !validated)) return;
+    inFlight.current = true;
     setBusy(true);
     try {
       const rows = importRows(master, ticked, mapping, file.name) as MasterBulkRequest["rows"];
@@ -110,8 +125,14 @@ export function ImportRows({
       if (mode === "upsert")
         void invalidate({ resource: entriesResource(master), invalidates: ["list"] });
     } catch (e) {
-      setOutcome({ rows: 0, error: detail(e) });
+      setOutcome((previous) => ({
+        rows: previous?.rows ?? 0,
+        validated: mode === "upsert" ? previous?.validated : undefined,
+        error: detail(e),
+        failure: e as ApiError,
+      }));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -125,10 +146,13 @@ export function ImportRows({
     e.target.value = "";
     void read(picked);
   };
-  const setItem = (n: number, change: Partial<Item>) =>
+  const setItem = (n: number, change: Partial<Item>) => {
+    if (inFlight.current) return;
+    setOutcome(null);
     setItems((all) => all.map((it, i) => (i === n ? { ...it, ...change } : it)));
+  };
 
-  const imported = !!outcome?.imported;
+  const imported = !!outcome?.imported?.applied;
   const footer = (
     <>
       {sheet && (
@@ -140,15 +164,22 @@ export function ImportRows({
         {imported ? "Close" : "Cancel"}
       </Button>
       {!imported &&
-        (outcome?.validated && !outcome.error ? (
-          <Button type="primary" loading={busy} onClick={() => void run("upsert")}>
-            Confirm import
+        (validated ? (
+          <Button
+            type="primary"
+            disabled={busy}
+            loading={busy}
+            aria-busy={busy}
+            aria-label={outcome?.error ? "Retry import" : "Confirm import"}
+            onClick={() => void run("upsert")}
+          >
+            {outcome?.error ? "Retry import" : "Confirm import"}
           </Button>
         ) : (
           <Button
             type="primary"
             loading={busy}
-            disabled={!sheet || !ticked.length}
+            disabled={busy || !sheet || !ticked.length}
             onClick={() => void run("validate-only")}
           >
             Import {ticked.length} selected
@@ -161,8 +192,12 @@ export function ImportRows({
     <Modal
       open
       title={TITLE[master]}
+      className="af-modal"
+      closable={!busy}
+      keyboard={!busy}
+      maskClosable={!busy}
       width={560}
-      onCancel={() => !busy && onClose()}
+      onCancel={() => !inFlight.current && onClose()}
       footer={footer}
     >
       {layout.query.isLoading ? (
@@ -193,7 +228,11 @@ export function ImportRows({
               onChange={pick}
             />
           </label>
-          {error && <Alert type="error" showIcon role="alert" message={error} />}
+          {failure && [401, 403].includes(failure.statusCode) ? (
+            <ApiErrorState error={failure} />
+          ) : (
+            error && <Alert type="error" showIcon role="alert" message={error} />
+          )}
           {sheet && (
             <>
               <p className="af-kicker">Found in the file</p>
@@ -233,8 +272,13 @@ export function ImportRows({
                   headers={sheet.headers}
                   info={info}
                   mapping={mapping}
-                  disabled={busy || !!outcome}
-                  onChange={setMapping}
+                  disabled={busy || imported}
+                  onChange={(next) => {
+                    if (!inFlight.current) {
+                      setMapping(next);
+                      setOutcome(null);
+                    }
+                  }}
                 />
               </details>
             </>

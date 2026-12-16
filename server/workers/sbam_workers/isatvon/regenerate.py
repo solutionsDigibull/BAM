@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.isatvon.feedback import explain
 from sbam_workers.isatvon.sub_skills import (
     ExtractionError,
@@ -259,7 +260,8 @@ def _store(
     ctx = _ctx(inp)
     finished = finish(src, answer)
     refs = [list(dict.fromkeys(p.sow_refs)) for p in answer.sub_skills]
-    with deps.sessions() as session:
+
+    def business(session: Session) -> list[uuid.UUID]:
         repo = SubSkillRepository(session, ctx)
         rows = repo.of_macro(src.macro_id)
         if inp.sub_skill_id is not None:
@@ -313,6 +315,15 @@ def _store(
             )
         session.commit()
         return out
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"regenerate_skills:{inp.macro_skill_id}:{inp.sub_skill_id or 'all'}",
+        [str(inp.sub_skill_id or inp.macro_skill_id)],
+        business,
+    )
 
 
 async def regenerate(deps: SowDeps, inp: RegenerateInput, scope: LlmScope) -> list[uuid.UUID]:

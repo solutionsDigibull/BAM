@@ -48,6 +48,9 @@ class FakeAdmin:
     def login_themes(self) -> set[str]:
         return {"keycloak.v2", "bullm"}  # the BuLLM theme is mounted (#1477)
 
+    def account_themes(self) -> set[str]:
+        return {"keycloak.v3", "bullm"}  # the BuLLM theme is mounted (accountTheme)
+
     def api(self, method: str, path: str, body: Any = None) -> Any:
         if path == "":
             if method == "GET":
@@ -157,6 +160,9 @@ def test_795_c_t06_main_runs_both_steps_but_rollback_leaves_them(
     kc = FakeAdmin({"realm": "bullm"}, offline=("optional",))
     monkeypatch.setattr(harden_realm, "Admin", lambda *a: kc)
     monkeypatch.setattr(harden_realm, "apply", lambda *a: None)  # the MFA part is tested elsewhere
+    monkeypatch.setattr(
+        harden_realm, "enforce_acr", lambda *a: None
+    )  # tests/unit/test_harden_realm_acr_gate.py
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "test")
     monkeypatch.delenv("SBAM_PORTAL_HOST", raising=False)
 

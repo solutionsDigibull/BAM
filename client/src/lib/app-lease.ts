@@ -14,11 +14,17 @@ export async function fetchAppLease(
   apiUrl: string,
   accessToken: string,
   doFetch: typeof fetch = fetch,
+  context?: string,
 ): Promise<string | undefined> {
   try {
+    // The lease belongs to the TENANT session, so the API needs the signed workspace context (as `admit` sends it);
+    // without a selected workspace there is no lease yet and it is retried on the next token pass.
     const res = await doFetch(`${apiUrl}/api/v1/auth/app-lease`, {
       method: "POST",
-      headers: { authorization: `Bearer ${accessToken}` },
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        ...(context ? { "x-bam-workspace": context } : {}),
+      },
       cache: "no-store",
       redirect: "manual",
     });
@@ -29,4 +35,33 @@ export async function fetchAppLease(
   } catch {
     return undefined; // fail closed: no lease -> the API refuses joined commands for this session
   }
+}
+
+export const APP_LEASE_TS_HEADER = "x-bam-app-lease-ts";
+export const APP_LEASE_SIG_HEADER = "x-bam-app-lease-sig";
+
+/** BFF attestation: HMAC-SHA256(key, lease \n METHOD \n path \n unix-seconds), hex. Mirrors the API's check. */
+export async function signAppLease(
+  key: string,
+  lease: string,
+  method: string,
+  path: string,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): Promise<{ ts: string; sig: string }> {
+  const ts = String(nowSeconds);
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(key),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    k,
+    enc.encode(`${lease}\n${method.toUpperCase()}\n${path}\n${ts}`),
+  );
+  const sig = Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, "0")).join("");
+  return { ts, sig };
 }

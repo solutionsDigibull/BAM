@@ -1,0 +1,40 @@
+/* A drop target should size to its instructions, not consume the scroll pane's full height. */
+.bam-admin .masters-document-filters {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.bam-admin .masters-document-filters:focus-visible,
+.bam-admin .masters-documents-table .ant-table-content:focus-visible {
+  outline: 2px solid var(--accent-txt);
+  outline-offset: 2px;
+}
+.bam-admin .masters-document-drop .ant-upload-drag,
+.bam-admin .masters-document-drop .ant-upload-btn {
+  height: auto;
+}
+
+.bam-admin .masters-document-route .ant-alert {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.bam-admin .masters-document-route .ant-alert-content,
+.bam-admin .masters-document-route .ant-alert-action {
+  grid-column: 2;
+  margin-inline-start: 0;
+}
+.bam-admin .masters-document-route .ant-alert-icon {
+  margin-block-start: 4px;
+}
+@media (max-width: 640px) {
+  .bam-admin .masters-document-route button,
+  .bam-admin .masters-document-route .ant-select-single {
+    min-height: 48px;
+    font-size: 16px;
+  }
+  .bam-admin .masters-document-route .ant-select-selector {
+    min-height: 48px;
+    align-items: center;
+  }
+}

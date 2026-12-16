@@ -3327,6 +3327,7 @@ version = "0.1.0"
 source = { editable = "contracts" }
 dependencies = [
     { name = "email-validator" },
+    { name = "idna" },
     { name = "pydantic" },
     { name = "rfc8785" },
 ]
@@ -3334,6 +3335,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "email-validator", specifier = ">=2.2" },
+    { name = "idna", specifier = ">=3.7" },
     { name = "pydantic", specifier = ">=2.12" },
     { name = "rfc8785", specifier = ">=0.1.4" },
 ]

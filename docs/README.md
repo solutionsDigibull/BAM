@@ -48,7 +48,7 @@ docs/
 ├── implementation/              implementation register, consolidation ledger and reports, dependency prune evidence (dependency-prune-20261210.md)
 ├── perf/                        performance measurement runs
 ├── research/                    research notes and evaluations
-├── security/                    security notes: findings register, auth and job authority, storage, traceability
+├── security/                    security notes: findings register, RED review ledger (`security/red-review-ledger.md`: every RED verdict and open gate, check it before requesting a review), auth and job authority, storage, traceability
 ├── uat/                         UAT scripts and the readiness checklist
 └── ui-review/                   UI review captures
 ```

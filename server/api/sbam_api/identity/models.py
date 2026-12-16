@@ -18,7 +18,7 @@ from sqlalchemy import (
     Uuid,
     func,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sbam_api.core.ids import uuid7
@@ -165,3 +165,54 @@ class OperatorSession(Base):
     terminal_reason: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AccountSession(Base):
+    """Idle/absolute state and captured epochs of an account IdP session with no workspace selected
+    (platform data, migration 0107). Written only by the `bam_platform.account_*` routines."""
+
+    __tablename__ = "account_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "(revoked AND terminal_reason IS NOT NULL) "
+            "OR (NOT revoked AND terminal_reason IS NULL)",
+            name="ck_account_sessions_terminal",
+        ),
+    )
+
+    family_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("global_session_families.family_id", ondelete="RESTRICT"), primary_key=True
+    )
+    principal_epoch: Mapped[int] = mapped_column(BigInteger)
+    family_generation: Mapped[int] = mapped_column(BigInteger)
+    initial_auth_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_interactive_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked: Mapped[bool] = mapped_column(Boolean)
+    terminal_reason: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PlatformOperation(Base):
+    """Journal of one platform admin write (migration 0108): the request key makes a retry answer
+    the recorded result. Written only by the `bam_platform.*_v1` routines, with its audit row."""
+
+    __tablename__ = "platform_operations"
+    __table_args__ = (
+        UniqueConstraint(
+            "principal_id", "operation_kind", "request_key", name="uq_platform_operations_key"
+        ),
+    )
+
+    operation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    principal_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("global_principals.principal_id", ondelete="RESTRICT")
+    )
+    operation_kind: Mapped[str] = mapped_column(String(40))
+    request_key: Mapped[str] = mapped_column(String(128))
+    intent_fingerprint: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict[str, object]] = mapped_column(JSONB().with_variant(JSON(), "sqlite"))
+    audit_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("audit_log.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

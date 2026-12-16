@@ -36,6 +36,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 
 BUILT: Final = frozenset({SubSkillState.CERTIFIED.value, SubSkillState.FROZEN.value})
@@ -141,9 +142,12 @@ class _Copier:
 
 
 def carry_over(sessions: sessionmaker[Session], inp: CarryOverInput) -> list[uuid.UUID]:
-    """The copied Sub-Skills' ids (empty on a first approval); see the module docstring."""
+    """The copied Sub-Skills' ids (empty on a first approval); see the module docstring. Runs under
+    the run's own authority (Bar-2): a revoked run or a suspended tenant refuses the whole batch,
+    nothing written."""
     ctx = _ctx(inp)
-    with sessions() as session:
+
+    def business(session: Session) -> list[uuid.UUID]:
         impact = SowImpactRepository(session, ctx).of_version(inp.sow_version_id)
         if impact is None or impact.workflow_id is None:
             return []  # a first approval, or nothing was built from the previous version
@@ -173,6 +177,15 @@ def carry_over(sessions: sessionmaker[Session], inp: CarryOverInput) -> list[uui
                 copied.append(row.id)
         session.commit()
         return copied
+
+    return fenced_rerun(
+        sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"carry_over_workflow:{inp.workflow_id}",
+        [str(inp.sow_version_id)],
+        business,
+    )
 
 
 @activity_for(TaskQueue.LLM)  # where `create_workflow` runs

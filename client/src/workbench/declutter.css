@@ -8,6 +8,15 @@
 .bam-wb .ws-foot-in { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .bam-wb .ws-foot-text { display: flex; flex-direction: column; min-width: 0; }
 .bam-wb .ws-foot-text strong { font-size: 14px; }
+/* Each line truncates on its own row rather than widening or wrapping the footer (#1556 CI run,
+   substitute-font-dependent overflow: titles and the line beneath are short, fixed UI copy, not
+   data worth wrapping for). */
+.bam-wb .ws-foot-text strong,
+.bam-wb .ws-foot-text .muted.xs {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .bam-wb .ws-foot .gate { flex: none; }
 
 /* body */

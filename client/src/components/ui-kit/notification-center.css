@@ -1,0 +1,36 @@
+.notification-center .notification-open {
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+  min-block-size: 44px;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.notification-center .notification-open:focus-visible {
+  outline: 3px solid #0b57d0;
+  outline-offset: 2px;
+}
+.notification-center .ant-list-item-meta-content {
+  min-inline-size: 0;
+}
+.notification-center .notification-history {
+  margin-block: 16px;
+}
+@media (max-width: 600px) {
+  .notification-center .ant-alert {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .notification-center .ant-alert-action {
+    grid-column: 2;
+    margin: 0;
+  }
+  .notification-center .ant-btn {
+    min-block-size: 44px;
+  }
+}
