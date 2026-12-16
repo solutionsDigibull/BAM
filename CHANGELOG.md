@@ -4,6 +4,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Authentication and authorization (AUTH-02)
+- The no-tenant landing screen (`project-state.ts` `NO_TENANT`) now tells the user to sign out and sign in again, since
+  that is the only thing that resolves it while workspace selection (AUTH-01) ships off by default - the "Choose a
+  workspace" link alone 404s and bounces back to the same screen in that configuration. Message only, no behavior change.
+
 ### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, PR #1556, head `9fee3391`)
 Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md`. Not a production-readiness claim.
 - Identity: one workspace picker (the FDE portal no longer requests the Keycloak `organization` scope, ADR 0053); logout-all
