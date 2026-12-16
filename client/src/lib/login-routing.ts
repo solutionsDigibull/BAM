@@ -5,6 +5,7 @@
 // account that belongs to the other workspace is continued there automatically (/login/continue).
 // Pure functions, no I/O.
 import { landing, safeCallback, type Portal } from "./landing";
+import { loginHint } from "./login-hint";
 
 export const LOGIN_PATH = "/login";
 
@@ -43,3 +44,28 @@ export function legacyLoginTarget(
 
 /** Where an account lands once it is known which workspace its roles allow. */
 export const continueTarget = (workspace: Portal): string => landing(workspace, []);
+
+/** The workspace's name as the user knows it. */
+export const workspaceLabel = (workspace: Portal): string =>
+  workspace === "admin" ? "Admin" : "FDE";
+
+function continuation(path: string, workspace: Portal, hint?: unknown): string {
+  const params = new URLSearchParams({ workspace });
+  const fit = loginHint(hint);
+  if (fit) params.set("login_hint", fit);
+  return `${path}?${params.toString()}`;
+}
+
+/**
+ * Where the sign-in callback sends an account whose roles belong to the other workspace: a short page that says
+ * why a second sign-in follows (`/login/continuing`), whose button starts it (`continueRoute`). `hint` is the
+ * account the first leg just authenticated; it only pre-fills Keycloak's username field so the second leg asks for
+ * the password alone (it carries no authority: Keycloak still authenticates, and anything unfit to be a hint is
+ * dropped).
+ */
+export const continueUrl = (workspace: Portal, hint?: unknown): string =>
+  continuation("/login/continuing", workspace, hint);
+
+/** The route that starts the second leg through the other workspace's Keycloak client. */
+export const continueRoute = (workspace: Portal, hint?: unknown): string =>
+  continuation("/login/continue", workspace, hint);
