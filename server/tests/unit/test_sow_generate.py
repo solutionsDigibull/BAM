@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
-from knowledge_db import World, versions
+from knowledge_db import TEST_KEYRING, World, versions
 from llm_db import FakeBifrost, completion, make_client, scope
 from sbam_api.db.repository import TenantContext
 from sbam_api.llm.models import (
@@ -95,7 +95,9 @@ class Gen:
 
     def deps(self, bifrost: FakeBifrost, budget: int = 100_000) -> SowDeps:
         client, _ = make_client(bifrost, sessions=self.w.sessions)
-        return SowDeps(self.w.sessions, self.w.storage, client, fake_embed, budget)
+        return SowDeps(
+            self.w.sessions, self.w.storage, client, fake_embed, budget, keyring=TEST_KEYRING
+        )
 
     def scope(self, attempt: int = 1) -> LlmScope:
         return scope(tenant_id=self.inp.tenant_id, project_id=self.inp.project_id, attempt=attempt)

@@ -38,8 +38,10 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Final
 
+from sbam_api.connections.keys import keyring_from_settings
 from sbam_api.core.conventions import ApiError
 from sbam_api.core.ids import uuid7
+from sbam_api.core.settings import Settings
 from sbam_api.db.repository import TenantContext
 from sbam_api.isatvon.models import MacroSkill
 from sbam_api.isatvon.repository import MacroSkillRepository
@@ -421,6 +423,7 @@ def _deps() -> SowDeps:
         llm=LlmClient(settings, PromptRegistry(), SqlCallStore(sessions), LangfuseTracer(settings)),
         embed=embed_texts,
         budget_tokens=prompt_budget(settings),
+        keyring=keyring_from_settings(Settings()),  # type: ignore[call-arg]  # values from the env
         attempts=EXTRACT_ATTEMPTS,
     )
 

@@ -14,6 +14,7 @@ import sbam_api.knowledge.models
 import sbam_api.projects.models
 from cognee_fake import FakeCognee
 from sbam_api.audit.models import AuditLog, NotificationOutbox
+from sbam_api.connections.crypto import KeyRing
 from sbam_api.core.ids import uuid7
 from sbam_api.db.session import make_engine, make_sessionmaker
 from sbam_api.identity.models import Tenant
@@ -38,6 +39,9 @@ from sqlalchemy.orm import Session, sessionmaker
 TENANT = uuid7()
 # Derivatives by document version id: what `derivatives_of` finds from the version's derived keys.
 DERIVED: dict[uuid.UUID, dict[str, Derivative]] = {}
+# One fixed test keyring (masking Vault, ADR 0030 companion): never the development placeholder,
+# just a key that is not read from the environment, so these tests never touch real secrets.
+TEST_KEYRING = KeyRing({"k1": b"k" * 32}, "k1")
 
 
 def derived(version: Any) -> dict[str, Derivative]:
@@ -257,6 +261,7 @@ class World:
             sessions=self.sessions,
             storage=self.storage,
             adapter=adapter,
+            keyring=TEST_KEYRING,
             heartbeat=self.beat,
             derivatives=derived,
             heartbeat_seconds=0.001,

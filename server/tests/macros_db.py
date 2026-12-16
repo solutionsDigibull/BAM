@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from knowledge_db import TENANT, World
+from knowledge_db import TENANT, TEST_KEYRING, World
 from llm_db import FakeBifrost, make_client, scope
 from sbam_api.core.ids import uuid7
 from sbam_api.isatvon.models import MacroSkill, SubSkill
@@ -219,7 +219,13 @@ class Pass1:
     def deps(self, bifrost: FakeBifrost, budget: int = 100_000) -> SowDeps:
         client, _ = make_client(bifrost, sessions=self.w.sessions)
         return SowDeps(
-            self.w.sessions, self.w.storage, client, fake_embed, budget, attempts=EXTRACT_ATTEMPTS
+            self.w.sessions,
+            self.w.storage,
+            client,
+            fake_embed,
+            budget,
+            keyring=TEST_KEYRING,
+            attempts=EXTRACT_ATTEMPTS,
         )
 
     def scope(self, attempt: int = 1) -> LlmScope:

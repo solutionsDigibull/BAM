@@ -18,6 +18,8 @@ A value is a `SecretStr` going in and coming out.
 
 import base64
 import binascii
+import hashlib
+import hmac
 import os
 import re
 import uuid
@@ -37,6 +39,7 @@ TAG_BYTES: Final = 16
 KEY_ID: Final = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 PLACEHOLDER: Final = b"change-me"  # the development key says so; a deployed process refuses it
 INFO_PREFIX: Final = b"sbam-connections:v1:"
+BLIND_INFO_PREFIX: Final = b"sbam-vault-blind:v1:"
 
 
 class SecretsKeyError(ValueError):
@@ -163,3 +166,17 @@ class KeyRing:
             return SecretStr(plain.decode("utf-8"))
         except (InvalidTag, UnicodeDecodeError):
             raise DecryptionError(name, sealed.key_id) from None
+
+    def blind(self, tenant_id: uuid.UUID, project_id: uuid.UUID, value: str) -> str:
+        """A deterministic, non-reversible lookup tag for `value` in one tenant+project (the
+        masking Vault's "same value, same token" rule): HMAC-SHA256, hex, under a subkey derived
+        like `seal`'s but tagged for blinding (`BLIND_INFO_PREFIX`), so it is cryptographically
+        separate from the AEAD key — this never leaves the tag usable to decrypt anything.
+
+        Always computed under the *active* key, like a fresh `seal`. A value masked before a key
+        rotation and the same value masked after it get different tags (two tokens) until the
+        Vault's rows are rekeyed alongside `rekey.py`; that is a follow-up, not done here.
+        """
+        sub = _subkey(self._keys[self.active_id], tenant_id)
+        mac = hmac.new(sub, BLIND_INFO_PREFIX + f"{project_id}:{value}".encode(), hashlib.sha256)
+        return mac.hexdigest()

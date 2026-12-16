@@ -34,6 +34,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Final
 
+from sbam_api.connections.crypto import KeyRing
+from sbam_api.connections.keys import keyring_from_settings
+from sbam_api.core.settings import Settings
 from sbam_api.db.repository import TenantContext
 from sbam_api.knowledge.graph import load
 from sbam_api.knowledge.models import KnowledgeVersion
@@ -59,6 +62,7 @@ from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
 from sbam_workers.fenced import fenced_rerun
+from sbam_workers.knowledge.masking import Masker, Vault, flagged_from_masters
 from sbam_workers.llm.client import (
     ContextTooLarge,
     LlmClient,
@@ -110,6 +114,7 @@ class SowDeps:
     llm: LlmClient
     embed: Embed
     budget_tokens: int
+    keyring: KeyRing  # masking Vault (ADR 0030 companion): `_bundle`'s own masters.jsonl read
     attempts: int = GENERATE_SOW_ATTEMPTS
     # #1016: with embedding relevance on, ranking reads the tenant's vector cache, so chunk text
     # embedded at ingestion is not embedded again. None: `embed` (no cache), as before.
@@ -249,9 +254,17 @@ def _bundle(deps: SowDeps, inp: StageRef) -> Bundle:
         loaded = load(deps.storage, row)
         project: Project | None = ProjectRepository(session, _ctx(inp)).get(inp.project_id)
         goal = project.goal if project is not None else None  # #720: as it is now
-    manifest = BundleManifest.model_validate_json(head)
-    masters = manifest.parts.get("masters.jsonl")
-    text = read_okf_part(deps.storage, masters.storage_key).decode("utf-8") if masters else ""
+        manifest = BundleManifest.model_validate_json(head)
+        masters = manifest.parts.get("masters.jsonl")
+        text = read_okf_part(deps.storage, masters.storage_key).decode("utf-8") if masters else ""
+        if text:
+            # ADR 0030 companion: this masters.jsonl is read straight from storage, not from
+            # Cognee's already-masked dataset, so it still carries whatever `cognee_adapter.add`
+            # would have masked. Mask it with the same project Vault (same tokens as the build),
+            # so the SOW/ISATVON prompt never sees a value the admin flagged or a detector finds.
+            vault = Vault(deps.sessions, _ctx(inp), deps.keyring)
+            masker = Masker(vault, flagged_from_masters(text))
+            text = masker.mask_jsonl(text)
     # B: only the master data a SOW uses, so the documents get the room (ISATVON keeps it whole)
     return Bundle(
         list(loaded.chunks.values()), loaded.entities, loaded.relations, sow_masters(text), goal
@@ -424,6 +437,7 @@ def _deps() -> SowDeps:
         embed=embed_texts,
         embed_for=embed_for if settings.relevance_method == "embedding" else None,
         budget_tokens=prompt_budget(settings),
+        keyring=keyring_from_settings(Settings()),  # type: ignore[call-arg]  # values from the env
         mode=settings.sow_generation_mode,
     )
 

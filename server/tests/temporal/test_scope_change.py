@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from knowledge_db import TEST_KEYRING
 from llm_db import FakeBifrost, completion, make_client
 from macros_db import fake_embed
 from sbam_api.llm.models import (
@@ -130,7 +131,9 @@ def with_extraction(w: World, bifrost: FakeBifrost, tmp_path: Path) -> dict[str,
     ):
         table.__table__.create(w.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
     client, _ = make_client(bifrost, sessions=w.sessions)
-    deps = SowDeps(w.sessions, LocalDiskBackend(tmp_path), client, fake_embed, 100_000)
+    deps = SowDeps(
+        w.sessions, LocalDiskBackend(tmp_path), client, fake_embed, 100_000, keyring=TEST_KEYRING
+    )
 
     def scope(info: Any, inp: Any) -> LlmScope:
         return LlmScope(
