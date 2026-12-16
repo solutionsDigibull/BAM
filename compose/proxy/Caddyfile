@@ -127,6 +127,13 @@
 	import tls_policy
 	import auth_limits
 
+	# PERF-01 audit (#1556): unlike sbam-web (Next.js, `compress: true` by default, output: standalone),
+	# Keycloak does not gzip its login/account HTML, CSS and JS by default, and nothing upstream of it
+	# here does either. `encode` is safe to add broadly: Caddy skips it on a response that already has
+	# Content-Encoding set (reverse_proxy passthrough), so it cannot double-compress sbam-web's output.
+	# Scoped to this host only: it is the one genuine gap this audit found.
+	encode zstd gzip
+
 	@oidc path /realms/bullm/protocol/openid-connect/* /realms/bullm/login-actions/* /realms/bullm/.well-known/* /realms/bullm/account /realms/bullm/account/* /resources/*
 	handle @oidc {
 		reverse_proxy keycloak:8080
