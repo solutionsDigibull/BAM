@@ -117,6 +117,27 @@ Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md
   the docstring describes. Wiring `seed_fit.statement_errors` into `check_output` is a bigger, riskier
   change (new re-ask message formatting, new tests mirroring the existing seed-table/column re-ask
   tests) than this round's other fixes, so it was left for its own PR rather than folded in here.
+- `evals/repository.py`'s `EvalRunRepository.latest_per_sub_skill` (the data behind `GET
+  /admin/evals`, one suite per project) found each Sub-Skill's newest run by taking the tenant's
+  5000 most-recent-by-date rows (across every project) and keeping the first row seen per
+  `sub_skill_id`. A Sub-Skill whose own newest run doesn't rank in that single, tenant-wide top-5000
+  window — because other Sub-Skills have produced enough more-recent runs — silently disappeared
+  from the suite entirely, including any `FAIL` it was carrying, understating the suite's real
+  totals and status with no error or indication. Replaced the global date-ordered `LIMIT` with a
+  `row_number() OVER (PARTITION BY sub_skill_id ORDER BY id DESC)` window (the same idiom
+  `TestRunRepository.latest_of_sub_skills` already uses for a known id list, applied here with no
+  id list needed), so every Sub-Skill with at least one run is represented by its own newest one,
+  independent of how much history the rest of the tenant has. New regression test personally
+  confirmed to fail on the pre-fix code (reproduced with a monkeypatched, small threshold standing
+  in for the real 5000, since reproducing the bug at its literal scale isn't practical in a unit
+  test) before the fix was applied. No other behavior change: 6 tests pass in the evals API suite,
+  938 across the broader evals/testruns/testgen test set. Found via a five-module survey
+  (`admin_licenses`/`admin_settings`/`evals`/`exports`/`artifacts`, mandate 6: a Haiku subagent's
+  read over 22 files, personally re-verified before acting). The same survey found no tenant-scoping
+  gap, no `StorageBackend` bypass and no frozen-version-immutability bypass across any of the five
+  modules; a lower-confidence lost-update window in two admin modules' GET-then-PUT pattern, and
+  near-total duplication between `admin_licenses` and `admin_settings` (service, repository, model
+  and router files that differ only in names), are left for a future pass.
 
 ### Engineering metadata
 - Four more verbs on `scripts/ci/engineering_metadata.py`, alongside the existing `check`/`strip`/

@@ -6,10 +6,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sbam_api.evals.repository import RunFact
+from sbam_api.db.repository import TenantContext
+from sbam_api.evals.repository import EvalRunRepository, RunFact
 from sbam_api.evals.router import suites
 from sbam_api.testruns.models import TestRunRow
-from test_auth import FDE_A1, problem
+from test_auth import FDE_A1, TENANT_A, problem
 from test_projects import Harness
 
 P1, P2 = uuid.uuid4(), uuid.uuid4()
@@ -67,3 +68,45 @@ def test_1245_t03_an_admin_reads_it_and_an_fde_is_refused(h: Harness) -> None:
     assert res.json() == {"rows": []}
     fde = h.realm.token(FDE_A1, realm_access={"roles": ["sbam-fde"]})
     problem(h.call("GET", "/admin/evals", fde), 403, "WRONG_PORTAL")
+
+
+def test_1245_t04_a_sub_skills_only_run_is_not_dropped_by_other_sub_skills_history(
+    h: Harness,
+) -> None:
+    """A Sub-Skill's newest run must be found regardless of how much more recent history other
+    Sub-Skills have: a single most-recent-first row limit across the whole tenant would starve a
+    quiet Sub-Skill out once enough other, noisier Sub-Skills exist."""
+    bind = h.sessions.kw["bind"]
+    for table in TestRunRow.metadata.sorted_tables:
+        if table.name in {"sub_skills", "macro_skills", "code_attempts", "test_runs"}:
+            table.create(bind, checkfirst=True)
+    quiet_sub = uuid.uuid4()
+    noisy_sub = uuid.uuid4()
+
+    def row(sub_skill_id: uuid.UUID, state: str) -> TestRunRow:
+        return TestRunRow(
+            tenant_id=TENANT_A,
+            project_id=P1,
+            sub_skill_id=sub_skill_id,
+            code_attempt_id=uuid.uuid4(),
+            sandbox_run_id=uuid.uuid4(),
+            suite_sha256="a" * 64,
+            state=state,
+            total=1,
+            passed=1 if state == "PASS" else 0,
+            failed=0 if state == "PASS" else 1,
+        )
+
+    with h.sessions() as s:
+        s.add(row(quiet_sub, "FAIL"))  # the quiet Sub-Skill's one and only (so: its newest) run
+        s.commit()
+        for _ in range(10):  # the noisy Sub-Skill's history, all newer than the quiet run above
+            s.add(row(noisy_sub, "PASS"))
+            s.commit()
+
+    with h.sessions() as s:
+        facts = EvalRunRepository(s, TenantContext(TENANT_A)).latest_per_sub_skill()
+    by_sub = {f.sub_skill_id: f for f in facts}
+    assert set(by_sub) == {quiet_sub, noisy_sub}
+    assert by_sub[quiet_sub].state == "FAIL"
+    assert by_sub[noisy_sub].state == "PASS"
