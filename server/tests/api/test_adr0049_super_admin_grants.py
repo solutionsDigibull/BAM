@@ -9,14 +9,17 @@ exercised on its own in `test_filetypes_import.py`); the gate runs identically b
 
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from grants_fake import GrantOnly
 from sbam_api.core.auth import NoSuperAdmins
+from sbam_api.email.smtp_status import publish
 from sbam_api.super_admin import repository
 from sbam_api.super_admin.grants import SqlSuperAdminGrants
 from sbam_api.super_admin.models import SuperAdminGrant
+from sbam_contracts.mail_status import MailConfigurationSnapshot
 from test_auth import ADMIN_A, problem
 from test_identity import ROOT, Harness
 
@@ -32,6 +35,20 @@ def use_grants(h: Harness, grants: object) -> None:
     h.client.app.state.auth.super_admins = grants  # type: ignore[attr-defined]
 
 
+def give_smtp_worker_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The route is the gate's demonstrative probe, not an SMTP test: give it a 200-shaped
+    worker projection so these tests exercise the super-admin gate, not the unrelated
+    worker-evidence fail-closed path added in 87c580b9."""
+    path = tmp_path / "smtp-status.json"
+    monkeypatch.setenv("SBAM_SMTP_STATUS_PATH", str(path))
+    publish(
+        path,
+        MailConfigurationSnapshot(
+            host_set=True, from_set=True, configured=True, observed_at=datetime.now(UTC)
+        ),
+    )
+
+
 def status(h: Harness, token: str | None = None) -> object:
     return h.call("GET", SMTP_STATUS, token or h.root())
 
@@ -42,13 +59,19 @@ def test_adr0049_t01_a_super_admin_not_on_the_list_is_refused_and_audited(h: Har
     assert h.audit.denials == ["super_admin_not_granted"]
 
 
-def test_adr0049_t02_a_super_admin_on_the_list_passes(h: Harness) -> None:
+def test_adr0049_t02_a_super_admin_on_the_list_passes(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    give_smtp_worker_evidence(tmp_path, monkeypatch)
     use_grants(h, GrantOnly({str(ROOT)}))
     assert status(h).status_code == 200  # type: ignore[attr-defined]
     assert h.audit.denials == []
 
 
-def test_adr0049_t03_removing_the_grant_denies_the_next_request(h: Harness) -> None:
+def test_adr0049_t03_removing_the_grant_denies_the_next_request(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    give_smtp_worker_evidence(tmp_path, monkeypatch)
     grants = GrantOnly({str(ROOT)})
     use_grants(h, grants)
     assert status(h).status_code == 200  # type: ignore[attr-defined]

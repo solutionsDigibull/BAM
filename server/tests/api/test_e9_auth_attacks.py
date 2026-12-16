@@ -15,14 +15,17 @@ than copied from the stale #1268 branch that still assumed it.
 import re
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from grants_fake import GrantOnly
 from sbam_api.core.auth import PORTAL_ROLE_SET, ROLE_SUPER_ADMIN, effective_roles
+from sbam_api.email.smtp_status import publish
 from sbam_api.super_admin.grants import SqlSuperAdminGrants
 from sbam_api.super_admin.models import SuperAdminGrant
+from sbam_contracts.mail_status import MailConfigurationSnapshot
 from test_auth import ADMIN_A, problem
 from test_identity import ROOT, SUPER, Harness
 
@@ -37,6 +40,20 @@ def h(tmp_path: Path) -> Iterator[Harness]:
 
 def use(h: Harness, grants: object) -> None:
     h.client.app.state.auth.super_admins = grants  # type: ignore[attr-defined]
+
+
+def give_smtp_worker_evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The route is the gate's demonstrative probe, not an SMTP test: give it a 200-shaped
+    worker projection so these tests exercise the super-admin gate, not the unrelated
+    worker-evidence fail-closed path added in 87c580b9."""
+    path = tmp_path / "smtp-status.json"
+    monkeypatch.setenv("SBAM_SMTP_STATUS_PATH", str(path))
+    publish(
+        path,
+        MailConfigurationSnapshot(
+            host_set=True, from_set=True, configured=True, observed_at=datetime.now(UTC)
+        ),
+    )
 
 
 class Sub:
@@ -103,7 +120,10 @@ def test_e9_t41_the_sql_port_matches_exactly_and_never_raises(h: Harness, varian
     assert grants.is_granted(str(ROOT)) is True  # the real one still works
 
 
-def test_e9_t41_revoking_one_super_admin_leaves_the_others(h: Harness) -> None:
+def test_e9_t41_revoking_one_super_admin_leaves_the_others(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    give_smtp_worker_evidence(tmp_path, monkeypatch)
     other = uuid.uuid4()
     grants = GrantOnly({str(ROOT), str(other)})
     use(h, grants)
