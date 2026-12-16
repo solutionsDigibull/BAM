@@ -17,6 +17,10 @@ for (const width of [1280, 390]) {
       const path = new URL(route.request().url()).pathname.replace("/api/proxy/api/v1", "");
       expect(route.request().method()).toBe("GET");
       if (path === "/admin/settings") return json(route, { rows: [] }, 200, { etag: '"1"' });
+      // EmailDomainPolicy (settings-screen.tsx) always mounts alongside this section and reads
+      // EmailPolicyView, whose `domains` field is not optional in the contract.
+      if (path === "/admin/org/email-policy")
+        return json(route, { mode: "any", domains: [], is_default: true });
       if (path === "/admin/smtp/status") {
         reads++;
         if (!recovered) return json(route, { status: 503 }, 503);
@@ -61,7 +65,10 @@ test("ordinary Admin never mounts or reads operator email status", async ({ page
   await page.route("**/api/proxy/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/smtp/status")) reads++;
-    return json(route, path.endsWith("/admin/settings") ? { rows: [] } : { items: [] });
+    if (path.endsWith("/admin/settings")) return json(route, { rows: [] });
+    if (path.endsWith("/admin/org/email-policy"))
+      return json(route, { mode: "any", domains: [], is_default: true });
+    return json(route, { items: [] });
   });
   await page.goto("/admin/settings");
   await expect(page.getByRole("heading", { name: /System Settings/ })).toBeVisible();
@@ -78,6 +85,8 @@ test("operator status remains available when the settings table cannot load", as
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/admin/settings"))
       return json(route, { status: 404, detail: "Settings table unavailable" }, 404);
+    if (path.endsWith("/admin/org/email-policy"))
+      return json(route, { mode: "any", domains: [], is_default: true });
     if (path.endsWith("/smtp/status"))
       return json(route, {
         configured: false,
