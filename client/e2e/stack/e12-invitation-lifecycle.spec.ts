@@ -96,8 +96,16 @@ function provisionLogin(username: string): void {
     kcAdminPassword(),
   );
   kcadm("set-password", "-r", REALM, "--username", username, "--new-password", PASSWORD);
-  const id = kcadm("get", "users", "-r", REALM, "-q", `username=${username}`, "--fields", "id")
-    .match(/"id"\s*:\s*"([^"]+)"/)?.[1];
+  const id = kcadm(
+    "get",
+    "users",
+    "-r",
+    REALM,
+    "-q",
+    `username=${username}`,
+    "--fields",
+    "id",
+  ).match(/"id"\s*:\s*"([^"]+)"/)?.[1];
   if (!id) throw new Error(`no Keycloak user ${username} in realm ${REALM}`);
   kcadm("update", `users/${id}`, "-r", REALM, "-s", "requiredActions=[]");
 }
@@ -113,7 +121,11 @@ async function waitForProvisionedUser(admin: Page, email: string): Promise<void>
         );
         return list.items.some((u) => u.email === email);
       },
-      { message: `${email} never appeared under /admin/users`, timeout: 60_000, intervals: [2_000] },
+      {
+        message: `${email} never appeared under /admin/users`,
+        timeout: 60_000,
+        intervals: [2_000],
+      },
     )
     .toBe(true);
 }
@@ -157,7 +169,8 @@ test("test_inv_t02_accept_real_route_provisions_a_working_fde_login", async ({ b
   // backend ground truth, not just the UI's word for it
   await expect
     .poll(
-      async () => (await api<{ state: string }>(admin, "GET", `/admin/invitations/${created.id}`)).state,
+      async () =>
+        (await api<{ state: string }>(admin, "GET", `/admin/invitations/${created.id}`)).state,
       { timeout: 30_000 },
     )
     .toBe("ACCEPTED");
