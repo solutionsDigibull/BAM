@@ -541,3 +541,11 @@
   flex: 1;
   margin-top: 0;
 }
+
+/* Admin / FDE sign-in mode (an authentication context, not a privilege). */
+.login-mode-label { display: block; font-size: 0.85rem; margin-bottom: 0.35rem; }
+.login-mode { display: inline-flex; border: 1px solid currentColor; border-radius: 0.5rem; overflow: hidden; }
+.login-mode-option { padding: 0.4rem 1rem; cursor: pointer; }
+.login-mode-option[data-selected="true"] { font-weight: 600; text-decoration: underline; }
+.login-mode-option input { position: absolute; opacity: 0; pointer-events: none; }
+.login-mode-option:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }

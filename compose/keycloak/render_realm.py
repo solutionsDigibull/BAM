@@ -15,7 +15,11 @@ second factor. The committed dev file keeps both off, so the seed users still wo
   policy that names a missing file rejects every password change, and an unknown policy name stops
   Keycloak from starting, so the policy string is checked against a real Keycloak (see
   tests/integration/test_a18_keycloak_hardening.py).
-* Second factor (`--mfa`): `admins` (default) asks TOTP or a WebAuthn security key of every user
+* Second factor (`--mfa`): `optional` (default) asks for a second factor ONLY of a user who has one
+  enrolled (TOTP or a WebAuthn key) and never sends anyone to enrol at a normal sign-in; the
+  super-admin keeps the key-only rule. Enrolment is mandatory only where the account is created
+  (invitation acceptance), not here. A password-only sign-in stays at `acr` 1, so a sensitive
+  operation that needs level 2 still triggers step-up. `admins` (was the default) asks TOTP or a WebAuthn security key of every user
   who holds `sbam-admin` or `super-admin`; `all` asks everyone (the FDE policy flag); `off` leaves
   the browser flow as Keycloak ships it. A user with no second factor yet is sent to set up TOTP at
   that sign-in and can add a key afterwards (see `mfa_flows`).
@@ -56,10 +60,10 @@ PASSWORD_POLICY = (
 )
 MFA_ROLE = "mfa-required"
 MFA_ROLES = ("sbam-admin", "super-admin")  # the roles that include MFA_ROLE
-MFA_MODES = ("admins", "all", "off")
+MFA_MODES = ("admins", "all", "optional", "off")
 # Mandatory by default: every user signs in with a second factor (TOTP or a WebAuthn key; the first
 # sign-in enrols, so nobody is locked out). `admins` and `off` remain explicit, reviewed choices.
-DEFAULT_MFA = "all"
+DEFAULT_MFA = "optional"  # a normal sign-in never forces enrolment; creation/invitation enforce their own OTP
 SUPER_ADMIN_ROLE = "super-admin"  # phishing-resistant: a WebAuthn key only, never TOTP
 FLOW = "browser-mfa"
 # #795 item 7: set explicitly in the realm file, never left to Keycloak's defaults, and enforced on
@@ -264,7 +268,43 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
     factor.append(
         basic(super_flow, [is_super, _step("webauthn-authenticator", "REQUIRED", 20, setup=True)])
     )
-    if mode == "all":
+    if mode == "optional":
+        # Level 2 only when a factor is actually used: the LoA condition sits in the SAME flow as the
+        # "user has a factor" condition (conditions in one flow are ANDed), so a password-only user
+        # skips the flow, is never sent to enrol, and keeps acr 1.
+        level2_super = f"{FLOW} level 2 super-admin key"
+        level2_user = f"{FLOW} level 2 optional factor"
+        factor += [
+            basic(
+                level2_super,
+                [
+                    _step("conditional-level-of-authentication", "REQUIRED", 5, authenticatorConfig=f"{FLOW}-loa-2"),
+                    is_super,
+                    _step("webauthn-authenticator", "REQUIRED", 20, setup=True),
+                ],
+            ),
+            basic(
+                level2_user,
+                [
+                    _step("conditional-level-of-authentication", "REQUIRED", 5, authenticatorConfig=f"{FLOW}-loa-2"),
+                    not_super,
+                    _step("conditional-user-configured", "REQUIRED", 15),
+                    _step("webauthn-authenticator", "ALTERNATIVE", 20),
+                    _step("auth-otp-form", "ALTERNATIVE", 30),
+                ],
+            ),
+        ]
+        flows.append(
+            basic(
+                forms,
+                [
+                    password,
+                    _step(level2_super, "CONDITIONAL", 20, flow=True),
+                    _step(level2_user, "CONDITIONAL", 30, flow=True),
+                ],
+            )
+        )
+    elif mode == "all":
         factor.append(basic(standard, [not_super, _step(second, "REQUIRED", 20, flow=True)]))
         flows.append(
             basic(
@@ -323,6 +363,7 @@ def add_loa(realm: dict, flows: list[dict], configs: list[dict]) -> None:
     steps = forms["authenticationExecutions"]
     password, rest = steps[0], steps[1:]
     level1, level2 = f"{FLOW} level 1", f"{FLOW} level 2"
+    own_level2 = any(f["alias"] == f"{FLOW} level 2 optional factor" for f in flows)
 
     def basic(alias: str, execs: list[dict]) -> dict:
         return {
@@ -349,12 +390,15 @@ def add_loa(realm: dict, flows: list[dict], configs: list[dict]) -> None:
                 "config": {"loa-condition-level": str(level), "loa-max-age": "36000"},
             }
         )
-    forms["authenticationExecutions"] = [
-        _step(level1, "CONDITIONAL", 10, flow=True),
-        _step(level2, "CONDITIONAL", 20, flow=True),
-    ]
     flows.append(basic(level1, [loa(1), {**password, "priority": 20}]))
-    flows.append(basic(level2, [loa(2), *rest]))
+    if own_level2:  # optional mode: each level-2 flow carries its own LoA condition (see mfa_flows)
+        forms["authenticationExecutions"] = [_step(level1, "CONDITIONAL", 10, flow=True), *rest]
+    else:
+        forms["authenticationExecutions"] = [
+            _step(level1, "CONDITIONAL", 10, flow=True),
+            _step(level2, "CONDITIONAL", 20, flow=True),
+        ]
+        flows.append(basic(level2, [loa(2), *rest]))
     realm.setdefault("attributes", {})["acr.loa.map"] = LOA_MAP
     realm.setdefault("clientScopes", []).append(
         {

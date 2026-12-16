@@ -71,7 +71,7 @@ describe("the FDE login in the BuLLM look (#719)", () => {
     const { rerender } = render(
       <BullmLogin portal="fde" enabled={false} keycloak error="WrongPortal" />,
     );
-    expect(screen.getByText(/This account has no access to a BAM workspace/)).toBeTruthy();
+    expect(screen.getByText(/This account is not authorised for the selected sign-in/)).toBeTruthy();
     rerender(<BullmLogin portal="fde" enabled={false} keycloak error="NoRole" />);
     expect(screen.getByText(/has no SBAM role/)).toBeTruthy();
   });
@@ -131,7 +131,7 @@ describe("the Admin login uses the same BuLLM login (#785)", () => {
     const { rerender } = render(
       <BullmLogin portal="admin" enabled={false} keycloak error="WrongPortal" />,
     );
-    expect(screen.getByText(/This account has no access to a BAM workspace/)).toBeTruthy();
+    expect(screen.getByText(/This account is not authorised for the selected sign-in/)).toBeTruthy();
     rerender(<BullmLogin portal="admin" enabled={false} keycloak error="NoRole" />);
     expect(screen.getByText(/has no SBAM role/)).toBeTruthy();
     rerender(
@@ -164,8 +164,10 @@ describe("the sign-in form comes first in tab order (#1127)", () => {
       const signIn = order.indexOf(screen.getByRole("button", { name: "Sign in" }));
       const panel = container.querySelector(".login-panel")!;
       const carousel = order.filter((el) => panel.contains(el)).map((el) => order.indexOf(el));
-      expect(username).toBe(0);
-      expect(signIn).toBe(1);
+      const mode = order.indexOf(screen.getByRole("radio", { checked: true }));
+      expect(mode).toBeLessThan(username); // the Admin/FDE mode (two radios), then the username, then Sign in
+      expect(username).toBe(2);
+      expect(signIn).toBe(3);
       expect(carousel.length).toBeGreaterThan(0); // T02: still reachable, after the form
       expect(Math.min(...carousel)).toBeGreaterThan(signIn);
     },

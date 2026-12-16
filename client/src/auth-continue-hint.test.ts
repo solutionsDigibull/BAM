@@ -31,25 +31,30 @@ const token = (roles: string[]) =>
 const signInCallback = (account: unknown, profile: unknown) =>
   (config.current?.callbacks.signIn as (a: unknown) => unknown)({ account, profile });
 
-describe("the continuation carries the account as a login hint (AUTH-04)", () => {
-  test("auth04_t01_an_admin_refused_at_the_fde_client_is_continued_with_its_username", () => {
+describe("the sign-in mode is a context, never a privilege (replaces the AUTH-04 continuation)", () => {
+  test("auth04_t01_an_admin_refused_at_the_fde_client_is_refused_not_continued", () => {
     const out = signInCallback(
       { provider: "keycloak-fde", access_token: token(["sbam-admin"]) },
       { preferred_username: "admin-a", email: "admin-a@sbam.test" },
     );
-    expect(out).toBe("/login/continuing?workspace=admin&login_hint=admin-a");
+    // No second Keycloak page and no cross-workspace routing: back to the card with a clear refusal.
+    expect(String(out)).toContain("error=WrongPortal");
+    expect(String(out)).not.toContain("/login/continuing");
+    expect(String(out)).not.toContain("login_hint");
   });
 
-  test("auth04_t02_the_email_is_the_fallback_and_an_unfit_hint_is_dropped", () => {
+  test("auth04_t02_an_fde_only_account_is_refused_in_admin_mode_and_a_dual_role_account_enters_either", () => {
     expect(
-      signInCallback(
-        { provider: "keycloak-fde", access_token: token(["sbam-admin"]) },
-        { email: "a@b.test" },
+      String(
+        signInCallback({ provider: "keycloak-admin", access_token: token(["sbam-fde"]) }, {}),
       ),
-    ).toBe("/login/continuing?workspace=admin&login_hint=a%40b.test");
+    ).toContain("error=WrongPortal");
+    for (const provider of ["keycloak-admin", "keycloak-fde"]) {
+      expect(
+        signInCallback({ provider, access_token: token(["sbam-admin", "sbam-fde"]) }, {}),
+      ).toBe(true);
+    }
     expect(continueUrl("admin", "two words")).toBe("/login/continuing?workspace=admin");
-    expect(continueUrl("admin", "x".repeat(255))).toBe("/login/continuing?workspace=admin");
-    expect(continueUrl("fde", undefined)).toBe("/login/continuing?workspace=fde");
   });
 
   test("auth04_t03_a_role_the_portal_may_enter_still_signs_in_and_no_role_is_still_refused", () => {

@@ -95,9 +95,10 @@ def _objects(value: object) -> list[dict[str, object]]:
 
 
 def _actions(target: ProvisioningTarget) -> list[str]:
-    return ["UPDATE_PASSWORD"] + (
-        ["CONFIGURE_TOTP"] if set(target.roles) & {"sbam-admin", "super-admin"} else []
-    )
+    # Owner policy (2026-12-17): OTP enrolment is mandatory at account creation / invitation acceptance for
+    # EVERY role. A normal sign-in never forces enrolment (render_realm.py `--mfa optional`), so this is the
+    # only place an FDE account is enrolled.
+    return ["UPDATE_PASSWORD", "CONFIGURE_TOTP"]
 
 
 class KeycloakProvisioning(_AdminApi):

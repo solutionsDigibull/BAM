@@ -20,6 +20,9 @@ export function KeycloakForm({
   portal: LoginPortal;
   callbackUrl?: string;
 }) {
+  // The mode is an authentication CONTEXT, not a privilege: it picks which Keycloak client the sign-in starts
+  // with, and the server then admits only an account authorised for that workspace (no auto-continue).
+  const [mode, setMode] = useState<LoginPortal>(portal);
   const [username, setUsername] = useState("");
   const [missing, setMissing] = useState(false);
   // DIG-10: the field's maxlength drops whatever goes past it without a word; say so instead.
@@ -40,7 +43,26 @@ export function KeycloakForm({
 
   return (
     <form className="login-form" action={keycloakSignIn} noValidate onSubmit={refuseBlank}>
-      <input type="hidden" name="portal" value={portal} />
+      <input type="hidden" name="portal" value={mode} />
+      <div className="login-field">
+        <span id="login-mode-label" className="login-mode-label">
+          Sign in as
+        </span>
+        <div role="radiogroup" aria-labelledby="login-mode-label" className="login-mode">
+          {(["admin", "fde"] as const).map((value) => (
+            <label key={value} className="login-mode-option" data-selected={mode === value}>
+              <input
+                type="radio"
+                name="login-mode"
+                value={value}
+                checked={mode === value}
+                onChange={() => setMode(value)}
+              />
+              {value === "admin" ? "Admin" : "FDE"}
+            </label>
+          ))}
+        </div>
+      </div>
       {callbackUrl && <input type="hidden" name="callbackUrl" value={callbackUrl} />}
       <div className="login-field">
         <label htmlFor="login-username">Username or email</label>

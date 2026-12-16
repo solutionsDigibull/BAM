@@ -197,7 +197,7 @@ def test_provider_t04_enable_last_setup_separate_and_retries_idempotent(
     world.activate(target, subject)
     assert world.user is not None and world.user["enabled"] is True
     assert world.user["emailVerified"] is True
-    expected_actions = ["UPDATE_PASSWORD"] + (["CONFIGURE_TOTP"] if roles != ("sbam-fde",) else [])
+    expected_actions = ["UPDATE_PASSWORD", "CONFIGURE_TOTP"]  # every role enrols OTP at creation
     assert world.user["requiredActions"] == expected_actions
     assert world.writes()[-1].url.path.endswith(subject)
     before = len(world.writes())

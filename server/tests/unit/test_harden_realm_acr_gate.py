@@ -139,10 +139,12 @@ def test_acr_gate_04_verify_refuses_the_modes_that_are_not_hardened() -> None:
             harden_realm.main(["--url", "http://kc.test", "--verify", *extra])
 
 
-def test_acr_gate_05_mandatory_mfa_for_everyone_is_the_default_and_a_rendered_realm_emits_acr() -> (
+def test_acr_gate_05_optional_mfa_is_the_default_and_a_rendered_realm_emits_acr() -> (
     None
 ):
-    assert render_realm.DEFAULT_MFA == "all"  # DEC-MFA=all, ADR 0060: FDE included, not just admins
+    # Owner correction 2026-12-17 supersedes DEC-MFA=all (ADR 0060): MFA is optional at a normal sign-in,
+    # mandatory OTP is for account creation / invitation acceptance. `all` stays available as a mode.
+    assert render_realm.DEFAULT_MFA == "optional"
     realm = render_realm.harden(json.loads((KEYCLOAK / "realm-bullm.json").read_text()), "all")
     assert realm["attributes"]["acr.loa.map"] == render_realm.LOA_MAP
     assert realm["browserFlow"] == render_realm.FLOW

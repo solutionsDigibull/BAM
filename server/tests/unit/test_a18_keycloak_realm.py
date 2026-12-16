@@ -200,11 +200,29 @@ def test_a18_t05b_the_super_admin_signs_in_with_a_security_key_only(mode: str) -
     assert configs["not-super-admin"] == {"condUserRole": "super-admin", "negate": "true"}
 
 
-def test_a18_t05c_second_factor_is_the_default_and_off_must_be_chosen() -> None:
-    assert render_realm.DEFAULT_MFA == "all"
+def test_a18_t05c_default_is_optional_mfa_and_off_must_be_chosen() -> None:
+    # Policy (2026-12-17): MFA is optional at a normal sign-in; enrolment is mandatory only at
+    # account creation / invitation acceptance, never forced here.
+    assert render_realm.DEFAULT_MFA == "optional"
     default = json.loads(render_realm.render(SOURCE, ORIGIN))
     assert default["browserFlow"] == "browser-mfa"
-    assert "browser-mfa standard factor" in {f["alias"] for f in default["authenticationFlows"]}
+    assert "browser-mfa standard factor" not in {f["alias"] for f in default["authenticationFlows"]}
+
+
+def test_optional_mfa_never_enrols_a_normal_user_and_keeps_step_up() -> None:
+    r = realm("optional")
+    flows = {f["alias"]: f["authenticationExecutions"] for f in r["authenticationFlows"]}
+    user = flows["browser-mfa level 2 optional factor"]
+    auth = {e["authenticator"]: e for e in user if "authenticator" in e}
+    # the level-2 flow only runs for a user who already HAS a factor (conditions are ANDed with LoA 2)
+    assert auth["conditional-user-configured"]["requirement"] == "REQUIRED"
+    assert "conditional-level-of-authentication" in auth  # a password-only sign-in stays acr 1
+    assert not any(e.get("userSetupAllowed") for e in user)  # nobody is sent to enrol
+    # the standard-user path has no enrolment flow reachable from the browser flow
+    reachable = {e.get("flowAlias") for e in flows["browser-mfa forms"]}
+    assert "browser-mfa enrol factor" not in reachable and "browser-mfa standard factor" not in reachable
+    # the super-admin keeps the key-only rule (not part of this policy change)
+    assert any(e.get("userSetupAllowed") for e in flows["browser-mfa level 2 super-admin key"])
 
 
 def test_a18_t06_off_mode_keeps_the_stock_browser_flow() -> None:
