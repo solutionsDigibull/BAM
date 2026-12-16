@@ -70,9 +70,13 @@ test("test_e08_t01_restore_after_the_purge_window_is_refused_410_not_silently_re
     // for the idle clock): the window is now in the past, as it would be 90+ days after a real delete
     psql(`update sbam.documents set purge_after = now() - interval '1 day' where id = '${doc.id}'`);
 
-    const refused = await api<Problem>(fde, "POST", `${docsPath}/${doc.id}/restore`, undefined, [
-      410,
-    ]);
+    const refused = await api<Problem>(
+      fde,
+      "POST",
+      `${docsPath}/${doc.id}/restore`,
+      undefined,
+      [410],
+    );
     expect(refused.code).toBe("GONE");
     expect(refused.detail).toContain("90 days");
 
@@ -111,9 +115,13 @@ test("test_e08_t02_restore_of_an_already_purged_version_is_refused_410_even_if_t
         `where document_id = '${doc.id}' and state = 'DELETED'`,
     );
 
-    const refused = await api<Problem>(fde, "POST", `${docsPath}/${doc.id}/restore`, undefined, [
-      410,
-    ]);
+    const refused = await api<Problem>(
+      fde,
+      "POST",
+      `${docsPath}/${doc.id}/restore`,
+      undefined,
+      [410],
+    );
     expect(refused.code).toBe("GONE");
   } finally {
     await archive(admin, project);
