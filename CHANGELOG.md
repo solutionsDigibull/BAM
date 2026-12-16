@@ -4,6 +4,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+- Login continuation carries a validated username hint into the correct portal and explains the
+  additional sign-in step; accounts without workspace roles receive actionable guidance (#1561).
+
 ### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, PR #1556, head `9fee3391`)
 Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md`. Not a production-readiness claim.
 - Identity: one workspace picker (the FDE portal no longer requests the Keycloak `organization` scope, ADR 0053); logout-all
