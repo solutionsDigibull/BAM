@@ -68,6 +68,50 @@ ensure_user() { # username role [org alias...]
   done
 }
 
+ensure_email_verified_mapper() { # AUTH: `--import-realm` only imports a realm that does not already
+  # exist (see the header above and compose.yaml), so a realm created before the `email` scope's
+  # `email verified` mapper landed never receives it on a plain restart: every access token for that
+  # realm keeps missing `email_verified`, and invitations/service.py's accept_membership
+  # (`ok = bool(email) and account.email_verified`) then always takes the ok=False branch and 404s,
+  # for every account, no matter how correct the token/tenant/email actually are. Found only against
+  # a REAL Keycloak with an existing realm; no unit test with a fake IdP can see it. Idempotent: adds
+  # the mapper only if missing, and only (re)binds `email` to the portal clients if a client somehow
+  # lost it.
+  local scope_id
+  scope_id=$(csv client-scopes --fields id,name | grep ",email\$" | cut -d, -f1 || true)
+  if [ -z "$scope_id" ]; then
+    echo "WARNING: client scope 'email' not found; skipping email_verified mapper reconciliation" >&2
+    return
+  fi
+  if ! csv "client-scopes/$scope_id/protocol-mappers/models" --fields name | grep -qx "email verified"; then
+    "$kc" create "client-scopes/$scope_id/protocol-mappers/models" -r "$realm" -f - >/dev/null <<'JSON'
+{
+  "name": "email verified",
+  "protocol": "openid-connect",
+  "protocolMapper": "oidc-usermodel-property-mapper",
+  "config": {
+    "user.attribute": "emailVerified",
+    "claim.name": "email_verified",
+    "jsonType.label": "boolean",
+    "access.token.claim": "true",
+    "id.token.claim": "true",
+    "introspection.token.claim": "true"
+  }
+}
+JSON
+    echo "added the email verified mapper to the email client scope (realm existed before it did)"
+  fi
+  local portal cid
+  for portal in admin fde; do
+    cid=$(csv clients -q clientId="sbam-$portal" --fields id)
+    if [ -n "$cid" ] \
+      && ! csv "clients/$cid/default-client-scopes" --fields name | grep -qx email; then
+      "$kc" update "clients/$cid/default-client-scopes/$scope_id" -r "$realm" -n >/dev/null
+      echo "bound email (email_verified) as a default scope of sbam-$portal"
+    fi
+  done
+}
+
 ensure_api_admin_client() { # sbam-api's service account for tenant organizations (#49)
   if [ -z "${KEYCLOAK_ADMIN_CLIENT_SECRET:-}" ]; then
     echo "KEYCLOAK_ADMIN_CLIENT_SECRET unset: skipping sbam-api-admin (tenant creation answers 503)"
@@ -167,6 +211,7 @@ identity_first_login() {
 use_login_theme
 use_account_theme
 identity_first_login
+ensure_email_verified_mapper
 ensure_api_admin_client
 ensure_swagger_client
 ensure_web_clients
