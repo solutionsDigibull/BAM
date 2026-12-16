@@ -53,7 +53,9 @@ for (const width of [1280, 390]) {
           roles: ["sbam-admin"],
           assigned_projects: [],
         });
-      if (path === "/admin/users/invite")
+      // DIG-40 (#1545): Invite user creates an invitation; the server refuses the admin role there too.
+      if (path === "/admin/invitations" && request.method() === "GET") return reply({ items: [] });
+      if (path === "/admin/invitations" && request.method() === "POST")
         return reply(
           {
             code: "FORBIDDEN",

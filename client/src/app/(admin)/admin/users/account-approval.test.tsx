@@ -22,7 +22,7 @@ const issueCode = async () => {
 describe("privileged account approval", () => {
   it("SF-13 routes an admin invitation refusal into approval with the email preserved", async () => {
     fakeApi({
-      "POST /admin/users/invite": problem(
+      "POST /admin/invitations": problem(
         403,
         "FORBIDDEN",
         "The admin role is granted only through an approval (POST /admin/privileged-accounts/intent).",
