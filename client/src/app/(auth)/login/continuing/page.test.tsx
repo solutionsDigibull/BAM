@@ -11,8 +11,9 @@ const show = async (query: { workspace?: string; login_hint?: string }) =>
 describe("the explanation before the second sign-in", () => {
   test("auth04_t07_an_admin_account_is_told_it_belongs_to_the_admin_portal_and_can_continue", async () => {
     await show({ workspace: "admin", login_hint: "admin-a" });
-    expect(screen.getByRole("heading", { name: "Confirm your password" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "One more step" })).toBeTruthy();
     expect(screen.getByText(/belongs to the Admin portal/)).toBeTruthy();
+    expect(screen.getByText(/You may be asked to confirm your password/)).toBeTruthy();
     const go = screen.getByRole("link", { name: "Continue to the Admin portal" });
     expect(go.getAttribute("href")).toBe("/login/continue?workspace=admin&login_hint=admin-a");
     expect(screen.getByRole("link", { name: "Back to sign in" }).getAttribute("href")).toBe(
