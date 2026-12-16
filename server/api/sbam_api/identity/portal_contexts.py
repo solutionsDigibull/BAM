@@ -13,14 +13,18 @@ a portal context literally IS a `Lease` (it already carries `authenticated_at`, 
 `limits`, `revoked`, `step_up_at`), so "two independent portal contexts" means keeping more than
 one `Lease` per browser session, not reinventing expiry semantics.
 
-Not included here (left for the adapter / a follow-on PR, same split `session_transactions.py`
-already uses for the single-portal case):
-- persistence, DB locking and cross-request atomicity (a `Transaction`-style port, see
-  `session_transactions.Coordinator`);
-- concurrent-switch serialization (a row lock per browser session);
+This module itself models WHICH identifier is current (`browser_session_id`, rotating on every
+successful `switch()` per §3.6) and WHICH family it belongs to (`family_id`, stable) — see
+`portal_context_store.py` for the port (and an in-memory reference adapter) that actually
+persists a `BrowserSession`, serializes concurrent switches per family, and makes a pre-rotation
+identifier stop resolving.
+
+Still not included here or in the store (left for a follow-on PR):
+- a real (Postgres) adapter and its migration — the store module below is a Protocol plus an
+  in-memory reference implementation only;
 - Keycloak backchannel revocation and the "sign out everywhere" tier (needs the IdP, not just
   local state);
-- the browser-session-identifier cookie itself and Auth.js/API wiring.
+- the HttpOnly cookie itself and Auth.js/API wiring.
 
 No route, store or middleware is registered here, and nothing here is reachable from a request.
 """
@@ -77,14 +81,30 @@ class PortalContextState:
 
 @dataclass(frozen=True)
 class BrowserSession:
-    """Every portal context open in one browser session. At most one may be active (§1)."""
+    """Every portal context open in one browser session. At most one may be active (§1).
+
+    `browser_session_id` is the opaque value an adapter would put in the HttpOnly cookie: §3.6
+    requires it to ROTATE on every successful switch, so a pre-rotation (stale) copy stops
+    authorizing immediately (acceptance test #8). `family_id` is the adapter's stable lookup/lock
+    key underneath that rotating value — it never changes for the life of the browser session,
+    exactly mirroring `session_models.py`'s existing `family_id`/`family_generation` split for the
+    single-portal case. Omit it to default to `browser_session_id` (a session that hasn't rotated
+    yet is its own family).
+    """
 
     browser_session_id: str
     contexts: Mapping[Portal, PortalContextState]
+    family_id: str = (
+        ""  # "": defaults to `browser_session_id` (a never-rotated session is its own family)
+    )
 
     def __post_init__(self) -> None:
         if not isinstance(self.browser_session_id, str) or not self.browser_session_id.strip():
             raise ValueError("browser session requires an identifier")
+        if not self.family_id:
+            object.__setattr__(self, "family_id", self.browser_session_id)
+        elif not isinstance(self.family_id, str) or not self.family_id.strip():
+            raise ValueError("browser session family requires an identifier")
         object.__setattr__(self, "contexts", MappingProxyType(dict(self.contexts)))
         if sum(1 for state in self.contexts.values() if state.active) > 1:
             raise ValueError("at most one portal context may be active")
@@ -115,7 +135,14 @@ def _with_context(
 ) -> BrowserSession:
     contexts = dict(session.contexts)
     contexts[portal] = state
-    return BrowserSession(session.browser_session_id, contexts)
+    return BrowserSession(session.browser_session_id, contexts, family_id=session.family_id)
+
+
+def _rotated(session: BrowserSession, new_browser_session_id: str) -> BrowserSession:
+    """§3.6: a new opaque identifier for the SAME family; the old one must stop resolving at the
+    adapter (see `portal_context_store.py`'s `replace`) — this function only produces the new
+    value object, it does not know about any store."""
+    return BrowserSession(new_browser_session_id, session.contexts, family_id=session.family_id)
 
 
 def _suspend_active(session: BrowserSession) -> BrowserSession:
@@ -179,6 +206,7 @@ def switch(
     now: datetime,
     fresh_candidate: Lease | None = None,
     challenge_started_at: datetime | None = None,
+    rotate_to: str | None = None,
 ) -> SwitchResult:
     """Atomic (as a pure value transition — an adapter still owns the DB transaction and the
     per-browser-session serialization) switch per §3: validate the destination against CURRENT
@@ -191,6 +219,11 @@ def switch(
     session alive") — only a later genuine `admit` call does. A failed/missing-ceremony switch
     leaves `session` untouched, so the caller's original active context stays active (§3 failure
     case), to be re-evaluated by `admit` on its own terms.
+
+    `rotate_to` (§3.6): a fresh opaque identifier the caller already generated, applied ONLY to a
+    switch that actually succeeds (a failed switch rotates nothing — there is nothing new to
+    invalidate the old cookie in favor of). The adapter is responsible for making the OLD
+    identifier stop resolving once this is persisted (see `portal_context_store.py`).
     """
     if session.active_portal == destination:
         return SwitchResult(session, None, SwitchDenial.SAME_PORTAL, False)
@@ -206,6 +239,8 @@ def switch(
             reactivated = _with_context(
                 _suspend_active(session), destination, replace(existing, active=True)
             )
+            if rotate_to is not None:
+                reactivated = _rotated(reactivated, rotate_to)
             return SwitchResult(reactivated, decision, None, False)
     if fresh_candidate is None:
         return SwitchResult(session, None, SwitchDenial.REAUTH_REQUIRED, False)
@@ -217,6 +252,8 @@ def switch(
     replaced = _with_context(
         _suspend_active(session), destination, PortalContextState(fresh_candidate, True)
     )
+    if rotate_to is not None:
+        replaced = _rotated(replaced, rotate_to)
     return SwitchResult(replaced, None, None, True)
 
 

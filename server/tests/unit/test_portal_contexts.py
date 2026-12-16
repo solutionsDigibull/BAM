@@ -278,3 +278,88 @@ def test_admit_unknown_portal_raises() -> None:
 def test_limits_for_portal_matches_session_policy_defaults() -> None:
     assert limits_for_portal(Portal.FDE) == defaults(SessionRole.FDE)
     assert limits_for_portal(Portal.ADMIN) == defaults(SessionRole.ADMIN)
+
+
+def test_1559_t10_an_expired_context_cannot_be_restored_via_a_stale_sso_candidate() -> None:
+    """A "silent SSO" candidate carries the SAME old `authenticated_at` as the context it would
+    replace (no real re-authentication happened) — `replacement_is_fresh` (reused unchanged from
+    `session_policy.py`) refuses it exactly as it already does for the single-portal case."""
+    limits = limits_for_portal(Portal.ADMIN)
+    expired = lease(Portal.ADMIN, at=START - limits.absolute - timedelta(minutes=1))
+    session = BrowserSession(
+        "b1",
+        {
+            Portal.FDE: PortalContextState(lease(Portal.FDE), True),
+            Portal.ADMIN: PortalContextState(expired, False),
+        },
+    )
+    stale_candidate = replace(expired, binding=replace(expired.binding, lease_id="new-cookie"))
+    result = switch(
+        session,
+        Portal.ADMIN,
+        current_binding=stale_candidate.binding,
+        current_limits=(limits,),
+        now=START,
+        fresh_candidate=stale_candidate,
+        challenge_started_at=START,
+    )
+    assert result.denial == SwitchDenial.REAUTH_REQUIRED
+    assert result.session == session  # the expired context was NOT resurrected
+
+
+def test_1559_t14_step_up_freshness_is_surfaced_per_context() -> None:
+    admin_limits = limits_for_portal(Portal.ADMIN)
+    stepped_up = replace(lease(Portal.ADMIN), step_up_at=START)
+    session = BrowserSession("b1", {Portal.ADMIN: PortalContextState(stepped_up, True)})
+    just_inside = admit(
+        session,
+        Portal.ADMIN,
+        current_binding=stepped_up.binding,
+        current_limits=(admin_limits,),
+        now=START + admin_limits.step_up - timedelta(seconds=1),
+    )[1]
+    just_outside = admit(
+        session,
+        Portal.ADMIN,
+        current_binding=stepped_up.binding,
+        current_limits=(admin_limits,),
+        now=START + admin_limits.step_up + timedelta(seconds=1),
+    )[1]
+    assert just_inside.step_up_fresh
+    assert not just_outside.step_up_fresh
+
+
+def test_switch_rotates_the_browser_session_identifier_but_not_the_family() -> None:
+    session = BrowserSession(
+        "cookie-1",
+        {
+            Portal.ADMIN: PortalContextState(lease(Portal.ADMIN), True),
+            Portal.FDE: PortalContextState(lease(Portal.FDE), False),
+        },
+    )
+    assert session.family_id == "cookie-1"
+    result = switch(
+        session,
+        Portal.FDE,
+        current_binding=session.contexts[Portal.FDE].lease.binding,
+        current_limits=(limits_for_portal(Portal.FDE),),
+        now=START,
+        rotate_to="cookie-2",
+    )
+    assert result.denial is None
+    assert result.session.browser_session_id == "cookie-2"
+    assert result.session.family_id == "cookie-1"  # the stable lookup key never changes
+
+
+def test_a_failed_switch_rotates_nothing() -> None:
+    session = one_context(Portal.ADMIN)
+    result = switch(
+        session,
+        Portal.FDE,
+        current_binding=binding(Portal.FDE),
+        current_limits=(limits_for_portal(Portal.FDE),),
+        now=START,
+        rotate_to="would-be-new-cookie",
+    )
+    assert result.denial == SwitchDenial.REAUTH_REQUIRED
+    assert result.session.browser_session_id == session.browser_session_id
