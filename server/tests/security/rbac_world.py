@@ -283,6 +283,14 @@ class World:
             tusd_hook_secret=SecretStr(HOOK_SECRET),
             storage_signing_key=SecretStr(SIGNING_KEY),
             secrets_keys=SecretStr(CONNECTION_KEYS),  # connection values need a key (#764)
+            # This world builds `Auth` by hand (below) and never passes it a `workspace_signer`,
+            # so the default `workspace_selection=on` would fail every workspace route closed with
+            # 503 regardless of role -- not a role-by-role denial, so it would test nothing. `off`
+            # is itself a real, deliberately-honoured code path (identity.workspace_router.
+            # _signer_or_fail_closed), and is what rbac_matrix.yaml's 404s for these routes assume.
+            # The real on-path (memberships, filtering, escalation) has its own dedicated, fully
+            # wired suite: tests/api/test_workspace_selection.py.
+            workspace_selection="off",
         )
 
     # -- seeding ---------------------------------------------------------------------------

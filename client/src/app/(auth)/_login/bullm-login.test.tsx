@@ -71,7 +71,7 @@ describe("the FDE login in the BuLLM look (#719)", () => {
     const { rerender } = render(
       <BullmLogin portal="fde" enabled={false} keycloak error="WrongPortal" />,
     );
-    expect(screen.getByText(/This account cannot use this portal/)).toBeTruthy();
+    expect(screen.getByText(/This account has no access to a BAM workspace/)).toBeTruthy();
     rerender(<BullmLogin portal="fde" enabled={false} keycloak error="NoRole" />);
     expect(screen.getByText(/has no SBAM role/)).toBeTruthy();
   });
@@ -131,7 +131,7 @@ describe("the Admin login uses the same BuLLM login (#785)", () => {
     const { rerender } = render(
       <BullmLogin portal="admin" enabled={false} keycloak error="WrongPortal" />,
     );
-    expect(screen.getByText(/This account cannot use this portal/)).toBeTruthy();
+    expect(screen.getByText(/This account has no access to a BAM workspace/)).toBeTruthy();
     rerender(<BullmLogin portal="admin" enabled={false} keycloak error="NoRole" />);
     expect(screen.getByText(/has no SBAM role/)).toBeTruthy();
     rerender(

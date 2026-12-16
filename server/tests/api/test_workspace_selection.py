@@ -133,6 +133,26 @@ def test_ws_signer_roundtrip_tamper_expiry_key_and_size() -> None:
         WorkspaceSigner(b"short")
 
 
+def test_auth01_same_key_bytes_verify_across_independent_signer_instances() -> None:
+    """Every app instance (several API replicas) and every process restart constructs its OWN
+    `WorkspaceSigner` from the persisted `workspace_context_key` bytes; nothing is shared in
+    memory. The only thing that must be shared is the key material itself: two independently
+    constructed signers from the SAME bytes verify each other's tokens (one shared signing
+    authority across instances/restarts), while a signer from different bytes never does, however
+    many instances mint or verify."""
+    clock = Clock()
+    replica_1 = WorkspaceSigner(KEY, 600, clock)
+    token = replica_1.mint(sid="s", subject="u", tenant_id=TENANT_X, user_id=USER_X)
+    # a second instance from the identical key (another replica, or the same replica reborn after
+    # a restart) verifies a token it never minted itself
+    replica_2 = WorkspaceSigner(KEY, 600, Clock())
+    claim = replica_2.verify(token)
+    assert claim is not None and claim.tenant_id == TENANT_X and claim.user_id == USER_X
+    # a third instance from DIFFERENT bytes (a misconfigured replica, or a rotated key) never does
+    stranger = WorkspaceSigner(b"d" * 32, 600, Clock())
+    assert stranger.verify(token) is None
+
+
 # --- eligibility is BAM's, not the token's ---------------------------------------------------
 
 
@@ -246,11 +266,26 @@ def test_ws_membership_revoked_after_selection_ends_the_context_at_once(h: H) ->
         assert s.query(User).filter(User.tenant_id == TENANT_Y).count() == 0
 
 
-def test_ws_a_context_without_a_configured_signer_is_refused(h: H) -> None:
+def test_ws_a_context_without_a_configured_signer_fails_closed_not_silently_off(h: H) -> None:
+    """WORKSPACE_SELECTION defaults to `on` (make_settings uses the Settings default): a signer
+    that goes missing (key lost, invalid, rotated out) must never be re-read as "feature
+    disabled" (404). It answers 503, loudly, so an operator sees a misconfiguration, not a
+    vanished feature."""
     ctx = _ctx(h, TENANT_X)
+    assert h.app.state.settings.workspace_selection == "on"
     h.app.state.auth.workspace_signer = None
     assert h.get("/me", **{CONTEXT_HEADER: ctx}).status_code == 401
+    assert h.select(TENANT_X).status_code == 503
+    assert h.get("/workspaces").status_code == 503
+
+
+def test_ws_signer_missing_with_selection_explicitly_off_is_a_plain_404(h: H) -> None:
+    """A server that deliberately opts out (`workspace_selection=off`) still answers the old,
+    honest "not configured here" 404: only the unexplained/misconfigured case fails closed."""
+    h.app.state.auth.workspace_signer = None
+    h.app.state.settings.workspace_selection = "off"
     assert h.select(TENANT_X).status_code == 404
+    assert h.get("/workspaces").status_code == 404
 
 
 def test_ws_privileged_switch_needs_a_recent_authentication(h: H) -> None:

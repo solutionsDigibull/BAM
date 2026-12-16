@@ -4,6 +4,23 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+- `harden_realm.py` (the staging/production realm-hardening tool) gains `--email-verified-only`/
+  `--apply-email-verified`, reconciling an existing realm's `email` client scope the same way it
+  already reconciles `auth_time` -- closing the gap where only the dev-only `seed.sh` could repair
+  this drift (#1564).
+- Keycloak startup now reconciles the `email_verified` mapper on existing realms, restoring the verified-account claim used by invitation acceptance (#1567).
+- Workspace selection is enabled by default; startup provisions the signed workspace-context key and fails closed when workspace configuration is unavailable (#1568).
+
+- Login continuation carries a validated username hint into the correct portal and explains the
+  additional sign-in step; accounts without workspace roles receive actionable guidance (#1561).
+- Documented why the WrongPortal branch in `client/src/auth.ts` is currently unreachable under the
+  role allowlist, and why it must stay aligned with future role additions (#1565).
+
+### Authentication and authorization (AUTH-02)
+- The no-tenant landing screen (`project-state.ts` `NO_TENANT`) now tells the user to sign out and sign in again, since
+  that is the only thing that resolves it while workspace selection (AUTH-01) ships off by default - the "Choose a
+  workspace" link alone 404s and bounces back to the same screen in that configuration. Message only, no behavior change.
+
 ### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, PR #1556, head `9fee3391`)
 Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md`. Not a production-readiness claim.
 - Identity: one workspace picker (the FDE portal no longer requests the Keycloak `organization` scope, ADR 0053); logout-all
@@ -67,6 +84,7 @@ Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md
   tool, since leaving a known-false claim in place after writing the tool to find it would defeat the
   point.
 ### Performance
+- The Keycloak auth host (`{$SBAM_AUTH_HOST}` site in `compose/proxy/Caddyfile`) now compresses responses with `encode zstd gzip` (PERF-01, #1556/#1562). Its login and account HTML, CSS and JS were served uncompressed; the portal host was already compressed by Next.js and is unchanged.
 - `scripts/perf/`: two reusable, offline benchmarks measuring patterns already fixed elsewhere rather
   than asserting their benefit. `bench_event_loop_blocking.py` (stdlib only) shows a blocking call made
   directly inside an `async def` activity delivers 0 heartbeat ticks across the whole block (one gap

@@ -592,6 +592,78 @@ def enforce_auth_time_mapper(kc: Admin, plan: Plan) -> None:
         kc.api("PUT", f"{path}/{quoted(mapper_id)}", replacement)
 
 
+EMAIL_VERIFIED_MAPPER = {
+    "name": "email verified",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-usermodel-property-mapper",
+    "config": {
+        "user.attribute": "emailVerified",
+        "claim.name": "email_verified",
+        "jsonType.label": "boolean",
+        "access.token.claim": "true",
+        "id.token.claim": "true",
+        "introspection.token.claim": "true",
+    },
+}
+
+
+def enforce_email_verified_mapper(kc: Admin, plan: Plan) -> None:
+    """Plan/repair ONLY the email scope's standard email_verified claim mapper.
+
+    `--import-realm` skips a realm that already exists, so a realm provisioned before this mapper
+    was added to the realm file never receives it on a plain restart (same drift class as
+    `enforce_auth_time_mapper`/AUTH-01): every access token for that realm keeps missing
+    `email_verified`, and invitations/service.py's accept_membership (`ok = bool(email) and
+    account.email_verified`) then always takes the ok=False branch and 404s (#1564).
+
+    Missing/ambiguous scopes or conflicting claim producers require operator review.
+    Never creates a scope, changes its client links, deletes other mappers or infers verification.
+    """
+    scopes = kc.api("GET", "/client-scopes")
+    if not isinstance(scopes, list):
+        raise KeycloakError("email_verified mapper: invalid client-scope inventory")
+    matches = [s for s in scopes if isinstance(s, dict) and s.get("name") == "email"]
+    if len(matches) != 1 or not isinstance(matches[0].get("id"), str) or not matches[0]["id"]:
+        raise KeycloakError("email_verified mapper: exactly one existing email scope required")
+    scope = matches[0]
+    if scope.get("protocol") != "openid-connect":
+        raise KeycloakError("email_verified mapper: email scope protocol refused")
+    path = f"/client-scopes/{quoted(scope['id'])}/protocol-mappers/models"
+    mappers = kc.api("GET", path)
+    if not isinstance(mappers, list) or any(not isinstance(m, dict) for m in mappers):
+        raise KeycloakError("email_verified mapper: invalid mapper inventory")
+    candidates = []
+    for mapper in mappers:
+        config = mapper.get("config", {})
+        if not isinstance(config, dict):
+            raise KeycloakError("email_verified mapper: invalid mapper configuration")
+        if mapper.get("name") == "email verified" or config.get("claim.name") == "email_verified":
+            candidates.append(mapper)
+    if len(candidates) > 1:
+        raise KeycloakError("email_verified mapper: ambiguous claim producers refused")
+    if not candidates:
+        if plan.do("add email_verified mapper to email client scope"):
+            kc.api("POST", path, EMAIL_VERIFIED_MAPPER)
+        return
+    current = candidates[0]
+    if (
+        current.get("name") != "email verified"
+        or current.get("protocol") != "openid-connect"
+        or current.get("protocolMapper") != EMAIL_VERIFIED_MAPPER["protocolMapper"]
+    ):
+        raise KeycloakError("email_verified mapper: conflicting claim producer refused")
+    desired_config = EMAIL_VERIFIED_MAPPER["config"]
+    if all(current["config"].get(k) == v for k, v in desired_config.items()):
+        return
+    mapper_id = current.get("id")
+    if not isinstance(mapper_id, str) or not mapper_id:
+        raise KeycloakError("email_verified mapper: existing mapper identity required")
+    # Preserve provider metadata and unrelated configuration keys on an exact owned mapper.
+    replacement = {**current, "config": {**current["config"], **desired_config}}
+    if plan.do("repair email_verified mapper in email client scope"):
+        kc.api("PUT", f"{path}/{quoted(mapper_id)}", replacement)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -607,6 +679,16 @@ def main(argv: list[str] | None = None) -> int:
         "--apply-auth-time",
         action="store_true",
         help="apply the reviewed auth_time-only plan (requires --auth-time-only)",
+    )
+    parser.add_argument(
+        "--email-verified-only",
+        action="store_true",
+        help="plan only the existing email-scope email_verified repair; no other hardening",
+    )
+    parser.add_argument(
+        "--apply-email-verified",
+        action="store_true",
+        help="apply the reviewed email-verified-only plan (requires --email-verified-only)",
     )
     parser.add_argument("--admin-user", default="admin")
     parser.add_argument("--mfa", choices=render_realm.MFA_MODES, default=render_realm.DEFAULT_MFA)
@@ -651,11 +733,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.verify:
-        if args.rollback or args.mfa == "off" or args.auth_time_only:
+        if args.rollback or args.mfa == "off" or args.auth_time_only or args.email_verified_only:
             parser.error("--verify checks the hardened state: use it with --mfa admins|all only")
         args.dry_run = True  # read-only by construction: every step below is planned, never done
     if args.apply_auth_time and not args.auth_time_only:
         parser.error("--apply-auth-time requires --auth-time-only")
+    if args.apply_email_verified and not args.email_verified_only:
+        parser.error("--apply-email-verified requires --email-verified-only")
+    if args.auth_time_only and args.email_verified_only:
+        parser.error(
+            "--auth-time-only and --email-verified-only are mutually exclusive: run them separately"
+        )
     if args.auth_time_only:
         if args.rollback:
             parser.error("auth_time is required for session enforcement; no automatic rollback")
@@ -676,6 +764,27 @@ def main(argv: list[str] | None = None) -> int:
             print(("would " if plan.dry_run else "") + step)
         if not plan.steps:
             print("nothing to change: basic auth_time mapper is already as wanted")
+        return 0
+    if args.email_verified_only:
+        if args.rollback:
+            parser.error("email_verified has no automatic rollback")
+        password = os.environ.get("KEYCLOAK_ADMIN_PASSWORD")
+        if not password:
+            print("KEYCLOAK_ADMIN_PASSWORD is not set", file=sys.stderr)
+            return 2
+        # Plan-first default for this newly added operation. The explicit apply switch is
+        # for the realm owner after reviewing the offline-tested plan, never auto-run.
+        plan = Plan(dry_run=args.dry_run or not args.apply_email_verified)
+        try:
+            kc = Admin(args.url, args.realm, args.admin_user, password)
+            enforce_email_verified_mapper(kc, plan)
+        except KeycloakError as exc:
+            print(f"harden_realm: {exc}", file=sys.stderr)
+            return 1
+        for step in plan.steps:
+            print(("would " if plan.dry_run else "") + step)
+        if not plan.steps:
+            print("nothing to change: email scope email_verified mapper is already as wanted")
         return 0
     if args.origin:
         try:

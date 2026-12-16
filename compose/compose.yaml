@@ -501,6 +501,12 @@ services:
       # More than one sbam-api replica needs one shared CURSOR_SECRET (A-15); blank = a key per process.
       SBAM_API_REPLICAS: ${SBAM_API_REPLICAS:-1}
       CURSOR_SECRET: ${CURSOR_SECRET:-}
+      # Tenant/workspace selection (AUTH-01): on by default (core/settings.py). The key below signs
+      # the server-issued workspace context once an account picks a tenant; `make up` provisions and
+      # persists it for you (Makefile `provision-workspace-key`, .workspace/state/), so every replica
+      # and every restart shares the one signing authority. Missing/invalid fails the two workspace
+      # endpoints closed (503), never silently as if the feature were off.
+      WORKSPACE_CONTEXT_KEY: ${WORKSPACE_CONTEXT_KEY:?run 'make up' to provision it, or set your own (openssl rand -hex 32)}
       # Per-user request budgets per minute, per API process; 0 = off (A-08, core/ratelimit.py)
       RATE_LIMIT_WRITES_PER_MINUTE: ${RATE_LIMIT_WRITES_PER_MINUTE:-120}
       RATE_LIMIT_LLM_PER_MINUTE: ${RATE_LIMIT_LLM_PER_MINUTE:-10}
@@ -711,6 +717,10 @@ services:
       AUTH_TRUST_HOST: "true"
       KEYCLOAK_ISSUER: http://localhost:${KEYCLOAK_PORT:-8080}/realms/bullm
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      # Tenant/workspace selection (AUTH-01/HOST-01): on by default in every environment, matching
+      # the API's own default (core/settings.py `workspace_selection`). A signed-in account with
+      # more than one BAM membership is sent to the picker; `off` is an explicit opt-out.
+      WORKSPACE_SELECTION: ${WORKSPACE_SELECTION:-on}
     ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
     networks: [sbam_edge, sbam_internal]
     depends_on:

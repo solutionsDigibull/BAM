@@ -9,7 +9,7 @@ import { admit } from "@/lib/admit";
 import { assertSecureWhenDeployed, secureCookies } from "@/lib/cookie-policy";
 import { fetchAppLease } from "@/lib/app-lease";
 import { landing, type Portal } from "@/lib/landing";
-import { loginUrl } from "@/lib/login-routing";
+import { continueUrl, loginUrl } from "@/lib/login-routing";
 import { PORTAL_SCOPE } from "@/lib/oidc-scope";
 import { isAdmin, isFde, parseRoles, type Role } from "@/lib/roles";
 import { pastMaxLifespan, SSO_IDLE_SECONDS } from "@/lib/session-lifetime";
@@ -121,7 +121,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt", maxAge: SSO_IDLE_SECONDS },
   callbacks: {
     // Wrong portal and no SBAM role are refused at sign-in: no session is created.
-    signIn({ account }) {
+    signIn({ account, profile }) {
       const portal = portalOf(account?.provider);
       if (!portal) return false;
       const roles = rolesOf(account?.access_token);
@@ -130,8 +130,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // Server-authoritative resolution (M8): the verified roles belong to the other workspace, so
       // continue the sign-in there instead of asking the user which portal they are.
       const other: Portal = portal === "admin" ? "fde" : "admin";
+      // #1565: unreachable under the current role model. rolesOf()/parseRoles() filters
+      // realm_access.roles down to ROLES ({super-admin, sbam-admin, sbam-fde}) before this point,
+      // so a zero-role account and an account with only unrecognized/4th roles both already return
+      // via the roles.length === 0 check above (NoRole), never reaching here with neither
+      // CAN_ENTER[portal] nor CAN_ENTER[other] true. Keep this branch: it starts firing the moment a
+      // new role is added to ROLES without being added to both CAN_ENTER predicates.
       return CAN_ENTER[other](roles)
-        ? `/login/continue?workspace=${other}`
+        ? continueUrl(other, profile?.preferred_username ?? profile?.email)
         : loginUrl({ workspace: portal, error: "WrongPortal" });
     },
     async jwt({ token, account }) {
