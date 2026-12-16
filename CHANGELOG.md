@@ -4,6 +4,9 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+### Tests
+- The shared-budget burst test (A-08) pins its clock. A burst across a wall-clock minute boundary can admit twice the limit by design, which made the exact-limit assertion flaky on CI.
+
 ### Uploads
 - The FDE upload dialog (Add files > Bulk upload / Choose folder / Upload zip) has a real, labelled file input in the
   page ("Choose files to upload" and so on). Browse and the drop zone use it, so assistive tech gets a named control and
