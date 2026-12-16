@@ -19,6 +19,7 @@ from sbam_api.core.auth import (
 )
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.request_session import bind_request_tenant
+from sbam_api.core.settings import Settings
 from sbam_api.core.workspace import Workspace, decide
 from sbam_api.db.platform_access import PlatformUnavailableError
 from sbam_api.identity.assurance import require_assurance
@@ -81,10 +82,25 @@ def _auth(request: Request) -> Auth:
     return auth
 
 
-def _signer_or_404(auth: Auth):  # type: ignore[no-untyped-def]
-    if auth.workspace_signer is None:
+def _signer_or_fail_closed(auth: Auth, settings: Settings):  # type: ignore[no-untyped-def]
+    """The workspace signer, or the one correct refusal when there is none.
+
+    `workspace_selection=off` is a deliberate, explicit opt-out, checked FIRST and always honoured:
+    the feature is never offered here, whatever `auth.workspace_signer` happens to hold, so a plain
+    404 is the honest answer. Otherwise (`on`, the default) a missing signer means the signing key
+    is missing or invalid on a server that is supposed to offer the feature: that is a
+    misconfiguration, never "disabled", so it fails closed with 503 instead of being silently
+    reinterpreted as 404 (main.default_auth logs why at startup)."""
+    if settings.workspace_selection == "off":
         raise not_found()  # the feature is not configured on this server
-    return auth.workspace_signer
+    if auth.workspace_signer is not None:
+        return auth.workspace_signer
+    raise ApiError(
+        503,
+        ErrorCode.SERVICE_UNAVAILABLE,
+        "Workspace selection is unavailable",
+        detail="workspace_context_key is missing or invalid on this server.",
+    )
 
 
 def _usable(workspace: Workspace, user: CurrentUser) -> frozenset[str]:
@@ -104,7 +120,7 @@ def _memberships(auth: Auth, subject: str) -> list[Workspace]:
 @router.get("", response_model=WorkspaceList)
 def list_workspaces(request: Request, user: Account) -> WorkspaceList:
     auth = _auth(request)
-    _signer_or_404(auth)
+    _signer_or_fail_closed(auth, request.app.state.settings)
     eligible = [w for w in _memberships(auth, user.keycloak_sub) if _usable(w, user)]
     return WorkspaceList(
         decision=decide(eligible),
@@ -118,7 +134,7 @@ def list_workspaces(request: Request, user: Account) -> WorkspaceList:
 @router.post("/select", response_model=Selected)
 def select_workspace(body: SelectBody, request: Request, user: Account) -> Selected:
     auth = _auth(request)
-    signer = _signer_or_404(auth)
+    signer = _signer_or_fail_closed(auth, request.app.state.settings)
     if user.session_id is None:
         raise wrong_portal()
     # the requested id only selects among BAM's own candidates; anything else is "not found"
