@@ -21,6 +21,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg import sql
 from sbam_api.core.auth import Auth, TokenVerifier
+from sbam_api.core.workspace import WorkspaceSigner
 from sbam_api.db.migrate import config as alembic_config
 from sbam_api.db.routing import RoutedSessions, RoutingMode
 from sbam_api.db.session import make_engine
@@ -49,7 +50,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 from test_auth import AUDIENCE, ISSUER, TENANT_B, FakeJwks, Realm
 from test_auth import TENANT_A as TENANT_A
-from test_core_app import ALL_OK, make_settings
+from test_core_app import ALL_OK, WORKSPACE_CONTEXT_KEY, make_settings
 from test_identity import Audit
 
 SOCKET = "/tmp/bam-q-9adc59-socket"  # noqa: S108 - exact owned fixture socket
@@ -267,6 +268,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             audit=audit,
             directory=SqlUserDirectory(lambda: sessions, audit),
             memberships=SqlMemberships(lambda: sessions),
+            workspace_signer=WorkspaceSigner(WORKSPACE_CONTEXT_KEY.encode()),
         )
         tmp = tmp_path_factory.mktemp("routing")
         app = create_app(make_settings(Path(tmp)), ALL_OK, auth)
@@ -279,6 +281,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             directory=SqlUserDirectory(lambda: sessions, audit),
             memberships=SqlMemberships(lambda: sessions),
             sessions=CentralSessionGate(lambda: sessions, ISSUER),
+            workspace_signer=WorkspaceSigner(WORKSPACE_CONTEXT_KEY.encode()),
         )
         gated_app = create_app(make_settings(Path(tmp), write_guard="on"), ALL_OK, gated_auth)
         gated_app.state.sessions = sessions

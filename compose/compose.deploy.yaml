@@ -254,6 +254,7 @@ services:
       TUSD_HOOK_SECRET: !reset null
       UPLOAD_TOKEN_KEY: !reset null
       SECRETS_KEYS: !reset null
+      WORKSPACE_CONTEXT_KEY: !reset null
       DATABASE_URL_TEMPLATE: postgresql://sbam_app:__SBAM_APP_DB_PASSWORD__@postgres:5432/sbam?sslmode=verify-full&sslrootcert=/run/secrets/postgres_ca
       SBAM_APP_DB_PASSWORD_FILE: /run/secrets/sbam_app_db_password
       SECRETS_KEYS_FILE: /run/secrets/sbam_secrets_keys
@@ -261,6 +262,7 @@ services:
       KEYCLOAK_ADMIN_CLIENT_SECRET_FILE: /run/secrets/keycloak_admin_client_secret
       TUSD_HOOK_SECRET_FILE: /run/secrets/tusd_hook_secret
       UPLOAD_TOKEN_KEY_FILE: /run/secrets/upload_token_key
+      WORKSPACE_CONTEXT_KEY_FILE: /run/secrets/workspace_context_key
       LLM_PROVIDER: ${LLM_PROVIDER:-bifrost}
       ENABLE_PING: "false" # sample command: local stack only
       KEYCLOAK_ISSUER: https://${SBAM_AUTH_HOST:?set the public Keycloak hostname}/realms/bullm
@@ -277,6 +279,7 @@ services:
       - { source: tusd_hook_secret, target: tusd_hook_secret }
       - { source: upload_token_key, target: upload_token_key }
       - { source: sbam_secrets_keys, target: sbam_secrets_keys }
+      - { source: workspace_context_key, target: workspace_context_key }
 
   worker-ingest:
     <<: *worker-deploy
@@ -464,3 +467,4 @@ secrets:
   cognee_user_secret: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/cognee_user_secret" }
   bifrost_virtual_key: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/bifrost_virtual_key" }
   sbam_secrets_keys: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/sbam_secrets_keys" }
+  workspace_context_key: { file: "${SBAM_SECRETS_DIR:-/etc/sbam/secrets}/workspace_context_key" }
