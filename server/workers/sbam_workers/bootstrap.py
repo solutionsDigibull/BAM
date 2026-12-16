@@ -30,8 +30,9 @@ from temporalio.client import Client
 from temporalio.worker import Worker
 
 from sbam_workers import mirror, registry, telemetry
-from sbam_workers.llm.http import close_shared_client
+from sbam_workers.llm.http import close_shared_client as close_llm_client
 from sbam_workers.queues import QueueError, parse_queues
+from sbam_workers.sandbox.http import close_shared_client as close_sandbox_client
 from sbam_workers.settings import WorkerSettings
 from sbam_workers.tenant_scope import TenantScopeInterceptor
 
@@ -126,7 +127,8 @@ async def serve(
         await _serve_workers(settings, client, queues, reconcile_every, stop)
     finally:
         # after the workers have drained and the executor joined: nothing still uses these
-        await close_shared_client()
+        await close_llm_client()
+        await close_sandbox_client()
         await asyncio.to_thread(mirror.dispose)
     log.info("worker stopped")
 

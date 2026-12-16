@@ -30,6 +30,7 @@ from pydantic import ValidationError
 from sbam_contracts.sandbox import EgressEvent, InfraReason
 
 from sbam_workers.sandbox.backend import SandboxInfraError
+from sbam_workers.sandbox.http import shared_client
 
 log = logging.getLogger("sbam_workers.sandbox")
 MAX_EVENTS: Final = 1000
@@ -83,7 +84,12 @@ def _unavailable(why: str) -> SandboxInfraError:
 
 
 class HttpEgressReader:
-    """The collector's read-only HTTP endpoint (see the module docstring)."""
+    """The collector's read-only HTTP endpoint (see the module docstring).
+
+    Uses `sandbox.http.shared_client()` unless `client` is given, so one certifying run's request
+    reuses the same connection as the next instead of a fresh socket and TLS handshake each time.
+    Tests pass their own `client` (a mock transport) instead.
+    """
 
     def __init__(
         self,
@@ -107,12 +113,9 @@ class HttpEgressReader:
             await asyncio.sleep(self.settle_seconds)
         url = f"{self.base_url}/egress/{vm_id}"
         headers = {"Authorization": f"Bearer {self._token}"}
+        client = self._client if self._client is not None else shared_client()
         try:
-            if self._client is not None:
-                response = await self._client.get(url, headers=headers, timeout=self.timeout)
-            else:
-                async with httpx.AsyncClient() as client:
-                    response = await client.get(url, headers=headers, timeout=self.timeout)
+            response = await client.get(url, headers=headers, timeout=self.timeout)
         except httpx.HTTPError:
             raise _unavailable("the egress collector cannot be reached") from None
         if response.status_code != 200:
