@@ -282,9 +282,9 @@ def test_fin_pg08_concurrent_reserves_never_exceed_cap(w: World) -> None:
     t1.join()
     t2.join()
     succeeded = sum(1 for r in results if r is None)
-    assert succeeded == 1, (
-        "budget row lock must serialize concurrent reserves; cap must never be exceeded"
-    )
+    assert (
+        succeeded == 1
+    ), "budget row lock must serialize concurrent reserves; cap must never be exceeded"
     _, held, _ = w.budget_row()
     assert held == Decimal("600.00")
 

@@ -153,9 +153,9 @@ def test_mirror02_verified_mailbox_with_eligible_state_activates_exactly_once(wo
         sub = _seed_invited(world, email, invitation=invitation)
         row = _mirror(world, sub, claimed or email, verified=True)
         assert row.status == "INVITED" and list(row.portal_roles) == [], label
-        assert _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0, (
-            label
-        )
+        assert (
+            _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0
+        ), label
     # a provisioning operation in an ACTIVE checkpoint is also eligible only with the right subject/checkpoint
     # (covered by the existing provisioning suites; the invitation legs above are the R1 states)
 
@@ -325,9 +325,9 @@ def test_mirror07_the_provisioning_leg_is_its_own_activation_authority(world: Wo
             )
         row = _mirror(world, sub, email, verified=True)
         assert row.status == "INVITED" and list(row.portal_roles) == [], label
-        assert _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0, (
-            label
-        )
+        assert (
+            _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0
+        ), label
 
 
 def _inv_state(w: World, email: str) -> str:

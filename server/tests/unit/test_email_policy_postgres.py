@@ -56,9 +56,9 @@ def accept_db() -> Iterator[str]:
             "SELECT rolname FROM pg_roles WHERE rolname=ANY(%s)",
             ([JOB, WS, ACC, "bam_platform_owner"],),
         ).fetchall()
-        assert not clash, (
-            f"platform roles already exist in this cluster: {clash}; run in a fresh cluster"
-        )
+        assert (
+            not clash
+        ), f"platform roles already exist in this cluster: {clash}; run in a fresh cluster"
         admin.execute(f'CREATE DATABASE "{name}"')
     url = make_url(DSN).set(database=name).render_as_string(hide_password=False)
     migrate(url, "upgrade", "head")
