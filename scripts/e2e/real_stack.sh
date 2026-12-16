@@ -3,10 +3,12 @@
 # accounts), the SBAM API on a scratch database of an OWNED PostgreSQL, and the production Next
 # (standalone) build. Local only; synthetic generated credentials; private ports; nothing published.
 #
-#   scripts/e2e/real_stack.sh up      build the web app, start everything, seed it
-#   scripts/e2e/real_stack.sh run     run the fast real-browser specs against it
-#   scripts/e2e/real_stack.sh run-all also the 5-minute silent refresh and the Keycloak-down journey
-#   scripts/e2e/real_stack.sh down    stop and remove everything it started
+#   scripts/e2e/real_stack.sh up          build the web app, start everything, seed it
+#   scripts/e2e/real_stack.sh run         run the fast real-browser specs against it
+#   scripts/e2e/real_stack.sh run-all     also the 5-minute silent refresh and the Keycloak-down journey
+#   scripts/e2e/real_stack.sh restart-api kill+respawn only the API, same persisted WORKSPACE_CONTEXT_KEY
+#                             (AUTH-01 restart-persistence proof; Keycloak/Postgres/web untouched)
+#   scripts/e2e/real_stack.sh down        stop and remove everything it started
 #
 # Optional environment: PG_SOCKET, PG_CONTAINER, PG_ADMIN_DB (which owned PostgreSQL to use),
 # SESSION_ENFORCEMENT=on (server-side idle/absolute session limits, off in a development API).
@@ -46,6 +48,30 @@ secrets() {
 }
 
 kcadm() { docker exec -e KCPW="$KC_ADMIN_PW" "$KC_NAME" bash -c "/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password \"\$KCPW\" >/dev/null 2>&1; /opt/keycloak/bin/kcadm.sh $*"; }
+
+# Kills any API process already on $API_PORT and starts a fresh one from $STATE/env's WS_KEY (never
+# regenerated here: `secrets` only ever writes that file once). Shared by `up` (first boot) and
+# `restart-api` (AUTH-01: proves the signing key survives an API process restart -- a real restart
+# of the same uvicorn process the e2e `workspace.spec.ts` restart-persistence test drives).
+start_api() {
+  [ -n "$(listener_pid "$API_PORT")" ] && kill "$(listener_pid "$API_PORT")" || true
+  for _ in $(seq 1 20); do [ -z "$(listener_pid "$API_PORT")" ] && break; sleep 0.5; done
+  (cd "$ROOT/server" && DATABASE_URL="postgresql+psycopg://harness_owner@/$DB?host=$PG_SOCKET" \
+    TEMPORAL_HOST=127.0.0.1:1 KEYCLOAK_ISSUER="http://localhost:$KC_PORT/realms/bullm" \
+    KEYCLOAK_AUDIENCE=sbam-api STORAGE_ROOT="$STATE/storage" SBAM_ENV=development \
+    SESSION_ENFORCEMENT="${SESSION_ENFORCEMENT:-auto}" \
+    WORKSPACE_CONTEXT_KEY="$WS_KEY" PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
+    setsid nohup uv run --offline python -m uvicorn sbam_api.main:create_app --factory \
+      --host 127.0.0.1 --port "$API_PORT" >>"$STATE/api.log" 2>&1 </dev/null & disown)
+  for _ in $(seq 1 40); do curl -fs -o /dev/null "http://127.0.0.1:$API_PORT/health/live" && break; sleep 1; done
+}
+
+restart_api() {
+  secrets  # loads the EXISTING $STATE/env (WS_KEY unchanged); never regenerates it
+  mkdir -p "$STATE/storage"
+  start_api
+  echo "real stack: api restarted on the same persisted WORKSPACE_CONTEXT_KEY (:$API_PORT)"
+}
 
 up() {
   command -v docker >/dev/null || die "docker missing"
@@ -108,14 +134,7 @@ PY
   )
 
   mkdir -p "$STATE/storage"
-  [ -n "$(listener_pid "$API_PORT")" ] && kill "$(listener_pid "$API_PORT")" || true
-  (cd "$ROOT/server" && DATABASE_URL="postgresql+psycopg://harness_owner@/$DB?host=$PG_SOCKET" \
-    TEMPORAL_HOST=127.0.0.1:1 KEYCLOAK_ISSUER="http://localhost:$KC_PORT/realms/bullm" \
-    KEYCLOAK_AUDIENCE=sbam-api STORAGE_ROOT="$STATE/storage" SBAM_ENV=development \
-    SESSION_ENFORCEMENT="${SESSION_ENFORCEMENT:-auto}" \
-    WORKSPACE_CONTEXT_KEY="$WS_KEY" PYTHONPATH="$PWD/api:$PWD/contracts:$PWD/workers" \
-    setsid nohup uv run --offline python -m uvicorn sbam_api.main:create_app --factory \
-      --host 127.0.0.1 --port "$API_PORT" >"$STATE/api.log" 2>&1 </dev/null & disown)
+  start_api
   (cd "$ROOT/client" && npx next build >"$STATE/web-build.log" 2>&1 && \
     rm -rf .next/standalone/.next/static && cp -r .next/static .next/standalone/.next/static)
   [ -n "$(listener_pid "$WEB_PORT")" ] && kill "$(listener_pid "$WEB_PORT")" || true
@@ -153,4 +172,4 @@ down() {
   echo "real stack down (state kept in $STATE; delete it to discard the synthetic credentials)"
 }
 
-case "${1:-}" in up) up ;; run) run ;; run-all) run_all ;; down) down ;; *) die "usage: $0 up|run|run-all|down" ;; esac
+case "${1:-}" in up) up ;; run) run ;; run-all) run_all ;; restart-api) restart_api ;; down) down ;; *) die "usage: $0 up|run|run-all|restart-api|down" ;; esac
