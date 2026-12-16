@@ -28,7 +28,7 @@ done
 
 # Keep in sync with the top-level `secrets:` of compose/compose.deploy.yaml (a unit test compares them).
 DB_SECRETS="postgres_password sbam_db_password sbam_app_db_password temporal_db_password keycloak_db_password langfuse_db_password"
-OTHER_SECRETS="keycloak_admin_password keycloak_admin_client_secret tusd_hook_secret upload_token_key mock_control_token storage_signing_key auth_secret openrouter_api_key cognee_user_secret bifrost_virtual_key sbam_secrets_keys"
+OTHER_SECRETS="keycloak_admin_password keycloak_admin_client_secret tusd_hook_secret upload_token_key mock_control_token storage_signing_key auth_secret openrouter_api_key cognee_user_secret bifrost_virtual_key sbam_secrets_keys workspace_context_key"
 
 # PostgreSQL TLS material (audit R3), made by compose/postgres/gen-tls.sh: PEM files, so they are
 # multi-line and exempt from the one-line secret rules above; mode, owner and shape still apply.
@@ -64,6 +64,7 @@ for name in $DB_SECRETS $OTHER_SECRETS; do
     *)
       min=16
       [ "$name" = cognee_user_secret ] && min=32 # the knowledge worker preflight refuses a shorter one (A-09)
+      [ "$name" = workspace_context_key ] && min=32 # WorkspaceSigner refuses a shorter one (core/workspace.py)
       if [ "$name" != openrouter_api_key ] && [ "${#value}" -lt "$min" ]; then bad "$name" "shorter than $min characters"; fi ;;
   esac
 done

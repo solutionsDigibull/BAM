@@ -681,6 +681,7 @@ SECRET_NAMES = [
     "cognee_user_secret",
     "bifrost_virtual_key",
     "sbam_secrets_keys",
+    "workspace_context_key",
 ]
 
 

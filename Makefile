@@ -1,5 +1,5 @@
 # SBAM developer commands. On Windows run these from Git Bash or WSL2.
-.PHONY: pg-budget standards workspace-audit workspace-reap doctor map install lint typecheck test check contracts contracts-check migrations-check up ps down logs seed test-int e2e reset runtime-registry runtime-registry-load compose-lint
+.PHONY: pg-budget standards workspace-audit workspace-reap doctor map install lint typecheck test check contracts contracts-check migrations-check provision-workspace-key up ps down logs seed test-int e2e reset runtime-registry runtime-registry-load compose-lint
 
 # Compose stack (TD §20.3). ENV_FILE can point at another env file, e.g. `make up ENV_FILE=/tmp/ci.env`.
 ENV_FILE ?= compose/.env
@@ -91,14 +91,33 @@ record-histories:
 SKILL_RUNTIME_IMAGE ?= skill-runtime:local
 SANDBOX_LOCAL := $(filter sandbox-local,$(PROFILE_LIST))
 
-up:
+# AUTH-01: the signing key for server-issued workspace/tenant-selection contexts
+# (WORKSPACE_CONTEXT_KEY). A stock `make up` must provision this itself, with no manual step, so it
+# is generated once (cryptographically random, `openssl rand -hex 32`) and persisted in the
+# gitignored `.workspace/state/` (mode 0700; docs/WORKSPACE-GOVERNANCE.md), never in compose/.env or
+# compose/.env.example. Every later `make up` (and every container restart/redeployment that reuses
+# this checkout) reads the SAME file, so already-issued workspace contexts keep verifying and every
+# service/replica shares one signing authority. Set WORKSPACE_CONTEXT_KEY yourself (env or
+# compose/.env) to override this (CI, a shared non-local key, rotation): a shell variable, then
+# compose/.env, beats the generated file, same precedence SANDBOX_RUNTIME_DIGEST uses above.
+WORKSPACE_KEY_FILE := .workspace/state/workspace_context_key
+
+.PHONY: provision-workspace-key
+provision-workspace-key:
+	@mkdir -p .workspace/state && chmod 700 .workspace/state
+	@[ -n "$$WORKSPACE_CONTEXT_KEY" ] || [ -s "$(WORKSPACE_KEY_FILE)" ] || { umask 177; openssl rand -hex 32 >"$(WORKSPACE_KEY_FILE)"; }
+	@[ ! -f "$(WORKSPACE_KEY_FILE)" ] || chmod 600 "$(WORKSPACE_KEY_FILE)"
+
+up: provision-workspace-key
 	@test -f "$(ENV_PATH)" || { echo "$(ENV_FILE) not found: cp compose/.env.example compose/.env and set the passwords" >&2; exit 1; }
 ifneq ($(SANDBOX_LOCAL),)
 	@d="$(SANDBOX_RUNTIME_DIGEST)"; test -n "$$d" || d="$$(docker image inspect --format '{{.Id}}' $(SKILL_RUNTIME_IMAGE) 2>/dev/null)"; \
 	if [ -n "$$d" ]; then export SANDBOX_RUNTIME_DIGEST="$$d"; else echo "sandbox-local: $(SKILL_RUNTIME_IMAGE) not built yet; run 'make runtime-registry' (builds it), then 'make up PROFILES=sandbox-local' again" >&2; fi; \
+	: "$${WORKSPACE_CONTEXT_KEY:=$$(cat $(WORKSPACE_KEY_FILE))}"; export WORKSPACE_CONTEXT_KEY; \
 	$(COMPOSE) up -d --build --wait --wait-timeout 900
 	@docker image inspect $(SKILL_RUNTIME_IMAGE) >/dev/null 2>&1 && { $(MAKE) --no-print-directory runtime-registry-load PROFILES=$(PROFILES) || echo "sandbox-local: registry not loaded; fix the error above and run 'make runtime-registry-load PROFILES=$(PROFILES)'" >&2; } || true
 else
+	@: "$${WORKSPACE_CONTEXT_KEY:=$$(cat $(WORKSPACE_KEY_FILE))}"; export WORKSPACE_CONTEXT_KEY; \
 	$(COMPOSE) up -d --build --wait --wait-timeout 900
 endif
 

@@ -128,7 +128,13 @@ def test_a27_t03_blank_sbam_env_is_not_a_dev_env(env: pytest.MonkeyPatch) -> Non
 
 # A-09: a template secret ("change-me-...") must not run in a deployed environment.
 @pytest.mark.parametrize(
-    "name", ["STORAGE_SIGNING_KEY", "KEYCLOAK_ADMIN_CLIENT_SECRET", "TUSD_HOOK_SECRET"]
+    "name",
+    [
+        "STORAGE_SIGNING_KEY",
+        "KEYCLOAK_ADMIN_CLIENT_SECRET",
+        "TUSD_HOOK_SECRET",
+        "WORKSPACE_CONTEXT_KEY",  # AUTH-01: the public .env.example value must never sign in prod
+    ],
 )
 @pytest.mark.parametrize("sbam_env", ["staging", "production", "prod-eu", " production"])
 def test_a09_t01_placeholder_secret_refused_when_deployed(
@@ -349,3 +355,29 @@ def test_dig5_t11_a_public_address_starts_and_development_keeps_localhost(
     env.setenv("SBAM_ENV", "development")
     env.setenv("TUSD_PUBLIC_URL", "http://localhost:1080/files/")
     assert load_settings().tusd_public_url == "http://localhost:1080/files/"
+
+
+# --- AUTH-01/HOST-01: tenant/workspace selection on by default everywhere --------------------
+
+
+def test_auth01_workspace_selection_defaults_to_on(env: pytest.MonkeyPatch) -> None:
+    """Owner decision 2026-12-16: every supported environment offers inline tenant selection
+    unless an operator explicitly opts out; nothing needs to set WORKSPACE_SELECTION for it."""
+    assert load_settings().workspace_selection == "on"
+
+
+def test_auth01_workspace_selection_can_be_explicitly_turned_off(env: pytest.MonkeyPatch) -> None:
+    env.setenv("WORKSPACE_SELECTION", "off")
+    assert load_settings().workspace_selection == "off"
+
+
+def test_auth01_workspace_selection_rejects_an_unknown_value(env: pytest.MonkeyPatch) -> None:
+    env.setenv("WORKSPACE_SELECTION", "maybe")
+    with pytest.raises(SettingsError, match="WORKSPACE_SELECTION"):
+        load_settings()
+
+
+def test_auth01_workspace_context_key_unset_by_default(env: pytest.MonkeyPatch) -> None:
+    """Unset is still a valid boot state (main.default_auth / workspace_router fail the two
+    workspace endpoints closed at request time; nothing here crashes the whole app)."""
+    assert load_settings().workspace_context_key is None

@@ -5,6 +5,7 @@ discovered and mounted under /api/v1.
 """
 
 import importlib
+import logging
 import pkgutil
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -145,11 +146,26 @@ def default_auth(app: FastAPI, settings: Settings) -> Auth:
     else:
         workspaces = SqlWorkspaceDirectory(lambda: app_sessions(app.state))
     key = settings.workspace_context_key
-    signer = (
-        WorkspaceSigner(key.get_secret_value().encode(), settings.workspace_context_seconds)
-        if key
-        else None
-    )
+    signer: WorkspaceSigner | None = None
+    if key is not None:
+        try:
+            signer = WorkspaceSigner(
+                key.get_secret_value().encode(), settings.workspace_context_seconds
+            )
+        except ValueError as exc:
+            # Malformed/too-short key: never crash the whole app over this (unrelated endpoints
+            # must keep serving). The workspace endpoints alone fail closed (503), never a quiet
+            # "feature not configured" 404 (identity/workspace_router._signer_or_fail_closed).
+            logging.getLogger(__name__).error(
+                "workspace_context_key is set but invalid (%s): workspace selection endpoints "
+                "will answer 503 until it is fixed",
+                exc,
+            )
+    elif settings.workspace_selection == "on":
+        logging.getLogger(__name__).error(
+            "WORKSPACE_SELECTION is on but workspace_context_key is unset: workspace selection "
+            "endpoints will answer 503 until a key is provisioned"
+        )
     return Auth(
         TokenVerifier(
             str(settings.keycloak_issuer),
