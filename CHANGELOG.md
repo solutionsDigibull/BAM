@@ -24,6 +24,9 @@ Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md
   SMTP status now requires the ingest worker's own published evidence (`MailConfigurationSnapshot`) and fails closed
   (503) instead of falling back to the API process's own `SBAM_SMTP_*` env vars when none has been published.
 
+### Tests
+- The shared-budget burst test (A-08) pins its clock. A burst across a wall-clock minute boundary can admit twice the limit by design, which made the exact-limit assertion flaky on CI.
+
 ### Uploads
 - The FDE upload dialog (Add files > Bulk upload / Choose folder / Upload zip) has a real, labelled file input in the
   page ("Choose files to upload" and so on). Browse and the drop zone use it, so assistive tech gets a named control and
