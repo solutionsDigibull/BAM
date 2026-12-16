@@ -72,7 +72,10 @@ export function EmailDomainPolicy({ callerEmail }: { callerEmail?: string }) {
   >();
   const { mutateAsync: runPreview } = useCustomMutation<EmailPolicyImpact, ApiError>();
 
-  const saved = useMemo(() => (view ? toDraft(view) : null), [view]);
+  // A body that is not a policy (a proxy that answers something else, a stale mock) must not crash the whole
+  // Settings page: it is shown as unreadable, never edited and never saved over.
+  const readable = !!view && typeof view.mode === "string" && Array.isArray(view.domains);
+  const saved = useMemo(() => (view && readable ? toDraft(view) : null), [view, readable]);
   const [edits, setEdits] = useState<Draft | null>(null);
   const draft = edits ?? saved;
 
@@ -88,6 +91,13 @@ export function EmailDomainPolicy({ callerEmail }: { callerEmail?: string }) {
     <Forbidden hint="Only a tenant admin can view or change the email-domain policy." />
   ) : query.error ? (
     <ApiErrorState error={query.error} onRetry={() => query.refetch()} />
+  ) : view && !readable ? (
+    <Banner
+      type="warning"
+      showIcon
+      message="The email-domain policy couldn't be read"
+      description="The server answered with something that isn't a policy. Reload the page; if it keeps happening, contact support."
+    />
   ) : !view || !draft ? (
     <LoadingState />
   ) : null;

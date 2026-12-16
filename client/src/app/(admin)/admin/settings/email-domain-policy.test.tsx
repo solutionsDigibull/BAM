@@ -205,4 +205,11 @@ describe("Email-domain policy (P3: Tenant Admin Security UI)", () => {
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
     expect(screen.queryByText("Lock-out checking isn't available in this environment")).toBeNull();
   });
+
+  test("a body that is not a policy shows 'couldn't be read' instead of crashing the page", async () => {
+    fakeApi({ [GET]: { body: {}, etag: '"0"' } });
+    renderWithRefine(<EmailDomainPolicy callerEmail="admin@acme.example" />);
+    expect(await screen.findByText("The email-domain policy couldn't be read")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
 });
