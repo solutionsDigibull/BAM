@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { BrowserSessionBoundary } from "@/components/security/browser-session-boundary";
 import { SessionExpiryWarning } from "@/components/security/session-expiry-warning";
 import { WorkspaceGuard } from "@/components/security/workspace-guard";
-import { serverManagedSession } from "@/lib/session";
+import { browserSessionBoundary } from "@/lib/session";
 import { cookieName, liveContextTenant } from "@/lib/tenant-workspace";
 import { AppProviders } from "@/providers/app-providers";
 
@@ -26,7 +26,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const tenantId = liveContextTenant((await cookies()).get(cookieName(secure))?.value);
   // Only a server-managed (Keycloak) session has an expiry the API can report; polling it for a
   // dev-cookie session would read the missing endpoint as an ended session and sign the user out.
-  const managed = await serverManagedSession();
+  const { managed, draftScope } = await browserSessionBoundary(tenantId);
   return (
     <html lang="en">
       <body style={{ margin: 0 }}>
@@ -34,7 +34,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <SessionExpiryWarning enabled={managed} />
         <WorkspaceGuard tenantId={tenantId} />
         <AntdRegistry>
-          <AppProviders>{children}</AppProviders>
+          <AppProviders browserStateScope={draftScope}>{children}</AppProviders>
         </AntdRegistry>
       </body>
     </html>

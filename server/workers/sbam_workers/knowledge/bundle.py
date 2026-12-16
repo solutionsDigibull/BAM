@@ -47,6 +47,7 @@ from sqlalchemy.orm import Session
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.knowledge import okf
 from sbam_workers.knowledge.build import NOT_PARSED, BuildDeps, _system_user
 from sbam_workers.knowledge.derivatives import DOC_JSON, DOC_MD
@@ -152,7 +153,7 @@ def _finish(
     bundle: PartRef | None,
     error: str | None,
 ) -> None:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         row = _version(session, inp)
         if bundle is not None:
             row.okf_bundle_key, row.okf_sha256 = bundle.storage_key, bundle.sha256
@@ -166,6 +167,15 @@ def _finish(
             error_reason=error,
         )
         session.commit()
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "kv_bundle_finish:" + str(inp.ref_id),
+        [str(inp.ref_id)],
+        business,
+    )
 
 
 @dataclass(frozen=True)

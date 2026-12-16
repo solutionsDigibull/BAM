@@ -1,0 +1,34 @@
+.masters-import-table {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+.masters-import-table .ant-table-wrapper {
+  min-inline-size: 38rem;
+}
+.masters-import-table:focus-visible {
+  outline: 3px solid #0b57d0;
+  outline-offset: 2px;
+}
+.masters-import-dialog .ant-modal-body {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .masters-import-footer {
+    justify-content: flex-end;
+  }
+  .masters-import-dialog .ant-btn {
+    min-block-size: 44px;
+  }
+  .masters-import-dialog .masters-auth-recovery {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .masters-import-dialog .masters-auth-recovery .ant-alert-icon {
+    margin: 0;
+  }
+  .masters-import-dialog .masters-auth-recovery .ant-alert-action {
+    grid-column: 2;
+    margin: 0;
+  }
+}

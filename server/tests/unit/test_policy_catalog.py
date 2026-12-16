@@ -300,6 +300,8 @@ AUTH_0085 = {
     "principal_identities": (None, None, None),
     "operator_grants": (None, None, None),
     "operator_sessions": (None, None, None),
+    "account_sessions": (None, None, None),  # migration 0107
+    "platform_operations": (None, None, None),  # migration 0108
 }
 
 

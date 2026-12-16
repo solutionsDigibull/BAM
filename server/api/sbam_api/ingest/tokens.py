@@ -78,14 +78,25 @@ def verify(
     return claims
 
 
-def proof(secret: str, slot_id: uuid.UUID, project_id: uuid.UUID) -> str:
+def proof(
+    secret: str, slot_id: uuid.UUID, project_id: uuid.UUID, tenant_id: uuid.UUID | None = None
+) -> str:
     """What pre-create leaves in the stored metadata instead of the token (A-33): an HMAC of
     the slot and project, good for the post-finish of that one slot and nothing else. Anyone who can
     read it (tusd answers an unauthenticated HEAD with the metadata) cannot start an upload with it.
     """
     key = hmac.new(secret.encode(), _PROOF_CONTEXT, hashlib.sha256).digest()
-    return _b64(hmac.new(key, f"{slot_id}:{project_id}".encode(), hashlib.sha256).digest())
+    # With a tenant the proof also binds it (the webhook derives its database tenant from it); the
+    # tenant-less form is what uploads created before that change still carry.
+    message = f"{slot_id}:{project_id}" + (f":{tenant_id}" if tenant_id is not None else "")
+    return _b64(hmac.new(key, message.encode(), hashlib.sha256).digest())
 
 
-def proof_valid(secret: str, slot_id: uuid.UUID, project_id: uuid.UUID, supplied: str) -> bool:
-    return hmac.compare_digest(supplied, proof(secret, slot_id, project_id))
+def proof_valid(
+    secret: str,
+    slot_id: uuid.UUID,
+    project_id: uuid.UUID,
+    supplied: str,
+    tenant_id: uuid.UUID | None = None,
+) -> bool:
+    return hmac.compare_digest(supplied, proof(secret, slot_id, project_id, tenant_id))

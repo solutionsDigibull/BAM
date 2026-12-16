@@ -14,11 +14,12 @@
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import Final
 
 from sbam_contracts.canonical import sha256_of
 from sbam_contracts.masters import MasterStatus, MasterType
 from sbam_contracts.masters_api import SnapshotDocument, SnapshotEntry, snapshot_document
-from sbam_contracts.masters_v03 import is_restricted
+from sbam_contracts.masters_v03 import fits_domain, is_restricted
 from sbam_contracts.masters_workbook import PAYLOAD_MODELS
 
 # Never part of an authoritative context, whoever consumes the snapshot (O-24).
@@ -43,10 +44,29 @@ def _restricted(candidate: Candidate) -> bool:
     return is_restricted(model.model_validate(candidate.payload))
 
 
-def resolve(project_id: uuid.UUID, candidates: Iterable[Candidate]) -> list[SnapshotEntry]:
+# The catalog masters that carry domain tags; Organization and Filetype are never tag-scoped.
+TAGGED: Final = frozenset(
+    {
+        MasterType.RULES.value,
+        MasterType.SKILLS.value,
+        MasterType.TOOLING.value,
+        MasterType.AGENTS.value,
+    }
+)
+
+
+def resolve(
+    project_id: uuid.UUID, candidates: Iterable[Candidate], domain_tags: Iterable[str] = ()
+) -> list[SnapshotEntry]:
+    """`domain_tags`: the project's domains. A tagged catalog entry of another domain is not pinned
+    (untagged and General entries always are), so Cognee, the SOW and ISATVON only see the
+    project's slice of the platform catalog."""
+    domain_tags = list(domain_tags)
     chosen: dict[tuple[str, str], Candidate] = {}
     for c in candidates:
         if c.project_id not in (None, project_id):
+            continue
+        if c.master_type in TAGGED and not fits_domain(c.payload, domain_tags):
             continue
         key = (c.master_type, c.stable_id)
         current = chosen.get(key)

@@ -59,7 +59,6 @@ from sbam_api.ingest.repository import (
     DocumentVersionRepository,
     ReservationRepository,
 )
-from sbam_api.llm.repository import EmbeddingCacheRepository
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.projects.service import require_active
@@ -141,12 +140,17 @@ class DerivedFiles:
         self, session: Session, ctx: TenantContext, document_id: uuid.UUID
     ) -> None:
         # Cognee: done on the knowledge queue, see the class docstring
+        from sbam_api.llm.repository import EmbeddingCacheRepository
+
         pending = [
-            v.id
+            v
             for v in DocumentVersionRepository(session, ctx).of_document(document_id)
             if v.state == S.DELETED.value
         ]
-        EmbeddingCacheRepository(session, TenantContext(ctx.tenant_id)).purge_versions(pending)
+        for project_id in {v.project_id for v in pending}:
+            EmbeddingCacheRepository(
+                session, TenantContext(ctx.tenant_id, project_id)
+            ).purge_versions([v.id for v in pending if v.project_id == project_id])
 
 
 def due_versions(
@@ -252,6 +256,13 @@ def _retire_derived(
     repo = LlmDerivativeRepository(session, ctx)
     repo.retire_sources(project_id, SOURCE_DOCUMENT_VERSION, [str(v) for v in version_ids])
     repo.retire_sources(project_id, SOURCE_PROJECT_DOCUMENTS, [str(project_id)])
+    # the vectors of exactly these versions go with the document change (C4b): a deleted or purged
+    # version keeps none, and the guarded writer (`put_many`) refuses to publish a late one
+    from sbam_api.llm.repository import EmbeddingCacheRepository
+
+    EmbeddingCacheRepository(session, TenantContext(ctx.tenant_id, project_id)).purge_versions(
+        list(version_ids)
+    )
 
 
 def delete_document(

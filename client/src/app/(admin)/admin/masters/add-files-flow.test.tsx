@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { MasterBulkReport, MasterFileParseResult } from "@/contracts";
 
-import { fakeApi, renderWithRefine } from "../projects/test-harness";
+import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
 import { AddFilesFlow } from "./add-files-flow";
 import { LAYOUT } from "./test-fixtures";
 
@@ -145,4 +145,90 @@ describe("Add files flow (#784 part 2)", () => {
     expect(seen).toHaveLength(1); // two.csv was never sent
     expect(screen.queryByRole("button", { name: "Review the mapping" })).toBeNull(); // nothing to map
   });
+  test("failed checks cannot import; retry clears the old error", async () => {
+    const { calls } = fakeApi({
+      "GET /admin/master-types": { body: LAYOUT },
+      "POST /admin/masters/parse": { body: parsed(2) },
+      "POST /admin/masters/SKILLS/bulk": [problem(503, "Unavailable"), { body: report({}) }],
+    });
+    renderWithRefine(<AddFilesFlow onClose={() => {}} />);
+    await pickAndFetch([new File(["x"], "skills.csv")]);
+    fireEvent.click(await screen.findByRole("button", { name: "Review the mapping" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check 1 table" }));
+    await screen.findByText("Unavailable");
+    expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
+    const retry = await screen.findByRole("button", { name: "Check tables again" });
+    await waitFor(() => expect(retry).toHaveProperty("disabled", false));
+    fireEvent.click(retry);
+    await screen.findByText(/Checked: 0 new/);
+    expect(screen.queryByText("Unavailable")).toBeNull();
+    expect(
+      calls
+        .filter((c) => c.path.includes("/bulk"))
+        .map((c) => JSON.parse(String(c.init.body)).mode),
+    ).toEqual(["validate-only", "validate-only"]);
+  }, 15000);
+
+  test("an incomplete import can retry without resending a completed table", async () => {
+    const second = { ...parsed(2), sheets: [{ ...parsed(2).sheets[0]!, name: "second" }] };
+    const { calls } = fakeApi({
+      "GET /admin/master-types": { body: LAYOUT },
+      "POST /admin/masters/parse": [
+        { body: parsed(2) },
+        { body: second },
+        { body: parsed(2) },
+        { body: second },
+        { body: parsed(2) },
+        { body: second },
+        { body: second },
+      ],
+      "POST /admin/masters/SKILLS/bulk": [
+        { body: report({}) },
+        { body: report({}) },
+        { body: report({ mode: "upsert", applied: true }) },
+        problem(503, "Write unavailable"),
+        { body: report({ mode: "upsert", applied: true }) },
+      ],
+    });
+    const close = vi.fn();
+    renderWithRefine(<AddFilesFlow onClose={close} />);
+    await pickAndFetch([new File(["x"], "skills.csv"), new File(["y"], "second.csv")]);
+    fireEvent.click(await screen.findByRole("button", { name: "Review the mapping" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check 2 tables" }));
+    const confirm = await screen.findByRole("button", { name: "Confirm import" });
+    await waitFor(() => expect(confirm.className).not.toContain("ant-btn-loading"));
+    fireEvent.click(confirm);
+    await screen.findByText("Write unavailable");
+    const retry = (await screen.findByText("Retry incomplete imports")).closest("button")!;
+    await waitFor(() => expect(retry.className).not.toContain("ant-btn-loading"));
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getAllByText(/Imported: 0 new/)).toHaveLength(2));
+    expect(screen.queryByText("Write unavailable")).toBeNull();
+    expect(calls.filter((c) => c.path.includes("/bulk"))).toHaveLength(5);
+    expect(screen.getAllByText(/Imported: 0 new/)).toHaveLength(2);
+  }, 15000);
+
+  test("accepted document retry only reads status and retains the operation", async () => {
+    const scanId = "0190f3a2-7b1c-7d4e-8f00-0000000005c1";
+    const { calls } = fakeApi({
+      "GET /admin/master-types": { body: LAYOUT },
+      "POST /admin/master-documents": {
+        status: 202,
+        body: { scan_id: scanId, kind: "DOCUMENT", state: "QUEUED", run: {} },
+      },
+      [`GET /admin/masters/scans/${scanId}`]: [
+        problem(503, "Status unavailable"),
+        { body: { scan_id: scanId, state: "DONE", document: { master_type: "SKILLS" } } },
+      ],
+    });
+    renderWithRefine(<AddFilesFlow onClose={() => {}} />);
+    await pickAndFetch([new File(["x"], "evidence.png")]);
+    await screen.findByText(scanId);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry incomplete files" }));
+    await screen.findByText(/Uploaded · routed to SKILLS/);
+    expect(
+      calls.filter((c) => c.method === "POST" && c.path === "/admin/master-documents"),
+    ).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "GET" && c.path.includes(scanId))).toHaveLength(2);
+  }, 15000);
 });

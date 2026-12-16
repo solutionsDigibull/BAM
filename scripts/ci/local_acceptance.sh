@@ -17,6 +17,7 @@ stage() { # name, command...
   ( "$@" ) >"$log/$name.log" 2>&1; local rc=$?
   echo "$name rc=$rc $((SECONDS - t0))s" >>"$log/summary.txt"
 }
+stage preflight   bash -c 'make preflight'
 stage lint        bash -c 'make lint'
 stage typecheck   bash -c 'make typecheck'
 stage contracts   bash -c 'make contracts-check'

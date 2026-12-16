@@ -107,3 +107,37 @@ def test_1282_the_sign_in_password_input_is_required_and_only_field_ftl_is_overr
     # the login pages themselves stay keycloak.v2's own
     assert not (THEME / "login.ftl").exists()
     assert not (THEME / "login-password.ftl").exists()
+
+
+BAM_PAGES = (
+    "login-otp",
+    "login-config-totp",
+    "webauthn-authenticate",
+    "webauthn-error",
+    "select-authenticator",
+    "error",
+    "info",
+    "login-page-expired",
+    "login-verify-email",
+    "field",
+    "buttons",
+    "password-commons",
+)
+
+
+def test_719_t11_every_authentication_screen_uses_bam_markup_not_patternfly_chrome() -> None:
+    for page in BAM_PAGES:
+        text = (THEME / f"{page}.ftl").read_text(encoding="utf-8")
+        assert "pf-v5" not in text, page
+        assert "bl-" in text, page
+
+
+def test_719_t12_the_screens_keep_keycloak_in_charge_of_credentials() -> None:
+    """No ROPC, no iframe, no credential forwarding: forms post to Keycloak's own loginAction."""
+    for path in THEME.glob("*.ftl"):
+        text = path.read_text(encoding="utf-8")
+        assert "<iframe" not in text, path.name
+        assert "grant_type" not in text, path.name
+    otp = (THEME / "login-otp.ftl").read_text(encoding="utf-8")
+    assert 'action="${url.loginAction}"' in otp
+    assert 'name="totp"' in (THEME / "field.ftl").read_text(encoding="utf-8") or "fieldName" in otp

@@ -462,10 +462,15 @@ class PurgeTarget(BaseModel):
 
 
 class PurgeRequest(BaseModel):
-    """Input of the per-document purge activity; `as_of` is the workflow clock (workflow.now())."""
+    """Input of the per-document purge activity; `as_of` is the workflow clock (workflow.now()).
+
+    `round` is the outer `PurgeDeleted` loop iteration this target was listed in (0 for callers
+    outside the workflow, e.g. direct tests): it keys the Bar-2 run id (`purge_round_run_id`), so a
+    retry of the same round replays under the same grant and a later round gets its own."""
 
     target: PurgeTarget
     as_of: datetime
+    round: int = 0
 
 
 class PurgeOutcome(StrEnum):

@@ -21,6 +21,9 @@ describe("browser authentication privacy", () => {
     "/api/auth/session",
     "/api/auth/callback/keycloak-fde",
     "/api/proxy/api/v1/me",
+    "/accept-invitation",
+    "/accept-membership",
+    "/workspace",
   ])("protects auth metadata from caches at %s", (path) => {
     expect(isPrivateResponse(path)).toBe(true);
   });
@@ -41,8 +44,18 @@ describe("browser authentication privacy", () => {
     expect(response.headers.get("cache-control")).toBe(
       "private, no-store, max-age=0, must-revalidate",
     );
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("referrer-policy")).toBe("same-origin");
     expect(response.headers.get("set-cookie")).toContain("HttpOnly");
+  });
+
+  it("an IMMUTABLE response (Auth.js answers callback errors with Response.redirect) is copied, not a TypeError", () => {
+    const redirect = Response.redirect("https://app.example/login", 302);
+    expect(() => redirect.headers.set("x", "1")).toThrow(); // the premise: these headers cannot be set
+    const out = privateResponse(redirect);
+    expect(out.status).toBe(302);
+    expect(out.headers.get("location")).toBe("https://app.example/login");
+    expect(out.headers.get("cache-control")).toContain("no-store");
+    expect(out.headers.get("referrer-policy")).toBe("same-origin");
   });
 });
 

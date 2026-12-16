@@ -8,6 +8,7 @@ import { App, ConfigProvider, type ThemeConfig } from "antd";
 import { Suspense, type ReactNode } from "react";
 
 import { authProvider } from "./auth-provider";
+import { BrowserStateScopeProvider } from "./browser-state-scope";
 import { dataProvider } from "./data-provider";
 
 const theme: ThemeConfig = {
@@ -23,22 +24,44 @@ const theme: ThemeConfig = {
   },
 };
 
-export function AppProviders({ children }: { children: ReactNode }) {
+export function AppProviders({
+  children,
+  browserStateScope = null,
+}: {
+  children: ReactNode;
+  browserStateScope?: string | null;
+}) {
   return (
-    <ConfigProvider theme={theme}>
-      <App>
-        {/* nextjs-router reads useSearchParams(), which needs a Suspense boundary to prerender. */}
-        <Suspense>
-          <Refine
-            routerProvider={routerProvider}
-            dataProvider={dataProvider}
-            authProvider={authProvider}
-            options={{ disableTelemetry: true }}
-          >
-            {children}
-          </Refine>
-        </Suspense>
-      </App>
-    </ConfigProvider>
+    <BrowserStateScopeProvider scope={browserStateScope}>
+      <ConfigProvider theme={theme}>
+        <App>
+          {/* nextjs-router reads useSearchParams(), which needs a Suspense boundary to prerender. */}
+          <Suspense>
+            <Refine
+              routerProvider={routerProvider}
+              dataProvider={dataProvider}
+              authProvider={authProvider}
+              options={{
+                disableTelemetry: true,
+                reactQuery: {
+                  clientConfig: {
+                    defaultOptions: {
+                      queries: {
+                        retry: (attempt, error) => {
+                          const status = (error as { statusCode?: number })?.statusCode;
+                          return (!status || status >= 500) && attempt < 3;
+                        },
+                      },
+                    },
+                  },
+                },
+              }}
+            >
+              {children}
+            </Refine>
+          </Suspense>
+        </App>
+      </ConfigProvider>
+    </BrowserStateScopeProvider>
   );
 }

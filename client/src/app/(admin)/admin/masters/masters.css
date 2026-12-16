@@ -1668,3 +1668,46 @@
   font-size: 12px;
   color: var(--ant-color-text-secondary, #64748b);
 }
+
+/* Multi-file recovery keeps both actions reachable when the dialog narrows. */
+.af-modal .ant-modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.af-modal .ant-modal-footer > .ant-btn + .ant-btn {
+  margin-inline-start: 0;
+}
+@media (max-width: 640px) {
+  .ant-modal.af-modal {
+    top: 16px;
+    margin-bottom: 16px;
+  }
+  .af-modal .ant-modal-body {
+    max-height: calc(100vh - 300px);
+    max-height: calc(100dvh - 300px);
+    overflow-y: auto;
+  }
+  .af-modal .ant-select,
+  .af-modal .ant-btn {
+    min-height: 48px;
+  }
+  .af-modal .ant-select .ant-select-selection-item,
+  .af-modal .ant-select input {
+    font-size: 16px;
+  }
+}
+
+.af-progress {
+  display: none;
+}
+@media (max-width: 640px) {
+  .af-modal .ant-steps {
+    display: none;
+  }
+  .af-progress {
+    display: block;
+    font-weight: 600;
+  }
+}

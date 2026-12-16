@@ -394,7 +394,9 @@ def get_entry(
 # --- snapshots ------------------------------------------------------------------------------
 
 
-def _resolve(repo: MasterEntryRepository, project_id: uuid.UUID) -> list[SnapshotEntry]:
+def _resolve(
+    repo: MasterEntryRepository, project_id: uuid.UUID, domain_tags: list[str] | None = None
+) -> list[SnapshotEntry]:
     entries = repo.for_project(project_id)
     versions = repo.current_versions(entries)
     return resolve(
@@ -412,6 +414,7 @@ def _resolve(repo: MasterEntryRepository, project_id: uuid.UUID) -> list[Snapsho
             for e in entries
             if e.id in versions
         ),
+        domain_tags or [],
     )
 
 
@@ -420,7 +423,8 @@ def create_snapshot(session: Session, user: CurrentUser, project_id: uuid.UUID) 
     generation, knowledge builds)."""
     _active_project(session, user, project_id)
     repo = _repo(session, user)
-    pinned = _resolve(repo, project_id)
+    project = session.get(Project, project_id)
+    pinned = _resolve(repo, project_id, project.domain_tags if project else None)
     documents = pinned_documents(session, user.context().tenant_id, project_id)
     snapshot = repo.add_snapshot(
         MasterSnapshot(
@@ -458,7 +462,8 @@ def context_outdated(session: Session, user: CurrentUser, snapshot_id: uuid.UUID
     snapshot = repo.snapshot(snapshot_id)
     if snapshot is None:
         raise not_found()
-    now = _resolve(repo, snapshot.project_id)
+    project = session.get(Project, snapshot.project_id)
+    now = _resolve(repo, snapshot.project_id, project.domain_tags if project else None)
     now_documents = pinned_documents(session, user.context().tenant_id, snapshot.project_id)
     return snapshot_hash(snapshot.project_id, now, now_documents) != snapshot.sha256
 

@@ -4,6 +4,7 @@
 import { useCustom } from '@refinedev/core'
 import type { BudgetLevel, BudgetScope, BudgetState, TokenMeter } from '@/contracts'
 import { api } from '../api/adapter'
+import { guardPoll } from '@/lib/session-ended'
 
 export const METER_POLL_MS = 10_000
 export const MAX_CAP = 1_000_000_000
@@ -30,7 +31,7 @@ export const formatTokens = (n: number): string => n.toLocaleString('en-US')
 export const isUnused = (m: TokenMeter): boolean => m.scopes.every(s => s.used === 0)
 
 /** A raise is offered for a stopped scope that names a build and has not been raised for it. */
-export const canRaise = (s: BudgetState): boolean => s.level === 'STOPPED' && !!s.build_id && !s.raised_once
+export const canRaise = (s: BudgetState): boolean => s.level === 'STOPPED' && !!s.build_id && !s.raised_once && s.cap < MAX_CAP
 
 /** The number the raise box starts with: twice the cap, held to the platform maximum. */
 export const suggestedCap = (cap: number): number => Math.min(MAX_CAP, cap * 2)
@@ -51,9 +52,9 @@ export function problemText(error: unknown): string {
 export function useTokenBudget() {
   const { query } = useCustom<TokenMeter>({
     url: 'token-budget', method: 'get',
-    queryOptions: { retry: false, refetchInterval: METER_POLL_MS }, // the panel has its own Retry
+    queryOptions: { retry: false, refetchInterval: guardPoll(() => METER_POLL_MS) }, // the panel has its own Retry
   })
   return { data: query.data?.data, error: query.error, isLoading: query.isLoading, refetch: query.refetch }
 }
 
-export const raiseCap = (scope: BudgetScope, buildId: string, tokens: number) => api.raiseTokenCap({ scope, build_id: buildId, tokens })
+export const raiseCap = (scope: BudgetScope, buildId: string, tokens: number, key: string) => api.raiseTokenCap({ scope, build_id: buildId, tokens }, key)

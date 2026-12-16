@@ -49,6 +49,7 @@ def record_note(
     text: str,
     key: str,
     correlation_id: str,
+    project_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     note_id = uuid.uuid4()
     record(
@@ -64,6 +65,7 @@ def record_note(
             "sub_skill_id": str(sub_skill_id),
             "workflow_version": version,
             "note": text,
+            "project_id": str(project_id) if project_id else None,  # for the unsettled-note sweep
         },
         idempotency_key=NOTE_KEY + key,
     )

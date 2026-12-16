@@ -221,7 +221,9 @@ def test_e3_3_t02_renamed_rules_column_is_422_with_a_diff(h: ImportHarness) -> N
 def test_e3_3_t03_added_agents_column_is_422_added(h: ImportHarness) -> None:
     def add(book: Workbook) -> None:
         ws = book["Agents"]
-        ws.cell(2, column(book, "Agents", "Model") + 1).value = "Priority"
+        model = column(book, "Agents", "Model")
+        ws.cell(2, model + 1).value = "Tags"  # the optional trailing column, then an unknown one
+        ws.cell(2, model + 2).value = "Priority"
 
     body = problem(h.upload(workbook(add)), 422, "STRUCTURE_MISMATCH")
     assert [e["diff"]["kind"] for e in body["errors"]] == ["added"]

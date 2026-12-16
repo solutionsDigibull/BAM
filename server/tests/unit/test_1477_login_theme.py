@@ -60,6 +60,9 @@ def test_1477_main_runs_the_step(monkeypatch: pytest.MonkeyPatch) -> None:
     kc = ThemeAdmin({"realm": "bullm"}, {"keycloak.v2", "bullm"})
     monkeypatch.setattr(harden_realm, "Admin", lambda *a: kc)
     monkeypatch.setattr(harden_realm, "apply", lambda *a: None)
+    monkeypatch.setattr(
+        harden_realm, "enforce_acr", lambda *a: None
+    )  # tests/unit/test_harden_realm_acr_gate.py
     monkeypatch.setenv("KEYCLOAK_ADMIN_PASSWORD", "test")
     monkeypatch.delenv("SBAM_SMTP_HOST", raising=False)
     monkeypatch.delenv("SBAM_PORTAL_HOST", raising=False)

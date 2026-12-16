@@ -10,6 +10,7 @@ vi.mock("@/auth", () => ({
 }));
 
 import { signedFileUpstream } from "@/lib/proxy-path";
+import { signAppLease } from "@/lib/app-lease";
 
 import { GET } from "./route";
 
@@ -82,6 +83,31 @@ describe("signed downloads (#398)", () => {
     expect(res.status).toBe(401);
     expect(upstream).not.toHaveBeenCalled();
     expect(res.headers.get("cache-control")).toMatch(/no-store/);
+  });
+
+  it("keeps a holder-bound download in the selected workspace with the session's lease proof", async () => {
+    const lease = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const key = "fixture-attestation-key-not-a-secret";
+    vi.stubEnv("BFF_ATTESTATION_KEY", key);
+    session.value = { accessToken: "session-token", appLease: lease };
+    await call(`${KEY}?exp=1893456000&sig=${SIG}`, {
+      cookie: "bam-ws=signed.workspace",
+      "x-bam-workspace": "browser-forgery",
+      "x-bam-app-lease": "browser-forgery",
+      "x-bam-app-lease-sig": "browser-forgery",
+    });
+    const headers = new Headers(upstream.mock.calls[0]![1]?.headers);
+    expect(headers.get("x-bam-workspace")).toBe("signed.workspace");
+    expect(headers.get("x-bam-app-lease")).toBe(lease);
+    const proof = await signAppLease(
+      key,
+      lease,
+      "GET",
+      `/api/v1/files/${KEY}`,
+      Number(headers.get("x-bam-app-lease-ts")),
+    );
+    expect(headers.get("x-bam-app-lease-sig")).toBe(proof.sig);
+    expect(headers.get("cookie")).toBeNull();
   });
 
   it("e5_398_t03 answers what the API answers for an invalid or expired signature", async () => {

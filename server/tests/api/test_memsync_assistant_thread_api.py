@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Cross-device memory: the FDE's assistant thread, `GET` / `PUT /projects/{id}/assistant-thread`.
 
 The thread used to live only in one browser tab's sessionStorage, so the same account signing in on
@@ -12,8 +13,10 @@ from typing import Any
 
 import pytest
 from sbam_api.assistant.models import AssistantThread
+from sbam_api.projects.models import ProjectMember
 from sbam_contracts.projects import ASSISTANT_THREAD_MAX_CHARS
-from test_auth import FDE_A1, FDE_A2, FDE_B1, TENANT_B, problem
+from sqlalchemy import delete
+from test_auth import FDE_A1, FDE_A2, FDE_B1, TENANT_A, TENANT_B, problem
 from test_project_workspace import Harness
 
 HELLO = [
@@ -25,8 +28,34 @@ HELLO = [
 @pytest.fixture
 def h(tmp_path: Path) -> Iterator[Harness]:
     harness = Harness(tmp_path)
-    AssistantThread.__table__.create(harness.sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
+    bind = harness.sessions.kw["bind"]
+    ProjectMember.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
+    AssistantThread.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
+    # the harness fakes assignment in memory; the thread's lineage binds to the real assignment row, so mirror it
+    with harness.sessions() as session:
+        for user, projects in harness.members.assigned.items():
+            for project in projects:
+                session.add(ProjectMember(tenant_id=TENANT_A, project_id=project, user_id=user))
+        session.commit()
     yield harness
+
+
+def assign(h: Harness, user: uuid.UUID) -> None:
+    with h.sessions() as session:
+        session.add(
+            ProjectMember(tenant_id=TENANT_A, project_id=uuid.UUID(h.project), user_id=user)
+        )
+        session.commit()
+
+
+def unassign(h: Harness, user: uuid.UUID) -> None:
+    with h.sessions() as session:
+        session.execute(
+            delete(ProjectMember).where(
+                ProjectMember.user_id == user, ProjectMember.project_id == uuid.UUID(h.project)
+            )
+        )
+        session.commit()
 
 
 def path(h: Harness, project: str | None = None) -> str:
@@ -80,6 +109,7 @@ def test_memsync_t03_a_stale_device_cannot_overwrite_a_newer_thread(h: Harness) 
 
 def test_memsync_t04_another_user_on_the_same_project_never_sees_it(h: Harness) -> None:
     h.members.assigned[FDE_A2] = {uuid.UUID(h.project)}
+    assign(h, FDE_A2)
     put(h, HELLO, device(h))
     other = get(h, device(h, FDE_A2))
     assert other.status_code == 200
@@ -116,3 +146,34 @@ def test_memsync_t05_other_tenant_unassigned_or_missing_project_is_404(h: Harnes
 def test_memsync_t06_an_invalid_thread_is_422(h: Harness, messages: Any) -> None:
     problem(put(h, messages, device(h)), 422, "VALIDATION_ERROR")
     assert get(h, device(h)).json()["messages"] == []
+
+
+def test_memsync_t10_lineage_a_removed_members_thread_never_resurfaces_on_reassignment(
+    h: Harness,
+) -> None:
+    """C4b: the thread is bound to the assignment it was written under. Unassigning retires it (the FK clears
+    `membership_id`); a later assignment starts empty and the first save replaces the stale row."""
+    token = device(h)
+    assert put(h, HELLO, token).status_code == 200
+    with h.sessions() as session:
+        row = session.query(AssistantThread).one()
+        assert (row.visibility, row.owner_user_id, row.membership_id is not None) == (
+            "PRIVATE",
+            row.user_id,
+            True,
+        )
+    unassign(h, FDE_A1)
+    with (
+        h.sessions() as session
+    ):  # the SQLite harness has no FK actions; PG does it in the database (see the PG test)
+        session.query(AssistantThread).update({AssistantThread.membership_id: None})
+        session.commit()
+    assign(h, FDE_A1)  # a NEW assignment row: the old conversation is stale
+    res = get(h, token)
+    assert res.json()["messages"] == [] and res.headers["etag"] == '"0"'
+    saved = put(
+        h, [HELLO[0]], token
+    )  # the first save sends If-Match "0" and replaces the stale row
+    assert saved.status_code == 200 and [m["id"] for m in saved.json()["messages"]] == ["m1"]
+    with h.sessions() as session:
+        assert session.query(AssistantThread).count() == 1

@@ -113,6 +113,11 @@ class Admin:
         info, _ = self._call("GET", f"{self.base}/admin/serverinfo")
         return {t["name"] for t in (info or {}).get("themes", {}).get("login", [])}
 
+    def account_themes(self) -> set[str]:
+        """The account-console themes this Keycloak has installed (built in and mounted)."""
+        info, _ = self._call("GET", f"{self.base}/admin/serverinfo")
+        return {t["name"] for t in (info or {}).get("themes", {}).get("account", [])}
+
     def post_location(self, path: str, body: Any) -> str:
         _, headers = self._call("POST", f"{self.base}/admin/realms/{self.realm}{path}", body)
         return headers.get("Location", "")
@@ -135,11 +140,19 @@ def quoted(alias: str) -> str:
     return urllib.parse.quote(alias, safe="")
 
 
+def flows_with_loa(mode: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The second-factor flows AND their Level-of-Authentication subflows (ADR 0055): the same shape
+    render_realm.harden builds, so the live realm and the rendered realm cannot differ."""
+    flows, configs = render_realm.mfa_flows(mode)
+    render_realm.add_loa({}, flows, configs)  # the realm-level parts are enforce_acr's job
+    return flows, configs
+
+
 def aliases_of_ours() -> list[str]:
     """Every flow alias this script may create, whatever the mode (what a rebuild removes)."""
     names: list[str] = []
     for mode in ("admins", "all"):
-        names += [f["alias"] for f in render_realm.mfa_flows(mode)[0]]
+        names += [f["alias"] for f in flows_with_loa(mode)[0]]
     return [*dict.fromkeys(names)]
 
 
@@ -262,7 +275,7 @@ def apply(kc: Admin, mode: str, plan: Plan) -> None:
         if exists and plan.do(f"delete role {marker!r}"):
             kc.api("DELETE", f"/roles/{quoted(marker)}")
         return
-    flows, config_list = render_realm.mfa_flows(mode)
+    flows, config_list = flows_with_loa(mode)
     definitions = {f["alias"]: f for f in flows}
     configs = {c["alias"]: c for c in config_list}
     top = render_realm.FLOW
@@ -351,6 +364,30 @@ def enforce_login_theme(kc: Admin, plan: Plan) -> None:
         kc.api("PUT", "", {**realm, "loginTheme": LOGIN_THEME})
 
 
+# The BuLLM account-console theme (accountTheme), mounted the same way as LOGIN_THEME. The account
+# console is publicly reachable (/realms/bullm/account/*): a deployed realm gets it here (accountTheme).
+ACCOUNT_THEME = render_realm.ACCOUNT_THEME
+
+
+def enforce_account_theme(kc: Admin, plan: Plan) -> None:
+    """The realm's account theme is the BuLLM one, same reason and shape as `enforce_login_theme`.
+    Only when this Keycloak has it installed: a realm pointed at a missing theme would break the
+    account console."""
+    realm = kc.api("GET", "")
+    if realm.get("accountTheme") == ACCOUNT_THEME:
+        return
+    if ACCOUNT_THEME not in kc.account_themes():
+        print(
+            f"harden_realm: account theme '{ACCOUNT_THEME}' is not installed; mount "
+            f"compose/keycloak/themes/{ACCOUNT_THEME} at /opt/keycloak/themes/{ACCOUNT_THEME} "
+            "(compose.yaml does) and run again",
+            file=sys.stderr,
+        )
+        return
+    if plan.do(f"set accountTheme={ACCOUNT_THEME}"):
+        kc.api("PUT", "", {**realm, "accountTheme": ACCOUNT_THEME})
+
+
 def enforce_smtp(
     kc: Admin,
     plan: Plan,
@@ -422,6 +459,71 @@ def sync_web_clients(kc: Admin, origin: str, plan: Plan) -> None:
                 "attributes": attributes,
             }
             kc.api("PUT", f"/clients/{client['id']}", body)
+
+
+def enforce_acr(kc: Admin, mode: str, plan: Plan) -> None:
+    """ADR 0055: the realm emits `acr` from the level actually completed. The LoA flows alone are not
+    enough: the realm needs the `acr.loa.map`, the `acr` client scope with its mapper, and each portal
+    client must use that scope with the map. Only in a mode with a second factor."""
+    scratch: dict[str, Any] = {"attributes": {}, "clientScopes": [], "clients": []}
+    flows, configs = render_realm.mfa_flows(mode)
+    render_realm.add_loa(scratch, flows, configs)
+    realm = kc.api("GET", "")
+    attributes = dict(realm.get("attributes") or {})
+    if attributes.get("acr.loa.map") != render_realm.LOA_MAP and plan.do("set realm acr.loa.map"):
+        kc.api("PUT", "", {**realm, "attributes": {**attributes, "acr.loa.map": render_realm.LOA_MAP}})
+    wanted_scope = scratch["clientScopes"][0]
+    scopes = kc.api("GET", "/client-scopes") or []
+    scope = next((s for s in scopes if s.get("name") == wanted_scope["name"]), None)
+    if scope is None and plan.do("create client scope 'acr'"):
+        kc.api("POST", "/client-scopes", wanted_scope)
+        scopes = kc.api("GET", "/client-scopes") or []
+        scope = next((s for s in scopes if s.get("name") == wanted_scope["name"]), None)
+    if scope is None:  # dry run: the scope would be created above
+        return
+    for client_id in render_realm.portal_client_ids():
+        found = kc.api("GET", f"/clients?clientId={quoted(client_id)}") or []
+        if not found:
+            raise KeycloakError(f"client {client_id!r} is missing from the realm")
+        client = found[0]
+        attrs = dict(client.get("attributes") or {})
+        want = {
+            "acr.loa.map": render_realm.LOA_MAP,
+            "default.acr.values": "2",
+            "minimum.acr.value": "2",  # an explicit acr_values=1 is raised to 2: MFA cannot be skipped by asking
+        }
+        if any(attrs.get(k) != v for k, v in want.items()) and plan.do(f"set {client_id!r} acr map"):
+            kc.api("PUT", f"/clients/{client['id']}", {**client, "attributes": {**attrs, **want}})
+        defaults = client.get("defaultClientScopes") or []
+        if "acr" not in defaults and plan.do(f"add acr scope to {client_id!r}"):
+            kc.api("PUT", f"/clients/{client['id']}/default-client-scopes/{scope['id']}")
+
+
+# Keycloak's own clients. Any OTHER client that can sign a user in with a password (browser or direct grant) and is
+# not a portal client reaches a token WITHOUT the second factor (it has no `acr` wiring), so the activation gate
+# names it. `sbam-swagger` is created by seed.sh for local development only and never exists in a deployed realm.
+BUILTIN_CLIENTS = frozenset(
+    {"account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console"}
+)
+
+
+def unexpected_login_clients(kc: Admin, allowed: frozenset[str]) -> list[str]:
+    """Clients that can sign a user in WITHOUT the browser flow's second factor: any non-portal login client
+    (standard, implicit or direct grant; not Keycloak's own, not explicitly allowed) and any portal client that
+    enables a direct (ROPC) or implicit grant."""
+    portals = frozenset(render_realm.portal_client_ids())
+    known = BUILTIN_CLIENTS | portals | allowed
+    found = kc.api("GET", "/clients?max=1000") or []
+    out = []
+    for c in found:
+        name = c["clientId"]
+        direct = c.get("directAccessGrantsEnabled") or c.get("implicitFlowEnabled")
+        if name in portals:  # a portal signs in through the browser flow ONLY: a direct (password) grant or an
+            if direct:  # implicit flow skips it, and so the second factor
+                out.append(name)
+        elif name not in known and (c.get("standardFlowEnabled") or direct):
+            out.append(name)
+    return sorted(out)
 
 
 AUTH_TIME_MAPPER = {
@@ -511,6 +613,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rollback", action="store_true", help="undo this script's changes")
     parser.add_argument("--dry-run", action="store_true", help="print the changes, make none")
     parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="ACTIVATION GATE: change nothing; exit 1 and list every difference unless the realm is "
+        "already hardened (MFA-all required-OTP flow, acr.loa.map and the acr scope on the portal clients)",
+    )
+    parser.add_argument(
+        "--allow-login-client",
+        action="append",
+        default=[],
+        metavar="CLIENT_ID",
+        help="--verify: a non-portal client that may sign users in (a LOCAL rehearsal's sbam-swagger); never in a "
+        "deployed realm, where any other login client is a way around the second factor",
+    )
+    parser.add_argument(
         "--smtp-password-changed",
         action="store_true",
         help=f"send {render_realm.SMTP_PASSWORD_ENV} again (Keycloak never shows the stored one)",
@@ -534,6 +650,10 @@ def main(argv: list[str] | None = None) -> int:
         "(default: https://$SBAM_PORTAL_HOST)",
     )
     args = parser.parse_args(argv)
+    if args.verify:
+        if args.rollback or args.mfa == "off" or args.auth_time_only:
+            parser.error("--verify checks the hardened state: use it with --mfa admins|all only")
+        args.dry_run = True  # read-only by construction: every step below is planned, never done
     if args.apply_auth_time and not args.auth_time_only:
         parser.error("--apply-auth-time requires --auth-time-only")
     if args.auth_time_only:
@@ -594,10 +714,19 @@ def main(argv: list[str] | None = None) -> int:
             )
             enforce_realm_flags(kc, plan, smtp_configured=smtp is not None)
             enforce_login_theme(kc, plan)
+            enforce_account_theme(kc, plan)
             enforce_audit_events(kc, plan)
+            if mode != "off":
+                enforce_acr(kc, mode, plan)
             if args.webauthn_uv and mode != "off":
                 enforce_webauthn_policy(kc, plan)
             strip_offline_access(kc, plan)
+            if args.verify:  # the gate also refuses a login path that skips the second factor
+                for client_id in unexpected_login_clients(kc, frozenset(args.allow_login_client)):
+                    plan.steps.append(
+                        f"login client {client_id!r} can sign users in without the second factor (not a portal client, "
+                        "or a portal with a direct/implicit grant): remove it, or --allow-login-client for a local rehearsal"
+                    )
             if smtp is None:
                 print(f"harden_realm: {render_realm.NO_SMTP}", file=sys.stderr)
         if args.origin:
@@ -611,6 +740,12 @@ def main(argv: list[str] | None = None) -> int:
         print("nothing to change: the realm is already as wanted")
     if not args.origin:
         print("portal client URIs not checked: pass --origin or set SBAM_PORTAL_HOST")
+    if args.verify and plan.steps:
+        print(
+            f"realm NOT hardened: {len(plan.steps)} difference(s); run harden_realm.py without --verify",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 

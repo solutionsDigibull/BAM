@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from llm_db import FakeBifrost, completion, make_client, scope
 from pydantic import BaseModel, ConfigDict
+from sbam_api.notifications.repository import ADMIN_TYPES
 from sbam_contracts.budget import BudgetCaps
 from sbam_contracts.notifications import NotificationType
 from sbam_workers.llm.budget import STOP_REASON, BudgetExceeded
@@ -51,7 +52,9 @@ def client_with_alerts(tokens: int, **over: Any) -> tuple[Any, Any, list[tuple[A
     client.budget.caps = CAPS
     sent: list[tuple[Any, str]] = []
 
-    def alert(sc: Any, type: NotificationType, key: str, params: dict[str, object]) -> None:
+    def alert(
+        sc: Any, type: NotificationType, key: str, params: dict[str, object], **_: Any
+    ) -> None:
         sent.append((type, key))
 
     store: Any = client.store
@@ -98,7 +101,6 @@ def test_wg5_t02_the_first_level_tells_the_fde_only() -> None:
 
 
 def test_wg5_t02_the_stop_alerts_the_admin_too() -> None:
-    from sbam_api.notifications.service import ADMIN_TYPES
 
     assert NotificationType.TOKEN_BUDGET_LIMIT in ADMIN_TYPES
     assert NotificationType.TOKEN_BUDGET_WARNING not in ADMIN_TYPES

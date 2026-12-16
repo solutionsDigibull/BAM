@@ -51,6 +51,9 @@ PORTAL_ROLE_SET = frozenset({ROLE_SUPER_ADMIN, ROLE_ADMIN, ROLE_FDE})
 # The admin portal's Keycloak client (compose/keycloak/realm-bullm.json). Both portal clients put
 # `sbam-api` in `aud`; `azp` names the client, and its tokens are refused on the FDE API (E15.3).
 ADMIN_PORTAL_CLIENT = "sbam-admin"
+# The FDE portal's Keycloak client: symmetric to the admin one (SF-F2). Each portal's APIs accept
+# only its own client's tokens, even for a principal holding both roles.
+FDE_PORTAL_CLIENT = "sbam-fde"
 # The dev-only API docs client (compose/keycloak/seed.sh): allowed outside deployed envs (#795).
 DOCS_CLIENT = "sbam-swagger"
 log = logging.getLogger("sbam_api.security")
@@ -175,7 +178,14 @@ class TokenVerifier:
         jwks: Jwks,
         clients: frozenset[str] | None = None,
         require_azp: bool = True,
+        trust_tenant_claim: bool = True,
     ) -> None:
+        # Isolation: Keycloak is the IdP (identity, credentials, MFA), never the source of tenancy.
+        # With `trust_tenant_claim=False` (fixed-LOGIN routing) the token's `tenant_id` claim is
+        # IGNORED: the tenant comes only from the BAM-signed, session-bound workspace context
+        # (`_apply_workspace`), resolved from BAM's own membership rows. Zero memberships therefore
+        # means no tenant: denied.
+        self.trust_tenant_claim = trust_tenant_claim
         self.issuer = issuer
         self.audience = audience
         self.jwks = jwks
@@ -217,7 +227,7 @@ class TokenVerifier:
         return CurrentUser(
             user_id=user_id,
             keycloak_sub=claims["sub"],
-            tenant_id=_tenant(claims),
+            tenant_id=_tenant(claims) if self.trust_tenant_claim else None,
             roles=frozenset(r for r in roles if isinstance(r, str)),
             username=_text(claims.get("preferred_username")),
             email=_text(claims.get("email")),
@@ -338,6 +348,18 @@ class UserAdmin(Protocol):
         USER_EXISTS when the email is taken."""
         ...
 
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        """`invite` with the provisioning marker, so `find_owned` can prove which intent created the
+        account."""
+        ...
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
+        """The account created for exactly this intent (email, operation marker, tenant), else
+        None."""
+        ...
+
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None: ...
 
     def set_enabled(self, user_id: str, enabled: bool) -> None: ...
@@ -355,6 +377,14 @@ class NoUserAdmin:
     """Keycloak admin credentials not configured: user changes answer 503."""
 
     def invite(self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str]) -> str:
+        raise idp_unavailable()
+
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        raise idp_unavailable()
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
         raise idp_unavailable()
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None:
@@ -411,6 +441,19 @@ class NoRevocations:
         return None
 
 
+class SuperAdminGrants(Protocol):
+    """The allow-list of Keycloak subjects that may act as super-admin (ADR 0049)."""
+
+    def is_granted(self, keycloak_sub: str) -> bool: ...
+
+
+class NoSuperAdmins:
+    """No allow-list behind the auth: nobody is a super-admin (fail closed, ADR 0049)."""
+
+    def is_granted(self, keycloak_sub: str) -> bool:
+        return False
+
+
 @dataclass
 class Auth:
     verifier: TokenVerifier
@@ -424,6 +467,7 @@ class Auth:
     sessions: SessionGate = field(default_factory=NoSessionGate)
     workspaces: WorkspaceDirectory = field(default_factory=NoWorkspaces)
     workspace_signer: WorkspaceSigner | None = None  # None: workspace selection is off
+    super_admins: SuperAdminGrants = field(default_factory=NoSuperAdmins)
 
 
 # --- Dependencies ----------------------------------------------------------------------------
@@ -441,13 +485,19 @@ def verified_identity(request: Request) -> CurrentUser:
     """A verified ACCOUNT with no tenant: the workspace list/select routes. The token's tenant claim
     list is deliberately ignored (BAM's membership rows are the authority) and no workspace context
     is applied; the platform channel (super-admin) never selects a customer workspace."""
-    _, user = _verified(request)
+    auth, user = _verified(request)
     if ROLE_SUPER_ADMIN in user.roles:
         raise wrong_portal()
+    account = CurrentUser(**{**user.__dict__, "tenant_id": None})
+    if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
+        raise unauthenticated()
+    request.state.session_state = auth.sessions.admit(
+        account, request
+    )  # the account authority: revoked => 401
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:
         limiter.check(str(user.user_id), request.method, request.url.path, privileged=False)
-    return CurrentUser(**{**user.__dict__, "tenant_id": None})
+    return account
 
 
 def _apply_workspace(request: Request, auth: Auth, user: CurrentUser) -> CurrentUser:
@@ -493,11 +543,11 @@ def current_user(request: Request) -> CurrentUser:
         bind_request_tenant(user.tenant_id)
     if user.session_id is not None and auth.revocations.is_revoked(user.session_id):
         raise unauthenticated()  # signed out: the token is good until `exp`, the session is not
-    if user.tenant_id is not None or ROLE_SUPER_ADMIN in user.roles:
-        # server-authoritative idle/absolute/revocation (M6); a platform operator (super-admin,
-        # no tenant) is enforced through the central operator authority (ADR 0049), closing the
-        # recorded gap in test_session_fencing_every_mutating_route.py[super_admin].
-        request.state.session_state = auth.sessions.admit(user, request)
+    # server-authoritative idle/absolute/revocation (M6): a tenant request through the tenant
+    # authority, a platform operator (super-admin, no tenant) through the operator authority (ADR
+    # 0049), and a verified account that has NOT selected a workspace through the ACCOUNT authority
+    # (fail-closed), so a revoked or logged-out-everywhere cookie is a 401 on `/me` too.
+    request.state.session_state = auth.sessions.admit(user, request)
     # after verify: a forged token spends nobody's budget
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None:
@@ -549,37 +599,63 @@ def effective_roles(token_roles: frozenset[str], granted: frozenset[str]) -> fro
 CurrentUserDep = Annotated[CurrentUser, Depends(current_user)]
 
 
+def require_portal_client(user: CurrentUser, allowed: frozenset[str]) -> None:
+    """The ONE place the per-surface client binding (`azp`) is defined: a positive allowlist, no
+    role or client exception. A token for another client (or none) is the wrong portal."""
+    if user.client_id not in allowed:
+        raise wrong_portal()
+
+
+_ADMIN_SURFACE = frozenset({ADMIN_PORTAL_CLIENT})
+_FDE_SURFACE = frozenset({FDE_PORTAL_CLIENT})
+_BOTH_PORTALS = frozenset({ADMIN_PORTAL_CLIENT, FDE_PORTAL_CLIENT})
+
+
 def admin(user: CurrentUserDep) -> CurrentUser:
-    """Admin portal APIs (`/admin/...`, tenant-scoped): sbam-admin, or super-admin."""
+    """Admin portal APIs (`/admin/...`, tenant-scoped): sbam-admin, or super-admin, on the admin
+    portal's client (a dual-role FDE-portal token is the wrong portal)."""
     if not user.roles & {ROLE_ADMIN, ROLE_SUPER_ADMIN}:
         raise wrong_portal()
+    require_portal_client(user, _ADMIN_SURFACE)
     if user.tenant_id is None:
         raise not_found()
     return user
 
 
 def fde(user: CurrentUserDep) -> CurrentUser:
-    """FDE portal APIs (`/projects/{project_id}/...`): sbam-fde in a tenant, with a token that was
-    not issued to the admin portal's client."""
-    if ROLE_FDE not in user.roles or user.client_id == ADMIN_PORTAL_CLIENT:
+    """FDE portal APIs (`/projects/{project_id}/...`): sbam-fde in a tenant, on the FDE portal's
+    client (positive match: no other client is admitted)."""
+    if ROLE_FDE not in user.roles:
         raise wrong_portal()
+    require_portal_client(user, _FDE_SURFACE)
     if user.tenant_id is None:
         raise not_found()
     return user
 
 
-def super_admin(user: CurrentUserDep) -> CurrentUser:
-    """Platform APIs (`/admin/tenants`): super-admin, no tenant needed."""
+def super_admin(request: Request, user: CurrentUserDep) -> CurrentUser:
+    """Platform APIs (`/admin/tenants`): super-admin, no tenant needed. Super-admin signs in through
+    the admin portal's client and is admitted by that real `azp`, not by a role exception. AND a row
+    in `super_admin_grants` (ADR 0049): read on every call, no cache, so removing it denies the next
+    request. Every refusal is audited; the caller always sees the same 403 either way."""
+    auth: Auth = request.app.state.auth
+    route = f"{request.method} {request.url.path}"
     if ROLE_SUPER_ADMIN not in user.roles:
+        auth.audit.denied(actor=user, route=route, target=None, reason="super_admin_role_missing")
+        raise wrong_portal()
+    require_portal_client(user, _ADMIN_SURFACE)
+    if not auth.super_admins.is_granted(user.keycloak_sub):
+        auth.audit.denied(actor=user, route=route, target=None, reason="super_admin_not_granted")
         raise wrong_portal()
     return user
 
 
 def admin_or_fde(user: CurrentUserDep) -> CurrentUser:
-    """Platform data both portals read (`/admin/filetypes`): sbam-admin, super-admin or sbam-fde.
-    A signed-in account with none of those roles (and no tenant needed) is the wrong portal."""
+    """Platform data both portals read (`/admin/filetypes`): sbam-admin, super-admin or sbam-fde,
+    on either portal's client. Any other client or account is the wrong portal."""
     if not user.roles & {ROLE_ADMIN, ROLE_SUPER_ADMIN, ROLE_FDE}:
         raise wrong_portal()
+    require_portal_client(user, _BOTH_PORTALS)
     return user
 
 

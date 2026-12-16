@@ -36,6 +36,9 @@ class OutboxState(StrEnum):
 
 class EmailKind(StrEnum):
     INVITATION = "INVITATION"  # the BAM account-invitation email (ADR 0048)
+    ACCOUNT_APPROVAL = (
+        "ACCOUNT_APPROVAL"  # the five-minute privileged-account approval code (ADR 0050)
+    )
 
 
 class EmailMessage(BaseModel):

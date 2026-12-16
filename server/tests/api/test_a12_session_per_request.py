@@ -36,6 +36,7 @@ def sqlite_engine() -> Engine:
             t["sbam.tenants"],
             t["sbam.users"],
             t["sbam.identity_provisioning_operations"],
+            t["sbam.invitations"],
             ProjectMember.__table__,  # type: ignore[list-item]
         ],
     )

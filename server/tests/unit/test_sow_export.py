@@ -40,7 +40,7 @@ HEADINGS = [f"{n}. {t}" for n, t in enumerate(SECTION_TITLES.values(), start=1)]
 
 def weasyprint_available() -> bool:
     try:
-        import weasyprint  # noqa: F401
+        import weasyprint
     except (ImportError, OSError):
         return False
     return True

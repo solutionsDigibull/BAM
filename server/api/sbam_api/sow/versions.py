@@ -22,6 +22,7 @@ from typing import Any
 from sbam_contracts.api import ErrorCode, FieldError
 from sbam_contracts.sow import AnyCitation, FdeCitation, SowDocument
 from sbam_contracts.sow_api import (
+    MAX_SOURCES_CHANGED,
     MAX_TIPTAP_BYTES,
     SECTION_TITLES,
     SectionChange,
@@ -52,6 +53,7 @@ from sbam_api.knowledge.repository import KnowledgeVersionRepository
 from sbam_api.sow.models import Sow, SowSource, SowVersion
 from sbam_api.sow.repository import SowRepository, SowVersionRepository
 from sbam_api.sow.service import canonical_sha256
+from sbam_api.sow.sources import vanished_sources
 from sbam_api.sow.tiptap import (
     TipTapInvalid,
     citations_of,
@@ -119,11 +121,18 @@ def overview(session: Session, user: CurrentUser, project_id: uuid.UUID) -> SowO
     def pick(version_id: uuid.UUID | None) -> SowVersionSummary | None:
         return summary(rows[version_id], numbers) if version_id in rows else None
 
+    current = rows.get(sow.current_version_id) if sow.current_version_id else None
+    gone = (
+        vanished_sources(session, user.context(project_id), current.knowledge_version_id)
+        if current is not None
+        else []
+    )
     return SowOverview(
         sow_id=sow.id,
         current=pick(sow.current_version_id),
         approved=pick(sow.approved_version_id),
         etag=etag(sow.row_version),
+        sources_changed=gone[:MAX_SOURCES_CHANGED],
     )
 
 

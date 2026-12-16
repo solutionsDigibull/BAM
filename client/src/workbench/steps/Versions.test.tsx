@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Refine } from "@refinedev/core";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import type { CertificationNode, CertificationTree, VersionDiff, WorkflowVersionDetail, WorkflowVersionList } from "@/contracts";
+import type { CertificationNode, CertificationTree, Run, VersionDiff, WorkflowVersionDetail, WorkflowVersionList } from "@/contracts";
 
 import { type BamApi, dataProvider, setBamApi } from "../api/adapter";
 import { Tree, Versions } from "./Versions";
@@ -30,6 +30,7 @@ const detail = (version: string): WorkflowVersionDetail =>
 const diff = (): VersionDiff => ({ from_version: "1.0.0", to_version: "1.0.1", unchanged: 4,
   changed: [{ skill_id: "MS01.2_Verify", change: "CHANGED", from_bundle: H("e"), to_bundle: H("f") }] }) as VersionDiff;
 const problem = (statusCode: number, d = "x") => Object.assign(new Error(d), { statusCode, problem: { detail: d } });
+const execution = (state: Run["state"] = "RUNNING"): Run => ({ id: "0190f3a2-7b1c-7d4e-8f00-00000000000a", temporal_workflow_id: "export-0190f3a2-7b1c-7d4e-8f00-00000000000a", temporal_run_id: "fixture", type: "ExportVersion", subject_type: "project", subject_id: "0190f3a2-7b1c-7d4e-8f00-000000000001", state, current_stage: "export", last_error: null, started_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" });
 
 const install = (api: Partial<BamApi>) => setBamApi(api as unknown as BamApi);
 const wrap = (node: React.ReactNode) =>
@@ -125,13 +126,67 @@ describe("versions, lineage, diff and export (#134, E14.6)", () => {
   });
 
   test("test_e14_6_t06_export_starts_and_says_so", async () => {
-    const exportVersion = vi.fn(async () => ({ run: {}, workflow_id: "w1", version: "1.0.1" }));
+    const exportVersion = vi.fn(async () => ({ run: execution(), workflow_id: "w1", version: "1.0.1" }));
     install({ getWorkflowVersions: async () => versions(["1.0.1", false]), getVersionDetail: async (_w, v) => detail(v),
-      exportVersion: exportVersion as unknown as BamApi["exportVersion"] });
+      exportVersion: exportVersion as unknown as BamApi["exportVersion"], getRun: async () => execution() });
     wrap(<Versions workflowId="w1" />);
     fireEvent.click(await screen.findByRole("button", { name: /^Export/ }));
     expect(await screen.findByText(/Export started/)).toBeTruthy();
     expect(exportVersion).toHaveBeenCalledWith("w1", "1.0.1", expect.any(String));
+    fireEvent.click(screen.getByRole("button", { name: /^Export/ }));
+    expect(exportVersion).toHaveBeenCalledTimes(1);
+  });
+
+  test("export completion refreshes lineage so the holder-bound download becomes available", async () => {
+    window.history.replaceState(null, "", "/projects/0190f3a2-7b1c-7d4e-8f00-000000000001/workbench");
+    let ready = false;
+    const read = vi.fn(async (_workflow: string, version: string) => {
+      const result = detail(version);
+      if (ready) result.lineage.export = { storage_key: "fixture/export", sha256: H("f"), size: 256 };
+      return result;
+    });
+    install({ getWorkflowVersions: async () => versions(["1.0.1", false]), getVersionDetail: read, exportVersion: async () => ({ run: execution(), workflow_id: "w1", version: "1.0.1" }), getRun: async () => { ready = true; return execution("COMPLETED"); } });
+    wrap(<Versions workflowId="w1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Export/ }));
+    const download = await screen.findByRole("link", { name: "Download" });
+    expect(download.getAttribute("href")).toContain("/api/proxy/api/v1/projects/0190f3a2-7b1c-7d4e-8f00-000000000001/workflows/w1/versions/1.0.1/export");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
+    window.history.replaceState(null, "", "/");
+  });
+
+  test("an ambiguous request retry keeps its idempotency key", async () => {
+    const send = vi.fn().mockRejectedValueOnce(problem(503, "Temporarily unavailable")).mockResolvedValueOnce({ run: execution(), workflow_id: "w1", version: "1.0.1" });
+    install({ getWorkflowVersions: async () => versions(["1.0.1", false]), getVersionDetail: async (_workflow, version) => detail(version), exportVersion: send, getRun: async () => execution() });
+    wrap(<Versions workflowId="w1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Export/ }));
+    await screen.findByText("Temporarily unavailable");
+    fireEvent.click(screen.getByRole("button", { name: /^Export/ }));
+    await screen.findByText(/Export started/);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]![2]).toBe(send.mock.calls[1]![2]);
+  });
+
+  test("a failed status lookup retries the read without creating a second export", async () => {
+    const send = vi.fn(async () => ({ run: execution(), workflow_id: "w1", version: "1.0.1" }));
+    const status = vi.fn().mockRejectedValueOnce(problem(503)).mockResolvedValueOnce(execution());
+    install({ getWorkflowVersions: async () => versions(["1.0.1", false]), getVersionDetail: async (_workflow, version) => detail(version), exportVersion: send, getRun: status });
+    wrap(<Versions workflowId="w1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Export/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry status" }));
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test("a confirmed failed job allows a new export intent with a fresh key", async () => {
+    const send = vi.fn().mockResolvedValueOnce({ run: execution("FAILED"), workflow_id: "w1", version: "1.0.1" }).mockResolvedValueOnce({ run: execution(), workflow_id: "w1", version: "1.0.1" });
+    install({ getWorkflowVersions: async () => versions(["1.0.1", false]), getVersionDetail: async (_workflow, version) => detail(version), exportVersion: send, getRun: async () => execution() });
+    wrap(<Versions workflowId="w1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Export/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry export" }));
+    await screen.findByText(/Export started/);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]![2]).not.toBe(send.mock.calls[1]![2]);
   });
 
   test("test_e14_6_a_refused_export_shows_the_server_reason", async () => {

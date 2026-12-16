@@ -104,6 +104,18 @@ async def _reconcile_loop(client: Client, every: float) -> None:
             fixed = await mirror.reconcile(client)
             if fixed:
                 log.info("reconciler repaired %d run mirror row(s)", fixed)
+            driven = (
+                await mirror.start_orphans(client)
+                + await mirror.start_orphan_rebuilds(client)
+                + await mirror.start_orphan_regenerates(client)
+                + await mirror.resend_orphan_signals(client)
+                + await mirror.resend_orphan_decisions(client)
+                + await mirror.start_orphan_isatvon_regenerates(client)
+                + await mirror.park_orphan_notes(client)
+                + await mirror.redrive_orphan_new_versions(client)
+            )
+            if driven:
+                log.info("reconciler re-drove %d committed-but-unstarted pipeline start(s)", driven)
         except Exception as exc:  # a failed pass must never stop the worker
             log.warning("reconciler pass failed", extra={"exc_type": type(exc).__name__})
 
@@ -177,6 +189,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"sbam-worker: missing or invalid settings: {', '.join(names)}", file=sys.stderr)
         return 2
     configure_logging(settings.log_level)
+    if settings.recovery_lease_path is not None:
+        from sbam_api.core.job_command import set_recovery_fence
+        from sbam_api.identity.production_boundary import FileLeaseRecoveryFence
+
+        set_recovery_fence(FileLeaseRecoveryFence(settings.recovery_lease_path))
+    elif settings.db_routing == "on":
+        print("sbam-worker: RECOVERY_LEASE_PATH is required when DB_ROUTING=on", file=sys.stderr)
+        return 2
     registry.load_all()
     try:
         registry.run_preflight(queues)

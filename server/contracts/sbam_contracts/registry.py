@@ -61,6 +61,12 @@ from sbam_contracts.documents import (
     UploadRequest,
     UploadToken,
 )
+from sbam_contracts.email_policy import (
+    EmailPolicyImpact,
+    EmailPolicyImpactItem,
+    EmailPolicyPut,
+    EmailPolicyView,
+)
 from sbam_contracts.evals import EvalSuite, EvalsView
 from sbam_contracts.exports import ExportAccepted
 from sbam_contracts.harness import TestRunTraces
@@ -319,6 +325,10 @@ ROOTS: Final[tuple[tuple[str, type[BaseModel]], ...]] = (
     ("admin_settings/setting_row", SettingRow),
     ("admin_settings/system_settings", SystemSettings),
     ("admin_settings/system_settings_view", SystemSettingsView),
+    ("email_policy/put", EmailPolicyPut),
+    ("email_policy/view", EmailPolicyView),
+    ("email_policy/impact_item", EmailPolicyImpactItem),
+    ("email_policy/impact", EmailPolicyImpact),
     ("manifest/manifest_version_list", ManifestVersionList),
     ("manifest/manifest_view", ManifestView),
     ("masters/readme", ReadmeTab),

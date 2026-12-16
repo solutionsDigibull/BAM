@@ -5,6 +5,39 @@ const session = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/session", () => ({ getSession: session }));
 import { config, proxy } from "./proxy";
 
+describe("issuing portal boundary before protected rendering", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it.each([
+    ["admin", "/projects", "fde"],
+    ["fde", "/admin/users", "admin"],
+  ])(
+    "refuses %s client navigation into %s before any page or API runs",
+    async (active, path, desired) => {
+      vi.stubEnv("KEYCLOAK_ISSUER", "https://idp.example");
+      vi.stubEnv("AUTH_SECRET", "fixture");
+      session.mockResolvedValue({ roles: ["sbam-admin", "sbam-fde"], portal: active });
+      const out = await proxy(new NextRequest(`https://app.example${path}`));
+      expect(out.status).toBe(403);
+      const html = await out.text();
+      const destination = new URL(
+        /href="([^"]+)"/.exec(html)![1]!.replaceAll("&amp;", "&"),
+        "https://app.example",
+      );
+      expect(destination.pathname).toBe("/login");
+      expect(destination.searchParams.get("workspace") ?? "fde").toBe(desired);
+      expect(destination.searchParams.get("callbackUrl")).toBe(path);
+      expect(out.headers.get("x-middleware-next")).toBeNull();
+    },
+  );
+  it("the root retains a dual-role account's issuing client", async () => {
+    vi.stubEnv("KEYCLOAK_ISSUER", "https://idp.example");
+    vi.stubEnv("AUTH_SECRET", "fixture");
+    session.mockResolvedValue({ roles: ["sbam-admin", "sbam-fde"], portal: "fde" });
+    const out = await proxy(new NextRequest("https://app.example/"));
+    expect(new URL(out.headers.get("location")!).pathname).toBe("/projects");
+  });
+});
+
 describe("protected navigation requires this browser's session", () => {
   beforeEach(() => {
     session.mockReset();
@@ -34,7 +67,7 @@ describe("protected navigation requires this browser's session", () => {
     const result = await proxy(new NextRequest("https://app.example/admin/projects"));
     expect(result.status).toBe(403);
     expect(result.headers.get("cache-control")).toContain("private, no-store");
-    expect(result.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(result.headers.get("referrer-policy")).toBe("same-origin");
     // fixed text only: nothing of the requested admin page, and the nonce is the request's own
     const html = await result.text();
     expect(html).toContain("The Admin portal needs the sbam-admin role.");

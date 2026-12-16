@@ -30,7 +30,12 @@ from sbam_api.ingest.models import (
 )
 from sbam_api.ingest.rules import ALLOWED_EXTENSIONS
 from sbam_api.knowledge.models import KnowledgeSource, KnowledgeVersion
-from sbam_api.llm.models import LlmDerivative, LlmDerivativeSource, LlmSourceEpoch
+from sbam_api.llm.models import (
+    EmbeddingCacheEntry,
+    LlmDerivative,
+    LlmDerivativeSource,
+    LlmSourceEpoch,
+)
 from sbam_api.schema_sql.models import WorkflowSchema
 from sbam_api.sow.models import Sow, SowVersion
 from sbam_api.temporal.models import TemporalRun
@@ -66,6 +71,7 @@ class Harness(ProjectsHarness):
             LlmDerivative,
             LlmDerivativeSource,
             LlmSourceEpoch,
+            EmbeddingCacheEntry,
         ):
             table.__table__.create(bind, checkfirst=True)  # type: ignore[attr-defined]
         self.project = self.create("Quote Bot")["id"]
@@ -678,7 +684,7 @@ def _created(h: Harness, name: str = "a.pdf", data: bytes = PDF) -> tuple[str, d
 
 def test_a33_t01_pre_create_replaces_the_stored_metadata_and_drops_the_token(h: Harness) -> None:
     upload_id, meta, token = _created(h)
-    assert set(meta) == {"filename", "project_id", "proof"}
+    assert set(meta) == {"filename", "project_id", "tenant_id", "proof"}
     assert meta["filename"] == "a.pdf" and meta["project_id"] == h.project
     assert token not in json.dumps(meta) and "token" not in meta  # what a HEAD would reveal
     assert uuid.UUID(upload_id)

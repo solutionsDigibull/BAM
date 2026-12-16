@@ -33,3 +33,11 @@ export function safeCallback(raw: string | null | undefined, portal: Portal): st
   const inside = url.pathname === prefix || url.pathname.startsWith(`${prefix}/`);
   return inside ? resourceDestination(url.pathname, url.search) : null;
 }
+
+/** Preserve a simple workbench view after reauthorization, while discarding OAuth fragments. */
+export function safePortalReturn(raw: string, portal: Portal): string | null {
+  const next = safeCallback(raw, portal);
+  if (!next) return null;
+  const fragment = new URL(raw, "http://sbam.invalid").hash;
+  return next + (/\/workbench(?:\?|$)/.test(next) && /^#\/[\w/-]+$/.test(fragment) ? fragment : "");
+}

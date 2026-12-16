@@ -15,13 +15,15 @@ what the code printed and what the runner measured, not only a verdict.
 """
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from sbam_api.artifacts.models import ArtifactKind
 from sbam_api.artifacts.repository import ArtifactRepository
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.manifests.repository import GateResultRepository
 from sbam_api.sandbox.repository import Claim, RunOutcome, SandboxRunRepository
 from sbam_api.storage.base import Kind, StorageBackend, StorageScope, StoredObject
@@ -29,9 +31,13 @@ from sbam_contracts.build import BuildStageInput
 from sbam_contracts.build_dashboard import GateName, GateStatus
 from sbam_contracts.sandbox import EgressEvent, FailureCategory, InfraReason, SandboxMode
 from sqlalchemy.orm import Session, sessionmaker
+from temporalio.exceptions import ApplicationError
 
+from sbam_workers.fenced import run_fenced
 from sbam_workers.sandbox.classify import Classified
 from sbam_workers.sandbox.load import Identity
+
+REFUSED: Final = "SandboxStoreRefused"
 
 TOOL_VERSION: Final = "sandbox-adapter/1"
 SYSTEM: Final = "SYSTEM"
@@ -65,6 +71,27 @@ class SqlRunStore:
     def _ctx(inp: BuildStageInput) -> TenantContext:
         return TenantContext(inp.tenant_id, inp.project_id)
 
+    def _fenced[T](
+        self,
+        inp: BuildStageInput,
+        activity_id: str,
+        payload: list[str],
+        business: Callable[[Session], T],
+        on_replay: Callable[[Session], T] | None = None,
+    ) -> T:
+        """Bar 2: the run's CURRENT authority gates the write."""
+        if isinstance(self.sessions, RoutedSessions):
+            if inp.run_id is None:
+                raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+            done = run_fenced(
+                self.sessions, inp.tenant_id, inp.run_id, activity_id, payload, business, on_replay
+            )
+            if done is None and on_replay is not None:
+                raise RuntimeError("fenced activity returned no value")
+            return cast(T, done)
+        with self.sessions() as session:
+            return business(session)
+
     def claim(
         self,
         inp: BuildStageInput,
@@ -75,7 +102,7 @@ class SqlRunStore:
         activity_id: str,
         activity_attempt: int,
     ) -> Claimed:
-        with self.sessions() as session:
+        def business(session: Session) -> Claimed:
             claim: Claim = SandboxRunRepository(session, self._ctx(inp)).claim(
                 code_attempt_id=identity.attempt_id,
                 dataset_id=identity.dataset_id,
@@ -86,18 +113,44 @@ class SqlRunStore:
                 activity_attempt=activity_attempt,
                 now=datetime.now(UTC),
             )
-            session.commit()
+            session.commit()  # fenced path: a flush (JoinedBusinessSession)
             row = claim.row
             category = FailureCategory(row.failure_category) if row.failure_category else None
             return Claimed(row.id, row.run_no, claim.replay, category)
 
+        def on_replay(session: Session) -> Claimed:
+            """A genuine Bar-2 replay: the earlier attempt's own `claim` already committed, found
+            here directly by its (workflow, activity) pair rather than re-run (re-running `claim`'s
+            own superseding logic on a row that is still STARTED, not yet FINISHED, would wrongly
+            supersede it and claim a second run number)."""
+            rows = SandboxRunRepository(session, self._ctx(inp)).of_attempt(
+                identity.attempt_id, identity.dataset_id
+            )
+            for row in rows:
+                if row.temporal_workflow_id == workflow_id and row.activity_id == activity_id:
+                    category = (
+                        FailureCategory(row.failure_category) if row.failure_category else None
+                    )
+                    return Claimed(row.id, row.run_no, True, category)
+            raise RuntimeError("fenced replay: the committed claim row is gone")
+
+        return self._fenced(
+            inp,
+            f"sandbox_claim:{workflow_id}:{activity_id}"[:200],
+            [str(identity.attempt_id), str(identity.dataset_id)],
+            business,
+            on_replay,
+        )
+
     def record_vm(self, inp: BuildStageInput, run_id: uuid.UUID, vm_id: str) -> None:
-        with self.sessions() as session:
+        def business(session: Session) -> None:
             repo = SandboxRunRepository(session, self._ctx(inp))
             row = repo.get(run_id)
             if row is not None and not row.is_frozen:
                 repo.record_vm(row, vm_id)
                 session.commit()
+
+        self._fenced(inp, f"sandbox_record_vm:{run_id}"[:200], [vm_id], business)
 
     def _put(self, inp: BuildStageInput, data: bytes, content_type: str) -> StoredObject:
         scope = StorageScope(inp.tenant_id, inp.project_id, inp.workflow_id)
@@ -128,7 +181,8 @@ class SqlRunStore:
             if evidence.egress:
                 lines = "\n".join(e.model_dump_json() for e in evidence.egress) + "\n"
                 stored[ArtifactKind.SANDBOX_EGRESS] = self._put(inp, lines.encode(), JSONL)
-        with self.sessions() as session:
+
+        def business(session: Session) -> None:
             ctx = self._ctx(inp)
             artifacts = ArtifactRepository(session, ctx)
             for kind, obj in stored.items():
@@ -157,6 +211,13 @@ class SqlRunStore:
             if classified is not None and category is not FailureCategory.INFRA_ERROR:
                 self._gate_row(session, inp, identity, classified, bundle_sha256, dataset_sha256)
             session.commit()
+
+        self._fenced(
+            inp,
+            f"sandbox_finish:{run_id}"[:200],
+            [category.value if category is not None else ""],
+            business,
+        )
 
     def _gate_row(
         self,

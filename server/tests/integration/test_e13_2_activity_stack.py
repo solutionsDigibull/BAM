@@ -72,7 +72,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
 from .test_db import url
-from .test_e13_2_runner_container import (  # noqa: F401 - agent_url is a fixture
+from .test_e13_2_runner_container import (
     DIGEST,
     SCHEMA,
     TOKEN,
@@ -451,7 +451,7 @@ class FlakyBackend:
 def test_e13_2_t02_a_real_run_leaves_a_frozen_non_certifying_row_evidence_and_a_passed_gate(
     sessions: sessionmaker[Session],
     storage: LocalDiskBackend,
-    agent_url: str,  # noqa: F811
+    agent_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = seed(sessions, storage)
@@ -482,7 +482,7 @@ def test_e13_2_t02_a_real_run_leaves_a_frozen_non_certifying_row_evidence_and_a_
 def test_e13_2_the_row_says_the_mode_so_certification_can_refuse_a_local_run(
     sessions: sessionmaker[Session],
     storage: LocalDiskBackend,
-    agent_url: str,  # noqa: F811
+    agent_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from sbam_contracts.sandbox import SandboxRun
@@ -512,7 +512,7 @@ def test_e13_2_the_row_says_the_mode_so_certification_can_refuse_a_local_run(
 def test_e13_2_a_finished_test_outcome_is_a_replay_not_a_second_run(
     sessions: sessionmaker[Session],
     storage: LocalDiskBackend,
-    agent_url: str,  # noqa: F811
+    agent_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = seed(sessions, storage)
@@ -529,7 +529,7 @@ def test_e13_2_a_finished_test_outcome_is_a_replay_not_a_second_run(
 def test_e13_2_t05_a_failing_bundle_ends_as_tests_failed_with_findings_for_the_corrector(
     sessions: sessionmaker[Session],
     storage: LocalDiskBackend,
-    agent_url: str,  # noqa: F811
+    agent_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     broken = ms01_bodies(action_body='raise ValueError("the otp check blew up")\n')
@@ -640,7 +640,7 @@ def test_e13_2_nothing_is_run_without_a_configured_sandbox(
 def test_e13_2_t07_a_retry_after_a_dead_worker_supersedes_the_stale_row_and_leaves_one_live_run(
     sessions: sessionmaker[Session],
     storage: LocalDiskBackend,
-    agent_url: str,  # noqa: F811
+    agent_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = seed(sessions, storage)

@@ -12,6 +12,7 @@ from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
+from grants_fake import GrantEveryone
 from sbam_api.audit.models import AuditLog, NotificationOutbox
 from sbam_api.core.auth import Auth, TokenVerifier
 from sbam_api.db.session import make_engine, make_sessionmaker
@@ -63,11 +64,15 @@ def sqlite_engine() -> Engine:
             t["sbam.tenants"],
             t["sbam.users"],
             t["sbam.identity_provisioning_operations"],
+            t["sbam.invitations"],
             t["sbam.projects"],
             AuditLog.__table__,  # type: ignore[list-item]
             NotificationOutbox.__table__,  # type: ignore[list-item]
             Workflow.__table__,  # type: ignore[list-item]  # archive checks for running ones
             FiletypeRowVersion.__table__,  # type: ignore[list-item]  # GET /admin/filetypes
+            t["sbam.tenant_email_policy"],  # the invite-time email-domain policy check
+            t["sbam.tenant_email_domain"],
+            t["sbam.platform_email_policy"],
         ],
     )
     return engine
@@ -81,6 +86,7 @@ class Harness:
         self.sessions: sessionmaker[Session] = make_sessionmaker(sqlite_engine())
         auth = Auth(
             TokenVerifier(ISSUER, AUDIENCE, FakeJwks(self.realm)),
+            super_admins=GrantEveryone(),
             memberships=self.members,
             audit=self.audit,
             directory=SqlUserDirectory(lambda: self.sessions, self.audit),
@@ -181,6 +187,68 @@ def test_e3_1_t03_name_boundary(h: Harness) -> None:
             "VALIDATION_ERROR",
         )
         assert [e["path"] for e in body["errors"]] == ["name"]
+
+
+def test_domain_tags_default_to_empty_and_round_trip_on_create(h: Harness) -> None:
+    created = h.create("EMS Quote Bot", domain_tags=["Education", "CRM"])
+    assert created["domain_tags"] == ["Education", "CRM"]
+    assert h.create("Untagged")["domain_tags"] == []
+
+
+def test_domain_tags_are_set_cleared_and_refused_as_null_on_patch(h: Harness) -> None:
+    p = h.create("EMS Quote Bot")
+    set_tags = h.call(
+        "PATCH",
+        f"/admin/projects/{p['id']}",
+        h.admin_a(),
+        headers={"if-match": '"1"'},
+        json={"domain_tags": ["Education"]},
+    )
+    assert set_tags.status_code == 200, set_tags.text
+    assert set_tags.json()["domain_tags"] == ["Education"]
+    assert h.audit_actions(p["id"])[-1] == "PROJECT_UPDATED"
+    cleared = h.call(
+        "PATCH",
+        f"/admin/projects/{p['id']}",
+        h.admin_a(),
+        headers={"if-match": '"2"'},
+        json={"domain_tags": []},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["domain_tags"] == []
+    null_tags = h.call(
+        "PATCH",
+        f"/admin/projects/{p['id']}",
+        h.admin_a(),
+        headers={"if-match": '"3"'},
+        json={"domain_tags": None},
+    )
+    problem(null_tags, 422, "VALIDATION_ERROR")
+
+
+def test_domain_tags_reject_duplicates_case_insensitively_and_too_many(h: Harness) -> None:
+    dup = problem(
+        h.call(
+            "POST",
+            "/admin/projects",
+            h.admin_a(),
+            json={"name": "P", "domain_tags": ["Education", "education"]},
+        ),
+        422,
+        "VALIDATION_ERROR",
+    )
+    assert [e["path"] for e in dup["errors"]] == ["domain_tags"]
+    too_many = problem(
+        h.call(
+            "POST",
+            "/admin/projects",
+            h.admin_a(),
+            json={"name": "Q", "domain_tags": [f"tag{i}" for i in range(21)]},
+        ),
+        422,
+        "VALIDATION_ERROR",
+    )
+    assert [e["path"] for e in too_many["errors"]] == ["domain_tags"]
 
 
 def test_e3_1_field_limits(h: Harness) -> None:

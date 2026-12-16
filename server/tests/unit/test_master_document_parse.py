@@ -31,7 +31,7 @@ from sbam_workers.ingest.parsing import ParseFailure
 from sqlalchemy import Engine, pool, select
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio.exceptions import ApplicationError
-from test_parsing import root  # noqa: F401 - the short-path fixture
+from test_parsing import root
 
 TENANT, PROJECT, ZERO = uuid.uuid4(), uuid.uuid4(), uuid.UUID(int=0)
 
@@ -114,7 +114,7 @@ class Harness:
 
 
 @pytest.fixture
-def h(root: Path) -> Harness:  # noqa: F811 - the imported fixture
+def h(root: Path) -> Harness:
     return Harness(root)
 
 

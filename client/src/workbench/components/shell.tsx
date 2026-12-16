@@ -10,6 +10,7 @@ import { AutoChip, HitlChip, Icon, Tip, fmtFull, fmtTime } from './ui'
 import { BrandLockup } from './BrandLockup'
 import { UploadFilesBlock } from '../steps/UploadPanes'
 import { SystemSettings } from './SystemSettings'
+import { NotificationCenter } from '@/components/ui-kit/notification-center'
 
 /** The highlighted navigation entry for a path (a hidden screen highlights its parent entry). */
 export const navScreen = (path: string) => { const s = screenByPath(path)?.item; return s?.navAs ?? s?.id }
@@ -40,7 +41,7 @@ export function TopBar({ syncedAt, offline }: { snap?: Snapshot; syncedAt: numbe
       <div className="topbar-right">
         <span className={`sync ${offline ? 'tone-err' : 'tone-muted'}`} role="status" title={syncedAt ? `Last backend sync ${fmtFull(new Date(syncedAt).toISOString())}` : undefined}>
           <Icon name={offline ? 'alert' : 'db'} size={12} />
-          <span className="sync-text">{offline ? `Backend unreachable. Status unknown since ${syncedAt ? fmtTime(new Date(syncedAt).toISOString()) : 'start'}` : `All changes saved · ${syncedAt ? fmtTime(new Date(syncedAt).toISOString()) : '—'}`}</span>
+          <span className="sync-text">{offline ? `Backend unreachable. Status unknown since ${syncedAt ? fmtTime(new Date(syncedAt).toISOString()) : 'start'}` : `Last synced · ${syncedAt ? fmtTime(new Date(syncedAt).toISOString()) : '—'}`}</span>
         </span>
         {/* Glass mode switch: native radios (Staging = left half, FDE = right half); the sphere sits over the inactive half. */}
         <fieldset className="env-glass" data-env={env} aria-describedby="env-hint" title="View context, not a deploy">
@@ -65,6 +66,7 @@ export function TopBar({ syncedAt, offline }: { snap?: Snapshot; syncedAt: numbe
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
         </button>
+        <NotificationCenter />
         <ProfileMenu />
         <button className="icon-btn assist-drawer-btn" onClick={() => setUi(s => ({ drawer: s.drawer === 'assistant' ? null : 'assistant' }))} aria-label="Open BuLLM Assistant" title="BuLLM Assistant"><Icon name="sparkle" /></button>
       </div>

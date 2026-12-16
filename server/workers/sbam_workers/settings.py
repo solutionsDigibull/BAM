@@ -1,13 +1,14 @@
 """Worker settings from env (Compose passes them one by one, never an env_file; ADR 0001)."""
 
 import json
+import uuid
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-from sbam_api.core.settings import posthog_problem
+from sbam_api.core.settings import deployed_env, posthog_problem
 from sbam_contracts.sandbox import SandboxMode
 
 
@@ -36,6 +37,10 @@ class WorkerSettings(BaseSettings):
     # principal (no legacy engine, no fallback, tenantless access refused). `shadow` is API-only.
     db_routing: Literal["off", "on"] = "off"
     db_routing_config: Path | None = None
+    # The deployment controller's owner-only recovery lease (the API reads the same file): every
+    # job grant is stamped with it and every activity is judged against it (recovery-fence
+    # contract). Required when db_routing=on (fail closed).
+    recovery_lease_path: Path | None = None
     platform_jobs_config: Path | None = None  # trusted JSON for the platform-job LOGIN
     workspace_config: Path | None = None  # trusted JSON for the workspace-resolution LOGIN
     db_routing_connection_budget: int = Field(default=8, ge=1, le=32)
@@ -135,6 +140,19 @@ class WorkerSettings(BaseSettings):
     llm_price_usd_per_mtok: Annotated[dict[str, dict[str, Decimal]], NoDecode] = Field(
         default_factory=dict
     )
+    # Hard-cap admission through bam_finance.reserve_v1/transition_v1 (financial_reservations), a
+    # separate, stricter gate from the USD budgets above: real, race-free overspend enforcement
+    # (F4), under an independent ledger. Off by default; this slice only ever admits then
+    # unconditionally releases (no claim/publish — see finance-authority-contract.md §10's and the
+    # price-binding precondition flagged alongside it). Both this flag and the account id must be
+    # explicitly set for anything to happen — code-complete, not activated: flipping this to true,
+    # or setting a real account id, outside a reviewed activation step is a security-boundary
+    # decision for the owner, not this setting's default.
+    finance_gateway_enabled: bool = False
+    # The `financial_accounts` row admitted dispatches hold against. None (the default) means the
+    # gateway is never constructed regardless of `finance_gateway_enabled` — never set to a real
+    # account id anywhere this could reach a live environment without that explicit go-ahead.
+    finance_account_id: uuid.UUID | None = None
     # Transport errors, 5xx and 429s are tried this many times inside the wrapper, then surface as a
     # retryable `LlmTransportError` (the Temporal retry policy takes over).
     llm_transport_attempts: int = Field(default=3, ge=1, le=10)
@@ -279,6 +297,18 @@ class WorkerSettings(BaseSettings):
                 if not usd.is_finite() or usd < 0:
                     raise ValueError(f"{alias}.{side}: must be a finite number of USD, 0 or more")
         return value
+
+    @model_validator(mode="after")
+    def _routing_required_when_deployed(self) -> "WorkerSettings":
+        """A3 on the worker side: a deployed worker must run on per-tenant JOB principals. Without
+        routing every Bar-2 activity would run unfenced (no run grant, no recovery fence). No
+        override; dev/test keep `off`.
+        """
+        if self.db_routing != "on" and deployed_env(self.sbam_env):
+            raise ValueError(
+                "DB_ROUTING must be `on` in a deployed environment (SBAM_ENV is deployed)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _posthog_needs_a_salt(self) -> "WorkerSettings":

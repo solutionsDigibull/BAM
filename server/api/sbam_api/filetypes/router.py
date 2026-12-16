@@ -6,9 +6,9 @@ same for every tenant; only a super-admin changes them, through a new workbook v
 """
 
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, Header, Request, UploadFile
 from sbam_contracts.masters import FiletypePayload
 from sbam_contracts.masters_api import FiletypeInfo, ImportMode, ImportReport
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
@@ -61,14 +61,71 @@ def list_filetypes(session: Db) -> list[FiletypeInfo]:
     return [_info(f, row) for f, row in zip(FILETYPES, current_payloads(session), strict=True)]
 
 
+class _PlatformFiletypes:
+    """The platform channel of the Filetype import: ONE operator-session LOGIN, reviewed
+    `bam_platform` routines only (`filetype_current_v1`, `filetype_quarantine_v1`,
+    `filetype_import_v1`), each re-verifying the operator's current authority inside SQL. No tenant
+    session, no table privilege."""
+
+    def __init__(self, request: Request, user: CurrentUser, idempotency_key: str | None) -> None:
+        from sbam_api.identity.repositories import central_authority
+
+        self._sessions = request.app.state.operator_sessions
+        self._ca = central_authority
+        self._issuer = str(request.app.state.settings.keycloak_issuer)
+        self._subject, self._sid = user.keycloak_sub, str(user.session_id)
+        self._key = idempotency_key
+
+    def current(self) -> dict[str, Any]:
+        with self._sessions()() as session:
+            rows: dict[str, Any] = self._ca.filetype_current(
+                session, issuer=self._issuer, subject=self._subject, sid=self._sid
+            )
+            session.rollback()  # read-only: nothing to commit, no connection held
+            return rows
+
+    def quarantine(self, sha256: str, signature: str, quarantine_key: str) -> None:
+        with self._sessions()() as session:
+            self._ca.filetype_quarantine(
+                session, issuer=self._issuer, subject=self._subject, sid=self._sid,
+                sha256=sha256, signature=signature, quarantine_key=quarantine_key,
+            )  # fmt: skip
+            session.commit()
+
+    def __call__(
+        self,
+        sha256: str,
+        label: str | None,
+        rows: list[dict[str, Any]],
+        before: dict[str, Any],
+        warnings: list[str],
+    ) -> int:
+        digest = sha256.removeprefix("sha256:")[:60]
+        key = self._key or f"ft-{digest}-{(label or '')[:30]}"
+        with self._sessions()() as session:
+            n = self._ca.filetype_import(
+                session, issuer=self._issuer, subject=self._subject, sid=self._sid, key=key,
+                sha256=sha256, label=label, rows=rows, before=before, warnings=warnings,
+            )  # fmt: skip
+            session.commit()
+            return int(n)
+
+
+def _platform_write(request: Request, user: CurrentUser, idempotency_key: str | None):  # type: ignore[no-untyped-def]
+    """The platform channel when configured (operator-session LOGIN), else None (development)."""
+    if getattr(request.app.state, "operator_sessions", None) is None or not user.session_id:
+        return None
+    return _PlatformFiletypes(request, user, idempotency_key)
+
+
 @router.post("/admin/filetypes/import")
 def import_filetypes(
     request: Request,
     file: UploadFile,
     user: SuperAdmin,
-    session: Db,
     mode: Annotated[ImportMode, Form()] = ImportMode.VALIDATE_ONLY,
     version_label: Annotated[str | None, Form(max_length=100)] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ImportReport:
     """Validate or apply a new version of the Filetype tab (super-admin only); see `importer`."""
     # imported here: `importer` reuses the masters import, and masters imports ingest -> filetypes
@@ -76,6 +133,24 @@ def import_filetypes(
 
     data = file.file.read(MAX_WORKBOOK_BYTES + 1)  # one byte over is enough to answer 413
     settings = request.app.state.settings
-    return importer.import_filetypes(
-        session, user, settings, backend(request), file.filename or "", data, mode, version_label
-    )
+    authority = _platform_write(request, user, idempotency_key)
+    if (
+        authority is not None
+    ):  # platform data, platform channel: no tenant-scoped session is ever opened
+        return importer.import_filetypes(
+            None, user, settings, backend(request), file.filename or "", data, mode, version_label,
+            authority=authority,
+        )  # fmt: skip
+    with request_scoped(
+        app_sessions(request.app.state), settle=False
+    ) as session:  # development only
+        return importer.import_filetypes(
+            session,
+            user,
+            settings,
+            backend(request),
+            file.filename or "",
+            data,
+            mode,
+            version_label,
+        )

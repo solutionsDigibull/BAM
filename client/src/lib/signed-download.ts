@@ -6,6 +6,7 @@
 import type { NextRequest } from "next/server";
 
 import { auth } from "@/auth";
+import { apiSessionHeaders, type ApiSessionRequest } from "@/lib/api-session-headers";
 
 import { privateResponse } from "@/lib/auth-browser-policy";
 
@@ -15,7 +16,7 @@ export const problem = (status: number, title: string, detail?: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
-type AuthedRequest = NextRequest & { auth?: { accessToken?: string } | null };
+type AuthedRequest = ApiSessionRequest;
 
 export async function forwardDownload(
   req: AuthedRequest,
@@ -30,8 +31,8 @@ export async function forwardDownload(
     upstream = await fetch(`${process.env.SBAM_API_URL ?? "http://localhost:8000"}${path}`, {
       method: "GET",
       // Allowlist: the browser's own Cookie/Authorization never reach the API; only the session's
-      // access token, attached here, does.
-      headers: { authorization: `Bearer ${accessToken}` },
+      // access token, workspace context and application lease, attached here, do.
+      headers: await apiSessionHeaders(req, path),
       cache: "no-store",
       redirect: "manual",
     });

@@ -12,5 +12,6 @@ export { HashChip } from "./hash-chip";
 export { NotificationBell } from "./notification-bell";
 export { NotificationCenter } from "./notification-center";
 export { useReturnFocus } from "./use-return-focus";
+export { PendingSubmitButton } from "./pending-submit-button";
 export { KNOWN_STATES, StatusBadge, StatusPill, type KnownState, type Tone } from "./status-badge";
 export { PIPELINE_STEPS, StepTimeline } from "./step-timeline";

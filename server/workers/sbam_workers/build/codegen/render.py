@@ -141,9 +141,7 @@ def build_context(params: Mapping[str, Any], template: LoadedTemplate) -> dict[s
         {"name": f["name"], "annotation": _annotation(f, model_names), "required": f["required"]}
         for f in params["outputs"]
     ]
-    required_first = [f for f in inputs if f["required"]] + [
-        f for f in inputs if not f["required"]
-    ]
+    required_first = [f for f in inputs if f["required"]] + [f for f in inputs if not f["required"]]
     tool_names: set[str] = {"Any"}  # every tool returns dict[str, Any]
     for f in params["inputs"]:
         _annotation(f, tool_names)

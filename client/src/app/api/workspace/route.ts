@@ -14,6 +14,8 @@ import {
   contextHint,
   cookieName,
   isTenantId,
+  workspacePortal,
+  type WorkspacePortal,
   type SelectedWorkspace,
   type WorkspaceList,
 } from "@/lib/tenant-workspace";
@@ -27,7 +29,7 @@ const problem = (status: number, title: string) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
-type Authed = NextRequest & { auth?: { accessToken?: string } | null };
+type Authed = NextRequest & { auth?: { accessToken?: string; portal?: WorkspacePortal } | null };
 
 function cookieHeader(value: string, maxAge: number): string {
   const parts = [
@@ -47,6 +49,7 @@ async function api(path: string, accessToken: string, init?: RequestInit): Promi
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
     cache: "no-store",
     redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
   });
 }
 
@@ -58,16 +61,20 @@ async function handler(req: Authed): Promise<Response> {
     return out;
   }
   const accessToken = req.auth?.accessToken;
-  if (typeof accessToken !== "string") return problem(401, "Unauthorized");
+  const portal = req.auth?.portal;
+  if (typeof accessToken !== "string" || (portal !== "admin" && portal !== "fde"))
+    return problem(401, "Unauthorized");
   try {
     if (req.method === "GET") {
       const upstream = await api("/workspaces", accessToken);
+      if (upstream.status === 404 && process.env.WORKSPACE_SELECTION === "on")
+        return problem(503, "Workspace selection unavailable");
       if (!upstream.ok) return problem(upstream.status, "Workspaces");
       const list = (await upstream.json()) as WorkspaceList;
       const hint = contextHint(req.cookies.get(cookieName(secure()))?.value);
       const live = hint && hint.expires * 1000 > Date.now() ? hint.tenantId : null;
       const current = live && list.workspaces.some((w) => w.tenant_id === live) ? live : null;
-      return Response.json({ ...list, current });
+      return Response.json({ ...list, current, portal });
     }
     if (req.method === "POST") {
       const body = (await req.json().catch(() => null)) as { tenant_id?: unknown } | null;
@@ -86,6 +93,13 @@ async function handler(req: Authed): Promise<Response> {
         context: string;
         expires_in: number;
       };
+      const requiredPortal = workspacePortal(chosen.roles, portal);
+      if (requiredPortal !== portal) {
+        return Response.json(
+          { code: "PORTAL_SWITCH_REQUIRED", portal: requiredPortal, tenant_id: chosen.tenant_id },
+          { status: 409 },
+        );
+      }
       const out = Response.json({
         tenant_id: chosen.tenant_id,
         name: chosen.name,

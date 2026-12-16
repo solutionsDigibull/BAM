@@ -50,6 +50,8 @@ def _settings(tmp_path: Path, **kw: object) -> Settings:
     base: dict[str, object] = {
         "database_url": GOOD,
         "sbam_env": "production",
+        "db_routing": "on",  # a deployed environment requires per-tenant routing (A3)
+        "joined_commands": "required",  # a deployed environment requires the joined command path
         "storage_root": tmp_path,
         "temporal_host": "127.0.0.1:1",
         "keycloak_issuer": "http://127.0.0.1:1/realms/sbam",

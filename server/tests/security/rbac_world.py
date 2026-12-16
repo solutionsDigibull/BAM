@@ -31,6 +31,7 @@ import yaml
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from grants_fake import GrantEveryone
 from httpx2 import Response
 from pydantic import SecretStr
 from registry_db import sample_registry
@@ -130,6 +131,9 @@ class Realm:
             "sid": uuid.uuid4().hex,
             **claims,
         }
+        if "azp" not in claims:  # a real token always names its portal client (SF-F2)
+            admin = bool(set(roles) & {"sbam-admin", "super-admin"})
+            body["azp"] = "sbam-admin" if admin else "sbam-fde"
         body = {k: v for k, v in body.items() if v is not None}
         return jwt.encode(body, self.key, "RS256", headers={"kid": self.kid})
 
@@ -152,6 +156,7 @@ class FakeKeycloak:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
+        self.owned: dict[tuple[uuid.UUID, str, str], str] = {}
 
     def create(self, tenant_id: uuid.UUID, name: str) -> str:
         self.calls.append(("create_org", str(tenant_id)))
@@ -162,7 +167,18 @@ class FakeKeycloak:
 
     def invite(self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str]) -> str:
         self.calls.append(("invite", email))
-        return str(uuid.uuid4())
+        user_id = str(uuid.uuid4())
+        return user_id
+
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        user_id = self.invite(tenant_id, org_id, email, roles)
+        self.owned[(tenant_id, email, operation)] = user_id
+        return user_id
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
+        return self.owned.get((tenant_id, email, operation))
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None:
         self.calls.append(("set_roles", user_id))
@@ -242,6 +258,7 @@ class World:
         audit = AuditLogSecurityAudit(lambda: self.sessions)
         auth = Auth(
             TokenVerifier(ISSUER, AUDIENCE, FakeJwks(self.realm)),
+            super_admins=GrantEveryone(),
             memberships=SqlMemberships(lambda: self.sessions),
             audit=audit,
             directory=SqlUserDirectory(lambda: self.sessions, audit),

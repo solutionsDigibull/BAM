@@ -33,7 +33,13 @@ from sbam_contracts.masters import (
     source_kind,
 )
 from sbam_contracts.masters_v03 import COLUMNS as V03_COLUMNS
-from sbam_contracts.masters_v03 import ID_KEY, MasterPayloadV03, stable_id, status_of
+from sbam_contracts.masters_v03 import (
+    ID_KEY,
+    OPTIONAL_TRAILING_HEADER,
+    MasterPayloadV03,
+    stable_id,
+    status_of,
+)
 from sbam_contracts.masters_v03 import PAYLOAD_MODELS as V03_MODELS
 
 MAX_WORKBOOK_BYTES: Final = 15 * 1024 * 1024
@@ -234,6 +240,8 @@ def _validate_headers(master_type: MasterType, grid: Grid) -> list[FieldError]:
         errors.append(FieldError(path=f"{tab}!row2:colA", message=f"column A must be {first!r}"))
     expected = [name for name, _ in COLUMNS[master_type]]
     actual = headers[1:]
+    if expected and expected[-1] == OPTIONAL_TRAILING_HEADER and actual == expected[:-1]:
+        actual = expected  # a workbook made before the optional Tags column still imports
     for index, want, got, kind in _header_diffs(expected, actual):
         path = _col_path(master_type, NAME_HEADER_ROW, index)
         diff = StructureDiff(tab=tab, expected=want, actual=got, kind=kind)

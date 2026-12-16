@@ -205,6 +205,11 @@ describe("Master documents panel (E3.11)", () => {
       fireEvent.click(
         await screen.findByRole("button", { name: "Change route of certification.png" }),
       );
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: "Master for certification.png" }),
+        ).not.toHaveProperty("disabled", true),
+      );
       fireEvent.mouseDown(screen.getByRole("combobox", { name: "Master for certification.png" }));
       fireEvent.click((await screen.findAllByText("Skills")).at(-1)!);
       fireEvent.click(screen.getByRole("button", { name: "Save route" }));
@@ -215,6 +220,150 @@ describe("Master documents panel (E3.11)", () => {
         master_type: "SKILLS",
         master_entry_id: null,
       });
+    },
+    SLOW,
+  );
+
+  test(
+    "a stale route preserves choices until an explicit reload and never refreshes If-Match during save",
+    async () => {
+      const one = `GET /admin/master-documents/${doc().id}`;
+      const { calls } = fakeApi({
+        [LIST]: { body: { items: [doc()] } },
+        [FILETYPES]: { body: [] },
+        [one]: [
+          { body: doc(), etag: '"4"' },
+          { body: doc({ master_type: "RULES" }), etag: '"5"' },
+        ],
+        [`PATCH /admin/master-documents/${doc().id}`]: problem(412, "VERSION_CONFLICT"),
+        "GET /admin/masters/ORGANIZATION": { body: { items: [] } },
+        "GET /admin/masters/SKILLS": { body: { items: [] } },
+        "GET /admin/masters/RULES": { body: { items: [] } },
+      });
+      renderWithRefine(<DocumentsPanel />);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Change route of certification.png" }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save route" })).not.toHaveProperty(
+          "disabled",
+          true,
+        ),
+      );
+      fireEvent.mouseDown(screen.getByRole("combobox", { name: "Master for certification.png" }));
+      fireEvent.click((await screen.findAllByText("Skills")).at(-1)!);
+      fireEvent.click(screen.getByRole("button", { name: "Save route" }));
+      expect(await screen.findByText(/Your choices are preserved/)).toBeDefined();
+      expect(calls.filter((c) => c.method === "GET" && c.path.endsWith(doc().id))).toHaveLength(1);
+      expect(
+        new Headers(calls.find((c) => c.method === "PATCH")!.init.headers).get("if-match"),
+      ).toBe('"4"');
+      expect(screen.getByRole("button", { name: "Save route" })).toHaveProperty("disabled", true);
+      expect(
+        screen
+          .getByRole("combobox", { name: "Master for certification.png" })
+          .closest(".ant-select")?.textContent,
+      ).toContain("Skills");
+      fireEvent.click(screen.getByRole("button", { name: "Reload route" }));
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("combobox", { name: "Master for certification.png" })
+            .closest(".ant-select")?.textContent,
+        ).toContain("Rules"),
+      );
+    },
+    SLOW,
+  );
+
+  test(
+    "an accepted document resumes status after a temporary failure without posting the file twice",
+    async () => {
+      const { calls } = fakeApi({
+        [LIST]: { body: { items: [] } },
+        [FILETYPES]: { body: [] },
+        [`POST ${DOC_POST}`]: {
+          status: 202,
+          body: { scan_id: SCAN_ID, kind: "DOCUMENT", state: "QUEUED", run: {} },
+        },
+        [`GET /admin/masters/scans/${SCAN_ID}`]: [
+          problem(503, "TEMPORARY"),
+          { body: { scan_id: SCAN_ID, state: "DONE", document: doc(), created: true } },
+        ],
+      });
+      renderWithRefine(<DocumentsPanel />);
+      await screen.findByText(/No master documents yet/);
+      drop("certification.png");
+      const retry = await screen.findByRole("button", { name: "Check scan for certification.png" });
+      expect(screen.getByText(`Operation: ${SCAN_ID}`)).toBeDefined();
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(await screen.findByText("Routed to Organization (Evidence / media)")).toBeDefined();
+      expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+      expect(calls.filter((c) => c.path.includes("/scans/"))).toHaveLength(2);
+    },
+    SLOW,
+  );
+
+  test(
+    "an ambiguous upload retry keeps its intent key, while a terminal malware failure has no retry",
+    async () => {
+      const { calls } = fakeApi({
+        [LIST]: { body: { items: [] } },
+        [FILETYPES]: { body: [] },
+        [`POST ${DOC_POST}`]: [
+          problem(503, "TEMPORARY"),
+          { status: 202, body: { scan_id: SCAN_ID, kind: "DOCUMENT", state: "QUEUED", run: {} } },
+        ],
+        [`GET /admin/masters/scans/${SCAN_ID}`]: {
+          body: {
+            scan_id: SCAN_ID,
+            state: "FAILED",
+            error: { status: 422, code: "MALWARE", detail: "The file contains malware" },
+          },
+        },
+      });
+      renderWithRefine(<DocumentsPanel />);
+      await screen.findByText(/No master documents yet/);
+      drop("certification.png");
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Retry upload for certification.png" }),
+      );
+      expect(await screen.findByText("Quarantined: the file contains malware")).toBeDefined();
+      expect(screen.queryByRole("button", { name: /Check scan|Retry upload/ })).toBeNull();
+      expect(screen.queryByText(/continues on the server/)).toBeNull();
+      const posts = calls.filter((c) => c.method === "POST");
+      expect(posts).toHaveLength(2);
+      const keys = posts.map((c) => new Headers(c.init.headers).get("idempotency-key"));
+      expect(keys[0]).toBeTruthy();
+      expect(keys[1]).toBe(keys[0]);
+    },
+    SLOW,
+  );
+
+  test(
+    "entry read failure blocks a blind route save and can be retried",
+    async () => {
+      const { calls } = fakeApi({
+        [LIST]: { body: { items: [doc()] } },
+        [FILETYPES]: { body: [] },
+        [`GET /admin/master-documents/${doc().id}`]: { body: doc(), etag: '"4"' },
+        "GET /admin/masters/ORGANIZATION": [problem(503, "TEMPORARY"), { body: { items: [] } }],
+      });
+      renderWithRefine(<DocumentsPanel />);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Change route of certification.png" }),
+      );
+      expect(await screen.findByText("Entries could not be loaded")).toBeDefined();
+      expect(screen.getByRole("button", { name: "Save route" })).toHaveProperty("disabled", true);
+      fireEvent.click(screen.getByRole("button", { name: "Retry entries" }));
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save route" })).not.toHaveProperty(
+          "disabled",
+          true,
+        ),
+      );
+      expect(calls.some((c) => c.method === "PATCH")).toBe(false);
     },
     SLOW,
   );

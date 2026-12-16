@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from sbam_contracts.runs import RunInput
+from sbam_contracts.sow_clarify import MAX_QUESTIONS, ClarifyAnswer
 from sbam_contracts.state_machines import Actor, MachineName
 
 PROJECT_PIPELINE: Final = "ProjectPipeline"  # workflow type name
@@ -82,6 +83,10 @@ class ResumeState(_Dto):
     sub_skill_ids: list[UUID] = Field(default_factory=list)
     needs_review: list[UUID] = Field(default_factory=list)  # Sub-Skills waiting for a rebuild
     seen_keys: list[str] = Field(default_factory=list)
+    applied_keys: list[str] = Field(default_factory=list)  # signals whose effect was taken
+    withdrawn_keys: list[str] = Field(
+        default_factory=list
+    )  # signals the API withdrew before they applied
     reminders_sent: list[PipelineStage] = Field(default_factory=list)
     sow_approved: SowApproved | None = None
     builds_started: dict[str, int] = Field(default_factory=dict)  # sub_skill_id -> last build_no
@@ -106,6 +111,8 @@ class PipelineInput(RunInput):
     continue_as_new_after: Annotated[int | None, Field(ge=1)] = None
     resume: ResumeState | None = None
     sow_hint: Annotated[str | None, Field(max_length=2000)] = None  # FDE's regenerate hint (E6.3)
+    # The FDE's replies to the pre-SOW questions on a resumed regenerate; carried into generate_sow.
+    sow_answers: Annotated[list[ClarifyAnswer] | None, Field(max_length=MAX_QUESTIONS)] = None
 
 
 class Generate(_Dto):
@@ -172,6 +179,9 @@ class SowGenerateInput(StageRef):
 
     hint: Annotated[str | None, Field(max_length=2000)] = None
     fresh: bool = False
+    # The FDE's replies to the pre-SOW clarification questions (sow/clarify.py), if they answered
+    # any. Their own words, never document content. At most one per question.
+    answers: Annotated[list[ClarifyAnswer] | None, Field(max_length=MAX_QUESTIONS)] = None
 
 
 class WorkflowRef(RunInput):
@@ -248,6 +258,31 @@ class TransitionRequest(_Dto):
     correlation_id: str
     idempotency_key: str
     create: bool = False  # creation event (e.g. sow_approved creates the Workflow)
+    # The calling workflow's server-minted run id (the key of its job run grant). NOT an authority:
+    # the activity names its own workflow from Temporal and the database judges (workflow, run)
+    # against the grant tree on every call. Absent under routing => refused (fail closed).
+    run_id: UUID | None = None
+
+
+class RegisterChildRequest(_Dto):
+    """Persist the authorized intent to start a child workflow under the caller's run tree
+    (`register_job_child`)."""
+
+    tenant_id: UUID
+    # the calling (parent) workflow's server-minted run id; its workflow id comes from Temporal
+    parent_run_id: UUID
+    child_workflow_id: str  # deterministic id of the child workflow
+    child_run_id: UUID  # the run id the parent mints for the child (its RunInput.run_id)
+    # the child's operation scope; the database policy decides whether the parent may spawn it
+    scope: str
+
+
+class BindChildRequest(_Dto):
+    """The child's first activity binds its run id to the intent its parent registered
+    (`bind_job_child`)."""
+
+    tenant_id: UUID
+    run_id: UUID  # the child's own RunInput.run_id; its workflow id comes from Temporal
 
 
 class TransitionOutcome(_Dto):
@@ -264,3 +299,7 @@ class NotifyRequest(_Dto):
     payload: dict[str, str] = Field(default_factory=dict)
     correlation_id: str
     idempotency_key: str
+    # The calling workflow's server-minted run id (the key of its job run grant). NOT an authority:
+    # the activity names its own workflow from Temporal and the database judges (workflow, run)
+    # against the grant tree on every call. Absent under routing => refused (fail closed).
+    run_id: UUID | None = None

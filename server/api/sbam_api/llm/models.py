@@ -26,6 +26,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    column,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -199,18 +200,60 @@ class LlmBudgetReservation(ProjectOwned, Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-class EmbeddingCacheEntry(TenantOwned, Base):
+class EmbeddingCacheEntry(ProjectOwned, Base):
     """`embedding_cache`: one text's embedding vector, so the same text is embedded once (#1016,
-    ADR 0046). Keyed by (tenant, sha256 of the text, model, dimensions): nothing crosses tenants,
-    and a vector of another model or size is never served. `vector` is float32 little-endian
-    (`dims` x 4 bytes); similarity is computed in Python, so no vector index is needed.
-    `document_version_id` is the version whose text it is (None for a goal); the purge deletes a
-    version's rows with its derived files.
+    ADR 0046), now scoped by WHOSE authority produced it (C4b).
+
+    A PROJECT vector is keyed by (tenant, project, text sha256, model, dimensions): nothing crosses
+    tenants or projects, and a vector of another model or size is never served. A PRIVATE vector
+    also names its `owner_user_id` and is served to that user only (the `llm_derivatives` shape).
+    `vector` is float32 little-endian (`dims` x 4 bytes); similarity is computed in Python, so no
+    vector index is needed. `document_version_id` is the source version whose text it is (None for
+    a goal): the writer stores only while that version is live, and deleting, restoring or
+    purging the version removes its rows.
     """
 
     __tablename__ = "embedding_cache"
-    __table_args__ = (UniqueConstraint("tenant_id", "text_sha256", "model", "dims"),)
+    __table_args__ = (
+        status_check(DerivativeVisibility, "visibility"),
+        CheckConstraint(
+            "(visibility = 'PRIVATE') = (owner_user_id IS NOT NULL)", name="private_has_owner"
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "owner_user_id"],
+            ["users.tenant_id", "users.id"],
+            name="fk_embedding_cache_tenant_owner",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "uq_embedding_cache_project_scope",
+            "tenant_id",
+            "project_id",
+            "text_sha256",
+            "model",
+            "dims",
+            unique=True,
+            postgresql_where=column("visibility") == "PROJECT",
+            sqlite_where=column("visibility") == "PROJECT",
+        ),
+        Index(
+            "uq_embedding_cache_private_scope",
+            "tenant_id",
+            "project_id",
+            "owner_user_id",
+            "text_sha256",
+            "model",
+            "dims",
+            unique=True,
+            postgresql_where=column("visibility") == "PRIVATE",
+            sqlite_where=column("visibility") == "PRIVATE",
+        ),
+    )
 
+    visibility: Mapped[str] = mapped_column(
+        String(16), default=DerivativeVisibility.PROJECT.value, server_default="PROJECT"
+    )
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     text_sha256: Mapped[str] = mapped_column(String(64))
     model: Mapped[str] = mapped_column(String(200))
     dims: Mapped[int] = mapped_column(Integer)

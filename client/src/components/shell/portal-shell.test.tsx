@@ -36,6 +36,14 @@ afterEach(() => {
 });
 
 describe("the admin shell in the Workbench frame (#972)", () => {
+  test("switching portals clears tenant-derived browser state before the authentication action", () => {
+    shell();
+    window.localStorage.setItem("sbam-admin-search-history-v1", "fixture");
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    const button = screen.getByRole("menuitem", { name: /FDE/ });
+    fireEvent.submit(button.closest("form")!);
+    expect(window.localStorage.getItem("sbam-admin-search-history-v1")).toBeNull();
+  });
   test("mui_9_t01 top bar, NAVIGATE with 6 items and the workspace; the active item is aria-current", () => {
     const { container } = shell();
     const top = container.querySelector(".af-top") as HTMLElement;

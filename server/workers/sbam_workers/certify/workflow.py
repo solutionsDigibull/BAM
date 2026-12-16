@@ -81,6 +81,7 @@ from sbam_workers.certify.workflow_checks import (
     macro_verdicts,
     workflow_verdict,
 )
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 
@@ -410,7 +411,8 @@ class WorkflowCertification:
 
     def certify_macros(self, inp: WorkflowRef) -> list[uuid.UUID]:
         ctx = self._ctx(inp)
-        with self.sessions() as session:
+
+        def business(session: Session) -> list[uuid.UUID]:
             self._workflow(session, ctx, inp)
             tree = load_tree(session, ctx, inp.workflow_id)
             verdicts = macro_verdicts(c.skill for c in tree.children)
@@ -429,6 +431,11 @@ class WorkflowCertification:
                 self._advance(session, ctx, inp, macro)
                 certified.append(row.id)
             session.commit()
+            return certified
+
+        certified = fenced_rerun(
+            self.sessions, inp.tenant_id, inp.run_id, f"certify_macros:{inp.workflow_id}", [str(inp.workflow_id)], business  # noqa: E501
+        )  # fmt: skip
         self._dispatch()
         return certified
 
@@ -499,7 +506,8 @@ class WorkflowCertification:
 
     def validate_workflow(self, inp: WorkflowRef) -> uuid.UUID:
         ctx = self._ctx(inp)
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID | tuple[Finding, ...]:
             self._workflow(session, ctx, inp)
             facts = self.facts(session, ctx, inp.workflow_id)
             findings = findings_of(facts)
@@ -513,10 +521,17 @@ class WorkflowCertification:
             if findings:
                 self._record_findings(session, inp, facts, findings)
                 session.commit()
-                raise validation_failed(findings)
+                return findings  # the findings row must commit: raised AFTER the fenced commit
             if facts.manifest_id is None:  # findings_of names a missing manifest
                 raise validation_failed((Finding(MANIFEST_MISSING, WORKFLOW_SUBJECT, ""),))
             return facts.manifest_id
+
+        outcome = fenced_rerun(
+            self.sessions, inp.tenant_id, inp.run_id, f"validate_workflow:{inp.workflow_id}", [str(inp.workflow_id)], business  # noqa: E501
+        )  # fmt: skip
+        if isinstance(outcome, tuple):
+            raise validation_failed(outcome)
+        return outcome
 
     @staticmethod
     def _record_findings(
@@ -548,7 +563,8 @@ class WorkflowCertification:
 
     def certify_workflow(self, inp: WorkflowRef) -> uuid.UUID:
         ctx = self._ctx(inp)
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             self._workflow(session, ctx, inp)
             facts = self.facts(session, ctx, inp.workflow_id)
             findings = list(findings_of(facts))
@@ -571,6 +587,15 @@ class WorkflowCertification:
             )
             session.commit()
             return row.id
+
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "certify_workflow:" + f"{inp.workflow_id}",
+            [f"{inp.workflow_id}"],
+            business,
+        )
 
     @staticmethod
     def _workflow_evidence(

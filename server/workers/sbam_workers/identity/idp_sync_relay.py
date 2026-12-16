@@ -16,7 +16,7 @@ from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
     from pydantic import BaseModel
-    from sbam_api.identity.idp_sync import converge_pending
+    from sbam_api.identity.idp_sync import converge_pending, reconcile_invites
     from sbam_api.identity.keycloak_admin import KeycloakUsers
     from sbam_contracts.runs import TaskQueue
 
@@ -74,6 +74,12 @@ def relay_idp_sync(as_of: datetime) -> RelayResult:
         synced, failed = converge_pending(mirror.sessions(), users, as_of, memberships=lookup)
     if synced or failed:
         log.info("keycloak sync relayed: synced=%s failed=%s", synced, failed)
+    try:  # invite intents a crash or an ambiguous provider failure left open (no re-drive)
+        closed, left = reconcile_invites(mirror.sessions(), users, as_of)
+        if closed or left:
+            log.info("invite intents reconciled: closed=%s left=%s", closed, left)
+    except Exception as exc:  # a failed pass never fails the relay
+        log.warning("invite reconcile failed", extra={"exc_type": type(exc).__name__})
     return RelayResult(synced=synced, failed=failed)
 
 

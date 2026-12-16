@@ -12,6 +12,7 @@ default_route, ...) is never read from or written by the workbook.
 import logging
 import uuid
 from collections import Counter
+from typing import Any, Protocol
 
 from sbam_contracts.masters import FiletypePayload, MasterType
 from sbam_contracts.masters_api import ImportMode, ImportReport, ImportTabReport
@@ -24,19 +25,42 @@ from sbam_api.core.auth import CurrentUser
 from sbam_api.core.settings import Settings
 from sbam_api.filetypes.config import load
 from sbam_api.filetypes.models import FiletypeRowVersion
-from sbam_api.filetypes.repository import current_payloads, label, latest_versions
+from sbam_api.filetypes.repository import current_payloads, label, latest_versions, merge_payloads
 from sbam_api.masters.importer import _row_error, read_workbook
 from sbam_api.masters.service import _correlation, version_conflict
 from sbam_api.storage import StorageBackend, StorageScope
 
 log = logging.getLogger("sbam_api.filetypes")
+
+
+class PlatformImportWrite(Protocol):
+    """The platform channel (operator session LOGIN, reviewed `bam_platform` routines only):
+    `current`
+    reads the stored versions, `quarantine` records an infected workbook, calling it writes the
+    rows. Each re-verifies the operator.
+    """
+
+    def current(self) -> dict[str, dict[str, Any]]: ...
+
+    def quarantine(self, sha256: str, signature: str, quarantine_key: str) -> None: ...
+
+    def __call__(
+        self,
+        sha256: str,
+        label: str | None,
+        rows: list[dict[str, Any]],
+        before: dict[str, Any],
+        warnings: list[str],
+    ) -> int: ...
+
+
 TAB = TABS[MasterType.FILETYPE]
 # An infected platform workbook has no tenant to be quarantined under: the all-zero one stands in.
 PLATFORM_SCOPE = StorageScope(uuid.UUID(int=0), uuid.UUID(int=0))
 
 
 def import_filetypes(
-    session: Session,
+    session: Session | None,
     user: CurrentUser,
     settings: Settings,
     storage: StorageBackend,
@@ -44,12 +68,36 @@ def import_filetypes(
     data: bytes,
     mode: ImportMode,
     version_label: str | None,
+    authority: "PlatformImportWrite | None" = None,
 ) -> ImportReport:
-    sha256, parsed = read_workbook(session, user, settings, storage, PLATFORM_SCOPE, filename, data)
+    """`authority` (the platform admin-write routine, `bam_platform.filetype_import_v1`) is used
+    when the platform channel is configured: the rows, ONE audit and the journal are then written
+    by the reviewed routine, which re-verifies the operator's authority itself. Without it
+    (development) the legacy session write is used. Authorization (super-admin role + operator
+    admission) has ALREADY run in the route's dependencies, before this function: no scan or
+    quarantine happens for an unauthorized request."""
+    sha256, parsed = read_workbook(
+        session,
+        user,
+        settings,
+        storage,
+        PLATFORM_SCOPE,
+        filename,
+        data,
+        on_infected=authority.quarantine if authority is not None else None,
+    )
     rows = [r for r in parsed.rows if r.master_type == MasterType.FILETYPE]
     errors = [_row_error(e) for e in parsed.errors if e.path.startswith(f"{TAB}!")]
     # by row label, not position: a row with an error is not in `rows`
-    current = {label(i): (i, payload) for i, payload in enumerate(current_payloads(session))}
+    if (
+        authority is not None
+    ):  # the platform channel: no tenant session exists for a tenant-less super-admin
+        stored = merge_payloads(authority.current())
+    else:
+        if session is None:  # development without the platform channel keeps the legacy session
+            raise RuntimeError("an import needs the platform channel or a session")
+        stored = current_payloads(session)
+    current = {label(i): (i, payload) for i, payload in enumerate(stored)}
     changed = [
         (current[key][0], row.payload, current[key][1])
         for row in rows
@@ -69,7 +117,15 @@ def import_filetypes(
         stable_ids=[r.identity.stable_id for r in rows],
         statuses=dict(Counter(r.identity.status for r in rows)),
     )
-    if write and changed:
+    if write and changed and authority is not None:
+        before = {label(i): old.model_dump(mode="json") for i, _, old in changed}
+        write_rows = [
+            {"row_label": label(i), "payload": new.model_dump(mode="json")} for i, new, _ in changed
+        ]
+        authority(sha256, version_label, write_rows, before, [])
+    elif write and changed:
+        if session is None:
+            raise RuntimeError("an import write needs the platform channel or a session")
         try:
             _write(session, user, sha256, version_label, changed)
             session.commit()

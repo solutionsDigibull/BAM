@@ -62,10 +62,38 @@ export async function keycloakLogin(page: Page, portal: Portal, username: string
   await page.locator("#kc-login").click();
 }
 
-/** A fresh browser context logged in as `username`, on its portal's landing page. */
+/** The seeded tenants (compose/keycloak/seed.sh). Override with E2E_TENANT_A / E2E_TENANT_B. */
+export const TENANTS = {
+  a: process.env.E2E_TENANT_A ?? "6a1f3e2c-0b7d-4c55-9a51-1c2f0a7e4b11",
+  b: process.env.E2E_TENANT_B ?? "8d2b9c4e-5f60-4a18-b3c7-2e9d4f1a6c22",
+};
+
+/** Which tenant a seeded test user belongs to (single-tenant users only). */
+export function tenantOf(username: string): string {
+  return username === USERS.adminB || username === USERS.fdeB ? TENANTS.b : TENANTS.a;
+}
+
+/**
+ * Chooses the workspace the way the shell does: POST /api/workspace {tenant_id} through the web app,
+ * with the same-origin headers the browser sends. Under routing (DB_ROUTING=on) every tenant route
+ * answers 404 until this sets the workspace cookie, so each test selects one after signing in.
+ */
+export async function selectWorkspace(page: Page, tenantId: string): Promise<void> {
+  const origin = new URL(page.url()).origin;
+  const res = await page.request.post(`${origin}/api/workspace`, {
+    headers: { origin, referer: `${origin}/`, "content-type": "application/json" },
+    data: JSON.stringify({ tenant_id: tenantId }),
+  });
+  expect(res.status(), `select workspace ${tenantId} -> ${await res.text()}`).toBe(200);
+}
+
+/** A fresh browser context logged in as `username`, on its portal's landing page, in its workspace. */
 export async function signedIn(browser: Browser, portal: Portal, username: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await keycloakLogin(page, portal, username);
+  await page.waitForURL(portal === "fde" ? "**/projects" : "**/admin/**");
+  await selectWorkspace(page, tenantOf(username));
+  await page.reload(); // the shell reads the workspace cookie on load, as it does after a real pick
   await page.waitForURL(portal === "fde" ? "**/projects" : "**/admin/**");
   return page;
 }

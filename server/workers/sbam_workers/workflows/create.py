@@ -21,6 +21,7 @@ from typing import Final
 
 from sbam_api.core.ids import uuid7
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.sow.models import SowVersion
@@ -39,11 +40,13 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 
 log = logging.getLogger("sbam_workers.workflows.create")
 
 HASH_MISMATCH: Final = "HashMismatch"
+REFUSED: Final = "CreateWorkflowRefused"
 EVENT: Final = "sow_approved"
 
 
@@ -119,30 +122,49 @@ def _insert(session: Session, inp: CreateWorkflowInput) -> uuid.UUID:
 def create_for_approval(
     sessions: sessionmaker[Session], inp: CreateWorkflowInput
 ) -> CreateWorkflowResult:
-    with sessions() as session:
+    def business(session: Session) -> CreateWorkflowResult:
         verify_approval(session, inp)
         existing = WorkflowRepository(session, _ctx(inp)).by_sow_version(inp.sow_version_id)
         if existing is not None:
             return CreateWorkflowResult(workflow_id=existing.id)
-        try:
-            workflow_id = _insert(session, inp)
-            session.commit()
-        except IntegrityError:  # a concurrent insert of the same version won the unique key
-            session.rollback()
-            found = WorkflowRepository(session, _ctx(inp)).by_sow_version(inp.sow_version_id)
-            if found is None:
-                raise
-            workflow_id = found.id
+        workflow_id = _insert(session, inp)
+        session.commit()  # fenced path: a flush (JoinedBusinessSession)
+        return CreateWorkflowResult(workflow_id=workflow_id)
+
+    if isinstance(sessions, RoutedSessions):  # Bar 2: the run's CURRENT authority gates the write
+        if inp.run_id is None:
+            raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+        # No rollback here: an IntegrityError rolls back the whole fenced transaction (journal
+        # slot included), and the retry's own `existing` check above finds the row the other
+        # attempt committed. A plain `session.rollback()` would raise in `JoinedBusinessSession`.
+        result = fenced_rerun(
+            sessions,
+            inp.tenant_id,
+            inp.run_id,
+            f"create_workflow:{inp.sow_version_id}"[:200],
+            [],
+            business,
+        )
+    else:
+        with sessions() as session:
+            try:
+                result = business(session)
+            except IntegrityError:  # a concurrent insert of the same version won the unique key
+                session.rollback()
+                found = WorkflowRepository(session, _ctx(inp)).by_sow_version(inp.sow_version_id)
+                if found is None:
+                    raise
+                result = CreateWorkflowResult(workflow_id=found.id)
     log.info(
         "workflow created",
         extra={
             "tenant_id": str(inp.tenant_id),
             "project_id": str(inp.project_id),
-            "workflow_id": str(workflow_id),
+            "workflow_id": str(result.workflow_id),
             "correlation_id": inp.correlation_id,
         },
     )
-    return CreateWorkflowResult(workflow_id=workflow_id)
+    return result
 
 
 @activity_for(TaskQueue.LLM)

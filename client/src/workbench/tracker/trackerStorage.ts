@@ -30,13 +30,13 @@ function browserStorage(): KeyValue | undefined {
 const isStatus = (v: unknown): v is TrackerStatus => typeof v === 'string' && (TRACKER_STATUSES as readonly string[]).includes(v)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-export function localTrackerStorage(store: KeyValue | undefined = browserStorage()): TrackerStorage {
+export function localTrackerStorage(store: KeyValue | undefined = browserStorage(), storageKey = TRACKER_KEY): TrackerStorage {
   return {
     async load() {
       const statuses = initialStatuses()
       if (!store) return { statuses, basis: {}, error: 'Browser storage is unavailable, so progress will not be kept after a reload.' }
       let raw: string | null
-      try { raw = store.getItem(TRACKER_KEY) } catch (e) {
+      try { raw = store.getItem(storageKey) } catch (e) {
         return { statuses, basis: {}, error: `Saved progress could not be read (${message(e)}).` }
       }
       if (raw === null) return { statuses, basis: {} }
@@ -59,7 +59,7 @@ export function localTrackerStorage(store: KeyValue | undefined = browserStorage
     },
     async save(statuses, basis = {}) {
       if (!store) throw new Error('Browser storage is unavailable')
-      try { store.setItem(TRACKER_KEY, JSON.stringify({ version: VERSION, statuses, basis })) } catch (e) {
+      try { store.setItem(storageKey, JSON.stringify({ version: VERSION, statuses, basis })) } catch (e) {
         throw new Error(`Progress could not be saved on this device (${message(e)}).`)
       }
     },

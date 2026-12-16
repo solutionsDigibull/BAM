@@ -112,7 +112,7 @@ describe("raise a cap once per build (#776)", () => {
     expect(input.value).toBe("2000");
     fireEvent.change(input, { target: { value: "5000" } });
     fireEvent.click(within(form).getByRole("button", { name: "Raise the limit" }));
-    await waitFor(() => expect(raise).toHaveBeenCalledWith({ scope: "WORKFLOW", build_id: BUILD, tokens: 5000 }));
+    await waitFor(() => expect(raise).toHaveBeenCalledWith({ scope: "WORKFLOW", build_id: BUILD, tokens: 5000 }, expect.any(String)));
     expect(await screen.findByText(/Press Retry on the stopped Sub-Skill/)).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("form", { name: /Raise the/ })).toBeNull());
   });
@@ -123,9 +123,31 @@ describe("raise a cap once per build (#776)", () => {
     renderPanel();
     const form = await screen.findByRole("form", { name: "Raise the Workflow build limit" });
     fireEvent.change(within(form).getByLabelText(/New limit/), { target: { value: "900" } });
-    expect((within(form).getByRole("button", { name: "Raise the limit" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(form).getByRole("button", { name: "Raise the limit" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(form).queryByText(/Use a whole number above/)).toBeNull();
+    fireEvent.blur(within(form).getByLabelText(/New limit/));
     expect(within(form).getByText(/Use a whole number above 1,000/)).toBeTruthy();
     expect(raise).not.toHaveBeenCalled();
+  });
+
+  test("a retry after an ambiguous raise keeps its operation key", async () => {
+    const raise = vi.fn().mockRejectedValueOnce(problem(503, "Try again")).mockResolvedValueOnce(state({ scope: "WORKFLOW", raised_once: true, cap: 2000 }));
+    install({ getTokenBudget: async () => meter([state({ scope: "WORKFLOW", used: 1200, level: "STOPPED" })]), raiseTokenCap: raise });
+    renderPanel();
+    const form = await screen.findByRole("form", { name: "Raise the Workflow build limit" });
+    fireEvent.submit(form);
+    await screen.findByText("Try again");
+    fireEvent.submit(form);
+    await screen.findByText("Limit raised. Refreshing usage…");
+    expect(raise).toHaveBeenCalledTimes(2);
+    expect(raise.mock.calls[0]![1]).toBe(raise.mock.calls[1]![1]);
+  });
+
+  test("the platform maximum does not offer an impossible raise", async () => {
+    install({ getTokenBudget: async () => meter([state({ scope: "WORKFLOW", used: 1_000_000_000, cap: 1_000_000_000, level: "STOPPED" })]) });
+    renderPanel();
+    expect(await screen.findByText(/maximum token limit/)).toBeTruthy();
+    expect(screen.queryByRole("form", { name: /Raise the/ })).toBeNull();
   });
 
   test("test_wg23_t03_a_second_raise_is_not_offered_and_a_refusal_shows_the_server_reason", async () => {

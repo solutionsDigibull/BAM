@@ -9,7 +9,7 @@ import { vi } from "vitest";
 import type { Project, TenantUser } from "@/contracts";
 import { API_BASE, dataProvider } from "@/providers/data-provider";
 
-type Reply = { status?: number; body?: unknown; etag?: string };
+type Reply = { status?: number; body?: unknown; etag?: string; headers?: Record<string, string> };
 type Handler = Reply | ((init: RequestInit) => Reply);
 export type Call = { method: string; path: string; init: RequestInit };
 
@@ -68,6 +68,7 @@ export function fakeApi(routes: Record<string, Handler | Handler[]>) {
       headers: {
         "content-type": status >= 400 ? "application/problem+json" : "application/json",
         ...(reply.etag ? { etag: reply.etag } : {}),
+        ...reply.headers,
       },
     });
   });

@@ -71,6 +71,22 @@ describe("signed document links (#895)", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  it("uses the selected tenant context for a signed document rather than a browser header", async () => {
+    session.value = {
+      accessToken: "session-token",
+      appLease: "0f8fad5b-d9cb-469f-a165-70867728950e",
+    };
+    await call(DOC, QUERY, {
+      cookie: "bam-ws=signed.workspace",
+      "x-bam-workspace": "forged",
+      "x-bam-app-lease": "forged",
+    });
+    const headers = new Headers(upstream.mock.calls[0]![1]?.headers);
+    expect(headers.get("x-bam-workspace")).toBe("signed.workspace");
+    expect(headers.get("x-bam-app-lease")).toBe("0f8fad5b-d9cb-469f-a165-70867728950e");
+    expect(headers.get("cookie")).toBeNull();
+  });
+
   it("ui2b_t02 attaches only the session's access token, never the browser's cookie or token", async () => {
     await call(DOC, QUERY, {
       cookie: "authjs.session-token=secret",

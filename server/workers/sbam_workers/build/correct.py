@@ -64,6 +64,7 @@ from sbam_workers.build.codegen.package import agent_mode
 from sbam_workers.build.codegen.render import RenderedSkeleton
 from sbam_workers.build.codegen.store import LoadedTemplate
 from sbam_workers.build.diagnose import Diagnoser, SpecProposal
+from sbam_workers.fenced import run_fenced
 from sbam_workers.llm.client import LlmClient
 from sbam_workers.llm.store import LlmScope
 
@@ -135,6 +136,32 @@ class SqlCorrectionStore:
 
     def _ctx(self, inp: BuildStageInput) -> TenantContext:
         return TenantContext(inp.tenant_id, inp.project_id)
+
+    def _fenced(self, inp: CorrectionInput, label: str, business: Any) -> uuid.UUID:
+        """Bar 2: the `attempt + 1` row commits under the run's grant; a retry of a committed write
+        finds it by its key."""
+
+        def replay(session: Session) -> uuid.UUID:
+            row = CodeAttemptRepository(session, self._ctx(inp)).find(
+                inp.sub_skill_id, inp.build_no, inp.cycle, inp.attempt + 1
+            )
+            if row is None:
+                raise RuntimeError("the committed correction row is missing")
+            return row.id
+
+        key = f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt + 1}"
+        out: uuid.UUID | None = run_fenced(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            f"correct_{label}:{key}",
+            [key],
+            business,
+            replay,
+        )
+        if out is None:
+            raise RuntimeError("the correction was not recorded")
+        return out
 
     def find(self, inp: CorrectionInput) -> uuid.UUID | None:
         """The row this correction already wrote, if any."""
@@ -214,7 +241,8 @@ class SqlCorrectionStore:
         self, inp: CorrectionInput, given: CorrectionInputs, built: AgentBodies
     ) -> uuid.UUID:
         """Agent package mode: the `attempt + 1` row, written by the agent instead of the model."""
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             row: CodeAttempt = CodeAttemptRepository(session, self._ctx(inp)).record(
                 {
                     "workflow_id": inp.workflow_id,
@@ -242,6 +270,8 @@ class SqlCorrectionStore:
             session.commit()
             return row.id
 
+        return self._fenced(inp, "record_package", business)
+
     def record_held(
         self,
         inp: CorrectionInput,
@@ -253,7 +283,8 @@ class SqlCorrectionStore:
     ) -> uuid.UUID:
         """Agent mode, a SPEC diagnosis: the `attempt + 1` row (the package unchanged) and the held
         patch's audit row, the record the FDE's card reads (#499), in one transaction."""
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             ctx = self._ctx(inp)
             row: CodeAttempt = CodeAttemptRepository(session, ctx).record(
                 {
@@ -312,6 +343,8 @@ class SqlCorrectionStore:
             session.commit()
             return row.id
 
+        return self._fenced(inp, "record_held", business)
+
     def failing(self, inp: CorrectionInput) -> Failing:
         with self.sessions() as session:
             repo = CodeAttemptRepository(session, self._ctx(inp))
@@ -363,7 +396,8 @@ class SqlCorrectionStore:
         out: Correction,
     ) -> uuid.UUID:
         """The `attempt + 1` row and, for an accepted patch, its audit row: one transaction."""
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             ctx = self._ctx(inp)
             calls = LlmCallRepository(session, ctx).for_activity(
                 scope.temporal_workflow_id, scope.activity_id
@@ -426,6 +460,8 @@ class SqlCorrectionStore:
                     )
             session.commit()
             return row.id
+
+        return self._fenced(inp, "record", business)
 
 
 class Correct:

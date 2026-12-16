@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { Refine } from "@refinedev/core";
-import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+vi.mock("@/components/ui-kit/notification-center", () => ({ NotificationCenter: () => <button>Notifications</button> }));
 
 import type { LlmUsage, Preflight } from "@/contracts";
 

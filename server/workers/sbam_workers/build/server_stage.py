@@ -70,6 +70,7 @@ from sbam_workers.build.workflow_server import (
     WorkflowServerInput,
     build_bundle,
 )
+from sbam_workers.fenced import run_fenced
 from sbam_workers.registry import activity_for
 from sbam_workers.repo_fetch.overlay import OverlayError, build_overlay, tree_digest
 from sbam_workers.repo_fetch.report import bundle_tar
@@ -219,7 +220,9 @@ class SqlServerStore:
     def save(
         self, inp: WorkflowRef, record: WorkflowServerRecord, stored: StoredObject
     ) -> uuid.UUID:
-        with self.sessions() as session:
+        key = self._key(record.bundle_sha256)
+
+        def business(session: Session) -> uuid.UUID:
             ArtifactRepository(session, self._ctx(inp)).index(
                 ArtifactKind.CODE_BUNDLE, stored, "sbam-worker"
             )
@@ -232,10 +235,23 @@ class SqlServerStore:
                 entity_id=str(inp.workflow_id),
                 correlation_id=inp.correlation_id,
                 after=record.model_dump(mode="json"),
-                idempotency_key=self._key(record.bundle_sha256),
+                idempotency_key=key,
             )
             session.commit()
             return row.id
+
+        def replay(session: Session) -> uuid.UUID:
+            row = audit.find_by_key(session, inp.tenant_id, ENTITY, str(inp.workflow_id), key)
+            if row is None:
+                raise RuntimeError("the committed server record is missing")
+            return row.id
+
+        out = run_fenced(
+            self.sessions, inp.tenant_id, inp.run_id, f"server_save:{key}", [key], business, replay
+        )
+        if out is None:
+            raise RuntimeError("fenced activity returned no value")
+        return out
 
     def failed(self, inp: WorkflowRef, error: WorkflowServerError) -> uuid.UUID:
         return record_build_failure(

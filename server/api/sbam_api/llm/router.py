@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request
 from sbam_contracts.llm_cache import LlmCacheInvalidate, LlmCacheInvalidated
 from sbam_contracts.llm_usage import LlmUsage, LlmUsageStage
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from sbam_api.audit.repository import record
 from sbam_api.core.auth import CurrentUser, admin, fde
 from sbam_api.core.conventions import not_found
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.db.session import app_sessions
 from sbam_api.llm.repository import LlmCallRepository, LlmDerivativeRepository
@@ -38,7 +39,18 @@ Db = Annotated[Session, Depends(db)]
 
 
 @router.post("/admin/llm-cache/invalidate")
-def invalidate(body: LlmCacheInvalidate, user: Admin, session: Db) -> LlmCacheInvalidated:
+def invalidate(
+    body: LlmCacheInvalidate,
+    user: Admin,
+    session: Db,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> LlmCacheInvalidated:
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.llm import joined  # lazy: import cycle
+
+        return joined.invalidate_via_runtime(runtime, user, body, idempotency_key)
     ctx = user.context()  # 404 for an account with no tenant
     count = LlmDerivativeRepository(session, ctx).invalidate(
         cache_key=body.cache_key, prompt_id=body.prompt_id, prompt_version=body.prompt_version

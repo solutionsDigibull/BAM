@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from grants_fake import GrantEveryone
 from sbam_api.audit.models import AuditLog
 from sbam_api.core.auth import Auth, TokenVerifier, idp_unavailable
 from sbam_api.db.session import make_sessionmaker
@@ -49,6 +50,7 @@ class Users:
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.taken: set[str] = set()
+        self.owned: dict[tuple[uuid.UUID, str, str], str] = {}
         self.down = False
         self.fail: set[str] = set()  # methods that answer 503 while the others work
         self.seen: list[Callable[[], None]] = []  # run at the start of every call
@@ -68,6 +70,16 @@ class Users:
         self._call("invite", email, *roles)
         self.taken.add(email)
         return str(uuid.uuid4())
+
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        user_id = self.invite(tenant_id, org_id, email, roles)
+        self.owned[(tenant_id, email, operation)] = user_id
+        return user_id
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
+        return self.owned.get((tenant_id, email, operation))
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None:
         self._call("set_roles", user_id, ",".join(before), ",".join(after))
@@ -92,6 +104,7 @@ class Harness:
         self.sessions: sessionmaker[Session] = make_sessionmaker(engine)
         auth = Auth(
             TokenVerifier(ISSUER, AUDIENCE, FakeJwks(self.realm)),
+            super_admins=GrantEveryone(),
             memberships=SqlMemberships(lambda: self.sessions),
             audit=self.audit,
             directory=SqlUserDirectory(lambda: self.sessions, self.audit),
@@ -435,7 +448,11 @@ def test_e2_4_invited_user_becomes_active_on_first_login(h: Harness) -> None:
         json={"email": "new@acme.com", "roles": ["sbam-fde"]},
     )
     new_id = uuid.UUID(res.json()["id"])
-    assert h.call("GET", "/me", h.realm.token(new_id, **FDE)).status_code == 200
+    unverified = h.realm.token(new_id, email="new@acme.com", email_verified=False, **FDE)
+    h.call("GET", "/me", unverified)
+    assert h.user(new_id)["status"] == "INVITED"  # an unverified mailbox never activates
+    verified = h.realm.token(new_id, email="new@acme.com", email_verified=True, **FDE)
+    assert h.call("GET", "/me", verified).status_code == 200
     assert h.user(new_id)["status"] == "ACTIVE"
 
 
@@ -555,3 +572,39 @@ def test_e2_6_list_filters_by_role_and_active(h: Harness) -> None:
     problem(_list(h, active="maybe"), 400, "VALIDATION_ERROR")
     # Tenant B never sees tenant A's users, filters or not.
     assert str(FDE_A1) not in {u["id"] for u in _list(h, h.admin_b()).json()["items"]}
+
+
+def test_itemb_direct_invite_writes_a_durable_pending_record_and_expiry_blocks_activation(
+    h: Harness,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sbam_api.invitations.models import Invitation
+
+    res = h.call(
+        "POST",
+        "/admin/users/invite",
+        h.admin_a(),
+        json={"email": "dur@acme.com", "roles": ["sbam-fde"]},
+    )
+    new_id = uuid.UUID(res.json()["id"])
+    with h.sessions() as s:
+        [inv] = s.query(Invitation).filter(Invitation.email == "dur@acme.com").all()
+        assert inv.state == "PENDING" and inv.membership is False
+        assert (
+            inv.token_hash.startswith("kc-direct:") and len(inv.token_hash) != 64
+        )  # never redeemable as a token
+        inv.expires_at = datetime.now(UTC) - timedelta(seconds=1)  # expired
+        s.commit()
+    token = h.realm.token(new_id, email="dur@acme.com", email_verified=True, **FDE)
+    h.call("GET", "/me", token)
+    assert (
+        h.user(new_id)["status"] == "INVITED"
+    )  # expiry: re-invite required, no backfill, no grace
+    with h.sessions() as s:
+        inv = s.query(Invitation).filter(Invitation.email == "dur@acme.com").one()
+        inv.state = "REVOKED"
+        inv.expires_at = datetime.now(UTC) + timedelta(days=1)
+        s.commit()
+    h.call("GET", "/me", token)
+    assert h.user(new_id)["status"] == "INVITED"  # revoked: never eligible

@@ -40,6 +40,10 @@ export const WORKFLOW_PAGE_REDIRECTS = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // Dev only (ignored by `next build`): browsers opened on 127.0.0.1 while the server says localhost. Without this, Next blocks the
+  // dev bundle/HMR from that origin, the page never hydrates, and the sign-in form falls back to a native POST that the
+  // `form-action 'self'` CSP then blocks when it redirects to Keycloak (blank /login).
+  allowedDevOrigins: ["127.0.0.1"],
   // Turbopack's dev file cache makes `next dev` recompile after every request on a Docker Desktop (Windows) bind
   // mount, and every rebuild reloads the open page, so a form could not be filled in (#719). Dev only: `next build`
   // keeps its own cache setting. Webpack does not loop; this keeps Turbopack and its speed.

@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+vi.mock("@/components/ui-kit/notification-center", () => ({ NotificationCenter: () => <button>Notifications</button> }));
 
 import { type BamApi, setBamApi } from "./api/adapter";
 import { ApiFailure } from "./http/http";

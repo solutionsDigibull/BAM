@@ -55,7 +55,12 @@ def bulk_rows(
     master_type: MasterType,
     body: MasterBulkRequest,
     project_id: uuid.UUID | None,
+    *,
+    in_command: bool = False,
 ) -> MasterBulkReport:
+    """`in_command`: the joined command owns the transaction (no commit/rollback here); a lost race
+    is
+    the same 409, raised inside its savepoint."""
     _editable(master_type)
     if project_id is not None:
         _active_project(session, user, project_id)
@@ -137,10 +142,11 @@ def bulk_rows(
                     identity=identity,
                 )
                 _create(session, user, repo, row, payload, project_id)
-        if write:
+        if write and not in_command:
             session.commit()
     except (IntegrityError, StaleRowVersion):  # another writer took an id first
-        session.rollback()
+        if not in_command:
+            session.rollback()
         raise version_conflict() from None
     return MasterBulkReport(
         master_type=master_type,

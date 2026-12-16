@@ -10,16 +10,21 @@ export const USERS_PATH = "admin/users";
 export const MAX_MEMBERS = 50;
 
 export const LIMITS = { name: 120, client_name: 120, description: 2000, context_notes: 10000 };
+// Same rule as the contract (DOMAIN_TAG_MAX, DOMAIN_TAGS_MAX): one tag's length, and how many.
+export const DOMAIN_TAG_LIMITS = { tag: 60, tags: 20 };
 
 export const EMPTY_MESSAGE = "Create your first project";
 export const DUPLICATE_NAME_MESSAGE = "A project with this name already exists.";
 export const PIPELINE_RUNNING_MESSAGE = "Processing is running; archive later";
 export const ARCHIVED_MESSAGE = "This project is archived and read-only.";
 
+// domain_tags here is a plain string[]: the generated ProjectCreate/ProjectPatch type explodes a
+// bounded array (`@maxItems`) into a union of fixed-length tuples, which a built form value can't
+// usefully hold. Request bodies are plain JSON regardless of this type, so this is safe to send.
 export type ProjectForm = Pick<
   ProjectCreate,
   "name" | "client_name" | "description" | "context_notes"
->;
+> & { domain_tags?: string[] };
 
 export const problemCode = (error: unknown): string | undefined =>
   (error as ApiError | null)?.problem?.code;
@@ -35,14 +40,20 @@ export function toBody(values: ProjectForm): ProjectForm {
     client_name: optional(values.client_name)?.trim() ?? null,
     description: optional(values.description),
     context_notes: optional(values.context_notes),
+    domain_tags: (values.domain_tags ?? []).map((t) => t.trim()).filter((t) => t.length > 0),
   };
 }
+
+/** Same tags, same order: a built array is never `===` the baseline it started from. */
+export const sameTags = (a: string[] | undefined, b: string[] | undefined): boolean =>
+  (a ?? []).length === (b ?? []).length && (a ?? []).every((t, i) => t === (b ?? [])[i]);
 
 export const toForm = (p: Project): ProjectForm => ({
   name: p.name,
   client_name: p.client_name ?? undefined,
   description: p.description ?? undefined,
   context_notes: p.context_notes ?? undefined,
+  domain_tags: p.domain_tags ?? [],
 });
 
 export const memberIds = (m: ProjectMembers | undefined): string[] =>

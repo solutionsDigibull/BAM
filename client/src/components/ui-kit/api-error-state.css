@@ -1,0 +1,24 @@
+.ant-alert.banner.api-session-recovery {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.api-session-recovery.ant-alert .ant-alert-icon {
+  margin: 0;
+}
+.api-session-recovery.ant-alert .ant-alert-content {
+  min-inline-size: 0;
+}
+.api-session-recovery.ant-alert .ant-alert-action {
+  grid-column: 2;
+  margin: 0;
+}
+.api-session-recovery.ant-alert .ant-btn {
+  min-block-size: 44px;
+  border-color: #767676;
+}
+.api-session-recovery.ant-alert .ant-btn:focus-visible {
+  outline: 3px solid var(--api-session-focus, #0b57d0);
+  outline-offset: 2px;
+}

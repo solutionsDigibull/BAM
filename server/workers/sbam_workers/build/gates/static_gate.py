@@ -42,6 +42,7 @@ from sbam_workers.build.gates.stored_bundle import (
     record_verdicts,
 )
 from sbam_workers.build.gates.toolchain import ToolFailure
+from sbam_workers.fenced import fenced_rerun
 
 STAGE = "static_gate"
 GATES = (GateName.RUFF, GateName.BLACK, GateName.MYPY, GateName.BANDIT, GateName.CLAMAV)
@@ -107,7 +108,8 @@ class StaticGate:
     ) -> None:
         scope = StorageScope(inp.tenant_id, inp.project_id, inp.workflow_id)
         stored = self.storage.put(io.BytesIO(bundle.tar), scope, Kind.QUARANTINE, QUARANTINE_MIME)
-        with self.sessions() as session:
+
+        def business(session: Session) -> None:
             record(
                 session,
                 tenant_id=inp.tenant_id,
@@ -123,6 +125,15 @@ class StaticGate:
                 correlation_id=inp.correlation_id,
             )
             session.commit()
+
+        fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "quarantine:" + f"{inp.sub_skill_id}:{bundle.attempt_id}",
+            [f"{inp.sub_skill_id}:{bundle.attempt_id}"],
+            business,
+        )
         log.error(
             "malware detected in generated code; bundle quarantined",
             extra={

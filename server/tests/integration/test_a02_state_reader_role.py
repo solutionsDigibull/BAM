@@ -18,7 +18,7 @@ from sbam_contracts.sandbox import FailureCategory
 from sbam_workers.build.codegen import load_template, render_skeleton
 from sbam_workers.build.codegen.bundle import assemble_bundle
 
-from .test_e13_2_runner_container import (  # noqa: F401 - agent_url is a fixture
+from .test_e13_2_runner_container import (
     agent_url,
     case,
     insert_auth,
@@ -52,7 +52,7 @@ def one_case() -> list[Any]:
     return [case("pass-first", "SUCCESS", insert_auth(0, "active"))]
 
 
-def failure_of(agent_url: str, query: str) -> str:  # noqa: F811
+def failure_of(agent_url: str, query: str) -> str:
     queries = {
         "failed_login_attempts": query,
         "active_devices": "SELECT count(*) FROM investor_devices WHERE mobile_number = %s",
@@ -65,7 +65,7 @@ def failure_of(agent_url: str, query: str) -> str:  # noqa: F811
     return result.classified.findings()[0].message
 
 
-def test_a02_t10_a_state_query_cannot_read_a_server_file(agent_url: str) -> None:  # noqa: F811
+def test_a02_t10_a_state_query_cannot_read_a_server_file(agent_url: str) -> None:
     message = failure_of(
         agent_url, "SELECT pg_read_file('/etc/hostname') WHERE %s::text IS NOT NULL"
     )
@@ -73,21 +73,21 @@ def test_a02_t10_a_state_query_cannot_read_a_server_file(agent_url: str) -> None
 
 
 def test_a02_t11_a_state_query_cannot_import_a_large_object(
-    agent_url: str,  # noqa: F811
+    agent_url: str,
 ) -> None:
     message = failure_of(agent_url, "SELECT lo_import('/etc/hostname') WHERE %s::text IS NOT NULL")
     assert "InsufficientPrivilege" in message, message
 
 
 def test_a02_t12_a_state_query_cannot_sleep_past_the_statement_timeout(
-    agent_url: str,  # noqa: F811
+    agent_url: str,
 ) -> None:
     message = failure_of(agent_url, "SELECT pg_sleep(60) WHERE %s::text IS NOT NULL")
     assert "QueryCanceled" in message, message
 
 
 def test_a02_t13_a_state_query_cannot_read_the_role_catalog(
-    agent_url: str,  # noqa: F811
+    agent_url: str,
 ) -> None:
     message = failure_of(agent_url, "SELECT rolpassword FROM pg_authid WHERE %s::text IS NOT NULL")
     assert "InsufficientPrivilege" in message, message

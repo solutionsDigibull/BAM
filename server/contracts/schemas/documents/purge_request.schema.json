@@ -30,7 +30,7 @@
       "type": "object"
     }
   },
-  "description": "Input of the per-document purge activity; `as_of` is the workflow clock (workflow.now()).",
+  "description": "Input of the per-document purge activity; `as_of` is the workflow clock (workflow.now()).\n\n`round` is the outer `PurgeDeleted` loop iteration this target was listed in (0 for callers\noutside the workflow, e.g. direct tests): it keys the Bar-2 run id (`purge_round_run_id`), so a\nretry of the same round replays under the same grant and a later round gets its own.",
   "properties": {
     "target": {
       "$ref": "#/$defs/PurgeTarget"
@@ -39,6 +39,11 @@
       "format": "date-time",
       "title": "As Of",
       "type": "string"
+    },
+    "round": {
+      "default": 0,
+      "title": "Round",
+      "type": "integer"
     }
   },
   "required": [

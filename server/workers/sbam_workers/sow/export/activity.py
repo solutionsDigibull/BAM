@@ -21,6 +21,7 @@ from functools import lru_cache
 from typing import Final
 
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.knowledge.graph import _titles
 from sbam_api.projects.repository import ProjectRepository
 from sbam_api.sow.models import SowExport, SowVersion
@@ -43,6 +44,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 from sbam_workers.settings import WorkerSettings
 from sbam_workers.sow.export.markdown import ExportMeta, build_markdown
@@ -52,6 +54,7 @@ from sbam_workers.sow.generate import _citations
 log = logging.getLogger("sbam_workers.sow.export")
 
 NOT_ALLOWED: Final = "ExportNotAllowed"
+REFUSED: Final = "ExportRefused"
 
 
 @dataclass(frozen=True)
@@ -104,29 +107,50 @@ def export_version(deps: ExportDeps, inp: SowExportInput) -> SowExportResult:
     where = StorageScope(inp.tenant_id, inp.project_id)
     stored = deps.storage.put(data, where, Kind.EXPORTS, CONTENT_TYPES[inp.format])
     ctx = TenantContext(inp.tenant_id, inp.project_id)
-    with deps.sessions() as session:
+
+    def business(session: Session) -> SowExportResult:
         repo = SowExportRepository(session, ctx)
-        try:
-            saved = repo.add(
-                SowExport(
-                    sow_version_id=row.id,
-                    sow_sha256=row.sha256 or "",
-                    status=row.state,
-                    format=inp.format.value,
-                    template_version=EXPORT_TEMPLATE,
-                    storage_key=stored.storage_key,
-                    sha256=stored.sha256,
-                    size=len(data),
-                )
+        saved = repo.add(
+            SowExport(
+                sow_version_id=row.id,
+                sow_sha256=row.sha256 or "",
+                status=row.state,
+                format=inp.format.value,
+                template_version=EXPORT_TEMPLATE,
+                storage_key=stored.storage_key,
+                sha256=stored.sha256,
+                size=len(data),
             )
-            session.commit()
-            result = _result(saved)
-        except IntegrityError:  # another request rendered it first: same content, theirs wins
-            session.rollback()
-            other = repo.find(row.id, row.state, inp.format.value, EXPORT_TEMPLATE)
-            if other is None:
-                raise
-            result = _result(other)
+        )
+        session.commit()  # fenced path: a flush (JoinedBusinessSession)
+        return _result(saved)
+
+    if isinstance(deps.sessions, RoutedSessions):  # Bar 2: the run's authority gates the write
+        if inp.run_id is None:
+            raise ApplicationError("run identity missing", type=REFUSED, non_retryable=True)
+        # No rollback here: an IntegrityError rolls back the whole fenced transaction (journal
+        # slot included); the activity retry's own `_cached` check above wins the race instead.
+        # A plain `session.rollback()` would raise inside `JoinedBusinessSession`.
+        result = fenced_rerun(
+            deps.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            f"sow_export:{inp.sow_version_id}:{inp.format.value}"[:200],
+            [row.state],
+            business,
+        )
+    else:
+        with deps.sessions() as session:
+            try:
+                result = business(session)
+            except IntegrityError:  # another request rendered it first: same content, theirs wins
+                session.rollback()
+                other = SowExportRepository(session, ctx).find(
+                    row.id, row.state, inp.format.value, EXPORT_TEMPLATE
+                )
+                if other is None:
+                    raise
+                result = _result(other)
     log.info(
         "SOW exported",
         extra={
