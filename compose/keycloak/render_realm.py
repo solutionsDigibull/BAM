@@ -278,7 +278,7 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
             basic(
                 level2_super,
                 [
-                    _step("conditional-level-of-authentication", "REQUIRED", 5, authenticatorConfig=f"{FLOW}-loa-2"),
+                    _step("conditional-level-of-authentication", "REQUIRED", 5, authenticatorConfig=f"{FLOW}-loa-2-super"),
                     is_super,
                     _step("webauthn-authenticator", "REQUIRED", 20, setup=True),
                 ],
@@ -286,7 +286,7 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
             basic(
                 level2_user,
                 [
-                    _step("conditional-level-of-authentication", "REQUIRED", 5, authenticatorConfig=f"{FLOW}-loa-2"),
+                    _step("conditional-level-of-authentication", "REQUIRED", 5, authenticatorConfig=f"{FLOW}-loa-2-user"),
                     not_super,
                     _step("conditional-user-configured", "REQUIRED", 15),
                     _step("webauthn-authenticator", "ALTERNATIVE", 20),
@@ -294,6 +294,13 @@ def mfa_flows(mode: str) -> tuple[list[dict], list[dict]]:
                 ],
             ),
         ]
+        for suffix in ("super", "user"):
+            configs.append(
+                {
+                    "alias": f"{FLOW}-loa-2-{suffix}",
+                    "config": {"loa-condition-level": "2", "loa-max-age": "36000"},
+                }
+            )
         flows.append(
             basic(
                 forms,
