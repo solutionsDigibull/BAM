@@ -4,7 +4,7 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
-### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, not pushed)
+### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, PR open at `6e64932c`)
 Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md`. Not a production-readiness claim.
 - Identity: one workspace picker (the FDE portal no longer requests the Keycloak `organization` scope, ADR 0053); logout-all
   refuses instead of returning a false 204; super-admin routes need a row in the new `super_admin_grants` allow-list
@@ -19,6 +19,10 @@ Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md
   joined by the no-op merge revision `0122_merge_dev_reconciliation`. Details in `docs/security/migration-compatibility.md`.
 - Tooling: the writers register now has 557 entries (35 still `unmigrated`, including 2 known-accepted legacy-path-only `customer_command` entries; see the release doc); `ruff check .` and
   `black --check .` pass repo-wide, and `tests/**` ignores `F401`/`F811` in `pyproject.toml`.
+- Email domain policy (P3): `POST /admin/org/email-policy/impact-preview` evaluates an unsaved draft against the current
+  membership so an admin can see the lockout/impact count before saving (tenant-admin only, no step-up - a pure read).
+  SMTP status now requires the ingest worker's own published evidence (`MailConfigurationSnapshot`) and fails closed
+  (503) instead of falling back to the API process's own `SBAM_SMTP_*` env vars when none has been published.
 
 ### Uploads
 - The FDE upload dialog (Add files > Bulk upload / Choose folder / Upload zip) has a real, labelled file input in the
