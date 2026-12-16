@@ -190,18 +190,22 @@ test("token limit entry remains usable on mobile", async ({ page, baseURL }) => 
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   const footer = page.locator(".ws-foot-text strong");
   await expect(footer).toHaveText("Stored workflow code");
+  // Overflow, not exact glyph position: the substitute sans-serif a given OS/CI resolves for the
+  // unpinned Workbench font (#972 keeps this route off next/font) sets different character widths,
+  // which made a per-rect position check flake across machines without the text ever actually clipping.
   expect(
     await footer.evaluate((element) => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
+      const container = element.closest(".ws-foot-text") as HTMLElement;
       const bounds = element.closest(".ws-foot")!.getBoundingClientRect();
-      return [...range.getClientRects()].every(
-        (rect) =>
-          rect.left >= bounds.left &&
-          rect.right <= bounds.right &&
-          rect.top >= bounds.top &&
-          rect.bottom <= Math.min(bounds.bottom, innerHeight),
-      );
+      const box = container.getBoundingClientRect();
+      const fits = container.scrollWidth <= container.clientWidth + 1;
+      const noClip = container.scrollHeight <= container.clientHeight + 1;
+      const withinFooter =
+        box.left >= bounds.left &&
+        box.right <= bounds.right &&
+        box.top >= bounds.top &&
+        box.bottom <= Math.min(bounds.bottom, innerHeight);
+      return fits && noClip && withinFooter;
     }),
   ).toBe(true);
   await shot(page, "budget-mobile-entry");
