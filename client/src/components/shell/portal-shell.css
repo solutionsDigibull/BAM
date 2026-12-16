@@ -552,5 +552,8 @@ html.bam-admin,
 
 /* Box shadows disappear in forced colors; preserve a visible keyboard focus indicator. */
 @media (forced-colors: active) {
-  .bam-admin :focus-visible { outline: 2px solid Highlight; outline-offset: 3px; }
+  .bam-admin :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 3px;
+  }
 }

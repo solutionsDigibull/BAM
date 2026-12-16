@@ -608,7 +608,9 @@ export function SowScreen({
     approval && approval.version === shownVersion ? approval : approvalOf(version);
 
   const regenerateButton = (
-    <Tooltip title={sowGate.disabled ? "SOW generation is not available in this deployment" : undefined}>
+    <Tooltip
+      title={sowGate.disabled ? "SOW generation is not available in this deployment" : undefined}
+    >
       <Button
         onClick={() => discardFirst(() => setRegenOpen(true))}
         disabled={generating || isLocked(current.status) || sowGate.disabled}

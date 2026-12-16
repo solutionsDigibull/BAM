@@ -50,13 +50,11 @@ for (const width of [1280, 390]) {
     await page.goto("/admin/masters/tenant/skills");
     await page.getByRole("button", { name: "Import", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Import skills", exact: true });
-    await dialog
-      .getByLabel("File to import")
-      .setInputFiles({
-        name: "skills.csv",
-        mimeType: "text/csv",
-        buffer: Buffer.from("Skill\nIntake\nQuote"),
-      });
+    await dialog.getByLabel("File to import").setInputFiles({
+      name: "skills.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("Skill\nIntake\nQuote"),
+    });
     await dialog.getByRole("button", { name: "Import 2 selected" }).click();
     await expect(dialog.getByRole("button", { name: "Confirm import" })).toBeEnabled();
     await dialog.getByRole("checkbox", { name: "Intake", exact: true }).uncheck();

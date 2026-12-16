@@ -204,4 +204,8 @@
 }
 
 /* Named green tags use the shared status ink instead of the pastel palette text. */
-.bam-admin .ant-tag.ant-tag-green { color: var(--ok); background: var(--ok-soft); border-color: var(--ok); }
+.bam-admin .ant-tag.ant-tag-green {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: var(--ok);
+}

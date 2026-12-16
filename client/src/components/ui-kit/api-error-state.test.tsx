@@ -85,7 +85,10 @@ describe("ApiErrorState (E1.14)", () => {
         error={{
           statusCode: 503,
           message: "sow is not available in this deployment yet",
-          problem: { code: "FEATURE_UNAVAILABLE", detail: "sow is not available in this deployment yet" },
+          problem: {
+            code: "FEATURE_UNAVAILABLE",
+            detail: "sow is not available in this deployment yet",
+          },
         }}
         onRetry={onRetry}
       />,

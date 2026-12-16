@@ -87,7 +87,10 @@ async function withAdmit<T extends object>(token: T): Promise<T> {
   } catch {
     context = undefined; // outside a request scope
   }
-  const result = await admit({ accessToken: t.accessToken, appLease: t.appLease, context }, API_URL);
+  const result = await admit(
+    { accessToken: t.accessToken, appLease: t.appLease, context },
+    API_URL,
+  );
   return result === "revoked"
     ? { ...token, accessToken: undefined, refreshToken: undefined, error: "RefreshFailed" }
     : token;

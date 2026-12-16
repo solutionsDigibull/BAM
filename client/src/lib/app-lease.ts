@@ -21,7 +21,10 @@ export async function fetchAppLease(
     // without a selected workspace there is no lease yet and it is retried on the next token pass.
     const res = await doFetch(`${apiUrl}/api/v1/auth/app-lease`, {
       method: "POST",
-      headers: { authorization: `Bearer ${accessToken}`, ...(context ? { "x-bam-workspace": context } : {}) },
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        ...(context ? { "x-bam-workspace": context } : {}),
+      },
       cache: "no-store",
       redirect: "manual",
     });
@@ -47,8 +50,18 @@ export async function signAppLease(
 ): Promise<{ ts: string; sig: string }> {
   const ts = String(nowSeconds);
   const enc = new TextEncoder();
-  const k = await crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = await crypto.subtle.sign("HMAC", k, enc.encode(`${lease}\n${method.toUpperCase()}\n${path}\n${ts}`));
+  const k = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(key),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    k,
+    enc.encode(`${lease}\n${method.toUpperCase()}\n${path}\n${ts}`),
+  );
   const sig = Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, "0")).join("");
   return { ts, sig };
 }

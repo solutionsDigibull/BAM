@@ -93,4 +93,8 @@
   }
 }
 
-.ph-head > a { color: var(--accent-txt); text-decoration: underline; text-underline-offset: 3px; }
+.ph-head > a {
+  color: var(--accent-txt);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

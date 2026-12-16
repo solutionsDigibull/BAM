@@ -75,13 +75,13 @@ describe("the FDE project landing (#719)", () => {
   test("dig8_t01_a_tenantless_404_offers_the_workspace_picker_not_not_found", async () => {
     fakeApi({ [LIST]: problem(404, "NOT_FOUND", "Not found") });
     show();
-    expect(
-      await screen.findByText(/Choose one of the workspaces you belong to/),
-    ).toBeDefined();
+    expect(await screen.findByText(/Choose one of the workspaces you belong to/)).toBeDefined();
     expect(screen.queryByText("Not found")).toBeNull();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Choose a workspace" }).getAttribute("href")).toBe("/workspace");
+    expect(screen.getByRole("link", { name: "Choose a workspace" }).getAttribute("href")).toBe(
+      "/workspace",
+    );
   });
 
   test("test_719_project_and_client_names_are_shown_as_text_never_as_markup", async () => {
