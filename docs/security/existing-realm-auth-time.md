@@ -35,3 +35,38 @@ network, Docker, SMTP or credentials were used. Full make check was not run.
 
 The mapper REST read/create/update paths follow the official Keycloak Admin REST API:
 https://www.keycloak.org/docs-api/26.8.1/rest-api/index.html
+
+## Existing-realm email_verified repair (#1564)
+
+The identical drift class exists for the `email` client scope's `email verified` mapper:
+`--import-realm` never retrofits a realm that already exists, so a realm provisioned before that
+mapper was added to the realm file keeps issuing tokens without `email_verified`, and
+`invitations/service.py`'s `accept_membership` (`ok = bool(email) and account.email_verified`)
+then always takes the `ok=False` branch and 404s. Local dev's `compose/keycloak/seed.sh` already
+self-heals this on every restart (`ensure_email_verified_mapper`, PR #1567), but that function is
+dev-only by its own docstring and must never run against a staging/production realm.
+
+`harden_realm.py --email-verified-only` adds the equivalent, read-only-by-default reconciliation
+for staging/production: it reads the existing `email` OIDC scope and its protocol mappers and
+prints a repair plan by default, changing nothing unless `--apply-email-verified` is supplied
+(`--dry-run` always wins). The exact mapper has name `email verified`, provider
+`oidc-usermodel-property-mapper`, user attribute `emailVerified`, claim `email_verified`, JSON type
+boolean, and access-token, ID-token and introspection claims enabled -- the same shape
+`seed.sh`'s `ensure_email_verified_mapper` already uses, so there is one definition of what
+"correct" looks like, not two. A missing mapper is created inside the existing `email` scope;
+drift on that exact mapper is repaired while preserving unrelated config/metadata. Missing/
+duplicate `email` scopes, conflicting claim producers, duplicate mappers or an unidentifiable
+drifted mapper are refused without writes, same as the auth_time mode. `--auth-time-only` and
+`--email-verified-only` are mutually exclusive in one invocation; run them separately.
+
+This patch adds the capability only. It does not discover, contact or change any real
+staging/production realm -- running it against one (and separately confirming each portal client's
+token now carries `email_verified`) remains a realm-owner action, per issue #1564's investigation.
+
+Offline qualification: the new unit tests (`test_harden_realm_email_verified_mapper.py`) plus the
+existing auth_time suite pass together, 40 tests total, no live Keycloak, network, Docker or
+credentials used. Full `make check` was not run (this file lives outside `server/`, which is the
+only tree that command's ruff/black/mypy steps scope to); `ruff check`, `black --check` and
+`mypy --strict` were each run directly against the changed files and introduce no new findings
+over the pre-existing baseline for `harden_realm.py` (that file is likewise outside `server/`'s
+mypy `files` list and `make check`'s own ruff/black scope).
