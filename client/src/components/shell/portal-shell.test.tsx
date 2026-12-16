@@ -36,13 +36,10 @@ afterEach(() => {
 });
 
 describe("the admin shell in the Workbench frame (#972)", () => {
-  test("switching portals clears tenant-derived browser state before the authentication action", () => {
-    shell();
-    window.localStorage.setItem("sbam-admin-search-history-v1", "fixture");
+  test("the Admin app has no FDE portal-switch: account switching is the single path", () => {
+    shell(); // even an account that holds the FDE role
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-    const button = screen.getByRole("menuitem", { name: /FDE/ });
-    fireEvent.submit(button.closest("form")!);
-    expect(window.localStorage.getItem("sbam-admin-search-history-v1")).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /FDE/ })).toBeNull();
   });
   test("mui_9_t01 top bar, NAVIGATE with 6 items and the workspace; the active item is aria-current", () => {
     const { container } = shell();
@@ -146,7 +143,7 @@ describe("the admin shell in the Workbench frame (#972)", () => {
     expect(screen.getByText("FDE workspace")).toBeTruthy();
   });
 
-  test("test_mui_6_t03_account_menu_shows_who_the_portal_switch_and_sign_out", () => {
+  test("test_mui_6_t03_account_menu_shows_who_and_sign_out", () => {
     shell();
     const avatar = screen.getByRole("button", { name: "Account menu" });
     expect(avatar.textContent).toBe("A");
@@ -155,16 +152,8 @@ describe("the admin shell in the Workbench frame (#972)", () => {
     const menu = screen.getByRole("menu", { name: "Account" });
     expect(within(menu).getByText("Signed in as asha@tenant-a.test")).toBeTruthy();
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual([
-      "FDE portal",
-      "Sign out",
-      "Sign out everywhere",
-    ]);
-    // #927: the switch posts the other portal to switchPortal, it is not a plain link
-    const form = items[0]!.closest("form")!;
-    expect((form.querySelector('input[name="portal"]') as HTMLInputElement).value).toBe("fde");
-    expect(items[0]?.getAttribute("href")).toBeNull();
-    expect(items[1]?.closest("form")).toBeTruthy(); // posts the signOut action
+    expect(items.map((i) => i.textContent)).toEqual(["Sign out", "Sign out everywhere"]);
+    expect(items[0]?.closest("form")).toBeTruthy(); // posts the signOut action
     // Escape closes it and gives the focus back to the avatar
     fireEvent.keyDown(menu, { key: "Escape" });
     expect(screen.queryByRole("menu", { name: "Account" })).toBeNull();

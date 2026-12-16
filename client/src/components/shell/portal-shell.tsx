@@ -361,7 +361,7 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
               {dark ? <IconSun size={18} /> : <IconMoon size={18} />}
             </button>
             <NotificationCenter portal="admin" switchAction={switchPortal} />
-            <AccountMenu user={user} other={canSwitch ? PORTAL.admin.other : null} />
+            <AccountMenu user={user} other={null} /* the FDE portal-switch is gone from Admin: account switching is the single path */ />
           </div>
         </header>
         <div
