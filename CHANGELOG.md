@@ -8,7 +8,7 @@
 
 ### 1. Executive summary
 
-BAM evolved from a modular application with shared database access, portal-specific identity flows and durable worker orchestration toward explicit tenant, session, command and run authority. The intent was to improve isolation and correctness without replacing PostgreSQL, Keycloak, Temporal or the existing application with a new microservice system. The reconciliation also consolidated divergent development work, repaired product defects and improved deployment, sandbox, CI and resource management. The original changelog is strong on individual refactors but weak on the foundational before/after story and activation boundaries.
+BAM evolved from a modular application with shared database access, portal-specific identity flows and durable worker orchestration toward explicit tenant, session, command and run authority. The intent was to improve isolation and correctness without replacing PostgreSQL, Keycloak, Temporal or the existing application with a new microservice system. The reconciliation also consolidated divergent development work, repaired product defects and improved deployment, sandbox, CI and resource management. Recent work adds reversible PII and secret masking before knowledge reaches Cognee or LLM prompts, backed by encrypted tenant-scoped vault entries. The original changelog is strong on individual refactors but weak on the foundational before/after story and activation boundaries.
 
 ### 2. Baseline and target architecture
 
