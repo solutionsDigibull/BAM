@@ -4,6 +4,11 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
+- `harden_realm.py` (the staging/production realm-hardening tool) gains `--email-verified-only`/
+  `--apply-email-verified`, reconciling an existing realm's `email` client scope the same way it
+  already reconciles `auth_time` -- closing the gap where only the dev-only `seed.sh` could repair
+  this drift (#1564).
+
 - Login continuation carries a validated username hint into the correct portal and explains the
   additional sign-in step; accounts without workspace roles receive actionable guidance (#1561).
 
