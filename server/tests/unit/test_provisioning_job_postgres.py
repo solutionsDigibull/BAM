@@ -72,10 +72,12 @@ class Rig:
 
     def op(self) -> uuid.UUID:
         with self.w.root() as c:
-            return c.execute(
+            row = c.execute(
                 "SELECT id FROM sbam.identity_provisioning_operations WHERE source_id=%s",
                 (self.invitation,),
-            ).fetchone()[0]
+            ).fetchone()
+        assert row is not None
+        return uuid.UUID(str(row[0]))
 
     def run(self, offset: timedelta = timedelta(0)) -> str:
         return step(

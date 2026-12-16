@@ -337,6 +337,7 @@ def test_appr13_confirm_issues_the_targets_own_mailbox_proof_invitation_exactly_
     res = issue(world, box)
     with world.sessions() as s:
         before = s.scalar(select(func.count()).select_from(Invitation))
+    assert before is not None
     done = do_confirm(world, res.approval_id, box.sent[0][1])
     assert done.outcome is Outcome.CONSUMED
     with world.sessions() as s:

@@ -153,9 +153,9 @@ def test_mirror02_verified_mailbox_with_eligible_state_activates_exactly_once(wo
         sub = _seed_invited(world, email, invitation=invitation)
         row = _mirror(world, sub, claimed or email, verified=True)
         assert row.status == "INVITED" and list(row.portal_roles) == [], label
-        assert (
-            _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0
-        ), label
+        assert _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0, (
+            label
+        )
     # a provisioning operation in an ACTIVE checkpoint is also eligible only with the right subject/checkpoint
     # (covered by the existing provisioning suites; the invitation legs above are the R1 states)
 
@@ -314,18 +314,20 @@ def test_mirror07_the_provisioning_leg_is_its_own_activation_authority(world: Wo
         and _audits(world, sub, "USER_ACTIVATED") == 0
     )
     # PREPARED / PENDING / AWAITING_ACCEPTANCE, a deleted operation, a missing one, or another subject's: no activation
-    cases = (("prepared", "PREPARED", False, None), ("pending", "PENDING", False, None), ("awaiting", "AWAITING_ACCEPTANCE", False, None),
+    cases: tuple[tuple[str, str | None, bool, str | None], ...] = (("prepared", "PREPARED", False, None), ("pending", "PENDING", False, None), ("awaiting", "AWAITING_ACCEPTANCE", False, None),
              ("deleted", "COMPLETE", True, None), ("othersub", "COMPLETE", False, "someone-else-subject"), ("missing", None, False, None))  # fmt: skip
-    for label, checkpoint, deleted, subject in cases:
+    for label, maybe_checkpoint, deleted, idp_subject_override in cases:
         email = f"m07{label}-{uuid.uuid4().hex[:6]}@example.test"
         sub = _seed_invited(world, email, invitation=None)
-        if checkpoint is not None:
-            _seed_provisioning(world, sub, checkpoint, deleted=deleted, subject=subject)
+        if maybe_checkpoint is not None:
+            _seed_provisioning(
+                world, sub, maybe_checkpoint, deleted=deleted, subject=idp_subject_override
+            )
         row = _mirror(world, sub, email, verified=True)
         assert row.status == "INVITED" and list(row.portal_roles) == [], label
-        assert (
-            _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0
-        ), label
+        assert _status(world, sub) == "INVITED" and _audits(world, sub, "USER_ACTIVATED") == 0, (
+            label
+        )
 
 
 def _inv_state(w: World, email: str) -> str:

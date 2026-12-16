@@ -10,6 +10,7 @@ from datetime import timedelta
 from joined_pg_harness import (
     World,
     _gated,
+    as_temporal_client,
     assert_command_evidence,
     enroll,
     fde_token,
@@ -91,7 +92,12 @@ def test_sr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
         )
     mirror.configure(_owner_sessions(world))
     fake = FakeTemporal()
-    assert asyncio.run(mirror.start_orphan_regenerates(fake, older_than=timedelta(0))) >= 1
+    assert (
+        asyncio.run(
+            mirror.start_orphan_regenerates(as_temporal_client(fake), older_than=timedelta(0))
+        )
+        >= 1
+    )
     assert fake.started[f"pipeline-{pid}"].run_id == run_id
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (run_id,)) == 1
     # permanently rejecting: bounded then compensated
@@ -105,7 +111,9 @@ def test_sr03_committed_but_unstarted_is_swept_then_bounded(world: World) -> Non
         )
     rejecting = FakeTemporal(reject=True)
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
-        asyncio.run(mirror.start_orphan_regenerates(rejecting, older_than=timedelta(0)))
+        asyncio.run(
+            mirror.start_orphan_regenerates(as_temporal_client(rejecting), older_than=timedelta(0))
+        )
     assert (
         scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid2,))
         == "SOW_GENERATION_FAILED"
@@ -142,7 +150,7 @@ def test_sr03c_a_resume_that_carried_answers_is_abandoned_never_restarted_withou
         )
     mirror.configure(_owner_sessions(world))
     fake = FakeTemporal()
-    asyncio.run(mirror.start_orphan_regenerates(fake, older_than=timedelta(0)))
+    asyncio.run(mirror.start_orphan_regenerates(as_temporal_client(fake), older_than=timedelta(0)))
     assert fake.started == {}  # never started without the answers
     assert (
         scalar(world, "SELECT state FROM sbam.projects WHERE id=%s", (pid,))

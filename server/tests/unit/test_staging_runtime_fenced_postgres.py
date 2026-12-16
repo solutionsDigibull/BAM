@@ -12,12 +12,14 @@ itself from the deploy logic `_start` would otherwise pull in.
 
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from sbam_api.storage.base import StorageBackend
 from sbam_contracts.workflow_commit import StagingStartRequest
 from sbam_workers import fenced
 from sbam_workers.staging import runtime
+from sbam_workers.staging.deployer import ContainerDeployer
 from temporalio.exceptions import ApplicationError
 from test_central_authority_postgres import A, World, w
 from test_job_command_postgres import rig  # noqa: F401
@@ -41,7 +43,10 @@ def pool(rig: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     holder = {"wf": ""}
     monkeypatch.setattr(fenced.activity, "info", lambda: SimpleNamespace(workflow_id=holder["wf"]))
     deploy = runtime.DeployerStagingRuntime(
-        sessions=checkout, storage=object(), keyring=lambda: None, deployer=object()
+        sessions=checkout,
+        storage=cast(StorageBackend, object()),
+        keyring=lambda: None,
+        deployer=cast(ContainerDeployer, object()),
     )
     return w, checkout, project, holder, deploy
 

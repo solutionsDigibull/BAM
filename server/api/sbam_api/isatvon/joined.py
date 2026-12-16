@@ -9,7 +9,8 @@ The result is returned as plain values so the route sets its ETag header. Not mo
 (`app.state.joined_commands`)."""
 
 import uuid
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 
 from sbam_contracts.isatvon_macros import MacroSkillOut
 from sbam_contracts.isatvon_workbench import SubSkillPatch, WorkbenchSubSkill
@@ -25,15 +26,15 @@ from sbam_api.isatvon.tree import workbench_row
 from sbam_api.projects.joined import require_fde_active
 
 
-def _run(
+def _run[T](
     runtime: JoinedCommandRuntime,
     user: CurrentUser,
     project_id: uuid.UUID,
     command: str,
     payload: list[Any],
     key: str | None,
-    work: Any,
-) -> Any:
+    work: Callable[[Session], T],
+) -> T:
     operation = key or "op-" + uuid.uuid4().hex
 
     def business(session: Session) -> Any:
@@ -41,14 +42,17 @@ def _run(
         with operation_correlation(operation), edits.conflicts_are_409():
             return work(session)
 
-    return run_joined(
-        runtime,
-        user,
-        business,
-        command=command,
-        payload=payload,
-        key=operation,
-        role=SessionRole.FDE,
+    return cast(
+        T,
+        run_joined(
+            runtime,
+            user,
+            business,
+            command=command,
+            payload=payload,
+            key=operation,
+            role=SessionRole.FDE,
+        ),
     )
 
 
@@ -335,7 +339,19 @@ async def regenerate_via_runtime(
             )
 
             pending = PendingRun(id=run_id, temporal_workflow_id=spec.workflow_id)
-            rg._commit(session, user, project_id, macro_id, sub_id, pending, hint, key, correlation_id, workflow_id, commit=False)  # type: ignore[arg-type]
+            rg._commit(
+                session,
+                user,
+                project_id,
+                macro_id,
+                sub_id,
+                pending,
+                hint,
+                key,
+                correlation_id,
+                workflow_id,
+                commit=False,
+            )
             return spec, macro_id
 
     spec, macro_id = await asyncio.to_thread(

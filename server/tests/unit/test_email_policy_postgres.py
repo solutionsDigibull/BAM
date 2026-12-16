@@ -12,7 +12,7 @@ import hashlib
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -56,9 +56,9 @@ def accept_db() -> Iterator[str]:
             "SELECT rolname FROM pg_roles WHERE rolname=ANY(%s)",
             ([JOB, WS, ACC, "bam_platform_owner"],),
         ).fetchall()
-        assert (
-            not clash
-        ), f"platform roles already exist in this cluster: {clash}; run in a fresh cluster"
+        assert not clash, (
+            f"platform roles already exist in this cluster: {clash}; run in a fresh cluster"
+        )
         admin.execute(f'CREATE DATABASE "{name}"')
     url = make_url(DSN).set(database=name).render_as_string(hide_password=False)
     migrate(url, "upgrade", "head")
@@ -157,7 +157,7 @@ def _eligible(root_db: str, tid: uuid.UUID, email: str | None) -> bool | None:
             "SELECT bam_platform.email_policy_eligible_v1(%s,%s)", (tid, email)
         ).fetchone()
     assert row is not None
-    return row[0]
+    return cast(bool | None, row[0])
 
 
 def test_ep01_the_tables_exist_and_the_platform_denylist_ships_empty(accept_db: str) -> None:
@@ -254,7 +254,7 @@ def test_ep08_the_accept_login_cannot_read_the_policy_or_call_the_internal_routi
             "SELECT bam_platform.email_policy_eligible_v1(gen_random_uuid(), 'a@sbam.test')",
         ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                conn.execute(statement)  # type: ignore[call-overload]
+                conn.execute(statement)
 
 
 def test_ep09_an_activation_waits_for_a_policy_change_in_flight(accept_db: str) -> None:
@@ -273,7 +273,7 @@ def test_ep09_an_activation_waits_for_a_policy_change_in_flight(accept_db: str) 
                 conn.execute(
                     "SELECT * FROM bam_platform.accept_invitation_v1(%s, %s)",
                     (_hash(s["token"]), NOW),
-                )  # type: ignore[call-overload]
+                )
         assert _state(accept_db, s) == (
             "PENDING",
             "INVITED",

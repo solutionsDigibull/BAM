@@ -7,7 +7,16 @@ import json
 import uuid
 from datetime import timedelta
 
-from joined_pg_harness import World, _gated, assert_command_evidence, joined, key, scalar, world
+from joined_pg_harness import (
+    World,
+    _gated,
+    as_temporal_client,
+    assert_command_evidence,
+    joined,
+    key,
+    scalar,
+    world,
+)
 from sbam_contracts.pipeline import PipelineStage
 from sbam_workers import mirror
 from sqlalchemy import create_engine
@@ -91,7 +100,9 @@ def test_pg02_refused_start_keeps_the_patch_then_the_sweep_redrives_and_bounded_
     run_id = _run_id(world, wf)
     mirror.configure(_owner_sessions(world))
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
-        asyncio.run(mirror.redrive_orphan_new_versions(fake, older_than=timedelta(0)))
+        asyncio.run(
+            mirror.redrive_orphan_new_versions(as_temporal_client(fake), older_than=timedelta(0))
+        )
     assert (
         scalar(
             world,
@@ -117,7 +128,12 @@ def test_pg03_a_lost_response_is_redriven_with_the_committed_run_id(world: World
     run_id = _run_id(world, wf)
     fake.reject = False
     mirror.configure(_owner_sessions(world))
-    assert asyncio.run(mirror.redrive_orphan_new_versions(fake, older_than=timedelta(0))) >= 1
+    assert (
+        asyncio.run(
+            mirror.redrive_orphan_new_versions(as_temporal_client(fake), older_than=timedelta(0))
+        )
+        >= 1
+    )
     assert fake.starts[-1][1].run_id == uuid.UUID(run_id) and fake.replaced == ["r1"]
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (run_id,)) == 1
 

@@ -128,6 +128,7 @@ def test_t07_a_save_is_audited_with_before_and_after_in_one_row(w: InvitationWor
             )
         )
     assert [r.action for r in rows] == ["EMAIL_POLICY_UPDATED"] * 2
+    assert rows[0].before is not None and rows[1].before is not None and rows[1].after is not None
     assert rows[0].before == {"mode": "any", "domains": []}
     assert rows[1].before["domains"] == [{"domain": "a.example", "kind": "company"}]
     assert rows[1].after["domains"] == [{"domain": "b.example", "kind": "company"}]

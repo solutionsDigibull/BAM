@@ -44,7 +44,7 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
 from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.isatvon.repository import MacroSkillRepository, SubSkillRepository
-from sbam_api.pipeline.service import TemporalUnavailable, restart_pipeline
+from sbam_api.pipeline.service import PendingRun, TemporalUnavailable, restart_pipeline
 from sbam_api.request_change import notes
 from sbam_api.state_machine import SYSTEM_ACTOR_ID, TransitionCommand, apply_transition
 from sbam_api.temporal.client import OrchestratorUnavailable
@@ -180,7 +180,7 @@ def _commit(
     user: CurrentUser,
     project_id: uuid.UUID,
     workflow_id: uuid.UUID,
-    run: Run,
+    run: Run | PendingRun,
     version: str,
     key: str,
     correlation_id: str,

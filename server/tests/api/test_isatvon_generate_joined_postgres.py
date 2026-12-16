@@ -16,6 +16,7 @@ import pytest
 from joined_pg_harness import (
     World,
     _gated,
+    as_temporal_client,
     assert_command_evidence,
     enroll,
     fde_token,
@@ -96,7 +97,12 @@ class _Elsewhere:
         raise RPCError("unavailable", RPCStatusCode.UNAVAILABLE, b"")
 
 
-def _seed(world: World, name: str, wf_state: str = "ISATVON_REVIEW", sub_states: tuple[str, ...] = ("VALID", "VALID")):  # type: ignore[no-untyped-def]
+def _seed(
+    world: World,
+    name: str,
+    wf_state: str = "ISATVON_REVIEW",
+    sub_states: tuple[str, ...] = ("VALID", "VALID"),
+) -> Any:
     """FDE + project + approved SOW + ISATVON_REVIEW workflow + 2 VALID Sub-Skills + the pipeline's run row."""
     from sbam_api.isatvon.models import MacroSkill, SubSkill
     from sbam_api.knowledge.models import KnowledgeVersion
@@ -269,7 +275,8 @@ def test_gen02_a_delivered_signal_is_never_rolled_back_even_if_the_sweep_races(
     signal_key = fake.received[0]
     mirror.configure(_owner_sessions(world))
     assert (
-        asyncio.run(mirror.resend_orphan_signals(fake, older_than=timedelta(0))) == 0
+        asyncio.run(mirror.resend_orphan_signals(as_temporal_client(fake), older_than=timedelta(0)))
+        == 0
     )  # applied => settled, nothing done
     assert _states(world, subs) == ["BUILDING", "BUILDING"]
     assert (
@@ -299,10 +306,15 @@ def test_gen03_lost_signal_is_resent_with_the_same_key_once_applied(world: World
     )
     mirror.configure(_owner_sessions(world))
     healthy = FakePipeline(pid=pid)
-    assert asyncio.run(mirror.resend_orphan_signals(healthy, older_than=timedelta(0))) >= 1
+    assert (
+        asyncio.run(
+            mirror.resend_orphan_signals(as_temporal_client(healthy), older_than=timedelta(0))
+        )
+        >= 1
+    )
     assert healthy.received == [signal_key] and healthy.wf.signal_outcome(signal_key) == "applied"
     asyncio.run(
-        mirror.resend_orphan_signals(healthy, older_than=timedelta(0))
+        mirror.resend_orphan_signals(as_temporal_client(healthy), older_than=timedelta(0))
     )  # idempotent: now applied => settled
     assert healthy.received == [signal_key]
     assert _states(world, subs) == ["BUILDING", "BUILDING"]
@@ -325,7 +337,9 @@ def test_gen04_a_signal_the_workflow_never_took_is_compensated_only_after_it_wit
     for _ in range(
         mirror.MAX_START_ATTEMPTS + 2
     ):  # re-sends are dropped: bounded, then the workflow withdraws it
-        asyncio.run(mirror.resend_orphan_signals(lossy, older_than=timedelta(0)))
+        asyncio.run(
+            mirror.resend_orphan_signals(as_temporal_client(lossy), older_than=timedelta(0))
+        )
     assert lossy.wf.signal_outcome(signal_key) == "withdrawn"
     assert _states(world, subs) == ["VALID", "VALID"]  # compensated: DB agrees with the workflow
     lossy.wf.on_generate(
@@ -347,7 +361,7 @@ def test_gen05_unreachable_temporal_is_unknown_never_compensated(world: World) -
         "BUILDING",
     ]  # committed, left for the sweep: no guess
     mirror.configure(_owner_sessions(world))
-    asyncio.run(mirror.resend_orphan_signals(down, older_than=timedelta(0)))
+    asyncio.run(mirror.resend_orphan_signals(as_temporal_client(down), older_than=timedelta(0)))
     assert _states(world, subs) == ["BUILDING", "BUILDING"]
 
 
@@ -399,7 +413,9 @@ def test_reb02_a_withdrawn_rebuild_returns_each_sub_skill_to_the_state_it_left(
     assert _states(world, subs) == ["BUILDING", "BUILDING"]
     mirror.configure(_owner_sessions(world))
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
-        asyncio.run(mirror.resend_orphan_signals(lossy, older_than=timedelta(0)))
+        asyncio.run(
+            mirror.resend_orphan_signals(as_temporal_client(lossy), older_than=timedelta(0))
+        )
     assert lossy.wf.signal_outcome(signal_key) == "withdrawn"
     assert _states(world, subs) == [
         "NEEDS_FDE_REVIEW",
@@ -414,5 +430,5 @@ def test_reb03_a_rebuild_the_workflow_took_is_not_rolled_back_by_the_sweep(world
     with joined(world):
         assert _rebuild(world, token, pid, wf, key("op-reb03")).status_code == 202
     mirror.configure(_owner_sessions(world))
-    asyncio.run(mirror.resend_orphan_signals(fake, older_than=timedelta(0)))
+    asyncio.run(mirror.resend_orphan_signals(as_temporal_client(fake), older_than=timedelta(0)))
     assert _states(world, subs) == ["BUILDING", "BUILDING"] and len(fake.received) == 1

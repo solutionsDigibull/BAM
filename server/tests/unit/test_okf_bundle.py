@@ -5,7 +5,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import jsonschema
 import pytest
@@ -449,7 +449,9 @@ def test_pieces_are_the_blocks_of_each_chunk_in_order_and_tile_it() -> None:
     for chunk, parts in zip(chunks, pieces, strict=True):
         assert "".join(p.text for p in parts) == chunk.text  # the blocks tile the chunk
         assert parts[0].location == chunk.location  # the chunk's location is its first block's
-        assert [p.location.line for p in parts] == sorted(p.location.line for p in parts)
+        lines = [p.location.line for p in parts]
+        assert all(line is not None for line in lines)
+        assert lines == sorted(cast(list[int], lines))
     assert [c.text for c in okf.build_chunks(doc)[0]] == [c.text for c in chunks]  # same chunks
 
 

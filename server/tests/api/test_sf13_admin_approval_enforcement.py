@@ -11,11 +11,13 @@ twins all call it identically.
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from invitations_harness import InvitationWorld
 from sbam_api.core.conventions import ApiError, admin_requires_approval, guard_privileged_grant
-from sbam_api.core.settings import admin_approval_required
+from sbam_api.core.settings import Settings, admin_approval_required
 from sbam_contracts.api import ErrorCode
 
 
@@ -70,7 +72,7 @@ def test_sf13_guard_blocks_elevation_but_allows_demotion_and_noop() -> None:
 def test_sf13_error_is_a_single_forbidden_pointing_at_the_approval_flow() -> None:
     err = admin_requires_approval()
     assert err.status == 403 and err.code == ErrorCode.FORBIDDEN
-    assert "approval" in err.detail.lower()
+    assert err.detail is not None and "approval" in err.detail.lower()
 
 
 # --- the real invitation vectors (legacy create + membership create) ---------------------------
@@ -127,8 +129,6 @@ def test_sf13g_secure_default_is_auto_off_in_dev_enforced_when_deployed(w: Invit
     # `auto` default: resolves OFF in dev/test (SBAM_ENV=development) so the baseline stays
     # additive, and ON automatically in a deployed environment (secure production default, not an
     # optional switch).
-    from types import SimpleNamespace
-
     s = w.client.app.state.settings  # type: ignore[attr-defined]
     assert s.require_admin_approval == "auto" and s.sbam_env in (
         "development",
@@ -140,19 +140,19 @@ def test_sf13g_secure_default_is_auto_off_in_dev_enforced_when_deployed(w: Invit
     # the resolver (pure): `auto` is enforced in a deployed environment; `on` always; `off` never.
     assert (
         admin_approval_required(
-            SimpleNamespace(require_admin_approval="auto", sbam_env="production")
+            cast(Settings, SimpleNamespace(require_admin_approval="auto", sbam_env="production"))
         )
         is True
     )
     assert (
         admin_approval_required(
-            SimpleNamespace(require_admin_approval="on", sbam_env="development")
+            cast(Settings, SimpleNamespace(require_admin_approval="on", sbam_env="development"))
         )
         is True
     )
     assert (
         admin_approval_required(
-            SimpleNamespace(require_admin_approval="off", sbam_env="production")
+            cast(Settings, SimpleNamespace(require_admin_approval="off", sbam_env="production"))
         )
         is False
     )

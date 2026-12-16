@@ -36,7 +36,7 @@ from sbam_api.core.offload import session_scope
 from sbam_api.db.repository import TenantContext
 from sbam_api.isatvon.models import SubSkill
 from sbam_api.isatvon.repository import MacroSkillRepository, SubSkillRepository
-from sbam_api.pipeline.service import TemporalUnavailable, restart_pipeline
+from sbam_api.pipeline.service import PendingRun, TemporalUnavailable, restart_pipeline
 from sbam_api.state_machine import SYSTEM_ACTOR_ID, TransitionCommand, apply_transition
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
@@ -182,7 +182,7 @@ def _commit(
     ctx: TenantContext,
     user: CurrentUser,
     workflow_id: uuid.UUID,
-    run: Run,
+    run: Run | PendingRun,
     version: str,
     build: list[uuid.UUID],
     key: str,

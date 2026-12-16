@@ -4,6 +4,7 @@ the API compensates ONLY after the workflow itself reports `withdrawn`. Real Tem
 server."""
 
 from datetime import timedelta
+from typing import Any
 
 from pipeline_db import new_project
 from sbam_contracts.pipeline import Cancel, Generate, PipelineStage
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from test_project_pipeline import FDE, TENANT, approve, environment, finish, run, start, until
 
 
-async def _at_wait_generate(env, sessions):  # type: ignore[no-untyped-def]
+async def _at_wait_generate(env: Any, sessions: sessionmaker[Session]) -> Any:
     project = new_project(sessions, TENANT)
     handle = await start(env, sessions, project)
     await until(handle, PipelineStage.WAIT_SOW_APPROVAL)

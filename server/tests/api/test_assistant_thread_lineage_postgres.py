@@ -41,16 +41,20 @@ def _thread(
         ),
         row,
     )
-    return row["id"]
+    return uuid.UUID(str(row["id"]))
 
 
 def _membership(world: World, project: uuid.UUID, user: uuid.UUID) -> uuid.UUID:
-    return _rows(
-        world,
-        "SELECT id FROM sbam.project_members WHERE project_id=%s AND user_id=%s",
-        project,
-        user,
-    )[0][0]
+    return uuid.UUID(
+        str(
+            _rows(
+                world,
+                "SELECT id FROM sbam.project_members WHERE project_id=%s AND user_id=%s",
+                project,
+                user,
+            )[0][0]
+        )
+    )
 
 
 def test_lin01_the_private_login_writes_a_lineage_thread_and_unassigning_retires_it(

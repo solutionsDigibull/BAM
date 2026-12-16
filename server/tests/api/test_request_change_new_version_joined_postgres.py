@@ -12,7 +12,16 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from joined_pg_harness import World, _gated, assert_command_evidence, joined, key, scalar, world
+from joined_pg_harness import (
+    World,
+    _gated,
+    as_temporal_client,
+    assert_command_evidence,
+    joined,
+    key,
+    scalar,
+    world,
+)
 from sbam_api.core.ids import uuid7
 from sbam_contracts.pipeline import PipelineStage, PipelineStatus
 from sbam_contracts.request_change import ChangeNoteStatus
@@ -200,7 +209,12 @@ def test_nv03_refused_start_leaves_the_patch_open_and_the_sweep_redrives_the_sam
     assert scalar(world, "SELECT count(*) FROM sbam.temporal_runs WHERE id=%s", (run_id,)) == 0
     fake.reject = False
     mirror.configure(_owner_sessions(world))
-    assert asyncio.run(mirror.redrive_orphan_new_versions(fake, older_than=timedelta(0))) >= 1
+    assert (
+        asyncio.run(
+            mirror.redrive_orphan_new_versions(as_temporal_client(fake), older_than=timedelta(0))
+        )
+        >= 1
+    )
     assert fake.replaced == ["r1"] and fake.starts[-1][1].run_id == uuid.UUID(
         run_id
     )  # the SAME run id, ONE replace call
@@ -219,7 +233,9 @@ def test_nv04_crash_after_the_replace_started_links_it_instead_of_restarting(wor
         "ours-unrecorded"  # Temporal DID start it; the process died before recording the run
     )
     mirror.configure(_owner_sessions(world))
-    asyncio.run(mirror.redrive_orphan_new_versions(fake, older_than=timedelta(0)))
+    asyncio.run(
+        mirror.redrive_orphan_new_versions(as_temporal_client(fake), older_than=timedelta(0))
+    )
     assert not fake.starts and not fake.replaced  # linked, not restarted
     run_id = str(
         scalar(
@@ -254,7 +270,9 @@ def test_nv05_bounded_then_abandoned_without_rollback_and_the_open_patch_flow_re
     )
     mirror.configure(_owner_sessions(world))
     for _ in range(mirror.MAX_START_ATTEMPTS + 2):
-        asyncio.run(mirror.redrive_orphan_new_versions(fake, older_than=timedelta(0)))
+        asyncio.run(
+            mirror.redrive_orphan_new_versions(as_temporal_client(fake), older_than=timedelta(0))
+        )
     assert _audit(world, "REQUEST_CHANGE_NEW_VERSION_ABANDONED", run_id) == 1
     assert _states(world, wf, sub) == (
         "BUILDING",
@@ -266,6 +284,7 @@ def test_nv05_bounded_then_abandoned_without_rollback_and_the_open_patch_flow_re
     with Session(engine) as s:
         ctx = TenantContext(tenant, uuid.UUID(pid))
         workflow = WorkflowRepository(s, ctx).get(wf)
+        assert workflow is not None
         found = open_patch(s, ctx, workflow)
     engine.dispose()
     assert found is not None and found[1] == [

@@ -30,6 +30,8 @@ from sbam_api.identity.session_policy import Activity, strictest
 CONTINUE_PATH = "/auth/session/continue"
 BACKGROUND_HEADER = "x-bam-background"
 
+__all__ = ["BACKGROUND_HEADER", "CONTINUE_PATH", "CentralSessionGate", "SessionState", "authority"]
+
 
 @dataclass(frozen=True)
 class SessionState:

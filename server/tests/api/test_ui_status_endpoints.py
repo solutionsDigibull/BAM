@@ -4,13 +4,16 @@ status
 
 import uuid
 from pathlib import Path
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
 from sbam_api.db.repository import TenantContext
 from sbam_api.identity.provisioning_models import ProvisioningOperation
 from sbam_api.identity.provisioning_repository import ProvisioningRepository
 from test_auth import ADMIN_A, TENANT_A
-from test_rbac import ADMIN, FDE, Harness
+from test_projects import ADMIN
+from test_rbac import FDE, Harness
 
 SECRET = "s3cret-password-value"  # noqa: S105 - a synthetic test value
 
@@ -145,7 +148,7 @@ def test_ps_04_no_projection_is_unavailable_even_with_api_smtp_environment(
 
 
 def test_features_lists_disabled_operations_for_any_signed_in_user(h: Harness) -> None:
-    h.client.app.state.disabled_features = frozenset({"export", "build"})
+    cast(FastAPI, h.client.app).state.disabled_features = frozenset({"export", "build"})
     for token in (h.admin_a(), h.fde_a1()):
         r = h.call("GET", "/features", token)
         assert r.status_code == 200 and r.json() == {"disabled": ["build", "export"]}

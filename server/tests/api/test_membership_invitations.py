@@ -260,6 +260,7 @@ def test_mem11_creating_a_membership_invitation_never_reveals_whether_the_accoun
 class Keycloak:
     def __init__(self) -> None:
         self.calls: list[tuple[str, Any]] = []
+        self.owned: dict[tuple[uuid.UUID, str, str], str] = {}
 
     def set_enabled(self, user_id: str, enabled: bool) -> None:
         self.calls.append(("enabled", enabled))
@@ -267,6 +268,16 @@ class Keycloak:
     def invite(self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str]) -> str:
         self.calls.append(("invite", (tenant_id, org_id, email, roles)))
         return "invited-user"
+
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        user_id = self.invite(tenant_id, org_id, email, roles)
+        self.owned[(tenant_id, email, operation)] = user_id
+        return user_id
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
+        return self.owned.get((tenant_id, email, operation))
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None:
         self.calls.append(("roles", (before, after)))

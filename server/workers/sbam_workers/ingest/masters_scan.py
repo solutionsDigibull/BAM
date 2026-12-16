@@ -24,7 +24,7 @@ import json
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from sbam_api.audit.repository import entity_history, record
 from sbam_api.core.auth import ROLE_ADMIN, CurrentUser
@@ -232,9 +232,16 @@ def _fenced_import(
     def scan(session: Session) -> ApiError | None:
         problem: ApiError | None = None
         try:
+            # The importer uses the standard Session API; the joined wrapper preserves that API
+            # while adding the command's before-commit guard.
             importer.scan_workbook(
-                JoinedBusinessSession(session), user, deps.clamd, deps.storage, scope, data
-            )  # type: ignore[arg-type]
+                cast(Session, JoinedBusinessSession(session)),
+                user,
+                deps.clamd,
+                deps.storage,
+                scope,
+                data,
+            )
         except ApiError as exc:
             if exc.status == 503:
                 raise

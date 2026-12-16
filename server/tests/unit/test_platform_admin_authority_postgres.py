@@ -81,9 +81,11 @@ def _import(
     label: str | None = "BAM 0.3",
 ) -> int:
     with as_login(w, OPS) as s:
-        return s.execute(
+        row = s.execute(
             FT, (ISSUER, OP_SUB, sid, key, sha, label, rows, json.dumps({}), json.dumps([]))
-        ).fetchone()[0]
+        ).fetchone()
+    assert row is not None
+    return int(row[0])
 
 
 def _count(w: World, sql: str, *params: Any) -> int:

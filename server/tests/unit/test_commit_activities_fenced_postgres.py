@@ -22,18 +22,24 @@ built separately.
 """
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from sbam_api.certifications.models import CertificationRow
 from sbam_api.core.ids import uuid7
+from sbam_api.storage.base import StorageBackend
+from sbam_api.workflow_commit.ports import StagingRuntime, WorkflowFreezer
 from sbam_api.workflow_registry import service as registry_service
-from sbam_api.workflow_registry.bifrost import RegistryEntry
+from sbam_api.workflow_registry.bifrost import BifrostRegistry, RegistryEntry
 from sbam_api.workflows.models import Workflow
-from sbam_contracts.manifest import McpServerEntry, McpToolEntry
+from sbam_contracts.api import ErrorCode
+from sbam_contracts.manifest import McpServerEntry, McpToolEntry, WorkflowManifest
 from sbam_contracts.workflow_commit import (
+    CommitCheck,
+    CommitCheckName,
     StagingStartResult,
     StagingStartStatus,
     WorkflowCommitInput,
@@ -54,6 +60,24 @@ pytest_plugins = ("test_project_tenant_root_postgres",)
 DIGEST = "sha256:" + "a" * 64
 
 
+def _steps(
+    sessions: Any,
+    *,
+    bifrost: Callable[[], Any] | None = None,
+    freezer: Any = None,
+    runtime: Any = None,
+) -> activities.CommitSteps:
+    """Build this test's harness; unused ports are intentionally inert test doubles."""
+    registry_factory = bifrost if bifrost is not None else (lambda: object())
+    return activities.CommitSteps(
+        sessions=sessions,
+        storage=cast(StorageBackend, object()),
+        bifrost=cast(Callable[[], BifrostRegistry], registry_factory),
+        freezer=cast(WorkflowFreezer, freezer if freezer is not None else object()),
+        runtime=cast(StagingRuntime, runtime if runtime is not None else object()),
+    )
+
+
 @pytest.fixture
 def pool(rig: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     w, checkout, project = rig
@@ -61,13 +85,7 @@ def pool(rig: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(fenced, "RoutedSessions", type(checkout))
     holder = {"wf": ""}
     monkeypatch.setattr(fenced.activity, "info", lambda: SimpleNamespace(workflow_id=holder["wf"]))
-    steps = activities.CommitSteps(
-        sessions=checkout,
-        storage=object(),
-        bifrost=lambda: object(),
-        freezer=object(),  # business, which alone would touch it, never runs on a refused call
-        runtime=object(),
-    )
+    steps = _steps(checkout)
     return w, checkout, project, holder, steps
 
 
@@ -127,7 +145,7 @@ def test_ca02_abandon_swallows_the_refusal_and_still_writes_nothing(pool: Any) -
         )
     from sbam_api.core.conventions import ApiError
 
-    error = ApiError(502, "STAGING_UNAVAILABLE", "the registry refused it")
+    error = ApiError(502, ErrorCode.SERVICE_UNAVAILABLE, "the registry refused it")
     steps._abandon(_req(project, workflow_id, run), error)  # must not raise; must not write
     assert _audit_count(w, workflow_id) == 0
 
@@ -179,15 +197,16 @@ def _freeze_evaluation(session: Any, ctx: Any, workflow_id: uuid.UUID, storage: 
         row=row,
         manifest=None,
         checks=[
-            checks.CommitCheck(name=checks.CommitCheckName.UI_BUNDLE, passed=True),
-            checks.CommitCheck(name=checks.CommitCheckName.MCP_SERVER, passed=True),
+            CommitCheck(name=CommitCheckName.UI_BUNDLE, passed=True),
+            CommitCheck(name=CommitCheckName.MCP_SERVER, passed=True),
         ],
         blockers=[],
         # `OrderedFreezer.eligible` (unlike `StateMachineFreezer.eligible`) requires `effective` not
         # None ("there is no Workflow manifest yet"); making its hash equal the row's own takes
         # `seal`'s SIMPLE branch (just flips `is_frozen`), not the derived-certificate one.
-        effective=SimpleNamespace(
-            schema_sql=None, integrity=SimpleNamespace(content_sha256=DIGEST)
+        effective=cast(
+            WorkflowManifest,
+            SimpleNamespace(schema_sql=None, integrity=SimpleNamespace(content_sha256=DIGEST)),
         ),
         lineage=frozenset({DIGEST}),
     )
@@ -222,10 +241,7 @@ def test_ca03_an_authorized_run_freezes_once_and_a_retry_is_a_replay(
         # prove. Stubbing it avoids hand-building a full nested WorkflowManifest fixture with no
         # precedent anywhere in the test suite, same call 689379 independently reached.
         monkeypatch.setattr("sbam_api.versioning.freezer.verify_manifests", lambda *a, **k: None)
-        steps = activities.CommitSteps(
-            sessions=checkout, storage=object(), bifrost=lambda: object(),
-            freezer=OrderedFreezer(), runtime=object(),
-        )  # fmt: skip
+        steps = _steps(checkout, freezer=OrderedFreezer())
         wf, run = _tree_for(w, project, "ca03")
         holder["wf"] = wf
         steps.freeze(_req(project, workflow_id, run))
@@ -310,6 +326,9 @@ class _FakeBifrost:
     def disable(self, entry_id: str) -> None:
         self.disabled.append(entry_id)
 
+    def entries(self) -> list[RegistryEntry]:
+        return []
+
 
 def _patch_resolve(
     monkeypatch: pytest.MonkeyPatch, workflow_id: uuid.UUID, cert_id: uuid.UUID
@@ -319,7 +338,7 @@ def _patch_resolve(
             workflow=session.get(Workflow, wf_id),
             manifest_hash=DIGEST,
             certification_id=cert_id,
-            manifest=SimpleNamespace(ui_bundle=None),
+            manifest=cast(WorkflowManifest, SimpleNamespace(ui_bundle=None)),
             server=_server(),
         )
 
@@ -347,10 +366,7 @@ def test_ca04_an_authorized_run_registers_once_and_a_retry_is_a_replay(
     try:
         workflow_id, cert_id = _registrable_workflow(seed, project)
         _patch_resolve(monkeypatch, workflow_id, cert_id)
-        steps = activities.CommitSteps(
-            sessions=checkout, storage=object(), bifrost=lambda: _FakeBifrost(),
-            freezer=object(), runtime=object(),
-        )  # fmt: skip
+        steps = _steps(checkout, bifrost=lambda: _FakeBifrost())
         wf, run = _tree_for(w, project, "ca04")
         holder["wf"] = wf
         result = steps.register(_req(project, workflow_id, run))
@@ -372,10 +388,7 @@ def test_ca05_register_refuses_a_revoked_run_before_any_business(
     try:
         workflow_id, cert_id = _registrable_workflow(seed, project)
         _patch_resolve(monkeypatch, workflow_id, cert_id)
-        steps = activities.CommitSteps(
-            sessions=checkout, storage=object(), bifrost=lambda: _FakeBifrost(),
-            freezer=object(), runtime=object(),
-        )  # fmt: skip
+        steps = _steps(checkout, bifrost=lambda: _FakeBifrost())
         wf, run = _tree_for(w, project, "ca05")
         holder["wf"] = wf
         with w.as_("a_cmd", autocommit=True) as c:
@@ -415,10 +428,7 @@ def test_ca06_an_authorized_run_starts_staging_once_and_a_retry_is_a_replay(
         fake_runtime = SimpleNamespace(
             start=lambda request: StagingStartResult(status=StagingStartStatus.STARTED, detail="ok"),
         )  # fmt: skip
-        steps = activities.CommitSteps(
-            sessions=checkout, storage=object(), bifrost=lambda: _FakeBifrost(),
-            freezer=object(), runtime=fake_runtime,
-        )  # fmt: skip
+        steps = _steps(checkout, bifrost=lambda: _FakeBifrost(), runtime=fake_runtime)
         wf, run = _tree_for(w, project, "ca06")
         holder["wf"] = wf
         result = steps.start_staging(_req(project, workflow_id, run))
@@ -449,10 +459,7 @@ def test_ca07_start_staging_refuses_a_revoked_run_before_any_business(
         fake_runtime = SimpleNamespace(
             start=lambda request: StagingStartResult(status=StagingStartStatus.STARTED, detail="ok"),
         )  # fmt: skip
-        steps = activities.CommitSteps(
-            sessions=checkout, storage=object(), bifrost=lambda: _FakeBifrost(),
-            freezer=object(), runtime=fake_runtime,
-        )  # fmt: skip
+        steps = _steps(checkout, bifrost=lambda: _FakeBifrost(), runtime=fake_runtime)
         wf, run = _tree_for(w, project, "ca07")
         holder["wf"] = wf
         with w.as_("a_cmd", autocommit=True) as c:

@@ -434,7 +434,7 @@ def test_mem11_route_passes_only_the_verified_token_email_issuer_and_sid() -> No
         email="verified@sbam.test",
         email_verified=True,
         session_id="sid-1",
-    )  # type: ignore[call-arg]
+    )
     app.dependency_overrides[verified_identity] = lambda: account
     app.dependency_overrides[db] = lambda: None
     res = TestClient(app).post(

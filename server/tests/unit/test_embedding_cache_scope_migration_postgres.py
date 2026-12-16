@@ -34,9 +34,8 @@ def test_mig0112_clears_scopes_and_downgrades(root_db: str) -> None:
     migrate(root_db, "upgrade", "head")
     insert = "INSERT INTO sbam.embedding_cache(id,tenant_id,project_id,visibility,owner_user_id,text_sha256,model,dims,vector,row_version) VALUES(gen_random_uuid(),%s,%s,%s,%s,'aa','m',4,'\\x00'::bytea,1)"
     with psycopg.connect(root_db, autocommit=True) as c:
-        assert (
-            c.execute("SELECT count(*) FROM sbam.embedding_cache").fetchone()[0] == 0
-        )  # the old, project-less rows are gone
+        row = c.execute("SELECT count(*) FROM sbam.embedding_cache").fetchone()
+        assert row is not None and row[0] == 0  # the old, project-less rows are gone
         c.execute(insert, (t, p, "PROJECT", None))
         c.execute(
             insert, (t, q, "PROJECT", None)

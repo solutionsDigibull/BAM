@@ -39,7 +39,7 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
 from sbam_api.isatvon.edits import SUB_SKILL_LOCKED, editable_workflow
 from sbam_api.isatvon.repository import MacroSkillRepository, SubSkillRepository
-from sbam_api.pipeline.service import TemporalUnavailable
+from sbam_api.pipeline.service import PendingRun, TemporalUnavailable
 from sbam_api.sow.regenerate import clean_hint
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
@@ -131,7 +131,7 @@ def _commit(
     project_id: uuid.UUID,
     macro_id: uuid.UUID,
     sub_id: uuid.UUID | None,
-    run: Run,
+    run: Run | PendingRun,
     hint: str | None,
     key: str | None,
     correlation_id: str,

@@ -13,6 +13,7 @@ import logging
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import TypeVar
 
 import httpx
 from sbam_contracts.api import ErrorCode
@@ -22,6 +23,7 @@ from sbam_api.core.bulkhead import KEYCLOAK_ADMIN, BulkheadFullError
 from sbam_api.core.conventions import ApiError
 
 TIMEOUT_SECONDS = 5
+T = TypeVar("T")
 # Keycloak sends the invitation mail inside this one call, through the real SMTP relay (TLS + auth
 # + a remote handshake): it routinely takes longer than 5 s. A shorter limit made the API give up,
 # delete the account it had just created and report IDP_UNAVAILABLE while the mail was already
@@ -193,7 +195,7 @@ class KeycloakUsers(_AdminApi):
                 found = row.get("id")
                 return found if isinstance(found, str) else None
 
-        return self._call("owned lookup", call)  # type: ignore[no-any-return]
+        return self._call("owned lookup", call)
 
     def _invite(
         self,
@@ -301,9 +303,9 @@ class KeycloakUsers(_AdminApi):
         raise ValueError("no organization for the tenant")
 
     @staticmethod
-    def _call(what: str, call: Callable[[], None]) -> None:
+    def _call(what: str, call: Callable[[], T]) -> T:
         try:
-            call()
+            return call()
         except httpx.HTTPError as exc:
             log.warning(
                 "keycloak user %s failed: %s",

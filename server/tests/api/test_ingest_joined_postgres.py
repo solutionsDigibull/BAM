@@ -8,10 +8,12 @@ owner connection; every request goes over HTTP through the gated app with the jo
 import threading
 import time
 import uuid
+from typing import Any
 
 from joined_pg_harness import (
     World,
     _gated,
+    as_temporal_client,
     assert_command_evidence,
     assert_no_command_evidence,
     enroll,
@@ -293,7 +295,9 @@ def _upload_body(*names: str) -> dict[str, object]:
 
 
 def _reservations(w: World, pid: str) -> int:
-    return scalar(w, "SELECT count(*) FROM sbam.upload_reservations WHERE project_id=%s", (pid,))
+    return int(
+        scalar(w, "SELECT count(*) FROM sbam.upload_reservations WHERE project_id=%s", (pid,))
+    )
 
 
 def test_ing06_upload_request_commits_reservations_audit_and_journal_once(world: World) -> None:
@@ -484,7 +488,7 @@ def _hooks_world(w: World) -> None:
     s.tusd_hook_secret = SecretStr(HOOK_SECRET)
 
 
-def _hook(w: World, kind: str, upload: dict[str, object], secret: str | None = HOOK_SECRET):
+def _hook(w: World, kind: str, upload: dict[str, object], secret: str | None = HOOK_SECRET) -> Any:
     headers = {"x-tusd-hook-secret": secret} if secret is not None else {}
     return w.gated.post(HOOK_URL, json={"Type": kind, "Event": {"Upload": upload}}, headers=headers)
 
@@ -497,10 +501,10 @@ def _announce(w: World, pid: str, token: str, name: str = "w.pdf") -> str:
             headers={"Idempotency-Key": key("op-wh")},
         )  # fmt: skip
     assert res.status_code == 201, res.text
-    return res.json()["token"]
+    return str(res.json()["token"])
 
 
-def _pre(w: World, pid: str, upload_token: str, name: str = "w.pdf", size: int = len(PDF)):
+def _pre(w: World, pid: str, upload_token: str, name: str = "w.pdf", size: int = len(PDF)) -> Any:
     return _hook(
         w, "pre-create",
         {"Size": size, "SizeIsDeferred": False, "MetaData": {"token": upload_token, "filename": name, "project_id": pid}},
@@ -518,10 +522,10 @@ def _stage(w: World, slot: str, data: bytes = PDF) -> None:
 
 
 def _versions(w: World, pid: str) -> int:
-    return scalar(w, "SELECT count(*) FROM sbam.document_versions WHERE project_id=%s", (pid,))
+    return int(scalar(w, "SELECT count(*) FROM sbam.document_versions WHERE project_id=%s", (pid,)))
 
 
-def _finish(w: World, slot: str, meta: dict[str, str], size: int = len(PDF)):
+def _finish(w: World, slot: str, meta: dict[str, str], size: int = len(PDF)) -> Any:
     return _hook(w, "post-finish", {"ID": slot, "Size": size, "Offset": size, "MetaData": meta})
 
 
@@ -571,8 +575,8 @@ def test_ing10_webhooks_register_one_version_on_the_derived_tenant_login(world: 
 def test_ing11_forged_expired_or_foreign_capabilities_touch_nothing(world: World) -> None:
     import uuid as _uuid
 
+    from sbam_api.db.base import utcnow
     from sbam_api.ingest import tokens
-    from sbam_api.ingest.service import utcnow
     from test_auth import TENANT_B
     from test_db_routing_on_postgres import TENANT_A
 
@@ -810,8 +814,10 @@ def test_ing15_the_stale_waiting_sweep_visits_each_tenant_on_its_own_job_login(
         )
     rejecting = FakeTemporal(reject=True)
     _, failed2 = asyncio.run(
-        start_stale_waiting(rejecting, sessions, datetime.now(UTC) - timedelta(minutes=30))
-    )  # type: ignore[arg-type]
+        start_stale_waiting(
+            as_temporal_client(rejecting), sessions, datetime.now(UTC) - timedelta(minutes=30)
+        )
+    )
     assert failed2 >= 1
     assert (
         scalar(

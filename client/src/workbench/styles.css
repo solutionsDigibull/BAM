@@ -664,7 +664,6 @@
   .bam-wb .env-hint { display: none; }
 }
 @media (max-width: 1024px) {
-  .bam-wb.app { height: auto; }
   .bam-wb .panes, .bam-wb .panes[data-step="3"] { grid-template-columns: 1fr; }
   .bam-wb .pane-rail { flex-direction: row; padding: 10px 14px; justify-content: flex-start; }
   .bam-wb .rail-title, .bam-wb .pane[data-side="right"] .rail-title { writing-mode: horizontal-tb; transform: none; }

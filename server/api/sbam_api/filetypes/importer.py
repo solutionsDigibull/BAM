@@ -119,10 +119,10 @@ def import_filetypes(
     )
     if write and changed and authority is not None:
         before = {label(i): old.model_dump(mode="json") for i, _, old in changed}
-        rows = [
+        write_rows = [
             {"row_label": label(i), "payload": new.model_dump(mode="json")} for i, new, _ in changed
         ]
-        authority(sha256, version_label, rows, before, [])
+        authority(sha256, version_label, write_rows, before, [])
     elif write and changed:
         if session is None:
             raise RuntimeError("an import write needs the platform channel or a session")

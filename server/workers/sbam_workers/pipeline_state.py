@@ -48,6 +48,8 @@ from sbam_workers.registry import activity_for
 
 log = logging.getLogger("sbam_workers.pipeline_state")
 
+__all__ = ["activity", "apply_pipeline_transition", "entity_model", "notify"]
+
 
 def _apply(session: Session, req: TransitionRequest, model: Any) -> TransitionOutcome:
     """The transition itself (state-machine service: row lock, can_transition, audit, outbox). ENDS

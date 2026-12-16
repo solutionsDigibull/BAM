@@ -37,6 +37,7 @@ def test_a01_answers_reach_the_generate_input_cleaned_and_are_audited_as_a_count
         ("Q2", "12 percent on materials"),
     ]
     [audit] = h.trail("project", "SOW_REGENERATE_STARTED")
+    assert audit.after is not None
     assert audit.after["answers"] == 2
     assert "12 percent" not in str(audit.after)  # the FDE's text is not copied into the audit
 
@@ -46,6 +47,7 @@ def test_a02_no_answers_changes_nothing(h: Harness) -> None:
     [call] = h.temporal.calls
     assert call["arg"].answers is None
     [audit] = h.trail("project", "SOW_REGENERATE_STARTED")
+    assert audit.after is not None
     assert "answers" not in audit.after
 
 
@@ -84,5 +86,6 @@ def test_a05_after_a_failed_generation_the_resumed_pipeline_carries_the_answers(
     assert arg.resume.stage == "sow" and arg.sow_hint == "Shorter"
     assert [(x.id, x.answer) for x in arg.sow_answers] == [("Q1", "12 percent")]  # cleaned
     [audit] = h.trail("project", "SOW_REGENERATE_STARTED")
+    assert audit.after is not None
     assert audit.after["answers"] == 1 and audit.after["resumed"] is True
     assert h.project_state() == "SOW_GENERATING"

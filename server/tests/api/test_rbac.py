@@ -50,6 +50,7 @@ class Users:
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.taken: set[str] = set()
+        self.owned: dict[tuple[uuid.UUID, str, str], str] = {}
         self.down = False
         self.fail: set[str] = set()  # methods that answer 503 while the others work
         self.seen: list[Callable[[], None]] = []  # run at the start of every call
@@ -69,6 +70,16 @@ class Users:
         self._call("invite", email, *roles)
         self.taken.add(email)
         return str(uuid.uuid4())
+
+    def invite_owned(
+        self, tenant_id: uuid.UUID, org_id: str | None, email: str, roles: list[str], operation: str
+    ) -> str:
+        user_id = self.invite(tenant_id, org_id, email, roles)
+        self.owned[(tenant_id, email, operation)] = user_id
+        return user_id
+
+    def find_owned(self, tenant_id: uuid.UUID, email: str, operation: str) -> str | None:
+        return self.owned.get((tenant_id, email, operation))
 
     def set_roles(self, user_id: str, before: list[str], after: list[str]) -> None:
         self._call("set_roles", user_id, ",".join(before), ",".join(after))

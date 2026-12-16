@@ -19,7 +19,7 @@ MASTERS = {
 }
 
 
-def source(masters: dict) -> Source:
+def source(masters: dict[str, dict[str, str]]) -> Source:
     return Source(
         uuid.uuid4(), uuid.uuid4(), "MS01_Access", "Access", "d", None, [], {}, [], masters
     )

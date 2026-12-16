@@ -7,10 +7,12 @@ with the audit row, lease and journal. Not mounted by default (`app.state.joined
 import uuid
 from typing import Any
 
+from sbam_contracts.api import ErrorCode
 from sbam_contracts.sow_api import SowNewVersionRequest, SowRevertRequest, SowSaveRequest
 from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
+from sbam_api.core.conventions import ApiError
 from sbam_api.core.joined_command import run_joined
 from sbam_api.core.logging import operation_correlation
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
@@ -125,7 +127,7 @@ async def approve_via_runtime(
     from sbam_api.sow import approve
 
     if (user.username or "").startswith(approve.SERVICE_ACCOUNT_PREFIX):
-        raise approve.ApiError(403, approve.ErrorCode.WRONG_PORTAL, "Approval needs a person",
+        raise ApiError(403, ErrorCode.WRONG_PORTAL, "Approval needs a person",
                                "A SOW is approved by an FDE signed in interactively, never by a service account.")  # fmt: skip
     correlation_id = correlation_id_var.get() or str(uuid7())
     async with session_scope(sessions) as look:  # read-only, no lock: can the pipeline take it?
@@ -227,7 +229,7 @@ async def regenerate_via_runtime(
                 key,
                 correlation_id,
                 len(answers or ()),
-            )  # type: ignore[arg-type]
+            )
             return spec, resumed
 
     spec, resumed = await asyncio.to_thread(

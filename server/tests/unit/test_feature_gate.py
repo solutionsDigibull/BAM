@@ -5,19 +5,22 @@ import asyncio
 
 import pytest
 from sbam_api.core.features import FEATURES, FeatureGateMiddleware, parse_disabled
+from sbam_api.main import discover_routers
+from sbam_contracts.api import API_BASE
+from starlette.types import Message, Receive, Scope, Send
 
 
 async def _call(app: FeatureGateMiddleware, method: str, path: str) -> tuple[int, bool]:
-    sent: list[dict] = []
+    sent: list[Message] = []
     reached = False
 
-    async def inner(scope, receive, send):
+    async def inner(scope: Scope, receive: Receive, send: Send) -> None:
         nonlocal reached
         reached = True
 
-    app.app = inner  # type: ignore[assignment]
+    app.app = inner
 
-    async def send(message: dict) -> None:
+    async def send(message: Message) -> None:
         sent.append(message)
 
     await app({"type": "http", "method": method, "path": path}, None, send)  # type: ignore[arg-type]
@@ -64,7 +67,6 @@ def test_every_gated_pattern_matches_a_real_route() -> None:
     import re
 
     from fastapi.routing import APIRoute
-    from sbam_api.main import API_BASE, discover_routers
 
     real = [
         (m, API_BASE + r.path)

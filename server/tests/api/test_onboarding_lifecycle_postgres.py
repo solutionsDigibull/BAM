@@ -17,6 +17,7 @@ from sbam_api.identity.provisioning_mirror_repository import RoutineMirror
 from sbam_api.tenancy.principal_sessions import PrincipalPurpose
 from sbam_api.tenancy.provisioning import install_provisioning_mirror
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 from test_db_routing_on_postgres import TENANT_A
 from test_provisioning_job_postgres import Provider
@@ -64,15 +65,17 @@ def test_onb01_an_accepted_invitation_provisions_one_member_who_then_signs_in_to
     before = _gated(world, "GET", "/projects", _token(world, subject, email, True, "onb-pre"))
     assert before.status_code in {401, 403, 404}, before.text  # no membership yet: nobody to admit
 
-    def jobs():  # the tenant's own JOB login, as the provisioning worker gets it (RoutedSessions.for_tenant)
+    def jobs() -> Session:  # the tenant's own JOB login, as the provisioning worker gets it
         return world.manager.checkout(TENANT_A, PrincipalPurpose.JOB)
 
     ctx = TenantContext(TENANT_A)
     assert discover(jobs, ctx) == 1
     with world.root() as c:
-        op = c.execute(
+        row = c.execute(
             "SELECT id FROM sbam.identity_provisioning_operations WHERE source_id=%s", (invitation,)
-        ).fetchone()[0]
+        ).fetchone()
+        assert row is not None
+        op = uuid.UUID(str(row[0]))
     outcomes = [
         step(
             jobs,

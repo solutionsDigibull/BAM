@@ -21,6 +21,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from typing import Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -52,6 +53,7 @@ from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
 from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
+from sbam_api.db.repository import TenantContext
 from sbam_api.ingest.repository import DocumentVersionRepository
 from sbam_api.projects.models import Project
 from sbam_api.projects.repository import ProjectRepository
@@ -296,7 +298,13 @@ def _check_startable(
     return project, documents, _resume(session, user, project_id, state)
 
 
-def _resume(session: Session, user: CurrentUser, project_id: UUID, state: P) -> ResumeState | None:
+class _ProjectContext(Protocol):
+    def context(self, project_id: UUID | None = None) -> TenantContext: ...
+
+
+def _resume(
+    session: Session, user: _ProjectContext, project_id: UUID, state: P
+) -> ResumeState | None:
     """A knowledge retry (#674) continues where the pipeline stopped, the way a SOW regeneration
     does: with a READY knowledge version (e.g. from a Rebuild) at OKF, whose `build_okf_bundle`
     returns a READY version as it is and then moves the project on to the SOW; else at KNOWLEDGE,

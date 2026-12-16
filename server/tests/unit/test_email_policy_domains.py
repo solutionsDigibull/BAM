@@ -134,7 +134,7 @@ def test_an_empty_allowlist_admits_nobody() -> None:
 
 def test_any_doubt_is_not_eligible() -> None:
     assert not eligible("not-an-email", ANY, [])
-    assert not eligible("a@gmail.com", "bogus", [])  # type: ignore[arg-type]
+    assert not eligible("a@gmail.com", "bogus", [])
 
 
 def test_put_normalises_dedupes_and_caps() -> None:

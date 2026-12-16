@@ -29,6 +29,8 @@ from temporalio.exceptions import ApplicationError
 
 REFUSED = "RunRefused"
 
+__all__ = ["activity", "assert_run_live", "fenced_rerun", "run_fenced"]
+
 
 def run_fenced[T](
     pool: Any,
