@@ -3,9 +3,11 @@ import type { ProjectPipelineState } from "@/contracts";
 
 export const EMPTY_PROJECTS = "No projects assigned — ask your Admin.";
 // DIG-8: the project list itself answers 404 only when the session has no tenant, for example an FDE in two
-// organisations who signed in before the portal asked Keycloak to pick one. Retrying cannot help; signing in again can.
+// organisations who signed in before the portal asked Keycloak to pick one. Retrying cannot help; signing in again
+// can - and is the only thing that can when workspace selection (AUTH-01) is off, since "Choose a workspace" then
+// 404s too and bounces the user right back here (AUTH-02).
 export const NO_TENANT =
-  "We could not tell which workspace to open. Choose one of the workspaces you belong to.";
+  "We could not tell which workspace to open. Choose one of the workspaces you belong to, or sign out and sign in again.";
 
 export type Tone = "idle" | "busy" | "review" | "done" | "failed";
 
