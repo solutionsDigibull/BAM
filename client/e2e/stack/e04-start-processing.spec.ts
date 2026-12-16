@@ -31,12 +31,13 @@ test("e15_1_t04 start processing runs the pipeline; no Workflow before SOW appro
       },
     ]);
     await settled(fde, project, ["e04-notes.txt"]);
-    // The live FDE action is Standardize's Start ingestion button. It calls the same
+    // The live FDE action is Standardize's Approve button (renamed from "Start ingestion" in #1481, b0aadcf4;
+    // it calls the same start path). It calls the same
     // pipeline/start command as the old helper, then moves the workbench to Parse.
     await openWorkbench(fde, project);
     await fde.goto(`/projects/${project}/workbench#/ingestion/standardize`);
     await expect(fde.getByRole("heading", { name: "Standardize files" })).toBeVisible();
-    const start = fde.getByRole("button", { name: "Start ingestion" });
+    const start = fde.getByRole("button", { name: "Approve", exact: true });
     await expect(start).toBeEnabled();
     const [startRequest] = await Promise.all([
       fde.waitForRequest(

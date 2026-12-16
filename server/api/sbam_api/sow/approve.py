@@ -70,6 +70,7 @@ from sbam_api.sow.repository import (
     pending_approvals,
 )
 from sbam_api.sow.service import canonical_sha256
+from sbam_api.sow.sources import vanished_sources
 from sbam_api.state_machine import TransitionCommand, apply_transition
 from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 
@@ -179,6 +180,16 @@ def _prepare(
             ErrorCode.SOW_STALE,
             "The SOW changed",
             "The version you reviewed is not the one stored; reload it before approving.",
+        )
+
+    gone = vanished_sources(session, ctx, row.knowledge_version_id)
+    if gone:
+        raise _conflict(
+            ErrorCode.SOW_STALE,
+            "Its sources are gone",
+            f"{len(gone)} document(s) this SOW was written from have been deleted since. A "
+            "Workflow would be built from text that is no longer in the project: regenerate the "
+            "SOW from the current documents, then approve that version.",
         )
 
     scope_change = False

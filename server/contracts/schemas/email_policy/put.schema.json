@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sbam:contracts:email_policy/put:0.1.0",
+  "$defs": {
+    "DomainEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "title": "Domain",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DomainKind"
+        }
+      },
+      "required": [
+        "domain",
+        "kind"
+      ],
+      "title": "DomainEntry",
+      "type": "object"
+    },
+    "DomainKind": {
+      "enum": [
+        "public",
+        "company"
+      ],
+      "title": "DomainKind",
+      "type": "string"
+    },
+    "EmailPolicyMode": {
+      "enum": [
+        "any",
+        "allowlist"
+      ],
+      "title": "EmailPolicyMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Replaces the tenant's policy. `If-Match` carries the row version (0 while no row exists).",
+  "properties": {
+    "mode": {
+      "$ref": "#/$defs/EmailPolicyMode"
+    },
+    "domains": {
+      "items": {
+        "$ref": "#/$defs/DomainEntry"
+      },
+      "maxItems": 500,
+      "title": "Domains",
+      "type": "array"
+    }
+  },
+  "required": [
+    "mode"
+  ],
+  "title": "EmailPolicyPut",
+  "type": "object"
+}

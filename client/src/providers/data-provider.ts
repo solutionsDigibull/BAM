@@ -10,7 +10,7 @@ const ALL_PAGE_SIZE = 100; // the server's largest page
 const MAX_PAGES = 50; // a broken cursor must not loop forever: 5 000 rows is far past any list here
 
 /** HttpError with the parsed problem+json, so UI code can branch on status and `code`. */
-export type ApiError = HttpError & { problem?: Partial<ProblemDetail> };
+export type ApiError = HttpError & { problem?: Partial<ProblemDetail>; authChallenge?: string };
 
 // ETag of the last representation read per resource/id; sent back as If-Match on update/delete.
 // ponytail: module-level map, per browser tab; move into the query cache if it ever goes stale.
@@ -36,6 +36,7 @@ export async function toApiError(res: Response): Promise<ApiError> {
     statusCode: res.status,
     errors: fieldErrors(problem?.errors),
     problem,
+    authChallenge: res.headers.get("www-authenticate") ?? undefined,
   };
 }
 

@@ -7,6 +7,8 @@ import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
 import { ImportWizard } from "./import-wizard";
 import { SCAN_ID, scanRoutes } from "./test-fixtures";
 
+vi.mock("@/app/(auth)/actions", () => ({ verifyAdminMasters: vi.fn() }));
+
 const IMPORT_PATH = "/admin/masters/import";
 const SLOW = 15_000; // multi-step flows; see entry-drawer.test.tsx
 
@@ -36,11 +38,65 @@ function pick(name = "BuLLM - Admin Masters.xlsx", size = 40_000) {
 const button = (name: string) => screen.getByRole("button", { name });
 
 // A loaded machine can take over findBy's 1 s default to render the next step (seen in a full run).
-configure({ asyncUtilTimeout: 4_000 });
+configure({ asyncUtilTimeout: 8_000 });
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Masters import wizard (E3.10)", () => {
+  test("an accepted scan resumes after a failed status read without another upload", async () => {
+    const { calls } = fakeApi({
+      [`POST ${IMPORT_PATH}`]: {
+        status: 202,
+        body: { scan_id: SCAN_ID, state: "QUEUED", kind: "IMPORT", run: {} },
+      },
+      [`GET /admin/masters/scans/${SCAN_ID}`]: [
+        problem(503, "UNAVAILABLE", "Status temporarily unavailable"),
+        { body: { scan_id: SCAN_ID, state: "DONE", import_report: report() } },
+      ],
+    });
+    renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
+    pick();
+    await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
+    fireEvent.click(button("Validate"));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry status" }));
+    expect(await screen.findByText(/The workbook is valid/)).toBeDefined();
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    expect(calls.filter((call) => call.method === "GET")).toHaveLength(2);
+  }, 20_000);
+
+  test("an ambiguous validation request retries with the same key and keeps the file", async () => {
+    const { calls } = fakeApi({
+      [`POST ${IMPORT_PATH}`]: problem(503, "UNAVAILABLE", "Temporarily unavailable"),
+    });
+    renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
+    pick();
+    await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
+    fireEvent.click(button("Validate"));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry validation" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(new Headers(calls[0]!.init.headers).get("idempotency-key")).toBe(
+      new Headers(calls[1]!.init.headers).get("idempotency-key"),
+    );
+  }, 20_000);
+
+  test("a fresh-MFA challenge offers same-admin-client verification", async () => {
+    const response = problem(401, "UNAUTHENTICATED", "Fresh authentication required");
+    fakeApi({
+      [`POST ${IMPORT_PATH}`]: {
+        ...response,
+        headers: {
+          "www-authenticate": 'Bearer error="insufficient_user_authentication", acr_values="2"',
+        },
+      },
+    });
+    renderWithRefine(<ImportWizard onClose={() => {}} onApplied={() => {}} />);
+    pick();
+    await waitFor(() => expect(button("Validate")).toHaveProperty("disabled", false));
+    fireEvent.click(button("Validate"));
+    expect(await screen.findByRole("button", { name: "Verify sign-in" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
+  }, 20_000);
+
   test(
     "e3_10_t01 validate -> preview -> apply",
     async () => {

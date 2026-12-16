@@ -49,6 +49,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.ingest.guard import require_clean
 from sbam_workers.ingest.isolation import current_tenant
 from sbam_workers.ingest.loaders import Heartbeat, Parsed, ParseError, loader_for, no_heartbeat
@@ -173,7 +174,8 @@ def _pending_ocr(
     stays PARSING, and `ParseOutcome(parsed=False, code=None)` with a report that lists pages in
     `ocr_needed_pages` is how the workflow knows to run the OCR step."""
     report = parsed.report.model_copy(update={"tables": len(parsed.tables)})
-    with deps.sessions() as session:
+
+    def apply(session: Session) -> ParseOutcome:
         version = load_version(session, ctx, inp.ref_id)
         if version.state != S.PARSING.value:  # another attempt got here first
             return _outcome(version)
@@ -183,6 +185,15 @@ def _pending_ocr(
         DocumentVersionRepository(session, ctx).update(version, version.row_version)
         session.commit()
         return ParseOutcome(document_version_id=version.id, parsed=False, report=report)
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "parse_pending_ocr",
+        [str(inp.ref_id), md_key],
+        apply,
+    )
 
 
 def _complete(
@@ -196,10 +207,11 @@ def _complete(
     note: AuditNote | None = None,
 ) -> ParseOutcome:
     report = parsed.report.model_copy(update={"tables": len(parsed.tables)})
-    with deps.sessions() as session:
+
+    def apply(session: Session) -> tuple[ParseOutcome, uuid.UUID, list[str | None]]:
         version = load_version(session, ctx, inp.ref_id)
         if version.state != S.PARSING.value:  # another attempt got here first
-            return _outcome(version)
+            return (_outcome(version), version.id, [])
         transition(session, ctx, inp, version.id, "parse_completed")
         version = load_version(session, ctx, inp.ref_id)
         # The OCR step replaces the text pass's files: the old keys are named before they go (#496).
@@ -238,8 +250,17 @@ def _complete(
                 after=note.after,
             )
         session.commit()
-        outcome = _outcome(version)
-    _drop_superseded(deps, ctx, version.id, [k for k in superseded if k])
+        return (_outcome(version), version.id, superseded)
+
+    outcome, version_id, superseded = fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "parse_complete",
+        [str(inp.ref_id), md_key, json_key],
+        apply,
+    )
+    _drop_superseded(deps, ctx, version_id, [k for k in superseded if k])
     return outcome
 
 
@@ -264,7 +285,7 @@ def _drop_superseded(
 def _fail(
     deps: ParseDeps, ctx: TenantContext, inp: StageRef, code: ErrorCode, report: ParseReport
 ) -> ParseOutcome:
-    with deps.sessions() as session:
+    def apply(session: Session) -> ParseOutcome:
         version = load_version(session, ctx, inp.ref_id)
         if version.state != S.PARSING.value:  # another attempt got here first
             return _outcome(version)
@@ -274,7 +295,11 @@ def _fail(
         version.parse_report = report.model_dump(mode="json")
         DocumentVersionRepository(session, ctx).update(version, version.row_version)
         session.commit()
-        outcome = _outcome(version)
+        return _outcome(version)
+
+    outcome = fenced_rerun(
+        deps.sessions, inp.tenant_id, inp.run_id, "parse_fail", [str(inp.ref_id), code.value], apply
+    )
     dispatch(deps.sessions)
     return outcome
 

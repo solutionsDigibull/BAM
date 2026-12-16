@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { MasterBulkReport, ParsedSheet } from "@/contracts";
 
-import { fakeApi, renderWithRefine } from "../projects/test-harness";
+import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
 import { autoMap, detectKind, importRows } from "./add-files-tools";
 import { ImportRows } from "./import-rows";
 import { info, LAYOUT } from "./test-fixtures";
@@ -187,4 +187,86 @@ describe("Import agents and skills (#784 part 4)", () => {
       ]),
     );
   });
+  test("changing the selected rows invalidates the reviewed validation", async () => {
+    const { calls } = fakeApi({
+      "GET /admin/master-types": { body: layout },
+      "POST /admin/masters/parse": parsed({
+        headers: ["skill"],
+        rows: [{ skill: "Intake" }, { skill: "Quote" }],
+        row_count: 2,
+      }),
+      "POST /admin/masters/SKILLS/bulk": { body: report({ master_type: "SKILLS" }) },
+    });
+    renderWithRefine(<ImportRows master="SKILLS" onClose={() => {}} />);
+    await choose("skills.csv");
+    fireEvent.click(await screen.findByText("Import 2 selected"));
+    await screen.findByText("Confirm import");
+    const found = screen.getByRole("list", { name: "Found in the file" });
+    fireEvent.click(within(found).getAllByRole("checkbox")[0]!);
+    expect(screen.queryByText("Confirm import")).toBeNull();
+    const check = screen.getByText("Import 1 selected").closest("button")!;
+    await waitFor(() => expect(check).toHaveProperty("disabled", false));
+    fireEvent.click(check);
+    await screen.findByText("Confirm import");
+    const bodies = calls
+      .filter((c) => c.path.includes("/bulk"))
+      .map((c) => JSON.parse(String(c.init.body)));
+    expect(bodies).toEqual([
+      { mode: "validate-only", rows: [{ skill: "Intake" }, { skill: "Quote" }] },
+      { mode: "validate-only", rows: [{ skill: "Quote" }] },
+    ]);
+  }, 15000);
+
+  test("validation row errors never offer confirmation", async () => {
+    fakeApi({
+      "GET /admin/master-types": { body: layout },
+      "POST /admin/masters/parse": parsed({
+        headers: ["skill"],
+        rows: [{ skill: "Intake" }],
+        row_count: 1,
+      }),
+      "POST /admin/masters/SKILLS/bulk": {
+        body: report({
+          errors: [{ row: 1, field: "skill", code: "invalid", message: "Review the skill" }],
+        }),
+      },
+    });
+    renderWithRefine(<ImportRows master="SKILLS" onClose={() => {}} />);
+    await choose("skills.csv");
+    fireEvent.click(await screen.findByText("Import 1 selected"));
+    await screen.findByText("Row 1 · skill: Review the skill");
+    expect(screen.queryByText("Confirm import")).toBeNull();
+  }, 15000);
+
+  test("an unavailable import preserves the reviewed rows for retry", async () => {
+    const { calls } = fakeApi({
+      "GET /admin/master-types": { body: layout },
+      "POST /admin/masters/parse": parsed({
+        headers: ["skill"],
+        rows: [{ skill: "Intake" }],
+        row_count: 1,
+      }),
+      "POST /admin/masters/SKILLS/bulk": [
+        { body: report({}) },
+        problem(503, "Unavailable"),
+        { body: report({ mode: "upsert", applied: true }) },
+      ],
+    });
+    renderWithRefine(<ImportRows master="SKILLS" onClose={() => {}} />);
+    await choose("skills.csv");
+    fireEvent.click(await screen.findByText("Import 1 selected"));
+    const confirm = (await screen.findByText("Confirm import")).closest("button")!;
+    await waitFor(() => expect(confirm.className).not.toContain("ant-btn-loading"));
+    fireEvent.click(confirm);
+    await screen.findByText("Unavailable");
+    const retry = (await screen.findByText("Retry import")).closest("button")!;
+    await waitFor(() => expect(retry.className).not.toContain("ant-btn-loading"));
+    fireEvent.click(retry);
+    await screen.findByText(/Imported: 0 new/);
+    expect(
+      calls
+        .filter((c) => c.path.includes("/bulk"))
+        .map((c) => JSON.parse(String(c.init.body)).mode),
+    ).toEqual(["validate-only", "upsert", "upsert"]);
+  }, 15000);
 });

@@ -1,0 +1,16 @@
+.sow-action-dialog label {
+  display: block;
+  margin-block: 8px;
+}
+.ant-modal.sow-action-dialog .ant-input-affix-wrapper {
+  border-color: #767676;
+}
+.sow-action-dialog .ant-input-textarea-show-count {
+  margin-block-end: 2rem;
+}
+@media (max-width: 640px) {
+  .sow-action-dialog .ant-modal-footer button,
+  .sow-action-dialog .api-session-recovery a {
+    min-height: 48px;
+  }
+}

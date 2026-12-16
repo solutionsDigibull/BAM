@@ -42,6 +42,7 @@ from sbam_contracts.masters_scan import (
 )
 from sbam_contracts.masters_workbook import MAX_WORKBOOK_BYTES
 from sbam_contracts.runs import RunState, SubjectType, TaskQueue
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio.client import Client
 
@@ -50,9 +51,11 @@ from sbam_api.audit.repository import entity_history, record
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.conventions import ApiError, not_found
 from sbam_api.core.ids import uuid7
+from sbam_api.core.job_grants import create_user_attributed_grant
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.repository import TenantContext
 from sbam_api.masters import documents
+from sbam_api.masters.names import extension_of
 from sbam_api.masters.service import _active_project, _correlation
 from sbam_api.storage import Kind, StorageBackend, StorageScope
 from sbam_api.temporal.client import OrchestratorUnavailable
@@ -64,6 +67,10 @@ ACCEPTED: Final = "MASTERS_SCAN_ACCEPTED"
 DONE: Final = "MASTERS_SCAN_DONE"
 FAILED: Final = "MASTERS_SCAN_FAILED"
 ABANDONED: Final = "MASTERS_SCAN_ABANDONED"
+REQUESTED: Final = (
+    "MASTERS_SCAN_REQUESTED"  # the authorized request: grant + intent, BEFORE any byte is stored
+)
+GRANT_SECONDS: Final = 1800
 OUTCOMES: Final = (DONE, FAILED)
 QUEUED_STAGE: Final = "queued"
 XLSX: Final = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -102,6 +109,72 @@ def _precheck(session: Session, user: CurrentUser, upload: Upload) -> None:
         raise ApiError(413, ErrorCode.FILE_TOO_LARGE, "The workbook is larger than 15 MB")
 
 
+def run_ref(scan_id: uuid.UUID) -> tuple[str, str]:
+    """The (workflow id, run id) of the scan's job run grant: deterministic, one run per scan."""
+    return masters_scan_workflow_id(scan_id), str(scan_id)
+
+
+def authorize_request(
+    runtime: Any, user: CurrentUser, upload: Upload, sha256: str, scan_id: uuid.UUID, key: str
+) -> None:
+    """The request, authorized FULLY before any byte is stored, clamd call or workflow start.
+
+    One joined command (session, lease, grants, tenant admin) whose business step re-checks the
+    project, creates the run's job grant (the activities' authority) and writes the intent audit
+    row, in one transaction. A refusal leaves nothing: no grant, no row, no bytes, no workflow. A
+    repeat of the `Idempotency-Key` is the journal's replay (409): the same actor, session and
+    request already passed."""
+    from sbam_api.core.joined_command import run_joined
+
+    workflow, run = run_ref(scan_id)
+
+    def business(session: Session) -> None:
+        _precheck(session, user, upload)
+        # a project-scoped run is fenced on its project; a tenant-wide one (no project) is a
+        # tenant-scope grant (migration 0110), which the routine only gives to an ACTIVE tenant
+        # admin
+        create_user_attributed_grant(
+            session, upload.project_id, workflow, run, user.user_id, GRANT_SECONDS
+        )
+        record(
+            session,
+            tenant_id=user.context().tenant_id,
+            actor_id=str(user.user_id),
+            action=REQUESTED,
+            entity_type=ENTITY,
+            entity_id=str(scan_id),
+            after={
+                "kind": upload.kind.value,
+                "sha256": sha256,
+                "project_id": None if upload.project_id is None else str(upload.project_id),
+                "mode": None if upload.mode is None else upload.mode.value,
+            },
+            correlation_id=_correlation(),
+        )
+
+    payload = [
+        upload.kind.value,
+        sha256,
+        str(upload.project_id),
+        str(upload.mode),
+        str(upload.master_type),
+    ]
+    try:
+        run_joined(
+            runtime,
+            user,
+            business,
+            command="masters_scan_request",
+            payload=payload,
+            key=f"{key}:request",
+        )
+    except ApiError as exc:
+        if (
+            exc.status != 409 or exc.code != ErrorCode.CONFLICT
+        ):  # only the journal's replay continues
+            raise
+
+
 def _history(session: Session, tenant_id: uuid.UUID, scan_id: uuid.UUID) -> list[AuditLog]:
     return entity_history(session, tenant_id, ENTITY, str(scan_id))
 
@@ -123,8 +196,11 @@ def _store(
     scan_id: uuid.UUID,
     upload: Upload,
     sha256: str,
+    attempt: int = 0,
 ) -> MastersScanInput:
-    """Write the bytes and the accepted row (committed)."""
+    """Write the bytes and the accepted row (committed). The row is unique per (scan, attempt): two
+    concurrent requests of one key cannot both accept it; a retry after an abandon is attempt n+1.
+    """
     tenant_id = user.context().tenant_id
     project_id = upload.project_id or TENANT_SCOPE_PROJECT
     scope = StorageScope(tenant_id, project_id, scan_id)
@@ -154,18 +230,34 @@ def _store(
         action=ACCEPTED,
         entity_type=ENTITY,
         entity_id=str(scan_id),
-        after=inp.model_dump(mode="json", exclude={"run_id", "tenant_id", "user_id"}),
+        after={
+            **inp.model_dump(mode="json", exclude={"run_id", "tenant_id", "user_id", "filename"}),
+            "extension": extension_of(
+                upload.filename
+            ),  # never the free-text name (audit rows are durable)
+        },
         correlation_id=inp.correlation_id,
+        idempotency_key=f"accepted:{attempt}",
     )
     session.commit()
     return inp
 
 
-def _input_of(row: AuditLog, tenant_id: uuid.UUID, user: CurrentUser) -> MastersScanInput:
-    """The input of an accepted scan, read back from its audit row (a repeat of the key)."""
-    after = dict(row.after or {})
+def _input_of(
+    row: AuditLog, tenant_id: uuid.UUID, user: CurrentUser, filename: str
+) -> MastersScanInput:
+    """The input of an accepted scan, read back from its audit row (a repeat of the key). The audit
+    row holds no file name: the repeat request carries the same file, so its name completes the
+    input."""
+    after = {k: v for k, v in (row.after or {}).items() if k != "extension"}
     return MastersScanInput.model_validate(
-        {**after, "tenant_id": tenant_id, "run_id": uuid7(), "user_id": user.user_id}
+        {
+            **after,
+            "filename": filename[:255],
+            "tenant_id": tenant_id,
+            "run_id": uuid7(),
+            "user_id": user.user_id,
+        }
     )
 
 
@@ -193,6 +285,7 @@ async def accept(
     storage: StorageBackend,
     upload: Upload,
     key: str,
+    runtime: Any = None,
 ) -> MastersImportAccepted:
     """The 202 path. Nothing here calls clamd. Temporal unreachable: 503, no run, no stored bytes
     (a repeat of the `Idempotency-Key` starts the scan afresh)."""
@@ -201,12 +294,26 @@ async def accept(
         tenant_id = user.context().tenant_id
         scan_id = scan_id_for(tenant_id, key)
         sha256 = f"sha256:{hashlib.sha256(upload.data).hexdigest()}"
+        if (
+            runtime is not None
+        ):  # joined authority ON: authorize and record intent BEFORE anything is stored
+            authorize_request(runtime, user, upload, sha256, scan_id, key)
         with request_scoped(sessions) as session:  # the request's; a private one elsewhere
             _precheck(session, user, upload)
-            live = _live(_history(session, tenant_id, scan_id))
+            history = _history(session, tenant_id, scan_id)
+            live = _live(history)
             if live is None:
-                return _store(session, user, storage, scan_id, upload, sha256)
-            prior = _input_of(live, tenant_id, user)
+                attempt = sum(1 for r in history if r.action == ABANDONED)
+                try:
+                    return _store(session, user, storage, scan_id, upload, sha256, attempt)
+                except (
+                    IntegrityError
+                ):  # a concurrent request of the same key accepted it first: that one stands
+                    session.rollback()
+                    live = _live(_history(session, tenant_id, scan_id))
+                    if live is None:
+                        raise
+            prior = _input_of(live, tenant_id, user, upload.filename)
             if (prior.kind, prior.sha256) != (upload.kind, sha256):
                 raise ApiError(
                     422,

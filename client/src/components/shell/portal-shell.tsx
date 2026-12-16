@@ -5,6 +5,7 @@ import {
   IconChevronRight,
   IconDatabase,
   IconFolders,
+  IconMail,
   IconMenu2,
   IconMoon,
   IconPackages,
@@ -83,6 +84,9 @@ const BRIDGE = {
     colorBorder: "#DCE3EE",
     colorText: "#0F1B2D",
     colorTextSecondary: "#55667F",
+    colorTextDescription: "#55667F",
+    colorTextPlaceholder: "#55667F",
+    colorTextDisabled: "#55667F",
   },
   dark: {
     colorPrimary: "#5B83F2",
@@ -94,6 +98,8 @@ const BRIDGE = {
     colorBorderSecondary: "#22395C",
     colorText: "#E6EDF7",
     colorTextSecondary: "#93A6C2",
+    colorTextPlaceholder: "#93A6C2",
+    colorTextDisabled: "#93A6C2",
   },
 };
 
@@ -112,6 +118,7 @@ const ICONS: Record<string, typeof IconFolders> = {
   "/admin/projects": IconFolders,
   "/admin/settings": IconSettings,
   "/admin/users": IconUsers,
+  "/admin/invitations": IconMail,
   "/admin/models": IconRoute,
   "/admin/registry": IconPackages,
   "/admin/activity": IconHistory,
@@ -223,7 +230,7 @@ function FdeShell({ portal, nav, canSwitch, user, children }: ShellProps) {
             )}
             <span className="portal-title">{title}</span>
             <div className="portal-header-right">
-              <NotificationCenter />
+              <NotificationCenter portal={portal} />
               <AccountMenu user={user} other={canSwitch ? other : null} />
             </div>
           </Layout.Header>
@@ -353,7 +360,7 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
             >
               {dark ? <IconSun size={18} /> : <IconMoon size={18} />}
             </button>
-            <NotificationCenter />
+            <NotificationCenter portal="admin" switchAction={switchPortal} />
             <AccountMenu user={user} other={canSwitch ? PORTAL.admin.other : null} />
           </div>
         </header>
@@ -506,7 +513,10 @@ function AccountMenu({
         <div className="portal-menu" role="menu" aria-label="Account">
           <p className="portal-menu-who">Signed in as {user ?? "unknown user"}</p>
           {other && (
-            <form action={switchPortal}>
+            <form
+              action={switchPortal}
+              onSubmit={() => clearTenantScopedBrowserState(window.localStorage)}
+            >
               <input type="hidden" name="portal" value={other.portal} />
               <button type="submit" role="menuitem" className="portal-menu-item">
                 {other.label}

@@ -1,0 +1,797 @@
+# Machine-readable feature index (canonical; supersedes register.json/IMPLEMENTATION-REGISTER for STATUS).
+# Four SEPARATE axes per feature: implementation / testing / independent_review / runtime_acceptance.
+# status(roll-up): COMPLETE|PARTIAL|NOT_STARTED|BLOCKED. Human view: FEATURE-STATUS.md.
+schema: 2
+updated: 2026-12-11T08:48Z
+tip: d61448e9ab140825c3fac3cd3fb87b582f4cdda7
+groups:
+  1-database:
+    features:
+      schema_constraints_migrations:
+        status: COMPLETE
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/pg-gate/20261210-213656
+        implementation: done
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      rls_tenant_isolation:
+        status: COMPLETE
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/pg-gate/20261210-213656
+        implementation: done
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      pooling:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates:
+        - pooled-runtime acceptance
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      restricted_roles_legacy_bypass:
+        status: COMPLETE
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates:
+        - R-F1-004 activation on routing-ready envs
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/c2-routing-on-38931007-524efb99
+        implementation: done
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      central_authority:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates:
+        - ADR 0054 horizon review
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/pg-gate/20261210-213656
+        implementation: partial
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: pg_db
+        note: drift registry both-directions (1fb1c8dd/432eeecb) incl per-root; ADR0054 horizon review still open
+      runtime_routing_on:
+        status: PARTIAL
+        evidence_class: HTTP-UI-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates:
+        - acr decision
+        - operator path
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/routing-matrix-ready-524efb99
+        implementation: done
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: http_live
+        note: acr/LoA (ADR0055) + operator NULL-tenant path landed+reviewed; independent browser rerun pending
+  2-authentication:
+    features:
+      unified_login:
+        status: PARTIAL
+        evidence_class: HISTORICAL-CLAIM
+        meta_ref: g2-routing-on-auth
+        gates:
+        - browser routing-ON acceptance
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: none
+        independent_review: reviewed
+        runtime_acceptance: pending
+      fde_admin_superadmin_auth:
+        status: PARTIAL
+        evidence_class: HTTP-UI-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates:
+        - acr for ADMIN
+        - operator NULL-tenant path
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/routing-matrix-ready-524efb99
+        implementation: partial
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: http_live
+        note: operator_admit_v1 platform channel + acr landed+reviewed; browser indep pending
+      keycloak_authjs_bff:
+        status: PARTIAL
+        evidence_class: HISTORICAL-CLAIM
+        meta_ref: g2-routing-on-auth
+        gates:
+        - signed BFF attestation e2e
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: done
+        testing: none
+        independent_review: reviewed
+        runtime_acceptance: pending
+        note: theme+same-domain+BFF session-admit (S6c 7ac6dfbf) reviewed; real-browser e2e pending (Haiku dark)
+      mandatory_mfa:
+        status: PARTIAL
+        evidence_class: HISTORICAL-CLAIM
+        meta_ref: g2-routing-on-auth
+        gates:
+        - acr emission (ADR 0045)
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: done
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: pending
+        note: acr via LoA realm export (ADR0055); no-OTP ADMIN refused / refresh-no-elevate proofs pending browser
+      session_create_expiry:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      refresh:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g2-routing-on-auth
+        gates:
+        - refresh-reuse coordination
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+        note: must preserve, never elevate acr (ADR0055); not built
+      logout:
+        status: PARTIAL
+        evidence_class: HTTP-UI-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates:
+        - browser flow
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/routing-matrix-ready-524efb99
+        implementation: partial
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: pending
+        note: terminateSession (0321c659) reviewed; real-browser proof pending
+      logout_all:
+        status: PARTIAL
+        evidence_class: HTTP-UI-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/routing-matrix-ready-524efb99
+        implementation: partial
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: pending
+        note: central revoke enforced on data path (S6c); shell/session-callback gated; browser proof pending
+      revocation:
+        status: COMPLETE
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates:
+        - ADR 0054 review
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/pg-gate/20261210-213656
+        implementation: done
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+  3-account-management:
+    features:
+      account_creation_first_login:
+        status: PARTIAL
+        evidence_class: HTTP-UI-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates:
+        - users-row sync (not built)
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/routing-matrix-ready-524efb99
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: http_live
+        note: acr-unblocked; no-self-registration deny is a routing-ON property
+      invitations_create:
+        status: PARTIAL
+        evidence_class: HTTP-UI-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates:
+        - ADMIN acr>=2 (ADR 0045)
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/routing-matrix-ready-524efb99
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: http_live
+        note: ADMIN acr2 => 201 proven live
+      invitations_accept:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g2-routing-on-auth
+        gates:
+        - invite create blocked
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      approvals:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g2-routing-on-auth
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      activation:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g2-routing-on-auth
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      password_mfa_recovery:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g2-routing-on-auth
+        gates:
+        - browser stack
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      suspension_reactivation:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      multi_tenant_membership:
+        status: PARTIAL
+        evidence_class: HTTP-UI-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates:
+        - browser/BFF cookie leg
+        last_update: 2026-12-11
+        evidence_path: .workspace/evidence/picker-routing-on-0f585f10
+        note: 'API layer verified (picker 0f585f10). Auth.js/Next BFF cookie leg NOT verified: stays PARTIAL until the browser/BFF
+          session+app-lease cookie path runs end to end (same bucket as Group 8 BFF signer e2e)'
+        implementation: partial
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: http_live
+      workspace_switch:
+        status: PARTIAL
+        evidence_class: HTTP-UI-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates:
+        - browser/BFF cookie leg
+        last_update: 2026-12-11
+        evidence_path: .workspace/evidence/picker-routing-on-0f585f10
+        note: per-tenant authority re-bind confirmed (admit_session_v1); browser/BFF cookie leg pending
+        implementation: partial
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: http_live
+      roles_project_grants:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g2-routing-on-auth
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+  4-database-writers:
+    features:
+      joined_transactions:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g3-writers
+        gates:
+        - joined_commands default off
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: pg_db
+        note: start+signal commit-first templates; ~15 writer groups migrated w/ PG acceptance; ~10 remaining + privacy/egress/finance
+          exceptions; joined_commands default off
+      authority_through_commit:
+        status: COMPLETE
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/c2-routing-on-38931007-524efb99
+        implementation: done
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      atomicity_business_audit_outbox:
+        status: COMPLETE
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: done
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      worker_job_authority:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates:
+        - JOB C0 receipt through the app worker path not exercised; worker wiring not run
+        last_update: 2026-12-11
+        evidence_path: .workspace/evidence/c3-job-allowed-routing-ws
+        note: JOB routines installed in real provisioning path (gate#3); C3 grant/capture/apply/replay/renew/revoke/refuse
+          PASS; worker C0 app-path not yet exercised
+        implementation: partial
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: pg_db
+      revocation_fencing:
+        status: COMPLETE
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: done
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      operation_id_coverage:
+        status: PARTIAL
+        evidence_class: CODE-ONLY
+        meta_ref: g3-writers
+        gates:
+        - C4 per-writer audit; 34 legacy commit entry points unverified under required
+        last_update: 2026-12-10
+        evidence_path: /tmp/bam-recon/f3-opid.md
+        implementation: partial
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+  5-data-privacy:
+    features:
+      user_private_storage:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g4-g8
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      assistant_chats:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g4-g8
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      drafts_documents:
+        status: PARTIAL
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - routing-ON acceptance
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      artifacts_embeddings_graphs:
+        status: PARTIAL
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - M7 derived closure
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      exports:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      source_lineage:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g4-g8
+        gates:
+        - M7
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      deletion:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g4-g8
+        gates:
+        - general deletion not started
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+  6-finance:
+    features:
+      admission_gateway:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - finance outer boundary
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      provider_verification:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - provider contract
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      reservations:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g4-g8
+        gates:
+        - runtime grants zero
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      expense_ledger:
+        status: PARTIAL
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - finance roles
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      consumption_accounting:
+        status: PARTIAL
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - D11
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      quotas_token_caps:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g4-g8
+        gates:
+        - Slice E callers not wired
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      resource_governance:
+        status: PARTIAL
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - D11
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      reconciliation:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - terminal verifier
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      slice_e_worker_callers:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - production gateway
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+  7-lifecycle:
+    features:
+      audit_pii_separation:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      retention:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g4-g8
+        gates:
+        - general retention not started
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+      erasure:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - legal holds
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      legal_holds:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates: []
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      backups:
+        status: PARTIAL
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - restore drill not re-run
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      recovery_d08_d12:
+        status: PARTIAL
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - capture/restore provider
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      stale_publication_prevention:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g4-g8
+        gates:
+        - M7 derived closure
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pg_db
+  8-final-integration:
+    features:
+      routing_on_browser_acceptance:
+        status: NOT_STARTED
+        evidence_class: CODE-ONLY
+        meta_ref: g4-g8
+        gates:
+        - F2 browser stack; REQUIRED: final acceptance DB built by alembic upgrade head + install_joined_command_interface
+            + job_ddl + activate_routing (routing_ws is ORM-built today
+        - not a production rehearsal)
+        last_update: 2026-12-11
+        evidence_path: ''
+        implementation: not_started
+        testing: unit
+        independent_review: none
+        runtime_acceptance: none
+      performance:
+        status: PARTIAL
+        evidence_class: HISTORICAL-CLAIM
+        meta_ref: g4-g8
+        gates:
+        - 10000-tenant run not done
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: partial
+        testing: none
+        independent_review: none
+        runtime_acceptance: stale
+      mandatory_security_gates:
+        status: PARTIAL
+        evidence_class: PG-RUNTIME
+        meta_ref: g1-central-authority
+        gates:
+        - CI job not run on GitHub
+        last_update: 2026-12-10
+        evidence_path: .workspace/evidence/pg-gate/20261210-213656
+        implementation: partial
+        testing: pg
+        independent_review: none
+        runtime_acceptance: pending
+        note: builder-run pg_security_gate green 653/0 @d61448e9 (NOT independent); GitHub CI + independent rerun pending
+      independent_review:
+        status: PARTIAL
+        evidence_class: REVIEWED
+        meta_ref: g1-central-authority
+        gates:
+        - C2 done; C3; C4 audit; acr decision
+        last_update: 2026-12-10
+        evidence_path: ''
+        implementation: done
+        testing: pg
+        independent_review: reviewed
+        runtime_acceptance: pending
+        note: 'UNBLOCKED: C2/C3/acr/drift all resolved; conditional acceptance granted on central-authority + Temporal-writer
+          clusters; browser runtime proofs pending (Haiku dark)'
+axes_legend:
+  implementation: not_started|partial|done
+  testing: none|unit|pg|temporal (automated)
+  independent_review: none|reviewed
+  runtime_acceptance: none|pg_db|http_live|browser|pending|stale (real/live proof)
+writer_coverage:
+  discovered: 435
+  by_status_writers_json:
+    exempt: 98
+    unmigrated: 275
+    joined: 57
+    restricted_identity: 5
+  joined_undercounted: true
+  note: 'writers.json per-function status is STALE/undercounted: ~15 writer groups migrated to the joined command this cycle
+    (pipeline-start, knowledge rebuild/cancel, sow save/approve/regenerate, masters bulk/samples/reroute, ingest delete/restore/retry,
+    isatvon edits/delete/generate, llm-cache, schema-sql set-source, versioning start-patch, signals withdraw/outcome) are
+    not yet reflected per-function. ACTION: builder updates each writer status in its commit + one-time catch-up regen.'
+  categories: 'routes / background-jobs / temporal-activities / sweep+reconciliation writers all in scope; sweep/reconcile
+    writers must use JOB platform authority under routing-ON (Group-4 follow-up #2).'
+  applicable: 332
+  joined_declared: 57
+progress:
+  total_features: 58
+  by_status:
+    COMPLETE: 7
+    PARTIAL: 37
+    NOT_STARTED: 14
+  implementation:
+    done: 11
+    partial: 33
+    not_started: 14
+  testing:
+    pg: 33
+    none: 3
+    unit: 22
+  independent_review:
+    none: 45
+    reviewed: 13
+  runtime_acceptance:
+    pg_db: 22
+    http_live: 6
+    pending: 7
+    none: 22
+    stale: 1
+  by_group:
+    1-database:
+      COMPLETE: 3
+      PARTIAL: 3
+    2-authentication:
+      PARTIAL: 7
+      NOT_STARTED: 1
+      COMPLETE: 1
+    3-account-management:
+      PARTIAL: 6
+      NOT_STARTED: 4
+    4-database-writers:
+      PARTIAL: 3
+      COMPLETE: 3
+    5-data-privacy:
+      PARTIAL: 6
+      NOT_STARTED: 1
+    6-finance:
+      NOT_STARTED: 4
+      PARTIAL: 5
+    7-lifecycle:
+      NOT_STARTED: 3
+      PARTIAL: 4
+    8-final-integration:
+      NOT_STARTED: 1
+      PARTIAL: 3

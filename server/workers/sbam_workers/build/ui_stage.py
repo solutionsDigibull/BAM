@@ -67,6 +67,7 @@ from sbam_workers.build.ui_bundle import (
     workflow_spec,
 )
 from sbam_workers.build.ui_compile import UiCompileError, UiCompiler, make_compiler
+from sbam_workers.fenced import run_fenced
 from sbam_workers.llm.client import ContextTooLarge, LlmClient, LlmRequestRejected
 from sbam_workers.llm.reask import SchemaInvalidAfterRetries
 from sbam_workers.llm.registry import PromptRegistry
@@ -281,7 +282,9 @@ class SqlUiStore:
             return None if row is None else row.id
 
     def save(self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject) -> uuid.UUID:
-        with self.sessions() as session:
+        key = self._key(record.digest)
+
+        def business(session: Session) -> uuid.UUID:
             ArtifactRepository(session, self._ctx(inp)).index(
                 ArtifactKind.CODE_BUNDLE, stored, "sbam-worker"
             )
@@ -294,7 +297,7 @@ class SqlUiStore:
                 entity_id=str(inp.workflow_id),
                 correlation_id=inp.correlation_id,
                 after=record.model_dump(mode="json"),
-                idempotency_key=self._key(record.digest),
+                idempotency_key=key,
             )
             # The stage only saves a bundle whose check passed (`check_ui_bundle_files` above), so
             # the Workflow-level UI_BUNDLE evidence that Commit and certification read is written
@@ -315,6 +318,25 @@ class SqlUiStore:
             )
             session.commit()
             return row.id
+
+        return self._fenced(inp, "ui_save", key, business)
+
+    def _fenced(self, inp: WorkflowRef, label: str, key: str, business: Any) -> uuid.UUID:
+        """Bar 2: the write commits under the run's grant; a retry of a committed write finds its
+        audit row by key."""
+
+        def replay(session: Session) -> uuid.UUID:
+            row = audit.find_by_key(session, inp.tenant_id, ENTITY, str(inp.workflow_id), key)
+            if row is None:
+                raise RuntimeError("the committed UI record is missing")
+            return row.id
+
+        out: uuid.UUID | None = run_fenced(
+            self.sessions, inp.tenant_id, inp.run_id, f"{label}:{key}", [key], business, replay
+        )
+        if out is None:
+            raise RuntimeError("fenced activity returned no value")
+        return out
 
     def failed(self, inp: WorkflowRef, error: UiBundleError) -> uuid.UUID:
         return record_build_failure(
@@ -338,7 +360,9 @@ class SqlUiStore:
         self, inp: WorkflowRef, record: WorkflowUiRecord, stored: StoredObject
     ) -> uuid.UUID:
         """The same row as the source's, plus the compiled files: a newer row of the same digest."""
-        with self.sessions() as session:
+        key = f"{self._key(record.digest)}:dist"
+
+        def business(session: Session) -> uuid.UUID:
             ArtifactRepository(session, self._ctx(inp)).index(
                 ArtifactKind.CODE_BUNDLE, stored, "sbam-worker"
             )
@@ -351,14 +375,17 @@ class SqlUiStore:
                 entity_id=str(inp.workflow_id),
                 correlation_id=inp.correlation_id,
                 after=record.model_dump(mode="json"),
-                idempotency_key=f"{self._key(record.digest)}:dist",
+                idempotency_key=key,
             )
             session.commit()
             return row.id
 
+        return self._fenced(inp, "ui_dist", key, business)
+
     def compile_failed(self, inp: WorkflowRef, digest: str, error: UiCompileError) -> uuid.UUID:
         key = f"workflow_ui_compile_failed:{digest.removeprefix('sha256:')[:16]}:{error.code}"
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             row = audit.find_by_key(session, inp.tenant_id, ENTITY, str(inp.workflow_id), key)
             if row is None:
                 row = audit.record(
@@ -374,6 +401,8 @@ class SqlUiStore:
                 )
                 session.commit()
             return row.id
+
+        return self._fenced(inp, "ui_compile_failed", key, business)
 
 
 # --- the stage -----------------------------------------------------------------------------------

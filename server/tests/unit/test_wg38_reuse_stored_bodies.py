@@ -16,7 +16,7 @@ from test_codegen_bodies import (
     attempts_of,
     env,
     stage_input,
-    template,  # noqa: F401 - the module-scoped fixture
+    template,
 )
 
 
@@ -37,7 +37,7 @@ def mark_recovered(sessions: object, inp: object, offset: int = 5) -> None:
 
 
 def test_wg38_t10_a_recovered_build_reuses_the_stored_bodies_without_a_model_call(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
 ) -> None:
     activity_impl, bifrost, sessions, _ = activity_setup(template, "ms01_1")
     first = stage_input(build_no=1)
@@ -74,7 +74,7 @@ def second_build(first: BuildStageInput) -> BuildStageInput:
 
 
 def test_wg38_t11_without_a_recover_event_nothing_is_copied(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
 ) -> None:
     activity_impl, _, sessions, attempts = activity_setup(template, "ms01_1")
     first = stage_input(build_no=1)
@@ -86,7 +86,7 @@ def test_wg38_t11_without_a_recover_event_nothing_is_copied(
 
 
 def test_wg38_t12_a_recover_older_than_the_stored_bodies_is_not_a_recovery(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
 ) -> None:
     activity_impl, _, sessions, attempts = activity_setup(template, "ms01_1")
     AuditLog.__table__.create(sessions.kw["bind"], checkfirst=True)  # type: ignore[attr-defined]
@@ -98,7 +98,7 @@ def test_wg38_t12_a_recover_older_than_the_stored_bodies_is_not_a_recovery(
 
 
 def test_wg38_t13_only_the_first_pass_of_a_build_is_copied(
-    template: LoadedTemplate,  # noqa: F811
+    template: LoadedTemplate,
 ) -> None:
     activity_impl, _, sessions, attempts = activity_setup(template, "ms01_1")
     first = stage_input(build_no=1)

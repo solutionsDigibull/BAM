@@ -1,0 +1,8 @@
+# RED CANDIDATE — SMTP platform health read (A1), branch `candidate/smtp-health` (off candidate/ui-status-endpoints a8f63be1). NOT landed.
+Owner approved option (a); independent review mandatory (new SECURITY DEFINER routine + column grant).
+* `bam_platform.smtp_health_v1(issuer, subject, sid)` STABLE, definer, owner bam_platform_owner, fixed search_path, PUBLIC revoked, in ADMIN_WRITE_SIGNATURES => EXECUTE to the operator-session login only (and covered by the activation gate). `operator_authorize_v1` runs first.
+* Returns `(ok, at, error_class)` of the newest SENT/DEAD outbox row across tenants. No row => no result => the API reports `null` (unknown). No tenant, recipient, subject, body or raw text; `last_error` is reduced inside the routine to `<permanent|transient>:<reason>` (status code dropped) when it matches a strict lowercase-token regex, else the fixed word `other`.
+* Grant: owner SELECT(state, sent_at, updated_at, last_error) on email_outbox (adds only `last_error`; the others pre-exist via housekeeping). The operator-session login holds no table privilege.
+* Limitation (stated): last-send outcome is not proof of current SMTP connectivity. Structured classification: the dispatcher already stores only a masked class (`error_class`), so no raw provider text exists in `last_error`; the regex is defence in depth.
+* API: `/admin/smtp/status` uses the operator channel when configured; development (routing off) reads the shared session. Any failure => unknown.
+* Tests: PG fa09 (unknown with no rows, SENT, DEAD class reduction, raw provider text with an address => `other`, never-admitted/tenant-user/revoked refused), fa10 (EXECUTE operator-session login only; narrow column grants; no table privilege); API ps_03.

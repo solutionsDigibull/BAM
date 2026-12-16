@@ -130,19 +130,25 @@ export type ScanOptions = {
   onProgress?: (progress: ScanProgress) => void;
   pollMs?: number;
   maxWaitMs?: number;
+  /** Read an already accepted job instead of submitting the file again. Kept in memory by the caller. */
+  resumeScanId?: string;
+  idempotencyKey?: string;
+  onAccepted?: (scanId: string) => void;
 };
+export type ScanError = ApiError & { scanTerminal?: boolean };
 
 /** What a progress line says: the file is accepted, then scanned and written by a worker. */
 export const scanProgressText = (p: ScanProgress) =>
   `${p.state === "QUEUED" ? "Waiting for a worker" : "Scanning and importing"}… ${Math.floor(p.elapsedMs / 1000)} s`;
 
 /** A FAILED scan as the error the synchronous route used to answer: the problem+json, verbatim. */
-function scanFailure(status: MastersScanStatus): ApiError {
+function scanFailure(status: MastersScanStatus): ScanError {
   const problem = status.error ?? undefined;
   return {
     message: problem?.detail ?? problem?.title ?? "The scan failed",
     statusCode: problem?.status ?? 500,
     problem,
+    scanTerminal: true,
   };
 }
 
@@ -164,35 +170,49 @@ const pause = (ms: number, signal?: AbortSignal) =>
 
 /**
  * The one way the Admin sends a file to the masters scan: POST with `Prefer: respond-async` and a
- * fresh `Idempotency-Key`, then GET /admin/masters/scans/{scan_id} every `pollMs` until DONE (the
+ * caller-stable `Idempotency-Key` (fresh by default), then GET /admin/masters/scans/{scan_id} every `pollMs` until DONE (the
  * status is returned) or FAILED (throws the problem). A 403 or 404 from either call, the wait
  * running out and an abort (unmount, Cancel) end the poll too; nothing keeps polling afterwards.
+ * A caller retaining `onAccepted` can pass `resumeScanId` to retry only the status read.
  */
 export async function runScan(
   path: string,
   form: FormData,
-  { signal, onProgress, pollMs = SCAN_POLL_MS, maxWaitMs = SCAN_MAX_WAIT_MS }: ScanOptions = {},
+  {
+    signal,
+    onProgress,
+    pollMs = SCAN_POLL_MS,
+    maxWaitMs = SCAN_MAX_WAIT_MS,
+    resumeScanId,
+    idempotencyKey,
+    onAccepted,
+  }: ScanOptions = {},
 ): Promise<MastersScanStatus> {
   const started = Date.now();
   const report = (state: MastersScanState) =>
     onProgress?.({ state, elapsedMs: Date.now() - started });
-  const res = await fetch(`${API_BASE}/${path}`, {
-    method: "POST",
-    body: form,
-    signal,
-    headers: {
-      accept: "application/json",
-      prefer: "respond-async",
-      "idempotency-key": crypto.randomUUID(),
-    },
-    credentials: "same-origin",
-  });
-  if (!res.ok) throw await toApiError(res);
-  const accepted = (await res.json()) as MastersImportAccepted;
-  report(accepted.state);
+  let scanId = resumeScanId;
+  if (!scanId) {
+    const res = await fetch(`${API_BASE}/${path}`, {
+      method: "POST",
+      body: form,
+      signal,
+      headers: {
+        accept: "application/json",
+        prefer: "respond-async",
+        "idempotency-key": idempotencyKey ?? crypto.randomUUID(),
+      },
+      credentials: "same-origin",
+    });
+    if (!res.ok) throw await toApiError(res);
+    const accepted = (await res.json()) as MastersImportAccepted;
+    scanId = accepted.scan_id;
+    onAccepted?.(scanId);
+    report(accepted.state);
+  }
   for (let polls = 0; ; polls++) {
     await pause(polls === 0 ? Math.min(SCAN_FIRST_POLL_MS, pollMs) : pollMs, signal);
-    const poll = await fetch(`${API_BASE}/admin/masters/scans/${accepted.scan_id}`, {
+    const poll = await fetch(`${API_BASE}/admin/masters/scans/${encodeURIComponent(scanId)}`, {
       signal,
       headers: { accept: "application/json" },
       credentials: "same-origin",

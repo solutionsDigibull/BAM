@@ -32,6 +32,7 @@ SWEEP_WORKFLOW = "SweepIdentityHousekeeping"
 SWEEP_SCHEDULE_ID = "sweep-identity-housekeeping"
 SWEEP_HOUR_UTC = 3
 SWEEP_MINUTE = 30
+APPROVAL_RETENTION_DAYS = 30  # unconsumed approval intents; the routine refuses fewer than 7
 log = logging.getLogger("sbam_workers.identity_housekeeping")
 
 
@@ -39,11 +40,16 @@ log = logging.getLogger("sbam_workers.identity_housekeeping")
 class HousekeepingResult:
     invitations_expired: int = 0
     outbox_purged: int = 0
+    approvals_purged: int = (
+        0  # unconsumed account-approval intents past retention (routing ON only)
+    )
 
 
 def _add(a: HousekeepingResult, b: HousekeepingResult) -> HousekeepingResult:
     return HousekeepingResult(
-        a.invitations_expired + b.invitations_expired, a.outbox_purged + b.outbox_purged
+        a.invitations_expired + b.invitations_expired,
+        a.outbox_purged + b.outbox_purged,
+        a.approvals_purged + b.approvals_purged,
     )
 
 
@@ -67,6 +73,7 @@ def sweep(as_of: datetime) -> HousekeepingResult:
             return HousekeepingResult(
                 invitations_expired=platform.expire_invitations(as_of),
                 outbox_purged=platform.purge_email_outbox(as_of, delivered, failed),
+                approvals_purged=platform.purge_account_approvals(as_of, APPROVAL_RETENTION_DAYS),
             )
         finally:
             platform.close()

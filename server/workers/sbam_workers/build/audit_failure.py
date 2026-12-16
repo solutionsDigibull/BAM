@@ -16,6 +16,8 @@ from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_contracts.pipeline import WorkflowRef
 from sqlalchemy.orm import Session, sessionmaker
 
+from sbam_workers.fenced import run_fenced
+
 
 class CodedError(Protocol):
     """What `record_build_failure` needs from a stage's own error type: a stable `code` and a
@@ -34,7 +36,14 @@ def record_build_failure(
 ) -> uuid.UUID:
     digest = hashlib.sha256(f"{error.code}:{error}".encode()).hexdigest()[:16]
     key = f"{failed_action}:{digest}"
-    with sessions() as session:
+
+    def find(session: Session) -> uuid.UUID:
+        row = audit.find_by_key(session, inp.tenant_id, entity, str(inp.workflow_id), key)
+        if row is None:
+            raise RuntimeError("the committed failure row is missing")
+        return row.id
+
+    def business(session: Session) -> uuid.UUID:
         row = audit.find_by_key(session, inp.tenant_id, entity, str(inp.workflow_id), key)
         if row is None:
             row = audit.record(
@@ -50,3 +59,10 @@ def record_build_failure(
             )
             session.commit()
         return row.id
+
+    out = run_fenced(
+        sessions, inp.tenant_id, inp.run_id, f"{failed_action}:{digest}", [key], business, find
+    )
+    if out is None:
+        raise RuntimeError("fenced activity returned no value")
+    return out

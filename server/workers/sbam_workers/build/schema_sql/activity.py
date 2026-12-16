@@ -46,6 +46,7 @@ from sbam_workers import mirror
 from sbam_workers.build.schema_sql.apply import apply
 from sbam_workers.build.schema_sql.fragments import ALIAS, PROMPT, Ask, DdlFragment, propose
 from sbam_workers.build.schema_sql.merge import declared, merge
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.client import LlmClient
 from sbam_workers.llm.registry import PromptRegistry
 from sbam_workers.llm.store import LlmScope, SqlCallStore
@@ -86,7 +87,8 @@ class SqlSchemaStore:
             ctx = self._ctx(inp)
             if WorkflowRepository(session, ctx).get(inp.workflow_id) is None:
                 raise ApplicationError(
-                    f"Workflow {inp.workflow_id} is not in this run", type="IdsMismatch",
+                    f"Workflow {inp.workflow_id} is not in this run",
+                    type="IdsMismatch",
                     non_retryable=True,
                 )
             rows = SubSkillRepository(session, ctx).of_workflow(inp.workflow_id)
@@ -112,7 +114,8 @@ class SqlSchemaStore:
         findings = [
             _finding(p).model_dump(mode="json", exclude_none=True) for p in outcome.problems
         ]
-        with self.sessions() as session:
+
+        def business(session: Session) -> uuid.UUID:
             ctx = self._ctx(inp)
             ArtifactRepository(session, ctx).index(ArtifactKind.SCHEMA_SQL, stored, "sbam-worker")
             repo = WorkflowSchemaRepository(session, ctx)
@@ -147,6 +150,15 @@ class SqlSchemaStore:
             session.commit()
             return row.id
 
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "schema_save:" + f"{inp.workflow_id}:{stored.sha256}",
+            [f"{inp.workflow_id}:{stored.sha256}"],
+            business,
+        )
+
 
 def _finding(problem: Problem) -> Finding:
     where = [] if problem.statement_index is None else [f"statement {problem.statement_index}"]
@@ -160,9 +172,7 @@ def _finding(problem: Problem) -> Finding:
     )
 
 
-async def build_schema(
-    loaded: Loaded, ask_for: Mapping[str, Ask], check_db: Any
-) -> Outcome:
+async def build_schema(loaded: Loaded, ask_for: Mapping[str, Ask], check_db: Any) -> Outcome:
     """Steps 1-3: `ask_for[skill_id]` asks the model, `check_db(statements, tables, handoff)`
     applies (tests pass fakes)."""
     want = declared(loaded.sub_skills)
@@ -237,7 +247,12 @@ def _ask(deps: SchemaDeps, inp: WorkflowRef, skill_id: str, temporal_workflow_id
 
     async def ask(context: Mapping[str, str], validate: Any) -> DdlFragment:
         result = await deps.llm.run(
-            ALIAS, PROMPT, DdlFragment, context, scope, validate=validate,
+            ALIAS,
+            PROMPT,
+            DdlFragment,
+            context,
+            scope,
+            validate=validate,
             subject={"workflow_id": str(inp.workflow_id), "skill_id": skill_id},
         )
         return result.output
@@ -249,9 +264,7 @@ async def run_stage(deps: SchemaDeps, inp: WorkflowRef, temporal_workflow_id: st
     loaded = await asyncio.to_thread(deps.store.load, inp)
     ids = [str(s.get("skill_metadata", {}).get("skill_id", "")) for s in loaded.sub_skills]
     asks = {i: _ask(deps, inp, i, temporal_workflow_id) for i in ids}
-    outcome = await build_schema(
-        loaded, asks, lambda s, t, h: apply(deps.dsn, s, t, h)
-    )
+    outcome = await build_schema(loaded, asks, lambda s, t, h: apply(deps.dsn, s, t, h))
     schema_id = await asyncio.to_thread(deps.store.save, inp, loaded, outcome)
     if outcome.problems:
         codes = sorted({p.code.value for p in outcome.problems})

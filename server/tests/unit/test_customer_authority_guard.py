@@ -72,7 +72,7 @@ class World:
 
         self.mock.scalars.side_effect = scalars
 
-    def guard(self) -> CustomerAuthorityGuard:
+    def guard(self, *, required_role: SessionRole | None = None) -> CustomerAuthorityGuard:
         return CustomerAuthorityGuard(
             cast(Session, self.mock),
             self.context,
@@ -81,7 +81,7 @@ class World:
             self.central,
             tenant_binding_revision=2,
             verified_token_roles=self.roles,
-            required_role=self.role,
+            required_role=self.role if required_role is None else required_role,
         )
 
 
@@ -178,6 +178,20 @@ def test_operator_role_cannot_enter_customer_adapter() -> None:
     w.roles = frozenset({w.role.value})
     with pytest.raises(CustomerAuthorityUnavailableError):
         w.guard()
+    w.mock.scalar.assert_not_called()
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_any_role_accepts_whichever_of_fde_or_admin_the_caller_holds(admin: bool) -> None:
+    w = World(admin=admin)
+    assert w.guard(required_role=SessionRole.ANY).current().context == w.context
+
+
+def test_any_role_refuses_a_token_with_neither_fde_nor_admin() -> None:
+    w = World()
+    w.roles = frozenset({SessionRole.OPERATOR.value})
+    with pytest.raises(CustomerAuthorityUnavailableError):
+        w.guard(required_role=SessionRole.ANY)
     w.mock.scalar.assert_not_called()
 
 

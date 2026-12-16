@@ -40,6 +40,7 @@ import { ArchiveDialog } from "./archive-dialog";
 import { MembersDrawer } from "./members-drawer";
 import { EMPTY_MESSAGE, RESOURCE } from "./project-api";
 import { ProjectFormDrawer } from "./project-form-drawer";
+import { TokenCapsDrawer } from "./token-caps-drawer";
 
 type Editor = { mode: "create" } | { mode: "edit"; id: string };
 
@@ -51,6 +52,7 @@ export function ProjectsScreen() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [archiving, setArchiving] = useState<Project | null>(null);
   const [members, setMembers] = useState<Project | null>(null);
+  const [caps, setCaps] = useState<Project | null>(null);
 
   const { result, query } = useList<Project, ApiError>({
     resource: RESOURCE,
@@ -183,7 +185,15 @@ export function ProjectsScreen() {
                 p.status === "ARCHIVED" ? (
                   <Tag icon={<InboxOutlined />}>Read-only</Tag>
                 ) : (
-                  <Flex gap={2} justify="flex-end">
+                  <Flex gap={2} justify="flex-end" wrap>
+                    <Button
+                      size="small"
+                      type="text"
+                      aria-label={`Token limits of ${p.name}`}
+                      onClick={() => setCaps(p)}
+                    >
+                      Token limits
+                    </Button>
                     <Button
                       size="small"
                       type="text"
@@ -304,6 +314,16 @@ export function ProjectsScreen() {
           onSaved={() => {
             setMembers(null);
             message.success("FDE assignment saved");
+          }}
+        />
+      )}
+      {caps && (
+        <TokenCapsDrawer
+          project={caps}
+          onClose={() => setCaps(null)}
+          onSaved={() => {
+            setCaps(null);
+            message.success("Project token limits saved");
           }}
         />
       )}

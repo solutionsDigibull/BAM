@@ -47,7 +47,7 @@ with workflow.unsafe.imports_passed_through():
         ScanStatus,
     )
     from sbam_contracts.pipeline import IdsResult, StageRef
-    from sbam_contracts.runs import TaskQueue, ingest_workflow_id
+    from sbam_contracts.runs import TaskQueue, child_ingest_run_id, ingest_workflow_id
 
     from sbam_workers.ingest import attachments, ocr, parsing, relevance, type_detection
     from sbam_workers.ingest.scan import PERMANENT, mark_scan_failed, scan_clamav
@@ -191,7 +191,9 @@ class DocumentIngestion:
                     StageRef(
                         tenant_id=inp.tenant_id,
                         project_id=inp.project_id,
-                        run_id=workflow.uuid4(),
+                        run_id=child_ingest_run_id(
+                            child
+                        ),  # the grant was minted with the child's registration
                         correlation_id=inp.correlation_id,
                         ref_id=child,
                     ),

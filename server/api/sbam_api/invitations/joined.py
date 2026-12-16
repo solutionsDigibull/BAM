@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser
 from sbam_api.core.joined_command import run_joined
+from sbam_api.email_policy import service as email_policy
 from sbam_api.identity.joined_runtime import JoinedCommandRuntime
 from sbam_api.invitations import service
 from sbam_api.invitations.config import InvitationConfig
@@ -24,9 +25,18 @@ def create_via_runtime(
     key: str | None,
     *,
     membership: bool = False,
+    require_admin_approval: bool = False,
 ) -> uuid.UUID:
     def business(session: Session) -> uuid.UUID:
-        return service.apply_create(session, actor, body, config, membership=membership).id
+        return service.apply_create(
+            session,
+            actor,
+            body,
+            config,
+            membership=membership,
+            require_admin_approval=require_admin_approval,
+            policy_check=email_policy.routed_check_invite,
+        ).id
 
     return run_joined(
         runtime,
@@ -47,7 +57,14 @@ def resend_via_runtime(
     key: str | None,
 ) -> uuid.UUID:
     def business(session: Session) -> tuple[uuid.UUID, bool]:
-        row, expired = service.apply_resend(session, actor, invitation_id, if_match, config)
+        row, expired = service.apply_resend(
+            session,
+            actor,
+            invitation_id,
+            if_match,
+            config,
+            policy_check=email_policy.routed_check_invite,
+        )
         return row.id, expired
 
     invitation, expired = run_joined(

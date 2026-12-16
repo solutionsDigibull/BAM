@@ -70,8 +70,14 @@ let loadedFor: string | undefined = ''
 let gs: GoalState = EMPTY
 let etag: string | null = null
 let rev = 0 // bumped by every local change, so a read that started earlier never overwrites it
+let contextEpoch = 0
 const subs = new Set<() => void>()
 const emit = () => subs.forEach(f => f())
+
+/** A host context change must reread the project's goal, even if its URL stayed the same. */
+export function clearGoalContext() {
+  contextEpoch++; rev++; loadedFor = ''; etag = null; gs = EMPTY; emit()
+}
 
 function sync() {
   const project = projectId()
@@ -88,12 +94,12 @@ async function load(project: string) {
   try {
     const { body, etag: tag } = await getJson<ProjectGoalOut>(goalPath(project))
     if (loadedFor !== project) return
-    etag = tag
     if (rev !== at) return // the FDE saved or skipped meanwhile: theirs stands
+    etag = tag
     const text = body.goal ?? ''
     gs = { goal: text ? parseGoal(text) : EMPTY.goal, text, saved: !!text || gs.saved, loaded: true, isatvon: body.isatvon ?? [] }
   } catch (e) {
-    if (loadedFor !== project) return
+    if (loadedFor !== project || rev !== at) return
     gs = { ...gs, loaded: true, error: e instanceof Error ? e.message : String(e) }
   }
   emit()
@@ -107,17 +113,21 @@ function commit(next: GoalState) {
 }
 
 async function put(project: string, goal: string | null, retry = true): Promise<void> {
+  const epoch = contextEpoch
   try {
     const headers: Record<string, string> = etag ? { 'if-match': etag } : {}
     const { body, etag: tag } = await putJson<ProjectGoalOut>(goalPath(project), { goal }, headers)
+    if (epoch !== contextEpoch) return
     if (body.goal) rescore(project)
     if (loadedFor !== project) return
     etag = tag
     if (gs.text === (body.goal ?? '')) { gs = { ...gs, isatvon: body.isatvon ?? [] }; emit() } // still the goal on screen
   } catch (e) {
+    if (epoch !== contextEpoch) return
     // Missing or stale ETag (another FDE or tab saved first): read the current one and try once more.
     if (retry && e instanceof ApiFailure && (e.statusCode === 412 || e.statusCode === 428)) {
       const { etag: tag } = await getJson<ProjectGoalOut>(goalPath(project))
+      if (epoch !== contextEpoch) return
       if (loadedFor === project) etag = tag
       return put(project, goal, false)
     }

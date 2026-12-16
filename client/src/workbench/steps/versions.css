@@ -1,0 +1,12 @@
+.bam-wb .versions-center .section { min-width: 0; }
+.bam-wb .versions-center .cert-tree { list-style: none; margin: 0; padding: 0; }
+.bam-wb .versions-center .cert-node { margin-block: 8px; }
+.bam-wb .versions-center .cert-node-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.bam-wb .versions-center .cert-node-spacer { width: 12px; }
+.bam-wb .versions-lineage { border: 0; border-radius: 0; padding: 0 0 0 24px; margin-block: 8px; }
+.bam-wb .versions-lineage li { overflow-wrap: anywhere; }
+.bam-wb .versions-table { max-width: 100%; overflow-x: auto; }
+.bam-wb .versions-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bam-wb .versions-table table { min-width: 400px; }
+.bam-wb .versions-center .val-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.bam-wb .versions-center .val-actions .stage-error { flex-basis: 100%; }

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { getToken, type JWT } from "next-auth/jwt";
 import { cookies, headers } from "next/headers";
 
@@ -8,7 +10,7 @@ import { pastMaxLifespan } from "./session-lifetime";
 import { parseRoles, type Role } from "./roles";
 
 /** `user`: the email or name to show as signed in (#785); absent for the dev cookie. */
-export type Session = { roles: Role[]; user?: string };
+export type Session = { roles: Role[]; user?: string; portal?: Portal };
 
 export const DEV_ROLES_COOKIE = "sbam_dev_roles";
 
@@ -63,6 +65,33 @@ export async function serverManagedSession(): Promise<boolean> {
   return liveToken(await sessionToken());
 }
 
+/** Read once for the root layout: freshness polling and an opaque owner for local draft recovery. */
+export async function browserSessionBoundary(tenantId: string | null): Promise<{
+  managed: boolean;
+  draftScope: string | null;
+}> {
+  const token = await sessionToken();
+  const managed = liveToken(token);
+  let identity: unknown[] | null = null;
+  if (
+    managed &&
+    typeof token.sub === "string" &&
+    token.sub &&
+    (token.portal === "admin" || token.portal === "fde")
+  ) {
+    identity = [process.env.KEYCLOAK_ISSUER, token.portal, token.sub, tenantId];
+  } else if (devAuthEnabled()) {
+    const roles = parseRoles((await cookies()).get(DEV_ROLES_COOKIE)?.value ?? "");
+    if (roles.length) identity = ["development-only", [...roles].sort(), tenantId];
+  }
+  return {
+    managed,
+    draftScope: identity
+      ? createHash("sha256").update(JSON.stringify(identity)).digest("hex")
+      : null,
+  };
+}
+
 // Keep this signature: the (admin)/(fde) layout guards call it. The Keycloak session when Keycloak is
 // configured; the dev cookie only for local work without Keycloak.
 export async function getSession(): Promise<Session | null> {
@@ -72,7 +101,8 @@ export async function getSession(): Promise<Session | null> {
   if (liveToken(token)) {
     const roles = parseRoles(((token.roles as string[] | undefined) ?? []).join(","));
     const user = (token.email ?? token.name ?? undefined) as string | undefined;
-    if (roles.length) return { roles, user };
+    const portal = token.portal === "admin" || token.portal === "fde" ? token.portal : undefined;
+    if (roles.length) return { roles, user, ...(portal ? { portal } : {}) };
   }
   if (!devAuthEnabled()) return null;
   const roles = parseRoles(jar.get(DEV_ROLES_COOKIE)?.value ?? "");

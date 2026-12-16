@@ -57,7 +57,7 @@ export const buildStarted = (w: WorkflowSummary | undefined): boolean => !!w && 
 const NOT_WIRED = "The build has started. Its screens are not available in the workbench yet.";
 /** Step 3 opens read-only once the build has started: Translate shows the workflow's stored code (#841). Testing,
  *  persisting and deploying (step 4) stay locked until those screens are wired. */
-const STEP_3_READ_ONLY = { state: "active" as const, reason: "The build has started. The generated code is shown read-only", editable: false };
+const STEP_3_READ_ONLY = { state: "active" as const, reason: "The build has started. Generated manifests and code are shown read-only.", editable: false };
 
 /** Step 4 (Validation, #766) opens once certification has begun: it shows the checks and the secrets, and Commit goes to Staging.
  *  Before that, and while the build still runs, it stays locked. A frozen workflow stays open: a commit whose Staging start

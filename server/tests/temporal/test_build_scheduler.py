@@ -7,8 +7,10 @@ test_project_pipeline). Each test controls the Sub-Skills (`extract_*`) and the 
 """
 
 import asyncio
+import json
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,11 +27,12 @@ from sbam_contracts.pipeline import (
     RebuildSubSkills,
     WorkflowRef,
 )
+from sbam_contracts.runs import pipeline_workflow_id
 from sbam_workers.build.plan import BuildSettings, make_plan
 from sbam_workers.pipeline.project_pipeline import ProjectPipeline
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
-from temporalio.client import WorkflowHandle
+from temporalio.client import WorkflowHandle, WorkflowHistory
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import Replayer
@@ -276,3 +279,19 @@ def test_e10_3_t06_six_skill_run_replays_with_the_same_start_order() -> None:
     assert order[:2] == [a, b]  # limit 2, ties broken by skill id (c and f are ready too)
     assert order.index(a) < order.index(d)
     assert max(order.index(b), order.index(c)) < order.index(e)
+
+
+def test_e10_3_t06_replays_a_pre_fix_history_recorded_with_unordered_dispatch() -> None:
+    """Determinism guard (TD §13.4) for the T06 dispatch-order fix itself:
+    `project_pipeline_before_t06_dispatch_fix.json` was recorded (6 Sub-Skills, limit 2, the same
+    shape as the test above) before `_schedule` started dispatching each round one at a time, with
+    `register_job_child` / `start_child_workflow` for concurrent siblings fired via bare
+    `create_task` -- whatever order that happened to record is exactly what the fixed code, behind
+    `workflow.patched(DISPATCH_ORDER_PATCH)`, must keep replaying through (`_build_one`'s unchanged,
+    pre-fix shape), not the new sequential order."""
+    path = Path(__file__).parent / "histories" / "project_pipeline_before_t06_dispatch_fix.json"
+    data = json.loads(path.read_text("utf-8"))
+    workflow_id = pipeline_workflow_id(uuid.UUID(int=0))
+    history = WorkflowHistory.from_json(workflow_id, data)
+    replayer = Replayer(workflows=[ProjectPipeline], data_converter=pydantic_data_converter)
+    asyncio.run(replayer.replay_workflow(history))  # raises on any nondeterminism

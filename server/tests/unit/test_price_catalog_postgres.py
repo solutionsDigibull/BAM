@@ -12,7 +12,7 @@ from sbam_api.db.migrate import config as _alembic_config
 from sbam_api.db.session import make_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
-from test_metering_ingestion_postgres import configuration, database  # noqa: F401
+from test_metering_ingestion_postgres import configuration, database
 from test_metering_pricing import BINDING, PRICE
 from test_price_catalog import ATTEMPT, AUTH, prepare
 
@@ -32,7 +32,7 @@ def seeded(url: str) -> None:
         engine.dispose()
 
 
-def test_catalog_pg01_actual_app_role_has_no_finance_access(database: str) -> None:  # noqa: F811
+def test_catalog_pg01_actual_app_role_has_no_finance_access(database: str) -> None:
     seeded(database)
     with psycopg.connect(database) as conn:
         for table in ("financial_accounts", "usage_price_versions", "dispatch_price_bindings"):
@@ -58,7 +58,7 @@ def test_catalog_pg01_actual_app_role_has_no_finance_access(database: str) -> No
     ],
 )
 def test_catalog_pg02_retained_history_refuses_mutation(
-    database: str,  # noqa: F811 - imported fixture is registered from sibling test module
+    database: str,
     statement: str,
 ) -> None:
     seeded(database)
@@ -69,7 +69,7 @@ def test_catalog_pg02_retained_history_refuses_mutation(
         conn.execute(statement)
 
 
-def test_catalog_pg03_schema_metadata_and_empty_rollback(database: str) -> None:  # noqa: F811
+def test_catalog_pg03_schema_metadata_and_empty_rollback(database: str) -> None:
     cfg = configuration(database)
     command.check(cfg)
     command.downgrade(cfg, "0087_metering_ingress")
@@ -77,7 +77,7 @@ def test_catalog_pg03_schema_metadata_and_empty_rollback(database: str) -> None:
     command.check(cfg)
 
 
-def test_catalog_pg04_nonempty_rollback_refuses_and_retains(database: str) -> None:  # noqa: F811
+def test_catalog_pg04_nonempty_rollback_refuses_and_retains(database: str) -> None:
     seeded(database)
     with pytest.raises(RuntimeError, match="nonempty catalog"):
         command.downgrade(configuration(database), "0087_metering_ingress")
@@ -89,7 +89,7 @@ def test_catalog_pg04_nonempty_rollback_refuses_and_retains(database: str) -> No
 
 
 def test_catalog_pg05_concurrent_same_attempt_returns_original_binding(
-    database: str,  # noqa: F811
+    database: str,
 ) -> None:
     engine = make_engine(database, poolclass=NullPool)
     waiter_engine = make_engine(

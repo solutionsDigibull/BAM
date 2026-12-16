@@ -198,6 +198,11 @@ class Budget:
                     "cap": f"{cap:,}",
                     "next_action": action,
                 },
+                level=level.value,
+                scope_kind=kind.value,
+                used=used,
+                cap=cap,
+                percent=pct,
             )
         except Exception:
             log.exception("token budget alert could not be written")

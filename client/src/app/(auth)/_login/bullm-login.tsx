@@ -49,7 +49,8 @@ export function BullmLogin({
                 src={wordmarkDark.src}
                 alt="BuLLM. Enterprise Workflows. Intelligently Done."
                 className="login-lockup"
-                width={215}
+                width={946}
+                height={291}
               />
             </picture>
           </div>

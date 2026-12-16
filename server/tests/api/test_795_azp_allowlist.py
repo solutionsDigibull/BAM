@@ -43,7 +43,7 @@ def test_795_an_unknown_client_is_401(realm: Realm, azp: str) -> None:
 def test_795_a_token_without_azp_is_refused_when_the_allowlist_is_active(realm: Realm) -> None:
     """A-14: Keycloak always names the client; a token that names none is not authorized."""
     with pytest.raises(ApiError) as caught:
-        verifier(realm).verify(realm.token())
+        verifier(realm).verify(realm.token(azp=None))
     assert caught.value.status == 401 and caught.value.code == "UNAUTHENTICATED"
 
 
@@ -51,7 +51,7 @@ def test_795_missing_azp_is_accepted_only_by_an_explicit_non_deployed_opt_out(
     realm: Realm,
 ) -> None:
     lenient = TokenVerifier(ISSUER, AUDIENCE, FakeJwks(realm), DEV_CLIENTS, require_azp=False)
-    assert lenient.verify(realm.token()).client_id is None
+    assert lenient.verify(realm.token(azp=None)).client_id is None
     assert lenient.verify(realm.token(azp="sbam-fde")).client_id == "sbam-fde"
     with pytest.raises(ApiError):  # opting out never admits a client outside the allowlist
         lenient.verify(realm.token(azp="evil-client"))

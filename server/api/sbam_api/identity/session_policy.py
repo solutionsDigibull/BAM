@@ -13,6 +13,12 @@ class SessionRole(StrEnum):
     FDE = "sbam-fde"
     ADMIN = "sbam-admin"
     OPERATOR = "super-admin"
+    # Sentinel `required_role` for a joined command any signed-in customer may run: accepted by
+    # prepare_customer_session/CustomerAuthorityGuard without the exact FDE/ADMIN membership test
+    # (whichever of the two the caller actually holds is used) and without ADMIN's stronger
+    # assurance bar. This value is NEVER checked for membership in a token's or the database's role
+    # list — it is not a provisionable Keycloak claim, only a request-time `required_role`.
+    ANY = "sbam-any"
 
 
 @dataclass(frozen=True)

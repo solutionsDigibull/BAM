@@ -19,7 +19,11 @@ KEYS = {
 
 
 def conf(env: str, **overrides: Any) -> WorkerSettings:
-    values: dict[str, Any] = {"temporal_host": "temporal:7233", "database_url": "postgresql://x"}
+    values: dict[str, Any] = {
+        "temporal_host": "temporal:7233",
+        "database_url": "postgresql://x",
+        "db_routing": "on",  # a deployed worker requires per-tenant routing (A3)
+    }
     return WorkerSettings(**{**values, "sbam_env": env, **overrides})
 
 
@@ -117,6 +121,7 @@ def test_e16_2_preflight_runs_on_the_llm_queues(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("TEMPORAL_HOST", "temporal:7233")
     monkeypatch.setenv("DATABASE_URL", "postgresql://x")
     monkeypatch.setenv("SBAM_ENV", "staging")
+    monkeypatch.setenv("DB_ROUTING", "on")  # a deployed worker requires per-tenant routing (A3)
     for name in ("LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         monkeypatch.setenv(name, "")
     with pytest.raises(PreflightError, match=MISCONFIGURED):

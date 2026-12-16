@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from sbam_api.core.auth import CurrentUser, fde
 from sbam_api.core.conventions import validate_idempotency_key
+from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.core.settings import Settings
 from sbam_api.db.session import app_sessions
@@ -61,6 +62,7 @@ async def export_version(
         workflow_id,
         version,
         key,
+        runtime_for(request.app.state),
     )
 
 

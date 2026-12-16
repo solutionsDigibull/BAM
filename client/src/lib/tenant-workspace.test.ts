@@ -7,6 +7,7 @@ import {
   cookieName,
   isTenantId,
   workspaceLanding,
+  workspacePortal,
 } from "./tenant-workspace";
 
 const T = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -57,6 +58,14 @@ describe("tenant workspace helpers", () => {
     expect(workspaceLanding(["sbam-admin"])).toBe("/admin/projects");
     expect(workspaceLanding(["sbam-fde"])).toBe("/projects");
     expect(workspaceLanding(["sbam-fde", "sbam-admin"])).toBe("/admin/projects");
+  });
+
+  it("retains the issuing client when both roles are usable, and identifies a required crossing", () => {
+    const both = ["sbam-admin", "sbam-fde"];
+    expect(workspaceLanding(both, "fde")).toBe("/projects");
+    expect(workspaceLanding(both, "admin")).toBe("/admin/projects");
+    expect(workspacePortal(["sbam-fde"], "admin")).toBe("fde");
+    expect(workspacePortal(["sbam-admin"], "fde")).toBe("admin");
   });
 
   it("clears tenant-derived browser state, tolerating blocked storage", () => {

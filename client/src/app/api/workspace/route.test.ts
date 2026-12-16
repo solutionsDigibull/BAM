@@ -38,7 +38,7 @@ describe("workspace BFF", () => {
     vi.stubEnv("KEYCLOAK_ISSUER", "http://kc.test/realms/bullm");
     vi.stubEnv("SBAM_API_URL", "http://sbam-api:8000");
     vi.stubGlobal("fetch", upstream);
-    session.mockResolvedValue({ accessToken: "session-token" });
+    session.mockResolvedValue({ accessToken: "session-token", portal: "admin" });
     upstream.mockReset();
   });
   afterEach(() => {
@@ -72,7 +72,7 @@ describe("workspace BFF", () => {
   it("ws11 uses the __Host- cookie over https", async () => {
     vi.stubEnv("AUTH_URL", "https://app.example.test");
     upstream.mockResolvedValue(
-      json({ context: "c.d", expires_in: 60, tenant_id: T, name: "A", roles: [] }),
+      json({ context: "c.d", expires_in: 60, tenant_id: T, name: "A", roles: ["sbam-admin"] }),
     );
     const res = await call(POST, {
       ...write({ tenant_id: T }),
@@ -124,6 +124,7 @@ describe("workspace BFF", () => {
     const future = Math.floor(Date.now() / 1000) + 300;
     const ok = await (await call(GET, { headers: { cookie: `bam-ws=${hint(T, future)}` } })).json();
     expect(ok.current).toBe(T);
+    expect(ok.portal).toBe("admin");
     const old = await (await call(GET, { headers: { cookie: `bam-ws=${hint(T, 1)}` } })).json();
     expect(old.current).toBeNull();
     const other = await (
@@ -141,5 +142,44 @@ describe("workspace BFF", () => {
     });
     expect(res.headers.get("set-cookie")).toContain("Max-Age=0");
     expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["admin", "sbam-fde", "fde"],
+    ["fde", "sbam-admin", "admin"],
+  ])(
+    "requires a new client before setting a context for %s -> %s",
+    async (portal, role, required) => {
+      session.mockResolvedValue({ accessToken: "session-token", portal });
+      upstream.mockResolvedValue(
+        json({
+          context: "never-store",
+          expires_in: 600,
+          tenant_id: T,
+          name: "Alpha",
+          roles: [role],
+        }),
+      );
+      const res = await call(POST, write({ tenant_id: T }));
+      expect(res.status).toBe(409);
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect(await res.json()).toEqual({
+        code: "PORTAL_SWITCH_REQUIRED",
+        portal: required,
+        tenant_id: T,
+      });
+    },
+  );
+
+  it("a session without an issuing portal cannot call workspace APIs", async () => {
+    session.mockResolvedValue({ accessToken: "session-token" });
+    expect((await call(GET)).status).toBe(401);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("does not create a picker/root redirect loop when selection is enabled but unavailable", async () => {
+    vi.stubEnv("WORKSPACE_SELECTION", "on");
+    upstream.mockResolvedValue(json({}, 404));
+    expect((await call(GET)).status).toBe(503);
   });
 });

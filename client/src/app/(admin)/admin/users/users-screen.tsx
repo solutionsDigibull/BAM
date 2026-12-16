@@ -340,19 +340,21 @@ export function UsersScreen() {
               (menuBlocked ? (
                 <p>{menuBlocked}</p>
               ) : (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`adm-btn${menuUser.status === "DEACTIVATED" ? "" : " danger"}`}
-                  onClick={() => {
-                    setMenu(null);
-                    setToggling(menuUser);
-                  }}
-                >
-                  {menuUser.status === "DEACTIVATED"
-                    ? "Reactivate user"
-                    : "Delete row (deactivate)"}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`adm-btn${menuUser.status === "DEACTIVATED" ? "" : " danger"}`}
+                    onClick={() => {
+                      setMenu(null);
+                      setToggling(menuUser);
+                    }}
+                  >
+                    {menuUser.status === "DEACTIVATED"
+                      ? "Reactivate user"
+                      : "Delete row (deactivate)"}
+                  </button>
+                </>
               ))
             }
             onClose={() => setMenu(null)}
@@ -383,6 +385,7 @@ export function UsersScreen() {
       {inviting && (
         <InviteDialog
           onClose={() => setInviting(false)}
+          onQueued={refresh}
           onInvited={(invitation) => {
             setInviting(false);
             refresh();

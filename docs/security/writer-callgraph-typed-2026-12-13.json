@@ -1,0 +1,950 @@
+{
+ "A/accounting/ledger/repository.py::_conflict": {
+  "category": "financial",
+  "callers": [
+   {
+    "fn": "api/accounting/ledger/repository.py::submit",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/accounting/ledger/repository.py::submit": {
+  "category": "financial",
+  "callers": []
+ },
+ "A/artifacts/repository.py::index": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/build/assemble.py::assembled",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/schema_sql/activity.py::save",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/server_stage.py::save",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/ui_stage.py::save",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/ui_stage.py::save_dist",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/exports/activities.py::_export",
+    "status": "restricted_identity"
+   },
+   {
+    "fn": "workers/sandbox/store.py::finish",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/audit/security.py::denied": {
+  "category": "platform_maintenance",
+  "callers": []
+ },
+ "A/audit/security.py::event": {
+  "category": "platform_maintenance",
+  "callers": []
+ },
+ "A/builds/repository.py::record": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "workers/build/bodies.py::record",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/bodies.py::record_package",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/bodies.py::reuse_stored",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/correct.py::record",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/correct.py::record_held",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/correct.py::record_package",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/certifications/repository.py::record": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "api/workflow_commit/ports.py::seal",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/certify/reuse_step.py::_reuse",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/certify/subskill.py::_certify",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/certify/workflow.py::_macro_certificate",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/certify/workflow.py::certify_workflow",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/consumer_inbox/repository.py::consume": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "api/consumer_inbox/repositories/expense_source.py::consume",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/db/repository.py::_flush": {
+  "category": "primitive",
+  "callers": []
+ },
+ "A/db/repository.py::add": {
+  "category": "primitive",
+  "callers": []
+ },
+ "A/financial_reservations/repository.py::_append": {
+  "category": "financial",
+  "callers": [
+   {
+    "fn": "api/financial_reservations/repository.py::reconcile",
+    "status": "non-writer"
+   },
+   {
+    "fn": "api/financial_reservations/repository.py::reserve",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "api/financial_reservations/repository.py::transition",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/financial_reservations/repository.py::reserve": {
+  "category": "financial",
+  "callers": []
+ },
+ "A/financial_reservations/repository.py::transition": {
+  "category": "financial",
+  "callers": []
+ },
+ "A/identity/service.py::_insert": {
+  "category": "privileged_admin",
+  "callers": [
+   {
+    "fn": "api/identity/service.py::sync",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/identity/service.py::_mirror_routed": {
+  "category": "privileged_admin",
+  "callers": [
+   {
+    "fn": "api/identity/service.py::sync",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/identity/service.py::_refresh": {
+  "category": "privileged_admin",
+  "callers": [
+   {
+    "fn": "api/identity/service.py::sync",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/llm/repository.py::_record_sources": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "api/llm/repository.py::put",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::claim": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/store.py::claim",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::extend": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/store.py::extend",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::hit": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/store.py::derivative",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::insert": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/store.py::add",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::invalidate": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "api/llm/joined.py::business",
+    "status": "non-writer"
+   },
+   {
+    "fn": "api/llm/router.py::invalidate",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::purge_owner": {
+  "category": "derived_publication",
+  "callers": []
+ },
+ "A/llm/repository.py::purge_project": {
+  "category": "derived_publication",
+  "callers": []
+ },
+ "A/llm/repository.py::purge_versions": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "api/ingest/retention.py::_retire_derived",
+    "status": "non-writer"
+   },
+   {
+    "fn": "api/ingest/retention.py::remove_references",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/llm/repository.py::put": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/store.py::put_derivative",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::put_many": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/embed.py::put",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::release": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/store.py::release_reservation",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::reserve": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/store.py::reserve",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/llm/repository.py::retire_sources": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "api/ingest/retention.py::_retire_derived",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/manifests/repository.py::record": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/build/manifest.py::save",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/manifests/repository.py::record_stage": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/build/gates/ast_gate.py::_record",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/gates/stored_bundle.py::record_verdicts",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/build/libraries.py::_record",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/build/manifest.py::save",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/sandbox/store.py::_gate_row",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/manifests/repository.py::record_workflow_gate": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "api/manifests/ui_bundle.py::record_ui_bundle_gate",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/build/ui_stage.py::save",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/metering/repository.py::_quarantine": {
+  "category": "financial",
+  "callers": [
+   {
+    "fn": "api/metering/repository.py::_existing",
+    "status": "non-writer"
+   },
+   {
+    "fn": "api/metering/repository.py::ingest",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/metering/repository.py::ingest": {
+  "category": "financial",
+  "callers": []
+ },
+ "A/notifications/repository.py::mark_read": {
+  "category": "platform_maintenance",
+  "callers": [
+   {
+    "fn": "api/notifications/router.py::read_all",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "api/notifications/router.py::read_one",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/notifications/sink.py::send": {
+  "category": "platform_maintenance",
+  "callers": []
+ },
+ "A/projects/repository.py::remove": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "api/projects/service.py::apply_set_members",
+    "status": "joined"
+   }
+  ]
+ },
+ "A/sandbox/repository.py::claim": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "workers/sandbox/store.py::claim",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "A/schema_sql/repository.py::add_version": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "api/schema_sql/repository.py::record",
+    "status": "non-writer"
+   },
+   {
+    "fn": "api/schema_sql/service.py::set_source",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/testruns/repository.py::record": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "workers/test/judge.py::write",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/versioning/repository.py::record": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "api/versioning/freezer.py::record_version",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "A/workflows/repository.py::set_error_reason": {
+  "category": "primitive",
+  "callers": [
+   {
+    "fn": "workers/isatvon/macros.py::_failed",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/isatvon/macros.py::_store",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/isatvon/sub_skills.py::_failed",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "W/build/assemble.py::assembled": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/assemble.py::run",
+    "status": "exempt"
+   }
+  ]
+ },
+ "W/build/assemble.py::failed": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/assemble.py::run",
+    "status": "exempt"
+   }
+  ]
+ },
+ "W/build/bodies.py::record": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/bodies.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/bodies.py::record_package": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/bodies.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/bodies.py::reuse_stored": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/bodies.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/change_note.py::settle": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/change_note.py::_settle",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/correct.py::record": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/correct.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/correct.py::record_held": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/correct.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/correct.py::record_package": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/correct.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/gates/ast_gate.py::_record": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/gates/ast_gate.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/gates/static_gate.py::_quarantine": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/gates/static_gate.py::execute",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/image_stage.py::save": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/image_stage.py::build_for",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/libraries.py::run": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/libraries.py::check_libraries",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/manifest.py::gate_failed": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/build/manifest.py::build_for",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/manifest.py::save": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/build/manifest.py::build_for",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/repo_attach.py::put": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/repo_attach.py::attach_for",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/repo_choice.py::_put": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/repo_choice.py::put_decision",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/build/repo_choice.py::put_question",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/schema_sql/activity.py::save": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/schema_sql/activity.py::run_stage",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/server_stage.py::save": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/server_stage.py::build_for",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/ui_stage.py::compile_failed": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/ui_stage.py::add_dist",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/ui_stage.py::save": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/ui_stage.py::build_for",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/ui_stage.py::save_dist": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/build/ui_stage.py::add_dist",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/workflow_manifest.py::_reject": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/build/workflow_manifest.py::load",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/build/workflow_manifest.py::save": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/build/workflow_manifest.py::build_for",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/certify/reuse_step.py::_reuse": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/certify/reuse_step.py::_one",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/certify/reuse_step.py::reuse_all": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/certify/reuse_step.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/certify/subskill.py::_certify": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/certify/subskill.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/certify/workflow.py::certify_macros": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/certify/workflow.py::run_certify_macros",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/certify/workflow.py::certify_workflow": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/certify/workflow.py::run_certify_workflow",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/certify/workflow.py::validate_workflow": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/certify/workflow.py::run_validate_workflow",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/commit/activities.py::_abandon": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/commit/activities.py::register",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "W/commit/activities.py::freeze": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/commit/activities.py::commit_freeze",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/commit/activities.py::register": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/commit/activities.py::commit_register",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/commit/activities.py::start_staging": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/commit/activities.py::commit_start_staging",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/knowledge/cognee_adapter.py::add": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/knowledge/build.py::_add_masters",
+    "status": "unmigrated"
+   },
+   {
+    "fn": "workers/knowledge/build.py::_add_one",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "W/knowledge/cognee_backend.py::add": {
+  "category": "derived_publication",
+  "callers": []
+ },
+ "W/llm/embed.py::put": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/embed.py::embed_cached",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::add": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/client.py::_reused",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/llm/client.py::record",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/llm/meter.py::record_call",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::alert": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/budget.py::check_tokens",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::claim": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/client.py::_hold",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::derivative": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/client.py::_reused",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::extend": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/client.py::_keep_lease",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::put_derivative": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/client.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::release": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/client.py::_release",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::release_reservation": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/client.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/llm/store.py::reserve": {
+  "category": "derived_publication",
+  "callers": [
+   {
+    "fn": "workers/llm/budget.py::reserve",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/sandbox/store.py::claim": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/sandbox/activity.py::run",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/sandbox/store.py::finish": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/sandbox/activity.py::_conclude",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/sandbox/activity.py::_finish_infra",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/sandbox/store.py::record_vm": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/sandbox/activity.py::created",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/staging/runtime.py::_failed": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/staging/runtime.py::abandon",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/staging/runtime.py::start",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/staging/runtime.py::_start": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/staging/runtime.py::start",
+    "status": "non-writer"
+   }
+  ]
+ },
+ "W/staging/runtime.py::_supersede": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/staging/runtime.py::_start",
+    "status": "unmigrated"
+   }
+  ]
+ },
+ "W/test/testgen.py::_write": {
+  "category": "tenant_job",
+  "callers": [
+   {
+    "fn": "workers/test/testgen.py::record",
+    "status": "non-writer"
+   },
+   {
+    "fn": "workers/test/testgen.py::refresh_mocks",
+    "status": "non-writer"
+   }
+  ]
+ }
+}

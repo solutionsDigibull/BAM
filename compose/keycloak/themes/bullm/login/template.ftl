@@ -2,25 +2,11 @@
 <#import "footer.ftl" as loginFooter>
 <#import "theme-resources.ftl" as themeResourceTags>
 <#macro username>
-  <#assign label>
-    <#if !realm.loginWithEmailAllowed>${msg("username")}<#elseif !realm.registrationEmailAsUsername>${msg("usernameOrEmail")}<#else>${msg("email")}</#if>
-  </#assign>
-  <@field.group name="username" label=label>
-    <div class="${properties.kcInputGroup}">
-      <div class="${properties.kcInputGroupItemClass} ${properties.kcFill}">
-        <span class="${properties.kcInputClass} ${properties.kcFormReadOnlyClass}">
-          <input id="kc-attempted-username" value="${auth.attemptedUsername}" readonly>
-        </span>
-      </div>
-      <div class="${properties.kcInputGroupItemClass}">
-        <button id="reset-login" class="${properties.kcFormPasswordVisibilityButtonClass} kc-login-tooltip" type="button" 
-              aria-label="${msg('restartLoginTooltip')}" onclick="location.href='${url.loginRestartFlowUrl}'">
-            <i class="fa-sync-alt fas" aria-hidden="true"></i>
-            <span class="kc-tooltip-text">${msg("restartLoginTooltip")}</span>
-        </button>
-      </div>
-    </div>
-  </@field.group>
+  <div class="bl-identity" id="kc-attempted-username-chip">
+    <span class="bl-identity-avatar" aria-hidden="true">${(auth.attemptedUsername!"?")?substring(0,1)?upper_case}</span>
+    <span class="bl-identity-name" id="kc-attempted-username">${auth.attemptedUsername}</span>
+    <a id="reset-login" class="bl-identity-switch" href="${url.loginRestartFlowUrl}">${msg("restartLoginTooltip")}</a>
+  </div>
 </#macro>
 
 <#macro registrationLayout bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
@@ -162,145 +148,68 @@
     </div>
   </aside>
   <div class="bullm-form-side">
-<div class="${properties.kcLogin!}">
-  <div class="${properties.kcLoginContainer!}">
-    <header id="kc-header" class="pf-v5-c-login__header">
-      <div id="kc-header-wrapper" class="pf-v5-c-brand bullm-brand">
+    <div class="bl-shell">
+      <header class="bl-brand" id="kc-header">
         <picture>
           <source media="(prefers-color-scheme: light)" srcset="${url.resourcesPath}/img/bullm-wordmark-light.png">
           <img src="${url.resourcesPath}/img/bullm-wordmark-dark.png" alt="BuLLM. Enterprise Workflows. Intelligently Done." class="bullm-lockup" width="215">
         </picture>
-      </div>
-    </header>
-    <main class="${properties.kcLoginMain!}">
-      <div class="${properties.kcLoginMainHeader!}">
-        <h1 class="${properties.kcLoginMainTitle!}" id="kc-page-title"><#nested "header"></h1>
-        <#if realm.internationalizationEnabled  && locale.supported?size gt 1>
-        <div class="${properties.kcLoginMainHeaderUtilities!}">
-          <div class="${properties.kcInputClass!}">
-            <select
-              aria-label="${msg("languages")}"
-              id="login-select-toggle"
-              onchange="if (this.value) window.location.href=this.value"
-            >
+      </header>
+      <main class="bl-main">
+        <div class="bl-head">
+          <h1 class="bl-title" id="kc-page-title"><#nested "header"></h1>
+          <#if realm.internationalizationEnabled && locale.supported?size gt 1>
+            <select class="bl-select" aria-label="${msg("languages")}" id="login-select-toggle" onchange="if (this.value) window.location.href=this.value">
               <#list locale.supported?sort_by("label") as l>
-                <option
-                  value="${l.url}"
-                  ${(l.languageTag == locale.currentLanguageTag)?then('selected','')}
-                >
-                  ${l.label}
-                </option>
+                <option value="${l.url}" ${(l.languageTag == locale.currentLanguageTag)?then('selected','')}>${l.label}</option>
               </#list>
             </select>
-            <span class="${properties.kcFormControlUtilClass}">
-              <span class="${properties.kcFormControlToggleIcon!}">
-                <svg
-                  class="pf-v5-svg"
-                  viewBox="0 0 320 512"
-                  fill="currentColor"
-                  aria-hidden="true"
-                  role="img"
-                  width="1em"
-                  height="1em"
-                >
-                  <path
-                    d="M31.3 192h257.3c17.8 0 26.7 21.5 14.1 34.1L174.1 354.8c-7.8 7.8-20.5 7.8-28.3 0L17.2 226.1C4.6 213.5 13.5 192 31.3 192z"
-                  >
-                  </path>
-                </svg>
-              </span>
-            </span>
-          </div>
+          </#if>
         </div>
-        </#if>
-      </div>
-      <div class="${properties.kcLoginMainBody!}">
-        <#if !(auth?has_content && auth.showUsername() && !auth.showResetCredentials())>
-            <#if displayRequiredFields>
-                <div class="${properties.kcContentWrapperClass!}">
-                    <div class="${properties.kcLabelWrapperClass!} subtitle">
-                        <span class="${properties.kcInputHelperTextItemTextClass!}">
-                          <span class="${properties.kcInputRequiredClass!}">*</span> ${msg("requiredFields")}
-                        </span>
-                    </div>
-                </div>
-            </#if>
-        <#else>
-            <#if displayRequiredFields>
-                <div class="${properties.kcContentWrapperClass!}">
-                    <div class="${properties.kcLabelWrapperClass!} subtitle">
-                        <span class="${properties.kcInputHelperTextItemTextClass!}">
-                          <span class="${properties.kcInputRequiredClass!}">*</span> ${msg("requiredFields")}
-                        </span>
-                    </div>
-                    <div class="${properties.kcFormClass} ${properties.kcContentWrapperClass}">
-                        <#nested "show-username">
-                        <@username />
-                    </div>
-                </div>
-            <#else>
-                <div class="${properties.kcFormClass} ${properties.kcContentWrapperClass}">
-                  <#nested "show-username">
-                  <@username />
-                </div>
-            </#if>
-        </#if>
+        <div class="bl-body">
+          <#if displayRequiredFields>
+            <p class="bl-hint"><span class="bl-req">*</span> ${msg("requiredFields")}</p>
+          </#if>
+          <#if auth?has_content && auth.showUsername() && !auth.showResetCredentials()>
+            <#nested "show-username">
+            <@username />
+          </#if>
 
-        <#-- App-initiated actions should not see warning messages about the need to complete the action -->
-        <#-- during login.                                                                               -->
-        <#if displayMessage && message?has_content && (message.type != 'warning' || !isAppInitiatedAction??)>
-            <div class="${properties.kcAlertClass!} pf-m-${(message.type = 'error')?then('danger', message.type)}">
-                <div class="${properties.kcAlertIconClass!}">
-                    <#if message.type = 'success'><span class="${properties.kcFeedbackSuccessIcon!}"></span></#if>
-                    <#if message.type = 'warning'><span class="${properties.kcFeedbackWarningIcon!}"></span></#if>
-                    <#if message.type = 'error'><span class="${properties.kcFeedbackErrorIcon!}"></span></#if>
-                    <#if message.type = 'info'><span class="${properties.kcFeedbackInfoIcon!}"></span></#if>
-                </div>
-                <span class="${properties.kcAlertTitleClass!} kc-feedback-text">${message.summary}</span>
+          <#-- App-initiated actions should not see warning messages about the need to complete the action during login. -->
+          <#if displayMessage && message?has_content && (message.type != 'warning' || !isAppInitiatedAction??)>
+            <div class="bl-alert bl-alert-${message.type}" role="<#if message.type = 'error'>alert<#else>status</#if>">
+              <span class="bl-alert-icon" aria-hidden="true"><#if message.type = 'success'>&#10003;<#elseif message.type = 'warning'>!<#elseif message.type = 'error'>&#10005;<#else>i</#if></span>
+              <span class="bl-alert-text kc-feedback-text">${kcSanitize(message.summary)?no_esc}</span>
             </div>
-        </#if>
+          </#if>
 
-        <#nested "form">
+          <#nested "form">
 
-        <#if auth?has_content && auth.showTryAnotherWayLink()>
-          <form id="kc-select-try-another-way-form" action="${url.loginAction}" method="post" novalidate="novalidate">
+          <#if auth?has_content && auth.showTryAnotherWayLink()>
+            <form id="kc-select-try-another-way-form" action="${url.loginAction}" method="post" novalidate="novalidate">
               <input type="hidden" name="tryAnotherWay" value="on"/>
-              <a id="try-another-way" href="javascript:document.forms['kc-select-try-another-way-form'].requestSubmit()"
-                  class="${properties.kcButtonSecondaryClass} ${properties.kcButtonBlockClass} ${properties.kcMarginTopClass}">
-                    ${msg("doTryAnotherWay")}
-              </a>
-          </form>
-        </#if>
+              <a id="try-another-way" class="bl-btn bl-btn-ghost" href="javascript:document.forms['kc-select-try-another-way-form'].requestSubmit()">${msg("doTryAnotherWay")}</a>
+            </form>
+          </#if>
 
-        <#if switchOrganizationEnabled?? && switchOrganizationEnabled>
-          <form id="kc-switch-organization-form" action="${url.loginAction}" method="post" novalidate="novalidate">
+          <#if switchOrganizationEnabled?? && switchOrganizationEnabled>
+            <form id="kc-switch-organization-form" action="${url.loginAction}" method="post" novalidate="novalidate">
               <input type="hidden" name="switchOrganization" value="true"/>
-              <a id="switch-organization" href="javascript:document.forms['kc-switch-organization-form'].requestSubmit()"
-                  class="${properties.kcButtonSecondaryClass} ${properties.kcButtonBlockClass} ${properties.kcMarginTopClass}">
-                    ${msg("doSwitchOrganization")}
-              </a>
-          </form>
-        </#if>
+              <a id="switch-organization" class="bl-btn bl-btn-ghost" href="javascript:document.forms['kc-switch-organization-form'].requestSubmit()">${msg("doSwitchOrganization")}</a>
+            </form>
+          </#if>
 
-          <div class="${properties.kcLoginMainFooter!}">
-              <#nested "socialProviders">
+          <#nested "socialProviders">
 
-              <#if displayInfo>
-                  <div id="kc-info" class="${properties.kcLoginMainFooterBand!} ${properties.kcFormClass}">
-                      <div id="kc-info-wrapper" class="${properties.kcLoginMainFooterBandItem!}">
-                          <#nested "info">
-                      </div>
-                  </div>
-              </#if>
-          </div>
-      </div>
-
-        <div class="${properties.kcLoginMainFooter!}">
-            <@loginFooter.content/>
+          <#if displayInfo>
+            <div id="kc-info" class="bl-info">
+              <div id="kc-info-wrapper"><#nested "info"></div>
+            </div>
+          </#if>
         </div>
-    </main>
-  </div>
-</div>
+        <footer class="bl-foot"><@loginFooter.content/></footer>
+      </main>
+    </div>
   </div>
 </div>
 </div>

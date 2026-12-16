@@ -72,6 +72,14 @@ class MemberRepository(TenantScopedRepository[ProjectMember]):
         query = self._scoped().where(ProjectMember.project_id == project_id)
         return {m.user_id for m in self.session.scalars(query)}
 
+    def member_id(self, project_id: uuid.UUID, user_id: uuid.UUID) -> uuid.UUID | None:
+        """The id of this user's CURRENT assignment row (a later assignment has a new id)."""
+        query = self._scoped().where(
+            ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
+        )
+        row = self.session.scalars(query).first()
+        return None if row is None else row.id
+
     def assigned_locked(self, project_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         """Is this user a member right now? Row locked FOR SHARE to the end of the transaction."""
         query = (

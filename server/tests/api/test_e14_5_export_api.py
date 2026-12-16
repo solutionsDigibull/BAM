@@ -42,7 +42,7 @@ from test_wg16_connections_api import LEDGER, SECRET, WORKFLOW, put_value
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unit"))
 from test_wg12_workflow_registry import DIGEST, sealed
-from test_wg18_commit_api import FakeClient, client, ctx, h, seed, storage  # noqa: F401
+from test_wg18_commit_api import FakeClient, client, ctx, h, seed, storage
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "isa14" / "ms01_1_manifest.json"
 KEY = "00000000-0000-4000-8000-000000000001"
@@ -67,11 +67,11 @@ REQUIRED = {
 }
 
 
-def url(h: Harness, version: str = "1.0.0") -> str:  # noqa: F811
+def url(h: Harness, version: str = "1.0.0") -> str:
     return f"/projects/{h.project}/workflows/{WORKFLOW}/versions/{version}/export"
 
 
-def frozen(h: Harness, code: dict[str, bytes] = CODE) -> str:  # noqa: F811
+def frozen(h: Harness, code: dict[str, bytes] = CODE) -> str:
     """Version 1.0.0 frozen as #132 leaves it. Returns the code bundle's storage key."""
     seed(h, LEDGER)
     bind = h.sessions.kw["bind"]
@@ -156,18 +156,18 @@ def frozen(h: Harness, code: dict[str, bytes] = CODE) -> str:  # noqa: F811
     return bundle.storage_key
 
 
-def post(h: Harness, key: str | None = KEY, token: str | None = None) -> Any:  # noqa: F811
+def post(h: Harness, key: str | None = KEY, token: str | None = None) -> Any:
     headers = {} if key is None else {"Idempotency-Key": key}
     return h.call("POST", url(h), token or h.fde(), headers=headers)
 
 
-def run(h: Harness, fake: FakeClient, index: int = -1) -> Any:  # noqa: F811
+def run(h: Harness, fake: FakeClient, index: int = -1) -> Any:
     inp = fake.started[index][1]
     assert isinstance(inp, ExportInput)
     return ExportSteps(h.sessions, storage(h)).run(inp)
 
 
-def zip_of(h: Harness, key: str) -> zipfile.ZipFile:  # noqa: F811
+def zip_of(h: Harness, key: str) -> zipfile.ZipFile:
     return zipfile.ZipFile(io.BytesIO(storage(h).get(key)))
 
 
@@ -181,14 +181,14 @@ def sha256sum_c(archive: zipfile.ZipFile) -> list[str]:
     return checked
 
 
-def exports(h: Harness) -> list[Artifact]:  # noqa: F811
+def exports(h: Harness) -> list[Artifact]:
     with h.sessions() as s:
         return list(s.scalars(select(Artifact).where(Artifact.kind == "EXPORT")))
 
 
 def test_e14_5_t01_happy_export_has_every_entry_and_checksums_verify(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notified: list[Any] = []
@@ -240,8 +240,8 @@ def test_e14_5_t01_happy_export_has_every_entry_and_checksums_verify(
 
 
 def test_e14_5_t02_a_certified_version_that_is_not_frozen_is_409(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     with h.sessions() as s:
@@ -260,8 +260,8 @@ def test_e14_5_t02_a_certified_version_that_is_not_frozen_is_409(
 
 
 def test_e14_5_t03_the_same_key_is_the_same_run_and_one_artifact(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     first = post(h)
@@ -277,8 +277,8 @@ def test_e14_5_t03_the_same_key_is_the_same_run_and_one_artifact(
 
 
 def test_e14_5_t04_two_keys_give_byte_identical_zips(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     assert post(h, KEY).status_code == 202
@@ -290,8 +290,8 @@ def test_e14_5_t04_two_keys_give_byte_identical_zips(
 
 
 def test_e14_5_t05_zip_slip_paths_are_refused_and_never_written(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     post(h)
@@ -304,8 +304,8 @@ def test_e14_5_t05_zip_slip_paths_are_refused_and_never_written(
 
 
 def test_e14_5_t06_tenant_b_cannot_download_tenant_a_export(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     post(h)
@@ -317,8 +317,8 @@ def test_e14_5_t06_tenant_b_cannot_download_tenant_a_export(
 
 
 def test_e14_5_t07_a_tampered_frozen_file_aborts_with_an_alert_and_no_zip(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     key = frozen(h)
     post(h)
@@ -336,8 +336,8 @@ def test_e14_5_t07_a_tampered_frozen_file_aborts_with_an_alert_and_no_zip(
 
 
 def test_e14_5_t05_a_bundle_holding_a_dotenv_is_refused_without_retry(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h, {**CODE, ".env": b"SECRET=x"})
     post(h)
@@ -348,8 +348,8 @@ def test_e14_5_t05_a_bundle_holding_a_dotenv_is_refused_without_retry(
 
 
 def test_e14_5_t08_every_skill_manifest_is_isa14_and_approved(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     post(h)
@@ -365,8 +365,8 @@ def test_e14_5_t08_every_skill_manifest_is_isa14_and_approved(
 
 
 def test_e14_5_the_idempotency_key_is_required_and_must_be_a_uuid(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     missing = post(h, key=None)
@@ -376,7 +376,7 @@ def test_e14_5_the_idempotency_key_is_required_and_must_be_a_uuid(
     assert client.started == []
 
 
-def test_e14_5_get_before_any_export_is_404(h: Harness, client: FakeClient) -> None:  # noqa: F811
+def test_e14_5_get_before_any_export_is_404(h: Harness, client: FakeClient) -> None:
     frozen(h)
     assert h.call("GET", url(h), h.fde(), follow_redirects=False).status_code == 404
 
@@ -392,8 +392,8 @@ def test_e14_5_the_package_is_byte_deterministic_for_the_same_entries() -> None:
 
 
 def test_a12c_t01_requesting_and_downloading_an_export_open_one_session_each(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     assert h.call("GET", url(h), h.fde(), follow_redirects=False).status_code == 404  # users row
@@ -407,8 +407,8 @@ def test_a12c_t01_requesting_and_downloading_an_export_open_one_session_each(
 
 
 def test_a12c_t02_an_unassigned_fde_is_refused_on_the_very_next_request(
-    h: Harness,  # noqa: F811
-    client: FakeClient,  # noqa: F811
+    h: Harness,
+    client: FakeClient,
 ) -> None:
     frozen(h)
     assert post(h).status_code == 202

@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from sbam_contracts.sandbox import FailureCategory, InfraReason, RunnerOutputs
 
-from .test_e13_2_runner_container import (  # noqa: F401 - agent_url is a fixture
+from .test_e13_2_runner_container import (
     agent_url,
     case,
     insert_auth,
@@ -143,7 +143,7 @@ def otp_match(outputs: RunnerOutputs) -> Any:
 
 
 def test_e13_2_625_a_bundle_cannot_reach_the_runner_nor_leave_a_writer_behind(
-    agent_url: str,  # noqa: F811
+    agent_url: str,
 ) -> None:
     """In-process monkeypatching is gone (the harness is not in the bundle's process), the runner's
     memory and the harness files are closed to it, and a process it leaves running is stopped before
@@ -167,7 +167,7 @@ def test_e13_2_625_a_bundle_cannot_reach_the_runner_nor_leave_a_writer_behind(
 
 
 def test_e13_2_625_ending_the_runner_after_writing_a_forged_file_is_not_a_pass(
-    agent_url: str,  # noqa: F811
+    agent_url: str,
 ) -> None:
     """Same user, so the bundle can kill the runner. It cannot make it exit 0: a file left by a
     runner that did not exit cleanly is not evidence (classify), so this ends as infrastructure.
@@ -180,7 +180,7 @@ def test_e13_2_625_ending_the_runner_after_writing_a_forged_file_is_not_a_pass(
 
 
 def test_e13_2_625_a_bundle_that_replaces_the_out_directory_cannot_pass_either(
-    agent_url: str,  # noqa: F811
+    agent_url: str,
 ) -> None:
     """A symlink where the directory belongs: the runner clears it before writing, and when it still
     cannot write its file the run is a failed runner, never a verdict."""
@@ -196,7 +196,7 @@ def test_e13_2_625_a_bundle_that_replaces_the_out_directory_cannot_pass_either(
 
 
 def test_e13_2_625_a_tool_that_hard_exits_after_forging_cannot_yield_a_pass(
-    agent_url: str,  # noqa: F811
+    agent_url: str,
 ) -> None:
     """`os._exit` before the runner has written anything (ADR 0027 limit): it only ends the child
     process, the runner survives and writes its own verdict from the trace, so the forged file is
@@ -209,7 +209,7 @@ def test_e13_2_625_a_tool_that_hard_exits_after_forging_cannot_yield_a_pass(
 
 
 def test_e13_2_625_a_db_spawned_writer_cannot_outlive_the_runner(
-    agent_url: str,  # noqa: F811
+    agent_url: str,
 ) -> None:
     """The bundle's database role is not a superuser: `COPY ... TO PROGRAM` (a shell that would be a
     child of the postmaster, which the sweep spares) is refused, so nothing it starts can overwrite

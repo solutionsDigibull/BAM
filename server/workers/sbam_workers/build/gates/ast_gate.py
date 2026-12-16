@@ -44,6 +44,7 @@ from sbam_workers.build.gates.ast_checks import (
 )
 from sbam_workers.build.gates.ast_rules import run_rule_checks
 from sbam_workers.build.gates.errors import BUNDLE_TAMPERED, GATE_INPUT_MISMATCH
+from sbam_workers.fenced import fenced_rerun
 
 STAGE = "ast_gate"
 INPUT_MISMATCH = GATE_INPUT_MISMATCH
@@ -88,7 +89,7 @@ class AstGate:
         bundle_sha: str,
         results: list[CheckResult],
     ) -> list[GateStatus]:
-        with self.sessions() as session:
+        def business(session: Session) -> list[GateStatus]:
             repo = GateResultRepository(session, self._ctx(inp))
             stored = [
                 repo.record_stage(
@@ -119,6 +120,17 @@ class AstGate:
             session.commit()
             return [GateStatus(row.status) for row in stored]
 
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "ast_gate:"
+            + f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}"
+            + f":{attempt_id}",
+            [f"{inp.sub_skill_id}:{inp.build_no}:{inp.cycle}:{inp.attempt}" + f":{attempt_id}"],
+            business,
+        )
+
     def _rules(
         self, files: Mapping[str, bytes], given: AssembleInputs, syntax: CheckResult
     ) -> list[CheckResult]:
@@ -133,7 +145,9 @@ class AstGate:
                     trees[name] = tree
         return list(run_rule_checks(trees, given.params, given.template, given.modules))
 
-    def _find(self, inp: BuildStageInput) -> tuple[
+    def _find(
+        self, inp: BuildStageInput
+    ) -> tuple[
         uuid.UUID,
         str,
         tuple[str, str, str],

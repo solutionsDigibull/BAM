@@ -41,6 +41,10 @@
 .bam-wb .wcp-gutter { width: 16px; flex: none; color: var(--err); display: inline-flex; align-items: center; justify-content: center; }
 .bam-wb .wcp-ln { width: 40px; flex: none; text-align: right; color: var(--faint); user-select: none; }
 .bam-wb .wcp-code code { white-space: pre; flex: 1; }
-.bam-wb .wcp-switch { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 99px; overflow: hidden; }
-.bam-wb .wcp-switch button { border: 0; background: transparent; color: var(--muted); padding: 3px 12px; font-size: 12.5px; cursor: pointer; }
-.bam-wb .wcp-switch button[aria-pressed='true'] { background: color-mix(in srgb, var(--subtask) 18%, var(--surface)); color: inherit; font-weight: 600; }
+.bam-wb .pane-head:has(.wcp-switch) { flex-wrap: wrap; }
+.bam-wb .pane-head:has(.wcp-switch) .pane-actions { flex: 1 1 100%; min-inline-size: 0; justify-content: flex-start; }
+.bam-wb .pane-actions > .row:has(.wcp-switch) { inline-size: 100%; min-inline-size: 0; flex-wrap: wrap; }
+.bam-wb .wcp-switch { display: flex; flex: 1 1 100%; flex-wrap: nowrap; min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; gap: 4px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 8px; overflow-x: auto; scroll-padding-inline: 4px; }
+.bam-wb .wcp-switch button { position: relative; flex: none; min-block-size: 44px; white-space: nowrap; border: 0; border-radius: 4px; background: transparent; color: var(--muted); padding: 4px 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.bam-wb .wcp-switch button[aria-pressed='true'] { background: color-mix(in srgb, var(--subtask) 18%, var(--surface)); color: inherit; }
+.bam-wb .wcp-switch button[aria-pressed='true']::after { content: ''; position: absolute; inset: auto 4px 0; border-block-end: 3px solid currentColor; }

@@ -5,9 +5,11 @@ uses
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
+from sbam_api.audit.repository import find_by_key, record
 from sbam_api.db.repository import TenantContext
+from sbam_api.db.routing import RoutedSessions
 from sbam_api.llm.models import SOURCE_PROJECT_DOCUMENTS
 from sbam_api.llm.repository import (
     LlmBudgetReservationRepository,
@@ -15,13 +17,18 @@ from sbam_api.llm.repository import (
     LlmDerivativeRepository,
     LlmInflightRepository,
 )
+from sbam_api.notifications.intent import append_intent
 from sbam_api.notifications.service import Source, notify_project
+from sbam_api.state_machine.service import SYSTEM_ACTOR_ID
 from sbam_api.token_budget.repository import effective_caps
 from sbam_contracts.budget import BudgetCaps
 from sbam_contracts.notifications import NotificationType
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_workers.llm.spend_metrics import record as record_cost
+
+_ENTITY: Final = "project"
+_BUDGET_ALERTED: Final = "LLM_BUDGET_ALERTED"  # audit (the intent's FK, routed path only)
 
 
 @dataclass(frozen=True)
@@ -124,9 +131,24 @@ class CallStore(Protocol):
         ...
 
     def alert(
-        self, scope: LlmScope, type: NotificationType, key: str, params: dict[str, object]
+        self,
+        scope: LlmScope,
+        type: NotificationType,
+        key: str,
+        params: dict[str, object],
+        *,
+        level: str,
+        scope_kind: str,
+        used: int,
+        cap: int,
+        percent: int,
     ) -> None:
-        """Tell the project's people once per `key` (a repeat writes nothing)."""
+        """Tell the project's people once per `key` (a repeat writes nothing).
+
+        `level`/`scope_kind`/`used`/`cap`/`percent` are the same alert, as bounded enum identifiers
+        and counts: under routing, where a JOB principal can write neither `notifications` nor list
+        members (C4a), these are what travels in the intent instead of `params`' rendered copy.
+        """
         ...
 
 
@@ -295,15 +317,60 @@ class SqlCallStore:
             return effective_caps(session, scope.tenant_id, scope.project_id)
 
     def alert(
-        self, scope: LlmScope, type: NotificationType, key: str, params: dict[str, object]
+        self,
+        scope: LlmScope,
+        type: NotificationType,
+        key: str,
+        params: dict[str, object],
+        *,
+        level: str,
+        scope_kind: str,
+        used: int,
+        cap: int,
+        percent: int,
     ) -> None:
         with self.sessions() as session:
-            notify_project(
-                session,
-                scope.tenant_id,
-                type=type,
-                project_id=scope.project_id,
-                source=Source("token-budget", key),
-                params=params,
-            )
+            if isinstance(self.sessions, RoutedSessions):
+                # `notifications` is a PRIVATE-actor store and a JOB cannot list members (C4a):
+                # append one INTENT (ids/counts only) and let the PRIVATE relay fan it out, same
+                # as exports.
+                audit = find_by_key(session, scope.tenant_id, _ENTITY, str(scope.project_id), key)
+                if audit is None:
+                    audit = record(
+                        session,
+                        tenant_id=scope.tenant_id,
+                        actor_id=SYSTEM_ACTOR_ID,
+                        action=_BUDGET_ALERTED,
+                        entity_type=_ENTITY,
+                        entity_id=str(scope.project_id),
+                        correlation_id=scope.correlation_id,
+                        after={"level": level, "scope_kind": scope_kind, "used": used, "cap": cap},
+                        idempotency_key=key,
+                    )
+                append_intent(
+                    session,
+                    tenant_id=scope.tenant_id,
+                    audit_id=audit.id,
+                    kind="token_budget_alert",
+                    project_id=scope.project_id,
+                    workflow_id=None,
+                    ref_ids=(),
+                    extra={
+                        "key": key,
+                        "level": level,
+                        "scope_kind": scope_kind,
+                        "used": used,
+                        "cap": cap,
+                        "percent": percent,
+                    },
+                )
+            else:
+                notify_project(
+                    session,
+                    scope.tenant_id,
+                    type=type,
+                    project_id=scope.project_id,
+                    source=Source("token-budget", key),
+                    params=params,
+                )
             session.commit()

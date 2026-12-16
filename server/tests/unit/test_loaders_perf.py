@@ -12,13 +12,13 @@ import pytest
 from bigxlsx import COLUMNS, ROWS, big_workbook
 from sbam_contracts.documents import MAX_FILE_BYTES, PARSE_MEMORY_LIMIT_BYTES, PARSE_TIMEOUT_SECONDS
 from sbam_workers.ingest import parsing
-from test_parsing import Harness, root  # noqa: F401 - the short-path fixture
+from test_parsing import Harness, root
 
 pytestmark = pytest.mark.skipif(not os.environ.get("SBAM_PERF"), reason="SBAM_PERF=1 to run")
 
 
 def test_e4_5_t08_a_15_mb_workbook_parses_in_time_and_within_the_memory_cap(
-    root: object,  # noqa: F811
+    root: object,
 ) -> None:
     data = big_workbook()
     assert MAX_FILE_BYTES * 0.9 < len(data) <= MAX_FILE_BYTES  # a real 15 MB upload

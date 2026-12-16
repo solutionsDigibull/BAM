@@ -39,7 +39,7 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.offload import session_scope
 from sbam_api.isatvon.edits import SUB_SKILL_LOCKED, editable_workflow
 from sbam_api.isatvon.repository import MacroSkillRepository, SubSkillRepository
-from sbam_api.pipeline.service import TemporalUnavailable
+from sbam_api.pipeline.service import PendingRun, TemporalUnavailable
 from sbam_api.sow.regenerate import clean_hint
 from sbam_api.temporal.client import OrchestratorUnavailable
 from sbam_api.temporal.repository import TemporalRunRepository, to_run
@@ -47,6 +47,7 @@ from sbam_api.temporal.service import PipelineRunning, StartSpec, start_run
 
 REGENERATE_STARTED = "ISATVON_REGENERATE_STARTED"
 KEY_PREFIX = "isatvon-regenerate:"
+START_FAILED = "ISATVON_REGENERATE_START_FAILED"  # a rejected start: never started later
 
 
 def _running() -> ApiError:
@@ -130,10 +131,13 @@ def _commit(
     project_id: uuid.UUID,
     macro_id: uuid.UUID,
     sub_id: uuid.UUID | None,
-    run: Run,
+    run: Run | PendingRun,
     hint: str | None,
     key: str | None,
     correlation_id: str,
+    workflow_id: uuid.UUID | None = None,
+    *,
+    commit: bool = True,
 ) -> None:
     ctx = user.context(project_id)
     record(
@@ -148,10 +152,46 @@ def _commit(
             "run_id": str(run.id),
             "hint_chars": len(hint or ""),
             "sub_skill_id": str(sub_id) if sub_id else None,
+            "workflow_id": str(workflow_id) if workflow_id else None,
+            "project_id": str(project_id),
         },
         idempotency_key=KEY_PREFIX + key if key else None,
     )
-    session.commit()
+    if commit:
+        session.commit()
+
+
+def regenerate_spec(
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    macro_id: uuid.UUID,
+    sub_id: uuid.UUID | None,
+    hint: str | None,
+    correlation_id: str,
+    actor_id: str,
+    run_id: uuid.UUID,
+) -> StartSpec:
+    """The start of `IsatvonRegenerate`; the caller picks `run_id` (a command commits it first)."""
+    return StartSpec(
+        workflow=ISATVON_REGENERATE,
+        workflow_id=regenerate_workflow_id(macro_id),
+        queue=TaskQueue.LLM,
+        subject_type=SubjectType.SUB_SKILL,
+        subject_id=sub_id or macro_id,
+        stage="isatvon",
+        input=RegenerateInput(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            run_id=run_id,
+            correlation_id=correlation_id,
+            workflow_id=workflow_id,
+            macro_skill_id=macro_id,
+            sub_skill_id=sub_id,
+            hint=hint,
+            actor_id=actor_id,
+        ),
+    )
 
 
 async def start_regenerate(
@@ -189,25 +229,10 @@ async def start_regenerate(
             macro_id, sub_id, tenant_id = await asyncio.to_thread(
                 _check, session, user, project_id, workflow_id, entity_id, is_sub
             )
-            spec = StartSpec(
-                workflow=ISATVON_REGENERATE,
-                workflow_id=regenerate_workflow_id(macro_id),
-                queue=TaskQueue.LLM,
-                subject_type=SubjectType.SUB_SKILL,
-                subject_id=sub_id or macro_id,
-                stage="isatvon",
-                input=RegenerateInput(
-                    tenant_id=tenant_id,
-                    project_id=project_id,
-                    run_id=uuid7(),
-                    correlation_id=correlation_id,
-                    workflow_id=workflow_id,
-                    macro_skill_id=macro_id,
-                    sub_skill_id=sub_id,
-                    hint=hint,
-                    actor_id=str(user.user_id),
-                ),
-            )
+            spec = regenerate_spec(
+                tenant_id, project_id, workflow_id, macro_id, sub_id, hint, correlation_id,
+                str(user.user_id), uuid7(),
+            )  # fmt: skip
             try:
                 client = await get_client()
             except OrchestratorUnavailable:
@@ -235,6 +260,7 @@ async def start_regenerate(
                 hint,
                 idempotency_key,
                 correlation_id,
+                workflow_id,
             )
             return run
         except BaseException:

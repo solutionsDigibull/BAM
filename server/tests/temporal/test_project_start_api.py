@@ -134,7 +134,7 @@ def start_and_wait_for_sow(initial_state: str) -> tuple[list[AuditLog], list[Any
     return (
         audit_trail(sessions, seen["project"]),
         workflow_rows(sessions, seen["project"]),
-        (seen["started"].temporal_run_id),
+        str(seen["started"].id),  # the START transition is keyed on the pre-known run id
     )
 
 

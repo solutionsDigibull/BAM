@@ -11,6 +11,10 @@ import { InvitationsPanel, ordered } from "./invitations-panel";
 import { InviteDialog } from "./invite-dialog";
 import { PENDING_INVITE_MESSAGE } from "./user-api";
 
+// AccountApproval is included in InviteDialog but this invitation suite never exercises approval.
+// Keep its Next server action out of the jsdom module graph.
+vi.mock("./account-approval", () => ({ AccountApproval: () => null }));
+
 const WAIT = { timeout: 15_000 };
 const invitation = (over: Partial<Invitation>): Invitation => ({
   id: "i1",

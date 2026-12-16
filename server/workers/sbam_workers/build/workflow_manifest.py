@@ -46,6 +46,7 @@ from temporalio.exceptions import ApplicationError
 from sbam_workers import mirror
 from sbam_workers.build.dag import DraftInvalid, Node, build_dag
 from sbam_workers.build.manifest import IDS_MISMATCH, load_provenance
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.registry import activity_for
 
 STAGE: Final = "build_workflow_manifest"
@@ -174,7 +175,7 @@ class SqlWorkflowManifestStore:
             category = {m.id: m.macro_category for m in macros}
             foreign = [s for s in subs if s.macro_skill_id not in category]
             if foreign:
-                self._reject(session, inp, [s.id for s in foreign])
+                self._reject_fenced(inp, [s.id for s in foreign])
                 raise _failure(IDS_MISMATCH, f"{len(foreign)} Sub-Skill(s) outside this Workflow")
             manifests = SubSkillManifestRepository(session, ctx).newest([s.id for s in subs])
             attempts = CodeAttemptRepository(session, ctx)
@@ -225,6 +226,15 @@ class SqlWorkflowManifestStore:
                 build_no,
             )
 
+    def _reject_fenced(self, inp: WorkflowRef, sub_skill_ids: list[uuid.UUID]) -> None:
+        """The rejection audit row (idempotency-keyed) commits under the run's grant, then the
+        caller
+        raises."""
+        fenced_rerun(
+            self.sessions, inp.tenant_id, inp.run_id, f"wfmanifest_reject:{inp.workflow_id}", [inp.workflow_id],  # noqa: E501
+            lambda s: self._reject(s, inp, sub_skill_ids),
+        )  # fmt: skip
+
     def _reject(self, session: Session, inp: WorkflowRef, sub_skill_ids: list[uuid.UUID]) -> None:
         record(
             session,
@@ -240,7 +250,7 @@ class SqlWorkflowManifestStore:
         session.commit()
 
     def save(self, inp: WorkflowRef, build_no: int, manifest: WorkflowManifest) -> uuid.UUID:
-        with self.sessions() as session:
+        def business(session: Session) -> uuid.UUID:
             row = WorkflowManifestRepository(session, self._ctx(inp)).record(
                 {
                     "workflow_id": inp.workflow_id,
@@ -252,6 +262,15 @@ class SqlWorkflowManifestStore:
             )
             session.commit()
             return row.id
+
+        return fenced_rerun(
+            self.sessions,
+            inp.tenant_id,
+            inp.run_id,
+            "wfmanifest_save:" + f"{inp.workflow_id}:{build_no}",
+            [f"{inp.workflow_id}:{build_no}"],
+            business,
+        )
 
     def existing(self, inp: WorkflowRef, build_no: int) -> uuid.UUID | None:
         with self.sessions() as session:
@@ -284,4 +303,3 @@ def _store() -> SqlWorkflowManifestStore:
 async def build_workflow_manifest(inp: WorkflowRef) -> IdResult:
     """The Workflow manifest draft of this build (never exported or frozen here)."""
     return await asyncio.to_thread(build_for, _store(), inp)
-

@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501, S608
+# ruff: noqa: E501, S608
 """Batch 5: the test-case writers (edit / add / delete a case of a Sub-Skill's dataset) through the
 JOINED customer command, on real restricted COMMAND logins (FDE role, tenant-context lease).
 
@@ -37,7 +37,7 @@ from sbam_contracts.testgen import (
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     TENANT_A,
     World,
     _gated,

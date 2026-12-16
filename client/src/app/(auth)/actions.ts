@@ -3,14 +3,14 @@
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
-import { providerId, signIn, signOut as authSignOut, type Portal } from "@/auth";
-import { revokeApiSession } from "@/lib/api-logout";
-import { cookieName } from "@/lib/tenant-workspace";
-import { landing, safeCallback } from "@/lib/landing";
+import { providerId, signIn, type Portal } from "@/auth";
+import { terminateSession } from "@/lib/end-session";
+import { landing, safeCallback, safePortalReturn } from "@/lib/landing";
 import { loginUrl } from "@/lib/login-routing";
 import { MAX_LOGIN_HINT, loginHint } from "@/lib/login-hint";
 import { isAdmin, parseRoles } from "@/lib/roles";
-import { DEV_ROLES_COOKIE, devAuthEnabled, keycloakEnabled, logoutHint } from "@/lib/session";
+import { DEV_ROLES_COOKIE, devAuthEnabled, keycloakEnabled } from "@/lib/session";
+import { cookieName, isTenantId } from "@/lib/tenant-workspace";
 
 export async function devSignIn(formData: FormData) {
   if (!devAuthEnabled()) notFound();
@@ -52,6 +52,9 @@ export async function keycloakSignIn(formData: FormData) {
   // only a username, as whoever was signed in before. The hint pre-fills the typed username. The portal switch
   // below stays silent: it re-authorises a user who is already signed in.
   // Keycloak down: Auth.js redirects to pages.error (the login card) with error=Configuration.
+  const jar = await cookies();
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
   await signIn(
     providerId(portal),
     { redirectTo: callback ?? (portal === "admin" ? "/" : landing("fde", [])) },
@@ -71,45 +74,63 @@ const switchTarget = (portal: Portal): string =>
  */
 export async function switchPortal(formData: FormData) {
   const portal: Portal = formData.get("portal") === "admin" ? "admin" : "fde";
-  if (!keycloakEnabled()) redirect(switchTarget(portal));
-  await signIn(providerId(portal), { redirectTo: switchTarget(portal) });
+  const raw = String(formData.get("next") ?? "");
+  const target = safePortalReturn(raw, portal) ?? switchTarget(portal);
+  if (!keycloakEnabled()) redirect(target);
+  const jar = await cookies();
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
+  await signIn(providerId(portal), { redirectTo: target });
+}
+
+/** Privileged account approvals require a fresh acr-2 event in the ADMIN client. */
+export async function verifyAdminApproval() {
+  await verifyAdmin("/admin/users");
+}
+
+/** Masters commands also require a fresh event through the same Admin client. */
+export async function verifyAdminMasters(formData: FormData) {
+  const callback = safeCallback(String(formData.get("returnTo") ?? ""), "admin");
+  await verifyAdmin(callback?.startsWith("/admin/masters/") ? callback : "/admin/masters");
+}
+
+async function verifyAdmin(returnTo: string) {
+  if (!keycloakEnabled()) notFound();
+  const jar = await cookies();
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
+  await signIn(
+    providerId("admin"),
+    { redirectTo: returnTo },
+    { acr_values: "2", max_age: "0", prompt: "login" },
+  );
+}
+
+/** A workspace crossing clients must reauthorize before using that portal's APIs. */
+export async function enterWorkspacePortal(formData: FormData) {
+  const portal: Portal = formData.get("portal") === "admin" ? "admin" : "fde";
+  const tenant = formData.get("tenant_id");
+  if (!isTenantId(tenant)) notFound();
+  const params = new URLSearchParams({ tenant: String(tenant) });
+  const next = safeCallback(String(formData.get("next") ?? ""), portal);
+  if (next) params.set("next", next);
+  const target = `/workspace?${params}`;
+  const jar = await cookies();
+  jar.delete(cookieName(true));
+  jar.delete(cookieName(false));
+  if (!keycloakEnabled()) redirect(target);
+  const verify = formData.get("verify") === "1";
+  const acr = formData.get("acr") === "2" ? "2" : formData.get("acr") === "1" ? "1" : undefined;
+  await signIn(
+    providerId(portal),
+    { redirectTo: target },
+    verify ? { prompt: "login", max_age: "0", ...(acr ? { acr_values: acr } : {}) } : undefined,
+  );
 }
 
 /** End this session and, with `everywhere`, every other session of the account (M6). */
 async function endSession(everywhere: boolean): Promise<never> {
-  const jar = await cookies();
-  jar.delete(DEV_ROLES_COOKIE);
-  // The workspace context is bound to this session; drop it with the session (both cookie names).
-  jar.delete(cookieName(true));
-  jar.delete(cookieName(false));
-  if (keycloakEnabled()) {
-    let hint: Awaited<ReturnType<typeof logoutHint>> = {};
-    try {
-      hint = await logoutHint();
-    } finally {
-      // Clear even if decoding fails or the IdP token is missing.
-      await authSignOut({ redirect: false });
-    }
-    const { portal = "fde", idToken, accessToken } = hint;
-    // Revoke a usable access token even if the logout hint/id token is missing.
-    const apiUrl = process.env.SBAM_API_URL ?? "http://localhost:8000";
-    await (everywhere
-      ? revokeApiSession(accessToken, apiUrl, undefined, true)
-      : revokeApiSession(accessToken, apiUrl));
-    if (idToken) {
-      // RP-initiated logout: clear the Auth.js session, then end the Keycloak SSO session too, so
-      // the next "Sign in" asks for credentials again. Keycloak returns to this portal's login.
-      const url = new URL(`${process.env.KEYCLOAK_ISSUER}/protocol/openid-connect/logout`);
-      url.searchParams.set("id_token_hint", idToken);
-      const site = process.env.AUTH_URL ?? "http://localhost:3000";
-      url.searchParams.set(
-        "post_logout_redirect_uri",
-        `${site.replace(/\/$/, "")}/login-${portal}`,
-      );
-      redirect(url.toString());
-    }
-  }
-  redirect(loginUrl());
+  redirect(await terminateSession(everywhere));
 }
 
 export async function signOut() {

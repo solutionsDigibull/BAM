@@ -63,6 +63,7 @@ from sbam_api.core.conventions import (
 from sbam_api.core.joined_mode import runtime_for
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.session import app_sessions
+from sbam_api.identity.assurance import require_assurance
 from sbam_api.masters import (
     bulk,
     documents,
@@ -81,6 +82,7 @@ from sbam_api.storage.router import backend
 from sbam_api.temporal.deps import temporal_client
 
 router = APIRouter(tags=["masters"])
+ASSURANCE_MAX_AGE = 300  # privileged tenant-data changes need a fresh acr-2 authentication
 
 Admin = Annotated[CurrentUser, Depends(admin)]
 
@@ -169,6 +171,9 @@ async def import_workbook(
     in Temporal, read the result at `GET /admin/masters/scans/{scan_id}`. An `Idempotency-Key` is
     required (400 without); `Prefer: respond-async` is answered with `Preference-Applied`.
     """
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:  # the joined admin command needs acr 2 whatever the mode
+        require_assurance(user, minimum=2, max_age=ASSURANCE_MAX_AGE)  # before the body is read
     data = await file.read(MAX_WORKBOOK_BYTES + 1)  # one byte over is enough to answer 413
     key = validate_idempotency_key(idempotency_key)
     upload = scans.Upload(MastersScanKind.IMPORT, file.filename or "", data, project_id, mode=mode)
@@ -179,6 +184,7 @@ async def import_workbook(
         backend(request),
         upload,
         key,
+        runtime,
     )
     response.status_code = 202
     if scans.wants_async(prefer):
@@ -222,8 +228,16 @@ def master_types(user: Admin) -> MasterTypes:
     response_class=Response,
     responses={200: {"content": {exporter.XLSX: {}}, "description": "The masters workbook"}},
 )
-def export_workbook(user: Admin, session: Db, project_id: uuid.UUID | None = None) -> Response:
+def export_workbook(
+    request: Request, user: Admin, session: Db, project_id: uuid.UUID | None = None
+) -> Response:
     """The caller's masters in the BAM 0.2 layout (E3.4); see `exporter`."""
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        from sbam_api.masters import joined  # lazy: import cycle
+
+        name, data = joined.export_via_runtime(runtime, user, project_id, None)
+        return _xlsx(name, data)
     name, data = exporter.export(session, user, project_id)
     return _xlsx(name, data)
 
@@ -247,10 +261,17 @@ def _xlsx(name: str, data: bytes) -> Response:
 
 
 @router.post("/admin/masters/samples")
-def load_samples(user: Admin, session: Db) -> MasterSamplesReport:
+def load_samples(
+    user: Admin, session: Db, request: Request, idempotency_key: IdempotencyKey = None
+) -> MasterSamplesReport:
     """Load BuLLM samples (#1355): the reference workbook rows for this tenant; existing ids are
     skipped, never overwritten, so a second load writes nothing. Rules arrive as drafts."""
-    return samples.load_samples(session, user)
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        return samples.load_samples(session, user)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    return joined.load_samples_via_runtime(runtime, user, idempotency_key)  # type: ignore[no-any-return]
 
 
 @router.post("/admin/masters/{master_type}", status_code=201)
@@ -291,10 +312,19 @@ def bulk_rows(
     body: MasterBulkRequest,
     user: Admin,
     session: Db,
+    request: Request,
     project_id: uuid.UUID | None = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterBulkReport:
     """Validate or add many rows of one master at once (#782); see `bulk`."""
-    return bulk.bulk_rows(session, user, master_type, body, project_id)
+    runtime = runtime_for(request.app.state)
+    if runtime is None or body.mode == "validate-only":  # a dry run writes nothing: no command
+        return bulk.bulk_rows(session, user, master_type, body, project_id)
+    from sbam_api.masters import joined  # lazy: import cycle
+
+    return joined.bulk_rows_via_runtime(  # type: ignore[no-any-return]
+        runtime, user, master_type, body, project_id, idempotency_key
+    )
 
 
 @router.get("/admin/masters/{master_type}/{entry_id}")
@@ -601,6 +631,9 @@ async def attach_document(
     the document is in the result of `GET /admin/masters/scans/{scan_id}`. An `Idempotency-Key` is
     required (400 without); `Prefer: respond-async` is answered with `Preference-Applied`.
     """
+    runtime = runtime_for(request.app.state)
+    if runtime is not None:
+        require_assurance(user, minimum=2, max_age=ASSURANCE_MAX_AGE)  # before the body is read
     data = await file.read(MAX_FILE_BYTES + 1)  # one byte over is enough to answer 413
     chosen = MasterType(master_type) if master_type else None
     key = validate_idempotency_key(idempotency_key)
@@ -614,6 +647,7 @@ async def attach_document(
         backend(request),
         upload,
         key,
+        runtime,
     )
     response.status_code = 202
     if scans.wants_async(prefer):
@@ -646,9 +680,25 @@ def route_document(
     user: Admin,
     session: Db,
     response: Response,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> MasterDocumentOut:
-    row = documents.reroute(
-        session, user, document_id, MasterType(body.master_type), body.master_entry_id, if_match
-    )
+    runtime = runtime_for(request.app.state)
+    if runtime is None:  # default: the current guarded path
+        row = documents.reroute(
+            session, user, document_id, MasterType(body.master_type), body.master_entry_id, if_match
+        )
+    else:
+        from sbam_api.masters import joined  # lazy: import cycle
+
+        row = joined.reroute_document_via_runtime(
+            runtime,
+            user,
+            document_id,
+            MasterType(body.master_type),
+            body.master_entry_id,
+            if_match,
+            idempotency_key,
+        )
     return _document(row, response)

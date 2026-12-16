@@ -51,12 +51,14 @@ from sbam_contracts.pipeline import IdResult, SowGenerateInput, StageRef
 from sbam_contracts.runs import TaskQueue
 from sbam_contracts.sow import SECTIONS, AnyCitation, FdeCitation, SowDocument
 from sbam_contracts.sow_api import SowVerification
+from sbam_contracts.sow_clarify import answers_block
 from sbam_contracts.state_machines import KnowledgeVersionState, SowVersionState
 from sqlalchemy.orm import Session, sessionmaker
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.client import (
     ContextTooLarge,
     LlmClient,
@@ -111,7 +113,7 @@ class SowDeps:
     attempts: int = GENERATE_SOW_ATTEMPTS
     # #1016: with embedding relevance on, ranking reads the tenant's vector cache, so chunk text
     # embedded at ingestion is not embedded again. None: `embed` (no cache), as before.
-    embed_for: Callable[[uuid.UUID], Embed] | None = None
+    embed_for: Callable[[uuid.UUID, uuid.UUID], Embed] | None = None
     # #884: `single` (today's one call) | `map_reduce` (a digest per document, then one reduce call)
     # | `staged` (#1300 follow-up: one SOW call, then one call per module for its features)
     mode: str = "single"
@@ -257,10 +259,19 @@ def _bundle(deps: SowDeps, inp: StageRef) -> Bundle:
 
 
 def _record(deps: SowDeps, inp: StageRef, gen: Generation) -> uuid.UUID:
-    with deps.sessions() as session:
+    def business(session: Session) -> uuid.UUID:
         version = record_generation(session, _ctx(inp), gen, correlation_id=inp.correlation_id)
         session.commit()
         return version.id
+
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        "sow_record:" + str(inp.run_id),
+        [str(inp.run_id)],
+        business,
+    )
 
 
 def _failed(deps: SowDeps, inp: StageRef, kind: str, message: str) -> ApplicationError:
@@ -285,9 +296,16 @@ async def generate_version(
     *,
     hint: str | None = None,
     fresh: bool = False,
+    answers: str | None = None,
 ) -> uuid.UUID:
     """The SOW version of run `inp`; see the module docstring. `fresh` (an explicit Regenerate)
-    asks the model again even when the same input was answered before."""
+    asks the model again even when the same input was answered before. `answers`: the FDE's
+    replies to the pre-SOW clarification questions (sow/clarify.py), an `answers` data block.
+    Every mode uses them: single puts them in the context, staged in its plan, outline and
+    per-module calls, map_reduce in the reduce step. A version already stored for this run is
+    returned as it is, answers or not, even with `fresh=True`: a new run (new run_id) is required
+    to have new answers incorporated.
+    """
     done = await asyncio.to_thread(_existing, deps, inp)
     if done is not None:
         version_id, state, reason = done
@@ -297,12 +315,14 @@ async def generate_version(
         return version_id
 
     bundle = await asyncio.to_thread(_bundle, deps, inp)
-    embed = deps.embed if deps.embed_for is None else deps.embed_for(inp.tenant_id)
+    embed = deps.embed if deps.embed_for is None else deps.embed_for(inp.tenant_id, inp.project_id)
     map_reduce = deps.mode == "map_reduce"
     staged = deps.mode == "staged"
     verification: SowVerification | None = None  # DF-30: only staged mode can leave gaps
     if not map_reduce and not staged:
         context = await build_context(bundle, embed, budget_tokens=deps.budget_tokens, hint=hint)
+        if answers:  # the FDE's own facts: a data block, and a grounding source (grounding.py)
+            context.blocks["answers"] = answers
     try:
         if staged:  # a plan pass, then one call per module that writes its features in full
             result, context, verification = await run_staged(
@@ -315,6 +335,7 @@ async def generate_version(
                 citation_errors=citation_errors,
                 hint=hint,
                 fresh=fresh,
+                answers=answers,
             )
         elif map_reduce:
             result, context = await run_map_reduce(
@@ -326,6 +347,7 @@ async def generate_version(
                 check_document=check_document,
                 hint=hint,
                 fresh=fresh,
+                answers=answers,
             )
         else:
             result = await deps.llm.run(
@@ -386,8 +408,8 @@ def _deps() -> SowDeps:
     async def embed_texts(texts: list[str]) -> list[list[float]]:
         return await embed(settings, texts)
 
-    def embed_for(tenant_id: uuid.UUID) -> Embed:
-        cache = SqlVectorCache(sessions, tenant_id)
+    def embed_for(tenant_id: uuid.UUID, project_id: uuid.UUID) -> Embed:
+        cache = SqlVectorCache(sessions, tenant_id, project_id)
 
         async def cached(texts: list[str]) -> list[list[float]]:
             # read only: a ranking text may be a section question, not a document's text
@@ -406,12 +428,10 @@ def _deps() -> SowDeps:
     )
 
 
-@activity_for(TaskQueue.LLM)
-@activity.defn(name="generate_sow")
-async def generate_sow(inp: SowGenerateInput) -> IdResult:
-    """The SOW version id. Non-retryable failure type: SchemaInvalidAfterRetries."""
+def _activity_scope(inp: StageRef) -> LlmScope:
+    """The LLM scope of the running activity (shared by `generate_sow` and `clarify_sow`)."""
     info = activity.info()
-    scope = LlmScope(
+    return LlmScope(
         tenant_id=inp.tenant_id,
         project_id=inp.project_id,
         correlation_id=inp.correlation_id,
@@ -421,7 +441,19 @@ async def generate_sow(inp: SowGenerateInput) -> IdResult:
         activity_id=f"{info.workflow_run_id}:{info.activity_id}",
         attempt=info.attempt,
     )
-    ref = StageRef(**inp.model_dump(exclude={"hint", "fresh"}))
+
+
+@activity_for(TaskQueue.LLM)
+@activity.defn(name="generate_sow")
+async def generate_sow(inp: SowGenerateInput) -> IdResult:
+    """The SOW version id. Non-retryable failure type: SchemaInvalidAfterRetries."""
+    scope = _activity_scope(inp)
+    ref = StageRef(**inp.model_dump(exclude={"hint", "fresh", "answers"}))
+    answers = answers_block(inp.answers) if inp.answers else None
     deps = _deps()
     with metered(EmbedMeter.of(deps.llm, scope)):  # #1124: ranking embeddings are recorded
-        return IdResult(id=await generate_version(deps, ref, scope, hint=inp.hint, fresh=inp.fresh))
+        return IdResult(
+            id=await generate_version(
+                deps, ref, scope, hint=inp.hint, fresh=inp.fresh, answers=answers
+            )
+        )

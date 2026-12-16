@@ -65,6 +65,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.fenced import fenced_rerun
 from sbam_workers.llm.client import (
     ContextTooLarge,
     LlmClient,
@@ -174,7 +175,15 @@ def _ctx(inp: WorkflowRef) -> TenantContext:
     return TenantContext(inp.tenant_id, inp.project_id)
 
 
-def _agents(session: Session, ctx: TenantContext, kv: KnowledgeVersion | None) -> dict[str, str]:
+def pinned_masters(
+    session: Session,
+    ctx: TenantContext,
+    kv: KnowledgeVersion | None,
+    master_type: MasterType,
+    id_pattern: re.Pattern[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """`stable_id -> payload` of the entries of one master the knowledge version pinned that a
+    model may be offered: not illustrative or retired, restricted only if the project allows it."""
     if kv is None or kv.master_snapshot_id is None:
         return {}
     repo = MasterEntryRepository(session, ctx)
@@ -187,19 +196,27 @@ def _agents(session: Session, ctx: TenantContext, kv: KnowledgeVersion | None) -
     offered = [
         e
         for e in entries
-        if e.master_type is MasterType.AGENTS
+        if e.master_type is master_type
         and e.status not in (MasterStatus.ILLUSTRATIVE, MasterStatus.RETIRED)
         and (allow_restricted or not e.restricted)
-        and AGENT_REF.match(e.stable_id)
+        and (id_pattern is None or id_pattern.match(e.stable_id))
     ]
     versions = repo.versions_at([(e.entry_id, e.version) for e in offered])
-    agents: dict[str, str] = {}
+    out: dict[str, dict[str, Any]] = {}
     for e in offered:
         pinned = versions.get(e.entry_id)
-        payload: dict[str, Any] = dict(pinned.payload) if pinned is not None else {}
+        out[e.stable_id] = dict(pinned.payload) if pinned is not None else {}
+    return out
+
+
+def _agents(session: Session, ctx: TenantContext, kv: KnowledgeVersion | None) -> dict[str, str]:
+    agents: dict[str, str] = {}
+    for stable_id, payload in pinned_masters(
+        session, ctx, kv, MasterType.AGENTS, AGENT_REF
+    ).items():
         name = str(payload.get("agent_name") or "").strip()
         description = str(payload.get("description") or "").strip()
-        agents[e.stable_id] = " - ".join(p for p in (name, description) if p)
+        agents[stable_id] = " - ".join(p for p in (name, description) if p)
     return agents
 
 
@@ -250,8 +267,9 @@ def _store(
     deps: SowDeps, inp: WorkflowRef, src: Source, answer: MacroExtraction
 ) -> list[uuid.UUID]:
     ctx = _ctx(inp)
-    rows: list[MacroSkill] = []
-    with deps.sessions() as session:
+
+    def business(session: Session) -> list[uuid.UUID]:
+        rows: list[MacroSkill] = []
         for order, proposal in enumerate(answer.macros, start=src.first_order):
             agent_ref, warnings = _agent_ref(proposal.agent_ref, src.agents)
             row = MacroSkill(
@@ -282,11 +300,29 @@ def _store(
         session.commit()
         return [r.id for r in rows]
 
+    return fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"extract_macro_skills:{inp.workflow_id}",
+        [str(inp.workflow_id)],
+        business,
+    )
+
 
 def _failed(deps: SowDeps, inp: WorkflowRef, kind: str, reason: str) -> ApplicationError:
-    with deps.sessions() as session:
+    def business(session: Session) -> None:
         WorkflowRepository(session, _ctx(inp)).set_error_reason(inp.workflow_id, reason)
         session.commit()
+
+    fenced_rerun(
+        deps.sessions,
+        inp.tenant_id,
+        inp.run_id,
+        f"extract_macro_skills_failed:{inp.workflow_id}",
+        [kind, reason],
+        business,
+    )
     log.warning(
         "macro extraction failed",
         extra={

@@ -1,4 +1,3 @@
-# ruff: noqa: F811 - the fixtures `h` and `client` are imported from the Commit tests
 """WG-17 (#765) the Staging runtime and its FDE-only routes, through the real app and auth chain.
 
 T01 FDE-only access (status, bundle, MCP); T02 another tenant, an unassigned FDE and a Workflow that
@@ -49,7 +48,7 @@ from test_wg16_connections_api import (
     set_test_target,
 )
 from test_wg16_connections_api import base as connections_base
-from test_wg18_commit_api import (  # noqa: F401 - the fixtures and the Commit helpers
+from test_wg18_commit_api import (
     BUNDLE,
     FakeClient,
     FakeRuntime,

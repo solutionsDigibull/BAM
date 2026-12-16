@@ -1,4 +1,4 @@
-# ruff: noqa: F811, E501
+# ruff: noqa: E501
 """Batch 1: Workflow rename through the JOINED customer command, on real restricted COMMAND logins.
 
 Default OFF stays the guarded path; with `app.state.joined_commands` set the PATCH route runs one
@@ -22,7 +22,7 @@ from sbam_api.projects.joined import require_fde_active
 from sbam_api.workflows import service
 from sbam_contracts.projects import WorkflowRename, WorkflowSummary
 from test_auth import ISSUER
-from test_db_routing_on_postgres import (  # noqa: F401  (fixtures + helpers)
+from test_db_routing_on_postgres import (
     ADMIN_A,
     TENANT_A,
     World,

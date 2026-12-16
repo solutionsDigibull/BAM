@@ -178,7 +178,14 @@ def test_e0_4_t01_column_tables_match_the_models_field_for_field() -> None:
             assert fields == list(model.model_fields)
         else:  # column A is the id; editor fields and legacy_0_2 follow the columns
             assert [ID_KEY[master_type], *fields] == list(model.model_fields)[: len(fields) + 1]
-    assert [len(COLUMNS[t]) for t in MasterType] == [13, 8, 7, 9, 10, 5]
+    assert [len(COLUMNS[t]) for t in MasterType] == [
+        13,
+        9,
+        8,
+        10,
+        11,
+        5,
+    ]  # +1 Tags on Rules/Agents/Skills/Tooling
 
 
 def test_e0_4_t01_column_names_come_from_the_workbook_row_2(sheets: Sheets) -> None:
@@ -294,10 +301,10 @@ def test_e0_4_t06_renamed_column_is_rejected_with_its_path(sheets: Sheets) -> No
 def test_e0_4_t06_extra_column_is_rejected_with_its_path(sheets: Sheets) -> None:
     changed = mutated(sheets)
     row = changed["Rules"][1]
-    row[:] = [*row[:9], "Priority"]  # after Skill ref (Rule ID, then columns numbered 1..8)
+    row[:] = [*row[:10], "Priority"]  # after Tags (Rule ID, then columns numbered 1..9)
     report = parse_workbook(changed)
     assert report.code == ErrorCode.STRUCTURE_MISMATCH
-    assert paths(report) == ["Rules!row2:col9"]
+    assert paths(report) == ["Rules!row2:col10"]
     assert "unexpected column 'Priority'" in report.errors[0].message
 
 

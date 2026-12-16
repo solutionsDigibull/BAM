@@ -21,7 +21,7 @@ from sbam_api.identity import keycloak_events
 
 from .conftest import port
 from .test_a18_keycloak_hardening import Keycloak
-from .test_a18b_keycloak_events import ROLES, database, feed, grant, kc, run  # noqa: F401
+from .test_a18b_keycloak_events import ROLES, database, feed, grant, kc, run
 from .test_grafana_alerts import SYNTH, wait_for
 from .test_profiles import require
 
@@ -51,7 +51,7 @@ def exporting(monkeypatch: pytest.MonkeyPatch) -> Iterator[MeterProvider]:
 
 
 def test_1038_t06_a_refused_redirect_uri_fires_the_alert(
-    kc: Keycloak,  # noqa: F811 - imported fixture is registered from sibling test module
+    kc: Keycloak,
     exporting: MeterProvider,
 ) -> None:
     secret = secrets.token_hex(16)

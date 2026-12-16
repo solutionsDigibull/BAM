@@ -53,10 +53,18 @@ export function liveContextTenant(
 }
 
 /** Where to go after a selection: the portal landing for the roles usable in that workspace. */
-export function workspaceLanding(roles: readonly string[]): string {
-  return roles.includes("sbam-admin") || roles.includes("super-admin")
-    ? "/admin/projects"
-    : "/projects";
+export type WorkspacePortal = "admin" | "fde";
+
+export function workspacePortal(
+  roles: readonly string[],
+  current?: WorkspacePortal,
+): WorkspacePortal {
+  if (current && roles.includes(current === "admin" ? "sbam-admin" : "sbam-fde")) return current;
+  return roles.includes("sbam-admin") || roles.includes("super-admin") ? "admin" : "fde";
+}
+
+export function workspaceLanding(roles: readonly string[], current?: WorkspacePortal): string {
+  return workspacePortal(roles, current) === "admin" ? "/admin/projects" : "/projects";
 }
 
 /** Browser state that holds tenant-derived data and is not already scoped to a tenant. */

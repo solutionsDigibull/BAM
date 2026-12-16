@@ -33,7 +33,7 @@ from test_wg16_connections_api import WORKFLOW
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_wg18_commit_api import certify as wg18_certify
-from test_wg18_commit_api import ctx, h, seed, storage  # noqa: F401
+from test_wg18_commit_api import ctx, h, seed, storage
 
 CID = "cid-e14-4"
 
@@ -42,7 +42,7 @@ PLACEHOLDER = "wf-001/schema.sql"  # the sample manifest's schema.sql key is not
 
 
 @pytest.fixture
-def hv(h: Harness, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness]:  # noqa: F811
+def hv(h: Harness, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness]:
     real = freezer.read_back
     monkeypatch.setattr(
         freezer,
@@ -55,7 +55,7 @@ def hv(h: Harness, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness]:  # noq
     yield h
 
 
-def prepared(h: Harness, *, macro: bool = True) -> str:  # noqa: F811
+def prepared(h: Harness, *, macro: bool = True) -> str:
     """A CERTIFIED Workflow (as certification leaves it) under a Macro Skill still BUILDING."""
     seed(h)
     sha = wg18_certify(h, recorded=True, imaged=True)
@@ -81,13 +81,13 @@ def prepared(h: Harness, *, macro: bool = True) -> str:  # noqa: F811
     return sha
 
 
-def freeze(h: Harness, sha: str) -> None:  # noqa: F811
+def freeze(h: Harness, sha: str) -> None:
     with h.sessions() as s:
         OrderedFreezer().freeze(s, ctx(h), WORKFLOW, sha, CID, storage(h))
         s.commit()
 
 
-def versions(h: Harness) -> list[WorkflowVersionRow]:  # noqa: F811
+def versions(h: Harness) -> list[WorkflowVersionRow]:
     with h.sessions() as s:
         return list(s.scalars(select(WorkflowVersionRow)))
 
@@ -135,7 +135,7 @@ def test_e14_4_t03_the_database_refuses_to_change_a_frozen_version(hv: Harness) 
     assert versions(hv)[0].change_reason == "First freeze"
 
 
-def damage_bundle(h: Harness) -> None:  # noqa: F811
+def damage_bundle(h: Harness) -> None:
     """A code bundle in storage that is then changed on disk after it was written."""
     stored = storage(h).put(
         b"bundle bytes", StorageScope(TENANT_A, uuid.UUID(h.project), WORKFLOW), Kind.CODE, "x/y"

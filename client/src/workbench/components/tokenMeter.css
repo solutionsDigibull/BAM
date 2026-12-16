@@ -13,6 +13,8 @@
 .bam-wb .tm-note { display: flex; align-items: center; gap: 6px; margin: 0; }
 .bam-wb .tm-raise { display: flex; flex-direction: column; gap: 4px; }
 .bam-wb .tm-raise-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.bam-wb .tm-raise input { width: 160px; max-width: 100%; padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: inherit; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+.bam-wb .tm-raise input { width: 160px; max-width: 100%; padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: inherit; font-family: 'JetBrains Mono', monospace; font-size: 16px; min-height: 48px; box-sizing: border-box; }
+.bam-wb .tm-raise .btn { min-height: 48px; }
 .bam-wb .tm-raise input[aria-invalid='true'] { border-color: var(--err); }
 .bam-wb .tm-error { color: var(--err); }
+@media (prefers-reduced-motion: reduce) { .bam-wb .tm-bar > span { transition: none; } }
