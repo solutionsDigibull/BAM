@@ -85,6 +85,12 @@ describe("Notification bell + inbox (E10.5)", () => {
     expect(await screen.findByRole("button", { name: "MS01.1 needs review" })).toBeDefined();
   });
 
+  test("a reply that is not a notification page (a catch-all stub) renders as empty, never crashes the shell", async () => {
+    fakeApi({ [LIST]: { body: {} } });
+    renderWithRefine(<NotificationCenter />);
+    expect(await screen.findByRole("button", { name: /notifications/i })).toBeDefined();
+  });
+
   test("expired sessions offer cookie-clean sign-in recovery", async () => {
     fakeApi({ [LIST]: problem(401, "UNAUTHENTICATED") });
     renderWithRefine(<NotificationCenter />);

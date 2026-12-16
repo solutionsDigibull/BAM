@@ -102,7 +102,7 @@ export function NotificationCenter({
 
   const byId = new Map<string, Notification>();
   for (const page of list.data?.pages ?? [])
-    for (const n of page.items) if (!byId.has(n.id)) byId.set(n.id, n);
+    for (const n of page.items ?? []) if (!byId.has(n.id)) byId.set(n.id, n);
   const items = [...byId.values()];
   const expired = sessionExpired || (list.error as ApiError | null)?.statusCode === 401;
   const isRead = (n: Notification) => Boolean(n.read_at) || locallyRead.has(n.id);
