@@ -4,7 +4,7 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 ## Unreleased
 
-### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, PR open at `6e64932c`)
+### Reconciliation 2026-12-15 (`integration/local-20261211` into `dev`, PR #1556, head `9fee3391`)
 Overview and the verified/disabled/unverified split: `docs/RELEASE-2026-12-15.md`. Not a production-readiness claim.
 - Identity: one workspace picker (the FDE portal no longer requests the Keycloak `organization` scope, ADR 0053); logout-all
   refuses instead of returning a false 204; super-admin routes need a row in the new `super_admin_grants` allow-list
