@@ -8,6 +8,8 @@ Notable repo-level changes that are not tied to a release. Newest first.
 
 - Login continuation carries a validated username hint into the correct portal and explains the
   additional sign-in step; accounts without workspace roles receive actionable guidance (#1561).
+- Documented why the WrongPortal branch in `client/src/auth.ts` is currently unreachable under the
+  role allowlist, and why it must stay aligned with future role additions (#1565).
 
 ### Authentication and authorization (AUTH-02)
 - The no-tenant landing screen (`project-state.ts` `NO_TENANT`) now tells the user to sign out and sign in again, since
